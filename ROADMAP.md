@@ -554,16 +554,18 @@ and LiveKit (telehealth only)**; Superset optional.
 
 ### Library picks
 
+Updated 2026-10-31 from the Phase 0 spike results ([`specs/p0/README.md`](specs/p0/README.md)).
+
 | Concern | Pick |
 |---|---|
-| HTTP | axum 0.8 + tower-http on tokio; Pingora for the edge proxy path |
-| SQL | sqlx (offline-checked) for static SQL; sea-query for dynamic collection SQL; `SET LOCAL` tenant binding per transaction |
+| HTTP | axum 0.8 + tower-http on tokio; Pingora 0.9 for the edge proxy path. Pin tokio below 1.54 until Pingora stops building zero-capacity `BufStream`s (it panics on the first connection, spike i §5.1), and carry the WebSocket upgrade-loop patch until upstream fixes it (§5.2). Fallback: axum + hyper reverse proxy, 1–2 weeks (spike i §6) |
+| SQL | sqlx 0.9 (offline-checked; `SqlSafeStr` keeps every dynamic SQL string greppable) for static SQL; sea-query for dynamic collection SQL; `SET LOCAL` tenant binding and `statement_timeout` in the pipelined `BEGIN` of each transaction; PgBouncer transaction mode works with the statement cache on (spike a §5) |
 | Migrations | sqlx migrations per repo, tracked apart from Flyway history |
-| Messaging, KV, cache | async-nats (JetStream + KV), `moka`, `governor` |
-| Authz | `cedar-policy` (+ `cedar-wasm` in the browser), `cel-interpreter` fallback |
-| Crypto | `jsonwebtoken` (ES256/RS256), `p256`, `aes-gcm` (ciphertext-compatible with today), `bcrypt` (existing `{bcrypt}` hashes) + `argon2` |
-| Identity | `openidconnect` + `oauth2` types, `totp-rs`, `webauthn-rs`, `samael` + xmlsec (SAML SP) |
-| Flows, scripts, Wasm | `serde_json_path` (RFC 9535), `croner`, `wasmtime` (component model) + javy |
+| Messaging, KV, cache | async-nats (JetStream + KV) on a pinned NATS server **≥ 2.11** (per-key TTL; 2.10 ignores the TTL header silently), `moka`, `governor` (spike h) |
+| Authz | `cedar-policy` 4.14 (features `tpe`, `partial-eval`; + `cedar-wasm` in the browser), `cedar-policy-symcc` + cvc5 for access-change analysis, `cel-interpreter` fallback (spike b) |
+| Crypto | `aws-lc-rs` for RS256 signing (constant time, key parsed once; byte-identical to today's Nimbus tokens, spike e §3); `jsonwebtoken` (`aws_lc_rs` backend) for verification; `p256`, `aes-gcm` (ciphertext-compatible with today), `bcrypt` (existing `{bcrypt}` hashes) + `argon2` (spike g). The `rsa` crate is banned in `cargo-deny` (RUSTSEC-2023-0071, no fixed release) |
+| Identity | own serde types for the OP (`openidconnect` and `oauth2` are client libraries, and `openidconnect` 4 pulls in `rsa` unconditionally; spike e §3.4), `totp-rs`, `webauthn-rs`; SAML SP = `samael` 0.0.22 pinned exactly behind a `kn-saml` wrapper, with 4 fixes upstreamed or forked (spike f §4.1). xmlsec rules out a static musl image for identity: choose `distroless/cc` + the xmlsec `.so` set, Alpine (built, 12.3 MB), or a pure-Rust XML-DSig crate after it passes the same harness (spike f §5). Federation RP library still open |
+| Flows, scripts, Wasm | `serde_json_path` (RFC 9535), `croner`, `wasmtime` (component model) + javy 9.1 (QuickJS: no `Intl`, always UTC; divergences listed in spike c §5); `rquickjs` is the viable fallback (spike c §8) |
 | Templates, documents | `minijinja` (sandboxed; today's merge-field syntax as a compat layer), `typst` |
 | Email | `mail-builder`, `mail-send`, `mail-parser`, `mail-auth`, `ammonia` |
 | Files, images, data | `object_store`, `image` + `fast_image_resize`, `csv`, `calamine` + `rust_xlsxwriter` (Excel import/export) |
@@ -572,7 +574,7 @@ and LiveKit (telehealth only)**; Superset optional.
 | OpenAPI | `utoipa` (served docs), `progenitor`/`typify` (clients), `openapiv3` (spec import) |
 | Observability | `tracing` + `opentelemetry-otlp` (traces, logs, metrics); today's metric names kept |
 | Tests | `cargo-nextest`, `sqlx::test`, `testcontainers`, `wiremock`, `insta`, `proptest` |
-| Build + CI | `cargo-chef` layers, `sccache` on Garage, `mold`, musl static binaries on distroless, `cargo-deny`, `cargo-machete`, `cargo-llvm-cov` ratchet, `cargo-cyclonedx` SBOM, cosign |
+| Build + CI | `cargo-chef` layers, `sccache` on Garage, `mold`, musl static binaries on distroless (not identity while it links xmlsec), `cargo-deny` (bans `rsa`; allow-list for the two RustCrypto generations, spike g §5), `cargo-machete`, `cargo-llvm-cov` ratchet, `cargo-cyclonedx` SBOM, cosign; a Renovate rule holding tokio for Pingora, plus a smoke test that proxies one request, since a compile-only CI misses the panic |
 
 ### Frontend tooling
 
