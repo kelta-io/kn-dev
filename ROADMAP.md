@@ -468,6 +468,11 @@ Security repos (`kn-identity`, `kn-edge`, `kn-core` authz/modules paths, `kn-fil
 CODEOWNERS + required human review; never auto-merge (auto-merge has appeared on security PRs
 unasked before — check after every PR create).
 
+Licenses: `kn-protocol`, `kn-sdk-rust` and `kn-sdk-web` are **MIT**, the same as today's module
+protocol and SDKs (decided 2026-10-31, kelta-io/kelta#2131), so a third-party module in any
+language can use them. The license for core and the other repos is still open: today's platform
+is AGPL-3.0-only.
+
 ## Architecture review: stack and runtime
 
 ### Principles
