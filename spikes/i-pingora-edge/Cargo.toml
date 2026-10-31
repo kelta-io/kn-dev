@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/kn-edge-spike", "crates/upstreams", "crates/loadgen"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+publish = false
+license = "UNLICENSED"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+pingora = { version = "0.9.0", features = ["proxy"] }
+async-trait = "0.1.92"
+arc-swap = "1.9.3"
+bytes = "1"
+http = "1"
+# Pinned: tokio 1.54 asserts BufReader capacity > 0 and pingora 0.9 builds
+# `BufStream::with_capacity(0, 0, ..)` on every accepted TCP stream -> panic per connection.
+tokio = { version = "=1.53.0", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jsonwebtoken = { version = "11.1.0", default-features = false, features = ["use_pem", "rust_crypto"] }
+ppp = "2.3.0"
+thiserror = "2"
+log = "0.4"
+env_logger = "0.11"
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = "0.3"
+tokio-stream = "0.1"
+tokio-tungstenite = "0.30.0"
+hyper = { version = "1", features = ["client", "server", "http1", "http2"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "client-legacy", "server", "server-auto", "http1", "http2"] }
+http-body-util = "0.1"
+hdrhistogram = "7.6.0"
+p256 = { version = "0.13", features = ["pkcs8", "pem", "ecdsa"] }
+ipnet = "2"
+regex-lite = "0.1"
+tempfile = "3"
+rand_core = { version = "0.6", features = ["getrandom"] }
+base64 = "0.22"

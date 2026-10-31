@@ -19,7 +19,7 @@ fallback). A "no" changes the design before Phase 1 starts.
 | f | `samael` SP | SP- and IdP-initiated SSO + SLO against Keycloak | SAML lands last | — |
 | g | compatibility | decrypt today's AES-GCM ciphertexts; verify `{bcrypt}` hashes | — (blocking) | ✅ PASS — 53 formats inventoried, 47 vector-checked (rest: no crypto, dropped at cutover, or SAML → f); open: `rsa` RUSTSEC-2023-0071 for OIDC RS256 ([RESULT](../../spikes/g-crypto-compat/RESULT.md)) |
 | h | drop Redis | NATS KV sessions + revocation watch; GCRA + KV sync within ±10 % across 3 replicas | Valkey | — |
-| i | Pingora edge | WebSocket + SSE pass-through, PROXY protocol, graceful reload under load | axum + hyper proxy | — |
+| i | Pingora edge | WebSocket + SSE pass-through, PROXY protocol, graceful reload under load | axum + hyper proxy | ✅ PASS with 3 conditions — Pingora 0.9.0: WS + SSE pass-through, PROXY v1/v2 (own 288-line wrapper), 2 in-place upgrades with 0/115,200 failed requests; +0.59 ms p50 / 126 µs CPU per request; conditions: pin tokio `=1.53.0` (1.54 panics on accept), fix a 0.05–0.45 % WebSocket reset under connect bursts (Pingora upgrade race), terminate `/ws/realtime` in a separate axum listener; 17 spec decisions ([RESULT](../../spikes/i-pingora-edge/RESULT.md)) |
 | j | outbox | 1k writes/s, relay lag p99 < 100 ms, no lost event under `kill -9` | — (blocking) | — |
 | k | `pg_search` | beats `tsvector` relevance on a prod-clone sample, RLS holds, CNPG image builds | `tsvector` | — |
 | l | ids | cost of `varchar(36)` → `uuid` on a prod clone | keep `varchar(36)` | — |
