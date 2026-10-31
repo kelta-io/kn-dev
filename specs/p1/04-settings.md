@@ -1,0 +1,1548 @@
+# P1.04 — Settings service: definitions, values, precedence, cache + NATS invalidation
+
+> **Status:** ⚪ Draft
+> **Repos:** kn-core, kn-sdk-rust, kn-protocol · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
+> **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
+
+Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Short forms:
+`W/` = `kelta-worker/src/main/java/io/kelta/worker/`, `G/` = `kelta-gateway/src/main/java/io/kelta/gateway/`,
+`A/` = `kelta-auth/src/main/java/io/kelta/auth/`, `AI/` = `kelta-ai/src/main/java/io/kelta/ai/`,
+`RC/` = `kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/`, `UI/` = `kelta-ui/app/src/`,
+`MIG/` = `kelta-worker/src/main/resources/db/migration/`. Paths that start with `homelab-argo/` are
+deployment manifests in the `homelab-argo` repo at `41f0edfc` (read on 2026-10-31; cited by path
+only). Spike h is `kn-dev/spikes/h-no-redis/`.
+
+## 1. Scope
+
+Inventory rows: `core.settings.tenant-settings`, `core.settings.platform-properties`.
+
+This slice gives Kelta Next one mechanism for every runtime knob: a typed definition, values at
+five scopes, one precedence rule, an in-memory snapshot and a NATS broadcast that keeps every
+process current. It delivers:
+
+- **Two system collections**, `setting-definitions` and `setting-values`, declared in core's
+  metadata package (slice 03 format), stored by kn-core migration `NNNN_settings.sql` (the
+  migration head + 1 when this slice is built; slice 03 takes `0004`), and served by slice 03's
+  generic CRUD, history and `ConfigChanged` framework.
+- **`kn-settings`** (kn-sdk-rust): the resolver, the registry and snapshot cache, and the
+  `ConfigChanged` handler. Core, kn-edge and kn-identity resolve with this one crate, and core
+  uses it to resolve the values it sends modules (Phase 4), so resolution never differs between
+  processes.
+- **`core-settings`** (kn-core): the definition loader and checks, the value validator, the
+  database loader behind `kn-settings`, the read and write API, and the internal layers endpoint
+  that other processes load from.
+- **The core definitions this slice seeds** (§1 Seeded definitions). Slices 01, 02, 05 and 08 read
+  them instead of constants.
+- **Appendix A**: a class for every one of the 357 `property:*` items in the inventory (bootstrap,
+  setting, credential, module-owned or dropped), with the setting key, scopes, default, owner and
+  the slice or phase that introduces it.
+- **Appendix B**: today's tenant setting columns, `settings` JSON keys, feature toggles and other
+  settings stores, mapped to setting keys, with the cutover migration (Phase 7).
+
+Gate suites moved: none of the Phase 1 e2e gate. This slice adds the `platform/` drafts in
+`acceptance-drafts/p1-04/` and the "settings precedence" rows of the new-stack-only
+`metadata-contract/` suite (ROADMAP → The metadata contract).
+
+Out of scope, owned elsewhere: the generic settings editor UI (`JsonSchemaForm`, metadata contract
+item 3, Phase 2); MCP and CLI descriptors (item 4, Phase 2); Cedar policies for settings (item 10,
+Phase 2; this slice checks system permissions in the handler, like today's admin controllers);
+the `quotas` and `tiers` catalogs (Phase 2, Q8); `scheduled-jobs` rows (Phase 3); module manifest
+`settingDefinitions[]` (Phase 4); config-health rules (Phase 2); and each knob's consumer, which
+lands with the slice or module named in Appendix A.
+
+Dependencies: slice 03 (package format and loader, write pipeline, history, `ConfigChanged`,
+`ConfigRegistry`, provenance), slice 05 (outbox relay and the config stream), slice 02
+(`TenantTx`, `PlatformTx`, policies). The tier and the principal's profile are read through
+ports that slice 06 implements (Q16).
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| setting | A named, typed runtime knob: one definition plus zero or more values. |
+| definition | A `setting-definitions` row: key, JSON Schema, default, allowed scopes, exposure, permissions, owner. |
+| value | A `setting-values` row: one JSON value of one setting at one scope. |
+| scope | Where a value applies: `platform`, `tier`, `tenant`, `profile` or `user`. |
+| scope id | Which platform, tier, tenant, profile or user: `platform`, a tier id, a tenant id, a profile id or a user id. |
+| tier id | The tenant's edition: `FREE`, `PROFESSIONAL`, `ENTERPRISE` or `UNLIMITED` (R5). |
+| context | The tenant, tier, profile and user a lookup resolves for. |
+| effective value | The value the resolver returns for a setting in a context. |
+| source | Where the effective value came from: a scope and scope id, or `default`. |
+| chain | The allowed scopes of a setting in resolution order, each with its stored value or none, then the default. |
+| registry | Process-wide state: every definition, every platform value and every tier value. |
+| tenant snapshot | Per-tenant state: the tenant's tier id and every tenant value and profile value of one tenant. |
+| exposure | Who may read a setting's effective value: `client`, `admin` or `platform` (definition contract). |
+| protected | A definition flag: a tenant- or profile-scope write also needs the platform-admin grant. |
+| platform admin | A user of the system tenant whose profile grants `MANAGE_TENANTS`. Today only the system tenant's admin profile has it: new tenants' System Administrator profile omits it (`W/listener/TenantProvisioningHook.java:199-210`; `MIG/V1__baseline.sql:3351`). |
+| system tenant | `00000000-0000-0000-0000-000000000001` (slice 02 Terms, slice 03 R33). Platform values, tier values and definitions are its rows. |
+| bootstrap value | An environment variable parsed into a typed bootstrap struct (slice 01). |
+| credential | A vault entry (credentials vault, Phase 3). A secret is a credential, never a setting (kn rule 5). |
+| job row | A `scheduled-jobs` row (Phase 3): its `enabled` flag and `schedule` replace today's sweep properties. |
+
+### Definition contract (`setting-definitions`)
+
+`setting-definitions` is a package collection (slice 03 package format): table
+`setting_definition`, tenancy `shared`, kind `config`, `readOnly: true`, natural key `key`. Its
+rows belong to the system tenant, so every tenant reads them and none writes them (slice 02
+shared system rows). `migrate` step 1 seeds them from
+`kn-core/metadata/system/records/setting-definitions.json` with provenance `core` (slice 03
+apply rule). Module manifests add theirs in Phase 4 (protocol v2 `settingDefinitions[]`) and
+system modules in Phase 1 through Q5. Over the API they are read-only.
+
+| Field | Field type | Rule |
+|---|---|---|
+| `key` | `STRING` ≤ 128, unique | Natural key. Pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*){1,7}$`. The first segment is the namespace. Core owns the namespaces `api`, `audit`, `cache`, `credentials`, `db`, `events`, `flows`, `history`, `jobs`, `modules`, `platform`, `query`, `scripts`, `security`, `service`, `settings`, `telemetry`, `tenancy`, `ui`, `users`. A module's keys start with its module id without the `kn-` prefix (`edge.`, `identity.`, `notify.`, …). |
+| `label` | `STRING` ≤ 200 | Required. |
+| `description` | `STRING` ≤ 2000 | |
+| `category` | `STRING` ≤ 100 | Required. Groups settings for search and the editor (`db`, `identity.sessions`, …). |
+| `schema` | `JSON` | Required. A JSON Schema 2020-12 document, only the subset below. |
+| `default` | `JSON` (column `default_value`) | Required. Must pass `schema`. |
+| `allowedScopes` | `JSON` | Required. A non-empty array of distinct scope names. Order is ignored; resolution order is fixed. |
+| `exposure` | `STRING`, enum `client` / `admin` / `platform` | `client`: any signed-in user of the tenant reads the effective value (`/api/me/settings`). `admin`: callers with `VIEW_SETUP`. `platform`: platform admins only. |
+| `writePermission` | `STRING` ≤ 100 | Default `CUSTOMIZE_APPLICATION`. A system permission name. Needed for tenant- and profile-scope writes. |
+| `userEditable` | `BOOLEAN` | Default false. When true and `user` is allowed, a user may write their own user value. |
+| `protected` | `BOOLEAN` | Default false. When true, tenant- and profile-scope writes also need `MANAGE_TENANTS`. |
+| `secret` | `BOOLEAN` | Must be false. A definition with `secret: true` is refused (C8). |
+| `restartRequired` | `BOOLEAN` | Must be false. A definition with `restartRequired: true` is refused (C8, C17). |
+| `owner` | `STRING`, system-maintained | `core` or `module:<id>`. Set by the loader from the package's origin, never from the package body; equal to the record's provenance (metadata contract item 8). |
+
+Allowed JSON Schema keywords: `type` (a single type or a type array, where `null` may appear),
+`enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
+`minLength`, `maxLength`, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the
+kn format `cidr`), `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`,
+`additionalProperties`, `title`, `description`, `examples`, and `x-kn-` annotations for the
+editor. Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`,
+`patternProperties`, …) is refused, so the generic editor can render every setting (Q11).
+Durations and sizes are integers whose key ends in the unit: `-ms`, `-seconds`, `-minutes`,
+`-hours`, `-days` or `-bytes` (C15).
+
+Definition checks. A validator hook bound to `setting-definitions` (slice 03 write-pipeline
+stage 8) runs them on every apply, and slice 03's package checks run the same function at build
+time. `migrate` reports every failing definition before it fails (`FAILED` lines, non-zero exit,
+slice 03 `migrate` step 1):
+
+1. `key` matches the pattern and sits in a namespace its owner may use.
+2. `schema` uses only allowed keywords and is itself valid.
+3. `default` passes `schema`.
+4. `secret` and `restartRequired` are false.
+5. `allowedScopes` is non-empty and holds only the five scopes.
+6. A key that already exists with a different owner is refused (a module cannot take over a core
+   key, or another module's key).
+
+A definition its package no longer has is reported `ORPHANED` and stays (slice 03 apply rule:
+nothing is deleted on upgrade). It keeps resolving, so a process still on the previous version
+works during a rolling upgrade. Removing it for good is an explicit kn-core migration, or the
+module's uninstall (Phase 6 removal decisions).
+
+### Value contract (`setting-values`)
+
+`setting-values` is a package collection: table `setting_value`, tenancy `tenant`, kind
+`config`, natural key `["scope", "scopeId", "key"]`. Tenant, profile and user values are rows of
+their tenant. Platform values and tier values are rows of the system tenant (Q1), so the slice 02
+`tenant_isolation` policy keeps them away from every other tenant, and slice 03's rule for
+system-tenant changes ("a change for all tenants") applies to them unchanged.
+
+| Field | Field type | Rule |
+|---|---|---|
+| `id` | id (UUIDv7) | Primary key (slice 03 stage 9). |
+| `tenantId` | tenant column | The bound tenant (slice 03 stage 3). The system tenant for `platform` and `tier` values. |
+| `scope` | `STRING`, enum `platform` / `tier` / `tenant` / `profile` / `user`, immutable | Required. |
+| `scopeId` | `STRING` ≤ 64, immutable | Required. `platform` for the platform value; the tier id; the tenant id (equal to `tenantId`); a profile id or a user id of `tenantId`. |
+| `key` | `STRING` ≤ 128, immutable | Required. A defined key whose `allowedScopes` holds `scope`. |
+| `value` | `JSON` | Required. Passes the definition's `schema`. At most `settings.value-max-bytes` bytes as compact JSON. |
+| `createdAt`, `updatedAt`, `createdBy`, `updatedBy` | audit fields | Implicit, as every system collection (slice 03 R2). |
+
+A write to an existing natural key replaces the value. Every committed write gets a metadata
+version and a `ConfigChanged` from slice 03 (history and broadcast come with `kind: config`).
+
+Write checks, in this order. The `/api/admin/settings` and `/api/me/settings` handlers run
+steps 1–5 before they call the write pipeline. On generic CRUD the route check (slices 08 and
+10) first requires `VIEW_SETUP` for any `setting-values` write, so a caller without setup access
+is refused before the body is read; then a validator hook bound to `setting-values` runs the same
+function. The first failing check decides the response (error
+table below), except that step 6 reports every failing schema keyword in one response:
+
+1. The caller is signed in.
+2. The key exists. For `/api/me/settings/{key}` it must also be `client` and `userEditable`.
+3. The scope is in `allowedScopes`.
+4. The caller holds the permission for the scope (read and write API contract). The body is
+   not read before this check (R2).
+5. The scope id exists: the tier id is one of the four, exactly as stored (upper case); the
+   profile or user belongs to the caller's tenant.
+6. The value is at most `settings.value-max-bytes` bytes, then passes the schema.
+7. The write, its metadata version and its `ConfigChanged` outbox row commit in one
+   transaction (slice 03 stages 10–13).
+
+### Storage (kn-core migration `NNNN_settings.sql`)
+
+Slice 02 owns `0001`–`0003` and slice 03 takes `0004`; this slice adds the next number when it
+is built. Id types follow slice 02's baseline (`varchar(36)` today, spike l). The package
+collection files declare the same columns; slice 03's package checks compare the two.
+
+```sql
+CREATE TABLE setting_definition (
+  id                varchar(36) PRIMARY KEY,
+  tenant_id         varchar(36) NOT NULL REFERENCES tenant(id)
+                      CHECK (tenant_id = '00000000-0000-0000-0000-000000000001'),
+  key               text NOT NULL UNIQUE,
+  label             text NOT NULL,
+  description       text NOT NULL DEFAULT '',
+  category          text NOT NULL,
+  schema            jsonb NOT NULL,
+  default_value     jsonb NOT NULL,
+  allowed_scopes    jsonb NOT NULL CHECK (jsonb_typeof(allowed_scopes) = 'array'
+                      AND jsonb_array_length(allowed_scopes) > 0),   -- names checked by the hook
+  exposure          text NOT NULL CHECK (exposure IN ('client','admin','platform')),
+  write_permission  text NOT NULL DEFAULT 'CUSTOMIZE_APPLICATION',
+  user_editable     boolean NOT NULL DEFAULT false,
+  protected         boolean NOT NULL DEFAULT false,
+  secret            boolean NOT NULL DEFAULT false CHECK (NOT secret),
+  restart_required  boolean NOT NULL DEFAULT false CHECK (NOT restart_required),
+  owner             text NOT NULL CHECK (owner = 'core' OR owner LIKE 'module:%'),
+  created_at        timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  created_by        varchar(36), updated_by varchar(36)
+);
+-- RLS: slice 02's shared-system-rows policy (FOR SELECT for every tenant, no tenant writes).
+
+CREATE TABLE setting_value (
+  id          varchar(36) PRIMARY KEY,
+  tenant_id   varchar(36) NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+  scope       text NOT NULL CHECK (scope IN ('platform','tier','tenant','profile','user')),
+  scope_id    text NOT NULL,
+  key         text NOT NULL,
+  value       jsonb NOT NULL,           -- JSON null is a value; SQL NULL is never stored
+  created_at  timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  created_by  varchar(36), updated_by varchar(36),
+  UNIQUE (tenant_id, scope, scope_id, key),
+  CHECK (scope NOT IN ('platform','tier') OR tenant_id = '00000000-0000-0000-0000-000000000001'),
+  CHECK (scope <> 'platform' OR scope_id = 'platform'),
+  CHECK (scope <> 'tier'     OR scope_id IN ('FREE','PROFESSIONAL','ENTERPRISE','UNLIMITED')),
+  CHECK (scope <> 'tenant'   OR scope_id = tenant_id)
+);
+-- RLS: slice 02's tenant_isolation policy (pinned, fail-closed form). The unique index leads with
+-- tenant_id, so a tenant snapshot load is one index range scan.
+```
+
+The tier CHECK lists today's four tiers; the Phase 2 `tiers` catalog replaces it with a
+reference (Q7). Profile and user scope ids are checked by write-check step 5, not by a foreign
+key, because one column holds ids of several tables. A deleted profile or user removes its
+values in the same transaction (slice 06 hook).
+
+### Resolution contract
+
+```text
+effective(key, context):
+  definition = registry.definition(key)               -- unknown key: NotFound
+  for scope in [user, profile, tenant, tier, platform]:
+    if scope not in definition.allowedScopes: continue
+    id = context.id(scope)                            -- none: skip (e.g. no user)
+    if id is none: continue
+    if a value exists at (scope, id, key):
+      return (value, source = {scope, scopeId: id})
+  return (definition.default, source = {scope: "default"})
+```
+
+- The order is fixed. A definition can only narrow it with `allowedScopes`.
+- A value replaces the whole value below it. Objects and arrays never merge (C2).
+- No value means inherit. A stored JSON `null` is a value, and only a schema that allows `null`
+  accepts it (C13).
+- The context comes from the request: the tenant from the `TenantTx` binding, the tier from the
+  tenant's edition through the `TenantTierSource` port (blank or unknown → `PROFESSIONAL`, R5),
+  the profile and user from the principal. A module's service principal has no profile or user.
+- With no tenant bound (migrate job, platform jobs), only `platform` and the default apply.
+- Values of the system tenant at scope `tenant`, `profile` or `user` apply to the system tenant
+  only, like any tenant's. Only its `platform` and `tier` rows apply to every tenant.
+
+### Cache and invalidation contract
+
+The settings caches follow slice 03's `ConfigChanged` contract (registry rule, startup, missed
+events, idempotency, local echo); this section adds what is specific to settings.
+
+- **Registry.** Definitions, platform values and tier values, in one immutable map held by a
+  `ConfigRegistry` (slice 03). A slice 01 startup task subscribes, then loads it (core: under
+  `PlatformTx`; kn-edge and kn-identity: through the internal layers endpoint); the process is
+  not ready until it has loaded once. Before that, a lookup of a
+  core key returns the default compiled into the binary (core's metadata package is embedded,
+  slice 03) with source `default`.
+- **Tenant snapshot.** One tenant's tier id, tenant values and profile values, in a `moka` cache
+  keyed by tenant id: capacity `settings.cache.max-tenants`, time to live
+  `cache.backstop-ttl-seconds`. The first lookup for a tenant loads it (core: in that tenant's
+  `TenantTx`) with single flight (one query; concurrent lookups wait for the same load).
+- **User values.** A `moka` cache keyed by (tenant id, user id): capacity
+  `settings.cache.max-users`, same time to live. A user with no values caches an empty map.
+- **Lookups are memory only.** A hit does no I/O and does not await (latency budget).
+- **Rule 3.** Only two code paths change the caches: `apply(&ConfigDelivery, …)` (slice 03),
+  which removes entries or replaces the registry, and the read-through loader, which only fills
+  an absent entry. The cache types expose no other mutating method, so a request handler cannot
+  change them (a compile-fail test checks this, C9).
+- **Events.** Slice 03's generic `ConfigChanged`, enqueued by write-pipeline stage 12 in the
+  write's transaction, ids only. The settings handler is bound in `main()` to three collections:
+
+  | Subject | Sent when | The handler |
+  |---|---|---|
+  | `kn.config.setting-values.changed.<tenantId>` | a tenant, profile or user value of that tenant changes | drops that tenant's snapshot and its user entries |
+  | `kn.config.setting-values.changed.<system tenant id>` | a platform or tier value changes (or a value of the system tenant itself) | reloads the registry; drops the system tenant's snapshot and user entries |
+  | `kn.config.setting-definitions.changed.<system tenant id>` | `migrate` applies a definition | reloads the registry |
+  | `kn.config.tenants.changed.<tenantId>` | a tenant row changes, for example its edition | drops that tenant's snapshot, because the snapshot holds the tier id |
+  | (a `reloaded` delivery, slice 03 "missed events") | the consumer reconnected or saw a sequence gap | drops every snapshot and user entry; reloads the registry |
+
+  Every process with a settings cache receives them as a broadcast, not a queue group: every
+  core replica, kn-edge and kn-identity. Consumers reload from the database, so an event never
+  carries a value and event order does not matter.
+- **Stale fill guard.** Each tenant has an epoch counter. `apply` increments it before it
+  removes the entry. A load that started under an older epoch drops its result and loads again,
+  so a load that raced a write never sticks (C12).
+- **Read-after-write.** After the write commits, the writing request calls `apply` with
+  `local_echo(receipt)` (slice 03), so the next read on this pod already sees the value. The
+  later NATS delivery of the same event is skipped by its `eventId` (slice 03 idempotency).
+- **Reconnect.** A NATS reconnect produces the `reloaded` delivery, because events sent while
+  disconnected are lost (`kn-dev/spikes/h-no-redis/RESULT.md:154-158`, `:259`).
+- **Backstop.** Entries expire after `cache.backstop-ttl-seconds` (600); the registry reloads on
+  the same period. A lost event is therefore stale for at most that long.
+- **Bootstrapping the loader.** The loader's own transactions take `db.*` timeouts from the
+  registry's platform layer, else the compiled-in default, never from a tenant snapshot.
+- Changing `settings.cache.max-tenants` or `settings.cache.max-users` rebuilds that cache empty.
+
+### Read and write API contract
+
+| Method | Path | Caller needs | Does |
+|---|---|---|---|
+| GET | `/api/me/settings` | signed in (portal users included) | Effective values of every `client` setting for the caller. Optional `filter[key][in]=a,b`. |
+| GET | `/api/me/settings/{key}` | signed in | One `client` setting. Any other key: 404 `NOT_FOUND`, so admin keys cannot be probed. |
+| PUT, DELETE | `/api/me/settings/{key}` | signed in; the setting is `client`, `userEditable` and allows `user` | The caller's own user value. |
+| GET | `/api/admin/settings` | `VIEW_SETUP` | Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition. Filters `filter[key][in]`, `filter[category][eq]`. |
+| GET | `/api/admin/settings/{key}` | `VIEW_SETUP`; a platform admin for `platform` exposure (anyone else: 404) | One setting with its `chain`. `?profileId=` and `?userId=` preview those scopes. |
+| PUT, DELETE | `/api/admin/settings/{key}/tenant` | `writePermission`; plus `MANAGE_TENANTS` when `protected` | The tenant value. |
+| PUT, DELETE | `/api/admin/settings/{key}/profiles/{profileId}` | `writePermission`; plus `MANAGE_TENANTS` when `protected` | A profile value. |
+| PUT, DELETE | `/api/admin/settings/{key}/users/{userId}` | `MANAGE_USERS` | A user value. |
+| PUT, DELETE | `/api/admin/settings/{key}/tiers/{tier}` | platform admin | A tier value (a system-tenant row). |
+| PUT, DELETE | `/api/admin/settings/{key}/platform` | platform admin | The platform value (a system-tenant row). |
+| GET | `/api/setting-definitions`, `/api/setting-definitions/{id}` | `VIEW_SETUP` | Generic read (slice 03). Writes answer 403 `READ_ONLY_COLLECTION`. |
+| GET, POST, PATCH, DELETE | `/api/setting-values`, `/api/setting-values/{id}` | reads: `VIEW_SETUP`; writes: `VIEW_SETUP` at the route check, then as the matching `/api/admin/settings` write | Generic CRUD (slice 03) with the same write checks. A `platform` or `tier` row answers 403 `FORBIDDEN` unless the caller is a platform admin. Reads leave out values of `platform`-exposure settings for anyone but a platform admin. |
+| GET, POST | `/api/setting-values/{id}/_history`, `/_history/{version}`, `/_diff`, `/_revert` | as a read of the value; `_revert` as a write | Slice 03 history (metadata contract item 5): who changed a setting, when, and from what. |
+
+`admin` and `me` are already reserved first segments under `/api`
+(`W/interceptor/GatewayStaticRoutes.java:35-39`), so no tenant collection can shadow these paths.
+Portal users never reach `/api/admin/**` (R13). Tenant, profile and user writes act on the
+caller's own tenant; there is no tenant id in the path (R4). Platform and tier writes act on rows
+of the system tenant, so only a platform admin, who is a user of the system tenant, can make
+them.
+
+Write body: `{"data": {"type": "setting-values", "attributes": {"value": <JSON>}}}`. A `PUT`
+answers `200` with the same document a `GET` of that setting returns (read-after-write, R9). A
+`DELETE` answers `204`, also when nothing was stored.
+
+Read document (`GET /api/admin/settings/query.page-size.default?profileId=…`):
+
+```json
+{
+  "data": {
+    "type": "effective-settings",
+    "id": "query.page-size.default",
+    "attributes": {
+      "key": "query.page-size.default",
+      "value": 50,
+      "source": {"scope": "tenant", "scopeId": "<tenant id>"},
+      "chain": [
+        {"scope": "profile",  "scopeId": "<profile id>", "set": false},
+        {"scope": "tenant",   "scopeId": "<tenant id>",  "set": true, "value": 50},
+        {"scope": "tier",     "scopeId": "PROFESSIONAL", "set": false},
+        {"scope": "platform", "scopeId": "platform",     "set": true, "value": 25},
+        {"scope": "default",  "value": 20}
+      ],
+      "definition": {
+        "label": "Default page size", "description": "…", "category": "query",
+        "schema": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "default": 20, "allowedScopes": ["platform", "tier", "tenant", "profile", "user"],
+        "exposure": "client", "writePermission": "CUSTOMIZE_APPLICATION",
+        "userEditable": true, "protected": false, "owner": "core"
+      }
+    }
+  },
+  "meta": {"requestId": "…"}
+}
+```
+
+`/api/me/settings` items carry `key`, `value` and `source` only. The `chain` lists only allowed
+scopes, in resolution order, then the default. Scopes the context has no id for (no `userId`
+given) are left out.
+
+Errors (envelope as slice 08 defines it; `meta.requestId` on every error):
+
+| Case | Status | `code` | `source` | `meta.constraint` |
+|---|---|---|---|---|
+| not signed in | 401 | `UNAUTHORIZED` | — | — |
+| unknown key; on `/api/me/settings` a key that is not `client` (and, for a write, not `userEditable` or without the `user` scope); on `/api/admin/settings` a `platform`-exposure key for anyone but a platform admin | 404 | `NOT_FOUND` | `parameter: key` | — |
+| scope not in `allowedScopes` | 400 | `SCOPE_NOT_ALLOWED` (new) | `parameter: scope` | — |
+| tier id not one of the four | 400 | `VALIDATION_FAILED` | `parameter: tier` | `enum` |
+| profile or user not in the caller's tenant | 404 | `NOT_FOUND` | `parameter: profileId` / `userId` | — |
+| caller lacks the permission | 403 | `FORBIDDEN` | — | — |
+| body is not a JSON:API document with `attributes.value` | 400 | `INVALID_PAYLOAD` | — | — |
+| value larger than `settings.value-max-bytes` | 400 | `VALIDATION_FAILED` | `pointer: /data/attributes/value` | `maxBytes` (new) |
+| value fails the schema (one error per failing keyword) | 400 | `VALIDATION_FAILED` | `pointer: /data/attributes/value` + the instance location | see below |
+| write to `setting-definitions` | 403 | `READ_ONLY_COLLECTION` | — | — |
+| generic CRUD with a `platform` or `tier` row by anyone but a platform admin | 403 | `FORBIDDEN` | `pointer: /data/attributes/scope` | — |
+
+Schema keyword → `meta.constraint`: `type` → `type`, or `nullable` when the value is `null`;
+`enum`, `const` → `enum`; `minimum`, `exclusiveMinimum` → `minValue`; `maximum`,
+`exclusiveMaximum` → `maxValue`; `minLength`, `maxLength`, `pattern` → the same name; `format`,
+`multipleOf`, `required`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems` → the same
+name (new constraint values). `meta.setting` carries the key. Example: a value `"abc"` for an
+integer setting gives pointer `/data/attributes/value`, constraint `type`; an item `5` in an array
+setting whose items need minimum 10 gives pointer `/data/attributes/value/2`, constraint
+`minValue`.
+
+### Internal layers endpoint and the `kn-settings` client
+
+kn-edge and kn-identity run their own request paths and have no database access to core's
+tables. They load through core:
+
+- `GET /internal/settings/layers?prefix=edge.&prefix=identity.` → the definitions with those key
+  prefixes, their platform values and tier values.
+- `GET /internal/settings/layers?tenantId=<id>&prefix=…` → also that tenant's tier id, tenant
+  values and profile values.
+- `GET /internal/settings/users/{userId}?tenantId=<id>&prefix=…` → that user's values.
+
+The endpoint is internal only (never routed by the edge) and authenticated as every internal call
+(Q6). `kn-settings` loads through it, caches exactly as core does, subscribes to the same
+subjects and resolves with the same code. A process asks only for the prefixes it owns plus the
+`client` core settings it needs. Platform and tenant modules do not cache settings: under
+protocol v2 core sends each invocation the module's resolved values (ROADMAP → Module protocol
+v2), and core resolves them with the same crate (Phase 4). Contracts in kn-protocol (§7).
+
+### Seeded definitions (this slice)
+
+All `owner: core`, seeded from `records/setting-definitions.json`. Defaults equal today's values
+(cited) or slice 01 / 02 proposals.
+
+| Key | Schema | Default | Scopes | Exposure | Read by | Origin |
+|---|---|---|---|---|---|---|
+| `db.tenant-tx.statement-timeout-ms` | integer 100–600000 | 30000 | P T N, protected | admin | kn-db `begin_tenant` | slice 02 Q5 |
+| `db.platform-tx.statement-timeout-ms` | integer 100–3600000 | 120000 | P | platform | kn-db `begin_platform` | slice 02 Q5 |
+| `db.idle-in-transaction-timeout-ms` | integer 1000–600000 | 60000 | P | platform | kn-db | slice 02 Q5 |
+| `db.migrate.lock-timeout-ms` | integer 100–600000 | 10000 | P | platform | `kn-core migrate` (reads it once the settings migration is applied, else the default) | slice 02 Q5 |
+| `db.pool.acquire-timeout-ms` | integer 100–120000 | 20000 | P | platform | kn-db pool acquire | `spring.datasource.hikari.connection-timeout` |
+| `service.shutdown.drain-delay-ms` | integer 0–60000 | 5000 | P | platform | kn-service | slice 01 Q4 |
+| `service.shutdown.deadline-ms` | integer 1000–300000 | 30000 | P | platform | kn-service | slice 01 Q4; keep below the pod grace period (slice 01 Q12) |
+| `service.health.check-timeout-ms` | integer 100–30000 | 2000 | P | platform | kn-service | slice 01 Q4 |
+| `service.startup.backoff-initial-ms` | integer 100–60000 | 1000 | P | platform | kn-service | slice 01 Q4 (today 2000, Q13) |
+| `service.startup.backoff-max-ms` | integer 1000–300000 | 30000 | P | platform | kn-service | slice 01 Q4; `kelta.gateway.bootstrap-retry.max-delay-ms` |
+| `service.log-filter` | string, `tracing` EnvFilter syntax, at most 1024 characters | `info` | P | platform | kn-telemetry (reloadable filter) | slice 01 Q8; `KN_LOG` stays a startup override |
+| `telemetry.traces.sample-ratio` | number 0–1 | 1.0 | P | platform | kn-telemetry | `management.tracing.sampling.probability` |
+| `cache.backstop-ttl-seconds` | integer 10–86400 | 600 | P | platform | every NATS-invalidated cache | `W/cache/WorkerCacheManager.java:50` (10 min); spike h |
+| `query.page-size.default` | integer 1–1000 | 20 | P T N R U, `userEditable` | client | slice 08 (clamped to `query.page-size.max-http`) | `RC/query/Pagination.java:38` |
+| `query.page-size.max-http` | integer 1–1000 | 200 | P T | client | slice 08 | `RC/query/Pagination.java:62` |
+| `query.page-size.max-internal` | integer 1–10000 | 1000 | P | platform | slice 08 | `RC/query/Pagination.java:50` |
+| `settings.value-max-bytes` | integer 1024–1048576 | 65536 | P | platform | this slice | new (C19) |
+| `settings.cache.max-tenants` | integer 100–1000000 | 10000 | P | platform | this slice | new |
+| `settings.cache.max-users` | integer 100–10000000 | 100000 | P | platform | this slice | new |
+
+Scopes: P platform, T tier, N tenant, R profile, U user. Cross-setting rules (a default page size
+above the HTTP maximum) are not schema rules: the consumer clamps.
+
+### Latency budget
+
+| Path | Budget (p99) | Checked by |
+|---|---|---|
+| Warm lookup (registry or snapshot hit) | ≤ 2 µs, no I/O, no await | `kn_settings::bench::resolve_warm` (criterion, CI gate) |
+| Cold tenant snapshot load, 1,000 values in the tenant | ≤ 20 ms | `core_settings::it::cold_load_p99` |
+| Write commit → new value visible in every subscribed process | ≤ 1 s | `settings-propagation.sh`; `core_settings::it::two_instances_see_write_within_budget`. Spike h measured 3 ms p99 staleness with invalidation (`kn-dev/spikes/h-no-redis/RESULT.md:243-245`); spike j's relay target is p99 < 100 ms (ROADMAP → Phase 0, spike j). |
+| `GET /api/me/settings/{key}` inside core | ≤ 5 ms | Phase 7 replay |
+| Settings reads on any request | ≤ 1 % of that endpoint's p50 | Phase 7 compare (ROADMAP → Risks, "Settings / catalog resolution") |
+
+## 2. Behavior to keep
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | A tenant's settings are stored per tenant, survive restarts and read back exactly as written: JSON strings, numbers, booleans, arrays and objects keep their types. | `UI/hooks/useTenantSettings.ts:50-73`; `RC/model/system/CoreSystemCollections.java:42-43`; `MIG/V1__baseline.sql:2532-2556` (`settings jsonb`) |
+| R2 | A caller without the required permission cannot change a tenant-level setting. The answer is `403` and nothing is stored. The permission is checked before the body is validated. | `G/authz/RouteAuthorizationFilter.java:328-339`; `W/controller/GovernorLimitsController.java:94-113`, `:195`, `:235` |
+| R3 | An anonymous caller never reads a setting. The anonymous `/api/tenants` view carries only `name` and `slug`: never settings, limits, edition or the IP allowlist. | `G/authz/RouteAuthorizationFilter.java:505-528`, `:551-555` |
+| R4 | A signed-in caller sees only its own tenant. A request for another tenant's row answers `404`, not `403`, so it does not confirm the id exists. Settings of one tenant never appear in another. | `G/authz/RouteAuthorizationFilter.java:341-351`, `:486-503` |
+| R5 | The tier is the tenant's edition: `FREE`, `PROFESSIONAL`, `ENTERPRISE` or `UNLIMITED`, default `PROFESSIONAL`. A blank or unknown edition, and a tenant with no row, resolve as `PROFESSIONAL`. | `RC/model/system/CoreSystemCollections.java:34-37`; `W/service/TenantTierQuotas.java:18-32`; `W/controller/GovernorLimitsController.java:290-296` |
+| R6 | A tier change names one of the four tiers. A missing or blank tier answers `400`, title `Missing tier`, code `MISSING_TIER`; an unknown one answers `400`, title `Invalid tier`, code `INVALID_TIER`. The value is trimmed and case-insensitive. The permission check runs first. | `W/controller/GovernorLimitsController.java:190-209`; `kelta-platform/runtime/runtime-jsonapi/src/main/java/io/kelta/jsonapi/JsonApiResponseBuilder.java:126-135` (code derived from the title) |
+| R7 | A lower scope's value wins over a higher scope's value key by key; a key without a lower value keeps the higher one. Today this holds for tenant overrides over tier defaults, for a tenant's alert webhook over the platform fallback, and for a tenant's AI config over the global row. | `W/service/TenantTierQuotas.java:144-158`; `W/service/availability/WebhookAlertSender.java:106-121`; `AI/controller/AiConfigController.java:27-38` |
+| R8 | A change is visible on every pod at the next read. The writer evicts its own cache and broadcasts `kelta.config.feature.changed.<tenantId>`; every worker pod evicts on that subject. Without an event, a cached value lives at most 10 minutes. | `W/controller/GovernorLimitsController.java:216-217`, `:241-248`; `W/listener/SystemFeatureCacheInvalidationListener.java:36-56`; `W/config/NatsSubscriptionConfig.java:174-176`; `W/cache/WorkerCacheManager.java:50` |
+| R9 | A write answers with the new state (read-after-write on the writing pod). | `W/controller/GovernorLimitsController.java:216-220`, `:250-251` |
+| R10 | Seeded defaults equal today's code defaults, except where Appendix A says otherwise. | the `application.yml` files and `@Value` defaults cited per item in Appendix A |
+| R11 | Feature toggles are tier defaults with tenant overrides. `FREE` has `aiEnabled` and `telehealthEnabled` false; the other tiers have them true. `GET /api/governor-limits` reports `aiEnabled` after the merge. With AI off, AI chat answers `403` `AI_DISABLED`. | `W/service/TenantTierQuotas.java:62-141`; `W/controller/GovernorLimitsController.java:170`; `AI/filter/TokenLimitFilter.java:51-58` |
+| R12 | The map style defaults to `mapbox/dark-v11` when none is set. | `kelta-web/packages/components/src/detail/AddressMap.tsx:92` |
+| R13 | Portal users never reach `/api/admin/**`. | `G/authz/RouteAuthorizationFilter.java:286-292` |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | Every configuration property becomes a bootstrap value, a setting, a credential, a module-owned setting or credential, or nothing, as Appendix A lists. | Operators: yes (environment variables go away; values move to the settings API). Clients: no | kn rules 1 and 6; ROADMAP → Unified settings |
+| C2 | One precedence chain for every setting: user → profile → tenant → tier → platform → default, narrowed per definition. A value replaces the whole value below it; nothing merges. | yes: new scopes (profile, user, platform values in the database) | Today each feature has its own two-level fallback (R7) |
+| C3 | Only defined keys can hold values. An unknown key answers `404`. A value is validated against the definition's JSON Schema; failures answer `400` `VALIDATION_FAILED` with a pointer and a constraint. Today `tenant.settings` accepts any JSON. | yes | A free-form bag has no schema, no per-key permission and no editor (`RC/model/system/CoreSystemCollections.java:42-43`) |
+| C4 | A value at a scope the definition does not allow answers `400` `SCOPE_NOT_ALLOWED`. | yes (new error code) | Allowed scopes are part of each definition (ROADMAP → Unified settings) |
+| C5 | Write permission is per definition: `writePermission` (default `CUSTOMIZE_APPLICATION`) for tenant and profile values, plus `MANAGE_TENANTS` when `protected`, `MANAGE_USERS` for other users' values, the platform-admin grant for tier and platform values. Today a write of `tenant.settings` through `/api/tenants/{id}` needs `MANAGE_TENANTS`, so a tenant's own admin cannot set its map token; only the portal-auth endpoint has its own gate, `MANAGE_USERS` (`W/controller/PortalAuthSettingsController.java:48`). `identity.direct-login.enabled` has platform scope only (Q20). | yes | `G/authz/RouteAuthorizationFilter.java:328-339`; the map page says "tenant admins" but demands `MANAGE_TENANTS` (`UI/App.tsx:1245-1256`) |
+| C6 | New read API: `/api/me/settings` (effective `client` values for the caller) and `/api/admin/settings` (definition, effective value, source and chain). | yes (new endpoints) | The roadmap asks for "GET effective value + where it came from" |
+| C7 | The `tenants.settings` and `users.settings` attributes are removed (slice 06). Their content moves to setting values and credentials at cutover (Appendix B). | yes: `GET /api/tenants/{id}` no longer returns `settings` | Q3; `users.settings` has no reader (only `W/controller/DelegatedUserAdminController.java:304` strips it) |
+| C8 | Secrets are never settings. A definition with `secret: true` or `restartRequired: true` is refused at load. The secret paths of today's `tenant.settings` (`email.smtp.password`, `push.fcm.privateKey`, `push.apns.authKey`) become credentials and are never served. | yes: those values are no longer readable | kn rule 5; today any signed-in user of the tenant can read the whole bag (reference finding) |
+| C9 | Every value write runs slice 03's write pipeline: a metadata version and a `ConfigChanged` through the outbox, in the write's transaction. `ConfigRegistry::apply` and the read-through fill are the only code that changes the settings caches. Today a governor write evicts its own pod, then publishes outside any transaction (`W/controller/GovernorLimitsController.java:216-217`). | no | kn rules 3 and 8 |
+| C10 | Every process with a settings cache receives every change: core replicas, kn-edge and kn-identity; modules get fresh values on each invocation. A tenant's edition change drops its snapshot everywhere. Today the gateway learns of a tier change only through a `tenants` record event, which the tier write does not publish (only the limits write does). | yes: a tier change reaches the edge's budget within the latency budget | `W/controller/GovernorLimitsController.java:216-217`, `:246`; `G/listener/SystemCollectionRouteListener.java:65-69` |
+| C11 | Every NATS reconnect flushes tenant snapshots and reloads the registry; a backstop TTL of `cache.backstop-ttl-seconds` (600) bounds a lost event. | no | spike h (`kn-dev/spikes/h-no-redis/RESULT.md:154-158`, `:317-319`) |
+| C12 | A cache load that raced a write never sticks (per-tenant epoch). | no | Rule 3 with read-through caches |
+| C13 | Delete means inherit, and `DELETE` is idempotent (`204`). A JSON `null` is stored only when the schema allows `null`; otherwise `400` constraint `nullable`. Today a `null` override is silently ignored. | yes | `W/service/TenantTierQuotas.java:151-155` |
+| C14 | One row per value. Concurrent writes to different settings never lose each other. Today the UI rewrites the whole `settings` bag, so two concurrent edits of different keys lose one. | yes | `UI/hooks/useTenantSettings.ts:61-73` |
+| C15 | Durations and sizes are integers with the unit in the key (`-ms`, `-seconds`, `-days`, `-bytes`), not Spring strings (`8h`, `PT2H`, `30s`, `10MB`). Lists are JSON arrays, not comma-separated strings. | Operators: yes | One term per thing; JSON Schema can bound integers |
+| C16 | Latency budget (§1) holds, and lookups never do I/O on the request path. | no | ROADMAP → Risks |
+| C17 | Platform operational knobs become live platform settings: database timeouts (slice 02 Q5), shutdown and health timings (slice 01 Q4), the log filter (slice 01 Q8), the trace sample ratio, the pool acquire timeout, pagination clamps. Values that cannot change live (pool sizes, listen port, addresses needed to reach core) stay bootstrap. | Operators: yes | kn rule 6; `restartRequired` is always false |
+| C18 | Map settings work: `ui.map.access-token` and `ui.map.style` are `client` settings the map component reads (Phase 2). Today the saved `map.*` values are never read; the component uses build-time variables only. | yes (from Phase 2) | `kelta-web/packages/components/src/detail/AddressMap.tsx:86-92`; no caller passes `mapboxToken` |
+| C19 | A value is at most `settings.value-max-bytes` (64 KiB) as compact JSON. Today `tenant.settings` has no size limit. | yes | Snapshots are held in memory |
+| C20 | `setting-definitions` is read-only over the API (`403` `READ_ONLY_COLLECTION`). Generic CRUD on `setting-values` accepts `platform` and `tier` rows only from a platform admin; anyone else gets `403` `FORBIDDEN`. | yes | Definitions come from packages (provenance); platform and tier values apply to every tenant |
+| C21 | kn-edge and kn-identity load settings through `/internal/settings/layers` and resolve with the shared `kn-settings` crate; modules receive resolved values per invocation (Phase 4). | no | One resolver; no database access to core tables outside core |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| `kelta.config.feature.changed.<tenantId>` and `FeatureChangedPayload` | Replaced by slice 03's generic `ConfigChanged` on `setting-values` and `tenants`. Only the worker's own cache listens; the gateway listener its Javadoc names does not exist. No external poller uses it. | `W/listener/SystemFeatureEventPublisher.java:13-27`; `W/config/NatsSubscriptionConfig.java:174-176`; no `FeatureCacheInvalidationListener` in `G/` |
+| The free-form `tenant.settings` bag (unknown keys round-trip) | Replaced by defined settings (C3, C7). Unknown keys found at cutover are reported (Q4). | `RC/model/system/CoreSystemCollections.java:42-43` |
+| `users.settings` | No reader; the only code that touches it strips it from a write. | `RC/model/system/CoreSystemCollections.java:101`; `W/controller/DelegatedUserAdminController.java:304` |
+| The `map.token` / `map.style` keys as stored today | Never read (C18); they become `ui.map.*` at cutover. | `kelta-web/packages/components/src/detail/AddressMap.tsx:86-92` |
+| Dead properties: `kelta.storage.mode`, `kelta.gateway.security.permissions-cache-ttl-minutes`, `kelta.observability.request-logging.exclude-paths` / `sensitive-body-fields` / `sensitive-headers`, `kelta.auth.cookie-domain`, `kelta.internal.superset-*` (kelta-auth), `kelta.encryption.master-key` | No reader, a hardcoded value wins, or the key binds nothing (Appendix A notes). | Appendix A rows |
+| Off switches for security controls: `kelta.gateway.security.permissions-enabled`, `kelta.gateway.ip-allowlist.enabled`, worker `kelta.gateway.security.permissions-enabled` | Authorization and the tenant IP allowlist are not optional; no deployment manifest sets them. | `homelab-argo/` (no match at `41f0edfc`) |
+| The second internal-auth mechanism (`*.internal-auth.*`) | A rollout flag that no deployment enables; kn has one internal-call mechanism (Q6). | `homelab-argo/` (no match for `KELTA_*_INTERNAL_AUTH_ENABLED`) |
+| Cerbos, Redis, Svix and JAR-module properties | Their systems are replaced (spikes b and h; kn-webhooks; external HTTP modules). | Appendix A rows |
+| Spring profile overrides (`application-migrate.yml`) and the jar `application.properties` outranking service `application.yml` | The migrate binary never runs jobs; there are no layered property files. | `kelta-worker/src/main/resources/application-migrate.yml:22-24`; reference `.claude/docs/concerns.md:963-971` |
+| `@ConditionalOnProperty` gating (native-image build-time freeze) | No conditional wiring in kn (rule 6); enable flags become settings or job rows. | reference `CLAUDE.md` pitfalls; `.claude/docs/concerns.md:1112-1116` |
+
+## 5. Open questions
+
+- **Q1. Where do platform and tier values live: system-tenant rows or NULL-tenant rows?**
+  Spec 02 lets the platform own rows with a NULL `tenant_id` (R5 there). *Recommendation:*
+  system-tenant rows (value contract). They need no special RLS case, the tenant snapshot load
+  runs in the tenant's own `TenantTx`, and slice 03's rule that a system-tenant `ConfigChanged`
+  means "all tenants" covers them with no new subject. The event stays slice 03's ids-only
+  payload: it does not carry the setting key, because dropping one tenant's snapshot and
+  reloading it is one index range scan.
+- **Q2. `MANAGE_PLATFORM` or `MANAGE_TENANTS`?** The roadmap says protected settings need
+  `MANAGE_PLATFORM` (ROADMAP → Risks), which does not exist today. *Recommendation:* Phase 1 uses
+  `MANAGE_TENANTS`, today's platform-admin grant, which only the system tenant's admin profile
+  holds. Phase 2's `permissions` catalog adds `MANAGE_PLATFORM` and moves platform, tier and
+  protected writes to it.
+- **Q3. Drop `tenants.settings`, or keep a read-only projection?** *Recommendation:* drop it
+  (C7). Its writers are the admin UI (rewritten) and the portal-auth endpoint (moved to identity,
+  Phase 5); its readers are server code. A projection would keep serving secrets (C8) and keep
+  the bag alive. The today-only acceptance case retires with C7.
+- **Q4. Unknown legacy keys at cutover.** *Recommendation:* no catch-all setting. The Phase 7
+  migrator lists every `tenant.settings` key outside Appendix B per tenant in its dry-run
+  report; each needs a decision before cutover.
+- **Q5. How do system-module definitions arrive in Phase 1?** kn-identity and kn-edge need
+  settings before module protocol v2 (Phase 4). *Recommendation:* kn-protocol holds each system
+  module's settings package as a contract file; core's migrate job applies the packages of the
+  pinned versions with `owner: module:kn-identity` / `module:kn-edge`. Phase 4 replaces this with
+  manifests.
+- **Q6. Internal-call authentication and service addresses.** `/internal/settings/layers` needs
+  an authenticated caller, and processes need each other's addresses. Today the live mechanism is
+  the shared `KELTA_INTERNAL_TOKEN` (set in `homelab-argo/emf/` worker and auth manifests); the
+  OAuth internal-auth flags are never enabled. *Recommendation:* one bootstrap secret
+  `KN_INTERNAL_TOKEN` in Phase 1, replaced by service-principal tokens in Phase 4. A process's
+  own address of core is bootstrap (`KN_CORE_URL`); every other address (identity's issuer, module
+  base URLs) comes from the registry, not from a variable.
+- **Q7. Tier source before the `tiers` catalog.** *Recommendation:* the tenant's `edition`
+  column, through a `TenantTierSource` port; the Phase 2 catalog keeps the same four ids.
+- **Q8. Quotas and settings.** `TenantTierQuotas` keys are tier defaults with tenant overrides,
+  which is exactly a setting with scopes tier and tenant. *Recommendation:* the `quotas` catalog
+  (Phase 2) defines each quota key and its counter; the limit values are settings `quota.<key>`
+  with scopes `tier` and `tenant`, so precedence, history and invalidation come for free; the
+  `tiers` catalog seeds the tier values. Decide in the Phase 2 governor-limits spec.
+- **Q9. Is a Mapbox token a secret?** A Mapbox public token is designed to be sent to browsers.
+  *Recommendation:* `ui.map.access-token` is a `client` setting. A tenant that wants a secret
+  token needs a server-side tile proxy, which is a separate feature.
+- **Q10. Duration format.** *Recommendation:* integers with the unit in the key (C15), not
+  ISO 8601 strings: JSON Schema bounds integers, and one key never mixes units.
+- **Q11. JSON Schema subset.** *Recommendation:* the keyword list in the definition contract. It
+  covers every setting in Appendix A and keeps the generic editor simple. Revisit when a module
+  needs `oneOf`.
+- **Q12. Tenant-defined settings** (custom settings, as some platforms offer)? *Recommendation:*
+  not before Phase 8; `owner` stays `core` or `module:<id>`.
+- **Q13. Startup backoff default.** Today the gateway starts at 2000 ms; slice 01 Q4 proposes
+  1000 ms. *Recommendation:* 1000 ms, as slice 01.
+- **Q14. The ROADMAP bootstrap list is too short.** It names DB URL, NATS URL, the encryption key
+  and the module signing key. Appendix A also keeps pool sizes, the listen port, telemetry
+  endpoints, the identity issuer and signing keys, the internal-call secret, the edge's upstream
+  pool size and geo database path, and each process's address of core as bootstrap.
+  *Recommendation:* widen the ROADMAP and kn-dev `CLAUDE.md` rule 6 wording to "values needed
+  before the settings service is reachable, values that cannot change while running, and secrets
+  needed to reach the vault", as slice 01 Q3 proposes.
+- **Q15. The inventory row says "untestable".** `core.settings.platform-properties` has
+  `tests: []` and the note "untestable: configuration plumbing". Precedence, validation and
+  propagation are black-box testable (`acceptance-drafts/p1-04/`). *Recommendation:* once the
+  drafts pass on today's stack, list them as the row's tests and drop the note. Also fix the
+  extractor gaps listed in Appendix A.7.
+- **Q16. Slice order.** `specs/p1/README.md` lists only slice 03 as a dependency. This slice also
+  needs slice 05 (the outbox relay that delivers slice 03's `ConfigChanged`) and reads tier and
+  profile that slice 06 owns. *Recommendation:* depends on 03 and 05; build after 05. The tier and profile come through ports
+  (`TenantTierSource`, `PrincipalScopes`); this slice ships adapters that read `tenant.edition` and
+  `platform_user.profile_id` from slice 02's baseline schema, and slice 06 replaces them.
+- **Q17. Other settings stores.** `observability_settings`, `ai_config`, `password_policy`,
+  `tenant_module.settings`, `user_ui_preference` and the tenant email columns are owned by other
+  inventory rows. *Recommendation:* each moves onto `setting-values` in its own phase spec, with
+  the keys proposed in Appendix B.
+- **Q18. The `/map-settings` route.** The inventory row owns `ui-route:/:tenantSlug/map-settings`.
+  *Recommendation:* keep the URL (rule 2); from Phase 2 it opens the generic settings editor
+  filtered to category `ui.map`. Add the setup-hub entry the row's finding says is missing.
+- **Q19. Value size cap.** *Recommendation:* 64 KiB (`settings.value-max-bytes`). The largest
+  value in Appendix A is a path-budget list of a few hundred bytes.
+- **Q20. Test-only settings.** `identity.direct-login.enabled` is meant for e2e tests, and
+  today it is on in a deployment (reference finding). *Recommendation:* platform scope only, so
+  only a platform admin can set it, plus `protected` in case a later version widens its scopes
+  (C5); in Phase 2 a config-health rule flags it when true. Slice 09a decides whether the
+  endpoint also needs a second, bootstrap-level opt-in.
+- **Q21. Where do `ConfigRegistry` and `ConfigDelivery` live?** Slice 03 puts them in kn-core's
+  `core-events`. kn-edge and kn-identity need the same compile-time rule for their settings
+  caches through `kn-settings` (kn-sdk-rust), which cannot depend on kn-core. *Recommendation:*
+  move both types and the NATS dispatcher that creates deliveries into a kn-sdk-rust crate
+  (`kn-config-events`); `core-events` re-exports them and keeps `local_echo`, which needs core's
+  outbox receipt. Slice 03 confirms.
+- **Q22. Version-history retention: which keys and which phase?** Slice 03 Q7 proposes
+  `history.max-age-days` and `history.max-versions-per-record` for a Phase 2 `core-audit` sweep;
+  the ROADMAP puts job rows in the Phase 3 `scheduled-jobs` catalog. *Recommendation:* one
+  namespace, `history.retention.*` (Appendix A: `max-age-days` 365, `max-versions-per-record` 0,
+  `dry-run` true, `batch-size` 1000, `max-batches` 20), owner core, Phase 2 with the sweep. Until
+  Phase 3 the sweep runs on a fixed hourly schedule; Phase 3 turns that into the
+  `history-retention` job row. Slice 03 adopts the names.
+
+## 6. Test map
+
+Black-box tests live in `acceptance-drafts/p1-04/` until kn-acceptance (Phase 0 step 5) adopts
+them; none has run yet. "today" = expected to pass on today's Kelta; "kn" = new-stack only,
+skipped on today's stack; "both" = expected to pass on both. Unit and integration tests live in
+the named crate.
+
+| Rule | Test | Where |
+|---|---|---|
+| R1 | `tenant-settings.spec.ts › map settings round-trip through the tenant row` (today; needs `ALLOW_MUTATION=1`; retired by C7) | `kn-acceptance` `platform/` (not yet run) |
+| R1 | `settings-api.spec.ts › a tenant value round-trips with its JSON type` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R2 | `tenant-settings.spec.ts › member cannot write tenant settings` (both); `tier-precedence.spec.ts › member gets 403 before body validation` (today) | `kn-acceptance` `platform/` (not yet run) |
+| R2 | `settings-api.spec.ts › member cannot write a tenant value`, `› permission is checked before the body` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R3 | `tenant-settings.spec.ts › anonymous tenant view has only name and slug` (both); `settings-api.spec.ts › anonymous settings read is 401` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R4 | `tenant-settings.spec.ts › another tenant's row is 404` (both); `settings-api.spec.ts › a value in one tenant is invisible in another` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R4 | `core_settings::it::snapshot_never_crosses_tenants` | kn-core integration (Postgres) |
+| R5 | `tier-precedence.spec.ts › governor limits report one of the four tiers` (today; kn from Phase 2) | `kn-acceptance` `platform/` (not yet run) |
+| R5 | `core_settings::tier::blank_or_unknown_edition_is_professional`, `::missing_tenant_is_professional` | kn-core unit |
+| R6 | `tier-precedence.spec.ts › member gets 403 before body validation`, `› missing tier is 400 MISSING_TIER`, `› unknown tier is 400 INVALID_TIER`, `› tier write is trimmed, case-insensitive and answers with the new state` (today; kn from Phase 2, when the governor-limits spec carries them) | `kn-acceptance` `platform/` (not yet run) |
+| R6 | `settings-api.spec.ts › unknown tier id is 400` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R7 | `tier-precedence.spec.ts › a tenant override wins over the tier default key by key` (today; `ALLOW_MUTATION=1`); `settings-api.spec.ts › precedence chain user to default` (kn; `ALLOW_MUTATION=1`) | `kn-acceptance` `platform/` (not yet run) |
+| R7 | `kn_settings::resolve::lower_scope_wins`, `::missing_scope_id_is_skipped`, `::disallowed_scope_is_skipped` | kn-sdk-rust unit |
+| R8 | `settings-propagation.sh › every replica sees the write within the budget` (both; today needs `ALLOW_MUTATION=1`) | `kn-acceptance` `platform/` (not yet run) |
+| R8 | `core_settings::it::two_instances_see_write_within_budget` | kn-core integration (Postgres + NATS) |
+| R9 | `tier-precedence.spec.ts › tier write is trimmed, case-insensitive and answers with the new state` (today); `settings-api.spec.ts › PUT answers with the effective value` (kn); `settings-propagation.sh › writes are visible on the writing replica at once` (both) | `kn-acceptance` `platform/` (not yet run) |
+| R10 | `core_settings::seed::defaults_match_appendix_a` (table-driven from Appendix A) | kn-core unit |
+| R10 | `settings-api.spec.ts › seeded defaults` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R11 | `tier-precedence.spec.ts › aiEnabled follows the tier unless overridden` (today; kn from Phase 2). The kn-ai (Phase 5) and kn-telehealth (Phase 6) specs carry `ai.enabled` and `telehealth.video.enabled` (Appendix B.3); `AI_DISABLED` stays in the `api/` suite | `kn-acceptance` `platform/` (not yet run) |
+| R12 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`) | `kn-acceptance` `platform/` (not yet run) |
+| R13 | `settings-api.spec.ts › portal user cannot read admin settings` (kn; needs `PORTAL_TOKEN`) | `kn-acceptance` `platform/` (not yet run) |
+| C1 | `core_settings::seed::every_appendix_a_setting_has_a_definition_when_its_phase_lands` (table-driven) and slice 01's `kn_config` bootstrap tests | kn-core unit; kn-sdk-rust unit |
+| C2 | `settings-api.spec.ts › precedence chain user to default` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C2 | `kn_settings::resolve::object_value_replaces_whole` | kn-sdk-rust unit |
+| C3 | `settings-api.spec.ts › unknown key is 404`, `› schema violation is 400 with pointer and constraint` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C3 | `core_settings::validate::keyword_to_constraint_map`, `::reports_every_failing_keyword` | kn-core unit |
+| C4 | `settings-api.spec.ts › scope not allowed is 400 SCOPE_NOT_ALLOWED` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C5 | `settings-api.spec.ts › member cannot write a tenant value`, `› tenant admin cannot write a protected value`, `› tenant admin cannot write the platform value`, `› member edits own user value` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C5 | `core_settings::authz::write_permission_matrix` | kn-core unit |
+| C6 | `settings-api.spec.ts › me lists client settings only`, `› me hides admin keys as 404`, `› admin read shows source and chain` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C7 | `tenant-settings.spec.ts › tenants have no settings attribute` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C7 | `migration/settings-json.spec.ts › every Appendix B key lands as a value or credential`, `› unknown keys are reported` | Phase 7, `kn-migrate-from-kelta` |
+| C8 | `core_settings::definitions::refuses_secret`, `::refuses_restart_required` | kn-core unit |
+| C8 | `settings-api.spec.ts › no definition is secret or restart-required` (kn); Phase 7 `migration/settings-json.spec.ts › secret paths become credentials` | `kn-acceptance` `platform/` (not yet run); Phase 7 |
+| C9 | `kn_settings::cache::request_code_cannot_mutate` (trybuild compile-fail), `core_settings::it::write_version_and_outbox_row_commit_together` | kn-sdk-rust compile-fail; kn-core integration |
+| C10 | `settings-propagation.sh › every replica sees the write within the budget`, `› every replica sees the delete within the budget` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C10 | `kn_settings::client::applies_config_changed`, `core_settings::it::edition_change_drops_snapshot` | kn-sdk-rust integration; kn-core integration |
+| C11 | `kn_settings::cache::reloaded_delivery_flushes_tenants_and_reloads_registry`, `core_settings::it::ttl_backstop_reloads_after_lost_event` | kn-sdk-rust unit; kn-core integration |
+| C12 | `kn_settings::cache::load_racing_invalidation_never_sticks` | kn-sdk-rust unit |
+| C13 | `settings-api.spec.ts › delete inherits and is idempotent`, `› null is refused when the schema forbids it` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C14 | `settings-api.spec.ts › concurrent writes to different rows both stick` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C15 | `core_settings::definitions::duration_and_size_keys_end_in_a_unit` (lint over every loaded definition) | kn-core unit |
+| C16 | `kn_settings::bench::resolve_warm` (CI gate, ≤ 2 µs p99), `core_settings::it::cold_load_p99` | kn-sdk-rust bench; kn-core integration |
+| C16 | `settings-propagation.sh › every replica sees the write within the budget` (kn, `BUDGET_MS=1000`); Phase 7 replay | `kn-acceptance` `platform/` (not yet run); Phase 7 |
+| C17 | `kn_db::tests::statement_timeout_follows_setting`, `kn_service::tests::drain_delay_follows_setting`, `kn_telemetry::tests::log_filter_reloads_on_change` | kn-sdk-rust integration |
+| C18 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`); the Phase 2 shell e2e for the map component | `kn-acceptance` `platform/` (not yet run); Phase 2 |
+| C19 | `settings-api.spec.ts › oversized value is 400 maxBytes` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C20 | `settings-api.spec.ts › definitions are read-only`, `› generic CRUD refuses a platform row from a tenant admin` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C21 | `core_settings::it::internal_layers_requires_internal_auth`, `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver) | kn-core integration; kn-sdk-rust integration |
+
+Totals: 13 rules, 21 changes, 49 test-map rows. They name 42 black-box cases in
+`acceptance-drafts/p1-04/` (39 Playwright cases, 3 shell cases). 13 are expected to pass on
+today's stack. Of those, 5 also pass on the new stack in Phase 1, the 7 governor-limits cases
+pass on it from Phase 2, and 1 (the map settings round trip) is today only. The other 29 are
+new-stack only. The map also names 30 unit, integration and bench
+tests in the new repos. Every R and C row appears at least once.
+
+## 7. Contracts touched
+
+kn-protocol:
+
+- `openapi/core/settings.yaml` (new): `/api/me/settings`, `/api/me/settings/{key}`,
+  `/api/admin/settings`, `/api/admin/settings/{key}`, and the five write paths under
+  `/api/admin/settings/{key}/…`.
+- `openapi/core/system-collections.yaml` (slice 03's generated file): `setting-definitions`
+  (read-only) and `setting-values`, with their `_history`, `_diff` and `_revert` paths.
+- `openapi/internal/settings.yaml` (new): `/internal/settings/layers`,
+  `/internal/settings/users/{userId}`.
+- `schemas/settings/setting-definition.schema.json`, `setting-value.schema.json`,
+  `effective-setting.schema.json`, and `definition-schema.meta.json` (the allowed JSON Schema
+  subset). Module protocol v2 `settingDefinitions[]` (Phase 4) reuses `setting-definition`.
+- No new event schema: settings use slice 03's `schemas/events/config-changed.v1.schema.json`.
+  The subject list in the event catalog gains `kn.config.setting-values.changed.<tenantId>` and
+  `kn.config.setting-definitions.changed.<tenantId>`.
+- `errors.yaml` (error catalog): new code `SCOPE_NOT_ALLOWED`; new `meta.constraint` values
+  `maxBytes`, `format`, `multipleOf`, `required`, `additionalProperties`, `minItems`, `maxItems`,
+  `uniqueItems`; `meta.setting`.
+- `packages/system-modules/kn-edge.settings.json`, `kn-identity.settings.json` (Q5).
+
+kn-core: migration `NNNN_settings.sql`; `metadata/system/collections/setting-definitions.json`
+and `setting-values.json` (the package collection files); `metadata/system/records/setting-definitions.json`
+(the seeded definitions, §1).
+
+kn-sdk-rust: the `kn-settings` crate's public API (`Settings::get::<T>(key, &context)`, the
+resolver, the client for `/internal/settings/layers`), and, if Q21 is accepted, the
+`kn-config-events` crate with `ConfigRegistry` and `ConfigDelivery`.
+
+## 8. Docs to update
+
+- kn-core `CLAUDE.md`: how to add a setting (a record in `records/setting-definitions.json`; a
+  consumer reads through `Settings`, never through `std::env`); the Rule 3 cache contract.
+- kn-core `.claude/docs/settings.md` (new): this slice's contracts, the namespace list, the JSON
+  Schema subset, the latency budget.
+- kn-sdk-rust `CLAUDE.md`: `kn-settings` usage for kn-edge, kn-identity and modules.
+- kn-dev `CLAUDE.md` rule 6 and ROADMAP → Unified settings: the bootstrap wording (Q14).
+- `specs/p1/README.md`: slice 04 depends on 03 and 05 (Q16); repos add kn-sdk-rust and
+  kn-protocol.
+- Slice 03's spec: `ConfigRegistry` placement (Q21) and the `setting-definitions` /
+  `setting-values` rows in its Appendix A collection list.
+- `inventory/features.yaml`: `core.settings.tenant-settings` and
+  `core.settings.platform-properties` list the `acceptance-drafts/p1-04/` tests and drop the
+  "untestable" note (Q15).
+- This spec's status line.
+
+## Appendix A — every `property:*` item
+
+The inventory holds 357 `property:*` items (`inventory/sources/properties.json`). Each has exactly
+one class:
+
+- **bootstrap**: stays an environment variable in a typed bootstrap struct (slice 01's, or the
+  same struct shape in kn-edge, kn-identity or a module).
+- **setting**: a setting definition owned by core, kn-edge or kn-identity, introduced in Phases 1–4.
+- **setting (job row)**: a field of a core `scheduled-jobs` row (Phase 3): `enabled` or
+  `schedule`. Counted with settings.
+- **credential**: a vault entry owned by core, kn-edge or kn-identity.
+- **module-owned**: a setting, job row or credential that a platform or tenant module, or a
+  Phase 5 identity feature, declares in its own package. The key is proposed here; that module's
+  spec decides.
+- **dropped**: nothing replaces it; the note says why.
+
+Counts: bootstrap 46 · setting 75 + setting (job row) 8 = 83 · credential 1 · module-owned 132 ·
+dropped 95 · total 357.
+
+Columns: **Item** is the property key, its environment variables and where the inventory found it.
+**Scopes**: P platform, T tier, N tenant, R profile, U user. **Owner · lands**: the owner and the
+slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default is shown as
+"blank"; real hostnames in today's defaults are written `<platform host>` or
+`<in-cluster service>`.
+
+### A.1 kelta-ai (24 items: bootstrap 8, setting 2, module-owned 8, dropped 6)
+
+#### AI
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.ai.*`<br>`kelta-ai/src/main/java/io/kelta/ai/config/AiConfigProperties.java:5` | module-owned | binding class only; fields below | — | — | kn-ai · P5 | `AiConfigProperties` fields are all listed |
+| `kelta.ai.anthropic.api-key`<br>env `ANTHROPIC_API_KEY`<br>`kelta-ai/src/main/resources/application.yml:42` | module-owned | credential `anthropic` (`providers` catalog, AI model) | — | blank | kn-ai · P5 | secret |
+| `kelta.ai.anthropic.default-max-tokens`<br>env `AI_DEFAULT_MAX_TOKENS`<br>`kelta-ai/src/main/resources/application.yml:44` | module-owned | `ai.model.max-tokens` | P T N | 32768 | kn-ai · P5 |  |
+| `kelta.ai.anthropic.default-model`<br>env `AI_DEFAULT_MODEL`<br>`kelta-ai/src/main/resources/application.yml:43` | module-owned | `ai.model.default` | P T N | `claude-sonnet-5` | kn-ai · P5 | today `/api/ai/config` falls back to a different model id (reference finding) |
+| `kelta.ai.anthropic.default-temperature`<br>env `AI_DEFAULT_TEMPERATURE`<br>`kelta-ai/src/main/resources/application.yml:45` | module-owned | `ai.model.temperature` | P N | 0.7 | kn-ai · P5 |  |
+| `kelta.ai.rate-limit.enabled`<br>env `AI_RATE_LIMIT_ENABLED`<br>`kelta-ai/src/main/resources/application.yml:49` | module-owned | `ai.rate-limit.enabled` | P T | true | kn-ai · P5 |  |
+| `kelta.ai.rate-limit.requests-per-minute`<br>env `AI_RATE_LIMIT_REQUESTS_PER_MINUTE`<br>`kelta-ai/src/main/resources/application.yml:50` | module-owned | `ai.rate-limit.requests-per-minute` | P T N | 60 | kn-ai · P5 | today a value ≤ 0 means 60; the schema sets minimum 1 |
+| `kelta.ai.sse-timeout-ms`<br>env `AI_SSE_TIMEOUT_MS`<br>`kelta-ai/src/main/resources/application.yml:47` | module-owned | `ai.chat.stream-timeout-ms` | P | 300000 | kn-ai · P5 |  |
+| `kelta.ai.worker-service-url`<br>env `WORKER_SERVICE_URL`<br>`kelta-ai/src/main/resources/application.yml:46` | bootstrap | module SDK core address (`KN_CORE_URL`) | — | none | kn-sdk-rust · P4 | a module needs core's address before it can read a setting |
+
+#### Telemetry
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `management.opentelemetry.resource-attributes.service.instance.id`<br>env `HOSTNAME`<br>`kelta-ai/src/main/resources/application.yml:76` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | local | slice 01 Q8 | standard OTel resource attributes, not a Kelta variable |
+| `management.otlp.metrics.export.url`<br>env `MANAGEMENT_OTLP_METRICS_EXPORT_URL`<br>`kelta-ai/src/main/resources/application.yml:80` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.tracing.sampling.probability`<br>env `OTEL_TRACES_SAMPLER_ARG`<br>`kelta-ai/src/main/resources/application.yml:85` | setting | `telemetry.traces.sample-ratio` | P | 1.0 | core · P1·04 | the sampler reads the value per trace, so it changes live |
+
+#### Service and database
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `server.port`<br>env `SERVER_PORT`<br>`kelta-ai/src/main/resources/application.yml:2` | bootstrap | `SERVER_PORT` | — | 8080 | slice 01 |  |
+| `spring.datasource.hikari.connection-timeout`<br>env `DB_POOL_CONNECTION_TIMEOUT_MS`<br>`kelta-ai/src/main/resources/application.yml:22` | setting | `db.pool.acquire-timeout-ms` | P | 20000 | core · P1·04 | enforced as a timeout around pool acquire, so it can change live |
+| `spring.datasource.hikari.idle-timeout`<br>env `DB_POOL_IDLE_TIMEOUT_MS`<br>`kelta-ai/src/main/resources/application.yml:23` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.hikari.leak-detection-threshold`<br>env `DB_POOL_LEAK_DETECTION_MS`<br>`kelta-ai/src/main/resources/application.yml:25` | dropped | — | — | — | — | Hikari-only diagnostic; every remote call has its own enforced timeout (Rule 8) |
+| `spring.datasource.hikari.max-lifetime`<br>env `DB_POOL_MAX_LIFETIME_MS`<br>`kelta-ai/src/main/resources/application.yml:24` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.hikari.maximum-pool-size`<br>env `DB_POOL_MAX`<br>`kelta-ai/src/main/resources/application.yml:20` | bootstrap | `DATABASE_POOL_MAX` | — | 10 | slice 01 | pool size cannot change live (slice 01 Q3) |
+| `spring.datasource.hikari.minimum-idle`<br>env `DB_POOL_MIN_IDLE`<br>`kelta-ai/src/main/resources/application.yml:21` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.password`<br>env `SPRING_DATASOURCE_PASSWORD`<br>`kelta-ai/src/main/resources/application.yml:14` | bootstrap | `DATABASE_PASSWORD` | — | none (today `kelta`) | slice 01 | slice 01 C2/C3: no default |
+| `spring.datasource.url`<br>env `SPRING_DATASOURCE_URL`<br>`kelta-ai/src/main/resources/application.yml:12` | bootstrap | `DATABASE_URL` | — | none (today a localhost JDBC URL) | slice 01 | libpq URI instead of JDBC (slice 01 C3) |
+| `spring.datasource.username`<br>env `SPRING_DATASOURCE_USERNAME`<br>`kelta-ai/src/main/resources/application.yml:13` | bootstrap | `DATABASE_URL` (user part) | — | none (today `kelta`) | slice 01 |  |
+
+#### Redis
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `spring.data.redis.host`<br>env `SPRING_DATA_REDIS_HOST`<br>`kelta-ai/src/main/resources/application.yml:34` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.port`<br>env `SPRING_DATA_REDIS_PORT`<br>`kelta-ai/src/main/resources/application.yml:35` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+
+### A.2 kelta-auth (58 items: bootstrap 14, setting 15, module-owned 13, dropped 16)
+
+#### Identity
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.*`<br>`kelta-auth/src/main/java/io/kelta/auth/config/AuthProperties.java:11` | module-owned | binding class; its fields not listed below: `saml.sp-signing-certificate` / `saml.sp-signing-private-key` → credential `saml-sp`; `superset-client-id` / `-secret` / `-redirect-uri` → kn-analytics connected-app registration (P6); `internal-clients.<id>.secret` → dropped with internal auth | — | — | kn-identity · P5 | the SAML keys are the only fields with a target before P6 |
+| `kelta.auth.bootstrap-admin-password`<br>env `KELTA_BOOTSTRAP_ADMIN_PASSWORD`<br>`kelta-auth/src/main/resources/application.yml:141` | bootstrap | kn-identity `KELTA_BOOTSTRAP_ADMIN_PASSWORD` | — | blank = a random password, printed once | kn-identity · P1·09a | secret, read once at first boot only |
+| `kelta.auth.cookie-domain`<br>env `COOKIE_DOMAIN`<br>`kelta-auth/src/main/resources/application.yml:101` | dropped | — | — | — | — | a no-op today: the cookie domain is derived from each request's host (`kelta-auth/src/main/resources/application.yml:98-101`) |
+| `kelta.auth.cors-allowed-origins`<br>env `CORS_ALLOWED_ORIGINS`<br>`kelta-auth/src/main/resources/application.yml:107` | setting | `identity.cors.allowed-origins` | P | `["http://localhost:5173"]` | kn-identity · P1·09a | a list instead of a comma-separated string |
+| `kelta.auth.issuer-uri`<br>env `KELTA_AUTH_ISSUER_URI`<br>`kelta-auth/src/main/resources/application.yml:88` | bootstrap | kn-identity `KELTA_AUTH_ISSUER_URI` | — | none (today blank = derived from the request host) | kn-identity · P1·09a | spike e: one fixed issuer from the bootstrap config |
+| `kelta.auth.jwk-set`<br>env `JWK_SET`<br>`kelta-auth/src/main/resources/application.yml:103` | bootstrap | kn-identity `JWK_SET` | — | none | kn-identity · P1·09a | signing keys; spike e reads today's value unchanged |
+| `kelta.auth.ui-base-url`<br>env `UI_BASE_URL`<br>`kelta-auth/src/main/resources/application.yml:105` | setting | `platform.ui-base-url` | P | blank = `platform.public-base-url` (today `http://localhost:5173`) | core · P2 | one key for the auth and worker values |
+| `kelta.auth.worker-url`<br>env `WORKER_SERVICE_URL`<br>`kelta-auth/src/main/resources/application.yml:89` | bootstrap | kn-identity core address (`KN_CORE_URL`) | — | none (today `http://localhost:8081`) | kn-identity · P1·09a |  |
+
+#### Identity jobs
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.authorization-retention.batch-size`<br>env `KELTA_AUTH_AUTHORIZATION_RETENTION_BATCH_SIZE`<br>`kelta-auth/src/main/resources/application.yml:132` | module-owned | `identity.authorization-retention.batch-size` | P | 500 | kn-identity · P5 |  |
+| `kelta.auth.authorization-retention.enabled`<br>env `KELTA_AUTH_AUTHORIZATION_RETENTION_ENABLED`<br>`kelta-auth/src/main/resources/application.yml:129` | module-owned | job `identity-authorization-retention`: `enabled` | — | true | kn-identity · P5 |  |
+| `kelta.auth.authorization-retention.grace`<br>env `KELTA_AUTH_AUTHORIZATION_RETENTION_GRACE`<br>`kelta-auth/src/main/resources/application.yml:131` | module-owned | `identity.authorization-retention.grace-seconds` | P | 86400 (1d) | kn-identity · P5 |  |
+| `kelta.auth.authorization-retention.interval`<br>env `KELTA_AUTH_AUTHORIZATION_RETENTION_INTERVAL`<br>`kelta-auth/src/main/resources/application.yml:130` | module-owned | job `identity-authorization-retention`: `schedule` | — | every 1 h | kn-identity · P5 |  |
+| `kelta.auth.authorization-retention.max-batches`<br>env `KELTA_AUTH_AUTHORIZATION_RETENTION_MAX_BATCHES`<br>`kelta-auth/src/main/resources/application.yml:133` | module-owned | `identity.authorization-retention.max-batches` | P | 100 | kn-identity · P5 |  |
+
+#### Identity login
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.bot-challenge.enabled`<br>`kelta-auth/src/main/java/io/kelta/auth/service/botchallenge/AltchaBotChallengeVerifier.java:72` | module-owned | `identity.bot-challenge.enabled` | P N | false | kn-identity · P5 |  |
+| `kelta.auth.bot-challenge.hmac-key`<br>`kelta-auth/src/main/java/io/kelta/auth/service/botchallenge/AltchaBotChallengeVerifier.java:73` | module-owned | credential `bot-challenge-hmac` | — | blank | kn-identity · P5 | secret |
+| `kelta.auth.bot-challenge.max-number`<br>`kelta-auth/src/main/java/io/kelta/auth/service/botchallenge/AltchaBotChallengeVerifier.java:74` | module-owned | `identity.bot-challenge.max-number` | P | 100000 | kn-identity · P5 |  |
+| `kelta.auth.bot-challenge.ttl-seconds`<br>`kelta-auth/src/main/java/io/kelta/auth/service/botchallenge/AltchaBotChallengeVerifier.java:75` | module-owned | `identity.bot-challenge.ttl-seconds` | P | 600 | kn-identity · P5 |  |
+| `kelta.auth.direct-login.enabled`<br>env `DIRECT_LOGIN_ENABLED`<br>`kelta-auth/src/main/resources/application.yml:136` | setting | `identity.direct-login.enabled` (protected) | P | false | kn-identity · P1·09a | test-only endpoint; see C5 and Q20 |
+
+#### Internal service auth
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.internal-auth.*`<br>`kelta-auth/src/main/java/io/kelta/auth/config/InternalAuthProperties.java:15` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables; kn has one mechanism (Q6) |
+| `kelta.auth.internal-auth.client-id`<br>env `KELTA_AUTH_INTERNAL_AUTH_CLIENT_ID`<br>`kelta-auth/src/main/resources/application.yml:96` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables; kn has one mechanism (Q6) |
+| `kelta.auth.internal-auth.client-secret`<br>env `KELTA_AUTH_INTERNAL_AUTH_CLIENT_SECRET`<br>`kelta-auth/src/main/resources/application.yml:97` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables; kn has one mechanism (Q6) |
+| `kelta.auth.internal-auth.enabled`<br>env `KELTA_AUTH_INTERNAL_AUTH_ENABLED`<br>`kelta-auth/src/main/resources/application.yml:95` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables; kn has one mechanism (Q6) |
+| `kelta.internal.token`<br>env `KELTA_INTERNAL_TOKEN`<br>`kelta-auth/src/main/resources/application.yml:157` | bootstrap | internal-call secret, proposed `KN_INTERNAL_TOKEN` | — | none | slice 01 struct · P1·09a | secret; Q6 |
+
+#### Identity rate limits
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.rate-limit.federation-paths`<br>env `KELTA_AUTH_RATE_LIMIT_FEDERATION_PATHS`<br>`kelta-auth/src/main/resources/application.yml:148` | module-owned | `identity.rate-limit.federation-path-budgets` | P | 7 paths × 60 per minute (as today) | kn-identity · P5 | federation lands in P5 (`identity.oidc-federation`) |
+| `kelta.auth.rate-limit.ip-paths`<br>`kelta-auth/src/main/java/io/kelta/auth/filter/PortalPublicRateLimitFilter.java:157` | module-owned | `identity.rate-limit.portal-path-budgets` | P | signup 5, login request 10, challenge 30, portal login 10 per minute | kn-identity · P5 | portal auth lands in P5 (`identity.headless-portal-auth`) |
+| `kelta.auth.rate-limit.login-page-limit`<br>env `KELTA_AUTH_RATE_LIMIT_LOGIN_PAGE_LIMIT`<br>`kelta-auth/src/main/resources/application.yml:155` | setting | `identity.rate-limit.login-page-per-minute` | P | 60 | kn-identity · P2 | 0 disables today; the schema keeps 0 = off |
+| `kelta.auth.rate-limit.password-reset-paths`<br>env `KELTA_AUTH_RATE_LIMIT_PASSWORD_RESET_PATHS`<br>`kelta-auth/src/main/resources/application.yml:152` | module-owned | `identity.rate-limit.password-reset-path-budgets` | P | 4 paths: 5, 10, 10, 20 per minute (as today) | kn-identity · P5 | forgot-password lands in P5 |
+| `kelta.auth.rate-limit.trusted-proxy-count`<br>`kelta-auth/src/main/java/io/kelta/auth/filter/PortalPublicRateLimitFilter.java:164` | dropped | — | — | — | — | identity is reached only through the edge, which resolves the client address from `edge.trusted-proxies` |
+
+#### Identity sessions
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.session.authenticated-timeout`<br>env `KELTA_AUTH_SESSION_AUTHENTICATED_TIMEOUT`<br>`kelta-auth/src/main/resources/application.yml:110` | setting | `identity.session.max-age-seconds` | P T N | 28800 (8h) | kn-identity · P1·09b |  |
+| `kelta.auth.session.cookie-name`<br>env `KELTA_AUTH_SESSION_COOKIE_NAME`<br>`kelta-auth/src/main/resources/application.yml:111` | setting | `identity.session.cookie-name` | P | `kelta_auth_session` | kn-identity · P1·09b |  |
+| `kelta.auth.session.cookie-same-site`<br>env `KELTA_AUTH_SESSION_COOKIE_SAME_SITE`<br>`kelta-auth/src/main/resources/application.yml:116` | setting | `identity.session.cookie-same-site` | P | `None` (enum `Strict`, `Lax`, `None`) | kn-identity · P1·09b |  |
+| `kelta.auth.session.cookie-secure`<br>env `KELTA_AUTH_SESSION_COOKIE_SECURE`<br>`kelta-auth/src/main/resources/application.yml:123` | setting | `identity.session.cookie-secure` | P | `auto` (enum `auto`, `always`, `never`) | kn-identity · P1·09b |  |
+| `spring.session.timeout`<br>env `KELTA_AUTH_SESSION_TIMEOUT`<br>`kelta-auth/src/main/resources/application.yml:50` | setting | `identity.session.idle-timeout-seconds` | P T N | 1800 (30m) | kn-identity · P1·09b |  |
+
+#### Security
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.encryption.key`<br>env `KELTA_ENCRYPTION_KEY`<br>`kelta-auth/src/main/resources/application.yml:70` | bootstrap | `KELTA_ENCRYPTION_KEY` | — | none | slice 01 |  |
+| `kelta.outbound.allowed-private-cidrs`<br>env `KELTA_OUTBOUND_ALLOWED_PRIVATE_CIDRS`<br>`kelta-auth/src/main/resources/application.yml:76` | setting | `security.outbound.allowed-private-cidrs` (protected) | P | `[]` | core · P3 | shared with the worker key |
+| `kelta.security.trusted-proxies`<br>env `KELTA_SECURITY_TRUSTED_PROXIES`<br>`kelta-auth/src/main/resources/application.yml:83` | setting | `edge.trusted-proxies` (protected) | P | `[]` | kn-edge · P1·10 | identity trusts the edge only |
+
+#### Superset client
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.internal.superset-client-id`<br>env `SUPERSET_CLIENT_ID`<br>`kelta-auth/src/main/resources/application.yml:159` | dropped | — | — | — | — | dead: binds nothing, because `AuthProperties` reads `kelta.auth.superset-*` (`ConnectedAppRegistrar.java:177-184`); the registration moves with kn-analytics (P6) |
+| `kelta.internal.superset-client-secret`<br>env `SUPERSET_CLIENT_SECRET`<br>`kelta-auth/src/main/resources/application.yml:160` | dropped | — | — | — | — | dead: binds nothing, because `AuthProperties` reads `kelta.auth.superset-*` (`ConnectedAppRegistrar.java:177-184`); the registration moves with kn-analytics (P6) |
+| `kelta.internal.superset-redirect-uri`<br>env `SUPERSET_REDIRECT_URI`<br>`kelta-auth/src/main/resources/application.yml:161` | dropped | — | — | — | — | dead: binds nothing, because `AuthProperties` reads `kelta.auth.superset-*` (`ConnectedAppRegistrar.java:177-184`); the registration moves with kn-analytics (P6) |
+
+#### Telemetry
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `logging.level.io.kelta.auth`<br>env `LOG_LEVEL`<br>`kelta-auth/src/main/resources/application.yml:209` | setting | `service.log-filter` | P | `info` | core · P1·04 | `KN_LOG` stays a startup override (slice 01 Q8) |
+| `logging.level.org.springframework.security`<br>env `SECURITY_LOG_LEVEL`<br>`kelta-auth/src/main/resources/application.yml:210` | setting | `service.log-filter` (one directive in the same filter) | P | `info` | core · P1·04 | no Spring logger exists; per-crate directives go in the one filter |
+| `management.opentelemetry.resource-attributes.service.instance.id`<br>env `HOSTNAME`<br>`kelta-auth/src/main/resources/application.yml:181` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | local | slice 01 Q8 | standard OTel resource attributes, not a Kelta variable |
+| `management.opentelemetry.tracing.export.otlp.endpoint`<br>env `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`<br>`kelta-auth/src/main/resources/application.yml:194` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.otlp.metrics.export.url`<br>env `MANAGEMENT_OTLP_METRICS_EXPORT_URL`<br>`kelta-auth/src/main/resources/application.yml:205` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.tracing.sampling.probability`<br>env `OTEL_TRACES_SAMPLER_ARG`<br>`kelta-auth/src/main/resources/application.yml:199` | setting | `telemetry.traces.sample-ratio` | P | 1.0 | core · P1·04 | the sampler reads the value per trace, so it changes live |
+
+#### Service and database
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `server.port`<br>env `SERVER_PORT`<br>`kelta-auth/src/main/resources/application.yml:2` | bootstrap | `SERVER_PORT` | — | 8080 | slice 01 |  |
+| `spring.datasource.hikari.connection-timeout`<br>env `DB_POOL_CONNECTION_TIMEOUT_MS`<br>`kelta-auth/src/main/resources/application.yml:33` | setting | `db.pool.acquire-timeout-ms` | P | 20000 | core · P1·04 | enforced as a timeout around pool acquire, so it can change live |
+| `spring.datasource.hikari.idle-timeout`<br>env `DB_POOL_IDLE_TIMEOUT_MS`<br>`kelta-auth/src/main/resources/application.yml:34` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.hikari.leak-detection-threshold`<br>env `DB_POOL_LEAK_DETECTION_MS`<br>`kelta-auth/src/main/resources/application.yml:36` | dropped | — | — | — | — | Hikari-only diagnostic; every remote call has its own enforced timeout (Rule 8) |
+| `spring.datasource.hikari.max-lifetime`<br>env `DB_POOL_MAX_LIFETIME_MS`<br>`kelta-auth/src/main/resources/application.yml:35` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.hikari.maximum-pool-size`<br>env `DB_POOL_MAX`<br>`kelta-auth/src/main/resources/application.yml:31` | bootstrap | `DATABASE_POOL_MAX` | — | 10 | slice 01 | pool size cannot change live (slice 01 Q3) |
+| `spring.datasource.hikari.minimum-idle`<br>env `DB_POOL_MIN_IDLE`<br>`kelta-auth/src/main/resources/application.yml:32` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.password`<br>env `DB_PASSWORD`<br>`kelta-auth/src/main/resources/application.yml:21` | bootstrap | `DATABASE_PASSWORD` | — | none (today `kelta`) | slice 01 | slice 01 C2/C3: no default |
+| `spring.datasource.url`<br>env `DB_URL`<br>`kelta-auth/src/main/resources/application.yml:19` | bootstrap | `DATABASE_URL` | — | none (today a localhost JDBC URL) | slice 01 | libpq URI instead of JDBC (slice 01 C3) |
+| `spring.datasource.username`<br>env `DB_USERNAME`<br>`kelta-auth/src/main/resources/application.yml:20` | bootstrap | `DATABASE_URL` (user part) | — | none (today `kelta`) | slice 01 |  |
+
+#### Redis
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `spring.data.redis.host`<br>env `SPRING_DATA_REDIS_HOST`, `REDIS_HOST`<br>`kelta-auth/src/main/resources/application.yml:41` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.port`<br>env `SPRING_DATA_REDIS_PORT`, `REDIS_PORT`<br>`kelta-auth/src/main/resources/application.yml:42` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.session.data.redis.configure-action`<br>env `KELTA_AUTH_SESSION_REDIS_CONFIGURE_ACTION`<br>`kelta-auth/src/main/resources/application.yml:61` | dropped | — | — | — | — | Redis keyspace events; sessions live in NATS KV (spike h) |
+
+### A.3 kelta-gateway (58 items: bootstrap 8, setting 25, credential 1, dropped 24)
+
+#### Internal service auth
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.issuer-uri`<br>`kelta-gateway/src/main/java/io/kelta/gateway/config/InternalServiceAuthConfig.java:74` | dropped | — | — | — | — | read only by the internal-auth mechanism (`InternalServiceAuthConfig.java:74`) |
+| `kelta.gateway.internal-auth.*`<br>`kelta-gateway/src/main/java/io/kelta/gateway/config/InternalAuthProperties.java:15` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables (Q6) |
+| `kelta.gateway.internal-auth.client-id`<br>env `KELTA_GATEWAY_INTERNAL_AUTH_CLIENT_ID`<br>`kelta-gateway/src/main/resources/application.yml:110` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables (Q6) |
+| `kelta.gateway.internal-auth.client-secret`<br>env `KELTA_GATEWAY_INTERNAL_AUTH_CLIENT_SECRET`<br>`kelta-gateway/src/main/resources/application.yml:111` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables (Q6) |
+| `kelta.gateway.internal-auth.enabled`<br>env `KELTA_GATEWAY_INTERNAL_AUTH_ENABLED`<br>`kelta-gateway/src/main/resources/application.yml:109` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables (Q6) |
+
+#### Routing
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.ai-service-url`<br>env `AI_SERVICE_URL`<br>`kelta-gateway/src/main/resources/application.yml:139` | dropped | — | — | — | — | edge routes come from the registry (Rule 7); a module registers its base URL when installed |
+| `kelta.gateway.auth-service-url`<br>env `AUTH_SERVICE_URL`<br>`kelta-gateway/src/main/resources/application.yml:102` | dropped | — | — | — | — | edge routes come from the registry (Rule 7) |
+| `kelta.gateway.worker-service-url`<br>env `WORKER_SERVICE_URL`<br>`kelta-gateway/src/main/resources/application.yml:94` | bootstrap | kn-edge core address (`KN_CORE_URL`) | — | none (today an in-cluster service) | kn-edge · P1·10 | the edge needs core's address to read the route registry |
+
+#### Startup
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.bootstrap-retry.initial-delay-ms`<br>`kelta-gateway/src/main/resources/application.yml:126` | setting | `service.startup.backoff-initial-ms` | P | 1000 (today 2000) | core · P1·04 | slice 01 Q4; Q13 |
+| `kelta.gateway.bootstrap-retry.max-delay-ms`<br>`kelta-gateway/src/main/resources/application.yml:127` | setting | `service.startup.backoff-max-ms` | P | 30000 | core · P1·04 | slice 01 Q4 |
+
+#### Cerbos
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.cerbos.grpc-port`<br>env `CERBOS_GRPC_PORT`<br>`kelta-gateway/src/main/resources/application.yml:197` | dropped | — | — | — | — | Cerbos is replaced by in-process Cedar (spike b) |
+| `kelta.gateway.cerbos.host`<br>env `CERBOS_HOST`<br>`kelta-gateway/src/main/resources/application.yml:196` | dropped | — | — | — | — | Cerbos is replaced by in-process Cedar (spike b) |
+
+#### Geo
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.geo.db-path`<br>env `GEO_DB_PATH`<br>`kelta-gateway/src/main/resources/application.yml:186` | bootstrap | kn-edge `KN_EDGE_GEO_DB_PATH` | — | `/data/geoip/GeoLite2-City.mmdb` | kn-edge · P2 | a path on the pod's own volume |
+| `kelta.gateway.geo.download-timeout-ms`<br>env `GEO_DOWNLOAD_TIMEOUT_MS`<br>`kelta-gateway/src/main/resources/application.yml:192` | setting | `edge.geo.download-timeout-ms` | P | 120000 | kn-edge · P2 |  |
+| `kelta.gateway.geo.download-url`<br>`kelta-gateway/src/main/resources/application.yml:189` | setting | `edge.geo.download-url` | P | `<MaxMind download URL>` (as today) | kn-edge · P2 |  |
+| `kelta.gateway.geo.enabled`<br>env `GEO_ENABLED`<br>`kelta-gateway/src/main/resources/application.yml:185` | setting | `edge.geo.enabled` | P | true | kn-edge · P2 |  |
+| `kelta.gateway.geo.license-key`<br>env `MAXMIND_LICENSE_KEY`<br>`kelta-gateway/src/main/resources/application.yml:188` | credential | credential `maxmind` | — | blank | kn-edge · P2 | secret |
+| `kelta.gateway.geo.refresh-ms`<br>env `GEO_REFRESH_MS`<br>`kelta-gateway/src/main/resources/application.yml:190` | setting | `edge.geo.refresh-interval-ms` | P | 86400000 | kn-edge · P2 |  |
+| `kelta.gateway.geo.stale-after-days`<br>env `GEO_STALE_AFTER_DAYS`<br>`kelta-gateway/src/main/resources/application.yml:191` | setting | `edge.geo.stale-after-days` | P | 7 | kn-edge · P2 |  |
+
+#### IP allowlist
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.ip-allowlist.enabled`<br>env `IP_ALLOWLIST_ENABLED`<br>`kelta-gateway/src/main/resources/application.yml:170` | dropped | — | — | — | — | a global off switch for a per-tenant security control; the tenant value of `edge.ip-allowlist.enabled` is the switch; no deployment manifest sets it |
+| `kelta.gateway.ip-allowlist.trust-forwarded-for`<br>env `IP_ALLOWLIST_TRUST_XFF`<br>`kelta-gateway/src/main/resources/application.yml:179` | dropped | — | — | — | — | the edge resolves the client address once, from `edge.trusted-proxies`; no deployment manifest sets it |
+
+#### PAT
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.pat-grace-max-entries`<br>env `KELTA_GATEWAY_PAT_GRACE_MAX_ENTRIES`<br>`kelta-gateway/src/main/resources/application.yml:119` | setting | `edge.pat.grace-cache-max-entries` | P | 10000 | kn-edge · P2 |  |
+| `kelta.gateway.pat-grace-ttl-seconds`<br>env `KELTA_GATEWAY_PAT_GRACE_TTL_SECONDS`<br>`kelta-gateway/src/main/resources/application.yml:118` | setting | `edge.pat.grace-seconds` | P | 300 | kn-edge · P2 |  |
+| `kelta.gateway.pat-last-used.max-tokens`<br>env `KELTA_GATEWAY_PAT_LAST_USED_MAX_TOKENS`<br>`kelta-gateway/src/main/resources/application.yml:136` | setting | `edge.pat.last-used-max-tokens` | P | 10000 | kn-edge · P2 |  |
+| `kelta.gateway.pat-last-used.window-seconds`<br>env `KELTA_GATEWAY_PAT_LAST_USED_WINDOW_SECONDS`<br>`kelta-gateway/src/main/resources/application.yml:135` | setting | `edge.pat.last-used-window-seconds` | P | 300 | kn-edge · P2 |  |
+
+#### Rate limits
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.rate-limit.exempt-cidrs`<br>env `RATE_LIMIT_EXEMPT_CIDRS`<br>`kelta-gateway/src/main/resources/application.yml:164` | setting | `edge.rate-limit.exempt-cidrs` (protected) | P | `[]` | kn-edge · P2 |  |
+| `kelta.gateway.rate-limit.ip-paths`<br>env `RATE_LIMIT_IP_PATHS`<br>`kelta-gateway/src/main/resources/application.yml:154` | setting | `edge.rate-limit.ip-path-budgets` | P | 6 entries, as today (health 100, module webhooks 300, module well-known 120, webhooks 300, mail 600, SES 600 per minute) | kn-edge · P2 |  |
+| `kelta.gateway.rate-limit.user-share`<br>`kelta-gateway/src/main/java/io/kelta/gateway/ratelimit/RateLimitFilter.java:83` | setting | `edge.rate-limit.user-share` | P T | 0.9 | kn-edge · P2 |  |
+
+#### Root document
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.root.docs-url`<br>env `KELTA_GATEWAY_ROOT_DOCS_URL`<br>`kelta-gateway/src/main/resources/application.yml:91` | setting | `edge.root.docs-url` | P | `https://<platform host>/docs` | kn-edge · P1·10 |  |
+| `kelta.gateway.root.service-name`<br>env `KELTA_GATEWAY_ROOT_SERVICE_NAME`<br>`kelta-gateway/src/main/resources/application.yml:90` | setting | `edge.root.service-name` | P | `kelta-api` | kn-edge · P1·10 |  |
+
+#### Authentication
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.security.anonymous-only-public-paths`<br>`kelta-gateway/src/main/resources/application.yml:220` | dropped | — | — | — | — | route metadata: each registered route declares its authentication mode (Rule 7, slice 10) |
+| `kelta.gateway.security.identity-cache-ttl-minutes`<br>`kelta-gateway/src/main/java/io/kelta/gateway/auth/UserIdentityResolutionFilter.java:55` | setting | `edge.identity-cache.ttl-seconds` | P | 300 | kn-edge · P1·10 | a backstop; identity changes invalidate over NATS |
+| `kelta.gateway.security.jwt-clock-skew-seconds`<br>`kelta-gateway/src/main/resources/application.yml:201` | setting | `edge.jwt.clock-skew-seconds` | P | 30 | kn-edge · P1·10 |  |
+| `kelta.gateway.security.permissions-cache-ttl-minutes`<br>env `PERMISSIONS_CACHE_TTL`<br>`kelta-gateway/src/main/resources/application.yml:203` | dropped | — | — | — | — | dead: no Java reference |
+| `kelta.gateway.security.permissions-enabled`<br>env `PERMISSIONS_ENABLED`<br>`kelta-gateway/src/main/resources/application.yml:202` | dropped | — | — | — | — | switches authorization off; authorization is not optional; no deployment manifest sets it |
+| `kelta.gateway.security.public-paths`<br>`kelta-gateway/src/main/resources/application.yml:214` | dropped | — | — | — | — | route metadata (Rule 7, slice 10) |
+| `kelta.gateway.security.unauthenticated-paths`<br>`kelta-gateway/src/main/resources/application.yml:236` | dropped | — | — | — | — | route metadata (Rule 7, slice 10) |
+| `kelta.security.trusted-proxies`<br>env `KELTA_SECURITY_TRUSTED_PROXIES`<br>`kelta-gateway/src/main/resources/application.yml:75` | setting | `edge.trusted-proxies` (protected) | P | `[]` | kn-edge · P1·10 |  |
+| `spring.security.oauth2.resourceserver.jwt.issuer-uri`<br>env `OIDC_ISSUER_URI`, `JWT_ISSUER_URI`, `KELTA_AUTH_ISSUER_URI`<br>`kelta-gateway/src/main/resources/application.yml:40` | bootstrap | kn-edge `KELTA_AUTH_ISSUER_URI` | — | none (today `http://localhost:8080`) | kn-edge · P1·10 | same variable as kn-identity |
+
+#### Tenant resolution
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.gateway.tenant-slug.cache-refresh-ms`<br>`kelta-gateway/src/main/resources/application.yml:82` | setting | `cache.backstop-ttl-seconds` | P | 600 (today 60000 ms) | core · P1·04 | the tenant registry is NATS-invalidated (Rule 3); the TTL is only a backstop |
+| `kelta.gateway.tenant-slug.enabled`<br>env `TENANT_SLUG_ENABLED`<br>`kelta-gateway/src/main/resources/application.yml:79` | setting | `edge.tenant-slug.enabled` | P | true | kn-edge · P1·10 |  |
+| `kelta.gateway.tenant-slug.platform-paths`<br>`kelta-gateway/src/main/resources/application.yml:81` | dropped | — | — | — | — | route metadata: platform routes are not tenant-scoped (Rule 7, slice 10) |
+| `kelta.gateway.tenant-slug.require-prefix`<br>env `TENANT_SLUG_REQUIRE_PREFIX`<br>`kelta-gateway/src/main/resources/application.yml:80` | setting | `edge.tenant-slug.require-prefix` | P | false | kn-edge · P1·10 |  |
+
+#### NATS
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.nats.connection-name`<br>`kelta-gateway/src/main/resources/application.yml:63` | dropped | — | — | — | — | each process names its NATS connection after its binary (slice 05) |
+| `kelta.nats.url`<br>env `NATS_URL`<br>`kelta-gateway/src/main/resources/application.yml:62` | bootstrap | `NATS_URL` | — | none | slice 01 |  |
+
+#### Telemetry
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `management.opentelemetry.resource-attributes.service.instance.id`<br>env `HOSTNAME`<br>`kelta-gateway/src/main/resources/application.yml:267` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | local | slice 01 Q8 | standard OTel resource attributes, not a Kelta variable |
+| `management.opentelemetry.tracing.export.otlp.endpoint`<br>env `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`<br>`kelta-gateway/src/main/resources/application.yml:280` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.otlp.metrics.export.url`<br>env `MANAGEMENT_OTLP_METRICS_EXPORT_URL`<br>`kelta-gateway/src/main/resources/application.yml:291` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.tracing.sampling.probability`<br>env `OTEL_TRACES_SAMPLER_ARG`<br>`kelta-gateway/src/main/resources/application.yml:285` | setting | `telemetry.traces.sample-ratio` | P | 1.0 | core · P1·04 | the sampler reads the value per trace, so it changes live |
+
+#### Upstream HTTP client
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `spring.cloud.gateway.httpclient.pool.acquire-timeout`<br>env `GATEWAY_HTTPCLIENT_ACQUIRE_TIMEOUT_MS`<br>`kelta-gateway/src/main/resources/application.yml:56` | setting | `edge.upstream.acquire-timeout-ms` | P | 5000 | kn-edge · P1·10 |  |
+| `spring.cloud.gateway.httpclient.pool.max-connections`<br>env `GATEWAY_HTTPCLIENT_MAX_CONNECTIONS`<br>`kelta-gateway/src/main/resources/application.yml:54` | bootstrap | kn-edge `KN_EDGE_UPSTREAM_POOL_MAX` | — | 2000 | kn-edge · P1·10 | pool size fixed at start, like `DATABASE_POOL_MAX` |
+| `spring.cloud.gateway.httpclient.pool.max-idle-time`<br>env `GATEWAY_HTTPCLIENT_MAX_IDLE_TIME`<br>`kelta-gateway/src/main/resources/application.yml:55` | setting | `edge.upstream.idle-timeout-ms` | P | 30000 | kn-edge · P1·10 |  |
+
+#### Redis
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `spring.data.redis.host`<br>env `REDIS_HOST`<br>`kelta-gateway/src/main/resources/application.yml:24` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.lettuce.pool.max-active`<br>env `REDIS_POOL_MAX_ACTIVE`<br>`kelta-gateway/src/main/resources/application.yml:32` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.lettuce.pool.max-idle`<br>env `REDIS_POOL_MAX_IDLE`<br>`kelta-gateway/src/main/resources/application.yml:31` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.lettuce.pool.max-wait`<br>env `REDIS_POOL_MAX_WAIT_MS`<br>`kelta-gateway/src/main/resources/application.yml:33` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.lettuce.pool.min-idle`<br>env `REDIS_POOL_MIN_IDLE`<br>`kelta-gateway/src/main/resources/application.yml:30` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.port`<br>env `REDIS_PORT`<br>`kelta-gateway/src/main/resources/application.yml:25` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+
+### A.4 kelta-mcp (8 items: bootstrap 4, setting 1, module-owned 3)
+
+#### MCP
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.mcp.*`<br>`kelta-mcp/src/main/java/io/kelta/mcp/config/McpProperties.java:5` | module-owned | binding class; its fields not listed below: `rate-limit.bucket-capacity` → `mcp.rate-limit.bucket-capacity` (P T, 60); `rate-limit.refill-per-second` → `mcp.rate-limit.refill-per-second` (P T, 30.0) | — | — | kn-mcp · P5 |  |
+| `kelta.mcp.gateway-url`<br>env `GATEWAY_URL`<br>`kelta-mcp/src/main/resources/application.yml:21` | bootstrap | kn-mcp edge address (`KN_EDGE_URL`) | — | none (today an in-cluster service) | kn-mcp · P5 |  |
+| `kelta.mcp.session-ttl-minutes`<br>env `MCP_SESSION_TTL_MINUTES`<br>`kelta-mcp/src/main/resources/application.yml:22` | module-owned | `mcp.session.ttl-minutes` | P | 30 | kn-mcp · P5 |  |
+| `kelta.mcp.tool-timeout-ms`<br>env `MCP_TOOL_TIMEOUT_MS`<br>`kelta-mcp/src/main/resources/application.yml:23` | module-owned | `mcp.tool.timeout-ms` | P | 60000 | kn-mcp · P5 |  |
+
+#### Telemetry
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `management.opentelemetry.resource-attributes.service.instance.id`<br>env `HOSTNAME`<br>`kelta-mcp/src/main/resources/application.yml:49` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | local | slice 01 Q8 | standard OTel resource attributes, not a Kelta variable |
+| `management.otlp.metrics.export.url`<br>env `MANAGEMENT_OTLP_METRICS_EXPORT_URL`<br>`kelta-mcp/src/main/resources/application.yml:53` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.tracing.sampling.probability`<br>env `OTEL_TRACES_SAMPLER_ARG`<br>`kelta-mcp/src/main/resources/application.yml:58` | setting | `telemetry.traces.sample-ratio` | P | 1.0 | core · P1·04 | the sampler reads the value per trace, so it changes live |
+
+#### Service and database
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `server.port`<br>env `SERVER_PORT`<br>`kelta-mcp/src/main/resources/application.yml:2` | bootstrap | `SERVER_PORT` | — | 8080 | slice 01 |  |
+
+### A.5 runtime libraries (4 items: setting 3, dropped 1)
+
+#### runtime-core
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.encryption.master-key`<br>`kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/service/FieldEncryptionService.java:26` | dropped | — | — | — | — | dead: production wiring passes `null` for `FieldEncryptionService` (`KeltaRuntimeAutoConfiguration.java:156-158`); unset, the class makes a random key per process |
+| `kelta.query.default-page-size`<br>`kelta-platform/runtime/runtime-core/src/main/resources/application.properties:17` | setting | `query.page-size.default` | P T N R U | 20 | core · P1·04 (read by slice 08) | the property is dead today: the value is the constant `Pagination.DEFAULT_PAGE_SIZE` |
+| `kelta.query.max-page-size`<br>`kelta-platform/runtime/runtime-core/src/main/resources/application.properties:18` | setting | `query.page-size.max-internal` | P | 1000 | core · P1·04 (read by slice 08) | dead property; constant `Pagination.MAX_PAGE_SIZE`. The HTTP clamp `MAX_HTTP_PAGE_SIZE` (200) becomes `query.page-size.max-http` (P T, 200) |
+
+#### runtime-messaging-nats
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.nats.*`<br>`kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsProperties.java:10` | setting | its fields not listed elsewhere: `max-inflight-publishes` → `events.publish.max-in-flight` (P, 1000); `max-event-payload-bytes` → `events.max-payload-bytes` (P, 0 = no cap) | P | see Becomes | core · P1·05 | `url` and `connection-name` are classified under each service |
+
+### A.6 kelta-worker (205 items: bootstrap 12, setting 29, setting (job row) 8, module-owned 108, dropped 48)
+
+#### Alerting
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.alerts.webhook-url`<br>env `KELTA_ALERTS_WEBHOOK_URL`<br>`kelta-worker/src/main/resources/application.yml:149` | module-owned | credential `webhook-url` (platform fallback) | — | blank | kn-alerting · P6 | a webhook URL often embeds a bearer secret; the tenant value is `settings.alerts.webhookUrl` (Appendix B) |
+| `kelta.availability.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/availability/AvailabilityMatchService.java:71` | module-owned | `alerting.availability.enabled` | P N | true | kn-alerting · P6 |  |
+| `kelta.availability.suppression-minutes`<br>`kelta-worker/src/main/java/io/kelta/worker/service/availability/AvailabilityMatchService.java:72` | module-owned | `alerting.availability.suppression-minutes` | P N | 30 | kn-alerting · P6 |  |
+| `kelta.seo.generation.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/seo/SeoPageGenerationService.java:53` | module-owned | job `alerting-seo-pages`: `enabled` | — | true | kn-alerting · P6 |  |
+| `kelta.seo.generation.min-watchers`<br>`kelta-worker/src/main/java/io/kelta/worker/service/seo/SeoPageGenerationService.java:54` | module-owned | `alerting.seo.min-watchers` | P N | 5 | kn-alerting · P6 |  |
+| `kelta.seo.generation.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/service/seo/SeoPageGenerationService.java:64` | module-owned | job `alerting-seo-pages`: `schedule` | — | every 24 h | kn-alerting · P6 |  |
+| `kelta.watch.promotable-sources`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/WatchController.java:135` | module-owned | `alerting.watch.promotable-sources` | P | `[]` | kn-alerting · P6 |  |
+
+#### Analytics
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.analytics.retention.batch-size`<br>`kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java:49` | module-owned | `analytics.capture-retention.batch-size` | P | 1000 | kn-analytics · P6 |  |
+| `kelta.analytics.retention.dry-run`<br>`kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java:47` | module-owned | `analytics.capture-retention.dry-run` | P N | true | kn-analytics · P6 |  |
+| `kelta.analytics.retention.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java:46` | module-owned | job `analytics-capture-retention`: `enabled` | — | true | kn-analytics · P6 |  |
+| `kelta.analytics.retention.max-age-days`<br>`kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java:48` | module-owned | `analytics.capture-retention.max-age-days` | P T N | 90 | kn-analytics · P6 |  |
+| `kelta.analytics.retention.max-batches`<br>`kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java:50` | module-owned | `analytics.capture-retention.max-batches` | P | 20 | kn-analytics · P6 |  |
+| `kelta.analytics.retention.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java:62` | module-owned | job `analytics-capture-retention`: `schedule` | — | every 1 h | kn-analytics · P6 |  |
+| `kelta.superset.admin-password`<br>env `SUPERSET_ADMIN_PASSWORD`<br>`kelta-worker/src/main/resources/application.yml:193` | module-owned | credential `superset-admin` | — | blank | kn-analytics · P6 | secret |
+| `kelta.superset.admin-username`<br>env `SUPERSET_ADMIN_USERNAME`<br>`kelta-worker/src/main/resources/application.yml:192` | module-owned | `analytics.superset.admin-username` | P | `admin` | kn-analytics · P6 |  |
+| `kelta.superset.public-url`<br>env `SUPERSET_PUBLIC_URL`, `SUPERSET_URL`<br>`kelta-worker/src/main/resources/application.yml:191` | module-owned | `analytics.superset.public-url` | P | blank | kn-analytics · P6 |  |
+| `kelta.superset.url`<br>env `SUPERSET_URL`<br>`kelta-worker/src/main/resources/application.yml:190` | module-owned | `analytics.superset.url` | P | blank | kn-analytics · P6 |  |
+| `kelta.worker.superset.database-host`<br>env `SUPERSET_DATABASE_HOST`<br>`kelta-worker/src/main/resources/application.yml:182` | module-owned | `analytics.superset.database-host` | P | blank | kn-analytics · P6 |  |
+| `kelta.worker.superset.database-name`<br>env `SUPERSET_DATABASE_NAME`<br>`kelta-worker/src/main/resources/application.yml:184` | module-owned | `analytics.superset.database-name` | P | blank | kn-analytics · P6 |  |
+| `kelta.worker.superset.database-port`<br>env `SUPERSET_DATABASE_PORT`<br>`kelta-worker/src/main/resources/application.yml:183` | module-owned | `analytics.superset.database-port` | P | blank | kn-analytics · P6 |  |
+
+#### API
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.api.docs.server-url`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/OpenApiController.java:41` | setting | `api.docs.server-url` | P | blank = the request's origin | core · P2 |  |
+| `kelta.api.max-batch-operations`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:80` | setting | `query.atomic.max-operations` | P T | 100 | core · P2 |  |
+
+#### Identity calls
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.auth.internal-url`<br>env `KELTA_AUTH_INTERNAL_URL`<br>`kelta-worker/src/main/resources/application.yml:128` | dropped | — | — | — | — | core no longer calls identity: session revocation goes through a NATS KV watch (spike h) and module access tokens come from the module host's own signer (ROADMAP `core-modules`) |
+| `kelta.auth.issuer-uri`<br>env `KELTA_AUTH_ISSUER_URI`<br>`kelta-worker/src/main/resources/application.yml:123` | dropped | — | — | — | — | duplicate of kn-identity's bootstrap issuer; core reads it from identity's registry entry (Q6). Today's default is `https://auth.<platform host>` |
+| `kelta.connected-app.token-gen-rate-limit`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/ConnectedAppTokenController.java:44` | dropped | — | — | — | — | its feature is dropped (inventory `core.identity-data.connected-app-token-mint`: drop) |
+
+#### Data operations
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.bulk.processor.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/config/BulkJobProcessorConfig.java:33` | module-owned | job `dataops-bulk-jobs`: `schedule` (a fallback; the queue wakes on `LISTEN/NOTIFY`) | — | every 10 s | kn-dataops · P6 |  |
+
+#### Campaigns
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.campaigns.*`<br>`kelta-worker/src/main/java/io/kelta/worker/config/CampaignProperties.java:19` | module-owned | binding class only; fields below | — | — | kn-campaigns · P6 | today startup fails without a tracking secret |
+| `kelta.campaigns.batch-size`<br>env `CAMPAIGN_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:266` | module-owned | `campaigns.send.batch-size` | P | 5 | kn-campaigns · P6 |  |
+| `kelta.campaigns.daily-send-limit`<br>env `CAMPAIGN_DAILY_SEND_LIMIT`<br>`kelta-worker/src/main/resources/application.yml:270` | module-owned | `campaigns.send.daily-limit` | P T | 50000 | kn-campaigns · P6 | the per-tenant budget is the `campaignEmailsPerDay` quota (Appendix B) |
+| `kelta.campaigns.poll-interval-ms`<br>env `CAMPAIGN_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:265` | module-owned | job `campaigns-runner`: `schedule` | — | every 15 s | kn-campaigns · P6 |  |
+| `kelta.campaigns.runner-enabled`<br>env `CAMPAIGN_RUNNER_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:264` | module-owned | job `campaigns-runner`: `enabled` | — | true | kn-campaigns · P6 | a `@ConditionalOnProperty` today |
+| `kelta.campaigns.send-rate-per-second`<br>env `CAMPAIGN_SEND_RATE_PER_SECOND`<br>`kelta-worker/src/main/resources/application.yml:268` | module-owned | `campaigns.send.rate-per-second` | P T | 20 | kn-campaigns · P6 |  |
+| `kelta.campaigns.tracking-base-url`<br>env `CAMPAIGN_TRACKING_BASE_URL`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:272` | module-owned | `campaigns.tracking.base-url` | P | blank = `platform.public-base-url` | kn-campaigns · P6 |  |
+| `kelta.campaigns.tracking-secret`<br>env `CAMPAIGN_TRACKING_SECRET`<br>`kelta-worker/src/main/resources/application.yml:274` | module-owned | credential `campaign-tracking` | — | blank | kn-campaigns · P6 | secret |
+
+#### Credentials
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.credentials.cache.max-size`<br>`kelta-worker/src/main/java/io/kelta/worker/service/credential/CredentialResolverImpl.java:56` | setting | `credentials.cache.max-entries` | P | 1000 | core · P3 | the handler rebuilds the cache when the value changes |
+| `kelta.credentials.cache.ttl-seconds`<br>`kelta-worker/src/main/java/io/kelta/worker/service/credential/CredentialResolverImpl.java:55` | setting | `credentials.cache.ttl-seconds` | P | 300 | core · P3 |  |
+| `kelta.credentials.oauth-redirect-uri`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/CredentialController.java:74` | setting | `credentials.oauth.redirect-uri` | P | blank = derived from `platform.public-base-url` | core · P3 |  |
+
+#### Notifications
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.email.enabled`<br>env `EMAIL_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:262` | module-owned | `notify.email.enabled` | P | true | kn-notify · P2 | a `@ConditionalOnProperty` today |
+| `kelta.email.from-address`<br>env `EMAIL_FROM_ADDRESS`<br>`kelta-worker/src/main/resources/application.yml:260` | module-owned | `notify.email.from-address` | P N | `noreply@<platform host>` | kn-notify · P2 | tenant value from `tenant.email_from_address` (Appendix B) |
+| `kelta.email.from-name`<br>env `EMAIL_FROM_NAME`<br>`kelta-worker/src/main/resources/application.yml:261` | module-owned | `notify.email.from-name` | P N | `Kelta Platform` | kn-notify · P2 | tenant value from `tenant.email_from_name` |
+| `kelta.push.apns.auth-key-path`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/ApnsPushProvider.java:97` | module-owned | credential `apns` (auth key) | — | blank | kn-notify · P5 | secret |
+| `kelta.push.apns.bundle-id`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/ApnsPushProvider.java:96` | module-owned | credential `apns` (field) | — | blank | kn-notify · P5 |  |
+| `kelta.push.apns.key-id`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/ApnsPushProvider.java:95` | module-owned | credential `apns` (field) | — | blank | kn-notify · P5 |  |
+| `kelta.push.apns.sandbox`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/ApnsPushProvider.java:98` | module-owned | `notify.push.apns.sandbox` | P N | false | kn-notify · P5 |  |
+| `kelta.push.apns.team-id`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/ApnsPushProvider.java:94` | module-owned | credential `apns` (field) | — | blank | kn-notify · P5 |  |
+| `kelta.push.fcm.credentials-path`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/FcmPushProvider.java:81` | module-owned | credential `fcm` (service-account key) | — | blank | kn-notify · P5 | secret |
+| `kelta.push.fcm.project-id`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/FcmPushProvider.java:80` | module-owned | credential `fcm` (field) | — | blank | kn-notify · P5 |  |
+| `kelta.push.provider`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/ApnsPushProvider.java:60` | module-owned | `notify.push.provider` (`providers` catalog) | P N | `apns` | kn-notify · P5 | a `@ConditionalOnProperty` today |
+| `kelta.push.vapid.private-key`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/WebPushProvider.java:85` | module-owned | credential `vapid` | — | blank | kn-notify · P5 | secret |
+| `kelta.push.vapid.public-key`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/WebPushProvider.java:84` | module-owned | credential `vapid` (public half, served to browsers) | — | blank | kn-notify · P5 |  |
+| `kelta.push.vapid.subject`<br>`kelta-worker/src/main/java/io/kelta/worker/service/push/WebPushProvider.java:86` | module-owned | `notify.push.vapid-subject` | P | blank | kn-notify · P5 |  |
+| `kelta.sms.provider`<br>env `KELTA_SMS_PROVIDER`<br>`kelta-worker/src/main/resources/application.yml:154` | module-owned | `notify.sms.provider` (`providers` catalog) | P N | `log` | kn-notify · P5 | a `@ConditionalOnProperty` today |
+| `kelta.sms.twilio.account-sid`<br>env `TWILIO_ACCOUNT_SID`<br>`kelta-worker/src/main/resources/application.yml:156` | module-owned | credential `twilio` (field) | — | blank | kn-notify · P5 |  |
+| `kelta.sms.twilio.auth-token`<br>env `TWILIO_AUTH_TOKEN`<br>`kelta-worker/src/main/resources/application.yml:160` | module-owned | credential `twilio` | — | blank | kn-notify · P5 | secret |
+| `kelta.sms.twilio.from-number`<br>env `TWILIO_FROM_NUMBER`<br>`kelta-worker/src/main/resources/application.yml:161` | module-owned | `notify.sms.from-number` | P N | blank | kn-notify · P5 |  |
+| `kelta.sms.twilio.key-sid`<br>env `TWILIO_KEY_SID`<br>`kelta-worker/src/main/resources/application.yml:159` | module-owned | credential `twilio` (field) | — | blank | kn-notify · P5 |  |
+| `spring.mail.host`<br>env `SMTP_HOST`<br>`kelta-worker/src/main/resources/application.yml:50` | module-owned | `notify.smtp.host` (the platform SMTP provider) | P | `localhost` | kn-notify · P2 | a tenant's own SMTP server is a credential |
+| `spring.mail.password`<br>env `SMTP_PASSWORD`<br>`kelta-worker/src/main/resources/application.yml:53` | module-owned | credential `smtp` (platform) | — | blank | kn-notify · P2 | secret |
+| `spring.mail.port`<br>env `SMTP_PORT`<br>`kelta-worker/src/main/resources/application.yml:51` | module-owned | `notify.smtp.port` | P | 1025 | kn-notify · P2 |  |
+| `spring.mail.properties.mail.smtp.auth`<br>env `SMTP_AUTH`<br>`kelta-worker/src/main/resources/application.yml:55` | module-owned | `notify.smtp.auth` | P | false | kn-notify · P2 |  |
+| `spring.mail.properties.mail.smtp.starttls.enable`<br>env `SMTP_STARTTLS`<br>`kelta-worker/src/main/resources/application.yml:56` | module-owned | `notify.smtp.starttls` | P | false | kn-notify · P2 |  |
+| `spring.mail.username`<br>env `SMTP_USERNAME`<br>`kelta-worker/src/main/resources/application.yml:52` | module-owned | credential `smtp` (platform; user name goes with the password) | — | blank | kn-notify · P2 |  |
+
+#### Security
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.encryption.key`<br>env `KELTA_ENCRYPTION_KEY`<br>`kelta-worker/src/main/resources/application.yml:110` | bootstrap | `KELTA_ENCRYPTION_KEY` | — | none | slice 01 |  |
+| `kelta.encryption.required`<br>`kelta-worker/src/main/resources/application.yml:113` | dropped | — | — | — | — | always required: startup refuses a blank key (slice 01 R15) |
+| `kelta.gateway.security.permissions-enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/CsvImportController.java:63` | dropped | — | — | — | — | switches field security and CSV import checks off; authorization is not optional |
+| `kelta.internal.token`<br>env `KELTA_INTERNAL_TOKEN`<br>`kelta-worker/src/main/resources/application.yml:276` | bootstrap | internal-call secret, proposed `KN_INTERNAL_TOKEN` | — | none | slice 01 struct · P1·09a | secret; Q6 |
+| `kelta.outbound.allowed-private-cidrs`<br>env `KELTA_OUTBOUND_ALLOWED_PRIVATE_CIDRS`<br>`kelta-worker/src/main/resources/application.yml:121` | setting | `security.outbound.allowed-private-cidrs` (protected) | P | `[]` | core · P3 |  |
+| `kelta.security.user-revocation-ttl`<br>env `KELTA_SECURITY_USER_REVOCATION_TTL`<br>`kelta-worker/src/main/resources/application.yml:134` | setting | `identity.revocation.retention-seconds` | P | 7200 (PT2H) | kn-identity · P1·09b | must exceed the longest access-token lifetime |
+
+#### Platform URLs
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.external-base-url`<br>env `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:135` | setting | `platform.public-base-url` | P | `http://localhost:8080` | core · P2 |  |
+| `kelta.platform.version`<br>env `KELTA_VERSION`<br>`kelta-worker/src/main/resources/application.yml:106` | dropped | — | — | — | — | compiled into the binary; `/actuator/info` reports it (slice 01) |
+| `kelta.ui-base-url`<br>env `KELTA_UI_BASE_URL`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:139` | setting | `platform.ui-base-url` | P | blank = `platform.public-base-url` | core · P2 |  |
+
+#### Flows
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.flow.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:63` | dropped | — | — | — | — | conditional wiring (Rule 6); a flow is paused by deactivating it, which is data |
+| `kelta.flow.executor.pool-size`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:106` | setting | `flows.executor.max-concurrent` | P | 10 | core · P3 |  |
+| `kelta.flow.resume.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:32` | setting (job row) | job `flow-wait-resume`: `enabled` | — | true | core · P3 | a `@ConditionalOnProperty` today |
+| `kelta.flow.resume.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:49` | setting (job row) | job `flow-wait-resume`: `schedule` | — | every 10 s | core · P3 |  |
+| `kelta.flow.retention.batch-size`<br>env `FLOW_RETENTION_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:209` | setting | `flows.log-retention.batch-size` | P | 1000 | core · P3 |  |
+| `kelta.flow.retention.dry-run`<br>env `FLOW_RETENTION_DRY_RUN`<br>`kelta-worker/src/main/resources/application.yml:207` | setting | `flows.log-retention.dry-run` | P N | true | core · P3 |  |
+| `kelta.flow.retention.enabled`<br>env `FLOW_RETENTION_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:206` | setting (job row) | job `flow-log-retention`: `enabled` | — | true | core · P3 |  |
+| `kelta.flow.retention.max-age-days`<br>env `FLOW_RETENTION_MAX_AGE_DAYS`<br>`kelta-worker/src/main/resources/application.yml:208` | setting | `flows.log-retention.max-age-days` | P T N | 60 | core · P3 |  |
+| `kelta.flow.retention.max-batches`<br>env `FLOW_RETENTION_MAX_BATCHES`<br>`kelta-worker/src/main/resources/application.yml:213` | setting | `flows.log-retention.max-batches` | P | 20 | core · P3 |  |
+| `kelta.flow.retention.poll-interval-ms`<br>env `FLOW_RETENTION_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:214` | setting (job row) | job `flow-log-retention`: `schedule` | — | every 1 h | core · P3 |  |
+| `kelta.flow.stale-running-hours`<br>env `FLOW_STALE_RUNNING_HOURS`<br>`kelta-worker/src/main/resources/application.yml:225` | setting | `flows.stale-running-hours` | P | 24 | core · P3 |  |
+| `kelta.flow.step-log.max-snapshot-bytes`<br>env `FLOW_STEP_LOG_MAX_SNAPSHOT_BYTES`<br>`kelta-worker/src/main/resources/application.yml:233` | setting | `flows.step-log.max-snapshot-bytes` | P T | 65536 | core · P3 |  |
+| `kelta.script.timeout-seconds`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:177` | setting | `scripts.timeout-ms` | P T | 30000 | core · P3 |  |
+
+#### Observability
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.loki.url`<br>env `LOKI_URL`<br>`kelta-worker/src/main/resources/application.yml:296` | module-owned | `observability.logs.query-url` | P | `<in-cluster service>` | kn-observability · P5 |  |
+| `kelta.mimir.url`<br>env `MIMIR_URL`<br>`kelta-worker/src/main/resources/application.yml:298` | module-owned | `observability.metrics.query-url` | P | `<in-cluster service>` | kn-observability · P5 |  |
+| `kelta.observability.request-logging.enabled`<br>env `REQUEST_LOGGING_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:301` | module-owned | `observability.request-log.enabled` | P N | true | kn-observability · P5 |  |
+| `kelta.observability.request-logging.exclude-paths`<br>`kelta-worker/src/main/resources/application.yml:305` | dropped | — | — | — | — | dead: the filter hardcodes its exclusions (`SpanBodyEnrichmentFilter.java:37-39`) |
+| `kelta.observability.request-logging.max-body-size`<br>`kelta-worker/src/main/resources/application.yml:302` | module-owned | `observability.request-log.max-body-bytes` | P | 16384 | kn-observability · P5 |  |
+| `kelta.observability.request-logging.sensitive-body-fields`<br>`kelta-worker/src/main/resources/application.yml:304` | dropped | — | — | — | — | dead: the redactor hardcodes its list |
+| `kelta.observability.request-logging.sensitive-headers`<br>`kelta-worker/src/main/resources/application.yml:303` | dropped | — | — | — | — | dead: the redactor hardcodes its list |
+| `kelta.observability.tenant-otlp.*`<br>`kelta-worker/src/main/java/io/kelta/worker/observability/TenantOtlpProperties.java:26` | module-owned | per-tenant OTLP export target: tenant settings `observability.otlp-export.*` + a credential | N | none | kn-observability · P5 | the config fallback keyed by tenant id is dropped (Rule 0); the DB-backed registry is the source today |
+| `kelta.tempo.url`<br>env `TEMPO_URL`<br>`kelta-worker/src/main/resources/application.yml:294` | module-owned | `observability.traces.query-url` | P | `<in-cluster service>` | kn-observability · P5 |  |
+
+#### Support
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.mailbox.app-base-url`<br>env `KELTA_MAILBOX_APP_BASE_URL`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:351` | module-owned | `support.mailbox.app-base-url` | P | blank = `platform.public-base-url` | kn-support · P6 |  |
+| `kelta.mailbox.secret-rotation-overlap-minutes`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSecretService.java:68` | module-owned | `support.mailbox.secret-rotation-overlap-minutes` | P | 1440 | kn-support · P6 |  |
+| `kelta.mailbox.ses-inbound.access-key`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SesInboundMailStore.java:50` | module-owned | credential `aws` (SES inbound) | — | blank | kn-support · P6 | secret |
+| `kelta.mailbox.ses-inbound.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SesInboundMailStore.java:48` | module-owned | `support.mailbox.ses-inbound.enabled` | P | false | kn-support · P6 |  |
+| `kelta.mailbox.ses-inbound.region`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SesInboundMailStore.java:49` | module-owned | `support.mailbox.ses-inbound.region` | P | `us-east-1` | kn-support · P6 |  |
+| `kelta.mailbox.ses-inbound.secret-key`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SesInboundMailStore.java:51` | module-owned | credential `aws` (SES inbound) | — | blank | kn-support · P6 | secret |
+| `kelta.mailbox.sla.batch-size`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java:57` | module-owned | `support.sla.batch-size` | P | 200 | kn-support · P6 |  |
+| `kelta.mailbox.sla.breach-2-offset-minutes`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java:59` | module-owned | `support.sla.breach-2-offset-minutes` | P N | 60 | kn-support · P6 |  |
+| `kelta.mailbox.sla.breach-3-offset-minutes`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java:60` | module-owned | `support.sla.breach-3-offset-minutes` | P N | 240 | kn-support · P6 |  |
+| `kelta.mailbox.sla.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java:56` | module-owned | job `support-sla`: `enabled` | — | true | kn-support · P6 |  |
+| `kelta.mailbox.sla.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java:72` | module-owned | job `support-sla`: `schedule` | — | every 60 s | kn-support · P6 |  |
+| `kelta.mailbox.sla.warn-offset-minutes`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java:58` | module-owned | `support.sla.warn-offset-minutes` | P N | -30 | kn-support · P6 |  |
+| `kelta.mailbox.verp-secret`<br>env `KELTA_MAILBOX_VERP_SECRET`<br>`kelta-worker/src/main/resources/application.yml:347` | module-owned | credential `mailbox-verp` | — | blank | kn-support · P6 | secret |
+| `kelta.support.autoreply.batch-size`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SupportAutoReplySweep.java:56` | module-owned | `support.autoreply.batch-size` | P | 50 | kn-support · P6 |  |
+| `kelta.support.autoreply.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SupportAutoReplySweep.java:54` | module-owned | job `support-autoreply`: `enabled` | — | true | kn-support · P6 |  |
+| `kelta.support.autoreply.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SupportAutoReplySweep.java:76` | module-owned | job `support-autoreply`: `schedule` | — | every 60 s | kn-support · P6 |  |
+| `kelta.support.autoreply.shadow-mode`<br>`kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SupportAutoReplySweep.java:55` | module-owned | `support.autoreply.shadow-mode` | P N | true | kn-support · P6 |  |
+
+#### Modules
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.modules.allowed-hosts`<br>env `KELTA_MODULE_ALLOWED_HOSTS`<br>`kelta-worker/src/main/resources/application.yml:92` | setting | `modules.allowed-hosts` (protected) | P | `[]` | core · P4 |  |
+| `kelta.modules.external.event-backoff`<br>env `KELTA_MODULES_EXTERNAL_EVENT_BACKOFF`<br>`kelta-worker/src/main/resources/application.yml:102` | setting | `modules.events.retry-backoff-seconds` | P | `[5, 30, 120, 600, 3600]` | core · P4 | a list of integers instead of `5s,30s,2m,10m,1h` |
+| `kelta.modules.external.reconcile-enabled`<br>env `KELTA_MODULES_EXTERNAL_RECONCILE_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:97` | setting (job row) | job `module-reconcile`: `enabled` | — | true | core · P4 |  |
+| `kelta.modules.external.reconcile-interval-ms`<br>env `KELTA_MODULES_EXTERNAL_RECONCILE_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:98` | setting (job row) | job `module-reconcile`: `schedule` | — | every 60 s | core · P4 |  |
+| `kelta.modules.issuer`<br>env `KELTA_MODULE_ISSUER`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:87` | dropped | — | — | — | — | derived, as today: `platform.public-base-url` + `/api/modules` |
+| `kelta.modules.load-retry.enabled`<br>env `KELTA_MODULES_LOAD_RETRY_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:74` | dropped | — | — | — | — | retries loading module JARs; the JAR SPI is gone (inventory `core.modules.jar-runtime`: change) |
+| `kelta.modules.load-retry.escalate-after-attempts`<br>env `KELTA_MODULES_LOAD_RETRY_ESCALATE_AFTER_ATTEMPTS`<br>`kelta-worker/src/main/resources/application.yml:78` | dropped | — | — | — | — | retries loading module JARs; the JAR SPI is gone (inventory `core.modules.jar-runtime`: change) |
+| `kelta.modules.load-retry.initial-backoff-ms`<br>env `KELTA_MODULES_LOAD_RETRY_INITIAL_BACKOFF_MS`<br>`kelta-worker/src/main/resources/application.yml:76` | dropped | — | — | — | — | retries loading module JARs; the JAR SPI is gone (inventory `core.modules.jar-runtime`: change) |
+| `kelta.modules.load-retry.max-backoff-ms`<br>env `KELTA_MODULES_LOAD_RETRY_MAX_BACKOFF_MS`<br>`kelta-worker/src/main/resources/application.yml:77` | dropped | — | — | — | — | retries loading module JARs; the JAR SPI is gone (inventory `core.modules.jar-runtime`: change) |
+| `kelta.modules.load-retry.poll-interval-ms`<br>env `KELTA_MODULES_LOAD_RETRY_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:75` | dropped | — | — | — | — | retries loading module JARs; the JAR SPI is gone (inventory `core.modules.jar-runtime`: change) |
+| `kelta.modules.platform-signing-key`<br>env `KELTA_MODULE_SIGNING_KEY`<br>`kelta-worker/src/main/resources/application.yml:84` | bootstrap | `KELTA_MODULE_SIGNING_KEY` | — | blank = external modules cannot be installed | slice 01 |  |
+| `kelta.modules.runtime.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:81` | dropped | — | — | — | — | conditional wiring for the JAR runtime |
+| `kelta.modules.signing.algorithm`<br>`kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java:72` | dropped | — | — | — | — | JAR signature verification; the JAR SPI is gone |
+| `kelta.modules.signing.public-key`<br>`kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java:71` | dropped | — | — | — | — | JAR signature verification; the JAR SPI is gone |
+| `kelta.modules.signing.required`<br>`kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java:73` | dropped | — | — | — | — | JAR signature verification; the JAR SPI is gone |
+| `kelta.modules.stub-mode`<br>env `KELTA_MODULES_STUB_MODE`<br>`kelta-worker/src/main/resources/application.yml:66` | dropped | — | — | — | — | inventory `core.modules.stub-mode`: drop |
+
+#### NATS
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.nats.connection-name`<br>`kelta-worker/src/main/resources/application.yml:342` | dropped | — | — | — | — | each process names its NATS connection after its binary (slice 05) |
+| `kelta.nats.url`<br>env `NATS_URL`<br>`kelta-worker/src/main/resources/application.yml:341` | bootstrap | `NATS_URL` | — | none | slice 01 |  |
+
+#### Audit
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.record-version.retention.batch-size`<br>env `RECORD_VERSION_RETENTION_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:254` | setting | `history.retention.batch-size` | P | 1000 | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.dry-run`<br>env `RECORD_VERSION_RETENTION_DRY_RUN`<br>`kelta-worker/src/main/resources/application.yml:244` | setting | `history.retention.dry-run` | P N | true | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.enabled`<br>env `RECORD_VERSION_RETENTION_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:243` | setting (job row) | job `history-retention`: `enabled` | — | true | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.max-age-days`<br>env `RECORD_VERSION_RETENTION_MAX_AGE_DAYS`<br>`kelta-worker/src/main/resources/application.yml:249` | setting | `history.retention.max-age-days` | P T N | 365 | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.max-batches`<br>env `RECORD_VERSION_RETENTION_MAX_BATCHES`<br>`kelta-worker/src/main/resources/application.yml:257` | setting | `history.retention.max-batches` | P | 20 | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.max-versions-per-record`<br>env `RECORD_VERSION_RETENTION_MAX_VERSIONS_PER_RECORD`<br>`kelta-worker/src/main/resources/application.yml:253` | setting | `history.retention.max-versions-per-record` | P T N | 0 (no cap) | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.poll-interval-ms`<br>env `RECORD_VERSION_RETENTION_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:258` | setting (job row) | job `history-retention`: `schedule` | — | every 1 h | core · P2 | slice 03 Q7; Q22 |
+
+#### Jobs
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.scheduler.enabled`<br>env `SCHEDULER_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:291` | setting | `jobs.scheduler.enabled` | P | true | core · P3 | pauses every scheduled job; a `@ConditionalOnProperty` today |
+| `kelta.scheduler.poll-interval-ms`<br>env `SCHEDULER_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:292` | setting | `jobs.scheduler.poll-interval-ms` | P | 60000 | core · P3 |  |
+
+#### SCIM
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.scim.public-url`<br>env `KELTA_PUBLIC_URL`<br>`kelta-worker/src/main/resources/application.yml:144` | module-owned | `scim.public-base-url` | P N | blank = `platform.public-base-url` | kn-scim · P6 |  |
+
+#### Files
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.storage.media.access-key`<br>env `KELTA_MEDIA_ACCESS_KEY`<br>`kelta-worker/src/main/resources/application.yml:335` | module-owned | credential `s3` (media) | — | blank | kn-files · P5 | secret |
+| `kelta.storage.media.bucket`<br>env `KELTA_MEDIA_BUCKET`<br>`kelta-worker/src/main/resources/application.yml:334` | module-owned | `files.media.bucket` | P | `kelta-media` | kn-files · P5 |  |
+| `kelta.storage.media.enabled`<br>env `KELTA_MEDIA_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:330` | module-owned | `files.media.enabled` | P N | false | kn-files · P5 |  |
+| `kelta.storage.media.endpoint`<br>env `KELTA_MEDIA_ENDPOINT`<br>`kelta-worker/src/main/resources/application.yml:331` | module-owned | `files.media.endpoint` | P | blank | kn-files · P5 |  |
+| `kelta.storage.media.max-file-size`<br>env `KELTA_MEDIA_MAX_FILE_SIZE`<br>`kelta-worker/src/main/resources/application.yml:338` | module-owned | `files.media.max-file-bytes` | P T N | 15728640 | kn-files · P5 |  |
+| `kelta.storage.media.presigned-url-expiry-minutes`<br>env `KELTA_MEDIA_URL_EXPIRY_MINUTES`<br>`kelta-worker/src/main/resources/application.yml:339` | module-owned | `files.media.presigned-url-ttl-seconds` | P | 900 (15 min) | kn-files · P5 |  |
+| `kelta.storage.media.public-endpoint`<br>env `KELTA_MEDIA_PUBLIC_ENDPOINT`<br>`kelta-worker/src/main/resources/application.yml:332` | module-owned | `files.media.public-endpoint` | P | blank | kn-files · P5 |  |
+| `kelta.storage.media.region`<br>env `KELTA_MEDIA_REGION`<br>`kelta-worker/src/main/resources/application.yml:333` | module-owned | `files.media.region` | P | `garage` | kn-files · P5 |  |
+| `kelta.storage.media.secret-key`<br>env `KELTA_MEDIA_SECRET_KEY`<br>`kelta-worker/src/main/resources/application.yml:336` | module-owned | credential `s3` (media) | — | blank | kn-files · P5 | secret |
+| `kelta.storage.s3.*`<br>`kelta-worker/src/main/java/io/kelta/worker/config/S3ConfigProperties.java:15` | module-owned | binding class; its field not listed below: `max-file-size` (52428800) → `files.attachments.max-file-bytes` (P T N) | — | — | kn-files · P5 |  |
+| `kelta.storage.s3.access-key`<br>env `KELTA_S3_ACCESS_KEY`<br>`kelta-worker/src/main/resources/application.yml:320` | module-owned | credential `s3` (attachments) | — | blank | kn-files · P5 | secret |
+| `kelta.storage.s3.bucket`<br>env `KELTA_S3_BUCKET`<br>`kelta-worker/src/main/resources/application.yml:319` | module-owned | `files.attachments.bucket` | P | `kelta-attachments` | kn-files · P5 |  |
+| `kelta.storage.s3.enabled`<br>env `KELTA_S3_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:315` | module-owned | `files.attachments.enabled` | P | false | kn-files · P5 |  |
+| `kelta.storage.s3.endpoint`<br>env `KELTA_S3_ENDPOINT`<br>`kelta-worker/src/main/resources/application.yml:316` | module-owned | `files.attachments.endpoint` | P | `http://localhost:3900` | kn-files · P5 |  |
+| `kelta.storage.s3.presigned-url-expiry-minutes`<br>env `KELTA_S3_URL_EXPIRY_MINUTES`<br>`kelta-worker/src/main/resources/application.yml:322` | module-owned | `files.attachments.presigned-url-ttl-seconds` | P | 900 (15 min) | kn-files · P5 |  |
+| `kelta.storage.s3.public-endpoint`<br>env `KELTA_S3_PUBLIC_ENDPOINT`<br>`kelta-worker/src/main/resources/application.yml:317` | module-owned | `files.attachments.public-endpoint` | P | blank (today a real host, `<platform host>`) | kn-files · P5 | Rule 0: no real host as a default |
+| `kelta.storage.s3.region`<br>env `KELTA_S3_REGION`<br>`kelta-worker/src/main/resources/application.yml:318` | module-owned | `files.attachments.region` | P | `garage` | kn-files · P5 |  |
+| `kelta.storage.s3.secret-key`<br>env `KELTA_S3_SECRET_KEY`<br>`kelta-worker/src/main/resources/application.yml:321` | module-owned | credential `s3` (attachments) | — | blank | kn-files · P5 | secret |
+
+#### Storage
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.storage.mode`<br>`kelta-worker/src/main/resources/application.yml:307` | dropped | — | — | — | — | dead: no Java reference |
+| `kelta.storage.schema-bootstrap.enabled`<br>env `KELTA_SCHEMA_BOOTSTRAP_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:313` | dropped | — | — | — | — | DDL for every active collection is a fixed post-migrate step (slice 02 migrate contract, step 5); pods never run it |
+
+#### Webhooks
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.svix.auth-token`<br>env `SVIX_AUTH_TOKEN`<br>`kelta-worker/src/main/resources/application.yml:188` | dropped | — | — | — | — | Svix is replaced by native outbound webhooks in kn-webhooks (ROADMAP Modules) |
+| `kelta.svix.public-url`<br>env `SVIX_PUBLIC_URL`, `SVIX_SERVER_URL`<br>`kelta-worker/src/main/resources/application.yml:187` | dropped | — | — | — | — | Svix is replaced by native outbound webhooks in kn-webhooks (ROADMAP Modules) |
+| `kelta.svix.server-url`<br>env `SVIX_SERVER_URL`<br>`kelta-worker/src/main/resources/application.yml:186` | dropped | — | — | — | — | Svix is replaced by native outbound webhooks in kn-webhooks (ROADMAP Modules) |
+
+#### Telehealth
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.telehealth.auto-archive.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/telehealth/AutoArchiveSweep.java:52` | module-owned | job `telehealth-auto-archive`: `enabled` | — | true | kn-telehealth · P6 |  |
+| `kelta.telehealth.auto-archive.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/service/telehealth/AutoArchiveSweep.java:59` | module-owned | job `telehealth-auto-archive`: `schedule` | — | every 60 s | kn-telehealth · P6 |  |
+| `kelta.telehealth.livekit.api-key`<br>env `KELTA_LIVEKIT_API_KEY`<br>`kelta-worker/src/main/resources/application.yml:288` | module-owned | credential `livekit` (field) | — | blank | kn-telehealth · P6 |  |
+| `kelta.telehealth.livekit.api-secret`<br>env `KELTA_LIVEKIT_API_SECRET`<br>`kelta-worker/src/main/resources/application.yml:289` | module-owned | credential `livekit` | — | blank | kn-telehealth · P6 | secret |
+| `kelta.telehealth.livekit.url`<br>env `KELTA_LIVEKIT_URL`<br>`kelta-worker/src/main/resources/application.yml:287` | module-owned | `telehealth.livekit.url` | P | blank | kn-telehealth · P6 |  |
+| `kelta.telehealth.reminders.enabled`<br>env `TELEHEALTH_REMINDERS_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:281` | module-owned | job `telehealth-reminders`: `enabled` | — | true | kn-telehealth · P6 |  |
+| `kelta.telehealth.reminders.offset-minutes`<br>env `TELEHEALTH_REMINDER_OFFSET_MINUTES`<br>`kelta-worker/src/main/resources/application.yml:282` | module-owned | `telehealth.reminders.offset-minutes` | P N | 60 | kn-telehealth · P6 |  |
+| `kelta.telehealth.reminders.poll-interval-ms`<br>env `TELEHEALTH_REMINDER_POLL_MS`<br>`kelta-worker/src/main/resources/application.yml:283` | module-owned | job `telehealth-reminders`: `schedule` | — | every 60 s | kn-telehealth · P6 |  |
+| `kelta.telehealth.retention.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/service/telehealth/RetentionPurgeSweep.java:61` | module-owned | job `telehealth-retention`: `enabled` | — | true | kn-telehealth · P6 |  |
+| `kelta.telehealth.retention.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/service/telehealth/RetentionPurgeSweep.java:70` | module-owned | job `telehealth-retention`: `schedule` | — | every 1 h | kn-telehealth · P6 |  |
+| `kelta.telehealth.retention.purge-dry-run`<br>`kelta-worker/src/main/java/io/kelta/worker/service/telehealth/RetentionPurgeSweep.java:62` | module-owned | `telehealth.retention.purge-dry-run` | P N | true | kn-telehealth · P6 |  |
+| `kelta.telehealth.visit-secret`<br>env `KELTA_TELEHEALTH_VISIT_SECRET`<br>`kelta-worker/src/main/resources/application.yml:279` | module-owned | credential `telehealth-visit` | — | blank | kn-telehealth · P6 | secret |
+
+#### Worker process
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.worker.*`<br>`kelta-worker/src/main/java/io/kelta/worker/config/WorkerProperties.java:21` | dropped | — | — | — | — | binding class only; its three fields are classified individually |
+| `kelta.worker.id`<br>env `WORKER_ID`<br>`kelta-worker/src/main/resources/application.yml:163` | dropped | — | — | — | — | each process derives its instance id at start (pod name, else random), as OpenTelemetry does |
+| `kelta.worker.tenant-concurrency-limit`<br>`kelta-worker/src/main/java/io/kelta/worker/service/TenantConcurrencyLimiter.java:36` | setting | `tenancy.request-concurrency` | P T N | 10 | core · P2 |  |
+
+#### Cerbos
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.worker.cerbos-cb-cooldown-seconds`<br>env `CERBOS_CB_COOLDOWN_SECONDS`<br>`kelta-worker/src/main/resources/application.yml:170` | dropped | — | — | — | — | Cerbos circuit breaker; Cedar runs in-process (spike b) |
+| `kelta.worker.cerbos-cb-threshold`<br>env `CERBOS_CB_THRESHOLD`<br>`kelta-worker/src/main/resources/application.yml:169` | dropped | — | — | — | — | Cerbos circuit breaker; Cedar runs in-process (spike b) |
+| `kelta.worker.cerbos.admin-password`<br>`kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:74` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b). Also a built-in default secret (reference finding) |
+| `kelta.worker.cerbos.admin-username`<br>`kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:73` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b) |
+| `kelta.worker.cerbos.grpc-port`<br>env `CERBOS_GRPC_PORT`<br>`kelta-worker/src/main/resources/application.yml:173` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b) |
+| `kelta.worker.cerbos.host`<br>env `CERBOS_HOST`<br>`kelta-worker/src/main/resources/application.yml:172` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b) |
+| `kelta.worker.cerbos.http-port`<br>`kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:72` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b) |
+| `kelta.worker.cerbos.seed.force`<br>env `CERBOS_SEED_FORCE`<br>`kelta-worker/src/main/resources/application.yml:177` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b) |
+| `kelta.worker.cerbos.sync-debounce-millis`<br>`kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncCoalescer.java:46` | dropped | — | — | — | — | Cerbos policy store; Cedar policies compile in-process (spike b) |
+
+#### Internal service auth
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.worker.internal-auth.*`<br>`kelta-worker/src/main/java/io/kelta/worker/config/InternalAuthProperties.java:12` | dropped | — | — | — | — | rollout flag for a second internal-auth mechanism that no deployment manifest enables (Q6) |
+| `kelta.worker.internal-auth.enabled`<br>env `KELTA_WORKER_INTERNAL_AUTH_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:168` | dropped | — | — | — | — | rollout flag; no deployment manifest enables it (Q6) |
+
+#### Telemetry
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `management.opentelemetry.resource-attributes.service.instance.id`<br>env `HOSTNAME`<br>`kelta-worker/src/main/resources/application.yml:379` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | local | slice 01 Q8 | standard OTel resource attributes, not a Kelta variable |
+| `management.opentelemetry.tracing.export.otlp.endpoint`<br>env `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`<br>`kelta-worker/src/main/resources/application.yml:392` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.otlp.metrics.export.url`<br>env `MANAGEMENT_OTLP_METRICS_EXPORT_URL`<br>`kelta-worker/src/main/resources/application.yml:403` | bootstrap | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | unset = no export | slice 01 | one endpoint for traces, metrics and logs |
+| `management.tracing.sampling.probability`<br>env `OTEL_TRACES_SAMPLER_ARG`<br>`kelta-worker/src/main/resources/application.yml:397` | setting | `telemetry.traces.sample-ratio` | P | 1.0 | core · P1·04 | the sampler reads the value per trace, so it changes live |
+
+#### Service and database
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `server.port`<br>env `SERVER_PORT`<br>`kelta-worker/src/main/resources/application.yml:2` | bootstrap | `SERVER_PORT` | — | 8080 | slice 01 |  |
+| `spring.datasource.hikari.connection-timeout`<br>env `DB_POOL_CONNECTION_TIMEOUT_MS`<br>`kelta-worker/src/main/resources/application.yml:21` | setting | `db.pool.acquire-timeout-ms` | P | 20000 | core · P1·04 | enforced as a timeout around pool acquire, so it can change live |
+| `spring.datasource.hikari.idle-timeout`<br>env `DB_POOL_IDLE_TIMEOUT_MS`<br>`kelta-worker/src/main/resources/application.yml:22` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.hikari.leak-detection-threshold`<br>env `DB_POOL_LEAK_DETECTION_MS`<br>`kelta-worker/src/main/resources/application.yml:24` | dropped | — | — | — | — | Hikari-only diagnostic; every remote call has its own enforced timeout (Rule 8) |
+| `spring.datasource.hikari.max-lifetime`<br>env `DB_POOL_MAX_LIFETIME_MS`<br>`kelta-worker/src/main/resources/application.yml:23` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.hikari.maximum-pool-size`<br>env `DB_POOL_MAX`<br>`kelta-worker/src/main/resources/application.yml:19` | bootstrap | `DATABASE_POOL_MAX` | — | 10 | slice 01 | pool size cannot change live (slice 01 Q3) |
+| `spring.datasource.hikari.minimum-idle`<br>env `DB_POOL_MIN_IDLE`<br>`kelta-worker/src/main/resources/application.yml:20` | dropped | — | — | — | — | sqlx pool option fixed when the pool is built; no deployment manifest sets it |
+| `spring.datasource.password`<br>env `SPRING_DATASOURCE_PASSWORD`<br>`kelta-worker/src/main/resources/application.yml:14` | bootstrap | `DATABASE_PASSWORD` | — | none (today `kelta`) | slice 01 | slice 01 C2/C3: no default |
+| `spring.datasource.url`<br>env `SPRING_DATASOURCE_URL`<br>`kelta-worker/src/main/resources/application.yml:12` | bootstrap | `DATABASE_URL` | — | none (today a localhost JDBC URL) | slice 01 | libpq URI instead of JDBC (slice 01 C3) |
+| `spring.datasource.username`<br>env `SPRING_DATASOURCE_USERNAME`<br>`kelta-worker/src/main/resources/application.yml:13` | bootstrap | `DATABASE_URL` (user part) | — | none (today `kelta`) | slice 01 |  |
+
+#### Redis
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `spring.data.redis.host`<br>env `SPRING_DATA_REDIS_HOST`<br>`kelta-worker/src/main/resources/application.yml:43` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+| `spring.data.redis.port`<br>env `SPRING_DATA_REDIS_PORT`<br>`kelta-worker/src/main/resources/application.yml:44` | dropped | — | — | — | — | Redis is gone: sessions and revocation in NATS KV, rate limits GCRA + KV sync (spike h) |
+
+#### Migrate profile
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `kelta.bulk.processor.enabled` (`migrate` profile)<br>`kelta-worker/src/main/resources/application-migrate.yml:22` | dropped | — | — | — | — | the migrate binary never starts a job loop (slice 02 migrate contract) |
+| `kelta.scheduler.enabled` (`migrate` profile)<br>`kelta-worker/src/main/resources/application-migrate.yml:24` | dropped | — | — | — | — | the migrate binary never starts a job loop (slice 02 migrate contract) |
+
+
+### A.7 Knobs the inventory missed
+
+The properties extractor finds `${…}` placeholders in `application.yml` files and
+`@ConfigurationProperties` / `@Value` keys with a `kelta.` or Spring prefix. It misses
+`@Value("${ENV_VAR:…}")` reads of a bare environment variable, Spring keys with a literal value
+and no variable, and `System.getenv` reads. These are the ones found while writing this spec; they
+are classified the same way but are not part of the 357 count (Q15).
+
+| Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|---|---|
+| `CORS_ALLOWED_ORIGIN_PATTERN`<br>`kelta-gateway/src/main/java/io/kelta/gateway/config/SecurityConfig.java:47` | setting | `edge.cors.allowed-origin-patterns` | P N | `[]` | kn-edge · P1·10 | a JSON array of patterns; today one pattern string |
+| `OTEL_COLLECTOR_URL`<br>`kelta-gateway/src/main/java/io/kelta/gateway/config/RouteInitializer.java:55` | module-owned | `observability.collector.url` | P | `<in-cluster service>` | kn-observability · P5 | the browser telemetry proxy route |
+| `spring.codec.max-in-memory-size` (gateway)<br>`kelta-gateway/src/main/resources/application.yml:19` | dropped | — | — | — | — | Spring WebFlux buffer limit; `edge.request.max-body-bytes` covers what a client sees |
+| `RequestSize` filter `maxSize` (gateway)<br>`kelta-gateway/src/main/resources/application.yml:46-48` | setting | `edge.request.max-body-bytes` | P T N | 10485760 | kn-edge · P1·10 | answer and error code stay as today (slice 10) |
+| `spring.cloud.gateway.httpclient.connect-timeout`<br>`kelta-gateway/src/main/resources/application.yml:50` | setting | `edge.upstream.connect-timeout-ms` | P | 5000 | kn-edge · P1·10 | |
+| `spring.cloud.gateway.httpclient.response-timeout`<br>`kelta-gateway/src/main/resources/application.yml:51` | setting | `edge.upstream.response-timeout-ms` | P | 120000 | kn-edge · P1·10 | |
+| `spring.cloud.gateway.httpclient.max-header-size`<br>`kelta-gateway/src/main/resources/application.yml:52` | setting | `edge.request.max-header-bytes` | P | 16384 | kn-edge · P1·10 | |
+| `spring.lifecycle.timeout-per-shutdown-phase` (worker, ai, mcp)<br>`kelta-worker/src/main/resources/application.yml:58`; `kelta-ai/src/main/resources/application.yml:37`; `kelta-mcp/src/main/resources/application.yml:12` | setting | `service.shutdown.deadline-ms` | P | 30000 | core · P1·04 | one key for every kn process (slice 01 Q4) |
+| `spring.flyway.*` (worker, both profiles)<br>`kelta-worker/src/main/resources/application.yml:26-39`; `kelta-worker/src/main/resources/application-migrate.yml:5` | dropped | — | — | — | — | `kn-core migrate` has its own runner and checks (slice 02 migrate contract) |
+| `HOSTNAME`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java:649` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | `unknown` | slice 01 | the pod name in a module health answer |
+
+## Appendix B — today's tenant settings, toggles and other stores
+
+### B.1 `tenant` columns (`MIG/V1__baseline.sql:2532-2556`; `RC/model/system/CoreSystemCollections.java:24-56`)
+
+| Column | Becomes | Scopes | Owner · lands | Note |
+|---|---|---|---|---|
+| `edition` | stays a column: the tenant's tier id (R5, Q7) | — | core · P1·06 | read through `TenantTierSource` |
+| `settings` | removed (C7); each key in B.2 | — | — | migrated at cutover (B.5) |
+| `limits` | `quota.<key>` values at scope `tenant` and the toggles in B.3 | T N | core · P2 (Q8) | one value per override key |
+| `email_smtp_credential_id` | `notify.email.smtp-credential` (the credential id) | N | kn-notify · P5 | the credential itself stays in the vault |
+| `email_from_address`, `email_from_name` | `notify.email.from-address`, `notify.email.from-name` | P N | kn-notify · P5 | |
+| `auto_invite_on_create` | `users.invite-on-create` | P T N | core · P2 | default `true` as today |
+| `ip_allowlist_enabled`, `ip_allowlist_cidrs` | `edge.ip-allowlist.enabled`, `edge.ip-allowlist.cidrs` | N | kn-edge · P2 | `cidrs` is a JSON array of `cidr` strings |
+| `cell_id` | stays a column; nothing reads it (as today) | — | — | |
+| `slug`, `name`, `status`, `parent_tenant_id` | not settings; tenant attributes (slice 06) | — | — | |
+
+### B.2 Keys of today's `tenant.settings` JSON
+
+Every key that today's code reads or writes. Anything else found at cutover is reported (Q4).
+
+| Path | Today's reader / writer | Becomes | Scopes | Owner · lands |
+|---|---|---|---|---|
+| `map.token` | written by `/map-settings` (`UI/hooks/useTenantSettings.ts:61-73`); read by nothing (C18) | `ui.map.access-token` (`client`, Q9) | P N | core · P2 |
+| `map.style` | same | `ui.map.style` (`client`, default `mapbox/dark-v11`, R12) | P N | core · P2 |
+| `portalAuth.redirectUris` | `W/controller/PortalAuthSettingsController.java:48-49`, `:104-107` (gate `MANAGE_USERS`; at most 10) | `identity.portal.redirect-uris` (array, `maxItems` 10, items `format: uri`; `writePermission: MANAGE_USERS`, as today) | N | kn-identity · P5 |
+| `portalAuth.inviteRedirectUri` | same controller | `identity.portal.invite-redirect-uri` (must be one of the redirect URIs: a validator hook, not a schema rule) | N | kn-identity · P5 |
+| `portalAuth.selfSignupEnabled` | `PortalAuthSettingsController.java:126-129` (null → false); `A/service/PortalLoginService.java:152` | `identity.portal.self-signup-enabled` (default `false`) | N | kn-identity · P5 |
+| `email.smtp.host`, `.port`, `.username`, `.startTls` | `W/service/email/TenantEmailSettings.java:85-103` (port 587, startTls true); fallback after the vault credential (`W/repository/EmailRepository.java:209-245`) | credential `smtp` (type from the `credential-types` catalog) | — | kn-notify · P5 |
+| `email.smtp.password` | same | the secret field of credential `smtp`; never served (C8) | — | kn-notify · P5 |
+| `email.fromAddress`, `email.fromName` | same | `notify.email.from-address`, `notify.email.from-name`, only where the B.1 columns are empty | P N | kn-notify · P5 |
+| `push.fcm.*`, `push.apns.*` (incl. `privateKey`, `authKey`) | `W/service/push/TenantPushSettings.java` | credentials `fcm`, `apns` | — | kn-notify · P5 |
+| `alerts.webhookUrl` | `W/service/availability/WebhookAlertSender.java:106-121` (else the platform fallback) | the tenant's credential `webhook-url`; the platform fallback is the platform's credential of the same type (A.6 `kelta.alerts.webhook-url`) | — | kn-alerting · P6 |
+
+### B.3 Feature toggles and quotas (`W/service/TenantTierQuotas.java:35-158`)
+
+Today each key is a tier default (`defaultsFor`) that a tenant's `limits` entry overrides
+(`mergeOverrides`). Each becomes one setting with scopes `tier` and `tenant`: the tier values are
+seeded from the `tiers` catalog (Phase 2), and a tenant override becomes the tenant value.
+
+| Key today | Becomes | FREE | PROFESSIONAL | ENTERPRISE | UNLIMITED | Owner · lands |
+|---|---|---|---|---|---|---|
+| `aiEnabled` | `ai.enabled` | false | true | true | true | kn-ai · P5 |
+| `telehealthEnabled` | `telehealth.video.enabled` | false | true | true | true | kn-telehealth · P6 |
+| `apiCallsPerDay` | `quota.api-calls-per-day` | 10000 | 100000 | 1000000 | 2147483647 | core · P2 (Q8) |
+| `storageGb` | `quota.storage-gb` | 1 | 10 | 100 | 2147483647 | core · P2 |
+| `maxUsers` | `quota.max-users` | 5 | 100 | 1000 | 2147483647 | core · P2 |
+| `maxCollections` | `quota.max-collections` | 10 | 200 | 2000 | 2147483647 | core · P2 |
+| `maxFieldsPerCollection` | `quota.max-fields-per-collection` | 50 | 500 | 1000 | 2147483647 | core · P2 |
+| `maxWorkflows` | `quota.max-workflows` | 5 | 50 | 500 | 2147483647 | core · P2 |
+| `maxReports` | `quota.max-reports` | 10 | 200 | 2000 | 2147483647 | core · P2 |
+| `aiTokensPerMonth` | `quota.ai-tokens-per-month` | 100000 | 1000000 | 10000000 | 9223372036854775807 | kn-ai · P5 |
+| `campaignEmailsPerDay` | `quota.campaign-emails-per-day` | 500 | 50000 | 500000 | 2147483647 | kn-campaigns · P6 |
+| `maxPortalUsers` | `quota.max-portal-users` | 25 | 1000 | 10000 | 2147483647 | core · P2 |
+| `videoMinutesPerMonth` | `quota.video-minutes-per-month` | 0 | 3000 | 30000 | 2147483647 | kn-telehealth · P6 |
+| `archiveAfterDays` | `telehealth.archive-after-days` | 30 | 30 | 30 | 30 | kn-telehealth · P6 |
+| `retentionYears` | `telehealth.retention-years` | 7 | 7 | 7 | 7 | kn-telehealth · P6 |
+| `purgeLiveAfterDays` | `telehealth.purge-live-after-days` | 90 | 90 | 90 | 90 | kn-telehealth · P6 |
+
+The `quota.` namespace belongs to the quotas catalog (Q8): a module that counts a quota declares
+its key there. Today a `null` override is ignored (C13); the migrator skips it.
+
+### B.4 Other settings stores (owned by other inventory rows, Q17)
+
+| Store | Today | Proposed home | Lands |
+|---|---|---|---|
+| `ai_config` (kelta-ai `V1__create_ai_tables.sql:68`) | per-tenant key/value rows, merged with tenant `0` as the global row (`AI/controller/AiConfigController.java:27-38`) | `ai.model.*` settings (Appendix A.1) at scopes P T N; tenant `0` rows become platform values | kn-ai · P5 |
+| `observability_settings` (`MIG/V1__baseline.sql:1579`) | per-tenant key/value | `observability.*` settings | kn-observability · P5 |
+| `password_policy` (`MIG/V1__baseline.sql:1827`) | one row per tenant | `identity.password.*` settings at scopes P T N | kn-identity · P5 |
+| `tenant_module.settings` (`MIG/V1__baseline.sql:2625`, `MIG/V221__external_module_install.sql:20`) | per-install JSON | the module's own setting definitions (protocol v2), values at scope N | Phase 4 |
+| `user_ui_preference` (`MIG/V163__create_user_ui_preference.sql:5`) | per-user UI state | stays its own collection: UI state, not configuration | — |
+
+### B.5 Cutover migration (Phase 7, `kn-migrate-from-kelta`)
+
+The in-place migration runs once per tenant, after the kn schema exists and before the tenant is
+switched:
+
+1. Read the tenant row (`settings`, `limits`, B.1 columns) from today's database.
+2. For each B.2 path present: write the setting value at scope `tenant` through core's write
+   checks, or create the credential through the vault. A value that fails its definition's
+   schema is reported and not written.
+3. For each `limits` key: write the `quota.` or toggle value at scope `tenant`. Skip `null`.
+4. List every `settings` key outside B.2 and every `limits` key outside B.3 in the dry-run
+   report (Q4).
+5. Platform-wide values (today's environment variables) are written once, as platform values,
+   from the deployment's current configuration: for each Appendix A setting whose variable is
+   set to something other than its default.
+6. The run is idempotent: a value that already holds the same JSON is skipped; a different one
+   is reported as a conflict and not overwritten.
+
+The dry run writes nothing and produces the report; the real run writes and produces the same
+report. Tests: `migration/settings-json.spec.ts` (§6, C7, C8).
