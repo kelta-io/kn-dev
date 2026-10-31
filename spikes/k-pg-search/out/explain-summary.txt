@@ -1,0 +1,162 @@
+######## policy shape: none (superuser, RLS bypassed)  tenant: e000342e-22c2-b525-5299-b35c4d538065  word: cells
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+------------------------------------------------------------------------------------------------------------------------------------------------
+->  Bitmap Index Scan on si_ts_vector_gin 
+->  Bitmap Index Scan on si_ts_tenant_id_idx 
+Execution Time: 73.936 ms
+--- [bm25] RLS only
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 8.886 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 3.591 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 2.870 ms
+######## policy shape: none (superuser, RLS bypassed)  tenant: e000342e-22c2-b525-5299-b35c4d538065  word: hypercholesterolemia
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Bitmap Index Scan on si_ts_vector_gin 
+->  Bitmap Index Scan on si_ts_tenant_id_idx 
+Execution Time: 6.372 ms
+--- [bm25] RLS only
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 7.705 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 2.364 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 1.674 ms
+######## policy shape: reference pair (tenant_isolation OR admin_bypass)  tenant: e000342e-22c2-b525-5299-b35c4d538065  word: cells
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 100.712 ms
+--- [bm25] RLS only
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+######## policy shape: reference pair (tenant_isolation OR admin_bypass)  tenant: e8d87b25-1c8a-9498-c6f1-0d5386ea0579  word: cells
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 0.310 ms
+--- [bm25] RLS only
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+######## policy shape: reference pair (tenant_isolation OR admin_bypass)  tenant: e000342e-22c2-b525-5299-b35c4d538065  word: hypercholesterolemia
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Parallel Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 56.132 ms
+--- [bm25] RLS only
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+######## policy shape: reference pair (tenant_isolation OR admin_bypass)  tenant: e8d87b25-1c8a-9498-c6f1-0d5386ea0579  word: hypercholesterolemia
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 0.268 ms
+--- [bm25] RLS only
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Parallel Seq Scan on si_bm25 
+Execution Time: 112.950 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Parallel Seq Scan on si_bm25 
+Execution Time: 112.822 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_bm25_tenant_id_idx on si_bm25 
+Execution Time: 1.409 ms
+######## policy shape: single policy (role split, spike a 5.2)  tenant: e000342e-22c2-b525-5299-b35c4d538065  word: cells
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+--------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 85.330 ms
+--- [bm25] RLS only
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 4.854 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 3.378 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+######## policy shape: single policy (role split, spike a 5.2)  tenant: e8d87b25-1c8a-9498-c6f1-0d5386ea0579  word: cells
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+--------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 0.272 ms
+--- [bm25] RLS only
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 1.988 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 0.659 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+######## policy shape: single policy (role split, spike a 5.2)  tenant: e000342e-22c2-b525-5299-b35c4d538065  word: hypercholesterolemia
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+--------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 76.005 ms
+--- [bm25] RLS only
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 3.544 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 1.714 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+ERROR:  `pdb.score` must be evaluated by a ParadeDB scan. If the query does apply a ParadeDB operator, please report it at https://github.com/paradedb/paradedb/issues/new/choose
+######## policy shape: single policy (role split, spike a 5.2)  tenant: e8d87b25-1c8a-9498-c6f1-0d5386ea0579  word: hypercholesterolemia
+--- [ts today] explicit tenant predicate (the reference SEARCH_QUERY)
+--------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_ts_tenant_id_idx on si_ts 
+Execution Time: 0.291 ms
+--- [bm25] RLS only
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 1.127 ms
+--- [bm25] explicit tenant predicate as a ParadeDB term (tenant_id === $t)
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Custom Scan (ParadeDB Base Scan) on si_bm25 
+Exec Method: TopKScanExecState
+Execution Time: 0.444 ms
+--- [bm25] explicit tenant predicate as plain SQL (tenant_id = $t)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+->  Index Scan using si_bm25_tenant_id_idx on si_bm25 
+Execution Time: 6.195 ms

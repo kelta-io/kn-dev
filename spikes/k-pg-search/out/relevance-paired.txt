@@ -1,0 +1,21 @@
+== paired nDCG@10 differences (a minus b)
+    ds    | qset  |        a         |     b      |  n  | mean_diff | a_wins | b_wins |   t   | p_two_sided 
+----------+-------+------------------+------------+-----+-----------+--------+--------+-------+-------------
+ nfcorpus | full  | bm25_and:unicode | ts_ref:-   | 323 |    0.0154 |     45 |     20 |  2.79 |      0.0052
+ nfcorpus | full  | bm25_or:english  | ts_en_or:- | 323 |    0.0176 |     93 |     61 |  3.14 |      0.0017
+ nfcorpus | full  | bm25_or:english  | ts_ref:-   | 323 |    0.1439 |    169 |     17 | 11.48 |      0.0000
+ nfcorpus | full  | ts_en_or:-       | ts_ref:-   | 323 |    0.1262 |    148 |     21 | 10.38 |      0.0000
+ nfcorpus | short | bm25_and:unicode | ts_ref:-   | 296 |   -0.0034 |     48 |     35 | -0.55 |      0.5830
+ nfcorpus | short | bm25_or:english  | ts_en_or:- | 296 |    0.0130 |     71 |     59 |  2.57 |      0.0102
+ nfcorpus | short | bm25_or:english  | ts_ref:-   | 296 |    0.0928 |    138 |     21 |  8.65 |      0.0000
+ nfcorpus | short | ts_en_or:-       | ts_ref:-   | 296 |    0.0798 |    123 |     28 |  8.07 |      0.0000
+ scifact  | full  | bm25_and:unicode | ts_ref:-   | 300 |   -0.0020 |      2 |      2 | -0.34 |      0.7317
+ scifact  | full  | bm25_or:english  | ts_en_or:- | 300 |    0.0818 |     83 |     25 |  5.94 |      0.0000
+ scifact  | full  | bm25_or:english  | ts_ref:-   | 300 |    0.6662 |    245 |      1 | 29.29 |      0.0000
+ scifact  | full  | ts_en_or:-       | ts_ref:-   | 300 |    0.5844 |    218 |      0 | 23.88 |      0.0000
+ scifact  | short | bm25_and:unicode | ts_ref:-   | 300 |   -0.0105 |     13 |     12 | -1.23 |      0.2202
+ scifact  | short | bm25_or:english  | ts_en_or:- | 300 |    0.0340 |     51 |     32 |  3.35 |      0.0008
+ scifact  | short | bm25_or:english  | ts_ref:-   | 300 |    0.1766 |    100 |     16 |  8.63 |      0.0000
+ scifact  | short | ts_en_or:-       | ts_ref:-   | 300 |    0.1426 |     90 |     15 |  7.64 |      0.0000
+(16 rows)
+

@@ -1,0 +1,9 @@
+## ts today, reference pair, kn_app, tenant 1, 'cells:*' — default (ts_match_vq NOT LEAKPROOF)
+               ->  Parallel Bitmap Heap Scan on si_ts 
+                     ->  Bitmap Index Scan on si_ts_tenant_id_idx 
+ Execution Time: 55.793 ms
+## same, ts_match_vq marked LEAKPROOF
+         ->  Bitmap Heap Scan on si_ts 
+                     ->  Bitmap Index Scan on si_ts_vector_gin 
+                     ->  Bitmap Index Scan on si_ts_tenant_id_idx 
+ Execution Time: 104.607 ms
