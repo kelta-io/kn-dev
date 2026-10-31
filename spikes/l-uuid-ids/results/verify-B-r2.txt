@@ -1,0 +1,17 @@
+ok: varchar(36) columns left = 0
+info: uuid columns now = 5827 (public 547)
+ok: FKs = 479, all validated = true
+ok: policies = 295
+ok: tables with RLS enabled+forced = 146
+ok: indexes = 1797
+psql:/home/craig/GitHub/kn-dev/spikes/l-uuid-ids/scripts/verify.sql:40: WARNING:  ok: row counts equal on 1409 tables
+info: id map 00000000-0000-0000-0000-00000000-000 -> 64ec5f7a-f797-bd08-0feb-30a65b7c7050, 00000000-0000-0000-0000-00000000-002 -> a0cdc932-7f78-bdc8-0dd7-0eadcc598aa9, default -> 00000000-0000-0000-0000-000000000001, spike-sso -> b92d82ec-60c9-e140-8906-6d18b934e850, system -> 00000000-0000-0000-0000-000000000000
+info: legacy actor values kept = 28
+ok: email_template system rows (nil tenant) = 17
+ok: search_index trigger present = 1
+dfcd541d-d99e-42ca-acdc-9619d4394fdd
+ok: RLS setup_audit_trail as tenant sees 6232 own rows only
+ok: RLS email_template as tenant sees 17 system rows
+ok: RLS flow_step_log child policy as tenant sees 19 rows
+not-a-uuid
+psql:/home/craig/GitHub/kn-dev/spikes/l-uuid-ids/scripts/verify.sql:63: ERROR:  invalid input syntax for type uuid: "not-a-uuid"

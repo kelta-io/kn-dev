@@ -1,0 +1,75 @@
+== pk (flow_execution)
+Index Scan using flow_execution_pkey on flow_execution (actual rows=1 loops=1)
+  Index Cond: (id = $0)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+Planning Time: 0.759 ms
+Execution Time: 0.119 ms
+== join (flow_execution x flow_step_log by flow)
+Aggregate (actual rows=1 loops=1)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+  ->  Nested Loop (actual rows=3147 loops=1)
+        ->  Bitmap Heap Scan on flow_execution e (actual rows=162 loops=1)
+              Recheck Cond: (flow_id = $0)
+              Heap Blocks: exact=5
+              ->  Bitmap Index Scan on idx_flow_execution_status (actual rows=162 loops=1)
+                    Index Cond: (flow_id = $0)
+        ->  Index Only Scan using idx_flow_step_log_exec on flow_step_log s (actual rows=19 loops=162)
+              Index Cond: (execution_id = e.id)
+              Heap Fetches: 3147
+Planning Time: 0.648 ms
+Execution Time: 9.995 ms
+== page (setup_audit_trail by tenant)
+Limit (actual rows=50 loops=1)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+  ->  Index Scan using idx_setup_audit_trail_tenant_created on setup_audit_trail (actual rows=50 loops=1)
+        Index Cond: (tenant_id = $0)
+Planning Time: 0.267 ms
+Execution Time: 0.253 ms
+t
+== rls_page (setup_audit_trail, RLS only, as kn_app)
+Limit (actual rows=50 loops=1)
+  InitPlan 1 (returns $0)
+    ->  Result (actual rows=1 loops=1)
+  InitPlan 2 (returns $1)
+    ->  Result (actual rows=1 loops=1)
+  ->  Gather Merge (actual rows=50 loops=1)
+        Workers Planned: 2
+        Params Evaluated: $0, $1
+        Workers Launched: 2
+        ->  Sort (actual rows=50 loops=3)
+              Sort Key: setup_audit_trail.created_at DESC
+              Sort Method: top-N heapsort  Memory: 32kB
+              Worker 0:  Sort Method: top-N heapsort  Memory: 32kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 32kB
+              ->  Parallel Seq Scan on setup_audit_trail (actual rows=2077 loops=3)
+                    Filter: (((tenant_id)::text = COALESCE($0, current_setting('app.current_tenant_id'::text, true))) OR (($1 IS NULL) AND (current_setting('app.current_tenant_id'::text, true) = ''::text)))
+                    Rows Removed by Filter: 54008
+Planning Time: 0.079 ms
+Execution Time: 58.543 ms
+== rls_child (flow_step_log via the EXISTS child policy, as kn_app)
+Index Scan using idx_flow_step_log_exec on flow_step_log (actual rows=19 loops=1)
+  Index Cond: (execution_id = $0)
+  Filter: ((hashed SubPlan 9) OR (($9 IS NULL) AND (current_setting('app.current_tenant_id'::text, true) = ''::text)))
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+  InitPlan 10 (returns $9)
+    ->  Result (never executed)
+  SubPlan 9
+    ->  Seq Scan on flow_execution p (actual rows=1031 loops=1)
+          Filter: ((((tenant_id)::text = COALESCE($7, current_setting('app.current_tenant_id'::text, true))) OR (($8 IS NULL) AND (current_setting('app.current_tenant_id'::text, true) = ''::text))) AND ((tenant_id)::text = COALESCE($6, current_setting('app.current_tenant_id'::text, true))))
+          Rows Removed by Filter: 26803
+          InitPlan 6 (returns $6)
+            ->  Result (actual rows=1 loops=1)
+          InitPlan 7 (returns $7)
+            ->  Result (actual rows=1 loops=1)
+          InitPlan 8 (returns $8)
+            ->  Result (actual rows=1 loops=1)
+Planning Time: 0.269 ms
+Execution Time: 16.548 ms
