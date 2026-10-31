@@ -1,0 +1,269 @@
+{
+  "generated_at": "2026-10-31T10:50:40.009681633+00:00",
+  "results": [
+    {
+      "detail": "name_id=\"alice@example.test\" format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\" email=\"alice@example.test\" first=\"Alice\" last=\"Example\" groups=[\"admins\",\"engineering\"] session_index=true; idp sent signatures=2 encrypted=false enc_algs=[] nameid_format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+      "group": "flows",
+      "id": "sp_init_redirect",
+      "ms": 805,
+      "name": "SP-initiated, signed AuthnRequest, HTTP-Redirect; attributes mapped",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "name_id=\"alice@example.test\" format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\" email=\"alice@example.test\" first=\"Alice\" last=\"Example\" groups=[\"admins\",\"engineering\"] session_index=true; idp sent signatures=2 encrypted=false enc_algs=[] nameid_format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+      "group": "flows",
+      "id": "sp_init_post",
+      "ms": 123,
+      "name": "SP-initiated, signed AuthnRequest, HTTP-POST",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "IdP echoed a 41-char RelayState; rejected with saml_relay_state_mismatch",
+      "group": "flows",
+      "id": "relay_state_round_trip",
+      "ms": 91,
+      "name": "RelayState comes back unchanged; a changed RelayState is refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "other browser: rejected with saml_in_response_to_invalid; own browser: accepted",
+      "group": "flows",
+      "id": "in_response_to_browser_bound",
+      "ms": 100,
+      "name": "InResponseTo must match a request this browser started",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "second post rejected with saml_no_matching_request",
+      "group": "flows",
+      "id": "sp_init_replay",
+      "ms": 85,
+      "name": "posting the same SP-initiated response twice is refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "name_id=\"alice@example.test\" format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\" email=\"alice@example.test\" first=\"Alice\" last=\"Example\" groups=[\"admins\",\"engineering\"] session_index=true; idp sent signatures=2 encrypted=false enc_algs=[] nameid_format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress; replay rejected with saml_replay; RelayState=/app/from-idp honoured; absolute RelayState ignored",
+      "group": "flows",
+      "id": "idp_init_allowed",
+      "ms": 204,
+      "name": "IdP-initiated SSO accepted when the provider allows it; RelayState path honoured",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_unsolicited_not_allowed",
+      "group": "flows",
+      "id": "idp_init_disallowed",
+      "ms": 82,
+      "name": "IdP-initiated SSO refused when the provider does not allow it",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "hops [\"200 http://127.0.0.1:18481/realms/kn-spike/protocol/saml\", \"303 http://127.0.0.1:18480/logout/saml2/initiate\", \"302 http://127.0.0.1:18481/realms/kn-spike/protocol/saml\", \"303 http://127.0.0.1:18480/logout/saml2/slo/00000000-0000-4000-8000-0000000000a1:10000000-0000-4000-8000-000000000001\", \"200 http://127.0.0.1:18481/realms/kn-spike/protocol/saml/clients/kn-main\"]",
+      "group": "flows",
+      "id": "slo_sp_initiated",
+      "ms": 146,
+      "name": "SP-initiated SLO (signed LogoutRequest, Redirect) ends SP and IdP sessions",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "hops [\"200 http://127.0.0.1:18481/realms/kn-spike/protocol/openid-connect/logout\", \"302 http://127.0.0.1:18481/realms/kn-spike/protocol/openid-connect/logout/logout-confirm\", \"303 http://127.0.0.1:18480/logout/saml2/slo/00000000-0000-4000-8000-0000000000a1:10000000-0000-4000-8000-000000000001\", \"200 http://127.0.0.1:18481/realms/kn-spike/protocol/saml\"]; final 200 http://127.0.0.1:18481/realms/kn-spike/protocol/saml?SAMLResponse=hVJda8IwFP0rJe8xH601BhXGfBG2lyk%2B7EXS9HYrtknpTWU%2Ff7FO5kDcDVy4yT3n3I8s0LRNp1%2F8hx%2FCG2DnHULy1TYO9fi0JEPvtDdYo3amBdTB6u3T64uWE6673gdvfUNuII8RBhH6UHtHks16SQ58noKCTIlpXswFwCyzVSVSkBKUssqmwhY845wke%2Bgx4pYk0kQw4gAbh8G4EK%2B4zKngNBU7wfWU61RNsql8J8kaMNTOhBH5GUKnGRNyNuHxCC1UVGY9mKZFdnQUu%2FoI7NoVO7cTpdx1MDu%2FJJv1ASouyywv6dTKimazMqUKDKfzAnIj86pUBSerxRmtxzr71V1lPgpIFidyqi3QqHuqS%2BhpC8GUJhjGf4yOLjs7dQ0vZiLVv0lcLNhtNYvL1rfBhAH%2FRs%2B%2BhGRvmgEe7xHHbL0drAVEwlYXhV9Sdu9nrb4B&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=o5hBMv2h%2FwsTFOnCGJAQNco%2FKPbn0Fvu2SGunqDDVwcYjnmTc51Fm89qqbqriJgWN7uVeQjt36ZdF6rs21Mj0kj53EEnqMWTCJqTDmOAGPbB6CWbHw%2Bq%2FCsS9FsEPZCiQ4vRE%2B5iX6VnBWYyAs4ZpQyoVdYu98l6z8ZamH%2BrPJsyPr2NVyp7I8NFrfEADckia3ztpeVwid%2BDvl1JHT2ZXdMPmojHQ5eHNk0yF2%2BNQPvRMde0PoQ1PZ6gLjVE%2FZKXFdpM%2FsL2dSoG51ZonCq%2BnVeauLqeweXRG0wX1m1tHIxfJ%2FZm37LNKasGunEY8Mw3eayaQK%2B6vrjoH5bSYLUZow%3D%3D",
+      "group": "flows",
+      "id": "slo_idp_initiated",
+      "ms": 144,
+      "name": "IdP-initiated SLO (Keycloak front-channel LogoutRequest) ends the SP session",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "encrypted_assertion=false; idp sent signatures=1 encrypted=false enc_algs=[] nameid_format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+      "group": "flows",
+      "id": "signed_assertion_only",
+      "ms": 82,
+      "name": "assertion signed, response unsigned",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "encrypted_assertion=false; idp sent signatures=1 encrypted=false enc_algs=[] nameid_format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+      "group": "flows",
+      "id": "signed_response_only",
+      "ms": 80,
+      "name": "response signed, assertion unsigned",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "encrypted_assertion=true; idp sent signatures=1 encrypted=true enc_algs=[\"http://www.w3.org/2009/xmlenc11#aes128-gcm\", \"http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p\"] nameid_format=-",
+      "group": "flows",
+      "id": "encrypted_supported_algs",
+      "ms": 119,
+      "name": "encrypted assertion (aes128-gcm + rsa-oaep-mgf1p), response + assertion signed",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "ACS refused: saml_decrypt_failed; idp sent signatures=1 encrypted=true enc_algs=[\"http://www.w3.org/2009/xmlenc11#aes256-gcm\", \"http://www.w3.org/2009/xmlenc11#rsa-oaep\"] nameid_format=-",
+      "group": "flows",
+      "id": "encrypted_keycloak_defaults",
+      "ms": 84,
+      "name": "encrypted assertion with Keycloak's default algorithms",
+      "outcome": "FAIL"
+    },
+    {
+      "detail": "ACS refused: saml_signature_invalid; idp sent signatures=0 encrypted=true enc_algs=[\"http://www.w3.org/2009/xmlenc11#aes128-gcm\", \"http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p\"] nameid_format=-",
+      "group": "flows",
+      "id": "encrypted_assertion_signed_only",
+      "ms": 95,
+      "name": "encrypted assertion, only the (inner) assertion signed",
+      "outcome": "FAIL"
+    },
+    {
+      "detail": "encrypted_assertion=false; idp sent signatures=2 encrypted=false enc_algs=[] nameid_format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+      "group": "flows",
+      "id": "metadata_import_xml",
+      "ms": 82,
+      "name": "IdP imported from a metadata XML file",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "name_id=\"alice@example.test\" email=\"alice@example.test\"",
+      "group": "flows",
+      "id": "nameid_email",
+      "ms": 76,
+      "name": "NameID emailAddress",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "name_id=\"G-86767cff-b3f3-47e9-ae61-22e85cc309ae\" email=\"alice@example.test\"",
+      "group": "flows",
+      "id": "nameid_persistent",
+      "ms": 87,
+      "name": "NameID persistent",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "name_id=\"alice\" email=\"alice@example.test\"",
+      "group": "flows",
+      "id": "nameid_unspecified",
+      "ms": 88,
+      "name": "NameID unspecified",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "source=\"metadata-url http://127.0.0.1:18481/realms/kn-spike/protocol/saml/descriptor\" signing_certs=2 sso_redirect=\"http://127.0.0.1:18481/realms/kn-spike/protocol/saml\" slo_redirect=\"http://127.0.0.1:18481/realms/kn-spike/protocol/saml\"",
+      "group": "flows",
+      "id": "metadata_import_url",
+      "ms": 1,
+      "name": "IdP imported from its metadata URL (all signing certs)",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "Keycloak import: clientId ok, ACS ok, signing cert ok, encryption cert ok, client signature required=\"true\", SLO redirect=\"http://127.0.0.1:18480/logout/saml2/slo/00000000-0000-4000-8000-0000000000a1:10000000-0000-4000-8000-000000000001\"",
+      "group": "flows",
+      "id": "sp_metadata_export",
+      "ms": 137,
+      "name": "SP metadata export; Keycloak's importer reads it back",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "signed with key B=true; metadata(A+B) ok; inline(A+B) ok; inline(A only) rejected with saml_signature_invalid; after restore inline(A only) ok again",
+      "group": "flows",
+      "id": "idp_cert_rollover",
+      "ms": 482,
+      "name": "IdP signing-key rollover: two trusted certs keep working; a pin to the old cert alone fails",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "accepted",
+      "group": "validation",
+      "id": "mock_baseline",
+      "ms": 44,
+      "name": "mock IdP baseline response accepted",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "accepted",
+      "group": "validation",
+      "id": "clock_skew_within",
+      "ms": 7,
+      "name": "NotBefore 60 s ahead, skew 120 s: accepted",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_not_yet_valid",
+      "group": "validation",
+      "id": "clock_skew_beyond",
+      "ms": 7,
+      "name": "NotBefore 300 s ahead, skew 120 s: refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "accepted",
+      "group": "validation",
+      "id": "not_on_or_after_within_skew",
+      "ms": 7,
+      "name": "NotOnOrAfter 60 s past, skew 120 s: accepted",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_expired",
+      "group": "validation",
+      "id": "not_on_or_after_expired",
+      "ms": 6,
+      "name": "NotOnOrAfter 300 s past: refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_issue_instant_too_old",
+      "group": "validation",
+      "id": "issue_instant_too_old",
+      "ms": 6,
+      "name": "IssueInstant 200 s old (max 90 s): refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "accepted (303)",
+      "group": "validation",
+      "id": "issue_instant_future",
+      "ms": 6,
+      "name": "IssueInstant 1 h in the future: refused",
+      "outcome": "FAIL"
+    },
+    {
+      "detail": "rejected with saml_audience_mismatch",
+      "group": "validation",
+      "id": "audience_mismatch",
+      "ms": 5,
+      "name": "Audience for another SP: refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_recipient_mismatch",
+      "group": "validation",
+      "id": "recipient_mismatch",
+      "ms": 5,
+      "name": "SubjectConfirmationData Recipient for another ACS: refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_destination_mismatch",
+      "group": "validation",
+      "id": "destination_mismatch",
+      "ms": 5,
+      "name": "Response Destination for another ACS: refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_issuer_mismatch",
+      "group": "validation",
+      "id": "issuer_mismatch",
+      "ms": 5,
+      "name": "Issuer is not the configured IdP: refused",
+      "outcome": "PASS"
+    },
+    {
+      "detail": "rejected with saml_signature_invalid",
+      "group": "validation",
+      "id": "unsigned_response",
+      "ms": 2,
+      "name": "response with no signature at all: refused",
+      "outcome": "PASS"
+    }
+  ]
+}
