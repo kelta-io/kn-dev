@@ -1,0 +1,10 @@
+# Rust / JS / Python build output
+target/
+node_modules/
+__pycache__/
+*.pyc
+# Spike build artefacts (generated test keys, compiled Java, wasm-pack output)
+**/java/build/
+*.class
+**/pkg/
+.DS_Store
