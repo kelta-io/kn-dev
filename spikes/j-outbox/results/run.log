@@ -1,0 +1,130 @@
+== 07:36:47 build (release)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.11s
+== 07:36:47 start kn-spike-j-pg + kn-spike-j-nats
+postgres (PostgreSQL) 15.19 (Debian 15.19-1.pgdg13+2)
+nats-server: v2.10.29
+== 07:36:50 unit + integration tests
+test collection::tests::injection_shaped_collection_and_field_names_are_refused ... ok
+test collection::tests::reserved_and_duplicate_columns_are_refused ... ok
+test ident::tests::sea_query_doubles_embedded_quotes_even_if_validation_were_bypassed ... ok
+test ident::tests::rejects_injection_shaped_names ... ok
+test ident::tests::snake_case_matches_reference_examples ... ok
+test query::tests::empty_in_is_always_false ... ok
+test query::tests::pagination_clamps_like_the_reference ... ok
+test query::tests::select_sql_is_quoted_and_fully_parameterized ... ok
+test query::tests::unknown_or_mistyped_fields_are_rejected_before_sql ... ok
+test tenant::tests::canonicalizes_to_lower_case_hyphenated ... ok
+test tenant::tests::rejects_empty_blank_nil_and_non_uuid ... ok
+test tenant::tests::the_reference_system_tenant_is_a_valid_tenant ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test envelope::tests::full_form_matches_the_jackson_shape ... ok
+test envelope::tests::slim_form_over_the_limit_is_refused ... ok
+test envelope::tests::subject_matches_the_reference ... ok
+test envelope::tests::oversized_event_becomes_slim_without_data_keys ... ok
+test jobs::tests::backoff_doubles_and_caps ... ok
+test outbox::tests::partition_is_stable_and_in_range ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test outbox_oversized_event_is_stored_slim ... ok
+test outbox_rolled_back_write_leaves_no_row_and_tenant_comes_from_the_tx ... ok
+test outbox_partition_lock_is_exclusive_and_rotates ... ok
+test relay_publishes_dedups_and_dead_letters_a_poison_row_without_blocking ... ok
+test jobs_two_workers_claim_disjoint_sets ... ok
+test jobs_effect_outbox_event_and_completion_commit_atomically ... ok
+test jobs_lease_expiry_hands_the_job_on_and_fences_the_old_owner ... ok
+test jobs_failures_retry_with_exponential_backoff_then_dead_letter ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== 07:37:00 notify=in-tx poll=250ms: 1k/s for 30 s
+writer done: committed=30234 rolled_back=1566 errors=0 slim=0 elapsed=36.0s committed_rate=840/s
+| notify in-tx, poll 250 ms, target 1k/s | 30234 | 840 | 731 / 898 | 30234 | 0.8 | 1.2 | 2.1 | 2.9 | 13.9 | 65.1 |
+notify-in-tx-250: verify PASS: records=22752 committed_events=30234 stream_messages=30234 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:37:37 notify=after-commit poll=250ms: 1k/s for 30 s
+writer done: committed=30193 rolled_back=1607 errors=0 slim=0 elapsed=30.0s committed_rate=1006/s
+| notify after-commit, poll 250 ms, target 1k/s | 30193 | 1007 | 991 / 1022 | 30193 | 0.9 | 1.5 | 2.7 | 6.8 | 43.2 | 7.1 |
+notify-after-commit-250: verify PASS: records=22709 committed_events=30193 stream_messages=30193 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:38:09 notify=none poll=250ms: 1k/s for 30 s
+writer done: committed=30196 rolled_back=1604 errors=0 slim=0 elapsed=30.0s committed_rate=1006/s
+| notify none, poll 250 ms, target 1k/s | 30196 | 1007 | 964 / 1023 | 30196 | 6.5 | 24.4 | 111.4 | 220.1 | 252.0 | 115.3 |
+notify-none-250: verify PASS: records=22627 committed_events=30196 stream_messages=30196 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:38:40 notify=none poll=20ms: 1k/s for 30 s
+writer done: committed=30171 rolled_back=1629 errors=0 slim=0 elapsed=30.0s committed_rate=1006/s
+| notify none, poll 20 ms, target 1k/s | 30171 | 1006 | 989 / 1016 | 30171 | 1.5 | 6.8 | 12.8 | 19.9 | 25.2 | 20.2 |
+notify-none-20: verify PASS: records=22533 committed_events=30171 stream_messages=30171 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:39:12 load: 1k committed writes/s for 90 s, after-commit notify, 2 relays x 4 tasks
+writer done: committed=90633 rolled_back=4767 errors=0 slim=0 elapsed=90.0s committed_rate=1007/s
+| load 1k/s x 90 s (after-commit) | 90633 | 1007 | 434 / 1814 | 90633 | 1.3 | 8.0 | 92.0 | 203.1 | 398.1 | 159.6 |
+load: wal_bytes=145127704 commits=90633 max_depth=87
+load: verify PASS: records=68175 committed_events=90633 stream_messages=90633 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:40:45 baseline: same create rate, business row only (no outbox)
+writer done: committed=60000 rolled_back=0 errors=0 slim=0 elapsed=60.0s committed_rate=1000/s
+baseline-no-outbox: wal_bytes=34305712 commits=60000
+== 07:41:45 baseline: same create rate (creates only) with outbox + relay
+writer done: committed=60000 rolled_back=0 errors=0 slim=0 elapsed=60.0s committed_rate=1000/s
+baseline-with-outbox: wal_bytes=96497320 commits=60000
+== 07:42:46 ceiling: target 2000 ops/s for 30 s (c=128)
+writer done: committed=56962 rolled_back=3038 errors=0 slim=0 elapsed=30.0s committed_rate=1898/s
+| ceiling target 2000 ops/s | 56962 | 1899 | 1872 / 1925 | 56962 | 4.2 | 12.9 | 38.3 | 162.1 | 306.5 | 82.7 |
+ceiling-2000: verify PASS: records=42525 committed_events=56962 stream_messages=56962 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:43:18 ceiling: target 4000 ops/s for 30 s (c=128)
+writer done: committed=114022 rolled_back=5978 errors=0 slim=0 elapsed=30.0s committed_rate=3800/s
+| ceiling target 4000 ops/s | 114022 | 3801 | 3769 / 3823 | 114022 | 1.3 | 7.4 | 26.1 | 83.1 | 138.2 | 42.0 |
+ceiling-4000: verify PASS: records=85493 committed_events=114022 stream_messages=114022 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:43:51 ceiling: target 8000 ops/s for 30 s (c=128)
+writer done: committed=228041 rolled_back=11959 errors=0 slim=0 elapsed=30.0s committed_rate=7601/s
+| ceiling target 8000 ops/s | 228041 | 7602 | 7196 / 7954 | 228041 | 3.4 | 8.9 | 16.9 | 43.6 | 104.4 | 22.4 |
+ceiling-8000: verify PASS: records=170916 committed_events=228041 stream_messages=228041 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:44:24 ceiling: target 12000 ops/s for 30 s (c=128)
+writer done: committed=342041 rolled_back=17959 errors=0 slim=0 elapsed=30.0s committed_rate=11400/s
+| ceiling target 12000 ops/s | 342041 | 11407 | 10352 / 13504 | 342041 | 5.8 | 15.4 | 27.5 | 81.3 | 103.8 | 33.9 |
+ceiling-12000: verify PASS: records=256371 committed_events=342041 stream_messages=342041 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:45:00 ceiling: target 16000 ops/s for 30 s (c=128)
+writer done: committed=456105 rolled_back=23895 errors=0 slim=0 elapsed=35.3s committed_rate=12905/s
+| ceiling target 16000 ops/s | 456105 | 12908 | 10343 / 13516 | 456105 | 7.3 | 19.4 | 32.7 | 52.3 | 166.9 | 37.0 |
+ceiling-16000: verify PASS: records=341762 committed_events=456105 stream_messages=456105 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:45:41 backlog: fill with relays stopped, then drain with 1 relay(s) x 4 tasks
+writer done: committed=152071 rolled_back=7929 errors=0 slim=0 elapsed=20.0s committed_rate=7603/s
+backlog-1: drained 152071 rows in 5.0 s = 30496 msgs/s
+backlog-1: verify PASS: records=114325 committed_events=152071 stream_messages=152071 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:46:08 backlog: fill with relays stopped, then drain with 2 relay(s) x 4 tasks
+writer done: committed=151976 rolled_back=8024 errors=0 slim=0 elapsed=20.0s committed_rate=7598/s
+backlog-2: drained 151976 rows in 4.4 s = 34479 msgs/s
+backlog-2: verify PASS: records=114312 committed_events=151976 stream_messages=151976 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:46:34 crash-relay: 1k/s for 90 s, two relay slots, each kill -9'd every 3-7 s and restarted
+writer done: committed=90597 rolled_back=4803 errors=0 slim=0 elapsed=90.0s committed_rate=1007/s
+crash-relay: relay kill -9 count=32 duplicate_acks_seen=7 (re-published, de-duplicated by Nats-Msg-Id)
+| crash-relay (kill -9 x32) | 90597 | 1007 | 992 / 1025 | 88443 | 0.9 | 1.6 | 3.2 | 441.0 | 535.6 | 8.3 |
+crash-relay: verify PASS: records=67950 committed_events=90597 stream_messages=90597 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:48:06 crash-failpoint: relays exit(137) after acks, before DELETE, on 0.2% of batches
+writer done: committed=60447 rolled_back=3153 errors=0 slim=0 elapsed=60.0s committed_rate=1007/s
+crash-failpoint: aborts_between_ack_and_delete=110 duplicate_acks_seen=129
+crash-failpoint: verify PASS: records=45382 committed_events=60447 stream_messages=60447 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:49:11 crash-writer: writer (c=128) kill -9'd every 3-7 s and restarted, for 90 s
+crash-writer: writer kill -9 count=20 (in-flight transactions aborted by Postgres)
+crash-writer: verify PASS: records=70428 committed_events=93919 stream_messages=93919 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:50:46 crash-nats: 1k/s for 100 s; NATS kill -9 at t=20 (down 15 s) and t=60 (down 5 s)
+writer done: committed=100719 rolled_back=5281 errors=0 slim=0 elapsed=100.0s committed_rate=1007/s
+crash-nats: outage ending at 1793454681880: backlog peak=16308 rows, back to <=50 rows after 1220 ms
+crash-nats: outage ending at 1793454712536: backlog peak=8245 rows, back to <=50 rows after 3163 ms
+| crash-nats (all writes) | 100719 | 1007 | 990 / 1022 | 100719 | 1.3 | 7366.9 | 15320.4 | 16218.7 | 16415.6 | 15321.4 |
+| crash-nats (before first outage) | 20144 | 1008 | 994 / 1017 | 20144 | 0.9 | 1.6 | 2.7 | 5.7 | 8.1 | 15321.4 |
+crash-nats: verify PASS: records=75380 committed_events=100719 stream_messages=100719 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:52:28 dupwindow: 3 s duplicate window, relay exits after acks, restarted after 1 s
+dupwindow restart 1s (window 3 s, expect pass): verify PASS: records=441 committed_events=568 stream_messages=568 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:52:32 dupwindow: 3 s duplicate window, relay exits after acks, restarted after 6 s
+dupwindow restart 6s (window 3 s, expect fail): verify FAIL: records=426 committed_events=571 stream_messages=615 lost=0 duplicated=44 dup_msg_ids=44 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=32 slim=0 outbox_live=0 outbox_dead=0
+error: config: verification failed
+== 07:52:40 jobs: 20k jobs (10% fail 1..6 times, max 5 attempts), 2 worker processes x 4, kill -9 every 2-5 s
+enqueued 20000 jobs in 3.5s
+jobs-run: completed=365 retried=117 dead=671 lease_lost=0 in 1.2s (315 jobs/s)
+jobs: worker kill -9 count=14; jobs-verify PASS: jobs_with_effect=19313 doubled_effects=0 live=0 dead=687 expected_total=20000 dead_sample=[(18, 5, "config: injected failure on attempt 5"), (70, 5, "config: injected failure on attempt 5")]
+jobs (outbox events from job effects): verify PASS: records=19313 committed_events=19313 stream_messages=19313 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:53:15 bloat: 1k/s for 150 s; a REPEATABLE READ snapshot is held from t=30 to t=90
+writer done: committed=150976 rolled_back=8024 errors=0 slim=0 elapsed=150.0s committed_rate=1006/s
+| bloat: before snapshot (t<30 s) | 30184 | 1006 | 990 / 1020 | 30184 | 0.9 | 1.6 | 2.6 | 6.4 | 12.5 | 116.6 |
+| bloat: snapshot held (30-90 s) | 60382 | 1006 | 990 / 1028 | 60382 | 15.5 | 71.3 | 140.5 | 188.5 | 243.2 | 116.6 |
+| bloat: after release (t>90 s) | 60410 | 1007 | 988 / 1029 | 60410 | 1.6 | 4.3 | 5.2 | 20.9 | 87.5 | 116.6 |
+bloat: verify PASS: records=113290 committed_events=150976 stream_messages=150976 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0
+== 07:55:55 done; summaries in /home/craig/GitHub/kn-dev/spikes/j-outbox/results
+== 07:55:55 ALL EXPECTED CHECKS GREEN
