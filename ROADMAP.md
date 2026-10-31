@@ -473,6 +473,14 @@ protocol and SDKs (decided 2026-10-31, kelta-io/kelta#2131), so a third-party mo
 language can use them. The license for core and the other repos is still open: today's platform
 is AGPL-3.0-only.
 
+CI runners: every `kn-*` workflow job uses `runs-on: kn-runner`. That is the homelab's self-hosted
+pool, registered for the whole `kelta-io` org (homelab-argo `github-runner/deployment-kelta-io-org.yaml`).
+Jobs never run on GitHub-hosted runners, because their minutes are billed for private repos. The pool
+mounts the host Docker socket, so compose stacks run there. It has no Rust toolchain yet, so Rust jobs
+install one. A heavy suite, such as the nightly parity run, may need its own larger pool; add one in
+homelab-argo rather than falling back to hosted runners. `main` on every `kn-*` repo is protected by a
+ruleset: changes land through a PR, and force-pushes and deletion are blocked.
+
 ## Architecture review: stack and runtime
 
 ### Principles
