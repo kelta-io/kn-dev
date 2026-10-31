@@ -1,0 +1,4 @@
+ACCEPTED id_token: alg=RS256 kid=spike-rs256 sub=user-0001 iss=https://op.example.test
+REFUSED tampered id_token: An error occurred while attempting to decode the Jwt: Signed JWT rejected: Invalid signature
+ACCEPTED access_token: alg=RS256 kid=spike-rs256 sub=user-0001 iss=https://op.example.test
+REFUSED tampered access_token: An error occurred while attempting to decode the Jwt: Signed JWT rejected: Invalid signature

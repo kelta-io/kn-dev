@@ -1,0 +1,34 @@
+{
+  "host_note": "shared host, one thread, release build",
+  "results": [
+    {
+      "case": "RS256 sign, aws-lc, key parsed once (skeleton)",
+      "us_per_op": 489.2
+    },
+    {
+      "case": "RS256 sign + JWT build, aws-lc (skeleton keys.sign)",
+      "us_per_op": 492.0
+    },
+    {
+      "case": "RS256 encode, jsonwebtoken 11 aws_lc_rs (re-parses DER)",
+      "us_per_op": 929.7
+    },
+    {
+      "case": "RS256 verify, aws-lc (skeleton keys.verify)",
+      "us_per_op": 18.6
+    },
+    {
+      "case": "RS256 decode, jsonwebtoken 11 aws_lc_rs",
+      "us_per_op": 20.7
+    },
+    {
+      "case": "ES256 sign, aws-lc",
+      "us_per_op": 14.6
+    },
+    {
+      "case": "ES256 verify, aws-lc",
+      "us_per_op": 47.6
+    }
+  ],
+  "rs256_token_bytes": 754
+}
