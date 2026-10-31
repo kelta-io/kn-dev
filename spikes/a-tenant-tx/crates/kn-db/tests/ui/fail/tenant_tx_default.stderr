@@ -1,0 +1,11 @@
+error[E0599]: no associated function or constant named `default` found for struct `TenantTx` in the current scope
+ --> tests/ui/fail/tenant_tx_default.rs:5:16
+  |
+5 |     (TenantTx::default(), PlatformTx::new())
+  |                ^^^^^^^ associated function or constant not found in `TenantTx`
+
+error[E0599]: no associated function or constant named `new` found for struct `PlatformTx` in the current scope
+ --> tests/ui/fail/tenant_tx_default.rs:5:39
+  |
+5 |     (TenantTx::default(), PlatformTx::new())
+  |                                       ^^^ associated function or constant not found in `PlatformTx`

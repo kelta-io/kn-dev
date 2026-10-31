@@ -1,0 +1,277 @@
+[
+  {
+    "id": "module-protocol:beforeSave",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 126,
+    "type": "protocol-operation",
+    "operationId": "beforeSave",
+    "method": "POST",
+    "path": "/kelta/v1/hooks",
+    "tags": [
+      "hooks"
+    ],
+    "summary": "Validate or modify a record before it is written",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:executeAction",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 88,
+    "type": "protocol-operation",
+    "operationId": "executeAction",
+    "method": "POST",
+    "path": "/kelta/v1/actions/{key}",
+    "tags": [
+      "actions"
+    ],
+    "summary": "Run a flow action",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:getManifest",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 74,
+    "type": "protocol-operation",
+    "operationId": "getManifest",
+    "method": "GET",
+    "path": "/.well-known/kelta-module.json",
+    "tags": [
+      "discovery"
+    ],
+    "summary": "The module manifest",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:health",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 301,
+    "type": "protocol-operation",
+    "operationId": "health",
+    "method": "GET",
+    "path": "/kelta/v1/health",
+    "tags": [
+      "lifecycle"
+    ],
+    "summary": "Health check",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:lifecycle",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 278,
+    "type": "protocol-operation",
+    "operationId": "lifecycle",
+    "method": "POST",
+    "path": "/kelta/v1/lifecycle",
+    "tags": [
+      "lifecycle"
+    ],
+    "summary": "Install lifecycle notification",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:receiveEvent",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 154,
+    "type": "protocol-operation",
+    "operationId": "receiveEvent",
+    "method": "POST",
+    "path": "/kelta/v1/events",
+    "tags": [
+      "events"
+    ],
+    "summary": "Receive a record change",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:receiveWebhook",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 253,
+    "type": "protocol-operation",
+    "operationId": "receiveWebhook",
+    "method": "POST",
+    "path": "/kelta/v1/webhooks",
+    "tags": [
+      "webhooks"
+    ],
+    "summary": "Inbound third-party webhook",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:resolveEntitlements",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 177,
+    "type": "protocol-operation",
+    "operationId": "resolveEntitlements",
+    "method": "POST",
+    "path": "/kelta/v1/services/entitlements/resolve",
+    "tags": [
+      "services"
+    ],
+    "summary": "Entitlements service port",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:routeGet",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 220,
+    "type": "protocol-operation",
+    "operationId": "routeGet",
+    "method": "GET",
+    "path": "/kelta/v1/routes/{path}",
+    "tags": [
+      "routes"
+    ],
+    "summary": "Module HTTP route (GET)",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module-protocol:routePost",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 237,
+    "type": "protocol-operation",
+    "operationId": "routePost",
+    "method": "POST",
+    "path": "/kelta/v1/routes/{path}",
+    "tags": [
+      "routes"
+    ],
+    "summary": "Module HTTP route (POST)",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
+    "id": "module:compiled:kelta-core-actions",
+    "file": "kelta-platform/runtime/runtime-module-core/src/main/java/io/kelta/runtime/module/core/CoreActionsModule.java",
+    "line": 33,
+    "type": "compiled-module",
+    "moduleId": "kelta-core-actions",
+    "name": "CoreActionsModule",
+    "version": null,
+    "moduleClass": "CoreActionsModule",
+    "minPlatformVersion": null,
+    "permissions": [],
+    "webhookHandlerKey": null,
+    "uiBundlePath": null,
+    "actionHandlers": [
+      "CreateRecordActionHandler",
+      "CreateTaskActionHandler",
+      "DecisionActionHandler",
+      "DeleteRecordActionHandler",
+      "FieldUpdateActionHandler",
+      "LogMessageActionHandler",
+      "QueryRecordsActionHandler",
+      "TriggerFlowActionHandler",
+      "UpdateRecordActionHandler"
+    ],
+    "collections": [],
+    "beforeSaveHooks": [],
+    "services": []
+  },
+  {
+    "id": "module:compiled:kelta-integration",
+    "file": "kelta-platform/runtime/runtime-module-integration/src/main/java/io/kelta/runtime/module/integration/IntegrationModule.java",
+    "line": 56,
+    "type": "compiled-module",
+    "moduleId": "kelta-integration",
+    "name": "IntegrationModule",
+    "version": null,
+    "moduleClass": "IntegrationModule",
+    "minPlatformVersion": null,
+    "permissions": [],
+    "webhookHandlerKey": null,
+    "uiBundlePath": null,
+    "actionHandlers": [
+      "CallApiActionHandler",
+      "DelayActionHandler",
+      "EmailAlertActionHandler",
+      "HttpCalloutActionHandler",
+      "InvokeScriptActionHandler",
+      "OutboundMessageActionHandler",
+      "PublishEventActionHandler",
+      "SendNotificationActionHandler",
+      "SqlQueryActionHandler"
+    ],
+    "collections": [],
+    "beforeSaveHooks": [],
+    "services": []
+  },
+  {
+    "id": "module:compiled:kelta-schema",
+    "file": "kelta-platform/runtime/runtime-module-schema/src/main/java/io/kelta/runtime/module/schema/SchemaLifecycleModule.java",
+    "line": 28,
+    "type": "compiled-module",
+    "moduleId": "kelta-schema",
+    "name": "SchemaLifecycleModule",
+    "version": null,
+    "moduleClass": "SchemaLifecycleModule",
+    "minPlatformVersion": null,
+    "permissions": [],
+    "webhookHandlerKey": null,
+    "uiBundlePath": null,
+    "actionHandlers": [],
+    "collections": [],
+    "beforeSaveHooks": [
+      "CollectionLifecycleHook",
+      "FieldLifecycleHook",
+      "ProfileLifecycleHook",
+      "TenantLifecycleHook",
+      "UserLifecycleHook"
+    ],
+    "services": []
+  },
+  {
+    "id": "module:kelta-billing",
+    "file": "kelta-modules/billing/src/main/resources/kelta-module.json",
+    "line": 1,
+    "type": "runtime-module",
+    "moduleId": "kelta-billing",
+    "name": "Kelta Billing",
+    "version": "1.0.0",
+    "moduleClass": "io.kelta.modules.billing.BillingModule",
+    "minPlatformVersion": "1.0.0",
+    "permissions": [
+      "MANAGE_BILLING"
+    ],
+    "webhookHandlerKey": "billing:stripe-webhook",
+    "uiBundlePath": "static/ui-bundle.js",
+    "actionHandlers": [
+      "billing:create-checkout-session",
+      "billing:create-portal-session",
+      "billing:expire-passes",
+      "billing:list-plans",
+      "billing:me",
+      "billing:resolve-entitlements",
+      "billing:stripe-webhook"
+    ],
+    "collections": [
+      {
+        "name": "billing_customers",
+        "fieldCount": 3
+      },
+      {
+        "name": "billing_entitlement_rules",
+        "fieldCount": 6
+      },
+      {
+        "name": "billing_passes",
+        "fieldCount": 7
+      },
+      {
+        "name": "billing_plans",
+        "fieldCount": 10
+      },
+      {
+        "name": "billing_subscriptions",
+        "fieldCount": 8
+      }
+    ],
+    "beforeSaveHooks": [
+      "MemberEntitlementQuotaHook"
+    ],
+    "services": [
+      "BillingModule",
+      "CredentialResolverPort",
+      "EntitlementProvider"
+    ]
+  }
+]

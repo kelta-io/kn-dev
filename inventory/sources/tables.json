@@ -1,0 +1,3342 @@
+[
+  {
+    "id": "table:ai:ai_agent",
+    "file": "kelta-ai/src/main/resources/db/migration/V4__create_ai_agents.sql",
+    "line": 4,
+    "name": "ai_agent",
+    "service": "ai",
+    "createdIn": "V4__create_ai_agents.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V4__create_ai_agents.sql",
+        "line": 4
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:ai:ai_agent_execution",
+    "file": "kelta-ai/src/main/resources/db/migration/V5__create_ai_agent_executions.sql",
+    "line": 5,
+    "name": "ai_agent_execution",
+    "service": "ai",
+    "createdIn": "V5__create_ai_agent_executions.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V5__create_ai_agent_executions.sql",
+        "line": 5
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:ai:ai_config",
+    "file": "kelta-ai/src/main/resources/db/migration/V1__create_ai_tables.sql",
+    "line": 68,
+    "name": "ai_config",
+    "service": "ai",
+    "createdIn": "V1__create_ai_tables.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__create_ai_tables.sql",
+        "line": 68
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:ai:ai_conversation",
+    "file": "kelta-ai/src/main/resources/db/migration/V1__create_ai_tables.sql",
+    "line": 7,
+    "name": "ai_conversation",
+    "service": "ai",
+    "createdIn": "V1__create_ai_tables.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__create_ai_tables.sql",
+        "line": 7
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:ai:ai_message",
+    "file": "kelta-ai/src/main/resources/db/migration/V1__create_ai_tables.sql",
+    "line": 26,
+    "name": "ai_message",
+    "service": "ai",
+    "createdIn": "V1__create_ai_tables.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__create_ai_tables.sql",
+        "line": 26
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:ai:ai_token_usage",
+    "file": "kelta-ai/src/main/resources/db/migration/V1__create_ai_tables.sql",
+    "line": 49,
+    "name": "ai_token_usage",
+    "service": "ai",
+    "createdIn": "V1__create_ai_tables.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__create_ai_tables.sql",
+        "line": 49
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:alert",
+    "file": "kelta-worker/src/main/resources/db/migration/V179__watch_model.sql",
+    "line": 103,
+    "name": "alert",
+    "service": "worker",
+    "createdIn": "V179__watch_model.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V179__watch_model.sql",
+        "line": 103
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:alert_delivery",
+    "file": "kelta-worker/src/main/resources/db/migration/V179__watch_model.sql",
+    "line": 124,
+    "name": "alert_delivery",
+    "service": "worker",
+    "createdIn": "V179__watch_model.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V179__watch_model.sql",
+        "line": 124
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:analytics_event",
+    "file": "kelta-worker/src/main/resources/db/migration/V183__analytics_events.sql",
+    "line": 16,
+    "name": "analytics_event",
+    "service": "worker",
+    "createdIn": "V183__analytics_events.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V183__analytics_events.sql",
+        "line": 16
+      }
+    ],
+    "systemCollections": [
+      "analytics-events"
+    ]
+  },
+  {
+    "id": "table:api_call_idempotency",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 73,
+    "name": "api_call_idempotency",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 73
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:api_operation",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 99,
+    "name": "api_operation",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 99
+      }
+    ],
+    "systemCollections": [
+      "api-operations"
+    ]
+  },
+  {
+    "id": "table:api_spec",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 140,
+    "name": "api_spec",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 140
+      }
+    ],
+    "systemCollections": [
+      "api-specs"
+    ]
+  },
+  {
+    "id": "table:approval_instance",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 201,
+    "name": "approval_instance",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 201
+      }
+    ],
+    "systemCollections": [
+      "approval-instances"
+    ]
+  },
+  {
+    "id": "table:approval_process",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 226,
+    "name": "approval_process",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 226
+      }
+    ],
+    "systemCollections": [
+      "approval-processes"
+    ]
+  },
+  {
+    "id": "table:approval_step",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 255,
+    "name": "approval_step",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 255
+      }
+    ],
+    "systemCollections": [
+      "approval-steps"
+    ]
+  },
+  {
+    "id": "table:approval_step_instance",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 281,
+    "name": "approval_step_instance",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 281
+      }
+    ],
+    "systemCollections": [
+      "approval-step-instances"
+    ]
+  },
+  {
+    "id": "table:availability_state",
+    "file": "kelta-worker/src/main/resources/db/migration/V179__watch_model.sql",
+    "line": 83,
+    "name": "availability_state",
+    "service": "worker",
+    "createdIn": "V179__watch_model.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V179__watch_model.sql",
+        "line": 83
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:billing_customer",
+    "file": "kelta-worker/src/main/resources/db/migration/V178__portal_billing.sql",
+    "line": 52,
+    "name": "billing_customer",
+    "service": "worker",
+    "createdIn": "V178__portal_billing.sql",
+    "createdBy": "create",
+    "dropped": true,
+    "droppedIn": "V209__drop_legacy_billing_tables.sql",
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V178__portal_billing.sql",
+        "line": 52
+      },
+      {
+        "op": "drop",
+        "file": "V209__drop_legacy_billing_tables.sql",
+        "line": 56
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:billing_entitlement_rule",
+    "file": "kelta-worker/src/main/resources/db/migration/V178__portal_billing.sql",
+    "line": 129,
+    "name": "billing_entitlement_rule",
+    "service": "worker",
+    "createdIn": "V178__portal_billing.sql",
+    "createdBy": "create",
+    "dropped": true,
+    "droppedIn": "V209__drop_legacy_billing_tables.sql",
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V178__portal_billing.sql",
+        "line": 129
+      },
+      {
+        "op": "drop",
+        "file": "V209__drop_legacy_billing_tables.sql",
+        "line": 57
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:billing_pass",
+    "file": "kelta-worker/src/main/resources/db/migration/V178__portal_billing.sql",
+    "line": 97,
+    "name": "billing_pass",
+    "service": "worker",
+    "createdIn": "V178__portal_billing.sql",
+    "createdBy": "create",
+    "dropped": true,
+    "droppedIn": "V209__drop_legacy_billing_tables.sql",
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V178__portal_billing.sql",
+        "line": 97
+      },
+      {
+        "op": "drop",
+        "file": "V209__drop_legacy_billing_tables.sql",
+        "line": 54
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:billing_plan",
+    "file": "kelta-worker/src/main/resources/db/migration/V178__portal_billing.sql",
+    "line": 14,
+    "name": "billing_plan",
+    "service": "worker",
+    "createdIn": "V178__portal_billing.sql",
+    "createdBy": "create",
+    "dropped": true,
+    "droppedIn": "V209__drop_legacy_billing_tables.sql",
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V178__portal_billing.sql",
+        "line": 14
+      },
+      {
+        "op": "drop",
+        "file": "V209__drop_legacy_billing_tables.sql",
+        "line": 58
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:billing_subscription",
+    "file": "kelta-worker/src/main/resources/db/migration/V178__portal_billing.sql",
+    "line": 71,
+    "name": "billing_subscription",
+    "service": "worker",
+    "createdIn": "V178__portal_billing.sql",
+    "createdBy": "create",
+    "dropped": true,
+    "droppedIn": "V209__drop_legacy_billing_tables.sql",
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V178__portal_billing.sql",
+        "line": 71
+      },
+      {
+        "op": "drop",
+        "file": "V209__drop_legacy_billing_tables.sql",
+        "line": 55
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:billing_webhook_event",
+    "file": "kelta-worker/src/main/resources/db/migration/V178__portal_billing.sql",
+    "line": 188,
+    "name": "billing_webhook_event",
+    "service": "worker",
+    "createdIn": "V178__portal_billing.sql",
+    "createdBy": "create",
+    "dropped": true,
+    "droppedIn": "V207__drop_billing_webhook_event.sql",
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V178__portal_billing.sql",
+        "line": 188
+      },
+      {
+        "op": "drop",
+        "file": "V207__drop_billing_webhook_event.sql",
+        "line": 14
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:bulk_job",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 301,
+    "name": "bulk_job",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 301
+      }
+    ],
+    "systemCollections": [
+      "bulk-jobs"
+    ]
+  },
+  {
+    "id": "table:bulk_job_result",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 334,
+    "name": "bulk_job_result",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 334
+      }
+    ],
+    "systemCollections": [
+      "bulk-job-results"
+    ]
+  },
+  {
+    "id": "table:chat_conversation",
+    "file": "kelta-worker/src/main/resources/db/migration/V168__chat_backend.sql",
+    "line": 24,
+    "name": "chat_conversation",
+    "service": "worker",
+    "createdIn": "V168__chat_backend.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V168__chat_backend.sql",
+        "line": 24
+      }
+    ],
+    "systemCollections": [
+      "chat-conversations"
+    ]
+  },
+  {
+    "id": "table:chat_message",
+    "file": "kelta-worker/src/main/resources/db/migration/V168__chat_backend.sql",
+    "line": 48,
+    "name": "chat_message",
+    "service": "worker",
+    "createdIn": "V168__chat_backend.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V168__chat_backend.sql",
+        "line": 48
+      }
+    ],
+    "systemCollections": [
+      "chat-messages"
+    ]
+  },
+  {
+    "id": "table:chat_participant",
+    "file": "kelta-worker/src/main/resources/db/migration/V168__chat_backend.sql",
+    "line": 70,
+    "name": "chat_participant",
+    "service": "worker",
+    "createdIn": "V168__chat_backend.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V168__chat_backend.sql",
+        "line": 70
+      }
+    ],
+    "systemCollections": [
+      "chat-participants"
+    ]
+  },
+  {
+    "id": "table:chat_queue",
+    "file": "kelta-worker/src/main/resources/db/migration/V168__chat_backend.sql",
+    "line": 11,
+    "name": "chat_queue",
+    "service": "worker",
+    "createdIn": "V168__chat_backend.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V168__chat_backend.sql",
+        "line": 11
+      }
+    ],
+    "systemCollections": [
+      "chat-queues"
+    ]
+  },
+  {
+    "id": "table:collection",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 353,
+    "name": "collection",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 353
+      }
+    ],
+    "systemCollections": [
+      "collections"
+    ]
+  },
+  {
+    "id": "table:collection_version",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 385,
+    "name": "collection_version",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 385
+      }
+    ],
+    "systemCollections": [
+      "collection-versions"
+    ]
+  },
+  {
+    "id": "table:connected_app",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 408,
+    "name": "connected_app",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 408
+      }
+    ],
+    "systemCollections": [
+      "connected-apps"
+    ]
+  },
+  {
+    "id": "table:connected_app_audit",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 458,
+    "name": "connected_app_audit",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 458
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:connected_app_token",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 473,
+    "name": "connected_app_token",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 473
+      }
+    ],
+    "systemCollections": [
+      "connected-app-tokens"
+    ]
+  },
+  {
+    "id": "table:credential",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 493,
+    "name": "credential",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 493
+      }
+    ],
+    "systemCollections": [
+      "credentials"
+    ]
+  },
+  {
+    "id": "table:credential_oauth_token",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 541,
+    "name": "credential_oauth_token",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 541
+      }
+    ],
+    "systemCollections": [
+      "credential-oauth-tokens"
+    ]
+  },
+  {
+    "id": "table:dashboard",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 564,
+    "name": "dashboard",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 564
+      }
+    ],
+    "systemCollections": [
+      "dashboards"
+    ]
+  },
+  {
+    "id": "table:dashboard_component",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 587,
+    "name": "dashboard_component",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 587
+      }
+    ],
+    "systemCollections": [
+      "dashboard-components"
+    ]
+  },
+  {
+    "id": "table:data_export",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 613,
+    "name": "data_export",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 613
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:delegated_admin_scope",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 642,
+    "name": "delegated_admin_scope",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 642
+      }
+    ],
+    "systemCollections": [
+      "delegated-admin-scopes"
+    ]
+  },
+  {
+    "id": "table:email_campaign",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 666,
+    "name": "email_campaign",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 666
+      }
+    ],
+    "systemCollections": [
+      "campaigns"
+    ]
+  },
+  {
+    "id": "table:email_campaign_recipient",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 705,
+    "name": "email_campaign_recipient",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 705
+      }
+    ],
+    "systemCollections": [
+      "campaign-recipients"
+    ]
+  },
+  {
+    "id": "table:email_log",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 734,
+    "name": "email_log",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 734
+      }
+    ],
+    "systemCollections": [
+      "email-logs"
+    ]
+  },
+  {
+    "id": "table:email_suppression",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 759,
+    "name": "email_suppression",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 759
+      }
+    ],
+    "systemCollections": [
+      "email-suppressions"
+    ]
+  },
+  {
+    "id": "table:email_template",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 779,
+    "name": "email_template",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 779
+      }
+    ],
+    "systemCollections": [
+      "email-templates"
+    ]
+  },
+  {
+    "id": "table:environment",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 827,
+    "name": "environment",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 827
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:environment_promotion",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 855,
+    "name": "environment_promotion",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 855
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:field",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 889,
+    "name": "field",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 889
+      }
+    ],
+    "systemCollections": [
+      "fields"
+    ]
+  },
+  {
+    "id": "table:field_history",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 964,
+    "name": "field_history",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 964
+      }
+    ],
+    "systemCollections": [
+      "field-history"
+    ]
+  },
+  {
+    "id": "table:field_version",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 995,
+    "name": "field_version",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 995
+      }
+    ],
+    "systemCollections": [
+      "field-versions"
+    ]
+  },
+  {
+    "id": "table:file_attachment",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1022,
+    "name": "file_attachment",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1022
+      }
+    ],
+    "systemCollections": [
+      "attachments"
+    ]
+  },
+  {
+    "id": "table:flow",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1046,
+    "name": "flow",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1046
+      }
+    ],
+    "systemCollections": [
+      "flows"
+    ]
+  },
+  {
+    "id": "table:flow_audit_log",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1072,
+    "name": "flow_audit_log",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1072
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:flow_execution",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1087,
+    "name": "flow_execution",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1087
+      }
+    ],
+    "systemCollections": [
+      "flow-executions"
+    ]
+  },
+  {
+    "id": "table:flow_pending_resume",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1119,
+    "name": "flow_pending_resume",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1119
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:flow_step_log",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1134,
+    "name": "flow_step_log",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1134
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:flow_version",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1160,
+    "name": "flow_version",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1160
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:global_picklist",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1175,
+    "name": "global_picklist",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1175
+      }
+    ],
+    "systemCollections": [
+      "global-picklists"
+    ]
+  },
+  {
+    "id": "table:group_membership",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1195,
+    "name": "group_membership",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1195
+      }
+    ],
+    "systemCollections": [
+      "group-memberships"
+    ]
+  },
+  {
+    "id": "table:job_execution_log",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1215,
+    "name": "job_execution_log",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1215
+      }
+    ],
+    "systemCollections": [
+      "job-execution-logs"
+    ]
+  },
+  {
+    "id": "table:kelta_migrations",
+    "file": "kelta-worker/src/main/resources/db/migration/V202__rls_tenant_less_child_tables.sql",
+    "line": 106,
+    "name": "kelta_migrations",
+    "service": "worker",
+    "createdIn": "V202__rls_tenant_less_child_tables.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V202__rls_tenant_less_child_tables.sql",
+        "line": 106
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:layout_assignment",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1235,
+    "name": "layout_assignment",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1235
+      }
+    ],
+    "systemCollections": [
+      "layout-assignments"
+    ]
+  },
+  {
+    "id": "table:layout_field",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1255,
+    "name": "layout_field",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1255
+      }
+    ],
+    "systemCollections": [
+      "layout-fields"
+    ]
+  },
+  {
+    "id": "table:layout_related_list",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1281,
+    "name": "layout_related_list",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1281
+      }
+    ],
+    "systemCollections": [
+      "layout-related-lists"
+    ]
+  },
+  {
+    "id": "table:layout_rule",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1305,
+    "name": "layout_rule",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1305
+      }
+    ],
+    "systemCollections": [
+      "layout-rules"
+    ]
+  },
+  {
+    "id": "table:layout_section",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1332,
+    "name": "layout_section",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1332
+      }
+    ],
+    "systemCollections": [
+      "layout-sections"
+    ]
+  },
+  {
+    "id": "table:list_view",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1358,
+    "name": "list_view",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1358
+      }
+    ],
+    "systemCollections": [
+      "list-views"
+    ]
+  },
+  {
+    "id": "table:livekit_webhook_event",
+    "file": "kelta-worker/src/main/resources/db/migration/V170__telehealth_video.sql",
+    "line": 58,
+    "name": "livekit_webhook_event",
+    "service": "worker",
+    "createdIn": "V170__telehealth_video.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V170__telehealth_video.sql",
+        "line": 58
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:login_history",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1386,
+    "name": "login_history",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1386
+      }
+    ],
+    "systemCollections": [
+      "login-history"
+    ]
+  },
+  {
+    "id": "table:mailbox",
+    "file": "kelta-worker/src/main/resources/db/migration/V191__support_mailbox.sql",
+    "line": 28,
+    "name": "mailbox",
+    "service": "worker",
+    "createdIn": "V191__support_mailbox.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V191__support_mailbox.sql",
+        "line": 28
+      }
+    ],
+    "systemCollections": [
+      "mailboxes"
+    ]
+  },
+  {
+    "id": "table:mailbox_access",
+    "file": "kelta-worker/src/main/resources/db/migration/V191__support_mailbox.sql",
+    "line": 125,
+    "name": "mailbox_access",
+    "service": "worker",
+    "createdIn": "V191__support_mailbox.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V191__support_mailbox.sql",
+        "line": 125
+      }
+    ],
+    "systemCollections": [
+      "mailbox-access"
+    ]
+  },
+  {
+    "id": "table:mailbox_attachment",
+    "file": "kelta-worker/src/main/resources/db/migration/V191__support_mailbox.sql",
+    "line": 333,
+    "name": "mailbox_attachment",
+    "service": "worker",
+    "createdIn": "V191__support_mailbox.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V191__support_mailbox.sql",
+        "line": 333
+      }
+    ],
+    "systemCollections": [
+      "mailbox-attachments"
+    ]
+  },
+  {
+    "id": "table:mailbox_auto_reply_decision",
+    "file": "kelta-worker/src/main/resources/db/migration/V194__support_mailbox_auto_reply.sql",
+    "line": 11,
+    "name": "mailbox_auto_reply_decision",
+    "service": "worker",
+    "createdIn": "V194__support_mailbox_auto_reply.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V194__support_mailbox_auto_reply.sql",
+        "line": 11
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:mailbox_escalation",
+    "file": "kelta-worker/src/main/resources/db/migration/V192__support_mailbox_sla.sql",
+    "line": 22,
+    "name": "mailbox_escalation",
+    "service": "worker",
+    "createdIn": "V192__support_mailbox_sla.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V192__support_mailbox_sla.sql",
+        "line": 22
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:mailbox_escalation_contact",
+    "file": "kelta-worker/src/main/resources/db/migration/V192__support_mailbox_sla.sql",
+    "line": 84,
+    "name": "mailbox_escalation_contact",
+    "service": "worker",
+    "createdIn": "V192__support_mailbox_sla.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V192__support_mailbox_sla.sql",
+        "line": 84
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:mailbox_escalation_delivery",
+    "file": "kelta-worker/src/main/resources/db/migration/V192__support_mailbox_sla.sql",
+    "line": 56,
+    "name": "mailbox_escalation_delivery",
+    "service": "worker",
+    "createdIn": "V192__support_mailbox_sla.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V192__support_mailbox_sla.sql",
+        "line": 56
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:mailbox_inbound_event",
+    "file": "kelta-worker/src/main/resources/db/migration/V191__support_mailbox.sql",
+    "line": 370,
+    "name": "mailbox_inbound_event",
+    "service": "worker",
+    "createdIn": "V191__support_mailbox.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V191__support_mailbox.sql",
+        "line": 370
+      }
+    ],
+    "systemCollections": [
+      "mailbox-inbound-events"
+    ]
+  },
+  {
+    "id": "table:mailbox_message",
+    "file": "kelta-worker/src/main/resources/db/migration/V191__support_mailbox.sql",
+    "line": 256,
+    "name": "mailbox_message",
+    "service": "worker",
+    "createdIn": "V191__support_mailbox.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V191__support_mailbox.sql",
+        "line": 256
+      }
+    ],
+    "systemCollections": [
+      "mailbox-messages"
+    ]
+  },
+  {
+    "id": "table:mailbox_template",
+    "file": "kelta-worker/src/main/resources/db/migration/V193__support_mailbox_templates.sql",
+    "line": 14,
+    "name": "mailbox_template",
+    "service": "worker",
+    "createdIn": "V193__support_mailbox_templates.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V193__support_mailbox_templates.sql",
+        "line": 14
+      }
+    ],
+    "systemCollections": [
+      "mailbox-templates"
+    ]
+  },
+  {
+    "id": "table:mailbox_thread",
+    "file": "kelta-worker/src/main/resources/db/migration/V191__support_mailbox.sql",
+    "line": 167,
+    "name": "mailbox_thread",
+    "service": "worker",
+    "createdIn": "V191__support_mailbox.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V191__support_mailbox.sql",
+        "line": 167
+      }
+    ],
+    "systemCollections": [
+      "mailbox-threads"
+    ]
+  },
+  {
+    "id": "table:mailbox_thread_read",
+    "file": "kelta-worker/src/main/resources/db/migration/V192__support_mailbox_sla.sql",
+    "line": 111,
+    "name": "mailbox_thread_read",
+    "service": "worker",
+    "createdIn": "V192__support_mailbox_sla.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V192__support_mailbox_sla.sql",
+        "line": 111
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:metadata_snapshot",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1410,
+    "name": "metadata_snapshot",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1410
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:migration_run",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1428,
+    "name": "migration_run",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1428
+      }
+    ],
+    "systemCollections": [
+      "migration-runs"
+    ]
+  },
+  {
+    "id": "table:migration_step",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1458,
+    "name": "migration_step",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1458
+      }
+    ],
+    "systemCollections": [
+      "migration-steps"
+    ]
+  },
+  {
+    "id": "table:module_event_dead_letter",
+    "file": "kelta-worker/src/main/resources/db/migration/V222__module_event_dead_letter.sql",
+    "line": 19,
+    "name": "module_event_dead_letter",
+    "service": "worker",
+    "createdIn": "V222__module_event_dead_letter.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V222__module_event_dead_letter.sql",
+        "line": 19
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:module_provisioned_resource",
+    "file": "kelta-worker/src/main/resources/db/migration/V190__module_provisioned_resource.sql",
+    "line": 14,
+    "name": "module_provisioned_resource",
+    "service": "worker",
+    "createdIn": "V190__module_provisioned_resource.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V190__module_provisioned_resource.sql",
+        "line": 14
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:note",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1486,
+    "name": "note",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1486
+      }
+    ],
+    "systemCollections": [
+      "notes"
+    ]
+  },
+  {
+    "id": "table:notification",
+    "file": "kelta-worker/src/main/resources/db/migration/V214__notification.sql",
+    "line": 9,
+    "name": "notification",
+    "service": "worker",
+    "createdIn": "V214__notification.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V214__notification.sql",
+        "line": 9
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:oauth2_authorization",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1505,
+    "name": "oauth2_authorization",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1505
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:oauth2_authorization_consent",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1547,
+    "name": "oauth2_authorization_consent",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1547
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:oauth2_registered_client",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1558,
+    "name": "oauth2_registered_client",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1558
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:observability_settings",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1579,
+    "name": "observability_settings",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1579
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:oidc_provider",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1593,
+    "name": "oidc_provider",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1593
+      }
+    ],
+    "systemCollections": [
+      "oidc-providers"
+    ]
+  },
+  {
+    "id": "table:package",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1716,
+    "name": "package",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1716
+      }
+    ],
+    "systemCollections": [
+      "packages"
+    ]
+  },
+  {
+    "id": "table:package_history",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1742,
+    "name": "package_history",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1742
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:package_item",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1763,
+    "name": "package_item",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1763
+      }
+    ],
+    "systemCollections": [
+      "package-items"
+    ]
+  },
+  {
+    "id": "table:page_layout",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1788,
+    "name": "page_layout",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1788
+      }
+    ],
+    "systemCollections": [
+      "page-layouts"
+    ]
+  },
+  {
+    "id": "table:password_history",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1815,
+    "name": "password_history",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1815
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:password_policy",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1827,
+    "name": "password_policy",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1827
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:picklist_dependency",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1852,
+    "name": "picklist_dependency",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1852
+      }
+    ],
+    "systemCollections": [
+      "picklist-dependencies"
+    ]
+  },
+  {
+    "id": "table:picklist_value",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1871,
+    "name": "picklist_value",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1871
+      }
+    ],
+    "systemCollections": [
+      "picklist-values"
+    ]
+  },
+  {
+    "id": "table:platform_instance",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1897,
+    "name": "platform_instance",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1897
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:platform_user",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1907,
+    "name": "platform_user",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1907
+      }
+    ],
+    "systemCollections": [
+      "users"
+    ]
+  },
+  {
+    "id": "table:portal_login_token",
+    "file": "kelta-worker/src/main/resources/db/migration/V167__portal_identity.sql",
+    "line": 54,
+    "name": "portal_login_token",
+    "service": "worker",
+    "createdIn": "V167__portal_identity.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V167__portal_identity.sql",
+        "line": 54
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:profile",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1956,
+    "name": "profile",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1956
+      }
+    ],
+    "systemCollections": [
+      "profiles"
+    ]
+  },
+  {
+    "id": "table:profile_custom_rules",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1975,
+    "name": "profile_custom_rules",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1975
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:profile_field_permission",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 1994,
+    "name": "profile_field_permission",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 1994
+      }
+    ],
+    "systemCollections": [
+      "profile-field-permissions"
+    ]
+  },
+  {
+    "id": "table:profile_object_permission",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2014,
+    "name": "profile_object_permission",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2014
+      }
+    ],
+    "systemCollections": [
+      "profile-object-permissions"
+    ]
+  },
+  {
+    "id": "table:profile_system_permission",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2036,
+    "name": "profile_system_permission",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2036
+      }
+    ],
+    "systemCollections": [
+      "profile-system-permissions"
+    ]
+  },
+  {
+    "id": "table:promotion_item",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2055,
+    "name": "promotion_item",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2055
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:push_device",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2076,
+    "name": "push_device",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2076
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:quick_action",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2092,
+    "name": "quick_action",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2092
+      }
+    ],
+    "systemCollections": [
+      "quick-actions"
+    ]
+  },
+  {
+    "id": "table:record_script",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2118,
+    "name": "record_script",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2118
+      }
+    ],
+    "systemCollections": [
+      "record-scripts"
+    ]
+  },
+  {
+    "id": "table:record_share",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2142,
+    "name": "record_share",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2142
+      }
+    ],
+    "systemCollections": [
+      "record-shares"
+    ]
+  },
+  {
+    "id": "table:record_tombstone",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2164,
+    "name": "record_tombstone",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2164
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:record_type",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2186,
+    "name": "record_type",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2186
+      }
+    ],
+    "systemCollections": [
+      "record-types"
+    ]
+  },
+  {
+    "id": "table:record_type_picklist",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2207,
+    "name": "record_type_picklist",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2207
+      }
+    ],
+    "systemCollections": [
+      "record-type-picklists"
+    ]
+  },
+  {
+    "id": "table:record_version",
+    "file": "kelta-worker/src/main/resources/db/migration/V174__record_versioning.sql",
+    "line": 9,
+    "name": "record_version",
+    "service": "worker",
+    "createdIn": "V174__record_versioning.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V174__record_versioning.sql",
+        "line": 9
+      }
+    ],
+    "systemCollections": [
+      "record-versions"
+    ]
+  },
+  {
+    "id": "table:report",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2224,
+    "name": "report",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2224
+      }
+    ],
+    "systemCollections": [
+      "reports"
+    ]
+  },
+  {
+    "id": "table:report_folder",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2259,
+    "name": "report_folder",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2259
+      }
+    ],
+    "systemCollections": [
+      "report-folders"
+    ]
+  },
+  {
+    "id": "table:saml_provider",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2277,
+    "name": "saml_provider",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2277
+      }
+    ],
+    "systemCollections": [
+      "saml-providers"
+    ]
+  },
+  {
+    "id": "table:scheduled_job",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2303,
+    "name": "scheduled_job",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2303
+      }
+    ],
+    "systemCollections": [
+      "scheduled-jobs"
+    ]
+  },
+  {
+    "id": "table:scim_client",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2331,
+    "name": "scim_client",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2331
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:script",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2348,
+    "name": "script",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2348
+      }
+    ],
+    "systemCollections": [
+      "scripts"
+    ]
+  },
+  {
+    "id": "table:script_execution_log",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2373,
+    "name": "script_execution_log",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2373
+      }
+    ],
+    "systemCollections": [
+      "script-execution-logs"
+    ]
+  },
+  {
+    "id": "table:script_trigger",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2400,
+    "name": "script_trigger",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2400
+      }
+    ],
+    "systemCollections": [
+      "script-triggers"
+    ]
+  },
+  {
+    "id": "table:search_index",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2419,
+    "name": "search_index",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2419
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:security_audit_log",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2439,
+    "name": "security_audit_log",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2439
+      }
+    ],
+    "systemCollections": [
+      "security-audit-logs"
+    ]
+  },
+  {
+    "id": "table:seo_page",
+    "file": "kelta-worker/src/main/resources/db/migration/V185__seo_pages.sql",
+    "line": 10,
+    "name": "seo_page",
+    "service": "worker",
+    "createdIn": "V185__seo_pages.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V185__seo_pages.sql",
+        "line": 10
+      }
+    ],
+    "systemCollections": [
+      "seo-pages"
+    ]
+  },
+  {
+    "id": "table:setup_audit_trail",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2490,
+    "name": "setup_audit_trail",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2490
+      }
+    ],
+    "systemCollections": [
+      "setup-audit-entries"
+    ]
+  },
+  {
+    "id": "table:sms_verification",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2516,
+    "name": "sms_verification",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2516
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:telehealth_appointment",
+    "file": "kelta-worker/src/main/resources/db/migration/V169__telehealth_scheduling.sql",
+    "line": 40,
+    "name": "telehealth_appointment",
+    "service": "worker",
+    "createdIn": "V169__telehealth_scheduling.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V169__telehealth_scheduling.sql",
+        "line": 40
+      }
+    ],
+    "systemCollections": [
+      "telehealth-appointments"
+    ]
+  },
+  {
+    "id": "table:telehealth_archive",
+    "file": "kelta-worker/src/main/resources/db/migration/V171__telehealth_archival.sql",
+    "line": 8,
+    "name": "telehealth_archive",
+    "service": "worker",
+    "createdIn": "V171__telehealth_archival.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V171__telehealth_archival.sql",
+        "line": 8
+      }
+    ],
+    "systemCollections": [
+      "telehealth-archives"
+    ]
+  },
+  {
+    "id": "table:telehealth_availability",
+    "file": "kelta-worker/src/main/resources/db/migration/V169__telehealth_scheduling.sql",
+    "line": 9,
+    "name": "telehealth_availability",
+    "service": "worker",
+    "createdIn": "V169__telehealth_scheduling.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V169__telehealth_scheduling.sql",
+        "line": 9
+      }
+    ],
+    "systemCollections": [
+      "telehealth-availability"
+    ]
+  },
+  {
+    "id": "table:tenant",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2532,
+    "name": "tenant",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2532
+      }
+    ],
+    "systemCollections": [
+      "tenants"
+    ]
+  },
+  {
+    "id": "table:tenant_custom_domain",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2611,
+    "name": "tenant_custom_domain",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2611
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:tenant_db_role",
+    "file": "kelta-worker/src/main/resources/db/migration/V201__rls_pin_db_roles.sql",
+    "line": 12,
+    "name": "tenant_db_role",
+    "service": "worker",
+    "createdIn": "V201__rls_pin_db_roles.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V201__rls_pin_db_roles.sql",
+        "line": 12
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:tenant_module",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2625,
+    "name": "tenant_module",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2625
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:tenant_module_action",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2651,
+    "name": "tenant_module_action",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2651
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:tenant_module_signing_key",
+    "file": "kelta-worker/src/main/resources/db/migration/V186__tenant_module_signing_key.sql",
+    "line": 24,
+    "name": "tenant_module_signing_key",
+    "service": "worker",
+    "createdIn": "V186__tenant_module_signing_key.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V186__tenant_module_signing_key.sql",
+        "line": 24
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:tenant_otlp_target",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2675,
+    "name": "tenant_otlp_target",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2675
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:ui_menu",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2691,
+    "name": "ui_menu",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2691
+      }
+    ],
+    "systemCollections": [
+      "ui-menus"
+    ]
+  },
+  {
+    "id": "table:ui_menu_item",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2717,
+    "name": "ui_menu_item",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2717
+      }
+    ],
+    "systemCollections": [
+      "ui-menu-items"
+    ]
+  },
+  {
+    "id": "table:ui_page",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2747,
+    "name": "ui_page",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2747
+      }
+    ],
+    "systemCollections": [
+      "ui-pages"
+    ]
+  },
+  {
+    "id": "table:ui_translation",
+    "file": "kelta-worker/src/main/resources/db/migration/V165__create_ui_translation.sql",
+    "line": 5,
+    "name": "ui_translation",
+    "service": "worker",
+    "createdIn": "V165__create_ui_translation.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V165__create_ui_translation.sql",
+        "line": 5
+      }
+    ],
+    "systemCollections": [
+      "ui-translations"
+    ]
+  },
+  {
+    "id": "table:user_api_token",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2777,
+    "name": "user_api_token",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2777
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:user_credential",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2798,
+    "name": "user_credential",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2798
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:user_group",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2817,
+    "name": "user_group",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2817
+      }
+    ],
+    "systemCollections": [
+      "user-groups"
+    ]
+  },
+  {
+    "id": "table:user_recovery_code",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2839,
+    "name": "user_recovery_code",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2839
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:user_totp_secret",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2852,
+    "name": "user_totp_secret",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2852
+      }
+    ],
+    "systemCollections": []
+  },
+  {
+    "id": "table:user_ui_preference",
+    "file": "kelta-worker/src/main/resources/db/migration/V163__create_user_ui_preference.sql",
+    "line": 5,
+    "name": "user_ui_preference",
+    "service": "worker",
+    "createdIn": "V163__create_user_ui_preference.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V163__create_user_ui_preference.sql",
+        "line": 5
+      }
+    ],
+    "systemCollections": [
+      "user-ui-preferences"
+    ]
+  },
+  {
+    "id": "table:validation_rule",
+    "file": "kelta-worker/src/main/resources/db/migration/V1__baseline.sql",
+    "line": 2869,
+    "name": "validation_rule",
+    "service": "worker",
+    "createdIn": "V1__baseline.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V1__baseline.sql",
+        "line": 2869
+      }
+    ],
+    "systemCollections": [
+      "validation-rules"
+    ]
+  },
+  {
+    "id": "table:video_session",
+    "file": "kelta-worker/src/main/resources/db/migration/V170__telehealth_video.sql",
+    "line": 6,
+    "name": "video_session",
+    "service": "worker",
+    "createdIn": "V170__telehealth_video.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V170__telehealth_video.sql",
+        "line": 6
+      }
+    ],
+    "systemCollections": [
+      "video-sessions"
+    ]
+  },
+  {
+    "id": "table:watch",
+    "file": "kelta-worker/src/main/resources/db/migration/V179__watch_model.sql",
+    "line": 44,
+    "name": "watch",
+    "service": "worker",
+    "createdIn": "V179__watch_model.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V179__watch_model.sql",
+        "line": 44
+      }
+    ],
+    "systemCollections": [
+      "watches"
+    ]
+  },
+  {
+    "id": "table:watch_target",
+    "file": "kelta-worker/src/main/resources/db/migration/V179__watch_model.sql",
+    "line": 21,
+    "name": "watch_target",
+    "service": "worker",
+    "createdIn": "V179__watch_model.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V179__watch_model.sql",
+        "line": 21
+      }
+    ],
+    "systemCollections": [
+      "watch-targets"
+    ]
+  },
+  {
+    "id": "table:win",
+    "file": "kelta-worker/src/main/resources/db/migration/V184__wins.sql",
+    "line": 15,
+    "name": "win",
+    "service": "worker",
+    "createdIn": "V184__wins.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V184__wins.sql",
+        "line": 15
+      }
+    ],
+    "systemCollections": [
+      "wins"
+    ]
+  }
+]

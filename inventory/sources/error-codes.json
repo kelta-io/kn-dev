@@ -1,0 +1,1461 @@
+[
+  {
+    "id": "error-code:AI_DISABLED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 63,
+    "code": "AI_DISABLED",
+    "httpStatus": "403",
+    "when": "AI features are not enabled for the tenant",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/filter/TokenLimitFilter.java:56"
+    ]
+  },
+  {
+    "id": "error-code:AI_PROVIDER_ERROR",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 87,
+    "code": "AI_PROVIDER_ERROR",
+    "httpStatus": "—",
+    "when": "in an AI chat response's `error.code` (or a streamed `error` event): the model provider failed, or the tool loop hit its token budget",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 2,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/service/ChatService.java:115",
+      "kelta-ai/src/main/java/io/kelta/ai/service/ChatService.java:168"
+    ]
+  },
+  {
+    "id": "error-code:AI_RATE_LIMIT_EXCEEDED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 86,
+    "code": "AI_RATE_LIMIT_EXCEEDED",
+    "httpStatus": "429",
+    "when": "the tenant's AI request rate (`Retry-After`) or monthly AI token limit is used up",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/filter/AiRateLimitFilter.java:58"
+    ]
+  },
+  {
+    "id": "error-code:APPLY_FAILED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 89,
+    "code": "APPLY_FAILED",
+    "httpStatus": "500",
+    "when": "the database, the gateway's response parsing, or applying an AI proposal failed; `meta.requestId` is what to report",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/controller/ProposalController.java:63"
+    ]
+  },
+  {
+    "id": "error-code:BASE_URL_MISMATCH",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "BASE_URL_MISMATCH",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:58"
+    ]
+  },
+  {
+    "id": "error-code:CALLER_UNRESOLVED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 58,
+    "code": "CALLER_UNRESOLVED",
+    "httpStatus": "401",
+    "when": "the credential is valid but does not resolve to a user in this tenant",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/filter/CallerContextFilter.java:155"
+    ]
+  },
+  {
+    "id": "error-code:CAPABILITY_WITHOUT_GRANT",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "CAPABILITY_WITHOUT_GRANT",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:64"
+    ]
+  },
+  {
+    "id": "error-code:COLLECTION_NOT_FOUND",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 65,
+    "code": "COLLECTION_NOT_FOUND",
+    "httpStatus": "404",
+    "when": "unknown collection",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/CollectionSchemaController.java:98"
+    ]
+  },
+  {
+    "id": "error-code:DEFAULT_VIEW_EXISTS",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 74,
+    "code": "DEFAULT_VIEW_EXISTS",
+    "httpStatus": "409",
+    "when": "a second default list view for the same collection and visibility; `meta.existingId`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/ListViewConfigHook.java:201"
+    ]
+  },
+  {
+    "id": "error-code:DOWNGRADE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "DOWNGRADE",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:55"
+    ]
+  },
+  {
+    "id": "error-code:EMPTY_BATCH",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 51,
+    "code": "EMPTY_BATCH",
+    "httpStatus": "400",
+    "when": "`POST /api/operations`: unparseable `atomic:operations`, none given, or a system collection named",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:116"
+    ]
+  },
+  {
+    "id": "error-code:EMPTY_SANDBOX_REFRESH",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 76,
+    "code": "EMPTY_SANDBOX_REFRESH",
+    "httpStatus": "409",
+    "when": "a sandbox environment name already in use, or a refresh with nothing to copy",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/EnvironmentController.java:166"
+    ]
+  },
+  {
+    "id": "error-code:ENVIRONMENT_NAME_CONFLICT",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 76,
+    "code": "ENVIRONMENT_NAME_CONFLICT",
+    "httpStatus": "409",
+    "when": "a sandbox environment name already in use, or a refresh with nothing to copy",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 2,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/EnvironmentController.java:126",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/EnvironmentController.java:139"
+    ]
+  },
+  {
+    "id": "error-code:FIELD_NOT_EDITABLE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 52,
+    "code": "FIELD_NOT_EDITABLE",
+    "httpStatus": "400",
+    "when": "`PATCH /api/me/profile` with a field the profile does not let you change",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MyProfileController.java:112"
+    ]
+  },
+  {
+    "id": "error-code:FLOW_HAS_ACTIVE_EXECUTIONS",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 73,
+    "code": "FLOW_HAS_ACTIVE_EXECUTIONS",
+    "httpStatus": "409",
+    "when": "delete of a flow with running or waiting executions; `meta.activeExecutions`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/FlowDeletionGuardHook.java:38"
+    ]
+  },
+  {
+    "id": "error-code:FLOW_INACTIVE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 72,
+    "code": "FLOW_INACTIVE",
+    "httpStatus": "409",
+    "when": "`POST /api/flows/{id}/execute` on an inactive flow (a `test: true` run by a `MANAGE_WORKFLOWS` holder is exempt)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java:106"
+    ]
+  },
+  {
+    "id": "error-code:FLOW_NOT_LAUNCHABLE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 62,
+    "code": "FLOW_NOT_LAUNCHABLE",
+    "httpStatus": "403",
+    "when": "`POST /api/flows/{id}/execute` without `MANAGE_WORKFLOWS` on a flow members cannot launch, or with a `state` override",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java:112"
+    ]
+  },
+  {
+    "id": "error-code:FLOW_STATE_OVERRIDE_FORBIDDEN",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 62,
+    "code": "FLOW_STATE_OVERRIDE_FORBIDDEN",
+    "httpStatus": "403",
+    "when": "`POST /api/flows/{id}/execute` without `MANAGE_WORKFLOWS` on a flow members cannot launch, or with a `state` override",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java:120"
+    ]
+  },
+  {
+    "id": "error-code:FORBIDDEN",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 59,
+    "code": "FORBIDDEN",
+    "httpStatus": "403",
+    "when": "permitted credential, denied action (`detail` names action and collection), or a source IP outside the tenant's allowlist",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 9,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/authz/RouteAuthorizationFilter.java:617",
+      "kelta-gateway/src/main/java/io/kelta/gateway/authz/RouteAuthorizationFilter.java:630",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:88",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:89",
+      "kelta-gateway/src/main/java/io/kelta/gateway/filter/TenantIpAllowlistFilter.java:173",
+      "kelta-gateway/src/main/java/io/kelta/gateway/filter/TenantIpAllowlistFilter.java:186",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:309",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java:195",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SyntheticAvailabilityController.java:65"
+    ]
+  },
+  {
+    "id": "error-code:INSTALLED_AS_JAR",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "INSTALLED_AS_JAR",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:57"
+    ]
+  },
+  {
+    "id": "error-code:INTERNAL_ERROR",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 88,
+    "code": "INTERNAL_ERROR",
+    "httpStatus": "500",
+    "when": "unexpected; `meta.requestId` is what to report",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 4,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:159",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:160",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:589",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:174"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_CHANGESET",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 50,
+    "code": "INVALID_CHANGESET",
+    "httpStatus": "400",
+    "when": "`/api/metadata/impact` or `/api/metadata/deployment-plan` with an unknown metadata type or a malformed `changeSet`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 3,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MetadataDependencyController.java:103",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MetadataDependencyController.java:88",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MetadataDependencyController.java:96"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_MANIFEST",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "INVALID_MANIFEST",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:53"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_OWNER_FIELD",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 54,
+    "code": "INVALID_OWNER_FIELD",
+    "httpStatus": "400",
+    "when": "a collection's `ownerScope` or `ownerField` is not valid",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/CollectionOwnershipValidationHook.java:38"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_OWNER_SCOPE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 54,
+    "code": "INVALID_OWNER_SCOPE",
+    "httpStatus": "400",
+    "when": "a collection's `ownerScope` or `ownerField` is not valid",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/CollectionOwnershipValidationHook.java:37"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_PARAMETER",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 46,
+    "code": "INVALID_PARAMETER",
+    "httpStatus": "400",
+    "when": "a query or path parameter has the wrong type; `source.parameter` names it",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:481"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_PAYLOAD",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 43,
+    "code": "INVALID_PAYLOAD",
+    "httpStatus": "400",
+    "when": "malformed JSON:API body",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 6,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:418",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:441",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:100",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SyntheticAvailabilityController.java:70",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SyntheticAvailabilityController.java:76",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SyntheticAvailabilityController.java:87"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_PROPOSAL",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 56,
+    "code": "INVALID_PROPOSAL",
+    "httpStatus": "400",
+    "when": "`POST /api/ai/proposals/{id}/apply` on an unknown or already-applied proposal",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/controller/ProposalController.java:48"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_QUERY",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 44,
+    "code": "INVALID_QUERY",
+    "httpStatus": "400",
+    "when": "bad filter grammar or a client-caused SQL error (`meta.sqlState`)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 3,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:145",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:152",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:180"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_ROW_LIMIT",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 47,
+    "code": "INVALID_ROW_LIMIT",
+    "httpStatus": "400",
+    "when": "a list view `rowLimit` outside `{10, 25, 50, 100}`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/ListViewConfigHook.java:129"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_SINCE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 48,
+    "code": "INVALID_SINCE",
+    "httpStatus": "400",
+    "when": "`GET /api/{collection}/_changes` with a `since` that is not an ISO-8601 instant",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ChangesController.java:47"
+    ]
+  },
+  {
+    "id": "error-code:INVALID_TYPE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 50,
+    "code": "INVALID_TYPE",
+    "httpStatus": "400",
+    "when": "`/api/metadata/impact` or `/api/metadata/deployment-plan` with an unknown metadata type or a malformed `changeSet`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 2,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MetadataDependencyController.java:111",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MetadataDependencyController.java:62"
+    ]
+  },
+  {
+    "id": "error-code:JSONAPI_PARSE_ERROR",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 89,
+    "code": "JSONAPI_PARSE_ERROR",
+    "httpStatus": "500",
+    "when": "the database, the gateway's response parsing, or applying an AI proposal failed; `meta.requestId` is what to report",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 2,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:148",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:149"
+    ]
+  },
+  {
+    "id": "error-code:MASKED_FIELD_PREDICATE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 60,
+    "code": "MASKED_FIELD_PREDICATE",
+    "httpStatus": "403",
+    "when": "filter/sort/group on a field masked for the caller (body deliberately uniform)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/interceptor/MaskedFieldPredicateInterceptor.java:55"
+    ]
+  },
+  {
+    "id": "error-code:METADATA_INVALID",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "METADATA_INVALID",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:60"
+    ]
+  },
+  {
+    "id": "error-code:METHOD_NOT_ALLOWED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 68,
+    "code": "METHOD_NOT_ALLOWED",
+    "httpStatus": "405",
+    "when": "the endpoint does not support the HTTP method",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:522"
+    ]
+  },
+  {
+    "id": "error-code:MISSING_PARAMETER",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 45,
+    "code": "MISSING_PARAMETER",
+    "httpStatus": "400",
+    "when": "a required query parameter is missing; `source.parameter` names it",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:460"
+    ]
+  },
+  {
+    "id": "error-code:MISSING_TENANT",
+    "file": "ci/doc-error-codes.ts",
+    "line": null,
+    "code": "MISSING_TENANT",
+    "httpStatus": null,
+    "when": null,
+    "documented": false,
+    "skippedReason": "SearchController answers it when X-Tenant-ID is absent, but the gateway answers a request with no resolved tenant with NOT_FOUND (RouteAuthorizationFilter) and otherwise always sets that header (HeaderTransformationFilter), so no client can see it.",
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SearchController.java:75"
+    ]
+  },
+  {
+    "id": "error-code:ModuleConflict",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 78,
+    "code": "ModuleConflict",
+    "httpStatus": "409",
+    "when": "an external module's before-save hook answered with a `conflict` and no code of its own; `meta.moduleId` names it",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/RemoteBeforeSaveHook.java:237"
+    ]
+  },
+  {
+    "id": "error-code:ModuleTimeout",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 93,
+    "code": "ModuleTimeout",
+    "httpStatus": "503",
+    "when": "as `ModuleUnavailable`, but the module did not answer within its timeout",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:315"
+    ]
+  },
+  {
+    "id": "error-code:ModuleUnavailable",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 92,
+    "code": "ModuleUnavailable",
+    "httpStatus": "503",
+    "when": "a request needed an external module that is disabled, unreachable or behind an open circuit breaker (a before-save hook with `failurePolicy: fail`, a route); `meta.moduleId` names it; retry later",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:315"
+    ]
+  },
+  {
+    "id": "error-code:ModuleUnreachable",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 90,
+    "code": "ModuleUnreachable",
+    "httpStatus": "502",
+    "when": "an external module's manifest or `lifecycle` endpoint could not be reached or answered with an error, or one of its routes (`/api/modules/{id}/x/…`) answered `5xx` or did not answer in time",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 3,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java:530",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java:187",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java:200"
+    ]
+  },
+  {
+    "id": "error-code:NOT_FOUND",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 64,
+    "code": "NOT_FOUND",
+    "httpStatus": "404",
+    "when": "record or route not found (or not visible)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 10,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/authz/RouteAuthorizationFilter.java:583",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:119",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:120",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:503",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:601",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:610",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/DashboardTreeController.java:121",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MenuTreeController.java:120",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/PageLayoutTreeController.java:144",
+      "kelta-worker/src/main/java/io/kelta/worker/service/push/FcmPushProvider.java:201"
+    ]
+  },
+  {
+    "id": "error-code:OPERATION_FAILED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 83,
+    "code": "OPERATION_FAILED",
+    "httpStatus": "422",
+    "when": "`POST /api/operations` over the operation limit, or one operation failed (`source.pointer` is `/atomic:operations/<n>`) and the batch rolled back",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:167"
+    ]
+  },
+  {
+    "id": "error-code:OWNER_IMMUTABLE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 55,
+    "code": "OWNER_IMMUTABLE",
+    "httpStatus": "400",
+    "when": "an owner-scoped record created for someone else, or its owner changed",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/OwnerScopeGuardHook.java:48"
+    ]
+  },
+  {
+    "id": "error-code:OWNER_MISMATCH",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 55,
+    "code": "OWNER_MISMATCH",
+    "httpStatus": "400",
+    "when": "an owner-scoped record created for someone else, or its owner changed",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/OwnerScopeGuardHook.java:47"
+    ]
+  },
+  {
+    "id": "error-code:PARSE_ERROR",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 51,
+    "code": "PARSE_ERROR",
+    "httpStatus": "400",
+    "when": "`POST /api/operations`: unparseable `atomic:operations`, none given, or a system collection named",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:109"
+    ]
+  },
+  {
+    "id": "error-code:PLATFORM_TOO_OLD",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "PLATFORM_TOO_OLD",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:54"
+    ]
+  },
+  {
+    "id": "error-code:PROPOSAL_ALREADY_APPLIED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 56,
+    "code": "PROPOSAL_ALREADY_APPLIED",
+    "httpStatus": "400",
+    "when": "`POST /api/ai/proposals/{id}/apply` on an unknown or already-applied proposal",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/controller/ProposalController.java:55"
+    ]
+  },
+  {
+    "id": "error-code:PlanChanged",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 77,
+    "code": "PlanChanged",
+    "httpStatus": "409",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install, upgrade or uninstall whose `planHash` no longer matches; nothing is written and `meta.plan` holds the fresh plan",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java:523"
+    ]
+  },
+  {
+    "id": "error-code:RATE_LIMIT_EXCEEDED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 84,
+    "code": "RATE_LIMIT_EXCEEDED",
+    "httpStatus": "429",
+    "when": "tenant quota or per-user share used up; carries `Retry-After` and `X-RateLimit-*` headers — body below, details in [Rate limits](/docs/api/rate-limits/#handling-429)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 4,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:101",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:102",
+      "kelta-gateway/src/main/java/io/kelta/gateway/ratelimit/RateLimitFilter.java:256",
+      "kelta-gateway/src/main/java/io/kelta/gateway/ratelimit/RateLimitFilter.java:257"
+    ]
+  },
+  {
+    "id": "error-code:READ_ONLY_COLLECTION",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 61,
+    "code": "READ_ONLY_COLLECTION",
+    "httpStatus": "403",
+    "when": "a write to a read-only collection",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:616"
+    ]
+  },
+  {
+    "id": "error-code:REFERENCED_RECORD",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 71,
+    "code": "REFERENCED_RECORD",
+    "httpStatus": "409",
+    "when": "delete of a record other records still reference",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:264"
+    ]
+  },
+  {
+    "id": "error-code:RESERVED_COLLECTION_NAME",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 53,
+    "code": "RESERVED_COLLECTION_NAME",
+    "httpStatus": "400",
+    "when": "a collection name the platform API already uses (`/api/<name>`)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ReservedCollectionNameHook.java:26"
+    ]
+  },
+  {
+    "id": "error-code:SAME_VERSION_DIFFERENT_MANIFEST",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "SAME_VERSION_DIFFERENT_MANIFEST",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:56"
+    ]
+  },
+  {
+    "id": "error-code:SEMANTIC_SEARCH_INVALID",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 49,
+    "code": "SEMANTIC_SEARCH_INVALID",
+    "httpStatus": "400",
+    "when": "`POST /api/{collection}/semantic-search` without a `query`, or on a collection that is unknown or has no matching `VECTOR` field",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SemanticSearchController.java:49"
+    ]
+  },
+  {
+    "id": "error-code:SIGNING_NOT_CONFIGURED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "SIGNING_NOT_CONFIGURED",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:59"
+    ]
+  },
+  {
+    "id": "error-code:STALE_WRITE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 70,
+    "code": "STALE_WRITE",
+    "httpStatus": "409",
+    "when": "stale `If-Match`: the record changed since you read it",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:244"
+    ]
+  },
+  {
+    "id": "error-code:STORAGE_ERROR",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 89,
+    "code": "STORAGE_ERROR",
+    "httpStatus": "500",
+    "when": "the database, the gateway's response parsing, or applying an AI proposal failed; `meta.requestId` is what to report",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:335"
+    ]
+  },
+  {
+    "id": "error-code:TARGET_NOT_FOUND",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 67,
+    "code": "TARGET_NOT_FOUND",
+    "httpStatus": "404",
+    "when": "[`POST /api/admin/availability/synthetic-events`](/docs/platform/messaging/#synthetic-events) names a watch target that does not exist in the tenant",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SyntheticAvailabilityController.java:94"
+    ]
+  },
+  {
+    "id": "error-code:TARGET_NOT_SYNTHETIC",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 80,
+    "code": "TARGET_NOT_SYNTHETIC",
+    "httpStatus": "422",
+    "when": "[`POST /api/admin/availability/synthetic-events`](/docs/platform/messaging/#synthetic-events) names a real, polled watch target",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/SyntheticAvailabilityController.java:96"
+    ]
+  },
+  {
+    "id": "error-code:TENANT_CONCURRENCY_LIMIT",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 91,
+    "code": "TENANT_CONCURRENCY_LIMIT",
+    "httpStatus": "503",
+    "when": "too many concurrent requests for the tenant; retry after `Retry-After`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/filter/TenantConcurrencyFilter.java:65"
+    ]
+  },
+  {
+    "id": "error-code:TENANT_NOT_FOUND",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 66,
+    "code": "TENANT_NOT_FOUND",
+    "httpStatus": "404",
+    "when": "the tenant slug in the path does not resolve",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/filter/TenantSlugExtractionFilter.java:237"
+    ]
+  },
+  {
+    "id": "error-code:TOKEN_BUDGET_EXCEEDED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 87,
+    "code": "TOKEN_BUDGET_EXCEEDED",
+    "httpStatus": "—",
+    "when": "in an AI chat response's `error.code` (or a streamed `error` event): the model provider failed, or the tool loop hit its token budget",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/service/ChatService.java:298"
+    ]
+  },
+  {
+    "id": "error-code:TOKEN_LIMIT_EXCEEDED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 86,
+    "code": "TOKEN_LIMIT_EXCEEDED",
+    "httpStatus": "429",
+    "when": "the tenant's AI request rate (`Retry-After`) or monthly AI token limit is used up",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/filter/TokenLimitFilter.java:66"
+    ]
+  },
+  {
+    "id": "error-code:TOO_MANY_OPERATIONS",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 83,
+    "code": "TOO_MANY_OPERATIONS",
+    "httpStatus": "422",
+    "when": "`POST /api/operations` over the operation limit, or one operation failed (`source.pointer` is `/atomic:operations/<n>`) and the batch rolled back",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:121"
+    ]
+  },
+  {
+    "id": "error-code:TOO_MANY_REQUESTS",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 85,
+    "code": "TOO_MANY_REQUESTS",
+    "httpStatus": "429",
+    "when": "per-IP limit on the gateway or the portal sign-in endpoints; carries `Retry-After`; the body is `{\"error\": {\"status\", \"code\", \"message\", \"path\"}}`, not the envelope above",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 2,
+    "throwSites": [
+      "kelta-auth/src/main/java/io/kelta/auth/filter/PortalPublicRateLimitFilter.java:535",
+      "kelta-gateway/src/main/java/io/kelta/gateway/filter/IpRateLimitFilter.java:222"
+    ]
+  },
+  {
+    "id": "error-code:UI_BUNDLE_MISMATCH",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UI_BUNDLE_MISMATCH",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:66"
+    ]
+  },
+  {
+    "id": "error-code:UI_BUNDLE_STORAGE_UNAVAILABLE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UI_BUNDLE_STORAGE_UNAVAILABLE",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:67"
+    ]
+  },
+  {
+    "id": "error-code:UI_BUNDLE_UNAVAILABLE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UI_BUNDLE_UNAVAILABLE",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:65"
+    ]
+  },
+  {
+    "id": "error-code:UNAUTHORIZED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 57,
+    "code": "UNAUTHORIZED",
+    "httpStatus": "401",
+    "when": "missing, expired or revoked credential",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 7,
+    "throwSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/auth/JwtAuthenticationFilter.java:260",
+      "kelta-gateway/src/main/java/io/kelta/gateway/auth/JwtAuthenticationFilter.java:270",
+      "kelta-gateway/src/main/java/io/kelta/gateway/auth/PatAuthenticationFilter.java:312",
+      "kelta-gateway/src/main/java/io/kelta/gateway/auth/PatAuthenticationFilter.java:319",
+      "kelta-gateway/src/main/java/io/kelta/gateway/auth/RevokedUserFilter.java:143",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:76",
+      "kelta-gateway/src/main/java/io/kelta/gateway/error/GlobalErrorHandler.java:77"
+    ]
+  },
+  {
+    "id": "error-code:UNIQUE_VIOLATION",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 69,
+    "code": "UNIQUE_VIOLATION",
+    "httpStatus": "409",
+    "when": "unique-constraint violation; one entry per field of the constraint",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 3,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:206",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:217",
+      "kelta-worker/src/main/java/io/kelta/worker/service/PicklistValueCreationService.java:61"
+    ]
+  },
+  {
+    "id": "error-code:UNKNOWN_COLLECTION",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UNKNOWN_COLLECTION",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:61"
+    ]
+  },
+  {
+    "id": "error-code:UNKNOWN_FIELD",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UNKNOWN_FIELD",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:62"
+    ]
+  },
+  {
+    "id": "error-code:UNKNOWN_PERMISSION",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UNKNOWN_PERMISSION",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:63"
+    ]
+  },
+  {
+    "id": "error-code:UNSUPPORTED_COLLECTION",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 51,
+    "code": "UNSUPPORTED_COLLECTION",
+    "httpStatus": "400",
+    "when": "`POST /api/operations`: unparseable `atomic:operations`, none given, or a system collection named",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:193"
+    ]
+  },
+  {
+    "id": "error-code:UNSUPPORTED_MANIFEST_VERSION",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 81,
+    "code": "UNSUPPORTED_MANIFEST_VERSION",
+    "httpStatus": "422",
+    "when": "an [external-module](/docs/platform/modules/#external-modules-installed-by-url) install or upgrade whose plan is blocked, one entry per blocker: an unusable manifest, a platform older than its `minPlatformVersion`, a version that does not go up, a module id already installed as a JAR or from another URL, no signing key configured, metadata that does not apply, a permission naming an unknown collection, field or system permission, a hook or event on a collection the module cannot read, or a UI bundle that cannot be fetched, does not match its `ui.sha256`, or has no object storage to be pinned in",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModulePlanner.java:52"
+    ]
+  },
+  {
+    "id": "error-code:UNSUPPORTED_MEDIA_TYPE",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 79,
+    "code": "UNSUPPORTED_MEDIA_TYPE",
+    "httpStatus": "415",
+    "when": "the `Content-Type` is not one the endpoint accepts",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:542"
+    ]
+  },
+  {
+    "id": "error-code:USER_ANONYMIZED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 75,
+    "code": "USER_ANONYMIZED",
+    "httpStatus": "409",
+    "when": "a `users` update that moves an anonymized user to another status or gives them an email, or sets `status: ANONYMIZED` outside [anonymize](/docs/security/users-and-groups/#anonymizing-a-user); `meta.userId`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/UserSessionRevocationHook.java:57"
+    ]
+  },
+  {
+    "id": "error-code:VALIDATION_FAILED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 40,
+    "code": "VALIDATION_FAILED",
+    "httpStatus": "400",
+    "when": "a request or field failed validation and no more specific code applies (a hook error without its own code, a malformed tree or batch body); `meta` may add `field`, `constraint`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 13,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:357",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:365",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:387",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:398",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:80",
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:95",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:341",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/AtomicOperationsController.java:347",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/DashboardTreeController.java:108",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/EnvironmentController.java:144",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MenuTreeController.java:107",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/MyProfileController.java:165",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/PageLayoutTreeController.java:131"
+    ]
+  },
+  {
+    "id": "error-code:VALIDATION_RULE_FAILED",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 82,
+    "code": "VALIDATION_RULE_FAILED",
+    "httpStatus": "422",
+    "when": "a collection validation rule rejected the record; `source.pointer` names its error field",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 1,
+    "throwSites": [
+      "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/router/GlobalExceptionHandler.java:120"
+    ]
+  },
+  {
+    "id": "error-code:enum",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "enum",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:immutable",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "immutable",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:invalid_input",
+    "file": "ci/doc-error-codes.ts",
+    "line": null,
+    "code": "invalid_input",
+    "httpStatus": null,
+    "when": null,
+    "documented": false,
+    "skippedReason": "kelta-ai's ToolDispatcher returns it inside a tool result to the model during the agent loop; it never reaches an HTTP response.",
+    "throwSiteSearch": "string-literal",
+    "throwSiteCount": 2,
+    "throwSites": [
+      "kelta-ai/src/main/java/io/kelta/ai/service/tools/ToolDispatcher.java:45",
+      "kelta-ai/src/main/java/io/kelta/ai/service/tools/ToolDispatcher.java:64"
+    ]
+  },
+  {
+    "id": "error-code:maxLength",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "maxLength",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:maxValue",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "maxValue",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:minLength",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "minLength",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:minValue",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "minValue",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:nullable",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "nullable",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:pattern",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "pattern",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:picklist",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "picklist",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:reference",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 42,
+    "code": "reference",
+    "httpStatus": "400",
+    "when": "a lookup value does not resolve; `meta.field`, `meta.targetCollection`, `meta.value`",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:systemMaintained",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "systemMaintained",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:type",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "type",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  },
+  {
+    "id": "error-code:unique",
+    "file": "kelta-marketing/src/content/docs/api/errors.md",
+    "line": 41,
+    "code": "unique",
+    "httpStatus": "400",
+    "when": "a field constraint failed — the code is the constraint's name; one entry per field, `source.pointer` names it (`nullable` is a missing required value, `systemMaintained` a write to a field only the platform sets)",
+    "documented": true,
+    "skippedReason": null,
+    "throwSiteSearch": "skipped-generic-name",
+    "throwSiteCount": null,
+    "throwSites": null
+  }
+]

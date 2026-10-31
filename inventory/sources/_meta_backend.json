@@ -1,0 +1,161 @@
+{
+  "refSha": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "generator": "gen/extract_backend.py",
+  "counts": {
+    "audit-events": 92,
+    "credential-types": 8,
+    "endpoints": 515,
+    "error-codes": 95,
+    "field-types": 28,
+    "flow-handlers": 44,
+    "mcp-tools": 87,
+    "modules": 14,
+    "nats-subjects": 35,
+    "permissions": 36,
+    "properties": 357,
+    "quotas": 16,
+    "scheduled-jobs": 26,
+    "system-collections": 95,
+    "tables": 156
+  },
+  "countsByType": {
+    "audit-events": {
+      "gateway-security-event": 3,
+      "security-audit-log-row": 1,
+      "security-log-event": 38,
+      "security-log-line": 43,
+      "setup-audit-action": 7
+    },
+    "endpoints": {
+      "endpoint": 451,
+      "route": 64
+    },
+    "flow-handlers": {
+      "action-handler": 30,
+      "state-type": 9,
+      "trigger-type": 5
+    },
+    "mcp-tools": {
+      "resource": 18,
+      "resource-template": 1,
+      "tool": 68
+    },
+    "modules": {
+      "compiled-module": 3,
+      "protocol-operation": 10,
+      "runtime-module": 1
+    },
+    "nats-subjects": {
+      "jetstream-stream": 8,
+      "subject-family": 27
+    },
+    "permissions": {
+      "built-in-profile": 8,
+      "system-permission": 28
+    },
+    "scheduled-jobs": {
+      "delayed-task": 4,
+      "periodic-executor": 3,
+      "spring-scheduled": 19
+    }
+  },
+  "crossChecks": {
+    "properties": {
+      "configFiles": [
+        "kelta-ai/src/main/resources/application.yml",
+        "kelta-auth/src/main/resources/application.yml",
+        "kelta-gateway/src/main/resources/application.yml",
+        "kelta-mcp/src/main/resources/application.yml",
+        "kelta-platform/runtime/runtime-core/src/main/resources/application.properties",
+        "kelta-worker/src/main/resources/application-migrate.yml",
+        "kelta-worker/src/main/resources/application.yml"
+      ],
+      "byDeclaredIn": {
+        "config-file": 271,
+        "configuration-properties-prefix": 11,
+        "java-only": 75
+      },
+      "byNamespace": {
+        "kelta": 282,
+        "spring-standard": 75
+      }
+    },
+    "endpoints": {
+      "endpointIndexRows": 409,
+      "endpointIndexRowsMatched": 409,
+      "endpointIndexRowsUnmatched": []
+    },
+    "system-collections": {
+      "registeredInAll": 95,
+      "unregisteredFactories": [],
+      "referenceDocRows": 95,
+      "inDocNotInCode": []
+    },
+    "flow-handlers": {
+      "flowsDocAcceptedResources": [
+        "CALL_API",
+        "CREATE_RECORD",
+        "DECISION",
+        "DELETE_RECORD",
+        "EMAIL_ALERT",
+        "FIELD_UPDATE",
+        "HTTP_CALLOUT",
+        "INVOKE_SCRIPT",
+        "LOG_MESSAGE",
+        "OUTBOUND_MESSAGE",
+        "PUBLISH_EVENT",
+        "QUERY_RECORDS",
+        "SEND_NOTIFICATION",
+        "SQL_QUERY",
+        "TRIGGER_FLOW",
+        "UPDATE_RECORD"
+      ],
+      "flowsDocRetired": [
+        "CREATE_TASK",
+        "DELAY"
+      ],
+      "inFlowsDocNotFoundInCode": []
+    },
+    "nats-subjects": {
+      "claudeMdTableRows": 23,
+      "claudeMdOnly": [
+        "kelta.config.field.changed.<tenantId>"
+      ],
+      "codeFamiliesNotInClaudeMd": [
+        "kelta.cerbos.policies.changed",
+        "kelta.config.module.changed",
+        "kelta.data.export.completed",
+        "kelta.worker.assignment.changed"
+      ],
+      "claudeMdStreamsNotInCode": [
+        "KELTA_BILLING"
+      ]
+    },
+    "tables": {
+      "migrationFiles": 62,
+      "migrationHead": "V222__module_event_dead_letter.sql",
+      "systemCollectionTablesNotCreatedByMigrations": [],
+      "excluded": "db/migration-archive (off the classpath, superseded by V1__baseline)",
+      "ai": {
+        "migrationFiles": 6,
+        "migrationHead": "V6__ai_rls_admin_bypass_and_force.sql"
+      }
+    },
+    "error-codes": {
+      "docRows": 54,
+      "documentedCodes": 93,
+      "skippedCodes": [
+        "MISSING_TENANT",
+        "invalid_input"
+      ],
+      "documentedWithNoLiteralSite": []
+    },
+    "permissions": {
+      "permissionLikeLiteralsNotInAllPermissions": {
+        "MODIFY_FIELD": "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/storage/SchemaMigrationEngine.java:544"
+      },
+      "grantedButNotInAllPermissions": []
+    }
+  },
+  "warnings": []
+}

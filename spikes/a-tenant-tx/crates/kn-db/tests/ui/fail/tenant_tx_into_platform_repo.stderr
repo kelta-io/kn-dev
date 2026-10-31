@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/fail/tenant_tx_into_platform_repo.rs:6:23
+  |
+6 |     create_collection(&mut tx, def, BypassPolicy::PlatformMarker).await.unwrap();
+  |     ----------------- ^^^^^^^ expected `&mut PlatformTx`, found `&mut TenantTx`
+  |     |
+  |     arguments to this function are incorrect
+  |
+  = note: expected mutable reference `&mut PlatformTx`
+             found mutable reference `&mut TenantTx`
+note: function defined here
+ --> src/collection.rs
+  |
+  | pub async fn create_collection(
+  |              ^^^^^^^^^^^^^^^^^

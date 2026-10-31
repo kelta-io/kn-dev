@@ -1,0 +1,80 @@
+{
+  "_synthetic": "All keys, secrets and data in this file are synthetic test material.",
+  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "format": "BYTEA: iv(12) || AES-256-GCM(HMAC-SHA256(master, tenantId)) ciphertext||tag",
+  "reference": "kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/service/FieldEncryptionService.java",
+  "generated_with": "reference class io.kelta.runtime.service.FieldEncryptionService",
+  "note": "DORMANT: KeltaRuntimeAutoConfiguration passes null to DefaultQueryEngine, so no row holds this format today",
+  "sets": [
+    {
+      "master_key_b64": "WKEoZ729JTDhK+0LNisaWM8HnfSUA/MxzNDOhF79y84=",
+      "cases": [
+        {
+          "tenant_id": "bfb20661-7240-3b8d-bd14-66a3ab1231bd",
+          "plaintext": "",
+          "blob_hex": "e03e438982bf00bd2ec4666569cdc904797358af9af0c20a3584a945"
+        },
+        {
+          "tenant_id": "bfb20661-7240-3b8d-bd14-66a3ab1231bd",
+          "plaintext": "4111 1111 1111 1111",
+          "blob_hex": "55872319f75a4cf5e4a6de3239e951fa2c4d5daf0e93976b2ec450e876c2965f042130e1dfe86d7908b7387c7cf514"
+        },
+        {
+          "tenant_id": "bfb20661-7240-3b8d-bd14-66a3ab1231bd",
+          "plaintext": "été 🔒",
+          "blob_hex": "33c0b5a0b5a3a881adf7bafde9e79c0256a7ccdede6095ae5e04b40883ade61d4b909ab4f282"
+        },
+        {
+          "tenant_id": "default",
+          "plaintext": "",
+          "blob_hex": "83067d18f0f99aba00928ce9b521c242cd8ea98cb0ee9f3ccf04f59a"
+        },
+        {
+          "tenant_id": "default",
+          "plaintext": "4111 1111 1111 1111",
+          "blob_hex": "c1d19748832119c07f8417661b7666c1d33e0b28eaf24972a39626920b9fdbf75a525ff1ce7bf8449a84b4435727b0"
+        },
+        {
+          "tenant_id": "default",
+          "plaintext": "été 🔒",
+          "blob_hex": "b9586df2ed23447e536377abd88c3c2f65f0f6d5c74ee4378e3329e76757fd768724378ac5db"
+        }
+      ]
+    },
+    {
+      "master_key_b64": "hGuNUl7qHaNzJY+W6rSP1hSiXXsfOrLDu7aKOWzkhg2foDPXGtyll/ZVVeH9Q8hB",
+      "cases": [
+        {
+          "tenant_id": "9864850f-28cb-31bc-a0da-f48384924264",
+          "plaintext": "",
+          "blob_hex": "67ae108cd940423f91218a417055d2ed3307a40e36339a2e93e6095f"
+        },
+        {
+          "tenant_id": "9864850f-28cb-31bc-a0da-f48384924264",
+          "plaintext": "4111 1111 1111 1111",
+          "blob_hex": "c5431d236f15e6e8c95876e19074ced3ffd5b220a946d46e493e6b9ad61d9fc4e9d405ccf0fa171f4f40253a35fa88"
+        },
+        {
+          "tenant_id": "9864850f-28cb-31bc-a0da-f48384924264",
+          "plaintext": "été 🔒",
+          "blob_hex": "5dd0e742f01dd6a0f0ac01fe41b547d6aeea91d3ea0c9d543723d9d71e96da60b69c1cc33f04"
+        },
+        {
+          "tenant_id": "default",
+          "plaintext": "",
+          "blob_hex": "827df93a0021c560fc856260532714cf6a4b4b8419f2244bed019f58"
+        },
+        {
+          "tenant_id": "default",
+          "plaintext": "4111 1111 1111 1111",
+          "blob_hex": "4d1abcc19a1a6e9ecc248c974aaef86cc315537112529e55511f8b5c9159a60ab6bc9a5d3ac02a4b5b189143993ede"
+        },
+        {
+          "tenant_id": "default",
+          "plaintext": "été 🔒",
+          "blob_hex": "73d050c59315ffdf9f840269bf466f009c3d44b636d646ff01d7e640ce020bf42f455818fb55"
+        }
+      ]
+    }
+  ]
+}

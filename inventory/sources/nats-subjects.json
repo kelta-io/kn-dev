@@ -1,0 +1,1161 @@
+[
+  {
+    "id": "nats-stream:KELTA_AVAILABILITY",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 79,
+    "type": "jetstream-stream",
+    "name": "KELTA_AVAILABILITY",
+    "subjects": [
+      "kelta.availability.>"
+    ],
+    "maxAge": "PT1H",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_CHAT",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 70,
+    "type": "jetstream-stream",
+    "name": "KELTA_CHAT",
+    "subjects": [
+      "kelta.chat.message.>",
+      "kelta.chat.conversation.>"
+    ],
+    "maxAge": "PT24H",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_CONFIG",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 46,
+    "type": "jetstream-stream",
+    "name": "KELTA_CONFIG",
+    "subjects": [
+      "kelta.config.>",
+      "kelta.cerbos.>",
+      "kelta.worker.>",
+      "kelta.data.>"
+    ],
+    "maxAge": "P7D",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_EVENTS",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 85,
+    "type": "jetstream-stream",
+    "name": "KELTA_EVENTS",
+    "subjects": [
+      "kelta.event.>"
+    ],
+    "maxAge": "PT24H",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_PRESENCE",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 56,
+    "type": "jetstream-stream",
+    "name": "KELTA_PRESENCE",
+    "subjects": [
+      "kelta.presence.>"
+    ],
+    "maxAge": "PT1M",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_RECORDS",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 43,
+    "type": "jetstream-stream",
+    "name": "KELTA_RECORDS",
+    "subjects": [
+      "kelta.record.changed.>"
+    ],
+    "maxAge": "PT24H",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_TRIGGERS",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 51,
+    "type": "jetstream-stream",
+    "name": "KELTA_TRIGGERS",
+    "subjects": [
+      "kelta.trigger.>"
+    ],
+    "maxAge": "PT24H",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-stream:KELTA_VIDEO_SESSION",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java",
+    "line": 63,
+    "type": "jetstream-stream",
+    "name": "KELTA_VIDEO_SESSION",
+    "subjects": [
+      "kelta.video.session.>"
+    ],
+    "maxAge": "PT24H",
+    "inClaudeMd": true
+  },
+  {
+    "id": "nats-subject:kelta.availability.event",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 207,
+    "type": "subject-family",
+    "family": "kelta.availability.event",
+    "patterns": [
+      "kelta.availability.event.>"
+    ],
+    "roles": [
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-availability",
+        "factory": "queueGroupWithSubject",
+        "queueGroup": "worker-availability",
+        "pattern": "kelta.availability.event.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 207
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_AVAILABILITY"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.availability.event.<tenantId>.<source>"
+  },
+  {
+    "id": "nats-subject:kelta.availability.matched",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/listener/AvailabilityEventListener.java",
+    "line": 176,
+    "type": "subject-family",
+    "family": "kelta.availability.matched",
+    "patterns": [
+      "kelta.availability.matched"
+    ],
+    "roles": [
+      "event-type"
+    ],
+    "subjectEvidence": false,
+    "publishSites": [],
+    "subscribers": [],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/AvailabilityEventListener.java:176"
+    ],
+    "streams": [
+      "KELTA_AVAILABILITY"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": false,
+    "claudeMdPattern": null
+  },
+  {
+    "id": "nats-subject:kelta.cerbos.policies.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 83,
+    "type": "subject-family",
+    "family": "kelta.cerbos.policies.changed",
+    "patterns": [
+      "kelta.cerbos.policies.changed",
+      "kelta.cerbos.policies.changed.",
+      "kelta.cerbos.policies.changed.*"
+    ],
+    "roles": [
+      "event-type",
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:43"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-cerbos-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.cerbos.policies.changed.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 83
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-cerbos",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.cerbos.policies.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 137
+      }
+    ],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:440"
+    ],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": false,
+    "claudeMdPattern": null
+  },
+  {
+    "id": "nats-subject:kelta.chat.conversation",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 111,
+    "type": "subject-family",
+    "family": "kelta.chat.conversation",
+    "patterns": [
+      "kelta.chat.conversation",
+      "kelta.chat.conversation.",
+      "kelta.chat.conversation.>"
+    ],
+    "roles": [
+      "event-type",
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ChatConversationHook.java:24"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-chat-conversations",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.chat.conversation.>",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 111
+      }
+    ],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ChatConversationHook.java:60"
+    ],
+    "streams": [
+      "KELTA_CHAT"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.chat.conversation.<tenantId>.<conversationId>"
+  },
+  {
+    "id": "nats-subject:kelta.chat.message",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 107,
+    "type": "subject-family",
+    "family": "kelta.chat.message",
+    "patterns": [
+      "kelta.chat.message",
+      "kelta.chat.message.",
+      "kelta.chat.message.>"
+    ],
+    "roles": [
+      "event-type",
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ChatMessageHook.java:36"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-chat-messages",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.chat.message.>",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 107
+      }
+    ],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ChatMessageHook.java:110"
+    ],
+    "streams": [
+      "KELTA_CHAT"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.chat.message.<tenantId>.<conversationId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.api-spec.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/listener/ApiSpecConfigHook.java",
+    "line": 25,
+    "type": "subject-family",
+    "family": "kelta.config.api-spec.changed",
+    "patterns": [
+      "kelta.config.api-spec.changed."
+    ],
+    "roles": [
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ApiSpecConfigHook.java:25"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.api-spec.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.collection.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 75,
+    "type": "subject-family",
+    "family": "kelta.config.collection.changed",
+    "patterns": [
+      "kelta.config.collection.changed",
+      "kelta.config.collection.changed.",
+      "kelta.config.collection.changed.*"
+    ],
+    "roles": [
+      "event-type",
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/CollectionConfigEventPublisher.java:41",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/FieldConfigEventPublisher.java:39",
+      "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:58"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-config",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.collection.changed.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 75
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-schema",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.collection.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 129
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-superset",
+        "factory": "queueGroup",
+        "queueGroup": "worker-superset",
+        "pattern": "kelta.config.collection.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 213
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-svix",
+        "factory": "queueGroup",
+        "queueGroup": "worker-svix",
+        "pattern": "kelta.config.collection.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 220
+      }
+    ],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ApprovalProcessConfigHook.java:102",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/CollectionConfigEventPublisher.java:132",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/FieldConfigEventPublisher.java:135",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/PicklistValueRefreshHook.java:153",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/ValidationRuleRefreshHook.java:136",
+      "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:272"
+    ],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.collection.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.credential.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 146,
+    "type": "subject-family",
+    "family": "kelta.config.credential.changed",
+    "patterns": [
+      "kelta.config.credential.changed.",
+      "kelta.config.credential.changed.>"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/CredentialEventPublisher.java:23"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-credential-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.credential.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 146
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-tenant-email-credential",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.credential.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 248
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.credential.changed.*"
+  },
+  {
+    "id": "nats-subject:kelta.config.domain.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 87,
+    "type": "subject-family",
+    "family": "kelta.config.domain.changed",
+    "patterns": [
+      "kelta.config.domain.changed.",
+      "kelta.config.domain.changed.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/CustomDomainEventPublisher.java:32"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-domain-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.domain.changed.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 87
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-domain-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.domain.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 168
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.domain.changed.<domainId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.environment.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/SandboxEnvironmentService.java",
+    "line": 33,
+    "type": "subject-family",
+    "family": "kelta.config.environment.changed",
+    "patterns": [
+      "kelta.config.environment.changed"
+    ],
+    "roles": [
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/SandboxEnvironmentService.java:33",
+      "kelta-worker/src/main/java/io/kelta/worker/service/SandboxProvisioningService.java:51"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.environment.changed.<tenantId>.<envId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.feature.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 174,
+    "type": "subject-family",
+    "family": "kelta.config.feature.changed",
+    "patterns": [
+      "kelta.config.feature.changed.",
+      "kelta.config.feature.changed.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/SystemFeatureEventPublisher.java:32"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-feature-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.feature.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 174
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.feature.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.flow.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 156,
+    "type": "subject-family",
+    "family": "kelta.config.flow.changed",
+    "patterns": [
+      "kelta.config.flow.changed.",
+      "kelta.config.flow.changed.>"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/FlowConfigEventPublisher.java:32"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-flow-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.flow.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 156
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-nats-trigger-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.flow.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 162
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.flow.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.layout.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 91,
+    "type": "subject-family",
+    "family": "kelta.config.layout.changed",
+    "patterns": [
+      "kelta.config.layout.changed.",
+      "kelta.config.layout.changed.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/LayoutFieldRefreshHook.java:30",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/LayoutRelatedListRefreshHook.java:29",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/LayoutRuleRefreshHook.java:32",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/LayoutSectionRefreshHook.java:27",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/PageLayoutConfigEventPublisher.java:27"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-layout-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.layout.changed.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 91
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-layout-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.layout.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 178
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.layout.changed.<layoutId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.menu.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 193,
+    "type": "subject-family",
+    "family": "kelta.config.menu.changed",
+    "patterns": [
+      "kelta.config.menu.changed.",
+      "kelta.config.menu.changed.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/MenuConfigEventPublisher.java:30"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-menu-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.menu.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 193
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.menu.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.module.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 133,
+    "type": "subject-family",
+    "family": "kelta.config.module.changed",
+    "patterns": [
+      "kelta.config.module.changed",
+      "kelta.config.module.changed.",
+      "kelta.config.module.changed.>"
+    ],
+    "roles": [
+      "event-type",
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleConfigEventPublisher.java:24"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-modules",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.module.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 133
+      }
+    ],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleConfigEventPublisher.java:46"
+    ],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": false,
+    "claudeMdPattern": null
+  },
+  {
+    "id": "nats-subject:kelta.config.page.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/listener/UIPageConfigEventPublisher.java",
+    "line": 27,
+    "type": "subject-family",
+    "family": "kelta.config.page.changed",
+    "patterns": [
+      "kelta.config.page.changed."
+    ],
+    "roles": [
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/UIPageConfigEventPublisher.java:27"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.page.changed.<pageId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.promotion.executed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/MetadataPromotionService.java",
+    "line": 42,
+    "type": "subject-family",
+    "family": "kelta.config.promotion.executed",
+    "patterns": [
+      "kelta.config.promotion.executed"
+    ],
+    "roles": [
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/MetadataPromotionService.java:42"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.promotion.executed.<tenantId>.<promotionId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.tenant.email.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 245,
+    "type": "subject-family",
+    "family": "kelta.config.tenant.email.changed",
+    "patterns": [
+      "kelta.config.tenant.email.changed.",
+      "kelta.config.tenant.email.changed.>"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/TenantEmailConfigEventPublisher.java:28"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-tenant-email",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.tenant.email.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 245
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.tenant.email.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.tenant.ip-allowlist.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 95,
+    "type": "subject-family",
+    "family": "kelta.config.tenant.ip-allowlist.changed",
+    "patterns": [
+      "kelta.config.tenant.ip-allowlist.changed.",
+      "kelta.config.tenant.ip-allowlist.changed.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/TenantIpAllowlistConfigEventPublisher.java:39"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-ip-allowlist-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.tenant.ip-allowlist.changed.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 95
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.tenant.ip-allowlist.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.config.translation.changed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 199,
+    "type": "subject-family",
+    "family": "kelta.config.translation.changed",
+    "patterns": [
+      "kelta.config.translation.changed.",
+      "kelta.config.translation.changed.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/TranslationConfigEventPublisher.java:32"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-translation-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.config.translation.changed.*",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 199
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.translation.changed.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.data.export.completed",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/DataExportService.java",
+    "line": 41,
+    "type": "subject-family",
+    "family": "kelta.data.export.completed",
+    "patterns": [
+      "kelta.data.export.completed"
+    ],
+    "roles": [
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/DataExportService.java:41"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": false,
+    "claudeMdPattern": null
+  },
+  {
+    "id": "nats-subject:kelta.event",
+    "file": "kelta-platform/runtime/runtime-module-integration/src/main/java/io/kelta/runtime/module/integration/handlers/PublishEventActionHandler.java",
+    "line": 54,
+    "type": "subject-family",
+    "family": "kelta.event",
+    "patterns": [
+      "kelta.event."
+    ],
+    "roles": [
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-platform/runtime/runtime-module-integration/src/main/java/io/kelta/runtime/module/integration/handlers/PublishEventActionHandler.java:54"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_EVENTS"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.event.<tenantId>.<topic>"
+  },
+  {
+    "id": "nats-subject:kelta.presence",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 101,
+    "type": "subject-family",
+    "family": "kelta.presence",
+    "patterns": [
+      "kelta.presence.",
+      "kelta.presence.*"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-gateway/src/main/java/io/kelta/gateway/websocket/PresenceService.java:42"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-presence",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.presence.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 101
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_PRESENCE"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.presence.<tenantId>"
+  },
+  {
+    "id": "nats-subject:kelta.record.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 67,
+    "type": "subject-family",
+    "family": "kelta.record.changed",
+    "patterns": [
+      "kelta.record.changed",
+      "kelta.record.changed.",
+      "kelta.record.changed.>"
+    ],
+    "roles": [
+      "event-type",
+      "publish",
+      "subscribe",
+      "subscribe-pattern"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/event/NatsRecordEventPublisher.java:30",
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleEventDeliveryListener.java:71",
+      "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:260",
+      "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:464"
+    ],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-realtime",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.record.changed.>",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 67
+      },
+      {
+        "service": "gateway",
+        "consumer": "gateway-record-routes",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.record.changed.>",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 71
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-flows",
+        "factory": "queueGroup",
+        "queueGroup": "worker-flows",
+        "pattern": "kelta.record.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 113
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-search-index",
+        "factory": "queueGroup",
+        "queueGroup": "worker-search-index",
+        "pattern": "kelta.record.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 117
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-svix-records",
+        "factory": "queueGroup",
+        "queueGroup": "worker-svix-records",
+        "pattern": "kelta.record.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 227
+      },
+      {
+        "service": "worker",
+        "consumer": "worker-system-collection-cache",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.record.changed.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 187
+      }
+    ],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:258",
+      "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:462"
+    ],
+    "streams": [
+      "KELTA_RECORDS"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.record.changed.<tenantId>.<collection>"
+  },
+  {
+    "id": "nats-subject:kelta.trigger",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+    "line": 124,
+    "type": "subject-family",
+    "family": "kelta.trigger",
+    "patterns": [
+      "kelta.trigger.",
+      "kelta.trigger.>"
+    ],
+    "roles": [
+      "publish",
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/listener/AvailabilityEventListener.java:48",
+      "kelta-worker/src/main/java/io/kelta/worker/listener/NatsTriggerFlowListener.java:42",
+      "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/LiveKitWebhookService.java:33"
+    ],
+    "subscribers": [
+      {
+        "service": "worker",
+        "consumer": "worker-nats-trigger",
+        "factory": "queueGroupWithSubject",
+        "queueGroup": "worker-nats-trigger",
+        "pattern": "kelta.trigger.>",
+        "file": "kelta-worker/src/main/java/io/kelta/worker/config/NatsSubscriptionConfig.java",
+        "line": 124
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_TRIGGERS"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.trigger.<tenantId>.<topic>"
+  },
+  {
+    "id": "nats-subject:kelta.video.session",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/LiveKitWebhookService.java",
+    "line": 32,
+    "type": "subject-family",
+    "family": "kelta.video.session",
+    "patterns": [
+      "kelta.video.session",
+      "kelta.video.session."
+    ],
+    "roles": [
+      "event-type",
+      "publish"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/LiveKitWebhookService.java:32"
+    ],
+    "subscribers": [],
+    "eventTypeSites": [
+      "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/LiveKitWebhookService.java:157"
+    ],
+    "streams": [
+      "KELTA_VIDEO_SESSION"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.video.session.<tenantId>.<sessionId>"
+  },
+  {
+    "id": "nats-subject:kelta.worker.assignment.changed",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+    "line": 79,
+    "type": "subject-family",
+    "family": "kelta.worker.assignment.changed",
+    "patterns": [
+      "kelta.worker.assignment.changed.*"
+    ],
+    "roles": [
+      "subscribe"
+    ],
+    "subjectEvidence": true,
+    "publishSites": [],
+    "subscribers": [
+      {
+        "service": "gateway",
+        "consumer": "gateway-config-assignment",
+        "factory": "broadcast",
+        "queueGroup": null,
+        "pattern": "kelta.worker.assignment.changed.*",
+        "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/NatsSubscriptionConfig.java",
+        "line": 79
+      }
+    ],
+    "eventTypeSites": [],
+    "streams": [
+      "KELTA_CONFIG"
+    ],
+    "noStream": false,
+    "inClaudeMdTable": false,
+    "claudeMdPattern": null
+  }
+]

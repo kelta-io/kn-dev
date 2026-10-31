@@ -1,0 +1,60 @@
+{
+  "_synthetic": "All keys, secrets and data in this file are synthetic test material.",
+  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "key_rule": "every secret is the env string's UTF-8 bytes, used as the HMAC-SHA256 key as-is",
+  "campaign_tracking": {
+    "reference": "kelta-worker/.../service/campaign/TrackingTokenService.java",
+    "generated_with": "reference class",
+    "env": "CAMPAIGN_TRACKING_SECRET (kelta.campaigns.tracking-secret)",
+    "secret": "A5thQtb6ZJCGOhVVhhwxZwzhLJmyKL4UOaipqombc9w2vakqMHrjlCeTPWTN5zvK",
+    "recipient_token": {
+      "recipient_id": "9d29b0c4-7d02-3a7d-b49e-4bb1b9e4cf70",
+      "token": "OWQyOWIwYzQtN2QwMi0zYTdkLWI0OWUtNGJiMWI5ZTRjZjcw.NVTvtZTz8KfzobkS5N4vtg0DuEahjfGnv4qzSE02VTs"
+    },
+    "address_token": {
+      "tenant_id": "f4716524-7cd5-312c-bd94-b8ecaa7922c8",
+      "email_in": "  Jane.Doe@Example.COM ",
+      "token": "ZjQ3MTY1MjQtN2NkNS0zMTJjLWJkOTQtYjhlY2FhNzkyMmM4CmphbmUuZG9lQGV4YW1wbGUuY29t.z9Xiisi6yYck5y8v3SFug4doPqK4Pq6EwOrI9moimXI",
+      "tenant_out": "f4716524-7cd5-312c-bd94-b8ecaa7922c8",
+      "email_out": "jane.doe@example.com"
+    },
+    "domain_prefix": "email-unsub:v1:"
+  },
+  "telehealth_visit": {
+    "reference": "kelta-worker/.../service/telehealth/VisitTokenService.java",
+    "generated_with": "reference class",
+    "env": "KELTA_TELEHEALTH_VISIT_SECRET",
+    "secret": "Ef6UbwiosB2oHgUX20fs9qqD87KLtKv8n3hYhSiY/Rg3L6bmiTOg0jGEtcLQPqqJ",
+    "tenant_id": "f4716524-7cd5-312c-bd94-b8ecaa7922c8",
+    "appointment_id": "90d2bd7c-3272-3c92-b1fc-2a9675c5c443",
+    "portal_user_id": "110cde8e-b8a7-3332-b6bb-bf2b8e00cb6b",
+    "exp": 1794052800,
+    "token": "ZjQ3MTY1MjQtN2NkNS0zMTJjLWJkOTQtYjhlY2FhNzkyMmM4fDkwZDJiZDdjLTMyNzItM2M5Mi1iMWZjLTJhOTY3NWM1YzQ0M3wxMTBjZGU4ZS1iOGE3LTMzMzItYjZiYi1iZjJiOGUwMGNiNmJ8MTc5NDA1MjgwMA.SCrB5-Tv165NrgcAo1RoFc4pDkvS3r-FCY2efgoW80w",
+    "valid_at": 1793448000,
+    "expired_at": 1794052801
+  },
+  "mailbox_verp": {
+    "reference": "kelta-worker/.../service/mailbox/MailboxVerpService.java",
+    "generated_with": "reference class",
+    "env": "KELTA_MAILBOX_VERP_SECRET",
+    "secret": "p8ToOnnr651YHdACdWRMSTKDRFsTQx5wi/oSrv/s+ns8vfEVGs+jjsFfcfhTt8eV",
+    "thread_id": "ab3e3955-da23-3c4b-a5e0-6b777f992014",
+    "local_part": "support",
+    "verp_domain": "help.example.test",
+    "reply_to": "support+tab3e3955-da23-3c4b-a5e0-6b777f992014.43558db4@help.example.test",
+    "inbound_header": "\"Support\" <SUPPORT+TAB3E3955-DA23-3C4B-A5E0-6B777F992014.43558DB4@HELP.EXAMPLE.TEST>, other@example.test",
+    "forged": "support+tab3e3955-da23-3c4b-a5e0-6b777f992014.00000000@help.example.test"
+  },
+  "altcha": {
+    "reference": "kelta-auth/.../service/botchallenge/AltchaBotChallengeVerifier.java",
+    "generated_with": "transcribed issue(); not persisted (10 min TTL, Redis replay key)",
+    "env": "kelta.auth.bot-challenge.hmac-key",
+    "hmac_key": "UfzcnFUr5+2Uu8/Pb9377Gm7giqXBBsol9nTwwiU4zw=",
+    "now": 1793448000,
+    "payload": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiNDg5YmM4YzFhZDg5YWQ3MTc3MzllYTBlNGY3ZmI4NzJmYzExOGY4NDViYTMxYTc2MWIwOGMyMjQxZDdjMzE2ZiIsIm51bWJlciI6MzEzMzcsInNhbHQiOiJiMDY2NGE1N2Q1NmI0OTQzNDgyNzBhZGE/ZXhwaXJlcz0xNzkzNDQ4NjAwIiwic2lnbmF0dXJlIjoiMzMxNjgyZjE2N2Q4MDE2MGI3MWFiNjhjMDYxZTg3N2I0ZWRhNmU0OWNlOWEzOGIwM2UwNjVjZmIxMmY2N2MxNSJ9",
+    "challenge": "489bc8c1ad89ad717739ea0e4f7fb872fc118f845ba31a761b08c2241d7c316f",
+    "salt": "b0664a57d56b494348270ada?expires=1793448600",
+    "number": 31337,
+    "signature": "331682f167d80160b71ab68c061e877b4eda6e49ce9a38b03e065cfb12f67c15"
+  }
+}

@@ -1,0 +1,433 @@
+[
+  {
+    "id": "scheduled-job:auth:AuthorizationRetentionSweep.sweep",
+    "file": "kelta-auth/src/main/java/io/kelta/auth/service/AuthorizationRetentionSweep.java",
+    "line": 94,
+    "type": "spring-scheduled",
+    "service": "auth",
+    "class": "AuthorizationRetentionSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.auth.authorization-retention.interval:1h}",
+    "propertyKey": "kelta.auth.authorization-retention.interval",
+    "defaultValue": "1h",
+    "propertyId": "property:auth:kelta.auth.authorization-retention.interval",
+    "attributes": {
+      "fixedDelayString": "${kelta.auth.authorization-retention.interval:1h}",
+      "initialDelayString": "PT5M"
+    }
+  },
+  {
+    "id": "scheduled-job:gateway:GatewayCacheManager.refreshTenantSlugsFromWorker",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/cache/GatewayCacheManager.java",
+    "line": 332,
+    "type": "spring-scheduled",
+    "service": "gateway",
+    "class": "GatewayCacheManager",
+    "method": "refreshTenantSlugsFromWorker",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.gateway.tenant-slug.cache-refresh-ms:60000}",
+    "propertyKey": "kelta.gateway.tenant-slug.cache-refresh-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:gateway:kelta.gateway.tenant-slug.cache-refresh-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.gateway.tenant-slug.cache-refresh-ms:60000}"
+    }
+  },
+  {
+    "id": "scheduled-job:gateway:GeoIpDatabaseManager.refresh",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/geo/GeoIpDatabaseManager.java",
+    "line": 92,
+    "type": "spring-scheduled",
+    "service": "gateway",
+    "class": "GeoIpDatabaseManager",
+    "method": "refresh",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.gateway.geo.refresh-ms:86400000}",
+    "propertyKey": "kelta.gateway.geo.refresh-ms",
+    "defaultValue": "86400000",
+    "propertyId": "property:gateway:kelta.gateway.geo.refresh-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.gateway.geo.refresh-ms:86400000}"
+    }
+  },
+  {
+    "id": "scheduled-job:gateway:PresenceService.PresenceService#scheduleAtFixedRate",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/websocket/PresenceService.java",
+    "line": 70,
+    "type": "periodic-executor",
+    "service": "gateway",
+    "class": "PresenceService",
+    "method": "PresenceService",
+    "trigger": "scheduleAtFixedRate",
+    "expression": "this::heartbeatAndSweep, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:gateway:RouteInitializer.scheduleBootstrapRetry#schedule",
+    "file": "kelta-gateway/src/main/java/io/kelta/gateway/config/RouteInitializer.java",
+    "line": 145,
+    "type": "delayed-task",
+    "service": "gateway",
+    "class": "RouteInitializer",
+    "method": "scheduleBootstrapRetry",
+    "trigger": "schedule",
+    "expression": "() -> { try { routeConfigService.refreshRoutes(); } catch (Exception e) { logger.error(\"Bootstrap retry {} failed: {}\", attempt, e.getMessage()); scheduleBoo...",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:mcp:PatSessionStore.evictIdle",
+    "file": "kelta-mcp/src/main/java/io/kelta/mcp/auth/PatSessionStore.java",
+    "line": 58,
+    "type": "spring-scheduled",
+    "service": "mcp",
+    "class": "PatSessionStore",
+    "method": "evictIdle",
+    "trigger": "fixedDelay",
+    "expression": "PT1M",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {
+      "fixedDelayString": "PT1M"
+    }
+  },
+  {
+    "id": "scheduled-job:runtime:runtime-messaging-nats:NatsSubscriptionManager.retryPending#schedule",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsSubscriptionManager.java",
+    "line": 173,
+    "type": "delayed-task",
+    "service": "runtime:runtime-messaging-nats",
+    "class": "NatsSubscriptionManager",
+    "method": "retryPending",
+    "trigger": "schedule",
+    "expression": "() -> retryPending(still), RETRY_SECONDS, TimeUnit.SECONDS",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:runtime:runtime-messaging-nats:NatsSubscriptionManager.startSubscriptions#schedule",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsSubscriptionManager.java",
+    "line": 133,
+    "type": "delayed-task",
+    "service": "runtime:runtime-messaging-nats",
+    "class": "NatsSubscriptionManager",
+    "method": "startSubscriptions",
+    "trigger": "schedule",
+    "expression": "() -> retryPending(failed), RETRY_SECONDS, TimeUnit.SECONDS",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:runtime:runtime-messaging-nats:NatsSubscriptionManager.startSubscriptions#scheduleAtFixedRate",
+    "file": "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsSubscriptionManager.java",
+    "line": 137,
+    "type": "periodic-executor",
+    "service": "runtime:runtime-messaging-nats",
+    "class": "NatsSubscriptionManager",
+    "method": "startSubscriptions",
+    "trigger": "scheduleAtFixedRate",
+    "expression": "this::pollLagOnce, 30, 30, TimeUnit.SECONDS",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:worker:AnalyticsRetentionSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/analytics/AnalyticsRetentionSweep.java",
+    "line": 62,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "AnalyticsRetentionSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.analytics.retention.poll-interval-ms:3600000}",
+    "propertyKey": "kelta.analytics.retention.poll-interval-ms",
+    "defaultValue": "3600000",
+    "propertyId": "property:worker:kelta.analytics.retention.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.analytics.retention.poll-interval-ms:3600000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:AppointmentReminderSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/AppointmentReminderSweep.java",
+    "line": 47,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "AppointmentReminderSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.telehealth.reminders.poll-interval-ms:60000}",
+    "propertyKey": "kelta.telehealth.reminders.poll-interval-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:worker:kelta.telehealth.reminders.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.telehealth.reminders.poll-interval-ms:60000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:AutoArchiveSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/AutoArchiveSweep.java",
+    "line": 59,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "AutoArchiveSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.telehealth.auto-archive.poll-interval-ms:60000}",
+    "propertyKey": "kelta.telehealth.auto-archive.poll-interval-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:worker:kelta.telehealth.auto-archive.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.telehealth.auto-archive.poll-interval-ms:60000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:BulkJobProcessorConfig.pollAndProcess",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/BulkJobProcessorConfig.java",
+    "line": 33,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "BulkJobProcessorConfig",
+    "method": "pollAndProcess",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.bulk.processor.poll-interval-ms:10000}",
+    "propertyKey": "kelta.bulk.processor.poll-interval-ms",
+    "defaultValue": "10000",
+    "propertyId": "property:worker:kelta.bulk.processor.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.bulk.processor.poll-interval-ms:10000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:CampaignPollerConfig.pollAndRun",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/CampaignPollerConfig.java",
+    "line": 34,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "CampaignPollerConfig",
+    "method": "pollAndRun",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.campaigns.poll-interval-ms:15000}",
+    "propertyKey": "kelta.campaigns.poll-interval-ms",
+    "defaultValue": "15000",
+    "propertyId": "property:worker:kelta.campaigns.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.campaigns.poll-interval-ms:15000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:CerbosPolicySeeder.startHeartbeat#scheduleAtFixedRate",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySeeder.java",
+    "line": 177,
+    "type": "periodic-executor",
+    "service": "worker",
+    "class": "CerbosPolicySeeder",
+    "method": "startHeartbeat",
+    "trigger": "scheduleAtFixedRate",
+    "expression": "this::renewLock, intervalSeconds, intervalSeconds, TimeUnit.SECONDS",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:worker:CerbosPolicySyncCoalescer.requestSync#schedule",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncCoalescer.java",
+    "line": 71,
+    "type": "delayed-task",
+    "service": "worker",
+    "class": "CerbosPolicySyncCoalescer",
+    "method": "requestSync",
+    "trigger": "schedule",
+    "expression": "() -> runSync(key), debounceMillis, TimeUnit.MILLISECONDS",
+    "propertyKey": null,
+    "defaultValue": null,
+    "propertyId": null,
+    "attributes": {}
+  },
+  {
+    "id": "scheduled-job:worker:ExternalModuleReconcileScheduler.reconcile",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModuleReconcileScheduler.java",
+    "line": 49,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "ExternalModuleReconcileScheduler",
+    "method": "reconcile",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.modules.external.reconcile-interval-ms:60000}",
+    "propertyKey": "kelta.modules.external.reconcile-interval-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:worker:kelta.modules.external.reconcile-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.modules.external.reconcile-interval-ms:60000}",
+      "initialDelayString": "${kelta.modules.external.reconcile-interval-ms:60000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:FlowLogRetentionSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/FlowLogRetentionSweep.java",
+    "line": 93,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "FlowLogRetentionSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.flow.retention.poll-interval-ms:3600000}",
+    "propertyKey": "kelta.flow.retention.poll-interval-ms",
+    "defaultValue": "3600000",
+    "propertyId": "property:worker:kelta.flow.retention.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.flow.retention.poll-interval-ms:3600000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:FlowResumePollerConfig.pollAndResume",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java",
+    "line": 49,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "FlowResumePollerConfig",
+    "method": "pollAndResume",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.flow.resume.poll-interval-ms:10000}",
+    "propertyKey": "kelta.flow.resume.poll-interval-ms",
+    "defaultValue": "10000",
+    "propertyId": "property:worker:kelta.flow.resume.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.flow.resume.poll-interval-ms:10000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:MailboxSlaSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/mailbox/MailboxSlaSweep.java",
+    "line": 72,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "MailboxSlaSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.mailbox.sla.poll-interval-ms:60000}",
+    "propertyKey": "kelta.mailbox.sla.poll-interval-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:worker:kelta.mailbox.sla.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.mailbox.sla.poll-interval-ms:60000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:ModuleLoadRetryScheduler.retryPendingLoads",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleLoadRetryScheduler.java",
+    "line": 44,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "ModuleLoadRetryScheduler",
+    "method": "retryPendingLoads",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.modules.load-retry.poll-interval-ms:15000}",
+    "propertyKey": "kelta.modules.load-retry.poll-interval-ms",
+    "defaultValue": "15000",
+    "propertyId": "property:worker:kelta.modules.load-retry.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.modules.load-retry.poll-interval-ms:15000}",
+      "initialDelayString": "${kelta.modules.load-retry.poll-interval-ms:15000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:RecordVersionRetentionSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/RecordVersionRetentionSweep.java",
+    "line": 70,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "RecordVersionRetentionSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.record-version.retention.poll-interval-ms:3600000}",
+    "propertyKey": "kelta.record-version.retention.poll-interval-ms",
+    "defaultValue": "3600000",
+    "propertyId": "property:worker:kelta.record-version.retention.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.record-version.retention.poll-interval-ms:3600000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:RetentionPurgeSweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/RetentionPurgeSweep.java",
+    "line": 70,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "RetentionPurgeSweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.telehealth.retention.poll-interval-ms:3600000}",
+    "propertyKey": "kelta.telehealth.retention.poll-interval-ms",
+    "defaultValue": "3600000",
+    "propertyId": "property:worker:kelta.telehealth.retention.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.telehealth.retention.poll-interval-ms:3600000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:SchedulerConfig.pollAndExecute",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/config/SchedulerConfig.java",
+    "line": 46,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "SchedulerConfig",
+    "method": "pollAndExecute",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.scheduler.poll-interval-ms:60000}",
+    "propertyKey": "kelta.scheduler.poll-interval-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:worker:kelta.scheduler.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.scheduler.poll-interval-ms:60000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:SeoPageGenerationService.generate",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/seo/SeoPageGenerationService.java",
+    "line": 64,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "SeoPageGenerationService",
+    "method": "generate",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.seo.generation.poll-interval-ms:86400000}",
+    "propertyKey": "kelta.seo.generation.poll-interval-ms",
+    "defaultValue": "86400000",
+    "propertyId": "property:worker:kelta.seo.generation.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.seo.generation.poll-interval-ms:86400000}"
+    }
+  },
+  {
+    "id": "scheduled-job:worker:SupportAutoReplySweep.sweep",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/service/mailbox/SupportAutoReplySweep.java",
+    "line": 76,
+    "type": "spring-scheduled",
+    "service": "worker",
+    "class": "SupportAutoReplySweep",
+    "method": "sweep",
+    "trigger": "fixedDelay",
+    "expression": "${kelta.support.autoreply.poll-interval-ms:60000}",
+    "propertyKey": "kelta.support.autoreply.poll-interval-ms",
+    "defaultValue": "60000",
+    "propertyId": "property:worker:kelta.support.autoreply.poll-interval-ms",
+    "attributes": {
+      "fixedDelayString": "${kelta.support.autoreply.poll-interval-ms:60000}"
+    }
+  }
+]

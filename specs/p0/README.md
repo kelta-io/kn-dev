@@ -1,0 +1,28 @@
+# Phase 0 — Foundations + oracle
+
+Steps and gate: `ROADMAP.md` → Phases → Phase 0.
+
+## Spikes
+
+Each spike is a time-boxed experiment in `kn-dev/spikes/<letter>-<slug>/` (its own cargo
+workspace, pinned `rust-toolchain.toml`). It ends with a `RESULT.md`: pass/fail against the
+criterion below, the measured numbers, and the decision (keep the design, or switch to the
+fallback). A "no" changes the design before Phase 1 starts.
+
+| # | Spike | Pass criterion | Fallback | Result |
+|---|---|---|---|---|
+| a | dynamic SQL + `TenantTx` RLS | RLS suite green, no sentinel path | — (blocking) | ✅ PASS — 47 checks direct + PgBouncer tx mode; binding +38 µs p50; forces explicit `tenant_id` predicate, fail-closed platform role, per-tx `statement_timeout` ([RESULT](../../spikes/a-tenant-tx/RESULT.md)) |
+| b | Cedar replaces Cerbos | same allow/deny as the `CerbosGeneratedPolicyIT` goldens + prod profiles; CEL rules translate or run in the post-check; partial evaluation yields a SQL predicate for owner scope + sharing | Cerbos sidecar behind the same `core-authz` trait | — |
+| c | wasmtime + javy | every prod script gives the same output as GraalVM; p99 cold start < 5 ms | `rquickjs` in-process | — |
+| d | formula WASM | passes the `@kelta/formula` vectors and the server evaluator's tests | — (blocking) | — |
+| e | OIDC provider skeleton | OIDF basic + config profiles pass | extend timebox (Rust stays) | — |
+| f | `samael` SP | SP- and IdP-initiated SSO + SLO against Keycloak | SAML lands last | — |
+| g | compatibility | decrypt today's AES-GCM ciphertexts; verify `{bcrypt}` hashes | — (blocking) | ✅ PASS — 53 formats inventoried, 47 vector-checked (rest: no crypto, dropped at cutover, or SAML → f); open: `rsa` RUSTSEC-2023-0071 for OIDC RS256 ([RESULT](../../spikes/g-crypto-compat/RESULT.md)) |
+| h | drop Redis | NATS KV sessions + revocation watch; GCRA + KV sync within ±10 % across 3 replicas | Valkey | — |
+| i | Pingora edge | WebSocket + SSE pass-through, PROXY protocol, graceful reload under load | axum + hyper proxy | — |
+| j | outbox | 1k writes/s, relay lag p99 < 100 ms, no lost event under `kill -9` | — (blocking) | — |
+| k | `pg_search` | beats `tsvector` relevance on a prod-clone sample, RLS holds, CNPG image builds | `tsvector` | — |
+| l | ids | cost of `varchar(36)` → `uuid` on a prod clone | keep `varchar(36)` | — |
+
+Spikes that need production data (parts of b, c, k, l) run their synthetic half first; the
+production half needs a restored prod clone and waits for Craig.

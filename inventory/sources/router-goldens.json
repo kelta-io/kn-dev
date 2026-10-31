@@ -1,0 +1,2181 @@
+[
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_create.json",
+    "id": "router-golden:child_create",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "child_create",
+    "path": "/api/accounts/acc-1/contacts",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 699
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_create_no_relationship.json",
+    "id": "router-golden:child_create_no_relationship",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "child_create_no_relationship",
+    "path": "/api/accounts/acc-1/regions",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 719
+  },
+  {
+    "errorCodes": [
+      "READ_ONLY_COLLECTION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_create_read_only.json",
+    "id": "router-golden:child_create_read_only",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "child_create_read_only",
+    "path": "/api/accounts/acc-1/audit-logs",
+    "query": null,
+    "status": 403,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 713
+  },
+  {
+    "errorCodes": [
+      "pattern"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_create_validation_error.json",
+    "id": "router-golden:child_create_validation_error",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "child_create_validation_error",
+    "path": "/api/accounts/acc-1/contacts",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 707
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete.json",
+    "id": "router-golden:child_delete",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete",
+    "path": "/api/accounts/acc-1/contacts/con-2",
+    "query": null,
+    "status": 204,
+    "storageOps": [
+      "delete",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 805
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_if_match_match.json",
+    "id": "router-golden:child_delete_if_match_match",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_if_match_match",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 204,
+    "storageOps": [
+      "delete",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 818
+  },
+  {
+    "errorCodes": [
+      "STALE_WRITE"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_if_match_mismatch.json",
+    "id": "router-golden:child_delete_if_match_mismatch",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_if_match_mismatch",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 810
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_no_relationship.json",
+    "id": "router-golden:child_delete_no_relationship",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_no_relationship",
+    "path": "/api/accounts/acc-1/regions/reg-1",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 844
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_not_found.json",
+    "id": "router-golden:child_delete_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_not_found",
+    "path": "/api/accounts/acc-1/contacts/con-404",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 823
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_other_tenant_not_found.json",
+    "id": "router-golden:child_delete_other_tenant_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_other_tenant_not_found",
+    "path": "/api/collections/col-b/fields/f-b",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 836
+  },
+  {
+    "errorCodes": [
+      "READ_ONLY_COLLECTION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_read_only.json",
+    "id": "router-golden:child_delete_read_only",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_read_only",
+    "path": "/api/accounts/acc-1/audit-logs/log-1",
+    "query": null,
+    "status": 403,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 840
+  },
+  {
+    "errorCodes": [
+      "REFERENCED_RECORD"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_referenced.json",
+    "id": "router-golden:child_delete_referenced",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_referenced",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "delete",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 828
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_delete_wrong_parent_not_found.json",
+    "id": "router-golden:child_delete_wrong_parent_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "child_delete_wrong_parent_not_found",
+    "path": "/api/accounts/acc-2/contacts/con-1",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 832
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get.json",
+    "id": "router-golden:child_get",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 670
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get_no_relationship.json",
+    "id": "router-golden:child_get_no_relationship",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get_no_relationship",
+    "path": "/api/accounts/acc-1/regions/reg-1",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 678
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get_not_found.json",
+    "id": "router-golden:child_get_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get_not_found",
+    "path": "/api/accounts/acc-1/contacts/con-404",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 674
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get_other_tenant_not_found.json",
+    "id": "router-golden:child_get_other_tenant_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get_other_tenant_not_found",
+    "path": "/api/collections/col-b/fields/f-b",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 686
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get_platform_non_system_field_not_found.json",
+    "id": "router-golden:child_get_platform_non_system_field_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get_platform_non_system_field_not_found",
+    "path": "/api/collections/col-plat/fields/f-plat",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 690
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get_shared_system_field.json",
+    "id": "router-golden:child_get_shared_system_field",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get_shared_system_field",
+    "path": "/api/collections/col-sys/fields/f-sys",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 695
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_get_wrong_parent_not_found.json",
+    "id": "router-golden:child_get_wrong_parent_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_get_wrong_parent_not_found",
+    "path": "/api/accounts/acc-2/contacts/con-1",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 682
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_list.json",
+    "id": "router-golden:child_list",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_list",
+    "path": "/api/accounts/acc-1/contacts",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 645
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_list_filter_paging.json",
+    "id": "router-golden:child_list_filter_paging",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_list_filter_paging",
+    "path": "/api/accounts/acc-1/contacts",
+    "query": "filter[firstName][eq]=Ann&page[size]=1",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 649
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_list_include_ignored.json",
+    "id": "router-golden:child_list_include_ignored",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_list_include_ignored",
+    "path": "/api/accounts/acc-1/contacts",
+    "query": "include=notes",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 654
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_list_no_relationship.json",
+    "id": "router-golden:child_list_no_relationship",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_list_no_relationship",
+    "path": "/api/accounts/acc-1/regions",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 658
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_list_unknown_child.json",
+    "id": "router-golden:child_list_unknown_child",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_list_unknown_child",
+    "path": "/api/accounts/acc-1/nope",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 666
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_list_unknown_parent.json",
+    "id": "router-golden:child_list_unknown_parent",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "child_list_unknown_parent",
+    "path": "/api/nope/acc-1/contacts",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 662
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_patch_if_match_match.json",
+    "id": "router-golden:child_patch_if_match_match",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "child_patch_if_match_match",
+    "path": "/api/accounts/acc-1/contacts/con-2",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 749
+  },
+  {
+    "errorCodes": [
+      "STALE_WRITE"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_patch_if_match_mismatch.json",
+    "id": "router-golden:child_patch_if_match_mismatch",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "child_patch_if_match_mismatch",
+    "path": "/api/accounts/acc-1/contacts/con-2",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "getById",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 731
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_patch_no_if_match.json",
+    "id": "router-golden:child_patch_no_if_match",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "child_patch_no_if_match",
+    "path": "/api/accounts/acc-1/contacts/con-2",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 765
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_patch_not_found.json",
+    "id": "router-golden:child_patch_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "child_patch_not_found",
+    "path": "/api/accounts/acc-1/contacts/con-404",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 771
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_patch_other_tenant_not_found.json",
+    "id": "router-golden:child_patch_other_tenant_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "child_patch_other_tenant_not_found",
+    "path": "/api/collections/col-b/fields/f-b",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 795
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_patch_wrong_parent_not_found.json",
+    "id": "router-golden:child_patch_wrong_parent_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "child_patch_wrong_parent_not_found",
+    "path": "/api/accounts/acc-2/contacts/con-2",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 789
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put.json",
+    "id": "router-golden:child_put",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 723
+  },
+  {
+    "errorCodes": [
+      "STALE_WRITE"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put_if_match_mismatch.json",
+    "id": "router-golden:child_put_if_match_mismatch",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put_if_match_mismatch",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "getById",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 739
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put_if_match_wildcard.json",
+    "id": "router-golden:child_put_if_match_wildcard",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put_if_match_wildcard",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 757
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put_no_relationship.json",
+    "id": "router-golden:child_put_no_relationship",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put_no_relationship",
+    "path": "/api/accounts/acc-1/regions/reg-1",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 801
+  },
+  {
+    "errorCodes": [
+      "READ_ONLY_COLLECTION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put_read_only.json",
+    "id": "router-golden:child_put_read_only",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put_read_only",
+    "path": "/api/accounts/acc-1/audit-logs/log-1",
+    "query": null,
+    "status": 403,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 777
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put_wrong_parent_not_found.json",
+    "id": "router-golden:child_put_wrong_parent_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put_wrong_parent_not_found",
+    "path": "/api/accounts/acc-2/contacts/con-1",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 783
+  },
+  {
+    "errorCodes": [
+      "UNIQUE_VIOLATION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_duplicate.json",
+    "id": "router-golden:create_duplicate",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_duplicate",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 485
+  },
+  {
+    "errorCodes": [
+      "INVALID_PAYLOAD"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_malformed_json.json",
+    "id": "router-golden:create_malformed_json",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_malformed_json",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 400,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 513
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_null_relationship.json",
+    "id": "router-golden:create_null_relationship",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_null_relationship",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 464
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_plain_body.json",
+    "id": "router-golden:create_plain_body",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_plain_body",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 458
+  },
+  {
+    "errorCodes": [
+      "READ_ONLY_COLLECTION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_read_only.json",
+    "id": "router-golden:create_read_only",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_read_only",
+    "path": "/api/audit-logs",
+    "query": null,
+    "status": 403,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 503
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_system_collection.json",
+    "id": "router-golden:create_system_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_system_collection",
+    "path": "/api/ui-menus",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "cache.evict",
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 491
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_system_explicit_tenant.json",
+    "id": "router-golden:create_system_explicit_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_system_explicit_tenant",
+    "path": "/api/ui-menus",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "cache.evict",
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 497
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_unknown_collection.json",
+    "id": "router-golden:create_unknown_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_unknown_collection",
+    "path": "/api/nope",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 509
+  },
+  {
+    "errorCodes": [
+      "UNSUPPORTED_MEDIA_TYPE"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_unsupported_media_type.json",
+    "id": "router-golden:create_unsupported_media_type",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_unsupported_media_type",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 415,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 517
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_uuid_user_id.json",
+    "id": "router-golden:create_uuid_user_id",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_uuid_user_id",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "create"
+    ],
+    "tenantWrapper": null,
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 471
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_valid.json",
+    "id": "router-golden:create_valid",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_valid",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 201,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 449
+  },
+  {
+    "errorCodes": [
+      "pattern"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_validation_error.json",
+    "id": "router-golden:create_validation_error",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_validation_error",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "create",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 479
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_found.json",
+    "id": "router-golden:delete_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_found",
+    "path": "/api/accounts/acc-2",
+    "query": null,
+    "status": 204,
+    "storageOps": [
+      "delete"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 610
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_if_match_match.json",
+    "id": "router-golden:delete_if_match_match",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_if_match_match",
+    "path": "/api/accounts/acc-3",
+    "query": null,
+    "status": 204,
+    "storageOps": [
+      "delete",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 627
+  },
+  {
+    "errorCodes": [
+      "STALE_WRITE"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_if_match_mismatch.json",
+    "id": "router-golden:delete_if_match_mismatch",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_if_match_mismatch",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 620
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_not_found.json",
+    "id": "router-golden:delete_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_not_found",
+    "path": "/api/accounts/acc-404",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "delete"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 612
+  },
+  {
+    "errorCodes": [
+      "READ_ONLY_COLLECTION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_read_only.json",
+    "id": "router-golden:delete_read_only",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_read_only",
+    "path": "/api/audit-logs/log-1",
+    "query": null,
+    "status": 403,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 630
+  },
+  {
+    "errorCodes": [
+      "REFERENCED_RECORD"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_referenced.json",
+    "id": "router-golden:delete_referenced",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_referenced",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "delete"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 616
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_system_collection.json",
+    "id": "router-golden:delete_system_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_system_collection",
+    "path": "/api/ui-menus/menu-2",
+    "query": null,
+    "status": 204,
+    "storageOps": [
+      "cache.evict",
+      "delete"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 635
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/delete_unknown_collection.json",
+    "id": "router-golden:delete_unknown_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "DELETE",
+    "name": "delete_unknown_collection",
+    "path": "/api/nope/x",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 632
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/etag_child_get.json",
+    "id": "router-golden:etag_child_get",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "etag_child_get",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 868
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/etag_get_system_cached.json",
+    "id": "router-golden:etag_get_system_cached",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "etag_get_system_cached",
+    "path": "/api/ui-menus/menu-2",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getByIdResponse"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 862
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/etag_get_uncached.json",
+    "id": "router-golden:etag_get_uncached",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "etag_get_uncached",
+    "path": "/api/accounts/acc-2",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 855
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_by_display_field.json",
+    "id": "router-golden:get_by_display_field",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_by_display_field",
+    "path": "/api/accounts/beta",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 392
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_found.json",
+    "id": "router-golden:get_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_found",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 380
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_include_field_name.json",
+    "id": "router-golden:get_include_field_name",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_include_field_name",
+    "path": "/api/accounts/acc-1",
+    "query": "include=region,regions",
+    "status": 200,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 404
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_include_has_many.json",
+    "id": "router-golden:get_include_has_many",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_include_has_many",
+    "path": "/api/accounts/acc-1",
+    "query": "include=contacts",
+    "status": 200,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 400
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_not_found_display_lookup.json",
+    "id": "router-golden:get_not_found_display_lookup",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_not_found_display_lookup",
+    "path": "/api/accounts/acc-999",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 383
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_not_found_uuid.json",
+    "id": "router-golden:get_not_found_uuid",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_not_found_uuid",
+    "path": "/api/accounts/00000000-0000-0000-0000-000000000999",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 387
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_platform_non_system_field_not_found.json",
+    "id": "router-golden:get_platform_non_system_field_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_platform_non_system_field_not_found",
+    "path": "/api/fields/f-plat",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 430
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_platform_non_system_row_not_found.json",
+    "id": "router-golden:get_platform_non_system_row_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_platform_non_system_row_not_found",
+    "path": "/api/collections/col-plat",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 426
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_platform_row_as_platform_tenant.json",
+    "id": "router-golden:get_platform_row_as_platform_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_platform_row_as_platform_tenant",
+    "path": "/api/collections/col-plat",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "cache.putByIdResponse",
+      "getById"
+    ],
+    "tenantWrapper": null,
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 438
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_shared_system_field.json",
+    "id": "router-golden:get_shared_system_field",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_shared_system_field",
+    "path": "/api/fields/f-sys",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "cache.putByIdResponse",
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 434
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_shared_system_row.json",
+    "id": "router-golden:get_shared_system_row",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_shared_system_row",
+    "path": "/api/collections/col-sys",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "cache.putByIdResponse",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 422
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_system_first_miss.json",
+    "id": "router-golden:get_system_first_miss",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_system_first_miss",
+    "path": "/api/ui-menus/menu-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "cache.putByIdResponse",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 408
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_system_include_skips_cache.json",
+    "id": "router-golden:get_system_include_skips_cache",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_system_include_skips_cache",
+    "path": "/api/collections/col-a",
+    "query": "include=fields",
+    "status": 200,
+    "storageOps": [
+      "executeQuery",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 413
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_system_other_tenant.json",
+    "id": "router-golden:get_system_other_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_system_other_tenant",
+    "path": "/api/ui-menus/menu-b",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "cache.getByIdResponse",
+      "getById"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 418
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_system_second_hit.json",
+    "id": "router-golden:get_system_second_hit",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_system_second_hit",
+    "path": "/api/ui-menus/menu-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getByIdResponse"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 409
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/get_unknown_collection.json",
+    "id": "router-golden:get_unknown_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "get_unknown_collection",
+    "path": "/api/nope/x",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 396
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_default.json",
+    "id": "router-golden:list_default",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_default",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 287
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_filter_eq.json",
+    "id": "router-golden:list_filter_eq",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_filter_eq",
+    "path": "/api/accounts",
+    "query": "filter[name][eq]=Acme",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 302
+  },
+  {
+    "errorCodes": [
+      "INVALID_QUERY"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_filter_unknown_field.json",
+    "id": "router-golden:list_filter_unknown_field",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_filter_unknown_field",
+    "path": "/api/accounts",
+    "query": "filter[nope][eq]=x",
+    "status": 400,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 306
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_belongs_to.json",
+    "id": "router-golden:list_include_belongs_to",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_belongs_to",
+    "path": "/api/accounts",
+    "query": "include=regions",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 328
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_empty_result.json",
+    "id": "router-golden:list_include_empty_result",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_empty_result",
+    "path": "/api/accounts",
+    "query": "filter[name][eq]=Nobody&include=contacts",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 344
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_field_name.json",
+    "id": "router-golden:list_include_field_name",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_field_name",
+    "path": "/api/accounts",
+    "query": "include=region",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 332
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_has_many.json",
+    "id": "router-golden:list_include_has_many",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_has_many",
+    "path": "/api/accounts",
+    "query": "include=contacts",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 314
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_nested_has_many.json",
+    "id": "router-golden:list_include_nested_has_many",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_nested_has_many",
+    "path": "/api/accounts",
+    "query": "include=contacts,notes",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 318
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_transitive_belongs_to.json",
+    "id": "router-golden:list_include_transitive_belongs_to",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_transitive_belongs_to",
+    "path": "/api/accounts",
+    "query": "include=contacts,companies",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 323
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_unknown.json",
+    "id": "router-golden:list_include_unknown",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_unknown",
+    "path": "/api/accounts",
+    "query": "include=bogus,contacts",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 340
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_include_users_audit.json",
+    "id": "router-golden:list_include_users_audit",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_include_users_audit",
+    "path": "/api/accounts",
+    "query": "include=users",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 336
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_page_size_clamped.json",
+    "id": "router-golden:list_page_size_clamped",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_page_size_clamped",
+    "path": "/api/accounts",
+    "query": "page[size]=500",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 294
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_paging.json",
+    "id": "router-golden:list_paging",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_paging",
+    "path": "/api/accounts",
+    "query": "page[number]=2&page[size]=2",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 290
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_read_only_system.json",
+    "id": "router-golden:list_read_only_system",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_read_only_system",
+    "path": "/api/audit-logs",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 371
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_shared_system_rows.json",
+    "id": "router-golden:list_shared_system_rows",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_shared_system_rows",
+    "path": "/api/collections",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getListResponse",
+      "cache.putListResponse",
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 362
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_shared_system_rows_include_fields.json",
+    "id": "router-golden:list_shared_system_rows_include_fields",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_shared_system_rows_include_fields",
+    "path": "/api/collections",
+    "query": "include=fields",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 366
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_sort_desc.json",
+    "id": "router-golden:list_sort_desc",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_sort_desc",
+    "path": "/api/accounts",
+    "query": "sort=-name",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 298
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_sparse_fields.json",
+    "id": "router-golden:list_sparse_fields",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_sparse_fields",
+    "path": "/api/accounts",
+    "query": "fields[accounts]=name,slug",
+    "status": 200,
+    "storageOps": [
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 310
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_system_first_miss.json",
+    "id": "router-golden:list_system_first_miss",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_system_first_miss",
+    "path": "/api/ui-menus",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getListResponse",
+      "cache.putListResponse",
+      "executeQuery"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 353
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_system_no_tenant_header.json",
+    "id": "router-golden:list_system_no_tenant_header",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_system_no_tenant_header",
+    "path": "/api/ui-menus",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getListResponse",
+      "cache.putListResponse",
+      "executeQuery"
+    ],
+    "tenantWrapper": null,
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 358
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_system_second_hit.json",
+    "id": "router-golden:list_system_second_hit",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_system_second_hit",
+    "path": "/api/ui-menus",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.getListResponse"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 354
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/list_unknown_collection.json",
+    "id": "router-golden:list_unknown_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "list_unknown_collection",
+    "path": "/api/nope",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 349
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_if_match_match.json",
+    "id": "router-golden:patch_if_match_match",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_if_match_match",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "getById",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 550
+  },
+  {
+    "errorCodes": [
+      "STALE_WRITE"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_if_match_mismatch.json",
+    "id": "router-golden:patch_if_match_mismatch",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_if_match_mismatch",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 409,
+    "storageOps": [
+      "getById",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 556
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_if_match_missing_record.json",
+    "id": "router-golden:patch_if_match_missing_record",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_if_match_missing_record",
+    "path": "/api/accounts/acc-404",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "getById",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 570
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_if_match_wildcard.json",
+    "id": "router-golden:patch_if_match_wildcard",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_if_match_wildcard",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 563
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_not_found.json",
+    "id": "router-golden:patch_not_found",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_not_found",
+    "path": "/api/accounts/acc-404",
+    "query": null,
+    "status": 404,
+    "storageOps": [
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 577
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_partial.json",
+    "id": "router-golden:patch_partial",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_partial",
+    "path": "/api/accounts/acc-2",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 534
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_relationships.json",
+    "id": "router-golden:patch_relationships",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_relationships",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 540
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_system_collection.json",
+    "id": "router-golden:patch_system_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_system_collection",
+    "path": "/api/ui-menus/menu-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "cache.evict",
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 599
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_unknown_collection.json",
+    "id": "router-golden:patch_unknown_collection",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_unknown_collection",
+    "path": "/api/nope/x",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 595
+  },
+  {
+    "errorCodes": [
+      "pattern"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_validation_error.json",
+    "id": "router-golden:patch_validation_error",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_validation_error",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 583
+  },
+  {
+    "errorCodes": [
+      "READ_ONLY_COLLECTION"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/put_read_only.json",
+    "id": "router-golden:put_read_only",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "put_read_only",
+    "path": "/api/audit-logs/log-1",
+    "query": null,
+    "status": 403,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 589
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/put_valid.json",
+    "id": "router-golden:put_valid",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "put_valid",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 200,
+    "storageOps": [
+      "update",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 528
+  },
+  {
+    "errorCodes": [
+      "NOT_FOUND"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/routing_five_segments.json",
+    "id": "router-golden:routing_five_segments",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "GET",
+    "name": "routing_five_segments",
+    "path": "/api/a/b/c/d/e",
+    "query": null,
+    "status": 404,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 883
+  },
+  {
+    "errorCodes": [
+      "METHOD_NOT_ALLOWED"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/routing_post_on_child_record_path.json",
+    "id": "router-golden:routing_post_on_child_record_path",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "routing_post_on_child_record_path",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 405,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 887
+  },
+  {
+    "errorCodes": [
+      "METHOD_NOT_ALLOWED"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/routing_post_on_record_path.json",
+    "id": "router-golden:routing_post_on_record_path",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "routing_post_on_record_path",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 405,
+    "storageOps": [],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 879
+  }
+]

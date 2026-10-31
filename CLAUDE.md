@@ -1,0 +1,113 @@
+# Kelta Next — Agent Guide (all `kn-*` repos)
+
+Kelta Next rebuilds today's Kelta (`kelta-io/kelta`, "the reference") as a Rust core plus
+modules and a micro-frontend shell. Every `kn-*` repo links here; each repo's own `CLAUDE.md`
+adds its package map, idioms and test commands. The plan is [`ROADMAP.md`](ROADMAP.md). If this
+guide and the code disagree, trust the code and fix this guide in the same PR.
+
+---
+
+## Operating procedure (every slice)
+
+1. **Find the slice spec** in `kn-dev/specs/<phase>/<slice>.md`. No spec, no code: the spec
+   comes first (see Spec workflow).
+2. **Read the inventory rows** it covers (`kn-dev/inventory/features.yaml`) and the contracts in
+   `kn-protocol`.
+3. **Build from the spec, the contracts and the tests.** Open the reference code only to answer
+   a question the spec leaves open; then fix the spec in the same PR.
+4. **Test.** Every rule in the spec's test map has a passing test: black-box rules in
+   `kn-acceptance`, internal rules as unit tests in the repo.
+5. **Update docs in the same PR**: the repo's `CLAUDE.md` / `.claude/docs/`, the spec's status
+   line, the inventory rows the slice turns green.
+6. **Verify** with the repo's `/verify` until fully green.
+7. **Commit + PR** (conventional commits). Security repos: never auto-merge.
+
+## Spec workflow
+
+- An **extractor** agent reads the inventory rows, the reference code, its docs and existing
+  specs, and writes the slice spec from [`specs/_template.md`](specs/_template.md) plus the new
+  acceptance tests.
+- The new acceptance tests must **pass on today's Kelta first**. A test that only passes on the
+  new stack proves nothing about parity.
+- Craig reviews the **spec**, not the Rust. Security slices also get the reviewer bot on the
+  spec.
+- An **implementer** agent, in a different session, builds the slice. The extractor and the
+  implementer are never the same session: reading Java and writing Rust in one head produces
+  Java in Rust syntax.
+
+---
+
+## Critical rules (do not violate)
+
+0. **Generic only.** Nothing tenant-, customer- or brand-specific in any repo: no special-cased
+   slugs, tables, flags, flows or prompts. Tenant needs are met by metadata; missing capability
+   = a generic feature. No tenant ids, hostnames, emails or account ids in any repo, even
+   private ones: these repos may go public, and redaction never cleans git history.
+1. **Nothing hardcoded: code is mechanism, everything else is data.** Litmus test for every PR:
+   *could two tenants want this different, or an operator want it changed without a deploy?*
+   If yes, it is metadata, a catalog entry or a setting with a seeded default.
+2. **Black-box compatible.** Same public surface as the reference: UI routes, `/api/…` paths,
+   JSON:API shapes, error envelope and codes, OIDC endpoints, MCP URLs, inbound webhook URLs,
+   NATS subjects external pollers use. Internals are free to differ.
+3. **Config changes broadcast.** A registry or cache of configuration mutates **only** inside a
+   `ConfigChanged` handler fed by NATS, so a one-pod refresh cannot compile. Same-pod
+   read-after-write is allowed only in addition to the broadcast.
+4. **Tenant isolation by type.** Tenant DB access takes a `TenantTx` (a transaction that ran
+   `SET LOCAL app.current_tenant_id`). Platform paths take a distinct `PlatformTx`. There is no
+   sentinel tenant and no "run as platform" helper. Cross-tenant work loops tenants explicitly.
+5. **Secrets are `Secret<T>`.** Server-only values (ciphertext, credential hashes, tokens) use a
+   type with no `Serialize` impl. Secrets are credentials in the vault, never settings.
+6. **No runtime magic.** No reflection, no conditional wiring, no native-image hints. Wiring is
+   explicit in `main()`. One typed bootstrap config struct (DB URL, NATS URL, master keys) is
+   validated at startup; a missing required value refuses to start. Every other knob is a
+   runtime setting.
+7. **One explicit router per service** with a route-table snapshot test. Edge routes come from
+   the registry, never a hand-kept list.
+8. **Every remote call has an enforced timeout**, and every event goes through the
+   transactional outbox. A crash between commit and publish must not lose an event.
+9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
+   code; Rust and TS types are generated from it.
+10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths,
+    `kn-files` presign): CODEOWNERS + required human review, never auto-merge. Auto-merge has
+    appeared on security PRs unasked before: check the PR ~10 minutes after creating it.
+
+## Pitfalls carried over from the reference
+
+Each of these cost a real incident or outage in today's Kelta. Most are impossible by
+construction here (rules 3–8); keep them that way.
+
+- A registry refreshed on one pod only → other pods serve stale config (rule 3).
+- A sentinel tenant id that matches no RLS policy → queries silently return zero rows (rule 4).
+- A secret stored in a plain field → served by every generic read path (rule 5).
+- A bean gated on a property supplied only as an env var → silently missing in native builds
+  (rule 6; there are no gated beans here).
+- A catch-all route registered under `/api` → shadows every more specific GET (rule 7).
+- A flow input read as `$.<key>` instead of `$.input.<key>` → one boundary shape only.
+- A flow `TimeoutSeconds` that is parsed but never enforced (rule 8).
+- An authenticated API call during UI bootstrap → a 401 there loops login on every tenant.
+- `switchIfEmpty` / "empty means not found" logic after a call that always completes empty on
+  success → decide on the lookup itself, and test the negative path.
+- "Ready" signals that lie (check counts before all checks register, rollout status with an old
+  pod still draining) → require zero pending and zero old-version instances, and re-verify.
+
+## Code conventions (Rust)
+
+Edition 2024, pinned `rust-toolchain.toml`, `[workspace.lints]` with `unsafe_code = "forbid"`.
+Hexagonal crates: domain traits, Postgres/NATS adapters. axum + tower-http on tokio; sqlx
+(offline-checked) for static SQL, sea-query for dynamic collection SQL. `thiserror` errors map
+to the JSON:API error envelope. `jiff` for time, `rust_decimal` for money, UUIDv7 for new ids.
+`tokio` `JoinSet` + `CancellationToken` for graceful shutdown. `tracing` + OTLP for traces, logs
+and metrics. Full library list: `ROADMAP.md` → Library picks.
+
+## Git rules
+
+- Never commit to `main`. Cut every branch from a freshly fetched `main`.
+- Branches `feature/…`, `fix/…`, `chore/…`, `docs/…`; conventional commits
+  (`<type>(<scope>): <description>`).
+- Before pushing a follow-up commit, check the PR is still open: a push after a squash-merge
+  never reaches `main`.
+
+## Cross-repo discipline
+
+Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The
+full-stack run always uses the pinned `distribution.yaml` in `kn-dev`.
