@@ -1,0 +1,12 @@
+## NATS 2.10
+server_version=2.10.29
+bucket_max_age: alive_2s_after_touch=true gone_3.6s_after_touch=true watcher_saw=["k:Put", "k:Put"] (an expiry notification would show as a Delete/Purge)
+ttl_header_without_allow_msg_ttl: accepted seq=3; present_after_2.5s=true (2.501904225s)
+per_key_bucket: create failed: limit markers not supported
+
+## NATS 2.11
+server_version=2.11.17
+bucket_max_age: alive_2s_after_touch=true gone_3.6s_after_touch=true watcher_saw=["k:Put", "k:Put"] (an expiry notification would show as a Delete/Purge)
+ttl_header_without_allow_msg_ttl: rejected: publish failed: per-message TTL is disabled (code 400, error code 10166); present_after_2.5s=false (2.502362851s)
+per_key_bucket: created; server reports allow_msg_ttl=true subject_delete_marker_ttl=Some(1s)
+per_key_ttl: create_with_ttl=Ok("ok")/Ok("ok") 2s-key present_at_1s=true present_at_3.5s=false 30s-key present_at_3.5s=true watcher_saw=["s:Put", "l:Put", "s:Purge"]

@@ -1,0 +1,53 @@
+2.10 bucket, c=1, 10k stored: read found 2000/2000; stale CAS conflicts=true; listed 2000 sessions; revoked key read back absent=true; sign-out-everywhere ended 1000 (expected 1000)
+2.10 bucket, c=32, 10k stored: read found 5000/5000; stale CAS conflicts=true; listed 5000 sessions; revoked key read back absent=true; sign-out-everywhere ended 2500 (expected 2500)
+revoke-preload: 100000 markers in 2.899681254s
+cold start (100k markers): synced=true after_ms=581 entries=100000
+cold start (100k markers): synced=true after_ms=574 entries=100000
+cold start (100k markers): synced=true after_ms=583 entries=100000
+join-leave: r2 kill -9 at t=180007 ms
+outage: NATS killed at 1793441585331, started at 1793441600334 (15003 ms)
+2.11 per-key TTL, c=1, 10k stored: read found 2000/2000; stale CAS conflicts=true; listed 2000 sessions; revoked key read back absent=true; sign-out-everywhere ended 1000 (expected 1000)
+overload 2x, sync / tbig (100/s): worst steady-state error -0.3 %
+overload 2x, sync / tsmall (5.78/s): worst steady-state error -1.2 %
+overload 2x, sync: PASS
+overload 2x, static 1/N (baseline) / tbig (100/s): worst steady-state error -13.9 %
+overload 2x, static 1/N (baseline) / tsmall (5.78/s): worst steady-state error -15.9 %
+overload 2x, static 1/N (baseline): n/a (baseline)
+overload 2x, local (baseline) / tbig (100/s): worst steady-state error +60.9 %
+overload 2x, local (baseline) / tsmall (5.78/s): worst steady-state error +65.2 %
+overload 2x, local (baseline): n/a (baseline)
+near 1.2x, sync / tbig (100/s): worst steady-state error +0.2 %
+near 1.2x, sync / tsmall (5.78/s): worst steady-state error -2.7 %
+near 1.2x, sync: PASS
+near 1.2x, static 1/N (baseline) / tbig (100/s): worst steady-state error -31.9 %
+near 1.2x, static 1/N (baseline) / tsmall (5.78/s): worst steady-state error -29.3 %
+near 1.2x, static 1/N (baseline): n/a (baseline)
+under 0.8x, sync / tbig (100/s): worst steady-state error +0.0 %
+under 0.8x, sync / tsmall (5.78/s): worst steady-state error -3.5 %
+under 0.8x, sync: PASS
+per-user + per-IP + exempt, sync / hammer user (3x tenant) -> 0.9 x tenant: worst steady-state error -0.0 %
+per-user + per-IP + exempt, sync / quiet user b (5/s): worst steady-state error +0.0 %
+per-user + per-IP + exempt, sync / quiet user c (2/s): worst steady-state error +0.0 %
+per-user + per-IP + exempt, sync / tenant total: worst steady-state error -2.8 %
+per-user + per-IP + exempt, sync / per-IP /api/webhooks (4x): worst steady-state error +0.3 %
+per-user + per-IP + exempt, sync / exempt CIDR (6x): worst steady-state error +0.0 %
+per-user + per-IP + exempt, sync: PASS
+lockout regression 10x, sync / tsmall hammered 10x: worst steady-state error +0.3 %
+lockout regression 10x, sync / trickle after the hammer stops: worst steady-state error +0.0 %
+lockout regression 10x, sync: PASS
+burst (window burst), sync / burst of 3 x window (idle buckets): worst steady-state error -6.7 %
+burst (window burst), sync / steady 2x after the burst: worst steady-state error -1.4 %
+burst (window burst), sync: PASS
+burst (window burst), local (baseline) / burst of 3 x window (idle buckets): worst steady-state error +87.6 %
+burst (window burst), local (baseline) / steady 2x after the burst: worst steady-state error +67.1 %
+burst (window burst), local (baseline): n/a (baseline)
+join/leave/crash 1.5x, sync / tbig (100/s): worst steady-state error -0.7 %
+join/leave/crash 1.5x, sync / tsmall (5.78/s): worst steady-state error -1.4 %
+join/leave/crash 1.5x, sync: PASS
+NATS outage 70-85 s + demand shift at 75 s, sync / tbig (100/s): worst steady-state error -0.1 %
+NATS outage 70-85 s + demand shift at 75 s, sync / tsmall (5.78/s): worst steady-state error -0.0 %
+NATS outage 70-85 s + demand shift at 75 s, sync / tbig during outage + shift (70-100 s): worst steady-state error +0.0 %
+NATS outage 70-85 s + demand shift at 75 s, sync: PASS
+NATS outage 70-85 s, steady 1.5x, sync / tbig (100/s): worst steady-state error -0.1 %
+NATS outage 70-85 s, steady 1.5x, sync / tsmall (5.78/s): worst steady-state error -0.6 %
+NATS outage 70-85 s, steady 1.5x, sync: PASS
