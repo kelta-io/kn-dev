@@ -1,0 +1,44 @@
+repo/executor-test/infinite-loop
+  graalvm          1411 ms  Script execution timed out after 1 seconds
+  wasmtime+javy    1016 ms  Script execution timed out after 1 seconds
+  rquickjs         1001 ms  Script execution timed out after 1 seconds
+limit/infinite-loop
+  graalvm          1391 ms  Script execution timed out after 1 seconds
+  wasmtime+javy    1009 ms  Script execution timed out after 1 seconds
+  rquickjs         1001 ms  Script execution timed out after 1 seconds
+limit/infinite-loop-catch
+  graalvm          1395 ms  Script execution timed out after 1 seconds
+  wasmtime+javy    1009 ms  Script execution timed out after 1 seconds
+  rquickjs         1001 ms  Script execution timed out after 1 seconds
+limit/infinite-loop-in-finally
+  graalvm          1410 ms  Script execution timed out after 1 seconds
+  wasmtime+javy    1012 ms  Script execution timed out after 1 seconds
+  rquickjs         1001 ms  Script execution timed out after 1 seconds
+limit/infinite-loop-in-promise-job
+  graalvm          1404 ms  Script execution timed out after 1 seconds
+  wasmtime+javy    1010 ms  Script execution timed out after 1 seconds
+  rquickjs         1001 ms  Script execution timed out after 1 seconds
+limit/deep-recursion
+  graalvm           481 ms  Script error: RangeError: Maximum call stack size exceeded
+  wasmtime+javy       1 ms  Script error: RangeError: Maximum call stack size exceeded
+  rquickjs            1 ms  Script error: RangeError: Maximum call stack size exceeded
+limit/deep-recursion-in-tostring
+  graalvm           466 ms  Script error: RangeError: Maximum call stack size exceeded
+  wasmtime+javy       0 ms  Script error: RangeError: Maximum call stack size exceeded
+  rquickjs            1 ms  Script error: RangeError: Maximum call stack size exceeded
+limit/memory-bomb-array
+  graalvm          5027 ms  Script error: Java heap space
+  wasmtime+javy     126 ms  Script error: memory limit exceeded (64 MiB)
+  rquickjs           98 ms  Script error: memory limit exceeded (64 MiB)
+limit/memory-bomb-string
+  graalvm           447 ms  Script error: RangeError: Invalid string length
+  wasmtime+javy       0 ms  Script error: RangeError: Invalid string length
+  rquickjs            1 ms  Script error: RangeError: Invalid string length
+limit/memory-bomb-object
+  graalvm          6054 ms  Script error: Java heap space
+  wasmtime+javy     598 ms  Script error: memory limit exceeded (64 MiB)
+  rquickjs          233 ms  Script error: memory limit exceeded (64 MiB)
+limit/catch-oom-and-continue
+  graalvm          5125 ms  Script error: Java heap space
+  wasmtime+javy     127 ms  Script error: memory limit exceeded (64 MiB)
+  rquickjs           83 ms  {"result":"survived"}

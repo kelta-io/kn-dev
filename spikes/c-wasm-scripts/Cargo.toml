@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/kn-script-api",
+    "crates/kn-script-wasm",
+    "crates/kn-script-quickjs",
+    "crates/kn-script-spike",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "unbounded_depth"] }
+thiserror = "2"
+getrandom = "0.3"
+wasmtime = "50.0.1"
+wasmtime-wasi = "50.0.1"
+rquickjs = "0.14.0"
+kn-script-api = { path = "crates/kn-script-api" }
+kn-script-wasm = { path = "crates/kn-script-wasm" }
+kn-script-quickjs = { path = "crates/kn-script-quickjs" }
+
+[profile.release]
+debug = 1
