@@ -119,7 +119,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "system-collection:global-picklists"
@@ -144,7 +144,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: partial
   owns:
     - "system-collection:record-types"
@@ -165,7 +165,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "system-collection:validation-rules"
@@ -185,7 +185,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/collections/{name}/unique-constraints"
@@ -203,7 +203,7 @@
   decision: change
   decisionSource: draft
   why: "collection/field version tables generalize to metadata history + diff + one-click revert for every system collection (metadata contract #5)"
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "system-collection:collection-versions"
@@ -222,7 +222,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/metadata/graph"
@@ -432,7 +432,7 @@
   decision: change
   decisionSource: draft
   why: "include results are Redis-cached today; Redis is dropped (ROADMAP Infrastructure), so includes are recomputed or cached in-process with ConfigChanged invalidation"
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null }
@@ -448,7 +448,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/{parentName}/{parentId}/{childName}"
@@ -470,7 +470,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:POST /api/operations"
@@ -487,7 +487,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/{collection}/_changes"
@@ -504,7 +504,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/{collectionName}/aggregate"
@@ -539,7 +539,7 @@
   decision: port
   decisionSource: draft
   why: ""
-  target: { repo: kn-core, phase: 1 }
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/docs"

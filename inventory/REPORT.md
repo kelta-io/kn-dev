@@ -104,8 +104,8 @@ Test kinds linked from `tests`:
 | Phase | Rows | port | change | later | Repos |
 |---|---:|---:|---:|---:|---|
 | 0 | 9 | 7 | 2 | 0 | kn-dev 9 |
-| 1 | 55 | 34 | 21 | 0 | kn-core 36, kn-identity 7, kn-shell 6, kn-edge 5, kn-sdk-web 1 |
-| 2 | 65 | 45 | 20 | 0 | kn-core 48, kn-edge 7, kn-shell 5, kn-notify 4, kn-sdk-web 1 |
+| 1 | 43 | 24 | 19 | 0 | kn-core 24, kn-identity 7, kn-shell 6, kn-edge 5, kn-sdk-web 1 |
+| 2 | 77 | 55 | 22 | 0 | kn-core 60, kn-edge 7, kn-shell 5, kn-notify 4, kn-sdk-web 1 |
 | 3 | 28 | 18 | 10 | 0 | kn-core 27, kn-notify 1 |
 | 4 | 12 | 3 | 9 | 0 | kn-core 8, kn-billing 3, kn-sdk-web 1 |
 | 5 | 67 | 54 | 13 | 0 | kn-identity 16, kn-observability 12, kn-mcp 10, kn-cli 9, kn-ai 7, kn-files 5, kn-notify 4, kn-core 3, kn-webhooks 1 |
@@ -353,12 +353,6 @@ None.
 |---|---|---:|---|---:|---:|
 | `core.events.record-change-events` | core.events | 1 | complete | 0 | 0 |
 | `core.identity-data.me` | core.identity-data | 1 | complete | 4 | 0 |
-| `core.metadata.dependency-graph` | core.metadata | 1 | complete | 4 | 0 |
-| `core.metadata.schema-history` | core.metadata | 1 | complete | 1 | 0 |
-| `core.query.aggregate` | core.query | 1 | complete | 2 | 0 |
-| `core.query.atomic-operations` | core.query | 1 | complete | 2 | 0 |
-| `core.query.changes-feed` | core.query | 1 | complete | 1 | 0 |
-| `core.query.openapi` | core.query | 1 | complete | 3 | 0 |
 | `core.settings.tenant-settings` | core.settings | 1 | complete | 0 | 1 |
 | `edge.route-authz` | edge | 1 | complete | 0 | 0 |
 | `edge.security-headers` | edge | 1 | complete | 0 | 0 |
@@ -369,6 +363,12 @@ None.
 | `core.authz.permission-tester` | core.authz | 2 | complete | 1 | 0 |
 | `core.formula.auto-number` | core.formula | 2 | complete | 0 | 0 |
 | `core.formula.formula-fields` | core.formula | 2 | complete | 0 | 0 |
+| `core.metadata.dependency-graph` | core.metadata | 2 | complete | 4 | 0 |
+| `core.metadata.schema-history` | core.metadata | 2 | complete | 1 | 0 |
+| `core.query.aggregate` | core.query | 2 | complete | 2 | 0 |
+| `core.query.atomic-operations` | core.query | 2 | complete | 2 | 0 |
+| `core.query.changes-feed` | core.query | 2 | complete | 1 | 0 |
+| `core.query.openapi` | core.query | 2 | complete | 3 | 0 |
 | `core.tenancy.config-health` | core.tenancy | 2 | complete | 2 | 1 |
 | `core.tenancy.custom-domains` | core.tenancy | 2 | complete | 4 | 0 |
 | `core.ui-meta.layout-assignments` | core.ui-meta | 2 | complete | 0 | 0 |

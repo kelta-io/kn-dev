@@ -18,6 +18,7 @@ is changed in the spec with a note, in the same PR.
 
 ## Index
 
-| Phase | Slice | Status |
+| Phase | Slices | Status |
 |---|---|---|
-| — | none yet | — |
+| [p0](p0/README.md) | Phase 0 spikes a–l | in progress |
+| [p1](p1/README.md) | 01–12 walking skeleton | slice list drafted; no spec written yet |

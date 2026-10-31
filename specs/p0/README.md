@@ -12,7 +12,7 @@ fallback). A "no" changes the design before Phase 1 starts.
 | # | Spike | Pass criterion | Fallback | Result |
 |---|---|---|---|---|
 | a | dynamic SQL + `TenantTx` RLS | RLS suite green, no sentinel path | — (blocking) | ✅ PASS — 47 checks direct + PgBouncer tx mode; binding +38 µs p50; forces explicit `tenant_id` predicate, fail-closed platform role, per-tx `statement_timeout` ([RESULT](../../spikes/a-tenant-tx/RESULT.md)) |
-| b | Cedar replaces Cerbos | same allow/deny as the `CerbosGeneratedPolicyIT` goldens + prod profiles; CEL rules translate or run in the post-check; partial evaluation yields a SQL predicate for owner scope + sharing | Cerbos sidecar behind the same `core-authz` trait | — |
+| b | Cedar replaces Cerbos | same allow/deny as the `CerbosGeneratedPolicyIT` goldens + prod profiles; CEL rules translate or run in the post-check; partial evaluation yields a SQL predicate for owner scope + sharing | Cerbos sidecar behind the same `core-authz` trait | 🟡 synthetic half PASS — 49,176/49,430 rows agree with a real Cerbos 0.40 PDP, all 254 diffs explained (mostly reference bugs); 96/96 goldens; 38/50 CEL shapes → Cedar, 8 via `cel` post-check; partial eval → SQL matched 18/18 list queries; 53 µs p50 vs 4.5 ms local Cerbos; prod-profile half pending a prod clone ([RESULT](../../spikes/b-cedar/RESULT.md)) |
 | c | wasmtime + javy | every prod script gives the same output as GraalVM; p99 cold start < 5 ms | `rquickjs` in-process | — |
 | d | formula WASM | passes the `@kelta/formula` vectors and the server evaluator's tests | — (blocking) | — |
 | e | OIDC provider skeleton | OIDF basic + config profiles pass | extend timebox (Rust stays) | — |

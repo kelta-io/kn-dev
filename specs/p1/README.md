@@ -1,0 +1,27 @@
+# Phase 1 — Walking skeleton
+
+Scope and gate: `ROADMAP.md` → Phases → Phase 1. Every slice below gets its spec from
+[`../_template.md`](../_template.md) just before it is built (extractor ≠ implementer). Inventory
+rows are the `target.phase: 1` rows of `inventory/features.yaml`.
+
+**Gate:** auth login/logout/unauthorized/real-sign-in/workspaces, collections-crud,
+collection-wizard, collection-fields, record-crud, record-list (~35 e2e cases) + router goldens
+for CRUD, green twice in a row on **both** topologies (all-in-one and split).
+
+| # | Slice | Repo | Inventory rows | Depends on | Spec |
+|---|---|---|---|---|---|
+| 01 | Workspace skeleton: bootstrap config, explicit wiring, health + graceful shutdown, all-in-one and split binaries, CI template, route-table snapshot test | kn-core, kn-dev | `platform-ops.health-shutdown` | — | ⚪ |
+| 02 | `kn-db`: `TenantTx`/`PlatformTx`, fail-closed platform role, per-tx `statement_timeout`, explicit tenant predicate, baseline schema copied from the reference, migrate job | kn-sdk-rust, kn-core | `core.storage.rls`, `core.storage.migrate-job` | 01 · spike a | ⚪ |
+| 03 | Kernel metamodel + core metadata package loader; metadata contract items 1, 2, 5, 6, 8 as framework (validators, generic CRUD, history, broadcast, provenance) | kn-core | `core.metadata.system-collections-package`, `core.metadata.field-types` | 02 | ⚪ |
+| 04 | Settings service: definitions, values, precedence, cache + NATS invalidation | kn-core | `core.settings.tenant-settings`, `core.settings.platform-properties` | 03 | ⚪ |
+| 05 | Transactional outbox + `ConfigChanged` broadcast + record-change events | kn-core | `core.events.record-change-events`, `core.events.config-broadcast`, `core.events.subscription-infra` | 02 · spike j | ⚪ |
+| 06 | Tenants, users, `/api/me` | kn-core | `core.tenancy.tenants`, `core.identity-data.users`, `core.identity-data.me` | 03 | ⚪ |
+| 07 | Collections, fields (basic types), relationships, DDL + reconcile, schema migrations, wizard API | kn-core | `core.metadata.collections`, `core.metadata.collection-wizard`, `core.metadata.fields`, `core.metadata.relationships`, `core.storage.physical-ddl`, `core.storage.schema-migrations` | 03, 05 | ⚪ |
+| 08 | JSON:API record CRUD, list query (filters, sort, pagination clamps), optimistic locking, error envelope, system-collection cache; router goldens for CRUD | kn-core | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.query.error-envelope`, `core.query.system-collection-cache` | 07 | ⚪ |
+| 09a | Identity core (security): OIDC auth code + PKCE, password login with today's form markup, test-only direct login behind a setting, bootstrap admin | kn-identity | `identity.oidc-provider`, `identity.password-login`, `identity.direct-login`, `identity.bootstrap-admin` | 06 | ⚪ |
+| 09b | Identity sessions (security): refresh-token rotation, sessions + sign-out revocation, password change | kn-identity | `identity.refresh-rotation`, `identity.sessions-signout`, `identity.password-change` | 09a · spike h | ⚪ |
+| 10 | Edge (security): Pingora; tenant resolution, JWT + PAT auth, routing from the registry, Cedar route check, security headers | kn-edge | `edge.tenant-resolution`, `edge.jwt-auth`, `edge.routing`, `edge.route-authz`, `edge.security-headers` | 06, 09a · spikes b, h, i | ⚪ |
+| 11 | Catalog v0 + shell: runtime router fed by seeded `ui-routes` (read-only), login pages, setup hub, collection + record pages, resource browser, end-user shell | kn-sdk-web, kn-shell | `sdk.components`, `shell.routing`, `shell.login-pages`, `shell.setup-hub`, `shell.record-pages`, `shell.resource-browser`, `shell.end-user-shell` | 08, 10 | ⚪ |
+| 12 | Gate run: Phase 1 suites on both topologies, twice; parity report v1 | kn-acceptance | — | all | ⚪ |
+
+Security slices (09a, 09b, 10) are never auto-merged and get the reviewer bot on the spec.
