@@ -1,0 +1,37 @@
+{
+  "_comment": "Exactly the fixture of CerbosPolicyGeneratorTest.GoldenFixtureTests (reference snapshot ef8810964); the oracle must reproduce the golden files byte-for-byte (as JSON trees).",
+  "tenantId": "tenant-golden",
+  "collections": [
+    {"id": "col-a", "name": "accounts", "fields": [
+      {"name": "status", "type": "PICKLIST"}
+    ]},
+    {"id": "col-b", "name": "bookings", "fields": [
+      {"name": "status", "type": "PICKLIST"}
+    ]},
+    {"id": "col-c", "name": "contacts", "fields": [
+      {"name": "status", "type": "PICKLIST"}
+    ]}
+  ],
+  "profiles": [
+    {"id": "admin-profile", "name": "Admin",
+     "systemPermissions": {"VIEW_ALL_DATA": true, "MODIFY_ALL_DATA": true},
+     "objectPermissions": {"col-a": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true}}},
+    {"id": "editor-profile", "name": "Editor",
+     "objectPermissions": {
+       "col-a": {"canCreate": false, "canRead": true, "canEdit": true, "canDelete": false},
+       "col-b": {"canRead": true}}},
+    {"id": "viewer-profile", "name": "Viewer", "systemPermissions": {"VIEW_ALL_DATA": true}},
+    {"id": "nobody-profile", "name": "Nobody"},
+    {"id": "module-profile", "name": "Module: Acme Sync (1a2b3c4d)",
+     "systemPermissions": {"API_ACCESS": true},
+     "objectPermissions": {"col-b": {"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false}}}
+  ],
+  "customRules": [
+    {"id": "rule-locked", "profileId": "editor-profile", "collectionId": "col-a", "action": "edit",
+     "effect": "EFFECT_DENY", "condition": {"expression": "R.attr.status == \"locked\""}, "enabled": true},
+    {"id": "rule-disabled", "profileId": "editor-profile", "collectionId": "col-a", "action": "delete",
+     "effect": "EFFECT_ALLOW", "condition": {"expression": "true"}, "enabled": false},
+    {"id": "rule-own", "profileId": "editor-profile", "collectionId": "col-b", "action": "edit",
+     "effect": "EFFECT_ALLOW", "condition": {"expression": "R.attr.createdBy == P.attr.userId"}, "enabled": true}
+  ]
+}

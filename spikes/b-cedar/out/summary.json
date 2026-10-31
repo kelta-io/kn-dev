@@ -1,0 +1,160 @@
+{
+  "translate": {
+    "rows": 49430,
+    "agree": 49176,
+    "mismatch": 254,
+    "goldenItAgree": "96/96",
+    "byCause": [
+      {
+        "cause": "deviation r13: top-level ||/?: escapes the reference's unparenthesized collection guard (the rule also applies to other collections there); Cedar confines it to its collection",
+        "rows": 1,
+        "scopes": {
+          "tenant-r13 Allow->Deny": 1
+        }
+      },
+      {
+        "cause": "deviation r18: top-level ||/?: escapes the reference's unparenthesized collection guard (the rule also applies to other collections there); Cedar confines it to its collection",
+        "rows": 1,
+        "scopes": {
+          "tenant-r18 Allow->Deny": 1
+        }
+      },
+      {
+        "cause": "deviation r34: effect 'deny' compiled to forbid; the reference generator emits EFFECT_ALLOW for it",
+        "rows": 5,
+        "scopes": {
+          "tenant-r34 Allow->Deny": 5
+        }
+      },
+      {
+        "cause": "deviation r47: top-level ||/?: escapes the reference's unparenthesized collection guard (the rule also applies to other collections there); Cedar confines it to its collection",
+        "rows": 4,
+        "scopes": {
+          "tenant-r47 Allow->Deny": 4
+        }
+      },
+      {
+        "cause": "deviation x-ui-deny: effect 'deny' compiled to forbid; the reference generator emits EFFECT_ALLOW for it",
+        "rows": 4,
+        "scopes": {
+          "tenant-ext Allow->Deny": 4
+        }
+      },
+      {
+        "cause": "reference: invalid CEL in rule r33 makes the PDP fail every record check of the tenant",
+        "rows": 96,
+        "scopes": {
+          "tenant-r33 Deny->Allow": 96
+        }
+      },
+      {
+        "cause": "reference: invalid CEL in rule r38 makes the PDP fail every record check of the tenant",
+        "rows": 96,
+        "scopes": {
+          "tenant-r38 Deny->Allow": 96
+        }
+      },
+      {
+        "cause": "typed attribute: beyond 4 dp (rounded)",
+        "rows": 5,
+        "scopes": {
+          "tenant-r10 Allow->Deny": 5
+        }
+      },
+      {
+        "cause": "typed attribute: outside decimal range, value type differs from field type, non-integer in INTEGER field, value type differs from field type",
+        "rows": 15,
+        "scopes": {
+          "tenant-r05 Allow->Deny": 5,
+          "tenant-r10 Allow->Deny": 5,
+          "tenant-r39 Allow->Deny": 5
+        }
+      },
+      {
+        "cause": "typed attribute: value type differs from field type, value type differs from field type, value type differs from field type, value type differs from field type, value type differs from field type, value type differs from field type",
+        "rows": 10,
+        "scopes": {
+          "tenant-r05 Allow->Deny": 5,
+          "tenant-r10 Allow->Deny": 5
+        }
+      },
+      {
+        "cause": "undeclared action record:approve: a `*` rule matches any action in Cerbos; Cedar's action set is the platform vocabulary",
+        "rows": 17,
+        "scopes": {
+          "tenant-ext Allow->Deny": 2,
+          "tenant-r35 Allow->Deny": 15
+        }
+      }
+    ],
+    "validationErrors": [],
+    "derivedCelDiffs": []
+  },
+  "cel": {
+    "rows": 49430,
+    "agree": 49206,
+    "mismatch": 224,
+    "goldenItAgree": "96/96",
+    "byCause": [
+      {
+        "cause": "deviation r13: top-level ||/?: escapes the reference's unparenthesized collection guard (the rule also applies to other collections there); Cedar confines it to its collection",
+        "rows": 1,
+        "scopes": {
+          "tenant-r13 Allow->Deny": 1
+        }
+      },
+      {
+        "cause": "deviation r18: top-level ||/?: escapes the reference's unparenthesized collection guard (the rule also applies to other collections there); Cedar confines it to its collection",
+        "rows": 1,
+        "scopes": {
+          "tenant-r18 Allow->Deny": 1
+        }
+      },
+      {
+        "cause": "deviation r34: effect 'deny' compiled to forbid; the reference generator emits EFFECT_ALLOW for it",
+        "rows": 5,
+        "scopes": {
+          "tenant-r34 Allow->Deny": 5
+        }
+      },
+      {
+        "cause": "deviation r47: top-level ||/?: escapes the reference's unparenthesized collection guard (the rule also applies to other collections there); Cedar confines it to its collection",
+        "rows": 4,
+        "scopes": {
+          "tenant-r47 Allow->Deny": 4
+        }
+      },
+      {
+        "cause": "deviation x-ui-deny: effect 'deny' compiled to forbid; the reference generator emits EFFECT_ALLOW for it",
+        "rows": 4,
+        "scopes": {
+          "tenant-ext Allow->Deny": 4
+        }
+      },
+      {
+        "cause": "reference: invalid CEL in rule r33 makes the PDP fail every record check of the tenant",
+        "rows": 96,
+        "scopes": {
+          "tenant-r33 Deny->Allow": 96
+        }
+      },
+      {
+        "cause": "reference: invalid CEL in rule r38 makes the PDP fail every record check of the tenant",
+        "rows": 96,
+        "scopes": {
+          "tenant-r38 Deny->Allow": 96
+        }
+      },
+      {
+        "cause": "undeclared action record:approve: a `*` rule matches any action in Cerbos; Cedar's action set is the platform vocabulary",
+        "rows": 17,
+        "scopes": {
+          "tenant-ext Allow->Deny": 2,
+          "tenant-r35 Allow->Deny": 15
+        }
+      }
+    ],
+    "validationErrors": [],
+    "derivedCelDiffs": []
+  }
+}
