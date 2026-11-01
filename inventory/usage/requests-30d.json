@@ -6,7 +6,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/{collectionName}",
-      "requests": 764687,
+      "requests": 780618,
       "endpoints": [
         "endpoint:worker:GET /api/{collectionName}"
       ]
@@ -16,7 +16,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/{collectionName}/{id}",
-      "requests": 135140,
+      "requests": 137526,
       "endpoints": [
         "endpoint:worker:GET /api/{collectionName}/{id}"
       ]
@@ -26,7 +26,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/internal/tenants/slug-map",
-      "requests": 43839,
+      "requests": 43942,
       "endpoints": [
         "endpoint:worker:GET /internal/tenants/slug-map"
       ]
@@ -34,9 +34,19 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
+      "method": "PATCH",
+      "uri": "/api/{collectionName}/{id}",
+      "requests": 43070,
+      "endpoints": [
+        "endpoint:worker:PATCH /api/{collectionName}/{id}"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
       "method": "GET",
       "uri": "/internal/user-identity",
-      "requests": 36128,
+      "requests": 36303,
       "endpoints": [
         "endpoint:worker:GET /internal/user-identity"
       ]
@@ -46,7 +56,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/modules",
-      "requests": 21312,
+      "requests": 23122,
       "endpoints": [
         "endpoint:worker:GET /api/modules"
       ]
@@ -56,7 +66,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/me/permissions",
-      "requests": 19834,
+      "requests": 21503,
       "endpoints": [
         "endpoint:worker:GET /api/me/permissions"
       ]
@@ -66,7 +76,7 @@
       "service": "worker",
       "method": "POST",
       "uri": "/api/{collectionName}",
-      "requests": 17192,
+      "requests": 18087,
       "endpoints": [
         "endpoint:worker:POST /api/{collectionName}"
       ]
@@ -76,7 +86,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/me/identity",
-      "requests": 15836,
+      "requests": 17614,
       "endpoints": [
         "endpoint:worker:GET /api/me/identity"
       ]
@@ -86,7 +96,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/chat/conversations",
-      "requests": 11951,
+      "requests": 12311,
       "endpoints": [
         "endpoint:worker:GET /api/chat/conversations"
       ]
@@ -96,7 +106,7 @@
       "service": "worker",
       "method": "DELETE",
       "uri": "/api/{collectionName}/{id}",
-      "requests": 9184,
+      "requests": 10026,
       "endpoints": [
         "endpoint:worker:DELETE /api/{collectionName}/{id}"
       ]
@@ -106,19 +116,9 @@
       "service": "worker",
       "method": "POST",
       "uri": "/internal/tokens/{tokenHash}/last-used",
-      "requests": 8781,
+      "requests": 9717,
       "endpoints": [
         "endpoint:worker:POST /internal/tokens/{tokenHash}/last-used"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "PATCH",
-      "uri": "/api/{collectionName}/{id}",
-      "requests": 6163,
-      "endpoints": [
-        "endpoint:worker:PATCH /api/{collectionName}/{id}"
       ]
     },
     {
@@ -126,7 +126,7 @@
       "service": "gateway",
       "method": "GET",
       "uri": "/ws/realtime",
-      "requests": 5516,
+      "requests": 5969,
       "endpoints": [
         "endpoint:gateway:GET /ws/realtime"
       ]
@@ -136,7 +136,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/metrics/query",
-      "requests": 5009,
+      "requests": 5459,
       "endpoints": [
         "endpoint:worker:GET /api/metrics/query"
       ]
@@ -146,7 +146,7 @@
       "service": "worker",
       "method": "POST",
       "uri": "/api/dashboards/{dashboardId}/components/{componentId}/data",
-      "requests": 4779,
+      "requests": 4940,
       "endpoints": [
         "endpoint:worker:POST /api/dashboards/{dashboardId}/components/{componentId}/data"
       ]
@@ -156,7 +156,7 @@
       "service": "worker",
       "method": "POST",
       "uri": "/api/{parentName}/{parentId}/{childName}",
-      "requests": 4524,
+      "requests": 4922,
       "endpoints": [
         "endpoint:worker:POST /api/{parentName}/{parentId}/{childName}"
       ]
@@ -166,7 +166,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/internal/domains/resolve",
-      "requests": 4214,
+      "requests": 4277,
       "endpoints": [
         "endpoint:worker:GET /internal/domains/resolve"
       ]
@@ -176,7 +176,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/me/tokens/validate/{tokenHash}",
-      "requests": 3594,
+      "requests": 3660,
       "endpoints": [
         "endpoint:worker:GET /api/me/tokens/validate/{tokenHash}"
       ]
@@ -186,7 +186,7 @@
       "service": "mcp",
       "method": "POST",
       "uri": "/{tenantSlug:[a-z][a-z0-9-]+}/mcp/{profile:user|admin}",
-      "requests": 2905,
+      "requests": 3006,
       "endpoints": [
         "endpoint:mcp:POST /{tenantSlug}/mcp/{profile}"
       ]
@@ -196,7 +196,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/me/notifications",
-      "requests": 1561,
+      "requests": 1937,
       "endpoints": [
         "endpoint:worker:GET /api/me/notifications"
       ]
@@ -205,8 +205,28 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
+      "uri": "/api/{collectionName}/latest",
+      "requests": 1311,
+      "endpoints": [
+        "endpoint:worker:GET /api/{collectionName}/latest"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/{collectionName}/aggregate",
+      "requests": 1304,
+      "endpoints": [
+        "endpoint:worker:GET /api/{collectionName}/aggregate"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
       "uri": "/api/superset/dashboards",
-      "requests": 953,
+      "requests": 1022,
       "endpoints": [
         "endpoint:worker:GET /api/superset/dashboards"
       ]
@@ -216,7 +236,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/metrics/endpoints",
-      "requests": 675,
+      "requests": 734,
       "endpoints": [
         "endpoint:worker:GET /api/metrics/endpoints"
       ]
@@ -225,8 +245,18 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
+      "uri": "/internal/tenants/{tenantId}/guest-profile",
+      "requests": 677,
+      "endpoints": [
+        "endpoint:worker:GET /internal/tenants/{tenantId}/guest-profile"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
       "uri": "/api/metrics/summary",
-      "requests": 613,
+      "requests": 666,
       "endpoints": [
         "endpoint:worker:GET /api/metrics/summary"
       ]
@@ -236,7 +266,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/metrics/errors",
-      "requests": 590,
+      "requests": 646,
       "endpoints": [
         "endpoint:worker:GET /api/metrics/errors"
       ]
@@ -245,18 +275,8 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/{collectionName}/latest",
-      "requests": 546,
-      "endpoints": [
-        "endpoint:worker:GET /api/{collectionName}/latest"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "GET",
       "uri": "/api/approvals/lock-status",
-      "requests": 543,
+      "requests": 603,
       "endpoints": [
         "endpoint:worker:GET /api/approvals/lock-status"
       ]
@@ -266,7 +286,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/approvals/status",
-      "requests": 541,
+      "requests": 603,
       "endpoints": [
         "endpoint:worker:GET /api/approvals/status"
       ]
@@ -275,28 +295,8 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/{collectionName}/aggregate",
-      "requests": 541,
-      "endpoints": [
-        "endpoint:worker:GET /api/{collectionName}/aggregate"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "GET",
-      "uri": "/internal/tenants/{tenantId}/guest-profile",
-      "requests": 509,
-      "endpoints": [
-        "endpoint:worker:GET /internal/tenants/{tenantId}/guest-profile"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "GET",
       "uri": "/api/flows/record-executions",
-      "requests": 432,
+      "requests": 478,
       "endpoints": [
         "endpoint:worker:GET /api/flows/record-executions"
       ]
@@ -306,7 +306,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/email/logs",
-      "requests": 420,
+      "requests": 470,
       "endpoints": [
         "endpoint:worker:GET /api/email/logs"
       ]
@@ -316,7 +316,7 @@
       "service": "auth",
       "method": "GET",
       "uri": "/login",
-      "requests": 348,
+      "requests": 293,
       "endpoints": [
         "endpoint:auth:GET /login"
       ]
@@ -326,7 +326,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/pages/{slug}/render",
-      "requests": 284,
+      "requests": 291,
       "endpoints": [
         "endpoint:worker:GET /api/pages/{slug}/render"
       ]
@@ -336,7 +336,7 @@
       "service": "worker",
       "method": "PUT",
       "uri": "/api/collections/{collectionName}/layouts/{layoutName}/tree",
-      "requests": 276,
+      "requests": 289,
       "endpoints": [
         "endpoint:worker:PUT /api/collections/{collectionName}/layouts/{layoutName}/tree"
       ]
@@ -346,7 +346,7 @@
       "service": "worker",
       "method": "GET",
       "uri": "/api/_search",
-      "requests": 190,
+      "requests": 191,
       "endpoints": [
         "endpoint:worker:GET /api/_search"
       ]
@@ -364,6 +364,16 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
+      "method": "POST",
+      "uri": "/api/ui-pages/validate",
+      "requests": 103,
+      "endpoints": [
+        "endpoint:worker:POST /api/ui-pages/validate"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
       "method": "GET",
       "uri": "/api/flows/{flowId}/flow-executions",
       "requests": 99,
@@ -374,11 +384,11 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
-      "method": "POST",
-      "uri": "/api/ui-pages/validate",
-      "requests": 93,
+      "method": "GET",
+      "uri": "/api/flows/executions/{executionId}",
+      "requests": 74,
       "endpoints": [
-        "endpoint:worker:POST /api/ui-pages/validate"
+        "endpoint:worker:GET /api/flows/executions/{executionId}"
       ]
     },
     {
@@ -399,6 +409,16 @@
       "requests": 61,
       "endpoints": [
         "endpoint:worker:POST /api/packages/export"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/modules/.well-known/jwks.json",
+      "requests": 59,
+      "endpoints": [
+        "endpoint:worker:GET /api/modules/.well-known/jwks.json"
       ]
     },
     {
@@ -436,9 +456,19 @@
       "service": "worker",
       "method": "PUT",
       "uri": "/api/{collectionName}/{id}",
-      "requests": 36,
+      "requests": 38,
       "endpoints": [
         "endpoint:worker:PUT /api/{collectionName}/{id}"
+      ]
+    },
+    {
+      "job": "emf/kelta-auth",
+      "service": "auth",
+      "method": "POST",
+      "uri": "/portal/api/login/verify",
+      "requests": 37,
+      "endpoints": [
+        "endpoint:auth:POST /portal/api/login/verify"
       ]
     },
     {
@@ -459,16 +489,6 @@
       "requests": 36,
       "endpoints": [
         "endpoint:worker:GET /internal/saml/providers"
-      ]
-    },
-    {
-      "job": "emf/kelta-auth",
-      "service": "auth",
-      "method": "POST",
-      "uri": "/portal/api/login/verify",
-      "requests": 36,
-      "endpoints": [
-        "endpoint:auth:POST /portal/api/login/verify"
       ]
     },
     {
@@ -514,21 +534,21 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
-      "method": "POST",
-      "uri": "/api/internal/email/send-template",
+      "method": "GET",
+      "uri": "/api/admin/observability/logs",
       "requests": 26,
       "endpoints": [
-        "endpoint:worker:POST /api/internal/email/send-template"
+        "endpoint:worker:GET /api/admin/observability/logs"
       ]
     },
     {
       "job": "emf/emf-worker",
       "service": "worker",
-      "method": "GET",
-      "uri": "/api/admin/observability/logs",
-      "requests": 25,
+      "method": "POST",
+      "uri": "/api/internal/email/send-template",
+      "requests": 26,
       "endpoints": [
-        "endpoint:worker:GET /api/admin/observability/logs"
+        "endpoint:worker:POST /api/internal/email/send-template"
       ]
     },
     {
@@ -555,20 +575,20 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/admin/observability-settings",
-      "requests": 21,
+      "uri": "/api/governor-limits",
+      "requests": 22,
       "endpoints": [
-        "endpoint:worker:GET /api/admin/observability-settings"
+        "endpoint:worker:GET /api/governor-limits"
       ]
     },
     {
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/governor-limits",
-      "requests": 20,
+      "uri": "/api/admin/observability-settings",
+      "requests": 22,
       "endpoints": [
-        "endpoint:worker:GET /api/governor-limits"
+        "endpoint:worker:GET /api/admin/observability-settings"
       ]
     },
     {
@@ -586,7 +606,7 @@
       "service": "worker",
       "method": "POST",
       "uri": "/api/dashboards/{dashboardId}/data",
-      "requests": 16,
+      "requests": 17,
       "endpoints": [
         "endpoint:worker:POST /api/dashboards/{dashboardId}/data"
       ]
@@ -619,6 +639,16 @@
       "requests": 14,
       "endpoints": [
         "endpoint:worker:GET /api/modules/{moduleId}/ui-bundle.js"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/modules/self/credentials/{name}",
+      "requests": 14,
+      "endpoints": [
+        "endpoint:worker:GET /api/modules/self/credentials/{name}"
       ]
     },
     {
@@ -715,20 +745,20 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/internal/governor-limits",
-      "requests": 7,
+      "uri": "/api/admin/password-policy",
+      "requests": 8,
       "endpoints": [
-        "endpoint:worker:GET /internal/governor-limits"
+        "endpoint:worker:GET /api/admin/password-policy"
       ]
     },
     {
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/admin/password-policy",
+      "uri": "/internal/governor-limits",
       "requests": 7,
       "endpoints": [
-        "endpoint:worker:GET /api/admin/password-policy"
+        "endpoint:worker:GET /internal/governor-limits"
       ]
     },
     {
@@ -769,6 +799,16 @@
       "requests": 6,
       "endpoints": [
         "endpoint:worker:POST /api/environments"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/flows/{flowId}/execute",
+      "requests": 6,
+      "endpoints": [
+        "endpoint:worker:POST /api/flows/{flowId}/execute"
       ]
     },
     {
@@ -834,6 +874,16 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/webhooks/{tenantId}/{moduleId}",
+      "requests": 4,
+      "endpoints": [
+        "endpoint:worker:POST /api/modules/webhooks/{tenantId}/{moduleId}"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
       "method": "GET",
       "uri": "/api/admin/email-templates",
       "requests": 4,
@@ -854,21 +904,31 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
-      "method": "POST",
-      "uri": "/api/modules/webhooks/{tenantId}/{moduleId}",
-      "requests": 3,
-      "endpoints": [
-        "endpoint:worker:POST /api/modules/webhooks/{tenantId}/{moduleId}"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
       "method": "GET",
       "uri": "/api/admin/tenant/portal-auth-settings",
       "requests": 3,
       "endpoints": [
         "endpoint:worker:GET /api/admin/tenant/portal-auth-settings"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/self/tasks/heartbeat",
+      "requests": 3,
+      "endpoints": [
+        "endpoint:worker:POST /api/modules/self/tasks/heartbeat"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "DELETE",
+      "uri": "/api/modules/{moduleId}",
+      "requests": 3,
+      "endpoints": [
+        "endpoint:worker:DELETE /api/modules/{moduleId}"
       ]
     },
     {
@@ -885,16 +945,6 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/admin/search-reindex",
-      "requests": 2,
-      "endpoints": [
-        "endpoint:worker:GET /api/admin/search-reindex"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "GET",
       "uri": "/api/packages/history",
       "requests": 2,
       "endpoints": [
@@ -905,10 +955,30 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
-      "uri": "/api/flows/executions/{executionId}",
+      "uri": "/api/admin/search-reindex",
       "requests": 2,
       "endpoints": [
-        "endpoint:worker:GET /api/flows/executions/{executionId}"
+        "endpoint:worker:GET /api/admin/search-reindex"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/install",
+      "requests": 2,
+      "endpoints": [
+        "endpoint:worker:POST /api/modules/install"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/self/tasks/complete",
+      "requests": 2,
+      "endpoints": [
+        "endpoint:worker:POST /api/modules/self/tasks/complete"
       ]
     },
     {
@@ -945,10 +1015,10 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "POST",
-      "uri": "/api/flows/{flowId}/execute",
+      "uri": "/api/modules/plan",
       "requests": 1,
       "endpoints": [
-        "endpoint:worker:POST /api/flows/{flowId}/execute"
+        "endpoint:worker:POST /api/modules/plan"
       ]
     },
     {
@@ -1234,11 +1304,31 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/{moduleId}/enable",
+      "requests": 0,
+      "endpoints": [
+        "endpoint:worker:POST /api/modules/{moduleId}/enable"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
       "method": "GET",
       "uri": "/api/flows/{flowId}/versions",
       "requests": 0,
       "endpoints": [
         "endpoint:worker:GET /api/flows/{flowId}/versions"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/watches",
+      "requests": 0,
+      "endpoints": [
+        "endpoint:worker:POST /api/watches"
       ]
     },
     {
@@ -1254,21 +1344,51 @@
     {
       "job": "emf/emf-worker",
       "service": "worker",
-      "method": "GET",
-      "uri": "/api/modules/.well-known/jwks.json",
+      "method": "POST",
+      "uri": "/api/flows/executions/{executionId}/cancel",
       "requests": 0,
       "endpoints": [
-        "endpoint:worker:GET /api/modules/.well-known/jwks.json"
+        "endpoint:worker:POST /api/flows/executions/{executionId}/cancel"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/flows/{flowId}/runs",
+      "requests": 0,
+      "endpoints": [
+        "endpoint:worker:GET /api/flows/{flowId}/runs"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/flows/{flowId}/schedule",
+      "requests": 0,
+      "endpoints": [
+        "endpoint:worker:GET /api/flows/{flowId}/schedule"
+      ]
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/flows/{flowId}/versions/{versionNumber}",
+      "requests": 0,
+      "endpoints": [
+        "endpoint:worker:GET /api/flows/{flowId}/versions/{versionNumber}"
       ]
     },
     {
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "POST",
-      "uri": "/api/flows/executions/{executionId}/cancel",
+      "uri": "/api/admin/users/{id}/anonymize",
       "requests": 0,
       "endpoints": [
-        "endpoint:worker:POST /api/flows/executions/{executionId}/cancel"
+        "endpoint:worker:POST /api/admin/users/{id}/anonymize"
       ]
     },
     {
@@ -1435,30 +1555,10 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "POST",
-      "uri": "/api/modules/install-jar",
-      "requests": 0,
-      "endpoints": [
-        "endpoint:worker:POST /api/modules/install-jar"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "POST",
       "uri": "/api/support/mailboxes/{id}/access",
       "requests": 0,
       "endpoints": [
         "endpoint:worker:POST /api/support/mailboxes/{id}/access"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "GET",
-      "uri": "/api/modules/signing-keys",
-      "requests": 0,
-      "endpoints": [
-        "endpoint:worker:GET /api/modules/signing-keys"
       ]
     },
     {
@@ -1485,30 +1585,10 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "POST",
-      "uri": "/api/modules/signing-keys",
-      "requests": 0,
-      "endpoints": [
-        "endpoint:worker:POST /api/modules/signing-keys"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "POST",
       "uri": "/api/admin/email-templates/{templateKey}/override",
       "requests": 0,
       "endpoints": [
         "endpoint:worker:POST /api/admin/email-templates/{templateKey}/override"
-      ]
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "POST",
-      "uri": "/api/modules/{moduleId}/enable",
-      "requests": 0,
-      "endpoints": [
-        "endpoint:worker:POST /api/modules/{moduleId}/enable"
       ]
     },
     {
@@ -1629,84 +1709,91 @@
       "service": "worker",
       "method": "GET",
       "uri": "/actuator/health/**",
-      "requests": 1288957
+      "requests": 1289204
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "GET",
       "uri": "UNKNOWN",
-      "requests": 1184939
+      "requests": 1225970
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "GET",
       "uri": "/actuator/health/{*path}",
-      "requests": 514843
+      "requests": 514907
     },
     {
       "job": "emf-ai",
       "service": "ai",
       "method": "GET",
       "uri": "/actuator/health/**",
-      "requests": 432338
+      "requests": 432401
     },
     {
       "job": "emf/kelta-auth",
       "service": "auth",
       "method": "GET",
       "uri": "/actuator/health/**",
-      "requests": 432285
+      "requests": 432330
     },
     {
       "job": "emf-mcp",
       "service": "mcp",
       "method": "GET",
       "uri": "/actuator/health/**",
-      "requests": 432252
+      "requests": 432284
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "OPTIONS",
       "uri": "UNKNOWN",
-      "requests": 276682
-    },
-    {
-      "job": "emf/emf-gateway",
-      "service": "gateway",
-      "method": "POST",
-      "uri": "UNKNOWN",
-      "requests": 39736
-    },
-    {
-      "job": "emf/emf-gateway",
-      "service": "gateway",
-      "method": "GET",
-      "uri": "/**",
-      "requests": 13744
-    },
-    {
-      "job": "emf/emf-gateway",
-      "service": "gateway",
-      "method": "DELETE",
-      "uri": "UNKNOWN",
-      "requests": 9464
+      "requests": 305045
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "PATCH",
       "uri": "UNKNOWN",
-      "requests": 6969
+      "requests": 45409
+    },
+    {
+      "job": "emf/emf-gateway",
+      "service": "gateway",
+      "method": "POST",
+      "uri": "UNKNOWN",
+      "requests": 41643
+    },
+    {
+      "job": "emf/emf-gateway",
+      "service": "gateway",
+      "method": "GET",
+      "uri": "/**",
+      "requests": 13776
+    },
+    {
+      "job": "emf/emf-gateway",
+      "service": "gateway",
+      "method": "DELETE",
+      "uri": "UNKNOWN",
+      "requests": 10347
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "PUT",
       "uri": "UNKNOWN",
-      "requests": 824
+      "requests": 885
+    },
+    {
+      "job": "emf/kelta-auth",
+      "service": "auth",
+      "method": "POST",
+      "uri": "UNKNOWN",
+      "requests": 621
     },
     {
       "job": "emf/emf-worker",
@@ -1720,42 +1807,35 @@
       "service": "auth",
       "method": "GET",
       "uri": "REDIRECTION",
-      "requests": 513
-    },
-    {
-      "job": "emf/kelta-auth",
-      "service": "auth",
-      "method": "POST",
-      "uri": "UNKNOWN",
-      "requests": 461
+      "requests": 414
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "GET",
       "uri": "NOT_FOUND",
-      "requests": 346
+      "requests": 371
     },
     {
       "job": "emf/kelta-auth",
       "service": "auth",
       "method": "GET",
       "uri": "UNKNOWN",
-      "requests": 223
+      "requests": 226
     },
     {
       "job": "emf/emf-gateway",
       "service": "gateway",
       "method": "DELETE",
       "uri": "NOT_FOUND",
-      "requests": 96
+      "requests": 102
     },
     {
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "GET",
       "uri": "/api/modules/{moduleId}/x/{p1}",
-      "requests": 36
+      "requests": 52
     },
     {
       "job": "emf/emf-gateway",
@@ -1786,18 +1866,18 @@
       "requests": 22
     },
     {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/{moduleId}/x/{p1}",
+      "requests": 10
+    },
+    {
       "job": "emf/kelta-auth",
       "service": "auth",
       "method": "OPTIONS",
       "uri": "UNKNOWN",
       "requests": 9
-    },
-    {
-      "job": "emf/emf-worker",
-      "service": "worker",
-      "method": "POST",
-      "uri": "/api/modules/{moduleId}/x/{p1}",
-      "requests": 3
     },
     {
       "job": "emf/emf-gateway",
@@ -1817,7 +1897,28 @@
       "job": "emf/emf-worker",
       "service": "worker",
       "method": "POST",
+      "uri": "/api/modules/install-jar",
+      "requests": 0
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
       "uri": "/**",
+      "requests": 0
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "GET",
+      "uri": "/api/modules/signing-keys",
+      "requests": 0
+    },
+    {
+      "job": "emf/emf-worker",
+      "service": "worker",
+      "method": "POST",
+      "uri": "/api/modules/signing-keys",
       "requests": 0
     },
     {

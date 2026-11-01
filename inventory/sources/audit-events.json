@@ -1025,14 +1025,14 @@
   {
     "id": "audit-event:worker-log-line:SUB_RESOURCE_DENIED",
     "file": "kelta-worker/src/main/java/io/kelta/worker/interceptor/CerbosSubResourceAuthorizer.java",
-    "line": 187,
+    "line": 179,
     "type": "security-log-line",
     "name": "SUB_RESOURCE_DENIED",
     "source": "security_event=<NAME> log literal",
     "sink": "structured log",
     "useSites": 1,
     "sites": [
-      "kelta-worker/src/main/java/io/kelta/worker/interceptor/CerbosSubResourceAuthorizer.java:187"
+      "kelta-worker/src/main/java/io/kelta/worker/interceptor/CerbosSubResourceAuthorizer.java:179"
     ]
   },
   {

@@ -104,7 +104,7 @@
     "grantedToProfiles": [
       "System Administrator"
     ],
-    "literalRefsElsewhere": 4
+    "literalRefsElsewhere": 1
   },
   {
     "id": "permission:MANAGE_DATA",
@@ -218,7 +218,7 @@
     "type": "system-permission",
     "name": "MANAGE_TENANTS",
     "grantedToProfiles": [],
-    "literalRefsElsewhere": 10
+    "literalRefsElsewhere": 11
   },
   {
     "id": "permission:MANAGE_USERS",
@@ -316,7 +316,7 @@
       "Solution Manager",
       "System Administrator"
     ],
-    "literalRefsElsewhere": 3
+    "literalRefsElsewhere": 4
   },
   {
     "id": "permission:VIEW_SUPPORT_MAILBOX",

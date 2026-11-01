@@ -470,12 +470,12 @@
       "Missing / caveats",
       "Entry points · spec"
     ],
-    "entryPoints": "`RuntimeModuleManager`, `ExternalModuleService`, `ExternalModuleRegistry`, `ExternalModuleInvoker`, `ModuleEventDeliveryListener`, `ExternalModuleUiBundles`, `ModuleHttpController`, `ModuleServiceReg…",
+    "entryPoints": "`ExternalModuleService`, `ExternalModuleRegistry`, `ExternalModuleInvoker`, `ModuleEventDeliveryListener`, `ExternalModuleUiBundles`, `ModuleCredentialService`, `ModuleHttpController`, `ModuleService…",
     "file": ".claude/docs/status.md",
     "fromProse": false,
     "id": "status-row:extensibility-modules",
     "line": 102,
-    "remainder": "`KeltaModule` SPI; runtime JAR install with signature + checksum re-verified at load; **quarantine only on module-fault failures** (signature/checksum/classload/`onStartup`; stub only via `kelta.modu…",
+    "remainder": "Every installable module is an external HTTP service in any language, installed per tenant by URL (module-platform slice 9): manifest v2 only, `POST /api/modules/plan` + `planHash` consent, install/u…",
     "section": "🟡 Partial — backend exists, gaps remain",
     "spec": null,
     "status": "🟡"
@@ -1005,7 +1005,7 @@
     "fromProse": false,
     "id": "status-row:portal-billing",
     "line": 84,
-    "remainder": "Runs only as the `kelta-billing` runtime module (compiled-in copy removed 2026-10-11, module-platform slice 8): plans/subscriptions/passes/entitlement rules, Stripe webhook with HMAC, quota hook, mem…",
+    "remainder": "Runs only as the `kelta-billing` module (compiled-in copy removed 2026-10-11, module-platform slice 8): plans/subscriptions/passes/entitlement rules, Stripe webhook with HMAC, quota hook, member HTTP…",
     "section": "🟡 Partial — backend exists, gaps remain",
     "spec": null,
     "status": "🟡"
@@ -1095,7 +1095,7 @@
     "fromProse": false,
     "id": "status-row:rbac",
     "line": 31,
-    "remainder": "Profiles + groups, most-permissive-wins, per-profile CEL rules; own-record rules compare `P.attr.userId` (UUID) — `P.id` is the email. Request-scoped `CallerContext` (UUID + INTERNAL/PORTAL; PATs car…",
+    "remainder": "Profiles + groups, most-permissive-wins, per-profile custom rules (allow/deny, a matching deny wins, condition validated at save); own-record rules compare `P.attr.userId` (UUID) — `P.id` is the emai…",
     "section": "✅ Complete",
     "spec": "—",
     "status": "✅"

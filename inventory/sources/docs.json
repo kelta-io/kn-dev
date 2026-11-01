@@ -17,7 +17,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/architecture.md",
     "line": null,
-    "lineCount": 2880,
+    "lineCount": 3081,
     "status": null,
     "statusHint": null
   },
@@ -28,7 +28,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/ci-cd.md",
     "line": null,
-    "lineCount": 608,
+    "lineCount": 656,
     "status": null,
     "statusHint": null
   },
@@ -39,7 +39,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/concerns.md",
     "line": null,
-    "lineCount": 1375,
+    "lineCount": 1630,
     "status": null,
     "statusHint": null
   },
@@ -50,7 +50,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/conventions.md",
     "line": null,
-    "lineCount": 671,
+    "lineCount": 677,
     "status": null,
     "statusHint": null
   },
@@ -61,7 +61,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/integrations.md",
     "line": null,
-    "lineCount": 1007,
+    "lineCount": 1157,
     "status": null,
     "statusHint": null
   },
@@ -72,7 +72,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/playbooks.md",
     "line": null,
-    "lineCount": 574,
+    "lineCount": 481,
     "status": null,
     "statusHint": null
   },
@@ -963,8 +963,8 @@
     "group": "spec-active",
     "id": "doc:.claude/docs/specs/module-platform/3-lifecycle.md",
     "line": null,
-    "lineCount": 839,
-    "status": "🔴 spec written (KLT-537), not started in code. Split into three PR-sized parts",
+    "lineCount": 846,
+    "status": "⚪ superseded — will not be built as written. Slice 9 built the install plan /",
     "statusHint": null
   },
   {
@@ -974,7 +974,7 @@
     "group": "spec-active",
     "id": "doc:.claude/docs/specs/module-platform/9-external-modules.md",
     "line": null,
-    "lineCount": 562,
+    "lineCount": 733,
     "status": "🟡 In progress — 9a (spec + contract) merged 2026-10-30; 9b (service principal)",
     "statusHint": null
   },
@@ -985,7 +985,7 @@
     "group": "spec-active",
     "id": "doc:.claude/docs/specs/module-platform/README.md",
     "line": null,
-    "lineCount": 270,
+    "lineCount": 296,
     "status": "parent planning spec. Authoritative shared contract for turning runtime-installable",
     "statusHint": null
   },
@@ -1040,7 +1040,7 @@
     "group": "reference",
     "id": "doc:.claude/docs/testing.md",
     "line": null,
-    "lineCount": 678,
+    "lineCount": 702,
     "status": null,
     "statusHint": null
   },
@@ -1117,7 +1117,7 @@
     "group": "authoring",
     "id": "doc:docs/authoring/endpoints.md",
     "line": null,
-    "lineCount": 472,
+    "lineCount": 469,
     "status": null,
     "statusHint": null
   },
@@ -1227,7 +1227,7 @@
     "group": "docs-other",
     "id": "doc:docs/module-protocol/openapi.yaml",
     "line": null,
-    "lineCount": 836,
+    "lineCount": 1224,
     "status": null,
     "statusHint": null
   }
