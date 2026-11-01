@@ -1,0 +1,76 @@
+# kn-identity's authenticated route (spec p1/09a → Claim links): minting a claim link. The edge
+# checks the bearer (spec 10) and adds `sub` and `amr` to the `Kn-Assertion`. Paths are relative
+# to the issuer base, as in oidc.yaml.
+openapi: 3.1.0
+info:
+  title: Kelta Next identity admin
+  version: 1.0.0
+  description: |
+    A platform admin mints links for any tenant's users; a caller with `MANAGE_USERS` for its
+    own tenant's users. The target must be `ACTIVE`, not a `SERVICE` user, and without a
+    credential; a grant holder's link only by a platform admin. Errors use the JSON:API error
+    envelope (`errors.yaml`).
+paths:
+  /{slug}/claim-links:
+    post:
+      operationId: mintClaimLink
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: claim-links }
+                    attributes:
+                      type: object
+                      required: [userId]
+                      properties:
+                        userId: { type: string, format: uuid }
+                        tenantId: { type: string, format: uuid, description: "The target's tenant; defaults to the URL's tenant." }
+      responses:
+        '201':
+          description: 'The link (`Cache-Control: no-store`). `url` is the only place the token appears; it is never logged.'
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [type, id, attributes]
+                    properties:
+                      type: { const: claim-links }
+                      id: { type: string, format: uuid }
+                      attributes:
+                        type: object
+                        required: [tenantId, userId, url, expiresAt]
+                        properties:
+                          tenantId: { type: string, format: uuid }
+                          userId: { type: string, format: uuid }
+                          url: { type: string, format: uri, description: '`{I}/claim#<token>`.' }
+                          expiresAt: { type: string, format: date-time }
+        '400': { description: "A malformed body." }
+        '401': { description: "No authenticated caller." }
+        '403': { description: "The caller may not mint for the target." }
+        '404': { description: "Unknown target user or tenant." }
+        '409': { description: '`CONFLICT`: a concurrent mint won twice, or the user has a credential.' }
+        '503': { description: "Core or the database is unavailable." }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

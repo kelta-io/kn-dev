@@ -47,7 +47,11 @@ Built so far:
 | `cedar/edge-route.cedarschema` | The Cedar schema of the edge's route check: `User`, `Route`, action `route` (spec p1/10) |
 | `openapi/internal/edge.yaml` | `GET /internal/edge-routes` and `GET /internal/edge-route-policies`, the edge's feeds on core; `KN_INTERNAL_TOKEN` |
 | `packages/system-modules/kn-edge/` | kn-edge's system-module package (spec p1/04 Q5, spec p1/10): `package.json` (namespace `edge`), `platform/setting-definitions.json` (every `edge.*` setting), `routes.json` (`/robots.txt` and the reserved `/internal/**`, `/actuator/**`, `/api/**`) and `route-policies.cedar` (the platform route policies). kn-core vendors it and `kn migrate` applies it |
-| `packages/system-modules/kn-identity/routes.json` | kn-identity's routes (spec p1/10 Sources, spec p1/09a): the issuer-based `/{slug}/**` and the claim-link mint route |
+| `packages/system-modules/kn-identity/` | kn-identity's system-module package (spec p1/09a, spec p1/10): `package.json` (namespace `identity`), `platform/setting-definitions.json` (every `identity.*` setting, owner `module:kn-identity`; kn-identity compiles in the same file as its fallback, so change both together) and `routes.json` (the issuer-based `/{slug}/**` and the claim-link mint route) |
+| `schemas/identity/clients.v1.schema.json` | One OAuth client of the setting `identity.clients` (spec p1/09a → Clients): redirect URI rules, PKCE, token lifetimes, `apiAccess`. Its `examples` are the seeded default |
+| `openapi/identity/oidc.yaml` | The per-tenant OIDC provider (spec p1/09a): discovery (and the RFC 8414 path), JWKS, authorize, sign-in, token, userinfo, claim page, test-only direct login. External contract: a change needs Craig |
+| `openapi/identity/admin.yaml` | `POST {issuer}/claim-links` (spec p1/09a → Claim links): the JSON:API mint request and answer, `409 CONFLICT` |
+| `openapi/identity/internal.yaml` | `GET /internal/jwks` on kn-identity's internal listener, the edge's key feed (spec p1/10 X8); `KN_INTERNAL_TOKEN` |
 | `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it |
 | `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees. None is public |
 

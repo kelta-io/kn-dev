@@ -1,0 +1,30 @@
+# kn-identity's internal listener (spec p1/09a → Internal calls; spec p1/10 X8). Never routed by
+# the edge (it answers 404 for `/internal/**`). Caller: kn-edge, to verify kn-identity's bearer
+# tokens.
+openapi: 3.1.0
+info:
+  title: Kelta Next identity internal
+  version: 1.0.0
+  description: |
+    Served on `KN_IDENTITY_INTERNAL_PORT` (a listener that serves nothing else; in the all-in-one
+    binary, on the process's one listener next to core's `/internal/**`). Authenticated with
+    `KN_INTERNAL_TOKEN` as `Authorization: Bearer <token>`, compared in constant time; a missing or
+    wrong token answers 401 with no body.
+paths:
+  /internal/jwks:
+    get:
+      operationId: getInternalJwks
+      security: [{ internalToken: [] }]
+      responses:
+        '200':
+          description: 'The same public key set as `{I}/oauth2/jwks` (public members only), `Cache-Control: no-store`.'
+          content:
+            application/json:
+              schema: { $ref: './oidc.yaml#/components/schemas/Jwks' }
+        '401': { description: "A missing or wrong internal token." }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
