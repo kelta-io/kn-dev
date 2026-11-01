@@ -1,13 +1,12 @@
 //! Test only: `seed-clients <FILE>` writes the conformance suite's clients into
 //! `identity.clients` (spec p1/09a Q2, blocker a).
 //!
-//! `identity.clients` is a platform setting of kn-identity's package. kn-core does not install a
-//! module package's setting definitions yet (spec p1/04 Q5, a kn-core follow-up), and core's
-//! registry drops the value of a key it has no definition for, so no supported write path can
-//! set it today. This command does in test code what that install will do: in one `PlatformTx`
-//! it inserts each definition of kn-identity's package that core's `setting_definition` lacks
-//! (owner `module:kn-identity`, an existing row is kept), then sets the platform value of
-//! `identity.clients`. It never broadcasts a `ConfigChanged`, so it runs before `serve`, which
+//! `identity.clients` is a platform setting of kn-identity's package. kn-core installs the
+//! package's setting definitions at migrate from v0.14.0; before that, core's registry dropped
+//! the value of a key it had no definition for. So in one `PlatformTx` this command inserts each
+//! definition of kn-identity's package that core's `setting_definition` lacks (none on kn-core
+//! v0.14.0 and later; owner `module:kn-identity`, an existing row is kept), then sets the
+//! platform value of `identity.clients`. It never broadcasts a `ConfigChanged`, so it runs before `serve`, which
 //! loads the settings at startup.
 //!
 //! The file is checked as kn-identity checks the setting (every client parses and
@@ -340,8 +339,19 @@ mod tests {
         let expected: Vec<Client> = serde_json::from_value(value.clone()).unwrap();
         assert_ne!(before, expected);
 
+        // kn-core from v0.14.0 installs kn-identity's definitions at migrate; an older core has
+        // none. Either way the seed inserts only the missing ones, and every one exists after it.
+        let keys: Vec<String> = definition_rows().unwrap().into_iter().map(|r| r.key).collect();
         let inserted = seed(&db, &value).await.unwrap();
-        assert_eq!(inserted, u64::try_from(definition_rows().unwrap().len()).unwrap());
+        assert!(inserted <= u64::try_from(keys.len()).unwrap());
+        let mut tx = db.begin_platform(SEED_TX).await.unwrap();
+        let present: i64 = sqlx::query_scalar("SELECT count(*) FROM setting_definition WHERE key = ANY($1)")
+            .bind(&keys)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(present, i64::try_from(keys.len()).unwrap());
         assert_eq!(read().await, expected);
 
         // A rerun keeps the definitions and replaces the value.
