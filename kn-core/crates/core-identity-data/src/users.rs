@@ -185,6 +185,7 @@ impl ValidatorHook for AnonymizedStatus {
                 return Err(WriteError::Conflict {
                     code: USER_ANONYMIZED,
                     detail: USER_ANONYMIZED_DETAIL.to_owned(),
+                    meta: serde_json::Map::new(),
                 });
             }
             Ok(Vec::new())

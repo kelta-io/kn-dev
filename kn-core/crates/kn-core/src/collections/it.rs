@@ -1,0 +1,1369 @@
+//! Integration tests of slice p1/07 (spec p1/07 §6) on a migrated database: the definition
+//! rules and their DDL in one transaction, the definition version, the user-collection registry,
+//! `_define`, the schema endpoint and the `reconcile-collection-tables` step. The spec names
+//! some of them `core_storage::it::…` and `core_metadata::define::it::…`; they live here because
+//! only the core service has the migrations and the hooks wired together.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use core_metadata::collection_schema;
+use core_metadata::define::{self, Defined};
+use core_metadata::definitions::{COLLECTION_REFERENCED, COLUMN_NAME_CONFLICT, RESERVED_COLLECTION_NAME, SCHEMA_BUSY};
+use core_metadata::loader::Loader;
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, Pipeline, Request, WriteError};
+use core_model::SystemCollectionRegistry;
+use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_outbox::Emitter;
+use core_settings::TenantScopes;
+use core_storage::UserCollections;
+use core_storage::reconcile::{self, Report};
+use core_tenancy::provision::PROVISION_TX;
+use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
+use kn_db::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions};
+use kn_db::{Db, TenantId, TenantScope};
+use kn_nats::config::ConfigChange;
+use kn_nats::testing::{config_delivery, reloaded_delivery};
+use kn_outbox::Outbox;
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use uuid::Uuid;
+
+use super::Scopes;
+use crate::tenancy::CoreSegments;
+use crate::testing::migrated;
+
+const PROVISIONING: Actor = Actor::Platform("provisioning");
+
+/// `metadata.ddl.lock-timeout-ms` at 200 ms.
+const SHORT_LOCK_TIMEOUT: &str = "DELETE FROM setting_platform_value WHERE key = 'metadata.ddl.lock-timeout-ms'; \
+     INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+     VALUES (gen_random_uuid(), 'platform', 'metadata.ddl.lock-timeout-ms', '200', now())";
+
+async fn emitter(db: &Db) -> Emitter {
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+}
+
+fn record(value: Value) -> Record {
+    match value {
+        Value::Object(map) => map.into_iter().collect(),
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn id_of(record: &Record) -> Uuid {
+    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+}
+
+fn new_tenant(slug: &str) -> NewTenant {
+    NewTenant {
+        slug: slug.to_owned(),
+        name: format!("Tenant {slug}"),
+        edition: None,
+        admin_email: format!("admin@{slug}.example.com"),
+        admin_first_name: Some("Ada".into()),
+        admin_last_name: None,
+    }
+}
+
+/// (field, code) of a refused write.
+fn fields(error: &WriteError) -> Vec<(String, String)> {
+    match error {
+        WriteError::Validation(errors) => errors
+            .iter()
+            .map(|e| (e.field.clone().unwrap_or_default(), e.code.clone().unwrap_or_default()))
+            .collect(),
+        other => panic!("not a validation error: {other:?}"),
+    }
+}
+
+fn message(error: &WriteError) -> String {
+    match error {
+        WriteError::Validation(errors) => errors[0].message.clone(),
+        other => panic!("not a validation error: {other:?}"),
+    }
+}
+
+/// Provisions tenant `slug` and commits: its scope and first admin.
+async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &str) -> (TenantScope, Uuid) {
+    let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
+    let done = provisioner
+        .provision(&mut tx, &PROVISIONING, None, new_tenant(slug))
+        .await
+        .unwrap();
+    let id = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
+    emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+    let scope = TenantRegistry::new(db.clone()).scope(id).await.unwrap().unwrap();
+    (scope, done.admin_user_id)
+}
+
+/// One tenant, provisioned on a migrated database, with core's hooks wired.
+struct Fixture {
+    tdb: TestDatabase,
+    db: Db,
+    registry: Arc<SystemCollectionRegistry>,
+    pipeline: Pipeline,
+    provisioner: Provisioner,
+    emitter: Emitter,
+    scope: TenantScope,
+    admin: Uuid,
+}
+
+impl Fixture {
+    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::with(pool, connect, None).await
+    }
+
+    async fn with(pool: PgPoolOptions, connect: PgConnectOptions, sql: Option<&str>) -> Self {
+        let tdb = migrated(pool, connect).await;
+        if let Some(sql) = sql {
+            tdb.run_as_platform(sql).await;
+        }
+        let db = tdb.db();
+        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
+        settings.load().await.unwrap();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let hooks = crate::wiring::hooks(&registry, &settings).unwrap();
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter(&db).await);
+        let loader = Loader::new(registry.clone(), emitter(&db).await);
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments));
+        let emitter = emitter(&db).await;
+        let (scope, admin) = provision(&db, &provisioner, &emitter, "acme").await;
+        Self {
+            tdb,
+            db,
+            registry,
+            pipeline,
+            provisioner,
+            emitter,
+            scope,
+            admin,
+        }
+    }
+
+    /// Provisions tenant `slug`: its scope and first admin.
+    async fn tenant(&self, slug: &str) -> (TenantScope, Uuid) {
+        provision(&self.db, &self.provisioner, &self.emitter, slug).await
+    }
+
+    /// The tenant admin, through the API.
+    fn api(&self) -> Actor {
+        Actor::User {
+            tenant_id: self.scope.id(),
+            user_id: self.admin,
+        }
+    }
+
+    async fn create_in(&self, scope: &TenantScope, kind: &str, body: Value) -> Result<Record, WriteError> {
+        let actor = Actor::User {
+            tenant_id: scope.id(),
+            user_id: self.admin,
+        };
+        let mut tx = self.db.begin_tenant(scope).await.unwrap();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let collection = self.registry.get(kind).unwrap();
+        match self
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, collection, record(body))
+            .await
+        {
+            Ok(written) => {
+                self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+                Ok(written.record)
+            }
+            Err(e) => {
+                tx.rollback().await.unwrap();
+                Err(e)
+            }
+        }
+    }
+
+    async fn create(&self, kind: &str, body: Value) -> Result<Record, WriteError> {
+        self.create_in(&self.scope, kind, body).await
+    }
+
+    async fn update(&self, kind: &str, id: Uuid, body: Value) -> Result<Record, WriteError> {
+        let actor = self.api();
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let collection = self.registry.get(kind).unwrap();
+        match self
+            .pipeline
+            .update(&mut Tx::Tenant(&mut tx), &request, collection, id, record(body))
+            .await
+        {
+            Ok(written) => {
+                self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+                Ok(written.record)
+            }
+            Err(e) => {
+                tx.rollback().await.unwrap();
+                Err(e)
+            }
+        }
+    }
+
+    async fn delete(&self, kind: &str, id: Uuid, confirmed: bool) -> Result<(), WriteError> {
+        let actor = self.api();
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let collection = self.registry.get(kind).unwrap();
+        match self
+            .pipeline
+            .delete(&mut Tx::Tenant(&mut tx), &request, collection, id, confirmed)
+            .await
+        {
+            Ok(written) => {
+                self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+                Ok(())
+            }
+            Err(e) => {
+                tx.rollback().await.unwrap();
+                Err(e)
+            }
+        }
+    }
+
+    /// `_define` of `body`, committed on success.
+    async fn define(&self, body: Value) -> Result<Defined, WriteError> {
+        let actor = self.api();
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        match define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await {
+            Ok(mut defined) => {
+                let pending = std::mem::take(&mut defined.pending);
+                self.emitter.outbox().commit(tx, pending).await.unwrap();
+                Ok(defined)
+            }
+            Err(e) => {
+                tx.rollback().await.unwrap();
+                Err(e)
+            }
+        }
+    }
+
+    /// A user collection `name` with no fields of its own.
+    async fn collection(&self, name: &str) -> Uuid {
+        id_of(
+            &self
+                .create(COLLECTIONS, json!({"name": name, "displayName": name}))
+                .await
+                .unwrap(),
+        )
+    }
+
+    /// Field `name` of type `type_` on collection `collection`.
+    async fn field(&self, collection: Uuid, name: &str, type_: &str) -> Result<Record, WriteError> {
+        self.create(
+            FIELDS,
+            json!({"collectionId": collection.to_string(), "name": name, "type": type_}),
+        )
+        .await
+    }
+
+    async fn reference(&self, collection: Uuid, name: &str, type_: &str, target: &str) -> Result<Record, WriteError> {
+        self.create(
+            FIELDS,
+            json!({"collectionId": collection.to_string(), "name": name, "type": type_, "referenceTarget": target}),
+        )
+        .await
+    }
+
+    fn schema(&self) -> String {
+        self.scope.data_schema().as_str().to_owned()
+    }
+
+    /// (column, type) of user table `table` of `scope`, in column order.
+    async fn columns_in(&self, scope: &TenantScope, table: &str) -> Vec<(String, String)> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as(
+            "SELECT column_name::text, data_type::text FROM information_schema.columns \
+             WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
+        )
+        .bind(scope.data_schema().as_str())
+        .bind(table)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    async fn columns(&self, table: &str) -> Vec<String> {
+        self.columns_in(&self.scope, table)
+            .await
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect()
+    }
+
+    async fn table_exists(&self, table: &str) -> bool {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT to_regclass(format('%I.%I', $1::text, $2::text)) IS NOT NULL")
+            .bind(self.schema())
+            .bind(table)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// The definitions of `table`'s constraints, by name.
+    async fn constraints(&self, table: &str) -> Vec<(String, String)> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as(
+            "SELECT conname::text, pg_get_constraintdef(oid) FROM pg_constraint \
+             WHERE conrelid = to_regclass(format('%I.%I', $1::text, $2::text)) ORDER BY conname",
+        )
+        .bind(self.schema())
+        .bind(table)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    async fn indexes(&self, table: &str) -> Vec<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT indexname::text FROM pg_indexes WHERE schemaname = $1 AND tablename = $2 ORDER BY 1")
+            .bind(self.schema())
+            .bind(table)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    async fn version(&self, collection: Uuid) -> i32 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT current_version FROM collection WHERE id = $1")
+            .bind(collection)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// The field names of `collection`, in field order.
+    async fn field_names(&self, collection: Uuid) -> Vec<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT name FROM field WHERE collection_id = $1 ORDER BY field_order, name")
+            .bind(collection)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    async fn collection_count(&self, name: &str) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT count(*) FROM collection WHERE tenant_id = $1 AND name = $2")
+            .bind(self.scope.id().as_uuid())
+            .bind(name)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// Inserts a record of user table `table` as the app role; `values` are (column, SQL type,
+    /// text value).
+    async fn insert(&self, table: &str, values: &[(&str, &str, &str)]) -> Uuid {
+        let id = Uuid::now_v7();
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let quoted = tx.user_table(table).unwrap().quoted();
+        let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+            "INSERT INTO {quoted} (id, tenant_id, created_at, updated_at"
+        ));
+        for (column, _, _) in values {
+            qb.push(format!(", \"{column}\""));
+        }
+        qb.push(") VALUES (");
+        qb.push_bind(id);
+        qb.push(", ");
+        qb.push_bind(self.scope.id().as_uuid());
+        qb.push(", now(), now()");
+        for (_, sql_type, value) in values {
+            qb.push(", ");
+            qb.push_bind((*value).to_owned());
+            qb.push(format!("::text::{sql_type}"));
+        }
+        qb.push(")");
+        qb.build().execute(tx.conn()).await.unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    /// `migrate`'s reconcile over `scopes`: the report lines, and whether the step failed.
+    async fn reconcile(&self, scopes: &[TenantScope]) -> (Vec<Value>, bool) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = lines.clone();
+        let out = move |line: &str| sink.lock().unwrap().push(serde_json::from_str::<Value>(line).unwrap());
+        let result: Result<Report, _> =
+            reconcile::run(&self.db, &self.registry, scopes, Duration::from_secs(5), &out).await;
+        let lines = lines.lock().unwrap().clone();
+        (lines, result.is_err())
+    }
+
+    /// Runs `sql` as `kn_platform`, the owner of every user table: what an operator's hand
+    /// change would be.
+    async fn by_hand(&self, sql: &str) {
+        self.tdb.run_as_platform(sql).await;
+    }
+}
+
+/// The item lines of a report, as (action, object).
+fn items(lines: &[Value]) -> Vec<(String, String)> {
+    lines
+        .iter()
+        .filter(|l| l["kind"] == "item")
+        .map(|l| {
+            (
+                l["action"].as_str().unwrap().to_owned(),
+                l["object"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+// --- Create, records, DDL in the write's transaction (R15, C1, C16, C19) ---
+
+/// R15, C16: a new collection has its table and the four audit fields first; a new field is a
+/// column at once, writable and readable in the next transaction.
+#[sqlx::test(migrations = false)]
+async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let created = f
+        .create(COLLECTIONS, json!({"name": "projects", "displayName": "Projects"}))
+        .await
+        .unwrap();
+    assert_eq!(created["path"], json!("/api/projects"), "R3");
+    assert_eq!(created["currentVersion"], json!(1), "C19");
+    let id = id_of(&created);
+    assert_eq!(
+        f.field_names(id).await,
+        ["createdAt", "createdBy", "updatedAt", "updatedBy"]
+    );
+    assert_eq!(
+        f.columns("projects").await,
+        [
+            "id",
+            "tenant_id",
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by"
+        ]
+    );
+    let title = f.field(id, "projectTitle", "string").await.unwrap();
+    assert_eq!(title["type"], json!("STRING"), "R12");
+    assert_eq!(title["columnName"], json!("project_title"), "C6");
+    assert_eq!(title["fieldOrder"], json!(4));
+    assert!(f.columns("projects").await.contains(&"project_title".to_owned()));
+
+    f.insert("projects", &[("project_title", "text", "Apollo")]).await;
+    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let quoted = tx.user_table("projects").unwrap().quoted();
+    let titles: Vec<String> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT project_title FROM {quoted}"))
+        .build_query_scalar()
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(titles, ["Apollo"]);
+}
+
+/// C1: a failed DDL statement rolls back the definition row with it.
+#[sqlx::test(migrations = false)]
+async fn failed_ddl_rolls_back_the_definition(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    // A column no field names: the field's ADD COLUMN fails.
+    f.by_hand(&format!(
+        "ALTER TABLE \"{}\".projects ADD COLUMN budget text",
+        f.schema()
+    ))
+    .await;
+    let error = f.field(id, "budget", "DOUBLE").await.unwrap_err();
+    assert!(matches!(error, WriteError::Db(_)), "{error:?}");
+    assert_eq!(f.field_names(id).await.len(), 4, "no field row");
+    assert_eq!(f.version(id).await, 1);
+}
+
+/// C1: a definition write that fails after its DDL ran rolls the DDL back.
+#[sqlx::test(migrations = false)]
+async fn failed_definition_write_rolls_back_the_ddl(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let error = f
+        .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
+            "name": "projects",
+            "fields": [
+                {"name": "title", "type": "STRING"},
+                {"name": "owner", "type": "LOOKUP", "reference": {"collection": "nothing"}},
+            ],
+        }}}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [(
+            "fields/1/reference/collection".to_owned(),
+            "VALIDATION_FAILED".to_owned()
+        )]
+    );
+    assert!(!f.table_exists("projects").await, "the table rolled back");
+    assert_eq!(f.collection_count("projects").await, 0);
+}
+
+/// C1, R20: the table is dropped in the delete's own transaction.
+#[sqlx::test(migrations = false)]
+async fn drop_table_in_delete_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    f.field(id, "title", "STRING").await.unwrap();
+
+    let actor = f.api();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let collections = f.registry.get(COLLECTIONS).unwrap();
+    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    f.pipeline
+        .delete(&mut Tx::Tenant(&mut tx), &request, collections, id, false)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert!(f.table_exists("projects").await, "a rolled-back delete keeps the table");
+    assert_eq!(f.field_names(id).await.len(), 5);
+
+    f.delete(COLLECTIONS, id, false).await.unwrap();
+    assert!(!f.table_exists("projects").await);
+    assert_eq!(f.field_names(id).await.len(), 0, "its field rows went with it");
+}
+
+/// Q10, C19: every definition write adds 1 to `currentVersion`, once per transaction; a create
+/// with its audit fields (or `_define` with its fields) is version 1; a write that changes
+/// nothing adds nothing.
+#[sqlx::test(migrations = false)]
+async fn version_increases_with_each_definition_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    assert_eq!(f.version(id).await, 1);
+    let title = id_of(&f.field(id, "title", "STRING").await.unwrap());
+    assert_eq!(f.version(id).await, 2);
+    f.update(FIELDS, title, json!({"displayName": "Name"})).await.unwrap();
+    assert_eq!(f.version(id).await, 3);
+    f.update(COLLECTIONS, id, json!({"description": "All projects"}))
+        .await
+        .unwrap();
+    assert_eq!(f.version(id).await, 4);
+    f.update(COLLECTIONS, id, json!({"description": "All projects"}))
+        .await
+        .unwrap();
+    assert_eq!(f.version(id).await, 4, "nothing changed");
+    f.delete(FIELDS, title, false).await.unwrap();
+    assert_eq!(f.version(id).await, 5);
+    let refused = f
+        .update(COLLECTIONS, id, json!({"currentVersion": 9}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&refused),
+        [("currentVersion".to_owned(), "systemMaintained".to_owned())]
+    );
+
+    let defined = f
+        .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
+            "name": "tasks",
+            "displayField": "title",
+            "fields": [{"name": "title", "type": "STRING"}, {"name": "done", "type": "BOOLEAN"}],
+        }}}))
+        .await
+        .unwrap();
+    assert_eq!(f.version(id_of(&defined.collection)).await, 1);
+}
+
+// --- Rules (C7, C9, C11–C13, C15–C18, C22, C23, R6) ---
+
+/// C7, C9, R6, C15, C18, C22: the definition rules that need the database.
+#[sqlx::test(migrations = false)]
+async fn definition_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    // R4, R6.
+    let duplicate = f.create(COLLECTIONS, json!({"name": "projects"})).await;
+    assert!(duplicate.is_ok());
+    let error = f.create(COLLECTIONS, json!({"name": "projects"})).await.unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), "unique".to_owned())]);
+    let error = f.create(COLLECTIONS, json!({"name": "users"})).await.unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [("name".to_owned(), RESERVED_COLLECTION_NAME.to_owned())]
+    );
+    let id = id_of(&duplicate.unwrap());
+
+    // C7.
+    f.field(id, "first_name", "STRING").await.unwrap();
+    let error = f.field(id, "firstName", "STRING").await.unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), COLUMN_NAME_CONFLICT.to_owned())]);
+    let error = f.field(id, "created_at", "STRING").await.unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), COLUMN_NAME_CONFLICT.to_owned())]);
+    let error = f.field(id, "first_name", "TEXT").await.unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), "unique".to_owned())]);
+
+    // R9, R11.
+    let error = f.field(id, "createdAt", "DATETIME").await.unwrap_err();
+    assert_eq!(message(&error), "Field name 'createdAt' is reserved and cannot be used");
+    let error = f.field(id, "price", "CURRENCY").await.unwrap_err();
+    assert_eq!(message(&error), "Invalid field type: 'CURRENCY'");
+
+    // C9.
+    let title = id_of(&f.field(id, "title", "STRING").await.unwrap());
+    let error = f.update(FIELDS, title, json!({"name": "heading"})).await.unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), "immutable".to_owned())]);
+    assert_eq!(
+        message(&error),
+        "Field name cannot be changed after creation (it is 'title')"
+    );
+    let error = f.update(FIELDS, title, json!({"type": "TEXT"})).await.unwrap_err();
+    assert_eq!(fields(&error), [("type".to_owned(), "immutable".to_owned())]);
+    f.update(FIELDS, title, json!({"type": "string", "name": "title"}))
+        .await
+        .unwrap();
+
+    // R5, C10.
+    let error = f.update(COLLECTIONS, id, json!({"name": "renamed"})).await.unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), "immutable".to_owned())]);
+
+    // C15.
+    let users = {
+        let mut admin = f.tdb.admin().await;
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'users'")
+            .bind(f.scope.id().as_uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    let error = f.field(users, "nickname", "STRING").await.unwrap_err();
+    assert!(matches!(error, WriteError::Forbidden(_)), "{error:?}");
+
+    // C18.
+    let error = f.reference(id, "ref", "LOOKUP", "nothing").await.unwrap_err();
+    assert_eq!(
+        message(&error),
+        "Reference target 'nothing' is not an active collection"
+    );
+    let error = f.reference(id, "tenant", "LOOKUP", "tenants").await.unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [("referenceTarget".to_owned(), "VALIDATION_FAILED".to_owned())]
+    );
+    let error = f
+        .create(
+            FIELDS,
+            json!({"collectionId": id.to_string(), "name": "x", "type": "LOOKUP"}),
+        )
+        .await;
+    assert_eq!(
+        message(&error.unwrap_err()),
+        "A reference field needs referenceTarget or referenceCollectionId"
+    );
+
+    // C22.
+    let other = f.collection("others").await;
+    let foreign = id_of(&f.field(other, "label", "STRING").await.unwrap());
+    let error = f
+        .update(COLLECTIONS, id, json!({"displayFieldId": foreign.to_string()}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [("displayFieldId".to_owned(), "VALIDATION_FAILED".to_owned())]
+    );
+    f.update(COLLECTIONS, id, json!({"displayFieldId": title.to_string()}))
+        .await
+        .unwrap();
+}
+
+/// R18, C17: a reference target by name or by id fills the other; the derived attributes
+/// follow the type and refuse another value.
+#[sqlx::test(migrations = false)]
+async fn reference_attributes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let projects = f.collection("projects").await;
+    let tasks = f.collection("tasks").await;
+    let by_name = f.reference(tasks, "project", "reference", "projects").await.unwrap();
+    assert_eq!(by_name["type"], json!("MASTER_DETAIL"));
+    assert_eq!(by_name["referenceCollectionId"], json!(projects.to_string()));
+    assert_eq!(by_name["relationshipType"], json!("MASTER_DETAIL"));
+    assert_eq!(by_name["cascadeDelete"], json!(true));
+    assert_eq!(by_name["indexed"], json!(true));
+    let by_id = f
+        .create(
+            FIELDS,
+            json!({"collectionId": tasks.to_string(), "name": "related", "type": "LOOKUP",
+                   "referenceCollectionId": projects.to_string()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(by_id["referenceTarget"], json!("projects"));
+    assert_eq!(by_id["cascadeDelete"], json!(false));
+    let error = f
+        .create(
+            FIELDS,
+            json!({"collectionId": tasks.to_string(), "name": "other", "type": "LOOKUP",
+                   "referenceTarget": "projects", "cascadeDelete": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [("cascadeDelete".to_owned(), "systemMaintained".to_owned())]
+    );
+    let plain = f.field(tasks, "notes", "TEXT").await.unwrap();
+    assert_eq!(plain["relationshipType"], Value::Null);
+    assert_eq!(plain["indexed"], json!(false));
+
+    let constraints = f.constraints("tasks").await;
+    let definition = |name: &str| {
+        constraints
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, d)| d.clone())
+            .unwrap_or_else(|| panic!("{name} missing from {constraints:?}"))
+    };
+    assert_eq!(
+        definition("fk_tasks_project"),
+        format!(
+            "FOREIGN KEY (tenant_id, project) REFERENCES {}.projects(tenant_id, id) ON DELETE CASCADE",
+            f.schema()
+        ),
+        "R17"
+    );
+    assert_eq!(
+        definition("fk_tasks_related"),
+        format!(
+            "FOREIGN KEY (tenant_id, related) REFERENCES {}.projects(tenant_id, id) ON DELETE SET NULL (related)",
+            f.schema()
+        ),
+        "R16"
+    );
+    let indexes = f.indexes("tasks").await;
+    assert!(indexes.contains(&"ix_tasks_project".to_owned()), "{indexes:?}");
+    assert!(indexes.contains(&"ix_tasks_related".to_owned()), "{indexes:?}");
+}
+
+/// Q8: a reference to a system collection is a composite key to its `public` table; a table
+/// without `UNIQUE (tenant_id, id)` cannot be a target.
+#[sqlx::test(migrations = false)]
+async fn reference_to_a_system_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    f.reference(id, "owner", "LOOKUP", "users").await.unwrap();
+    let constraints = f.constraints("projects").await;
+    assert!(
+        constraints.iter().any(|(name, def)| name == "fk_projects_owner"
+            && def
+                == "FOREIGN KEY (tenant_id, owner) REFERENCES platform_user(tenant_id, id) ON DELETE SET NULL (owner)"),
+        "{constraints:?}"
+    );
+    // The audit lookups have no key (spec 03).
+    assert!(
+        !constraints.iter().any(|(name, _)| name.contains("created_by")),
+        "{constraints:?}"
+    );
+
+    let mut admin = f.tdb.admin().await;
+    let key: String = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint WHERE conrelid = 'public.profile'::regclass AND contype = 'u' \
+         AND pg_get_constraintdef(oid) = 'UNIQUE (tenant_id, id)'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    f.by_hand(&format!("ALTER TABLE profile DROP CONSTRAINT {key} CASCADE"))
+        .await;
+    let error = f.reference(id, "profile", "LOOKUP", "profiles").await.unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [("referenceTarget".to_owned(), "VALIDATION_FAILED".to_owned())]
+    );
+    assert_eq!(message(&error), "Collection 'profiles' cannot be a reference target");
+    assert!(!f.columns("projects").await.contains(&"profile".to_owned()));
+}
+
+/// C11, C12, C13: deleting values or records needs confirmation; a referenced collection
+/// cannot be deleted.
+#[sqlx::test(migrations = false)]
+async fn deletes_that_destroy_data(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let projects = f.collection("projects").await;
+    let title = id_of(&f.field(projects, "title", "STRING").await.unwrap());
+    let empty = id_of(&f.field(projects, "notes", "TEXT").await.unwrap());
+    f.insert("projects", &[("title", "text", "Apollo")]).await;
+
+    // C11.
+    f.delete(FIELDS, empty, false).await.unwrap();
+    assert!(
+        !f.columns("projects").await.contains(&"notes".to_owned()),
+        "an empty field drops its column"
+    );
+    match f.delete(FIELDS, title, false).await.unwrap_err() {
+        WriteError::ConfirmationRequired { meta, .. } => assert_eq!(meta["records"], json!(1)),
+        other => panic!("{other:?}"),
+    }
+    assert!(f.columns("projects").await.contains(&"title".to_owned()));
+
+    // C13.
+    let tasks = f.collection("tasks").await;
+    f.reference(tasks, "project", "LOOKUP", "projects").await.unwrap();
+    match f.delete(COLLECTIONS, projects, true).await.unwrap_err() {
+        WriteError::Conflict { code, detail, .. } => {
+            assert_eq!(code, COLLECTION_REFERENCED);
+            assert!(detail.contains("tasks.project"), "{detail}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let mut admin = f.tdb.admin().await;
+    let project_field: Uuid = sqlx::query_scalar("SELECT id FROM field WHERE collection_id = $1 AND name = 'project'")
+        .bind(tasks)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    f.delete(FIELDS, project_field, false).await.unwrap();
+
+    // C12.
+    match f.delete(COLLECTIONS, projects, false).await.unwrap_err() {
+        WriteError::ConfirmationRequired { meta, .. } => assert_eq!(meta["records"], json!(1)),
+        other => panic!("{other:?}"),
+    }
+    assert!(f.table_exists("projects").await);
+    f.delete(FIELDS, title, true).await.unwrap();
+    assert!(!f.columns("projects").await.contains(&"title".to_owned()));
+    f.delete(COLLECTIONS, projects, true).await.unwrap();
+    assert!(!f.table_exists("projects").await);
+    f.delete(COLLECTIONS, tasks, false).await.unwrap();
+    assert!(
+        !f.table_exists("tasks").await,
+        "an empty collection deletes without confirmation"
+    );
+}
+
+/// C16: the audit field rows refuse API writes and deletes.
+#[sqlx::test(migrations = false)]
+async fn audit_fields_refuse_api_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    let mut admin = f.tdb.admin().await;
+    let created_at: Uuid = sqlx::query_scalar("SELECT id FROM field WHERE collection_id = $1 AND name = 'createdAt'")
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let error = f
+        .update(FIELDS, created_at, json!({"displayName": "Born"}))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, WriteError::Forbidden(_)), "{error:?}");
+    let error = f.delete(FIELDS, created_at, true).await.unwrap_err();
+    assert!(matches!(error, WriteError::Forbidden(_)), "{error:?}");
+}
+
+/// C23: turning `uniqueConstraint` on builds the unique index; duplicates refuse it.
+#[sqlx::test(migrations = false)]
+async fn unique_follows_the_flag(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    let code = id_of(&f.field(id, "code", "STRING").await.unwrap());
+    f.insert("projects", &[("code", "text", "A")]).await;
+    f.insert("projects", &[("code", "text", "A")]).await;
+    let error = f
+        .update(FIELDS, code, json!({"uniqueConstraint": true}))
+        .await
+        .unwrap_err();
+    assert_eq!(fields(&error), [("uniqueConstraint".to_owned(), "unique".to_owned())]);
+    assert!(!f.indexes("projects").await.contains(&"uq_projects_code".to_owned()));
+
+    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let quoted = tx.user_table("projects").unwrap().quoted();
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+        "DELETE FROM {quoted} WHERE id IN (SELECT id FROM {quoted} LIMIT 1)"
+    ))
+    .build()
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let updated = f.update(FIELDS, code, json!({"uniqueConstraint": true})).await.unwrap();
+    assert_eq!(updated["indexed"], json!(true));
+    assert!(f.indexes("projects").await.contains(&"uq_projects_code".to_owned()));
+    f.update(FIELDS, code, json!({"uniqueConstraint": false}))
+        .await
+        .unwrap();
+    assert!(!f.indexes("projects").await.contains(&"uq_projects_code".to_owned()));
+}
+
+// --- The DDL engine (DDL engine contract, C2) ---
+
+/// A table lock held past `metadata.ddl.lock-timeout-ms` answers `503` `SCHEMA_BUSY`, and
+/// nothing is written.
+#[sqlx::test(migrations = false)]
+async fn lock_timeout_answers_schema_busy(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::with(pool, connect, Some(SHORT_LOCK_TIMEOUT)).await;
+    let id = f.collection("projects").await;
+    let mut holder = f.tdb.admin().await;
+    let mut lock = sqlx::Connection::begin(&mut holder).await.unwrap();
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("LOCK TABLE \"{}\".projects IN ACCESS SHARE MODE", f.schema()))
+        .build()
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let error = f.field(id, "title", "STRING").await.unwrap_err();
+    match error {
+        WriteError::Unavailable { code, .. } => assert_eq!(code, SCHEMA_BUSY),
+        other => panic!("{other:?}"),
+    }
+    lock.rollback().await.unwrap();
+    assert_eq!(f.field_names(id).await.len(), 4);
+    f.field(id, "title", "STRING").await.unwrap();
+}
+
+/// Two field adds on one collection serialize: the second waits for the first and both land.
+#[sqlx::test(migrations = false)]
+async fn concurrent_field_adds_serialize(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    let actor = f.api();
+    let fields_collection = f.registry.get(FIELDS).unwrap();
+    let add = |name: &'static str, hold: Duration, wait: Duration| {
+        let (f, actor) = (&f, &actor);
+        async move {
+            tokio::time::sleep(wait).await;
+            let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+            let request = Request {
+                actor,
+                correlation_id: None,
+            };
+            let body = record(json!({"collectionId": id.to_string(), "name": name, "type": "STRING"}));
+            let written = f
+                .pipeline
+                .create(&mut Tx::Tenant(&mut tx), &request, fields_collection, body)
+                .await
+                .unwrap();
+            tokio::time::sleep(hold).await;
+            f.emitter.outbox().commit(tx, written.pending).await.unwrap();
+        }
+    };
+    tokio::join!(
+        add("alpha", Duration::from_millis(300), Duration::ZERO),
+        add("beta", Duration::ZERO, Duration::from_millis(50)),
+    );
+    let columns = f.columns("projects").await;
+    assert!(
+        columns.contains(&"alpha".to_owned()) && columns.contains(&"beta".to_owned()),
+        "{columns:?}"
+    );
+    assert_eq!(f.version(id).await, 3);
+}
+
+/// C4, Q7: a tenant's user tables follow the schema conventions, checked like `public`.
+#[sqlx::test(migrations = false)]
+async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let projects = f.collection("projects").await;
+    f.field(projects, "title", "STRING").await.unwrap();
+    f.reference(projects, "owner", "LOOKUP", "users").await.unwrap();
+    let items = f.collection("order-items").await;
+    f.reference(items, "project", "MASTER_DETAIL", "projects")
+        .await
+        .unwrap();
+    f.update(
+        FIELDS,
+        id_of(&f.field(items, "sku", "STRING").await.unwrap()),
+        json!({"uniqueConstraint": true}),
+    )
+    .await
+    .unwrap();
+
+    let schema = f.schema();
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    let mut exceptions = history_exceptions(&[crate::schema::migrations()]);
+    exceptions.extend(kn_outbox::testing::catalog_exceptions());
+    exceptions.push(Exception::new(
+        format!("{schema}.order-items"),
+        Convention::Names,
+        "a collection name may hold a hyphen (spec p1/07 R2)",
+    ));
+    if let Err(violations) = check_catalog(&mut tx, &["public", &schema], &exceptions).await {
+        panic!("a user table breaks the conventions:\n{violations}");
+    }
+    tx.rollback().await.unwrap();
+}
+
+// --- The registry (Q17, C2) ---
+
+/// Q17: the registry loads every tenant's user collections and changes only on a delivery.
+#[sqlx::test(migrations = false)]
+async fn registry_loads_every_tenant_and_applies_deliveries(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (other, _) = f.tenant("globex").await;
+    let projects = f.collection("projects").await;
+    f.field(projects, "title", "STRING").await.unwrap();
+    f.create_in(&other, COLLECTIONS, json!({"name": "invoices"}))
+        .await
+        .unwrap();
+
+    let tenants = TenantRegistry::new(f.db.clone());
+    tenants.load().await.unwrap();
+    let registry = UserCollections::new(f.db.clone(), Arc::new(Scopes(tenants)));
+    registry.load().await.unwrap();
+    assert!(registry.is_loaded());
+    let acme = f.scope.id();
+    let loaded = registry.get(acme, "projects").unwrap();
+    assert!(loaded.field("title").is_some());
+    assert!(registry.get(other.id(), "invoices").is_some());
+    assert!(registry.get(acme, "invoices").is_none(), "per tenant");
+    assert!(registry.get(acme, "users").is_none(), "user collections only");
+
+    // A write changes nothing until its delivery.
+    let budget = id_of(&f.field(projects, "budget", "DOUBLE").await.unwrap());
+    assert!(registry.get(acme, "projects").unwrap().field("budget").is_none());
+    let mut delivery = config_delivery(FIELDS, Some(acme), budget, ConfigChange::Created);
+    registry.apply(&delivery).await.unwrap();
+    let applied = registry.get(acme, "projects").unwrap();
+    assert!(applied.field("budget").is_some());
+    assert_eq!(applied.version, 3, "created, then title and budget");
+
+    let tasks = f.collection("tasks").await;
+    delivery = config_delivery(COLLECTIONS, Some(acme), tasks, ConfigChange::Created);
+    registry.apply(&delivery).await.unwrap();
+    assert_eq!(registry.get(acme, "tasks").unwrap().fields.len(), 4);
+
+    f.delete(COLLECTIONS, tasks, false).await.unwrap();
+    registry
+        .apply(&config_delivery(COLLECTIONS, Some(acme), tasks, ConfigChange::Deleted))
+        .await
+        .unwrap();
+    assert!(registry.get(acme, "tasks").is_none());
+
+    f.create_in(&other, COLLECTIONS, json!({"name": "payments"}))
+        .await
+        .unwrap();
+    registry.apply(&reloaded_delivery()).await.unwrap();
+    assert!(registry.get(other.id(), "payments").is_some());
+}
+
+/// C2: a delivery rereads definitions and never runs DDL: only the writing pod changes tables.
+#[sqlx::test(migrations = false)]
+async fn only_the_writer_runs_ddl(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let projects = f.collection("projects").await;
+    let title = id_of(&f.field(projects, "title", "STRING").await.unwrap());
+    let tenants = TenantRegistry::new(f.db.clone());
+    tenants.load().await.unwrap();
+    let registry = UserCollections::new(f.db.clone(), Arc::new(Scopes(tenants)));
+    registry.load().await.unwrap();
+    f.by_hand(&format!("ALTER TABLE \"{}\".projects DROP COLUMN title", f.schema()))
+        .await;
+    let acme = f.scope.id();
+    for delivery in [
+        config_delivery(FIELDS, Some(acme), title, ConfigChange::Created),
+        config_delivery(COLLECTIONS, Some(acme), projects, ConfigChange::Updated),
+        reloaded_delivery(),
+    ] {
+        registry.apply(&delivery).await.unwrap();
+    }
+    assert!(registry.get(acme, "projects").unwrap().field("title").is_some());
+    assert!(
+        !f.columns("projects").await.contains(&"title".to_owned()),
+        "no DDL on a delivery"
+    );
+}
+
+// --- _define and the schema endpoint (C20, R23) ---
+
+/// C20: one call writes the collection, its fields and its table; any failure writes nothing.
+#[sqlx::test(migrations = false)]
+async fn all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let document = |name: &str, fields: Value| {
+        json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
+            "name": name, "displayName": "Projects", "displayField": "title", "fields": fields,
+        }}})
+    };
+    let defined = f
+        .define(document(
+            "projects",
+            json!([
+                {"name": "title", "type": "string", "required": true, "unique": true},
+                {"name": "budget", "type": "number"},
+                {"name": "owner", "type": "LOOKUP", "reference": {"collection": "users"}},
+                {"name": "status", "type": "STRING", "enum": ["open", "done"], "default": "open"},
+            ]),
+        ))
+        .await
+        .unwrap();
+    let names: Vec<&str> = defined.fields.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "createdAt",
+            "createdBy",
+            "updatedAt",
+            "updatedBy",
+            "title",
+            "budget",
+            "owner",
+            "status"
+        ]
+    );
+    let title = defined.fields.iter().find(|r| r["name"] == "title").unwrap();
+    assert_eq!(defined.collection["displayFieldId"], title["id"]);
+    assert_eq!(title["uniqueConstraint"], json!(true));
+    let status = defined.fields.iter().find(|r| r["name"] == "status").unwrap();
+    assert_eq!(status["constraints"]["enumValues"], json!(["open", "done"]));
+    let columns = f.columns("projects").await;
+    for column in ["title", "budget", "owner", "status"] {
+        assert!(columns.contains(&column.to_owned()), "{column}: {columns:?}");
+    }
+    assert!(f.indexes("projects").await.contains(&"uq_projects_title".to_owned()));
+
+    // A taken name.
+    let error = f
+        .define(document("projects", json!([{"name": "title", "type": "STRING"}])))
+        .await
+        .unwrap_err();
+    assert_eq!(fields(&error), [("name".to_owned(), "unique".to_owned())]);
+    // A field the database refuses.
+    let error = f
+        .define(document(
+            "tasks",
+            json!([{"name": "title", "type": "STRING"}, {"name": "project", "type": "LOOKUP",
+                    "reference": {"collection": "tenants"}}]),
+        ))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [(
+            "fields/1/reference/collection".to_owned(),
+            "VALIDATION_FAILED".to_owned()
+        )]
+    );
+    assert_eq!(f.collection_count("tasks").await, 0);
+    assert!(!f.table_exists("tasks").await);
+    // A document error.
+    let error = f
+        .define(document("tasks", json!([{"name": "title", "type": "PICKLIST"}])))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [("fields/0/type".to_owned(), "VALIDATION_FAILED".to_owned())]
+    );
+    assert_eq!(f.collection_count("tasks").await, 0);
+}
+
+/// R23: the schema lists the active fields in order, the audit fields first; an unknown or
+/// inactive collection has none.
+#[sqlx::test(migrations = false)]
+async fn schema_lists_active_fields_in_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    f.field(id, "title", "STRING").await.unwrap();
+    let hidden = id_of(&f.field(id, "hidden", "STRING").await.unwrap());
+    f.update(FIELDS, hidden, json!({"active": false})).await.unwrap();
+    f.reference(id, "owner", "LOOKUP", "users").await.unwrap();
+
+    let read = |name: &'static str| {
+        let f = &f;
+        async move {
+            let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+            let schema = collection_schema::schema(&mut Tx::Tenant(&mut tx), &f.registry, name)
+                .await
+                .unwrap();
+            tx.rollback().await.unwrap();
+            schema
+        }
+    };
+    let schema = read("projects").await.unwrap();
+    assert_eq!(schema["name"], json!("projects"));
+    assert_eq!(schema["systemCollection"], json!(false));
+    let names: Vec<&str> = schema["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["createdAt", "createdBy", "updatedAt", "updatedBy", "title", "owner"]
+    );
+    let owner = &schema["fields"][5];
+    assert_eq!(owner["isRelationship"], json!(true));
+    assert_eq!(
+        owner["reference"],
+        json!({"target": "users", "targetField": "id", "relationshipType": "LOOKUP", "relationshipName": null})
+    );
+    assert!(read("nothing").await.is_none());
+    f.update(COLLECTIONS, id, json!({"active": false})).await.unwrap();
+    assert!(read("projects").await.is_none());
+    assert!(read("users").await.is_some(), "a system collection has a schema too");
+}
+
+// --- reconcile-collection-tables (R24, R25, C21) ---
+
+/// R24: a missing column, key or index is created; a second run creates nothing.
+#[sqlx::test(migrations = false)]
+async fn reconcile_creates_missing_objects_and_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let projects = f.collection("projects").await;
+    f.field(projects, "title", "STRING").await.unwrap();
+    f.reference(projects, "owner", "LOOKUP", "users").await.unwrap();
+    let schema = f.schema();
+    f.by_hand(&format!(
+        "ALTER TABLE \"{schema}\".projects DROP COLUMN title; DROP INDEX \"{schema}\".ix_projects_owner"
+    ))
+    .await;
+
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed, "{lines:#?}");
+    let created = items(&lines);
+    assert!(
+        created.contains(&("CREATE".into(), "column title".into())),
+        "{created:?}"
+    );
+    assert!(
+        created.contains(&("CREATE".into(), "index ix_projects_owner".into())),
+        "{created:?}"
+    );
+    assert!(f.columns("projects").await.contains(&"title".to_owned()));
+    assert!(
+        lines.iter().all(|l| l["step"] == reconcile::STEP),
+        "every line carries the step"
+    );
+    let summary = lines.last().unwrap();
+    assert_eq!(summary["kind"], json!("summary"));
+    assert_eq!(summary["tenants"]["reconciled"], json!(1));
+
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed);
+    assert!(items(&lines).is_empty(), "{lines:#?}");
+    assert_eq!(
+        lines.last().unwrap()["tenants"],
+        json!({"reconciled": 0, "current": 1, "failed": 0})
+    );
+}
+
+/// R25: an orphan column or table is reported and kept.
+#[sqlx::test(migrations = false)]
+async fn reconcile_reports_orphans_and_keeps_them(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let schema = f.schema();
+    f.by_hand(&format!(
+        "ALTER TABLE \"{schema}\".projects ADD COLUMN legacy text; \
+         CREATE TABLE \"{schema}\".leftover (id uuid PRIMARY KEY); ALTER TABLE \"{schema}\".leftover OWNER TO kn_platform"
+    ))
+    .await;
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed, "{lines:#?}");
+    let found = items(&lines);
+    assert!(
+        found.contains(&("ORPHANED".into(), "column legacy".into())),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&("ORPHANED".into(), "table leftover".into())),
+        "{found:?}"
+    );
+    assert!(f.columns("projects").await.contains(&"legacy".to_owned()));
+    assert!(f.table_exists("leftover").await);
+}
+
+/// C21: a column of the wrong type fails the step and rolls back only its tenant; the other
+/// tenants are reconciled.
+#[sqlx::test(migrations = false)]
+async fn reconcile_type_mismatch_fails_only_that_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (other, _) = f.tenant("globex").await;
+    let projects = f.collection("projects").await;
+    f.field(projects, "title", "STRING").await.unwrap();
+    f.field(projects, "budget", "DOUBLE").await.unwrap();
+    let invoices = id_of(
+        &f.create_in(&other, COLLECTIONS, json!({"name": "invoices"}))
+            .await
+            .unwrap(),
+    );
+    f.create_in(
+        &other,
+        FIELDS,
+        json!({"collectionId": invoices.to_string(), "name": "total", "type": "DOUBLE"}),
+    )
+    .await
+    .unwrap();
+    let schema = f.schema();
+    let other_schema = other.data_schema().as_str().to_owned();
+    f.by_hand(&format!(
+        "ALTER TABLE \"{schema}\".projects ALTER COLUMN budget TYPE text; \
+         ALTER TABLE \"{schema}\".projects DROP COLUMN title; \
+         ALTER TABLE \"{other_schema}\".invoices DROP COLUMN total"
+    ))
+    .await;
+    let (lines, failed) = f.reconcile(&[f.scope.clone(), other.clone()]).await;
+    assert!(failed, "{lines:#?}");
+    let failures: Vec<&Value> = lines.iter().filter(|l| l["action"] == "FAILED").collect();
+    assert_eq!(failures.len(), 1, "{lines:#?}");
+    assert_eq!(failures[0]["object"], json!("column budget"));
+    assert_eq!(failures[0]["tenant"], json!(f.scope.id().as_uuid().to_string()));
+    assert!(failures[0]["detail"].as_str().is_some());
+    assert!(
+        !f.columns("projects").await.contains(&"title".to_owned()),
+        "the failed tenant rolled back"
+    );
+    let other_columns: Vec<String> = f
+        .columns_in(&other, "invoices")
+        .await
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect();
+    assert!(
+        other_columns.contains(&"total".to_owned()),
+        "the other tenant was reconciled"
+    );
+    assert_eq!(
+        lines.last().unwrap()["tenants"],
+        json!({"reconciled": 1, "current": 0, "failed": 1})
+    );
+}
+
+/// The step runs inside `migrate` (after the package install) and reports on its lines.
+#[sqlx::test(migrations = false)]
+async fn reconcile_step_runs_in_migrate(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let projects = f.collection("projects").await;
+    f.field(projects, "title", "STRING").await.unwrap();
+    f.by_hand(&format!("ALTER TABLE \"{}\".projects DROP COLUMN title", f.schema()))
+        .await;
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = lines.clone();
+    let step = super::reconcile_step(Arc::new(move |line: &str| sink.lock().unwrap().push(line.to_owned())));
+    assert_eq!(step.name(), reconcile::STEP);
+    let sets = [crate::schema::migrations()];
+    kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &kn_db::DbOptions::default())
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.lines().join("\n")));
+    assert!(f.columns("projects").await.contains(&"title".to_owned()));
+    let lines = lines.lock().unwrap().clone();
+    assert!(lines.iter().any(|l| l.contains("\"column title\"")), "{lines:?}");
+}

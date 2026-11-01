@@ -139,8 +139,8 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 | `profile` | tenant | `0003` | `profiles` (kernel collection; spec p1/03). Today's `profile`. |
 | `platform_user` | tenant | `0003`, `0005` | `users` (kind `data`). Today's `platform_user`, without `settings` (spec p1/04 C7); `profile_id` and `manager_id` → `(tenant_id, …)`, `SET NULL`. `0005` (spec p1/06): unique `(tenant_id, email)` with `CHECK (email = lower(email))` (R12, R13), unique index on `(tenant_id, lower(username))` where set (C14), index `(tenant_id, status)`, and `status_changed_at` with the `platform_user_status_changed_at` trigger (X17). |
 | `profile_system_permission` | tenant, child of `profile` | `0005` | `profile-system-permissions` (spec p1/06 X1): `profile_id`, `permission_name`, `granted`, audit columns; unique `(tenant_id, profile_id, permission_name)`; `(tenant_id, profile_id)` → `profile` `CASCADE`. Core package content (`records/profile-system-permissions.json`), read-only in Phase 1. |
-| `collection` | tenant | `0003` | `collections`: each tenant's own definition rows (spec p1/03 C26), unique `(tenant_id, name)`. Today's `collection`; system rows are written by the package install, never copied. |
-| `field` | tenant, child of `collection` | `0003` | `fields`, unique `(tenant_id, collection_id, name)`; `(tenant_id, collection_id)` → `collection` `CASCADE`. Today's `field`, plus `immutable` and `column_name` (spec p1/07 Q6). |
+| `collection` | tenant | `0003`, `0006` | `collections`: each tenant's own definition rows (spec p1/03 C26), unique `(tenant_id, name)`. Today's `collection`; system rows are written by the package install, never copied. `0006` (spec p1/07): `definition_xact` (`xid8`), the last transaction that counted in `current_version`, so a definition change adds 1 once per transaction; not a field of `collections`. |
+| `field` | tenant, child of `collection` | `0003`, `0006` | `fields`, unique `(tenant_id, collection_id, name)`; `(tenant_id, collection_id)` → `collection` `CASCADE`. Today's `field`, plus `immutable` and `column_name` (spec p1/07 Q6). `0006`: unique `(tenant_id, collection_id, column_name)` (C7). |
 | `field_type` | tenant | `0003` | `field-types`, the catalog (`docs/field-types.md`), unique `(tenant_id, key)`. Today an enum. |
 | `record_version` | tenant | `0003` | Metadata history: `collection_id`, `record_id` (no foreign key: history outlives the record), `version_number` (unique per record), `change_type`, `changed_fields`, `snapshot`, `change_source`, `changed_by`, `created_at`. Today's `record_version`. |
 | `package_resource` | tenant | `0003` | Provenance of package records: `package_key` (`core` or a module id), `resource_type` (collection name), `natural_key`, `resource_id`, `ownership` (`CREATED`/`ADOPTED`), `content_hash`, `package_version`. Today's `module_provisioned_resource`. |
@@ -175,6 +175,24 @@ snake_case of its name with its storage type's column type; `migrate` checks bot
 Tables. Nothing is seeded by a migration: the `load-core-metadata-package` step installs the core
 package and applies its platform content (the tiers and the setting definitions, spec p1/04).
 
+**User tables** (spec p1/07 → Storage contract). Each tenant's user collections live in its
+data schema (`tenant.data_schema`, `t_` and the id's 32 hex digits), one table per collection,
+named by the collection name. The DDL engine (`core_storage`, through kn-db's DDL session in the
+write's own `TenantTx`) creates the schema on first use and every table, column, key and index;
+all are owned by `kn_platform`, and no migration creates them. A user table has the system
+columns `id`, `tenant_id`, `created_at`, `created_by`, `updated_at`, `updated_by`, the keys
+`pk_<t>` (`id`), `tk_<t>` (`UNIQUE (tenant_id, id)`) and `fk_<t>_tenant`, RLS enabled and forced
+with `tenant_isolation`, and one nullable column per field without a default (C5). A reference
+field adds `fk_<t>_<column>` (`(tenant_id, column)` → the target's `(tenant_id, id)`; `LOOKUP`
+`ON DELETE SET NULL (column)`, `MASTER_DETAIL` `CASCADE`) and `ix_<t>_<column>`; a unique field
+adds `uq_<t>_<column>`. A target is another user table or a system collection's `public` table
+(Q8). Names over 63 bytes end in a hash (kn-db `names::bounded`). `0006` grants the app role
+`USAGE` on every schema `kn_platform` creates (`ALTER DEFAULT PRIVILEGES … ON SCHEMAS`); table DML
+comes from `0001`'s default privileges. `migrate`'s `reconcile-collection-tables` step brings
+the tables back to their definitions. `user_table_passes_check_catalog` runs `check_catalog` on
+`public` and a data schema together; a hyphen in a collection name is that table's convention-7
+exception.
+
 A `TenantTx` reads no settings platform table (RLS on, no policy): a tenant request reads the
 settings registry, which core loads in one `PlatformTx("settings.registry")` and replaces only in
 its `ConfigChanged` handler (spec p1/04 C22).
@@ -208,13 +226,22 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
 1. `provision-streams` (spec p1/05 C15): connects to NATS (`NATS_*` values, the connection named
    after the binary) and creates or updates the core streams; an immutable mismatch fails the
    job. `serve`'s `stream check` startup task keeps the process not ready until they exist.
-2. `database_steps()`: each gets the `Db` and opens its own `PlatformTx`s.
+2. `database_steps()`: each gets the `Db` and opens its own transactions (a `PlatformTx`, or a
+   `TenantTx` per tenant).
    - `load-core-metadata-package` (spec p1/03): runs the package checks (including check 8, the
      tables and columns above), applies platform content (one `PlatformTx` per resource),
      installs the core package into every tenant not `DECOMMISSIONED` whose `package_install`
      hash differs (one `PlatformTx` per tenant; a failed tenant rolls back alone), then writes
      `package_state`. Its report is JSON lines on stdout; see
      [`metadata-package.md`](metadata-package.md).
+   - `reconcile-collection-tables` (spec p1/07 → Reconcile contract): for every tenant not
+     `DECOMMISSIONED`, one `TenantTx` and one DDL session (lock timeout
+     `metadata.ddl.lock-timeout-ms`), it creates what the definitions name and the database
+     lacks (schema, table, system column, key, RLS, policy, field column, reference, index), in
+     that order, and reports a table or column no definition names as `ORPHANED` without
+     dropping it. An object that differs from its definition (owner, type, nullability, default,
+     key, index, policy) is `FAILED`: that tenant rolls back alone and the step fails. Its report
+     is JSON lines on stdout, each with `"step"`; a second run creates nothing.
    - `warn-tenants-on-edge-segments` (spec p1/06 C6): logs a warning naming each tenant whose
      slug equals a top-level path segment the listener serves (`kn_core::tenancy::CoreSegments`,
      from the route table). It fails only when the tenants cannot be read.

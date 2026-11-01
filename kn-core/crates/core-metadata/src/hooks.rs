@@ -13,7 +13,8 @@
 //! - **effect** (stage 10b, spec p1/07 review 2026-11-01): after the store, in the same
 //!   transaction, with the stored and the previous record.
 //! - **delete guard** (before a delete): may refuse, or ask for confirmation with
-//!   `409 CONFIRMATION_REQUIRED` unless the request is `confirmed` (`?force=true`).
+//!   `409 CONFIRMATION_REQUIRED` unless the request is `confirmed` (`?force=true`); once every
+//!   guard passed, its `prepare` deletes the rows that depend on the record (spec p1/07 C12).
 //! - **delete effect** (after a delete, same transaction).
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ use kn_outbox::PendingReceipt;
 
 use crate::actor::Actor;
 use crate::error::{FieldError, WriteError};
+use crate::pipeline::Pipeline;
 use crate::store::{Record, Tx};
 
 /// What a hook sees of the write.
@@ -35,10 +37,16 @@ pub struct HookContext<'a> {
     pub collection: &'a Collection,
     /// The caller.
     pub actor: &'a Actor,
+    /// The request id, the events' `correlationId`.
+    pub correlation_id: Option<&'a str>,
     /// The system collections, to read related rows.
     pub registry: &'a SystemCollectionRegistry,
     /// The write's emitter, for an effect hook's own events (spec p1/06: `kn.inval.principal`).
     pub emitter: &'a Emitter,
+    /// The pipeline running the write: an effect hook or a delete guard writes the rows the
+    /// write implies through it, with their own hooks, versions and events (spec p1/07: a new
+    /// user collection's audit fields, a deleted collection's fields).
+    pub pipeline: &'a Pipeline,
 }
 
 /// Stage 6, create and update: rewrites written values into their stored form.
@@ -98,6 +106,19 @@ pub trait DeleteGuard: Send + Sync {
         record: &'a Record,
         confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// Runs once every guard's [`DeleteGuard::check`] passed, before the delete: deletes the
+    /// rows that depend on `record` through [`HookContext::pipeline`], so each gets its own
+    /// version and events (spec p1/07 C12: a collection's fields). Returns their events. None
+    /// by default.
+    fn prepare<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _record: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// After a delete, same transaction.

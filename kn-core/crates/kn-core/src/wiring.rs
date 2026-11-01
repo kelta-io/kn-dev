@@ -60,10 +60,18 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
 
 /// Every hook binding of the core, in registration order: slice p1/03's guards, then slice
 /// p1/04's settings defaults and validators (C32), which read `settings`, then slice p1/06's
-/// `users` rules. Slice p1/07 adds its field and collection hooks.
+/// `users` rules, then slice p1/07's collection and field rules (they read
+/// `metadata.ddl.lock-timeout-ms` and the route segments).
 pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
     let builder = core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings);
-    core_identity_data::users::bind(builder)
+    let builder = core_identity_data::users::bind(builder);
+    core_metadata::definitions::bind(
+        builder,
+        core_metadata::definitions::Config {
+            lock_timeout: crate::settings::ddl_lock_timeout(settings),
+            reserved_segments: reserved_segments().into_iter().collect(),
+        },
+    )
 }
 
 /// The core's hooks over `registry`: refused when a binding names neither a collection nor a
@@ -104,6 +112,27 @@ mod tests {
         ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
             Box::pin(async { Ok(Vec::new()) })
         }
+    }
+
+    /// Spec p1/07 R6, C14: a collection may not take the first segment of a core `/api/` route
+    /// that is not a collection route; the reserved names are read from the router.
+    #[test]
+    fn reserved_names_come_from_the_router() {
+        let reserved = reserved_segments();
+        for route in crate::routes::route_table() {
+            if let Some(rest) = route.path.strip_prefix("/api/") {
+                let segment = rest.split('/').next().unwrap_or_default();
+                assert!(
+                    segment.starts_with('{') || reserved.iter().any(|r| r == segment),
+                    "{} is not reserved",
+                    route.path
+                );
+            }
+        }
+        assert!(
+            reserved.iter().all(|s| !s.is_empty() && !s.starts_with('{')),
+            "{reserved:?}"
+        );
     }
 
     /// The embedded core package passes every check the build can run (C10).

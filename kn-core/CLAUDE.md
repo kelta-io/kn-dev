@@ -23,6 +23,9 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
 | `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents) | p1/06 |
 | `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table; the `warn-tenants-on-edge-segments` migrate step) | p1/06 |
+| `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
+| `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collections/_define`), `collection_schema` (`GET /api/collections/{name}/schema`) | p1/07 |
+| `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
 | `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
@@ -184,6 +187,28 @@ Deep dive: [`.claude/docs/tenancy.md`](.claude/docs/tenancy.md). Spec p1/06.
 - **A `users` rule** is a hook in `core_identity_data::users`, bound in `users::bind`, so every
   write path keeps it. The permission and grant-holder stages are core-authz's (security path).
 
+## User collections
+
+Deep dive: [`.claude/docs/collections.md`](.claude/docs/collections.md). Spec p1/07.
+
+- **A definition write is a pipeline write.** `collections` and `fields` rows of a tenant's own
+  collections go through `core_metadata::Pipeline` like any system collection; the hooks bound by
+  `core_metadata::definitions::bind` add the rules and run the DDL in the effect stage (10b), in
+  the same `TenantTx`, so the row and its table commit or roll back together (C1).
+- **DDL only through `core_storage::engine`** (one kn-db DDL session, bounded by
+  `metadata.ddl.lock-timeout-ms`), and only on the pod that writes the definition. Other pods
+  learn of it from the `ConfigChanged`: `UserCollections::apply` rereads definitions and never
+  runs DDL (C2, rule 3).
+- **Rows a definition write implies** (a new collection's four audit fields, a deleted
+  collection's fields) are written through the nested pipeline as
+  `core_metadata::definitions::DEFINITIONS`, so each gets its version and its event.
+- **A delete that removes rows of another collection** does it in `DeleteGuard::prepare`, after
+  every guard passed and before the row's own delete: a foreign key cascade would remove them
+  without events.
+- Pitfalls: never `ALTER` a user table by hand to fix a definition (reconcile reports it as
+  `FAILED` and refuses the tenant); never add a column to a user table outside a field row; a
+  reference target needs `UNIQUE (tenant_id, id)` on its table (`tk_`), or the field is refused.
+
 ## Tests
 
 `/verify` runs everything. Database tests need Postgres and PgBouncer:
@@ -205,6 +230,11 @@ history read both normally and under `predicate_only_tx`; a new statement joins 
 loaded, the pipeline with core's hooks, a `Provisioner`) and check the registry, the internal
 reads, the `users` hooks and the sign-in reads.
 
+`kn-core`'s `collections::it` tests (spec p1/07 §6) use the same pattern with one provisioned
+tenant: definition writes through the pipeline, the DDL they run, the definition version, the
+`UserCollections` registry, `_define`, the schema read and the reconcile step. Hand changes to a
+user table go through `TestDatabase::run_as_platform` (the tables' owner).
+
 `crates/kn-core/tests/process.rs` runs the real binary: exit codes, `migrate` (exit `0`, a second
 run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 s drain → exit `0`.
 
@@ -218,7 +248,7 @@ filter.
 ## Dependencies
 
 `kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-service`, `kn-settings` and `kn-telemetry` come
-from the private `kn-sdk-rust` repo by git tag (`v0.7.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+from the private `kn-sdk-rust` repo by git tag (`v0.8.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

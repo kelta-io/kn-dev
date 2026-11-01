@@ -20,8 +20,9 @@
 //!
 //! The caller commits with the returned receipts, then echoes them locally (C17).
 //!
-//! Deletes: read-only · delete guards (`409 CONFIRMATION_REQUIRED` unless confirmed) · delete ·
-//! delete effects · history · events.
+//! Deletes: read-only · delete guards (`409 CONFIRMATION_REQUIRED` unless confirmed), then their
+//! `prepare` (dependent rows deleted through the pipeline) · delete · delete effects · history ·
+//! events.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -172,12 +173,14 @@ impl Pipeline {
         &self.emitter
     }
 
-    fn context<'a>(&'a self, collection: &'a Collection, actor: &'a Actor) -> HookContext<'a> {
+    fn context<'a>(&'a self, collection: &'a Collection, request: &Request<'a>) -> HookContext<'a> {
         HookContext {
             collection,
-            actor,
+            actor: request.actor,
+            correlation_id: request.correlation_id,
             registry: &self.registry,
             emitter: &self.emitter,
+            pipeline: self,
         }
     }
 
@@ -295,7 +298,7 @@ impl Pipeline {
             }
         }
         for (_, hook) in &self.hooks.of(collection.name()).normalizers {
-            hook.normalize(self.context(collection, request.actor), before, body)?;
+            hook.normalize(self.context(collection, request), before, body)?;
         }
         Ok(())
     }
@@ -329,7 +332,7 @@ impl Pipeline {
         after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
         let mut errors = Vec::new();
         for (_, hook) in validators {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             errors.extend(hook.validate(context, tx, stored, &after).await?);
         }
         if errors.is_empty() {
@@ -366,7 +369,7 @@ impl Pipeline {
         // 6.
         self.coerce_and_normalize(request, collection, None, &mut body)?;
         for (_, hook) in &self.hooks.of(collection.name()).defaults {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             hook.fill(context, tx, &mut body).await?;
         }
         for field in collection.fields.iter().filter(|f| !f.audit) {
@@ -404,11 +407,11 @@ impl Pipeline {
         let own = effects;
         let mut effects = Vec::new();
         for (_, hook) in &self.hooks.of(collection.name()).effects {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
         for hook in own {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
         let changed = history::created_fields(collection, &stored);
@@ -468,7 +471,7 @@ impl Pipeline {
         // 10b.
         let mut effects = Vec::new();
         for (_, hook) in &self.hooks.of(collection.name()).effects {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
         }
         let changed = history::changed_fields(collection, &before, &stored);
@@ -522,12 +525,17 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         let hooks = self.hooks.of(collection.name());
         for (_, guard) in &hooks.delete_guards {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             guard.check(context, tx, &before, confirmed).await?;
+        }
+        let mut prepared = Vec::new();
+        for (_, guard) in &hooks.delete_guards {
+            let context = self.context(collection, request);
+            prepared.extend(guard.prepare(context, tx, &before).await?);
         }
         let deleted = store::delete(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
         for (_, effect) in &hooks.delete_effects {
-            let context = self.context(collection, request.actor);
+            let context = self.context(collection, request);
             effect.after_delete(context, tx, &deleted).await?;
         }
         let (version, pending) = self
@@ -540,10 +548,11 @@ impl Pipeline {
                 Vec::new(),
             )
             .await?;
+        prepared.extend(pending);
         Ok(Written {
             record: deleted,
             version,
-            pending,
+            pending: prepared,
             changed: true,
         })
     }

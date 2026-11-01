@@ -759,8 +759,10 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     let context = |actor| HookContext {
         collection: users,
         actor,
+        correlation_id: None,
         registry: &f.registry,
         emitter: &f.emitter,
+        pipeline: &f.pipeline,
     };
     let mut tx = f.db.begin_tenant(&scope).await.unwrap();
     let mut write = Tx::Tenant(&mut tx);

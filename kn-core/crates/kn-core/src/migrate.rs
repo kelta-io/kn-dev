@@ -35,11 +35,16 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
     steps
 }
 
-/// The steps that need only the database, each in its own `PlatformTx`s: slice p1/03's
+/// The steps that need only the database, each in its own transactions: slice p1/03's
 /// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
-/// slice p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`]. Later slices append theirs here.
+/// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
+/// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`]. Later slices append theirs here.
 pub fn database_steps() -> Vec<Step> {
-    vec![load_core_metadata_package(), crate::tenancy::warn_edge_segments()]
+    vec![
+        load_core_metadata_package(),
+        crate::collections::reconcile_step(Arc::new(print_line)),
+        crate::tenancy::warn_edge_segments(),
+    ]
 }
 
 /// The step that applies the core package (spec p1/03 → Loader contract). Its report goes to
@@ -349,6 +354,7 @@ mod tests {
             [
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
+                core_storage::reconcile::STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS
             ]
         );
@@ -373,6 +379,7 @@ mod tests {
             [
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
+                core_storage::reconcile::STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS
             ]
         );

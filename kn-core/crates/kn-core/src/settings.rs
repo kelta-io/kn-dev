@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use core_events::{ConfigDispatcher, ConfigSubscription};
+use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_outbox::Emitter;
 use core_settings::{DbLayers, SettingsTimeouts};
+use core_storage::UserCollections;
 use core_tenancy::{TENANTS, TenantRegistry};
 use kn_config::{Database, Live};
 use kn_db::{Db, DbOptions};
@@ -102,6 +104,17 @@ pub fn timings(settings: &Settings) -> Live<Timings> {
     })
 }
 
+/// `metadata.ddl.lock-timeout-ms`: every DDL session's `lock_timeout` (spec p1/07).
+pub fn ddl_lock_timeout(settings: &Settings) -> Live<Duration> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        settings.platform().millis_or(
+            crate::collections::DDL_LOCK_TIMEOUT_KEY,
+            crate::collections::DDL_LOCK_TIMEOUT_DEFAULT,
+        )
+    })
+}
+
 /// `metadata.validation.regex-backtrack-limit`.
 pub fn regex_backtrack_limit(settings: &Settings) -> Live<usize> {
     let settings = settings.clone();
@@ -154,7 +167,7 @@ pub fn push_telemetry(settings: &Settings) {
 /// The config dispatcher of core: the tenant registry on `tenants` (spec p1/06), then the
 /// settings handler on every name settings follow, then the telemetry push. Later slices add
 /// their handlers here.
-pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry) -> ConfigDispatcher {
+pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry, collections: &UserCollections) -> ConfigDispatcher {
     let registry = tenants.clone();
     let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
         let registry = registry.clone();
@@ -163,6 +176,17 @@ pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry) -> ConfigDispat
             Ok(())
         }
     });
+    // Spec p1/07 Q17: the user-collection registry follows `collections` and `fields`.
+    for name in [COLLECTIONS, FIELDS] {
+        let collections = collections.clone();
+        dispatcher = dispatcher.on(name, move |delivery| {
+            let collections = collections.clone();
+            async move {
+                collections.apply(&delivery).await?;
+                Ok(())
+            }
+        });
+    }
     for name in CONFIG_NAMES {
         let settings = settings.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
@@ -181,12 +205,14 @@ pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry) -> ConfigDispat
 type Slot = Arc<Mutex<Option<ConfigSubscription>>>;
 
 /// The startup task and the critical background task of the config registries: subscribe to the
-/// config events, then load the tenant registry and the settings registry (the process is not
-/// ready before); then deliver events and the backstop until shutdown.
+/// config events, then load the tenant registry, the settings registry and the user-collection
+/// registry (the process is not ready before); then deliver events and the backstop until
+/// shutdown.
 pub fn tasks(
     nats: Nats,
     settings: Settings,
     tenants: TenantRegistry,
+    collections: UserCollections,
     dispatcher: ConfigDispatcher,
 ) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
@@ -194,11 +220,12 @@ pub fn tasks(
     let load = {
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
-            let (slot, subscribed, settings, tenants, nats, dispatcher) = (
+            let (slot, subscribed, settings, tenants, collections, nats, dispatcher) = (
                 slot.clone(),
                 subscribed.clone(),
                 settings.clone(),
                 tenants.clone(),
+                collections.clone(),
                 nats.clone(),
                 dispatcher.clone(),
             );
@@ -214,6 +241,7 @@ pub fn tasks(
                 }
                 tenants.load().await?;
                 settings.load().await?;
+                collections.load().await?;
                 push_telemetry(&settings);
                 Ok::<(), BoxError>(())
             }

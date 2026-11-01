@@ -1,10 +1,16 @@
 //! The generic metadata framework of spec p1/03: the validator, the write pipeline, metadata
 //! history, provenance and the core package loader. Every system collection, kernel or package,
 //! goes through the same code; nothing here names a collection except the kernel's own tables.
+//! Spec p1/07 adds the rules of the collections a tenant defines ([`definitions`]).
 
 pub mod actor;
 pub mod checks;
+pub mod collection_schema;
+pub mod collections;
+pub mod define;
+pub mod definitions;
 pub mod error;
+pub mod fields;
 pub mod guards;
 pub mod history;
 pub mod hooks;

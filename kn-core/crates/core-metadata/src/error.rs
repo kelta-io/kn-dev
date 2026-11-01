@@ -73,13 +73,26 @@ pub enum WriteError {
         meta: Map<String, Value>,
     },
     /// `409` with its own code: a state the write may not move from (spec p1/06:
-    /// `INVALID_STATUS_TRANSITION`, `USER_ANONYMIZED`, `LAST_PLATFORM_ADMIN`).
+    /// `INVALID_STATUS_TRANSITION`, `USER_ANONYMIZED`, `LAST_PLATFORM_ADMIN`; spec p1/07:
+    /// `COLLECTION_REFERENCED`).
     #[error("{detail}")]
     Conflict {
         /// The error code.
         code: &'static str,
         /// The detail.
         detail: String,
+        /// The error's `meta` (empty for most).
+        meta: Map<String, Value>,
+    },
+    /// `503` with its own code and `Retry-After` (spec p1/07: `SCHEMA_BUSY`).
+    #[error("{detail}")]
+    Unavailable {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// `Retry-After`, in seconds.
+        retry_after_secs: u32,
     },
     /// A database failure: `500`.
     #[error("database: {0}")]
@@ -103,6 +116,7 @@ impl WriteError {
             WriteError::Validation(_) => 400,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
+            WriteError::Unavailable { .. } => 503,
             _ => 500,
         }
     }
@@ -115,7 +129,7 @@ impl WriteError {
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
-            WriteError::Conflict { code, .. } => code,
+            WriteError::Conflict { code, .. } | WriteError::Unavailable { code, .. } => code,
             _ => "INTERNAL_ERROR",
         }
     }

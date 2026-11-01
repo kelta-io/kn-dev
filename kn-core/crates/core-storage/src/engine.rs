@@ -1,0 +1,86 @@
+//! The DDL engine (DDL engine contract): applies a plan in the write's own [`TenantTx`]
+//! through one `kn-db` DDL session, so a definition and its table commit together (C1). The
+//! session serializes the tenant's DDL and bounds every statement by the lock timeout. Errors
+//! map, never leak: the caller turns a [`StorageError`] into its answer, and the whole write
+//! rolls back.
+
+use std::time::Duration;
+
+use kn_db::{DbError, DdlOp, ReferenceTarget, TenantTx};
+use sqlx::QueryBuilder;
+
+/// Why a plan did not apply. The transaction is unusable afterwards: roll it back.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    /// `55P03`: the tenant's DDL lock or a table lock was not granted within the lock timeout
+    /// (`503` `SCHEMA_BUSY`).
+    #[error("The collection's table is busy; retry the change")]
+    Busy,
+    /// `54011`: the table has reached Postgres's column limit (Q16).
+    #[error("the table has reached PostgreSQL's column limit")]
+    TooManyColumns,
+    /// `23505` while building a unique index: the column holds duplicates (C23).
+    #[error("duplicate values in column {column}")]
+    Duplicate {
+        /// The column.
+        column: String,
+    },
+    /// `42830`: the target table has no unique `(tenant_id, id)` (Q8).
+    #[error("Collection '{0}' cannot be a reference target")]
+    NotATarget(String),
+    /// Any other failure.
+    #[error(transparent)]
+    Db(#[from] DbError),
+}
+
+fn sqlstate(error: &DbError) -> Option<String> {
+    error.sqlstate()
+}
+
+/// The [`StorageError`] of `error`, raised by `op`.
+fn map(error: DbError, op: &DdlOp) -> StorageError {
+    if matches!(error, DbError::LockTimeout) {
+        return StorageError::Busy;
+    }
+    match (sqlstate(&error).as_deref(), op) {
+        (Some("54011"), _) => StorageError::TooManyColumns,
+        (Some("23505"), DdlOp::CreateIndex { column, .. }) => StorageError::Duplicate { column: column.clone() },
+        (Some("42830"), DdlOp::AddReference { target, .. }) => StorageError::NotATarget(match target {
+            ReferenceTarget::UserTable(t) | ReferenceTarget::PublicTable(t) => t.clone(),
+        }),
+        _ => StorageError::Db(error),
+    }
+}
+
+/// Applies `ops` in order in one DDL session on `tx`'s data schema, each statement bounded by
+/// `lock_timeout` (`metadata.ddl.lock-timeout-ms`). Nothing to apply opens no session.
+pub async fn apply(tx: &mut TenantTx<'_>, lock_timeout: Duration, ops: &[DdlOp]) -> Result<(), StorageError> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let mut session = tx.ddl(lock_timeout).await.map_err(|e| match e {
+        DbError::LockTimeout => StorageError::Busy,
+        other => StorageError::Db(other),
+    })?;
+    for op in ops {
+        session.apply(op).await.map_err(|e| map(e, op))?;
+    }
+    session.finish().await?;
+    Ok(())
+}
+
+/// How many records of user table `table` the transaction's tenant has; with `column`, how many
+/// hold a value in it (C11, C12). Reads as the app role, under RLS.
+pub async fn count(tx: &mut TenantTx<'_>, table: &str, column: Option<&str>) -> Result<i64, DbError> {
+    let table = tx.user_table(table)?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT count(*) FROM {} AS t WHERE t.\"tenant_id\" = ",
+        table.quoted()
+    ));
+    qb.push_bind(tx.tenant().as_uuid());
+    if let Some(column) = column {
+        qb.push(format!(" AND t.\"{}\" IS NOT NULL", column.replace('"', "\"\"")));
+    }
+    let n: i64 = qb.build_query_scalar().fetch_one(tx.conn()).await?;
+    Ok(n)
+}

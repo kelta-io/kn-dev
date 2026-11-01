@@ -1,0 +1,156 @@
+//! User collection definitions (spec p1/07): the rules and effects of the `collections` and
+//! `fields` kernel collections for the collections a tenant defines, bound in `main()` by
+//! [`bind`]. System definition rows are the packages' (spec p1/03 C23): every hook here passes a
+//! row whose collection is a system collection.
+//!
+//! - [`crate::collections`]: name rules, platform-set values, the table, the audit fields, the
+//!   definition version, and the delete guard (references, records) and effect (the table).
+//! - [`crate::fields`]: name and type rules, the stored column, derived reference attributes,
+//!   reference targets, clashes, the column and its indexes, and the delete guard and effect.
+//! - [`crate::define`]: `POST /api/collections/_define`, all or nothing.
+//! - [`crate::collection_schema`]: `GET /api/collections/{name}/schema`.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_storage::StorageError;
+use kn_config::Live;
+use kn_db::TenantTx;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::actor::Actor;
+use crate::error::{FieldError, VALIDATION_FAILED, WriteError};
+use crate::hooks::{HookContext, HooksBuilder};
+use crate::store::{self, Record, Tx};
+
+/// The hook name in the binding snapshot.
+pub const NAME: &str = "user-definitions";
+
+/// The writer of the rows a definition write implies: a new collection's audit fields and a
+/// deleted collection's fields. A platform writer: these rows are the platform's template, not
+/// the caller's (spec p1/07 C16).
+pub const DEFINITIONS: Actor = Actor::Platform("definitions");
+
+/// `503` `SCHEMA_BUSY` (DDL engine contract).
+pub const SCHEMA_BUSY: &str = "SCHEMA_BUSY";
+/// `400` `TOO_MANY_COLUMNS` (Q16).
+pub const TOO_MANY_COLUMNS: &str = "TOO_MANY_COLUMNS";
+/// `400` `COLUMN_NAME_CONFLICT` (C7).
+pub const COLUMN_NAME_CONFLICT: &str = "COLUMN_NAME_CONFLICT";
+/// `400` `RESERVED_COLLECTION_NAME` (R6).
+pub const RESERVED_COLLECTION_NAME: &str = "RESERVED_COLLECTION_NAME";
+/// `409` `COLLECTION_REFERENCED` (C13).
+pub const COLLECTION_REFERENCED: &str = "COLLECTION_REFERENCED";
+
+/// What the definition hooks read.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// `metadata.ddl.lock-timeout-ms`, read at every DDL session.
+    pub lock_timeout: Live<Duration>,
+    /// The first path segments of the core's non-collection `/api/` routes (C14).
+    pub reserved_segments: BTreeSet<String>,
+}
+
+/// Binds the collection and field hooks (after spec p1/03's system-definition guard, so a
+/// system row is refused before these run).
+pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
+    let config = Arc::new(config);
+    let collections = Arc::new(crate::collections::CollectionRules::new(config.clone()));
+    let fields = Arc::new(crate::fields::FieldRules::new(config));
+    builder
+        .normalize(COLLECTIONS, NAME, collections.clone())
+        .validator(COLLECTIONS, NAME, collections.clone())
+        .effect(COLLECTIONS, NAME, collections.clone())
+        .delete_guard(COLLECTIONS, NAME, collections.clone())
+        .delete_effect(COLLECTIONS, NAME, collections)
+        .normalize(FIELDS, NAME, fields.clone())
+        .defaults(FIELDS, NAME, fields.clone())
+        .validator(FIELDS, NAME, fields.clone())
+        .effect(FIELDS, NAME, fields.clone())
+        .delete_guard(FIELDS, NAME, fields.clone())
+        .delete_effect(FIELDS, NAME, fields)
+}
+
+/// The string value of `name`.
+pub(crate) fn text<'r>(record: &'r Record, name: &str) -> Option<&'r str> {
+    record.get(name).and_then(Value::as_str)
+}
+
+/// The UUID value of `name`.
+pub(crate) fn uuid(record: &Record, name: &str) -> Option<Uuid> {
+    text(record, name).and_then(|s| Uuid::parse_str(s).ok())
+}
+
+/// The boolean value of `name`, `false` when absent.
+pub(crate) fn flag(record: &Record, name: &str) -> bool {
+    record.get(name).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// A `collections` row a tenant defined (`systemCollection` not true).
+pub(crate) fn is_user_collection(record: &Record) -> bool {
+    !flag(record, "systemCollection")
+}
+
+/// A `VALIDATION_FAILED` error on `field`.
+pub(crate) fn invalid(field: &str, message: impl Into<String>) -> FieldError {
+    FieldError::new(field, VALIDATION_FAILED, message)
+}
+
+/// The tenant transaction of a user definition write.
+pub(crate) fn tenant_tx<'b, 'db>(tx: &'b mut Tx<'_, 'db>) -> Result<&'b mut TenantTx<'db>, WriteError> {
+    match tx {
+        Tx::Tenant(tx) => Ok(tx),
+        _ => Err(WriteError::Internal(
+            "a user collection definition is written in a tenant transaction".into(),
+        )),
+    }
+}
+
+/// The `collections` row `id`, if any.
+pub(crate) async fn collection_row(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    id: Uuid,
+) -> Result<Option<Record>, WriteError> {
+    let collections = context
+        .registry
+        .get(COLLECTIONS)
+        .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;
+    store::find(tx, collections, id, false).await
+}
+
+/// The answer of a DDL failure on collection `collection` (DDL engine contract).
+pub(crate) fn storage_error(error: StorageError, collection: &str, field: Option<&str>) -> WriteError {
+    match error {
+        StorageError::Busy => WriteError::Unavailable {
+            code: SCHEMA_BUSY,
+            detail: "The collection's table is busy; retry the change".into(),
+            retry_after_secs: 1,
+        },
+        StorageError::TooManyColumns => WriteError::Validation(vec![FieldError {
+            field: None,
+            code: Some(TOO_MANY_COLUMNS.into()),
+            message: format!(
+                "Collection '{collection}' has reached PostgreSQL's column limit; dropped fields count until the \
+                 table is rewritten"
+            ),
+            meta: Map::new(),
+        }]),
+        StorageError::Duplicate { .. } => WriteError::field(FieldError::new(
+            "uniqueConstraint",
+            "unique",
+            format!(
+                "Field '{}' has duplicate values; remove them before making it unique",
+                field.unwrap_or_default()
+            ),
+        )),
+        StorageError::NotATarget(target) => WriteError::field(invalid(
+            "referenceTarget",
+            format!("Collection '{target}' cannot be a reference target"),
+        )),
+        StorageError::Db(e) => WriteError::Db(e),
+    }
+}

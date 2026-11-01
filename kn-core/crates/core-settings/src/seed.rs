@@ -110,6 +110,8 @@ mod tests {
             "platform",
             false,
         ),
+        // Spec p1/07 → Contracts touched.
+        ("metadata.ddl.lock-timeout-ms", r#"5000"#, "P", "platform", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

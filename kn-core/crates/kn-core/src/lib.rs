@@ -10,6 +10,7 @@
 //! tasks, background tasks and health checks here, and nowhere else.
 
 pub mod cli;
+pub mod collections;
 mod lifecycle;
 pub mod migrate;
 pub mod routes;
@@ -83,8 +84,8 @@ pub fn service(
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
 /// is at head (spec p1/02 C16), the core package with hash `package_hash` is installed (spec
 /// p1/03 C2), the outbox partitions are loaded, the streams exist (spec p1/05 C15) and the
-/// tenant and settings registries have loaded (spec p1/04, p1/06); then it relays the outbox and
-/// applies config events. `/internal/settings/layers` answers callers that present `internal_token`. Shutdown
+/// tenant, settings and user-collection registries have loaded (spec p1/04, p1/06, p1/07); then
+/// it relays the outbox and applies config events. `/internal/settings/layers` answers callers that present `internal_token`. Shutdown
 /// drains NATS, then closes the pool (R20).
 pub(crate) fn service_on(
     db: Db,
@@ -102,8 +103,10 @@ pub(crate) fn service_on(
         Arc::new(nats.clone()),
         settings::relay(&settings),
     ));
-    let dispatcher = settings::dispatcher(&settings, &tenants);
-    let (settings_load, settings_events) = settings::tasks(nats.clone(), settings.clone(), tenants, dispatcher);
+    let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
+    let dispatcher = settings::dispatcher(&settings, &tenants, &collections);
+    let (settings_load, settings_events) =
+        settings::tasks(nats.clone(), settings.clone(), tenants, collections, dispatcher);
     let state = routes::CoreState::new(settings.clone(), internal_token);
     let mut service = Service::new(SERVICE_NAME, routes::routes(state))
         .timings(settings::timings(&settings))

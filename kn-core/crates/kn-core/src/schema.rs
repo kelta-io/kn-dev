@@ -30,7 +30,7 @@ mod tests {
         let mut exceptions = history_exceptions(&[super::migrations()]);
         // The outbox's queue tables are keyed by (partition, seq), not a uuid (spec p1/05 Q29).
         exceptions.extend(kn_outbox::testing::catalog_exceptions());
-        if let Err(violations) = check_catalog(&mut tx, &exceptions).await {
+        if let Err(violations) = check_catalog(&mut tx, &["public"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
         }
         tx.rollback().await.unwrap();

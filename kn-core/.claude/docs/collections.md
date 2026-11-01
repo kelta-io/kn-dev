@@ -1,0 +1,68 @@
+# User collections in kn-core (spec p1/07)
+
+The contract is kn-dev `specs/p1/07-collections-fields.md`. This page maps it onto the code. The
+HTTP routes (`POST /api/collections/_define`, `GET /api/collections/{name}/schema`, and the
+generic `collections`/`fields` CRUD of slice p1/08) run the functions below behind core-authz's
+permission stage: they are mounted in their own PR.
+
+## Data
+
+| What | Where | Written by |
+|---|---|---|
+| Collection definitions | `collection` rows with `system_collection` not true | the pipeline (`collections`), with the `user-definitions` hooks |
+| Field definitions | `field` rows of those collections | the pipeline (`fields`); the four audit rows by `DEFINITIONS` |
+| Definition version | `collection.current_version`, `collection.definition_xact` | `core_storage::definition::{mark_created, bump_version}`, once per transaction |
+| Data schema | `tenant.data_schema` (`t_<32 hex>`) | the DDL engine, on the tenant's first collection |
+| User tables | `<data_schema>.<collection name>` | the DDL engine (`core_storage::engine`), in the definition write's `TenantTx` |
+| Lock timeout | `metadata.ddl.lock-timeout-ms` (platform setting, default 5000) | operators |
+
+## A definition write
+
+`core_metadata::definitions::bind` binds, on `collections` and `fields`, after the system
+definition guard (spec p1/03 C23: a system row is refused before these run):
+
+| Stage | `collections` (`CollectionRules`) | `fields` (`FieldRules`) |
+|---|---|---|
+| normalize (6) | create: name rules (R1, R2, C8, R6); `path`, `currentVersion` platform-set. Update: name immutable (C10) | update: alias of the stored type kept canonical; `indexed` follows `uniqueConstraint`; derived attributes (C17) |
+| defaults (6) | | create: system parent refused for the API (C15); name rules (R8–R10); `columnName` (C6, C8); canonical type (R11, R12); derived attributes; reference target by name or id (R18, C18); `fieldOrder` last |
+| validator (8) | `displayFieldId` is a field of this collection (C22) | update: audit rows refuse the API (C16); name, type, target immutable (C9). Create: duplicate name, column clash (C7) |
+| effect (10b) | create: table, then the four audit field rows through the nested pipeline. Update: version | create: column, reference key, indexes, version. Update: unique index on a `uniqueConstraint` change (C23), version |
+| delete guard | referenced → `409 COLLECTION_REFERENCED` (C13); records → confirmation (C12); `prepare`: delete its field rows through the pipeline | audit row → `403` (C16); values → confirmation (C11), except when confirmed or written by `DEFINITIONS` |
+| delete effect | drop the table | drop the column (not for `DEFINITIONS`: the table drop follows), version |
+
+`DdlOp`s come from `core_storage::plan` and apply through `core_storage::engine::apply`, one
+kn-db DDL session per call. Its errors map in `definitions::storage_error`: `55P03` →
+`503 SCHEMA_BUSY` (`Retry-After: 1`), `54011` → `400 TOO_MANY_COLUMNS`, `23505` on a unique
+index → `400 unique` on `uniqueConstraint`, `42830` on a reference → `400` on
+`referenceTarget`. Any error leaves the transaction unusable: the caller rolls back.
+
+## `_define` and the schema read
+
+`core_metadata::define::define(pipeline, tx, request, body)` checks the whole document first
+(`check`, no database: every problem on its pointer, `fields/<i>/<key>`), then writes the
+collection, each field in order (`fieldOrder` 4 + i) and `displayFieldId`, each through the
+pipeline. A later error is moved under its element's pointer (`at`). The caller commits with
+`Defined::pending` or rolls back.
+
+`core_metadata::collection_schema::schema(tx, registry, name)` returns today's plain-JSON shape:
+active fields in field order, the audit fields first, server-only fields of a system collection
+left out; `None` for an unknown or inactive collection (`404 COLLECTION_NOT_FOUND`).
+
+## The registry
+
+`core_storage::UserCollections` holds every tenant's user collections (`Snapshot::get(tenant,
+name)`), loaded by the `settings load` startup task after the settings, over the tenants
+`kn_core::collections::Scopes` lists (the tenant registry, without `DECOMMISSIONED`). It changes
+only in `apply`, the `collections`/`fields` handler on the core dispatcher: a `collections`
+delivery rereads that collection (or removes it), a `fields` delivery rereads its parent
+(`parents.collectionId`, else the tenant), a `reloaded` delivery rereads everything. It never
+runs DDL.
+
+## Reconcile
+
+`core_storage::reconcile` is the `reconcile-collection-tables` step (`kn_core::collections::
+reconcile_step`, after `load-core-metadata-package`). Per tenant, one `TenantTx` and one DDL
+session: `diff` compares the definitions with `DdlSession::catalog()` and plans the missing
+objects in dependency order; `FAILED` items (an object that differs) roll the tenant back alone
+and fail the step; `ORPHANED` items are reported and kept. `Report::lines` are the JSON lines,
+each with `"step"`, then a summary with the action and tenant counts.

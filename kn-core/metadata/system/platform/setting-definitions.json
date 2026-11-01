@@ -387,6 +387,22 @@
       "exposure": "admin"
     },
     {
+      "key": "metadata.ddl.lock-timeout-ms",
+      "label": "DDL lock timeout",
+      "description": "How long a collection or field change waits for the tenant's DDL lock and its table locks before it answers 503 SCHEMA_BUSY.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "metadata.validation.regex-backtrack-limit",
       "label": "Pattern backtrack limit",
       "description": "Backtracking steps a field pattern with look-around or back-references may take.",

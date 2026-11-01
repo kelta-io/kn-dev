@@ -1,12 +1,22 @@
 ---
 source: crates/kn-core/src/wiring.rs
-assertion_line: 120
 expression: "hooks.bindings().join(\"\\n\")"
 ---
+collections normalize user-definitions
 collections validator system-definition-guard
+collections validator user-definitions
+collections effect user-definitions
 collections delete-guard system-definition-guard
+collections delete-guard user-definitions
+collections delete-effect user-definitions
+fields normalize user-definitions
+fields defaults user-definitions
 fields validator system-definition-guard
+fields validator user-definitions
+fields effect user-definitions
 fields delete-guard system-definition-guard
+fields delete-guard user-definitions
+fields delete-effect user-definitions
 setting-values validator setting-value-checks
 tenants defaults default-tier
 tenants validator edition-names-a-tier

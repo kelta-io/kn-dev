@@ -51,9 +51,14 @@ fn over(db: &Db) -> Settings {
     super::over(db, &core_tenancy::TenantRegistry::new(db.clone()))
 }
 
-/// Core's config dispatcher, with a tenant registry of its own.
+/// Core's config dispatcher, with a tenant registry and a user-collection registry of its own.
 fn dispatcher(db: &Db, settings: &Settings) -> core_events::ConfigDispatcher {
-    super::dispatcher(settings, &core_tenancy::TenantRegistry::new(db.clone()))
+    let tenants = core_tenancy::TenantRegistry::new(db.clone());
+    let collections = core_storage::UserCollections::new(
+        db.clone(),
+        std::sync::Arc::new(crate::collections::Scopes(tenants.clone())),
+    );
+    super::dispatcher(settings, &tenants, &collections)
 }
 
 /// Two tenants with core's package, settings loaded from the database, and the write service.
@@ -711,28 +716,25 @@ async fn statement_timeout_follows_setting(pool: PgPoolOptions, connect: PgConne
 fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: &'a Actor) -> HookContext<'a> {
     static EMITTER: std::sync::LazyLock<Emitter> =
         std::sync::LazyLock::new(|| Emitter::new(kn_outbox::Outbox::new(), || None));
+    // The defaults hooks under test write no other rows: a pipeline without hooks will do.
+    let pipeline: &'a core_metadata::Pipeline = Box::leak(Box::new(core_metadata::Pipeline::new(
+        std::sync::Arc::new(registry.clone()),
+        std::sync::Arc::new(Hooks::default()),
+        EMITTER.clone(),
+    )));
     HookContext {
         collection: registry.get(collection).unwrap(),
         actor,
+        correlation_id: None,
         registry,
         emitter: &EMITTER,
+        pipeline,
     }
 }
 
 async fn fill(hooks: &Hooks, context: HookContext<'_>, tx: &mut Tx<'_, '_>, record: &mut Record) {
     for (_, hook) in &hooks.of(context.collection.name()).defaults {
-        hook.fill(
-            HookContext {
-                collection: context.collection,
-                actor: context.actor,
-                registry: context.registry,
-                emitter: context.emitter,
-            },
-            tx,
-            record,
-        )
-        .await
-        .unwrap();
+        hook.fill(context, tx, record).await.unwrap();
     }
 }
 

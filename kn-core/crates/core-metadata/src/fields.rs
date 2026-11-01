@@ -1,0 +1,627 @@
+//! The `fields` rules of a user collection's fields (spec p1/07 §2, §3): R8–R13, R18, C6–C9,
+//! C11, C15–C18, C23, and its column (DDL engine contract).
+//!
+//! - **defaults** (stage 6, create): a field on a system collection is refused (C15); the name
+//!   rules (R8–R10); the type resolves to its canonical key (R11, R12); the column is set once
+//!   (C6, C8); the derived reference attributes and the reference target (R18, C17, C18); a
+//!   missing `fieldOrder` goes last.
+//! - **normalize** (stage 6, update): an alias of the stored type is stored canonical; `indexed`
+//!   follows `uniqueConstraint`; derived attributes refuse another value (C17).
+//! - **validator** (stage 8): audit field rows refuse API writes (C16); name, type and
+//!   reference target are immutable (C9); a duplicate name or a column clash is refused (C7).
+//! - **effect** (stage 10b): the column and its key and indexes on create, the unique index on a
+//!   `uniqueConstraint` change (C23), and the definition version.
+//! - **delete guard**: audit field rows refuse API deletes (C16); stored values need
+//!   confirmation (C11). **delete effect**: the column is dropped.
+
+use std::sync::Arc;
+
+use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship};
+use core_model::kernel::COLLECTIONS;
+use core_model::registry::RESERVED_FIELD_NAMES;
+use core_model::spec::AUDIT_FIELDS;
+use core_storage::naming::{MAX_IDENTIFIER_BYTES, column_name, is_system_column};
+use core_storage::{PlanError, StorageError, UserField, definition, engine, plan};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use kn_outbox::PendingReceipt;
+use serde_json::{Map, Value, json};
+
+use crate::definitions::{
+    COLUMN_NAME_CONFLICT, Config, DEFINITIONS, collection_row, flag, invalid, is_user_collection, storage_error,
+    tenant_tx, text, uuid,
+};
+use crate::error::{FieldError, WriteError};
+use crate::history;
+use crate::hooks::{DefaultsHook, DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, ValidatorHook};
+use crate::messages::render;
+use crate::store::{self, Record, Tx, on_conn};
+
+/// The field rules, bound by [`crate::definitions::bind`].
+#[derive(Debug)]
+pub struct FieldRules {
+    config: Arc<Config>,
+}
+
+impl FieldRules {
+    /// Rules reading `config`.
+    pub fn new(config: Arc<Config>) -> Self {
+        Self { config }
+    }
+}
+
+/// `^[a-zA-Z][a-zA-Z0-9_]*$` (R10).
+fn name_matches(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The first problem with field name `value` (R8, R9, R10), on `field`. `reserved` applies R9
+/// (API callers: the platform writes the audit fields).
+pub fn name_error(value: Option<&Value>, field: &str, reserved: bool) -> Option<FieldError> {
+    let name = match value {
+        None | Some(Value::Null) => return Some(invalid(field, "Field name is required")),
+        Some(Value::String(s)) if s.trim().is_empty() => return Some(invalid(field, "Field name is required")),
+        Some(Value::String(s)) => s.as_str(),
+        Some(_) => return None,
+    };
+    if reserved && RESERVED_FIELD_NAMES.contains(&name) {
+        return Some(invalid(
+            field,
+            format!("Field name '{name}' is reserved and cannot be used"),
+        ));
+    }
+    if !name_matches(name) {
+        return Some(invalid(
+            field,
+            "Field name must start with a letter and contain only letters, numbers, and underscores",
+        ));
+    }
+    None
+}
+
+/// The catalog entry of type `input` (a key or an alias, R12) that Phase 1 can store (R11):
+/// active, with a column for its storage type.
+pub fn resolve_type<'c>(catalog: &'c FieldTypeCatalog, input: &str) -> Option<&'c FieldTypeEntry> {
+    catalog
+        .resolve(input)
+        .filter(|e| e.active != Some(false) && plan::column_type(e).is_some())
+}
+
+/// The error of an unknown type `input` (R11), on `field`.
+pub fn type_error(input: &str, field: &str) -> FieldError {
+    invalid(field, format!("Invalid field type: '{input}'"))
+}
+
+/// The column of field `name` and, when it is longer than an identifier, its error (C6, C8).
+pub fn column_of(name: &str, field: &str) -> Result<String, FieldError> {
+    let column = column_name(name);
+    if column.len() > MAX_IDENTIFIER_BYTES {
+        return Err(invalid(
+            field,
+            format!("Field name '{name}' is too long: its column '{column}' exceeds 63 bytes"),
+        ));
+    }
+    Ok(column)
+}
+
+/// Whether `record` is an audit field row: one of the four names on its system column.
+fn is_audit_row(record: &Record) -> bool {
+    let name = text(record, "name").unwrap_or_default();
+    AUDIT_FIELDS.contains(&name) && text(record, "columnName").is_some_and(is_system_column)
+}
+
+fn system_maintained(field: &str) -> FieldError {
+    FieldError::new(
+        field,
+        "systemMaintained",
+        render("systemMaintained", &[("field", field), ("collection", "fields")]),
+    )
+}
+
+/// A derived attribute (C17): a sent value that differs from `expected` is refused for an API
+/// caller; `expected` is stored.
+fn derived(body: &mut Record, field: &str, expected: Value, api: bool, errors: &mut Vec<FieldError>) {
+    if let Some(sent) = body.get(field)
+        && !sent.is_null()
+        && *sent != expected
+        && api
+    {
+        errors.push(system_maintained(field));
+    }
+    body.insert(field.to_owned(), expected);
+}
+
+/// The field row as storage reads it.
+fn user_field(record: &Record) -> UserField {
+    UserField {
+        id: uuid(record, "id").unwrap_or_default(),
+        name: text(record, "name").unwrap_or_default().to_owned(),
+        column: text(record, "columnName").unwrap_or_default().to_owned(),
+        type_key: text(record, "type").unwrap_or_default().to_owned(),
+        unique: flag(record, "uniqueConstraint"),
+        active: record.get("active").and_then(Value::as_bool).unwrap_or(true),
+        required: flag(record, "required"),
+        order: record
+            .get("fieldOrder")
+            .and_then(Value::as_i64)
+            .and_then(|n| i32::try_from(n).ok()),
+        reference_target: text(record, "referenceTarget").map(str::to_owned),
+    }
+}
+
+/// The answer of a field without a column plan.
+fn plan_error(error: PlanError) -> WriteError {
+    match error {
+        PlanError::UnknownType(t) => WriteError::field(type_error(&t, "type")),
+        PlanError::NoTarget(_) => WriteError::field(invalid(
+            "referenceTarget",
+            "A reference field needs referenceTarget or referenceCollectionId",
+        )),
+        PlanError::NotATarget(t) => WriteError::field(invalid(
+            "referenceTarget",
+            format!("Collection '{t}' cannot be a reference target"),
+        )),
+    }
+}
+
+/// The parent `collections` row of a field row, when it is a user collection.
+async fn user_parent(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    field: &Record,
+) -> Result<Option<Record>, WriteError> {
+    let Some(id) = uuid(field, "collectionId") else {
+        return Ok(None);
+    };
+    Ok(collection_row(context, tx, id).await?.filter(is_user_collection))
+}
+
+impl FieldRules {
+    /// R18, C17, C18: the target of a reference field, by name or by id, filled both ways.
+    async fn reference(
+        &self,
+        context: &HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        record: &mut Record,
+        errors: &mut Vec<FieldError>,
+    ) -> Result<(), WriteError> {
+        let collections = context
+            .registry
+            .get(COLLECTIONS)
+            .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;
+        let by_name = match text(record, "referenceTarget") {
+            Some(name) => Some(
+                store::find_by(tx, collections, "name", &json!(name))
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| name.to_owned()),
+            ),
+            None => None,
+        };
+        let by_id = match uuid(record, "referenceCollectionId") {
+            Some(id) => Some(collection_row(context, tx, id).await?.ok_or_else(|| id.to_string())),
+            None => None,
+        };
+        let not_active = |target: &str| {
+            invalid(
+                "referenceTarget",
+                format!("Reference target '{target}' is not an active collection"),
+            )
+        };
+        let target = match (by_name, by_id) {
+            (None, None) => {
+                errors.push(invalid(
+                    "referenceTarget",
+                    "A reference field needs referenceTarget or referenceCollectionId",
+                ));
+                return Ok(());
+            }
+            (Some(Err(missing)), _) | (None, Some(Err(missing))) => {
+                errors.push(not_active(&missing));
+                return Ok(());
+            }
+            (Some(Ok(a)), Some(Ok(b))) if a.get("id") != b.get("id") => {
+                errors.push(invalid(
+                    "referenceTarget",
+                    "referenceTarget and referenceCollectionId name different collections",
+                ));
+                return Ok(());
+            }
+            (Some(Ok(row)), _) | (None, Some(Ok(row))) => row,
+        };
+        let name = text(&target, "name").unwrap_or_default().to_owned();
+        let active = target.get("active").and_then(Value::as_bool).unwrap_or(true);
+        if !active || name == core_model::kernel::TENANTS {
+            errors.push(not_active(&name));
+            return Ok(());
+        }
+        if let Err(PlanError::NotATarget(t)) = plan::reference_target(context.registry, &name) {
+            errors.push(invalid(
+                "referenceTarget",
+                format!("Collection '{t}' cannot be a reference target"),
+            ));
+            return Ok(());
+        }
+        record.insert("referenceTarget".into(), json!(name));
+        record.insert(
+            "referenceCollectionId".into(),
+            target.get("id").cloned().unwrap_or(Value::Null),
+        );
+        Ok(())
+    }
+}
+
+impl DefaultsHook for FieldRules {
+    fn fill<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a mut Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            let api = context.actor.is_api_caller();
+            let Some(collection_id) = uuid(record, "collectionId") else {
+                return Ok(());
+            };
+            let Some(parent) = collection_row(&context, tx, collection_id).await? else {
+                return Ok(());
+            };
+            if !is_user_collection(&parent) {
+                if api {
+                    return Err(WriteError::Forbidden(format!(
+                        "Collection '{}' is a system collection; its fields come from its package",
+                        text(&parent, "name").unwrap_or_default()
+                    )));
+                }
+                return Ok(());
+            }
+            // R8–R10.
+            if let Some(error) = name_error(record.get("name"), "name", api) {
+                return Err(WriteError::field(error));
+            }
+            let name = text(record, "name").unwrap_or_default().to_owned();
+            let audit = !api && AUDIT_FIELDS.contains(&name.as_str());
+            let mut errors = Vec::new();
+            // C6, C8.
+            match column_of(&name, "name") {
+                Ok(column) => {
+                    record.insert("columnName".into(), json!(column));
+                }
+                Err(error) => errors.push(error),
+            }
+            // R11, R12.
+            let entry = match record.get("type") {
+                Some(Value::String(input)) => match resolve_type(context.registry.catalog(), input) {
+                    Some(entry) => {
+                        record.insert("type".into(), json!(entry.key));
+                        Some(entry)
+                    }
+                    None => {
+                        errors.push(type_error(input, "type"));
+                        None
+                    }
+                },
+                _ => None,
+            };
+            // C17.
+            if let Some(entry) = entry {
+                let relationship = entry.relationship;
+                derived(
+                    record,
+                    "relationshipType",
+                    json!(relationship.map(Relationship::as_str)),
+                    api,
+                    &mut errors,
+                );
+                derived(
+                    record,
+                    "cascadeDelete",
+                    json!(relationship == Some(Relationship::MasterDetail)),
+                    api,
+                    &mut errors,
+                );
+                let unique = flag(record, "uniqueConstraint");
+                derived(
+                    record,
+                    "indexed",
+                    json!(unique || (relationship.is_some() && !audit)),
+                    api,
+                    &mut errors,
+                );
+                if relationship.is_some() {
+                    self.reference(&context, tx, record, &mut errors).await?;
+                } else {
+                    derived(record, "referenceTarget", Value::Null, api, &mut errors);
+                    derived(record, "referenceCollectionId", Value::Null, api, &mut errors);
+                }
+            }
+            if record.get("fieldOrder").is_none_or(Value::is_null) {
+                let tenant = tx
+                    .tenant()
+                    .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
+                let query = sqlx::query_scalar::<_, i32>(
+                    "SELECT coalesce(max(field_order), -1) + 1 FROM field WHERE tenant_id = $1 AND collection_id = $2",
+                )
+                .bind(tenant.as_uuid())
+                .bind(collection_id);
+                let next: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
+                record.insert("fieldOrder".into(), json!(next));
+            }
+            if errors.is_empty() {
+                Ok(())
+            } else {
+                Err(WriteError::Validation(errors))
+            }
+        }
+        .boxed()
+    }
+}
+
+impl NormalizeHook for FieldRules {
+    fn normalize<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        let Some(before) = before else {
+            return Ok(());
+        };
+        let api = context.actor.is_api_caller();
+        let mut errors = Vec::new();
+        // R12: re-sending the stored type by an alias is the stored type.
+        if let Some(Value::String(input)) = body.get("type")
+            && let Some(entry) = context.registry.catalog().resolve(input)
+            && Some(entry.key.as_str()) == text(before, "type")
+        {
+            body.insert("type".into(), json!(entry.key));
+        }
+        // C17: `indexed` follows `uniqueConstraint`; the relationship attributes follow the type.
+        let reference = before.get("relationshipType").is_some_and(|v| !v.is_null());
+        let unique = match body.get("uniqueConstraint") {
+            Some(Value::Bool(unique)) => *unique,
+            _ => flag(before, "uniqueConstraint"),
+        };
+        let indexed = json!(unique || (reference && !is_audit_row(before)));
+        if body.contains_key("uniqueConstraint") || body.contains_key("indexed") {
+            derived(body, "indexed", indexed, api, &mut errors);
+        }
+        for field in ["relationshipType", "cascadeDelete"] {
+            if let Some(sent) = body.get(field) {
+                if !sent.is_null() && Some(sent) != before.get(field) && api {
+                    errors.push(system_maintained(field));
+                }
+                body.remove(field);
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(WriteError::Validation(errors))
+        }
+    }
+}
+
+impl ValidatorHook for FieldRules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let api = context.actor.is_api_caller();
+            let Some(parent) = user_parent(&context, tx, after).await? else {
+                return Ok(Vec::new());
+            };
+            let collection = text(&parent, "name").unwrap_or_default().to_owned();
+            let mut errors = Vec::new();
+            match before {
+                Some(before) => {
+                    // C16.
+                    if api && is_audit_row(before) {
+                        return Err(WriteError::Forbidden(format!(
+                            "Field '{}' on collection '{collection}' is a system field and cannot be written \
+                             through the API",
+                            text(before, "name").unwrap_or_default()
+                        )));
+                    }
+                    // C9.
+                    for (field, label) in [
+                        ("name", "name"),
+                        ("type", "type"),
+                        ("referenceTarget", "reference target"),
+                        ("referenceCollectionId", "reference target"),
+                    ] {
+                        let stored = before.get(field).unwrap_or(&Value::Null);
+                        let now = after.get(field).unwrap_or(&Value::Null);
+                        if now != stored {
+                            let shown = match stored {
+                                Value::String(s) => s.clone(),
+                                Value::Null => String::new(),
+                                other => other.to_string(),
+                            };
+                            errors.push(FieldError::new(
+                                field,
+                                "immutable",
+                                format!("Field {label} cannot be changed after creation (it is '{shown}')"),
+                            ));
+                        }
+                    }
+                }
+                None => {
+                    // C7, and a duplicate name.
+                    let name = text(after, "name").unwrap_or_default();
+                    let column = text(after, "columnName").unwrap_or_default();
+                    let audit = !api && AUDIT_FIELDS.contains(&name) && is_system_column(column);
+                    let tenant = tx
+                        .tenant()
+                        .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
+                    let query = sqlx::query_as::<_, (String, Option<String>)>(
+                        "SELECT name, column_name FROM field WHERE tenant_id = $1 AND collection_id = $2 ORDER BY name",
+                    )
+                    .bind(tenant.as_uuid())
+                    .bind(uuid(&parent, "id"));
+                    let others: Vec<(String, Option<String>)> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+                    let clash = |by: String| {
+                        FieldError::new(
+                            "name",
+                            COLUMN_NAME_CONFLICT,
+                            format!("Field '{name}' would use column '{column}', which {by} already uses; choose another name"),
+                        )
+                    };
+                    if others.iter().any(|(other, _)| other == name) {
+                        errors.push(FieldError::new("name", "unique", render("unique", &[])));
+                    } else if is_system_column(column) && !audit {
+                        errors.push(clash("the platform".into()));
+                    } else if let Some((other, _)) = others.iter().find(|(_, c)| c.as_deref() == Some(column)) {
+                        errors.push(clash(format!("field '{other}'")));
+                    }
+                }
+            }
+            Ok(errors)
+        }
+        .boxed()
+    }
+}
+
+impl EffectHook for FieldRules {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            let Some(parent) = user_parent(&context, tx, stored).await? else {
+                return Ok(Vec::new());
+            };
+            let table = text(&parent, "name").unwrap_or_default().to_owned();
+            let collection_id =
+                uuid(&parent, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
+            let field = user_field(stored);
+            let lock_timeout = self.config.lock_timeout.get();
+            let tenant = tenant_tx(tx)?;
+            match previous {
+                None => {
+                    if let Some(column) = plan::column_plan(context.registry, &field).map_err(plan_error)? {
+                        engine::apply(tenant, lock_timeout, &plan::add_field(&table, &column))
+                            .await
+                            .map_err(|e| match e {
+                                // Named as the caller named it, not by its table.
+                                StorageError::NotATarget(_) => {
+                                    StorageError::NotATarget(field.reference_target.clone().unwrap_or_default())
+                                }
+                                other => other,
+                            })
+                            .map_err(|e| storage_error(e, &table, Some(&field.name)))?;
+                    }
+                    definition::bump_version(tenant, collection_id).await?;
+                }
+                Some(previous) => {
+                    if flag(previous, "uniqueConstraint") != field.unique && !field.is_audit() {
+                        engine::apply(
+                            tenant,
+                            lock_timeout,
+                            &[plan::set_unique(&table, &field.column, field.unique)],
+                        )
+                        .await
+                        .map_err(|e| storage_error(e, &table, Some(&field.name)))?;
+                    }
+                    if !history::changed_fields(context.collection, previous, stored).is_empty() {
+                        definition::bump_version(tenant, collection_id).await?;
+                    }
+                }
+            }
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+}
+
+impl DeleteGuard for FieldRules {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            let Some(parent) = user_parent(&context, tx, record).await? else {
+                return Ok(());
+            };
+            let collection = text(&parent, "name").unwrap_or_default().to_owned();
+            let name = text(record, "name").unwrap_or_default();
+            // C16.
+            if context.actor.is_api_caller() && is_audit_row(record) {
+                return Err(WriteError::Forbidden(format!(
+                    "Field '{name}' on collection '{collection}' is a system field and cannot be written through the API"
+                )));
+            }
+            // A collection delete deletes its fields: it was confirmed (C12).
+            if confirmed || *context.actor == DEFINITIONS || is_audit_row(record) {
+                return Ok(());
+            }
+            // C11.
+            let column = text(record, "columnName").unwrap_or_default();
+            let records = engine::count(tenant_tx(tx)?, &collection, Some(column)).await?;
+            if records > 0 {
+                let mut meta = Map::new();
+                meta.insert("records".into(), json!(records));
+                return Err(WriteError::ConfirmationRequired {
+                    detail: format!(
+                        "Deleting field '{name}' would permanently destroy its values in {records} records. Retry \
+                         with ?force=true to confirm."
+                    ),
+                    meta,
+                });
+            }
+            Ok(())
+        }
+        .boxed()
+    }
+}
+
+impl DeleteEffect for FieldRules {
+    fn after_delete<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        deleted: &'a Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            // A collection delete drops the whole table after its fields (C12).
+            if *context.actor == DEFINITIONS {
+                return Ok(());
+            }
+            let Some(parent) = user_parent(&context, tx, deleted).await? else {
+                return Ok(());
+            };
+            let table = text(&parent, "name").unwrap_or_default().to_owned();
+            let collection_id =
+                uuid(&parent, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
+            let field = user_field(deleted);
+            let tenant = tenant_tx(tx)?;
+            if !field.is_audit() {
+                engine::apply(
+                    tenant,
+                    self.config.lock_timeout.get(),
+                    &[plan::drop_field(&table, &field.column)],
+                )
+                .await
+                .map_err(|e| storage_error(e, &table, Some(&field.name)))?;
+            }
+            definition::bump_version(tenant, collection_id).await?;
+            Ok(())
+        }
+        .boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests;
