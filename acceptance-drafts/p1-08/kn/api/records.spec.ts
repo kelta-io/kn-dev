@@ -1,13 +1,18 @@
 /**
- * P1.08 — record routes on Kelta Next: routing, tenant isolation, display-field lookup, flat
- * bodies, audit stamping, media types, the request id, ETags on writes and fresh definitions
- * (spec R2, R3, R5, R6, R20, R21, R23, R35, R36; C1–C4, C7, C21, C31; Q20).
+ * P1.08 — record routes on Kelta Next: identity and tenant checks, routing, tenant isolation,
+ * display-field lookup, bodies and content types, audit stamping, media types, the request id,
+ * ETags on writes, the permission gate and fresh definitions (spec Request contract steps 2
+ * and 7, R2, R3, R5, R6, R20, R21, R23, R33, R35, R36; C1–C4, C7, C8, C21, C31, C34; Q9, Q20).
  *
  * Kelta Next suite, Kelta Next only. Status: not yet run. Destination: kn-acceptance `kn/api/`.
+ *
+ * Environment (beyond support.ts): MEMBER_TOKEN for the permission case.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
+  anonymous,
   call,
+  callWithoutContentType,
   createRecord,
   createRecordFixture,
   createUserCollection,
@@ -19,6 +24,7 @@ import {
   expectError,
   HTTP_SLICES,
   KN_PHASE,
+  memberA,
   MISSING_ID,
   ownUserId,
   patchRecord,
@@ -33,6 +39,7 @@ import {
   tenantB,
   uniqueName,
   UUID,
+  withToken,
   type ApiResult,
   type Client,
   type RecordFixture,
@@ -93,6 +100,76 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     return error;
   }
 
+  test('a bad credential is 401', async ({ request }) => {
+    // Request contract step 2 (review 2026-11-01, findings 15 and 30). The edge refuses the
+    // credential, or kn-core refuses the assertion: either way 401 and nothing is written. An
+    // expired assertion cannot be sent from outside the edge; kn-core's integration test
+    // `expired_assertion_is_401_on_record_routes` covers it.
+    const accounts = fixture().accounts.name;
+    const bad = withToken(tenantA, 'kn-acceptance-not-a-credential');
+    const slug = uniqueName('s');
+    expect((await call(request, bad, 'GET', `/api/${accounts}`)).status).toBe(401);
+    const created = await postRecord(request, bad, accounts, { name: 'Bad', slug });
+    expect(created.status, show(created)).toBe(401);
+    const none = await call(request, tenantA, 'GET', `/api/${accounts}?filter[slug][eq]=${slug}`);
+    expect(none.body.data, show(none)).toEqual([]);
+  });
+
+  test('an unknown slug is TENANT_NOT_FOUND', async ({ request }) => {
+    // Request contract step 2 (finding 15): today's gateway text. The base URL ends with the
+    // tenant slug (support.ts); another slug no tenant has takes its place.
+    const slug = uniqueName('nope');
+    const base = tenantA.base.replace(/\/[^/]+$/, `/${slug}`);
+    const reply = await call(request, { ...tenantA, base }, 'GET', `/api/${fixture().accounts.name}`);
+    errorAnswer(reply, 404, 'TENANT_NOT_FOUND', `Tenant not found: ${slug}`);
+  });
+
+  test('an anonymous caller is 401 on a user collection', async ({ request }) => {
+    // C34, Q9 (finding 9): no hook of a user collection admits anonymous callers. The edge or
+    // kn-core refuses; nothing is read or written.
+    const accounts = fixture().accounts.name;
+    const nobody = anonymous(tenantA);
+    const slug = uniqueName('s');
+    expect((await call(request, nobody, 'GET', `/api/${accounts}`)).status).toBe(401);
+    expect((await call(request, nobody, 'GET', `/api/${accounts}/${seed.acme.id}`)).status).toBe(401);
+    expect((await postRecord(request, nobody, accounts, { name: 'Nobody', slug })).status).toBe(401);
+    expect((await patchRecord(request, nobody, accounts, seed.acme.id, { score: 0 })).status).toBe(401);
+    expect((await call(request, nobody, 'DELETE', `/api/${accounts}/${seed.acme.id}`)).status).toBe(401);
+    const acme = await call(request, tenantA, 'GET', `/api/${accounts}/${seed.acme.id}`);
+    expect(resourceOf(acme).attributes.score).toBe(10);
+    const none = await call(request, tenantA, 'GET', `/api/${accounts}?filter[slug][eq]=${slug}`);
+    expect(none.body.data, show(none)).toEqual([]);
+  });
+
+  test('a member cannot write setup collections', async ({ request }) => {
+    // C34, Q9 (finding 9): `collections` and `fields` carry writePermission
+    // [CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA]; `_define` is a create on `collections`.
+    test.skip(memberA === null, 'needs MEMBER_TOKEN');
+    const member = memberA as Client;
+    const accounts = fixture().accounts;
+    const name = uniqueName('acc_p108r_member');
+    const collection = { data: { type: 'collections', attributes: { name, displayName: 'Member' } } };
+    errorAnswer(await call(request, member, 'POST', '/api/collections', { body: collection }), 403, 'FORBIDDEN',
+      'Insufficient permissions for create on collections');
+    errorAnswer(await call(request, member, 'POST', '/api/collections/_define', { body: collection }), 403, 'FORBIDDEN',
+      'Insufficient permissions for create on collections');
+    errorAnswer(await postField(request, member, accounts.id, { name: 'memberField', type: 'STRING' }), 403, 'FORBIDDEN',
+      'Insufficient permissions for create on fields');
+    errorAnswer(
+      await call(request, member, 'PATCH', `/api/collections/${accounts.id}`, {
+        body: { data: { type: 'collections', id: accounts.id, attributes: { displayName: 'Member was here' } } },
+      }),
+      403, 'FORBIDDEN', 'Insufficient permissions for edit on collections',
+    );
+    const none = await call(request, tenantA, 'GET', `/api/collections?filter[name][eq]=${name}`);
+    expect(none.body.data, show(none)).toEqual([]);
+
+    // Reads of `collections` and records of a user collection need no setup permission.
+    expect((await call(request, member, 'GET', `/api/collections/${accounts.id}`)).status).toBe(200);
+    const record = await postRecord(request, member, accounts.name, { name: 'By member', slug: uniqueName('s') });
+    expect(record.status, show(record)).toBe(201);
+  });
+
   test('an inactive collection is 404', async ({ request }) => {
     const collection = await made1(request, tenantA, uniqueName('acc_p108r_off'));
     const record = await createRecord(request, tenantA, collection.name, { title: 'kept' });
@@ -128,6 +205,12 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     // C3: by path shape, before the collection is resolved.
     const nope = uniqueName('acc_p108_nope');
     expectError(await call(request, tenantA, 'POST', `/api/${nope}/${MISSING_ID}`, { body }), 405, 'METHOD_NOT_ALLOWED');
+  });
+
+  test('GET on a write-only static path is 405', async ({ request }) => {
+    // C3 (review 2026-11-01, finding 24): today 404; the path is a POST-only static route.
+    errorAnswer(await call(request, tenantA, 'GET', '/api/collections/_define'), 405, 'METHOD_NOT_ALLOWED',
+      'Method GET is not supported for this endpoint');
   });
 
   test("another tenant's record is 404", async ({ request }) => {
@@ -180,6 +263,30 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     const patched = await call(request, tenantA, 'PATCH', `/api/${accounts}/${resource.id}`, { body: { score: 3 } });
     expect(patched.status, show(patched)).toBe(200);
     expect(resourceOf(patched).attributes).toMatchObject({ name: 'Flat', score: 3 });
+  });
+
+  test('a body that is not an object is 400', async ({ request }) => {
+    // R20 (review 2026-11-01, finding 29): the body, and a top-level `data`, must be objects.
+    const accounts = fixture().accounts.name;
+    const detail = 'Request body must be a JSON object';
+    for (const raw of ['[]', '"text"', '42', 'null', '{"data": []}', '{"data": "x"}']) {
+      const reply = await call(request, tenantA, 'POST', `/api/${accounts}`, { raw, contentType: 'application/vnd.api+json' });
+      errorAnswer(reply, 400, 'INVALID_PAYLOAD', detail);
+    }
+    const patched = await call(request, tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, {
+      raw: '[{"score": 1}]', contentType: 'application/json',
+    });
+    errorAnswer(patched, 400, 'INVALID_PAYLOAD', detail);
+  });
+
+  test('a write without Content-Type is 415', async () => {
+    // R33 (finding 29): today the missing header defaults to JSON.
+    const accounts = fixture().accounts.name;
+    const body = JSON.stringify({ data: { type: accounts, attributes: { name: 'Untyped', slug: uniqueName('s') } } });
+    const created = await callWithoutContentType(tenantA, 'POST', `/api/${accounts}`, body);
+    errorAnswer(created, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type is required');
+    const patched = await callWithoutContentType(tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, '{"score": 1}');
+    errorAnswer(patched, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type is required');
   });
 
   test('audit fields come from the credential', async ({ request }) => {
@@ -306,6 +413,30 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     const put = await patchRecord(request, tenantA, accounts, id, { score: 2 }, { method: 'PUT', headers: { 'If-Match': patched.headers.etag } });
     expect(put.status, show(put)).toBe(200);
     expect(put.headers.etag).toBe(await etagOfGet(id));
+  });
+
+  test('_revert answers the new ETag', async ({ request }) => {
+    // C7 (review 2026-11-01, finding 30) and C8 (finding 28): a system record's GET carries its
+    // ETag, and `_revert`, a write, answers the ETag that GET gives next.
+    const collection = await made1(request, tenantA, uniqueName('acc_p108r_rev'));
+    const path = `/api/collections/${collection.id}`;
+    const renamed = await call(request, tenantA, 'PATCH', path, {
+      body: { data: { type: 'collections', id: collection.id, attributes: { displayName: 'Acc revert v2' } } },
+    });
+    expect(renamed.status, show(renamed)).toBe(200);
+    const before = await call(request, tenantA, 'GET', path);
+    expect(before.status, show(before)).toBe(200);
+    expect(before.headers.etag).toMatch(ETAG);
+
+    const reverted = await call(request, tenantA, 'POST', `${path}/_revert`, {
+      body: { data: { type: 'metadata-reverts', attributes: { version: 1 } } },
+    });
+    expect(reverted.status, show(reverted)).toBe(200);
+    expect(reverted.headers.etag).toMatch(ETAG);
+    expect(reverted.headers.etag).not.toBe(before.headers.etag);
+    const after = await call(request, tenantA, 'GET', path);
+    expect(reverted.headers.etag).toBe(after.headers.etag);
+    expect(resourceOf(after).attributes.displayName).toBe(`Acc ${collection.name}`);
   });
 
   test('a new collection and field are served at once', async ({ request }) => {

@@ -559,6 +559,7 @@
     - "harness:IncludedResourceAuthorizationScenarioTest#*"
   notes: |
     planned: api/ @contract — `include=` returns related records in `included`, multi-level
+    Spec p1/08 Q1 (review 2026-11-01, finding 3) drafts `api/tests/records/include.spec.ts` (`@contract`: by field name and has-many, on list and get; `type`/`id` linkage only). Kelta Next runs it from Phase 2; in Phase 1 it answers `include` with `400 INVALID_QUERY` (spec p1/08 C33).
 
 - id: core.query.sub-resources
   name: "Parent/child sub-resource routes"
@@ -705,10 +706,10 @@
 - id: core.query.system-collection-cache
   name: "System-collection response cache"
   area: core.query
-  decision: change
+  decision: later
   decisionSource: reviewed
-  why: "Caffeine → Redis cache tier is dropped with Redis; cache entries are evicted only by ConfigChanged handlers (Critical rule 3)"
-  target: { repo: kn-core, phase: 1 }
+  why: "No system-collection cache in Phase 1: build one only when a measured p95 needs it (spec p1/08 C20, review 2026-11-01 finding 28). Today's cache spared a gateway-to-worker hop that Kelta Next does not have. If one is built, it is evicted only by ConfigChanged handlers (Critical rule 3)."
+  target: { repo: kn-core, phase: null }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }

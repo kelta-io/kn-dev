@@ -6,7 +6,8 @@
  *
  * The same helpers serve the `@contract` drafts (`api/`), which run on today's Kelta and on
  * Kelta Next, and the Kelta Next suites (`kn/api/`), which run on Kelta Next only. Nothing here
- * branches on the stack. When a draft lands in kn-acceptance it uses that suite's own support
+ * branches on the stack; `KELTA_NEXT` only lets a `@contract` case skip what Kelta Next serves
+ * from a later phase. When a draft lands in kn-acceptance it uses that suite's own support
  * instead (README.md → Landing).
  *
  * Collections and fields are written with POST /api/collections and POST /api/fields with
@@ -20,9 +21,14 @@
  *   API_TOKEN           required. Bearer token (access token or PAT) of a tenant A admin.
  *   TENANT_B_BASE_URL   optional. The same for a second tenant B; the cross-tenant case skips
  *   TENANT_B_TOKEN      without both. TENANT_B_TOKEN is a tenant B admin.
+ *   MEMBER_TOKEN        optional. Bearer token of a tenant A user who has API_ACCESS but neither
+ *                       CUSTOMIZE_APPLICATION nor MODIFY_ALL_DATA; the permission case
+ *                       (spec C34) skips without it.
  *   READY_TIMEOUT_MS    optional. How long to wait for a new collection or field to be usable
  *                       on every replica (default 60000). Kelta Next needs no wait (spec C21).
  *   KN_PHASE            optional. The highest phase the stack under test has built (default 1).
+ *                       Every Kelta Next run sets it; a run on today's Kelta sets neither KN_PHASE
+ *                       nor KN_SLICES (KELTA_NEXT below).
  *   KN_SLICES           optional. Comma-separated Phase 1 slices the stack has built, e.g.
  *                       "01,02,03,05,07,08". A case that needs a slice not listed skips with
  *                       "runs when … lands" (spec §6). Unset, or KN_PHASE 2 or later, means
@@ -45,6 +51,13 @@ function required(name: string): string {
 
 export const READY_TIMEOUT_MS = Number(optional('READY_TIMEOUT_MS') ?? '60000');
 export const KN_PHASE = Number(optional('KN_PHASE') ?? '1');
+
+/**
+ * True on a Kelta Next run, which always sets KN_PHASE or KN_SLICES. A `@contract` case uses it
+ * only to skip what Kelta Next serves from a later phase (spec C33), never to change what it
+ * asserts.
+ */
+export const KELTA_NEXT = optional('KN_PHASE') !== null || optional('KN_SLICES') !== null;
 
 // ---------------------------------------------------------------------------------------------
 // What the stack has built
@@ -87,6 +100,7 @@ export const HTTP_SLICES = ['07', '08'] as const;
 export interface Client {
   readonly label: string;
   readonly base: string;
+  /** Bearer token; empty for an anonymous caller (no Authorization header). */
   readonly token: string;
 }
 
@@ -106,6 +120,21 @@ export const tenantB: Client | null =
   tenantBBase !== null && tenantBToken !== null
     ? { label: 'tenant B admin', base: trimBase(tenantBBase), token: tenantBToken }
     : null;
+
+const memberToken = optional('MEMBER_TOKEN');
+/** A tenant A user without the setup permissions (spec C34), or null. */
+export const memberA: Client | null =
+  memberToken === null ? null : { label: 'tenant A member', base: tenantA.base, token: memberToken };
+
+/** The same base URL with no credential. */
+export function anonymous(client: Client): Client {
+  return { label: `anonymous on ${client.label}`, base: client.base, token: '' };
+}
+
+/** The same credential with `token` instead (a bad credential case). */
+export function withToken(client: Client, token: string): Client {
+  return { label: `${client.label} with another token`, base: client.base, token };
+}
 
 export interface ApiResult {
   readonly status: number;
@@ -158,10 +187,12 @@ export async function call(
   options: CallOptions = {},
 ): Promise<ApiResult> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${client.token}`,
     Accept: options.accept ?? 'application/vnd.api+json, application/json',
     ...(options.headers ?? {}),
   };
+  if (client.token !== '') {
+    headers.Authorization = `Bearer ${client.token}`;
+  }
   let data: string | undefined;
   if (options.raw !== undefined) {
     data = options.raw;
@@ -176,7 +207,10 @@ export async function call(
     data,
     failOnStatusCode: false,
   });
-  const text = await response.text();
+  return toResult(response.status(), response.headers(), await response.text());
+}
+
+function toResult(status: number, headers: Record<string, string>, text: string): ApiResult {
   let parsed: unknown = {};
   if (text.trim() !== '') {
     try {
@@ -185,12 +219,34 @@ export async function call(
       parsed = { raw: text };
     }
   }
-  return {
-    status: response.status(),
-    headers: response.headers(),
-    body: isRecord(parsed) ? parsed : { value: parsed },
-    text,
-  };
+  return { status, headers, body: isRecord(parsed) ? parsed : { value: parsed }, text };
+}
+
+/**
+ * A write with a body and no `Content-Type` header (spec R33). Playwright's request API always
+ * adds one, so this uses Node's `fetch`, which adds none for a byte body.
+ */
+export async function callWithoutContentType(
+  client: Client,
+  method: 'POST' | 'PATCH',
+  path: string,
+  body: string,
+): Promise<ApiResult> {
+  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
+  if (client.token !== '') {
+    headers.Authorization = `Bearer ${client.token}`;
+  }
+  const response = await fetch(`${client.base}${path}`, {
+    method,
+    headers,
+    body: new TextEncoder().encode(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const answerHeaders: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    answerHeaders[name] = value;
+  });
+  return toResult(response.status, answerHeaders, await response.text());
 }
 
 /** A short, readable dump of a reply for assertion messages. */

@@ -1,6 +1,6 @@
 /**
- * P1.08 — the list query rules Kelta Next changes on purpose (spec C9, C10, C12–C14, C16, C17,
- * C29).
+ * P1.08 — the list query rules Kelta Next changes on purpose (spec R14a, C9, C10, C12–C14,
+ * C16, C17, C29, C33).
  *
  * Kelta Next suite, Kelta Next only. Status: not yet run. Destination: kn-acceptance `kn/api/`.
  *
@@ -19,6 +19,7 @@ import {
   expectError,
   HTTP_SLICES,
   idsOf,
+  KN_PHASE,
   labelsOf,
   linksOf,
   metaOf,
@@ -136,8 +137,6 @@ test.describe('P1.08 list query (Kelta Next)', () => {
       ['filter[opened][eq]=2026-13-45', 'opened'],
       ['filter[opened][gte]=yesterday', 'opened'],
       ['filter[createdAt][gt]=noon', 'createdAt'],
-      ['filter[id][eq]=not-a-uuid', 'id'],
-      ['filter[region][eq]=not-a-uuid', 'region'],
       ['filter[score][in]=1,two', 'score'],
     ];
     for (const [query, field] of cases) {
@@ -150,14 +149,49 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     }
   });
 
-  test('isnull takes only true or false', async ({ request }) => {
-    // C13: today any other value means "is not null".
-    for (const value of ['1', 'yes', '']) {
+  test('isnull takes true, false, 1 and 0 only', async ({ request }) => {
+    // C13 (review 2026-11-01, finding 6): in any case and trimmed. Today `1` and a padded
+    // ` true` mean "is not null", and so does every other value.
+    const isNull = ['beta'];
+    const notNull = ['acme', 'gamma', 'acmelabs'];
+    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=1'), seed)).toEqual(isNull);
+    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=%20true'), seed)).toEqual(isNull);
+    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=TRUE'), seed)).toEqual(isNull);
+    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=0'), seed)).toEqual(notNull);
+    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=False'), seed)).toEqual(notNull);
+    for (const value of ['yes', '', '2']) {
       const reply = await call(request, tenantA, 'GET', `/api/${accounts()}?filter[score][isnull]=${value}`);
-      expectError(reply, 400, 'INVALID_QUERY');
+      expect(expectError(reply, 400, 'INVALID_QUERY').source?.parameter, `isnull=${value}`).toBe('filter[score][isnull]');
     }
-    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=TRUE'), seed)).toEqual(['beta']);
-    expect(labelsOf(await list(request, accounts(), 'filter[score][isnull]=False'), seed)).toEqual(['acme', 'gamma', 'acmelabs']);
+  });
+
+  test('an operator that does not fit the type is 400', async ({ request }) => {
+    // R14a (review 2026-11-01, finding 2): checked against the operator and type matrix before
+    // SQL. Today these reach the database.
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ['filter[score][contains]=1', 'filter[score][contains]', 'score'],
+      ['filter[active][gt]=false', 'filter[active][gt]', 'active'],
+      ['filter[id][gt]=00000000-0000-4000-8000-000000000000', 'filter[id][gt]', 'id'],
+    ];
+    for (const [query, parameter, field] of cases) {
+      const reply = await call(request, tenantA, 'GET', `/api/${accounts()}?${query}`);
+      const error = expectError(reply, 400, 'INVALID_QUERY');
+      expect(error.source?.parameter, query).toBe(parameter);
+      expect(error.source?.pointer, query).toBe(`/data/attributes/${field}`);
+      expect(reply.text, query).not.toMatch(/ERROR:|SQLSTATE|operator does not exist/i);
+    }
+  });
+
+  test('include is 400 in Phase 1', async ({ request }) => {
+    // C33 (review 2026-11-01, finding 3): include is served from Phase 2.
+    test.skip(KN_PHASE >= 2, 'include is served from Phase 2 (core.query.includes)');
+    const paths = [`/api/${accounts()}?include=region`, `/api/${accounts()}/${seed.acme.id}?include=region`];
+    for (const path of paths) {
+      const reply = await call(request, tenantA, 'GET', path);
+      const error = expectError(reply, 400, 'INVALID_QUERY');
+      expect(error.source?.parameter, path).toBe('include');
+      expect(error.detail, path).toBe('include is not supported yet');
+    }
   });
 
   test('parameter errors name the parameter', async ({ request }) => {

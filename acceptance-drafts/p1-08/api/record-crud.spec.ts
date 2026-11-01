@@ -1,6 +1,6 @@
 /**
  * P1.08 — JSON:API record CRUD, optimistic locking and the error envelope on a user collection
- * (spec R1, R2, R4, R5, R7, R19–R22, R24, R26, R29–R31, R33; C1 status and code).
+ * (spec R1, R2, R4, R5, R7, R19–R22, R24, R26, R29–R31, R33, R35; C1 status and code).
  *
  * `@contract`: runs on today's Kelta first, then on Kelta Next (spec §6, Q1). Status: not yet
  * run. Destination: kn-acceptance `api/tests/records/` (README.md → Landing).
@@ -42,6 +42,9 @@ const CONTRACT = { tag: '@contract' };
 
 /** The four audit attributes every record serves (spec R7). */
 const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'] as const;
+
+/** A JSON media type: what a client parses an answer by (spec R35). */
+const JSON_MEDIA_TYPE = /^application\/(vnd\.api\+)?json\b/i;
 
 test.describe('P1.08 record CRUD', () => {
   test.skip(!slicesBuilt(...HTTP_SLICES), runsWhen(...HTTP_SLICES));
@@ -214,6 +217,30 @@ test.describe('P1.08 record CRUD', () => {
     }
   });
 
+  test('data.type is not checked', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 30 (R19): the path names the collection, not `data.type`.
+    const accounts = fixture().accounts.name;
+    const created = await call(request, tenantA, 'POST', `/api/${accounts}`, {
+      body: { data: { type: 'not-this-collection', attributes: { name: 'Typed', slug: uniqueName('s') } } },
+    });
+    expect(created.status, show(created)).toBe(201);
+    expect(resourceOf(created).type).toBe(accounts);
+  });
+
+  test('create with a null relationship stores null', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 8 (R20; golden `create_null_relationship`).
+    const f = fixture();
+    const created = await postRecord(
+      request, tenantA, f.accounts.name,
+      { name: 'Unlinked', slug: uniqueName('s') },
+      { region: { data: null } },
+    );
+    expect(created.status, show(created)).toBe(201);
+    const read = resourceOf(await getRecord(request, f.accounts.name, resourceOf(created).id));
+    expect(read.attributes.region).toBeNull();
+    expect(relationshipData(read, 'region')).toBeNull();
+  });
+
   test('relationships set and clear a reference', CONTRACT, async ({ request }) => {
     const f = fixture();
     const region = (id: string) => ({ region: { data: { type: f.regions.name, id } } });
@@ -342,6 +369,18 @@ test.describe('P1.08 record CRUD', () => {
     expect(resourceOf(await getRecord(request, accounts, account.id)).attributes.score).toBe(3);
   });
 
+  test('stale If-Match with an invalid body is 409', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 21 (R30): 404, then 409, then validation. The client reloads
+    // before it fixes fields.
+    const accounts = fixture().accounts.name;
+    const account = await newAccount(request);
+    const first = (await getRecord(request, accounts, account.id)).headers.etag;
+    expect((await patchRecord(request, tenantA, accounts, account.id, { score: 1 })).status).toBe(200);
+    const stale = await patchRecord(request, tenantA, accounts, account.id, { name: 'INVALID' }, { headers: { 'If-Match': first } });
+    expectError(stale, 409, 'STALE_WRITE');
+    expect(resourceOf(await getRecord(request, accounts, account.id)).attributes.name).toBe('Fresh');
+  });
+
   test('If-Match on a missing record is 404', CONTRACT, async ({ request }) => {
     const accounts = fixture().accounts.name;
     const etag = (await getRecord(request, accounts, seed.acme.id)).headers.etag;
@@ -388,6 +427,22 @@ test.describe('P1.08 record CRUD', () => {
     expect(missing.source).toBeUndefined();
     expect(String(missing.meta?.path)).toContain(`/api/${accounts}/${MISSING_ID}`);
     expect(errorsOf(replies[1])[0].source?.pointer).toBe('/data/attributes/name');
+  });
+
+  test('answers are a JSON media type', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 8 (R35): 200, 201 and error answers.
+    const accounts = fixture().accounts.name;
+    const replies = [
+      await call(request, tenantA, 'GET', `/api/${accounts}`),
+      await getRecord(request, accounts, seed.acme.id),
+      await postRecord(request, tenantA, accounts, { name: 'Media', slug: uniqueName('s') }),
+      await getRecord(request, accounts, MISSING_ID),
+      await postRecord(request, tenantA, accounts, { name: 'INVALID', slug: uniqueName('s') }),
+    ];
+    expect(replies.map((reply) => reply.status)).toEqual([200, 200, 201, 404, 400]);
+    for (const reply of replies) {
+      expect(reply.headers['content-type'] ?? '', show(reply)).toMatch(JSON_MEDIA_TYPE);
+    }
   });
 
   test('malformed JSON is 400', CONTRACT, async ({ request }) => {

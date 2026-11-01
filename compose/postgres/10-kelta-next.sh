@@ -2,6 +2,8 @@
 # The database and role contract of spec p1/02 (kn-core docs/schema.md → Roles and database).
 # The postgres image runs it once, as the superuser, on an empty data directory. Roles are never
 # created by a migration (C18): `kn migrate` checks this shape and refuses anything weaker.
+# The database uses collation and ctype C, the production cluster's default (spec p1/08 X10):
+# text sorts and compares byte-wise on every install. A change here needs `docker compose down -v`.
 set -euo pipefail
 
 psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
@@ -10,5 +12,6 @@ CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
 CREATE ROLE :"app_role" LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
        PASSWORD :'app_password';
 GRANT kn_platform TO :"app_role";
-CREATE DATABASE :"database" OWNER kn_platform;
+CREATE DATABASE :"database" OWNER kn_platform
+       TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';
 SQL
