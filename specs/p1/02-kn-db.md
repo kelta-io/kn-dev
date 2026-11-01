@@ -1,7 +1,7 @@
 # P1.02 — `kn-db`: `TenantTx`/`PlatformTx`, fail-closed platform role, per-tx timeouts, explicit tenant predicate, Kelta Next's own database and schema conventions, migrate job
 
 > **Status:** ✅ Built (kelta-io/kn-dev#16, kelta-io/kn-sdk-rust#2 `v0.2.0`, kelta-io/kn-core#3
-> `v0.2.0`, kelta-io/kn-dev#PR) — Craig accepted every recommendation in §5 on 2026-11-01. The
+> `v0.2.0`, kelta-io/kn-dev#28) — Craig accepted every recommendation in §5 on 2026-11-01. The
 > acceptance drafts in `acceptance-drafts/p1-02/` have not run yet (they wait for kn-acceptance's
 > `platform/` suite, kelta-io/kn-acceptance#5); `core.storage.rls` and
 > `core.storage.migrate-job` stay open until they pass. The homelab-argo `kelta-next/` database,
