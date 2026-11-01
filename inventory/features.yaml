@@ -10,7 +10,7 @@
   name: "Collections: define, edit, delete"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -41,7 +41,7 @@
   name: "New-collection wizard"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -57,7 +57,7 @@
   name: "Fields: add, edit, remove"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -80,7 +80,7 @@
   name: "Field type catalog (28 types)"
   area: core.metadata
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`FieldType` enum + UI `CONTROLS` map → `field-types` catalog over a closed set of storage types; tenants may add types (e.g. Phone = string + pattern + formatter)"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -100,7 +100,7 @@
   name: "Lookup and master-detail relationships"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -119,7 +119,7 @@
   name: "Picklists: global and field-scoped values, dependencies"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -144,7 +144,7 @@
   name: "Record types with per-type picklist values"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -165,7 +165,7 @@
   name: "Validation rules (formula-based)"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -185,7 +185,7 @@
   name: "Composite unique constraints"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -203,7 +203,7 @@
   name: "Schema version history (collection + field versions)"
   area: core.metadata
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "collection/field version tables generalize to metadata history + diff + one-click revert for every system collection (metadata contract #5)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -223,7 +223,7 @@
   name: "Metadata dependency graph, impact analysis, deployment plan"
   area: core.metadata
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -244,7 +244,7 @@
   name: "System collections as core's metadata package"
   area: core.metadata
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "95 system collections declared in Java (`<Area>SystemCollections`) become `kn-core/metadata/system/*.json`, embedded and applied by the migrate job; only the kernel metamodel stays in Rust"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -262,7 +262,7 @@
   name: "Tenant settings and feature toggles (incl. map provider settings)"
   area: core.settings
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "tenant setting columns / settings JSON → `setting-definitions` + `setting-values` with platform → tier → tenant → profile → user precedence, NATS-invalidated"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -280,7 +280,7 @@
   name: "Platform configuration properties (application.yml, env)"
   area: core.settings
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`application.yml` knobs (rate-limit paths, budgets, CORS, session timeouts, reset limits…) become runtime settings with seeded defaults; only bootstrap values (DB URL, NATS URL, master keys) stay in env"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -297,7 +297,7 @@
   name: "Dynamic table DDL and schema reconcile"
   area: core.storage
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -315,7 +315,7 @@
   name: "Migrate job: Flyway baseline + schema bootstrap"
   area: core.storage
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -332,7 +332,7 @@
   name: "Schema migration planner: snapshot, plan, execute, rollback"
   area: core.storage
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -363,7 +363,7 @@
   name: "Row-level security tenant isolation"
   area: core.storage
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "RLS bypass keyed on an empty `app.current_tenant_id` → typed `TenantTx` / `PlatformTx`; no sentinel tenant, no run-as-platform path (Critical rule 4, spike a)"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -384,7 +384,7 @@
   name: "Record CRUD over JSON:API"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -418,7 +418,7 @@
   name: "List queries: filter, sort, paginate, sparse fieldsets"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -436,7 +436,7 @@
   name: "Included resources (multi-level includes)"
   area: core.query
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "include results are Redis-cached today; Redis is dropped (ROADMAP Infrastructure), so includes are recomputed or cached in-process with ConfigChanged invalidation"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -452,7 +452,7 @@
   name: "Parent/child sub-resource routes"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -474,7 +474,7 @@
   name: "Atomic operations (all-or-nothing batch)"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -492,7 +492,7 @@
   name: "Change feed (`_changes` cursor + tombstones)"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -510,7 +510,7 @@
   name: "Aggregate and latest-value queries"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -528,7 +528,7 @@
   name: "Optimistic locking (ETag / If-Match → 409)"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -546,7 +546,7 @@
   name: "Per-tenant OpenAPI document (`/api/docs`)"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -566,7 +566,7 @@
   name: "JSON:API error envelope and stable error codes"
   area: core.query
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -588,7 +588,7 @@
   name: "System-collection response cache"
   area: core.query
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Caffeine → Redis cache tier is dropped with Redis; cache entries are evicted only by ConfigChanged handlers (Critical rule 3)"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -608,7 +608,7 @@
   name: "Formula fields and formula language"
   area: core.formula
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "server evaluator + `@kelta/formula` are two implementations; Kelta Next has one Rust engine built to WASM as `@kn/formula` (spike d)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -625,7 +625,7 @@
   name: "Rollup summary fields"
   area: core.formula
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -640,7 +640,7 @@
   name: "Auto-number fields"
   area: core.formula
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -656,7 +656,7 @@
   name: "Profiles with object, field and system permissions"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Cerbos PDP + generated policies → Cedar policies compiled per tenant and evaluated in-process (ROADMAP core-authz, spike b)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -688,7 +688,7 @@
   name: "System permissions and built-in profile templates"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hardcoded `TenantProvisioningHook.ALL_PERMISSIONS` + `ProfileDef`s → `permissions` + `profile-templates` catalogs (modules add entries)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -708,7 +708,7 @@
   name: "User groups and memberships"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -728,7 +728,7 @@
   name: "Per-tenant authorization policy generation and sync"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Cerbos PDP + generated policies → Cedar policies compiled per tenant and evaluated in-process (ROADMAP core-authz, spike b); no PDP sidecar, no seeder lock heartbeat, policy sets cached in-process and invalidated by ConfigChanged"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -748,7 +748,7 @@
   name: "Per-profile custom (ABAC) rules"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "CEL rules translate to Cedar, or run in a `cel-interpreter` post-check where they do not (spike b)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -770,7 +770,7 @@
   name: "Authorization test endpoint (permission tester)"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "becomes the permission simulator / preview-as (Cedar WASM, instant) and access-change analysis (ROADMAP P2 enhancements)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -786,7 +786,7 @@
   name: "Record-level authorization (reads, writes, included resources)"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Cerbos PDP + generated policies → Cedar policies compiled per tenant and evaluated in-process (ROADMAP core-authz, spike b); partial evaluation yields SQL row predicates instead of post-filtering"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -802,7 +802,7 @@
   name: "Field-level security (hidden / read-only)"
   area: core.authz
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Cerbos field checks in `@ControllerAdvice` → in-process Cedar field checks in core-authz"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -819,7 +819,7 @@
   name: "Data masking (MASKED visibility)"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -837,7 +837,7 @@
   name: "Encrypted fields (AES-256-GCM)"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -853,7 +853,7 @@
   name: "Server-only fields (secrets never serialized)"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -869,7 +869,7 @@
   name: "Owner-scoped collections"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -889,7 +889,7 @@
   name: "Record sharing (user and group grants)"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -907,7 +907,7 @@
   name: "Delegated administration scopes"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -938,7 +938,7 @@
   name: "System-maintained fields (flow-writable, API read-only)"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -953,7 +953,7 @@
   name: "Guest (anonymous) access profile"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -970,7 +970,7 @@
   name: "Caller identity plumbing (INTERNAL / PORTAL / SERVICE)"
   area: core.authz
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -987,7 +987,7 @@
   name: "Users: list, create, edit, deactivate"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -1009,7 +1009,7 @@
   name: "User invites and admin-triggered password reset"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1027,7 +1027,7 @@
   name: "Personal access tokens (self-service + admin mint)"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1053,7 +1053,7 @@
   name: "Current-user identity and effective permissions"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -1073,7 +1073,7 @@
   name: "Member self-profile (own name, locale, timezone)"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1094,7 +1094,7 @@
   name: "User anonymization (GDPR erasure of a user)"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1113,7 +1113,7 @@
   name: "Portal (external) users and invites"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 5 }
   status: partial
@@ -1131,7 +1131,7 @@
   name: "Connected apps registry, tokens and audit"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 5 }
   status: complete
@@ -1158,7 +1158,7 @@
   name: "Worker-side connected-app token mint"
   area: core.identity-data
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "returns 410 Gone by design: tokens are minted by kelta-auth OAuth flows (status.md Connected apps row); keep only if black-box compatibility needs the 410"
   target: { repo: null, phase: null }
   status: stub
@@ -1174,7 +1174,7 @@
   name: "Password policy, history and lockout (admin)"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 5 }
   status: complete
@@ -1197,7 +1197,7 @@
   name: "Flow definitions, versions and publishing"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1222,7 +1222,7 @@
   name: "Flow engine: state machine, JSONPath, retry/catch"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1242,7 +1242,7 @@
   name: "Visual flow designer"
   area: core.flows
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hardcoded step forms (`TaskProperties` chain) → `flow-tools` catalog with config schema + `configEditor`; `GET /api/flows/step-catalog`"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1264,7 +1264,7 @@
   name: "Flow step resource list"
   area: core.flows
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "compiled-in `KeltaModule`s + `GET /api/flows/resources` → `flow-tools` catalog (core, module action, subflow, API operation, script) served at `GET /api/flows/step-catalog`"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1281,7 +1281,7 @@
   name: "Flow runs: start, monitor, cancel, retry, step logs"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1308,7 +1308,7 @@
   name: "Record-triggered flows"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1326,7 +1326,7 @@
   name: "Scheduled (cron) flows"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1344,7 +1344,7 @@
   name: "Inbound webhook flows"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1365,7 +1365,7 @@
   name: "Event-topic (NATS) triggered flows"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1384,7 +1384,7 @@
   name: "Screen / member-launchable flows"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1401,7 +1401,7 @@
   name: "Wait states and durable resume"
   area: core.flows
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`flow_pending_resume` poller → resumes on the shared `SKIP LOCKED` job queue in core-outbox"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1419,7 +1419,7 @@
   name: "Flow and job log retention"
   area: core.flows
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1439,7 +1439,7 @@
   name: "Record actions: create, update, delete, query, field update"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1459,7 +1459,7 @@
   name: "Logic actions: decision, log message, trigger flow"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1477,7 +1477,7 @@
   name: "HTTP callout and outbound message actions"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1495,7 +1495,7 @@
   name: "Publish-event action (external event topics)"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1514,7 +1514,7 @@
   name: "SQL query action"
   area: core.flows
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1531,7 +1531,7 @@
   name: "Retired flow actions DELAY and CREATE_TASK"
   area: core.flows
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "retired per docs/authoring/flows.md and rejected at save (use `Wait` / `CREATE_RECORD`); the handlers are still registered but unreachable from a valid flow"
   target: { repo: null, phase: null }
   status: complete
@@ -1547,7 +1547,7 @@
   name: "Transform Data step in the designer"
   area: core.flows
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "offered in the designer's step picker but there is no TRANSFORM_DATA action handler and no parameter form — a UI-only stub"
   target: { repo: null, phase: null }
   status: stub
@@ -1563,7 +1563,7 @@
   name: "Scheduled jobs (FLOW, SCRIPT, REPORT_EXPORT, DATA_EXPORT)"
   area: core.flows
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`SchedulerConfig` poller over `scheduled_job` → `job-types` catalog + rows on the shared SKIP LOCKED queue; platform sweeps become rows of the same table"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1591,7 +1591,7 @@
   name: "Approval process definitions"
   area: core.approvals
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: partial
@@ -1612,7 +1612,7 @@
   name: "Approval submit / approve / reject / recall + record locking"
   area: core.approvals
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: partial
@@ -1642,7 +1642,7 @@
   name: "Approvals inbox (end-user app)"
   area: core.approvals
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 3 }
   status: partial
@@ -1659,7 +1659,7 @@
   name: "Scripts: author, execute, execution logs"
   area: core.scripts
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "GraalVM `ScriptExecutor` → one wasmtime sandbox running tenant JS via javy, fuel + memory caps (core-wasm, spike c)"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1683,7 +1683,7 @@
   name: "Script triggers"
   area: core.scripts
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "trigger wiring moves to the shared `trigger-types` catalog"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1700,7 +1700,7 @@
   name: "Record-event scripts and client layout rules"
   area: core.scripts
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "server record-event scripts run in the wasmtime sandbox; client `SCRIPT` rules use the same formula/WASM runtime"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1720,7 +1720,7 @@
   name: "Invoke-script flow action"
   area: core.scripts
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "becomes a `flow-tools` entry backed by the wasmtime sandbox; tenant scripts become reusable tools"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -1736,7 +1736,7 @@
   name: "Record change events"
   area: core.events
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "direct NATS publish after commit → transactional outbox relayed to JetStream with `Nats-Msg-Id` de-dup (spike j)"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -1755,7 +1755,7 @@
   name: "Configuration change broadcast"
   area: core.events
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "one hand-written publisher per config type → a generic `ConfigChanged` broadcast for every system collection; registries mutate only inside ConfigChanged handlers (Critical rule 3)"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -1774,7 +1774,7 @@
   name: "NATS subscription manager (retry, lag polling)"
   area: core.events
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "startup retry + lag polling move into core-events consumer infrastructure on the outbox relay"
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -1790,7 +1790,7 @@
   name: "Worker assignment change events"
   area: core.events
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "the gateway subscribes to `kelta.worker.assignment.changed.*` but nothing in the codebase publishes it — dead subscription"
   target: { repo: null, phase: null }
   status: stub
@@ -1806,7 +1806,7 @@
   name: "Field history tracking"
   area: core.audit
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1825,7 +1825,7 @@
   name: "Record versioning and history tab"
   area: core.audit
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "retention sweep → a job-type row (dry-run is a setting); otherwise ported as is"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1847,7 +1847,7 @@
   name: "Setup audit trail"
   area: core.audit
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1868,7 +1868,7 @@
   name: "Security audit log"
   area: core.audit
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`SecurityAuditLogger` enums + `security_event=` log literals → `audit-event-types` catalog (modules add entries)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1892,7 +1892,7 @@
   name: "Login history"
   area: core.audit
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1911,7 +1911,7 @@
   name: "Tenants: create, provision, admin invite"
   area: core.tenancy
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -1934,7 +1934,7 @@
   name: "Tenant bootstrap token (short-lived admin PAT)"
   area: core.tenancy
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1951,7 +1951,7 @@
   name: "Governor limits and tiers"
   area: core.tenancy
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`TenantTierQuotas` keys + tier values → `quotas` + `tiers` catalogs; the platform operator edits tiers"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1973,10 +1973,10 @@
 - id: core.tenancy.custom-domains
   name: "Custom domains (add, verify, remove)"
   area: core.tenancy
-  decision: port
-  decisionSource: draft
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: reviewed
+  why: "0 custom domains configured and 0 admin requests in 30 days; add it when a tenant needs its own domain."
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/domains"
@@ -1989,13 +1989,12 @@
   tests: []
   notes: |
     Resolution happens at the edge (edge.custom-domain-routing).
-    planned: platform/ — custom domain add, verify (stub DNS) and remove
 
 - id: core.tenancy.credentials-vault
   name: "Credentials vault (typed, encrypted, OAuth-capable)"
   area: core.tenancy
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "8 `CredentialType` classes → `credential-types` catalog with JSON schemas; modules add types"
   target: { repo: kn-core, phase: 3 }
   status: complete
@@ -2023,7 +2022,7 @@
   name: "Config-health governance score"
   area: core.tenancy
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2043,7 +2042,7 @@
   name: "Configuration packages: export, preview, import, history"
   area: core.tenancy
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2074,7 +2073,7 @@
   name: "Tenant templates (installable example apps)"
   area: core.tenancy
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "templates are install scripts today; Kelta Next lets a new tenant or sandbox start from a chosen template (modules, packages, profiles, theme) — ROADMAP P2 enhancement"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2092,7 +2091,7 @@
   name: "Cell-based tenant routing"
   area: core.tenancy
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "⚪ planned: `tenant.cell_id` exists but nothing reads it; no slice in the ROADMAP phases"
   target: { repo: kn-core, phase: 8 }
   status: planned
@@ -2107,7 +2106,7 @@
   name: "Global full-text search"
   area: core.search
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2128,7 +2127,7 @@
   name: "Search settings and reindex"
   area: core.search
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2146,7 +2145,7 @@
   name: "Page layouts (sections, fields, related lists)"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2173,7 +2172,7 @@
   name: "Layout tree endpoint (idempotent apply)"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2193,7 +2192,7 @@
   name: "Layout assignments (per profile / record type)"
   area: core.ui-meta
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "assignments generalize to slot assignments (`detail.tab`, `detail.rail`, … per collection / record type / profile)"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2210,7 +2209,7 @@
   name: "Conditional layout rules"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2229,7 +2228,7 @@
   name: "Saved list views (shared)"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2250,7 +2249,7 @@
   name: "Personal saved views, favorites and UI preferences"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2271,7 +2270,7 @@
   name: "Apps and navigation menus"
   area: core.ui-meta
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "closed `navTabs.ts` path grammar → `ui-menu-items.routeId` referencing `ui-routes`, so a path rename never breaks a menu"
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2299,7 +2298,7 @@
   name: "Page builder (custom UI pages)"
   area: core.ui-meta
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "page builder generalizes to the view builder over the component catalog (descriptors drive palette, inspector, validation); 33-widget registry → `components` catalog"
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -2337,7 +2336,7 @@
   name: "Page render contract and per-page authorization"
   area: core.ui-meta
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "render contract v2 generalizes to `ui-views`, rendered by the shell's view runtime; deny → 404 kept"
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -2357,7 +2356,7 @@
   name: "Custom pages in the end-user app"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: partial
@@ -2374,7 +2373,7 @@
   name: "Tenant UI translations (i18n overlay)"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2395,7 +2394,7 @@
   name: "Quick actions on records"
   area: core.ui-meta
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -2413,7 +2412,7 @@
   name: "Installed modules: list, enable, disable, health, uninstall"
   area: core.modules
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 4 }
   status: partial
@@ -2443,7 +2442,7 @@
   name: "Module install by URL: plan, consent, install, upgrade, uninstall plan"
   area: core.modules
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "manifest v1 → protocol v2 (scope + tier, per-capability runtime native|wasm|http, catalogs, settings definitions)"
   target: { repo: kn-core, phase: 4 }
   status: partial
@@ -2467,7 +2466,7 @@
   name: "Module assertion signing and JWKS"
   area: core.modules
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 4 }
   status: complete
@@ -2486,7 +2485,7 @@
   name: "Module invocation: remote actions, hooks, routes, webhooks, async tasks, credential reads"
   area: core.modules
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "protocol v1 → v2: module triggers, service ports brokered by core, streaming routes through edge, wasm runtime mode for sync hooks (async actions with task tokens and declared-credential reads already exist today: kelta#2119, kelta#2103)"
   target: { repo: kn-core, phase: 4 }
   status: partial
@@ -2517,7 +2516,7 @@
   name: "Module event delivery and dead letter"
   area: core.modules
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "delivery shares one at-least-once engine with outbound webhooks (JetStream retries + dead letter)"
   target: { repo: kn-core, phase: 4 }
   status: partial
@@ -2534,7 +2533,7 @@
   name: "Module UI bundles and plugins page"
   area: core.modules
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "one global `__keltaComponentRegistry` bundle → ES-module MFEs with an import map, SHA-256 pinned, served from the Kelta origin; plugins page becomes the component catalog page"
   target: { repo: kn-core, phase: 4 }
   status: partial
@@ -2553,10 +2552,10 @@
 - id: core.modules.jar-runtime
   name: "Runtime JAR module install and load"
   area: core.modules
-  decision: change
-  decisionSource: draft
-  why: "the JAR SPI is not carried over: modules install by URL over protocol v2 (wasm/http runtime); the one JAR module (billing) is rebuilt as kn-billing in Phase 4"
-  target: { repo: kn-core, phase: 4 }
+  decision: drop
+  decisionSource: reviewed
+  why: "removed from today's Kelta in slice 9g (kelta#2128, kelta#2134); modules install by URL, so there is nothing to port"
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "table:tenant_module_signing_key"
@@ -2571,7 +2570,7 @@
   name: "Module stub mode"
   area: core.modules
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "opt-in `kelta.modules.stub-mode` handler returns a canned success for any module action — a dev/test stub, not a tenant feature"
   target: { repo: null, phase: null }
   status: stub
@@ -2586,7 +2585,7 @@
   name: "Module service principals"
   area: core.modules
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 4 }
   status: complete
@@ -2602,7 +2601,7 @@
   name: "Module marketplace (\"Kelta Exchange\")"
   area: core.modules
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "⚪ planned; ROADMAP lists it as a post-parity enhancement (Phase 8)"
   target: { repo: kn-core, phase: 8 }
   status: planned
@@ -2617,7 +2616,7 @@
   name: "Tenant resolution by slug"
   area: edge
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 1 }
   status: complete
@@ -2636,24 +2635,23 @@
 - id: edge.custom-domain-routing
   name: "Custom-domain tenant resolution"
   area: edge
-  decision: port
-  decisionSource: draft
-  why: ""
-  target: { repo: kn-edge, phase: 2 }
+  decision: later
+  decisionSource: reviewed
+  why: "follows core.tenancy.custom-domains: 0 custom domains configured, so every resolve call misses; add it when a tenant needs its own domain."
+  target: { repo: kn-edge, phase: 8 }
   status: complete
   owns:
     - "endpoint:worker:GET /internal/domains/resolve"
   usage: { requests30d: 4277, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: platform/ — a request on a custom domain resolves its tenant
+  notes: ""
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"
   area: edge
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 1 }
   status: complete
@@ -2675,7 +2673,7 @@
   name: "PAT authentication and revocation"
   area: edge
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Redis PAT revocation → NATS KV watch; `lastUsedAt` stamping stays once per window"
   target: { repo: kn-edge, phase: 2 }
   status: complete
@@ -2693,7 +2691,7 @@
   name: "Request routing to services"
   area: edge
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-kept `STATIC_ROUTES` (59 + 2) + bootstrap poll → routes fed from the collection/module registry on Pingora (Critical rule 7, spike i)"
   target: { repo: kn-edge, phase: 1 }
   status: complete
@@ -2714,7 +2712,7 @@
   name: "Route-level authorization at the edge"
   area: edge
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Cerbos route check → in-process Cedar route check in kn-edge"
   target: { repo: kn-edge, phase: 1 }
   status: complete
@@ -2730,7 +2728,7 @@
   name: "Rate limits, daily API quota, public-traffic hardening"
   area: edge
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Redis-backed fixed windows → GCRA with NATS KV sync (spike h); paths, budgets and exempt CIDRs become settings"
   target: { repo: kn-edge, phase: 2 }
   status: partial
@@ -2751,7 +2749,7 @@
   name: "Tenant IP allowlist"
   area: edge
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 2 }
   status: complete
@@ -2771,7 +2769,7 @@
   name: "IP geolocation (GeoLite2)"
   area: edge
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 2 }
   status: partial
@@ -2789,7 +2787,7 @@
   name: "Security headers and CSP"
   area: edge
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "today sends security headers but no CSP; Kelta Next adds strict CSP (`script-src 'self'`) with import-map integrity"
   target: { repo: kn-edge, phase: 1 }
   status: complete
@@ -2804,7 +2802,7 @@
   name: "WebSocket realtime invalidation"
   area: edge
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 2 }
   status: complete
@@ -2823,7 +2821,7 @@
   name: "Presence (who is viewing)"
   area: edge
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 2 }
   status: complete
@@ -2843,7 +2841,7 @@
   name: "OIDC / OAuth 2.1 provider (authorize, token, JWKS, userinfo)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -2872,7 +2870,7 @@
   name: "OAuth consent screen"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -2889,7 +2887,7 @@
   name: "Refresh-token rotation for the SPA client"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -2905,7 +2903,7 @@
   name: "Expired authorization sweep"
   area: identity
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -2921,7 +2919,7 @@
   name: "Password sign-in pages"
   area: identity
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Thymeleaf pages + wording → `auth-methods` + themed identity templates; defaults reproduce today's markup and form ids for the acceptance suite"
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -2942,7 +2940,7 @@
   name: "Direct login (test-only token endpoint)"
   area: identity
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "kept only behind a test setting (`/auth/direct-login` behind a test setting, ROADMAP kn-identity)"
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -2959,7 +2957,7 @@
   name: "Sessions, sign-out and session revocation"
   area: identity
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Redis auth sessions → NATS KV sessions with a revocation watch (spike h)"
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -2980,7 +2978,7 @@
   name: "Forgot / reset password"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3002,7 +3000,7 @@
   name: "Forced and self-service password change"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -3021,7 +3019,7 @@
   name: "Platform admin bootstrap password"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -3037,7 +3035,7 @@
   name: "Email verification"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3054,7 +3052,7 @@
   name: "Multi-factor auth: TOTP and recovery codes"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3080,7 +3078,7 @@
   name: "MFA policy and per-user reset (admin)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3100,7 +3098,7 @@
   name: "SMS one-time codes"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3121,7 +3119,7 @@
   name: "OIDC federation (per-tenant external IdPs)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3146,7 +3144,7 @@
   name: "SAML 2.0 SSO"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3170,7 +3168,7 @@
   name: "SAML single logout"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3187,7 +3185,7 @@
   name: "Just-in-time user provisioning from federation"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3206,7 +3204,7 @@
   name: "Magic-link portal login"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: partial
@@ -3227,7 +3225,7 @@
   name: "Headless portal auth API for external frontends"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: partial
@@ -3248,7 +3246,7 @@
   name: "Portal self-signup"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: partial
@@ -3267,7 +3265,7 @@
   name: "Proof-of-work bot challenge (ALTCHA)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: partial
@@ -3284,7 +3282,7 @@
   name: "Connected-app OAuth grants (client credentials, auth code)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3300,7 +3298,7 @@
   name: "Email send API and email log"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 2 }
   status: complete
@@ -3322,7 +3320,7 @@
   name: "Internal email service (invites, templated sends)"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 2 }
   status: complete
@@ -3341,7 +3339,7 @@
   name: "Per-tenant SMTP override"
   area: notify
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "tenant SMTP columns → a `providers` entry (SMTP/SES) + a vault credential per tenant"
   target: { repo: kn-notify, phase: 5 }
   status: complete
@@ -3361,7 +3359,7 @@
   name: "Email templates with tenant overrides"
   area: notify
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "system email wording → `message-templates` catalog with locale variants; tenants override per template"
   target: { repo: kn-notify, phase: 2 }
   status: complete
@@ -3383,7 +3381,7 @@
   name: "Email suppression list and one-click unsubscribe"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 5 }
   status: complete
@@ -3403,7 +3401,7 @@
   name: "SES bounce and complaint webhook"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 5 }
   status: complete
@@ -3419,7 +3417,7 @@
   name: "Email-alert flow action"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 3 }
   status: complete
@@ -3435,7 +3433,7 @@
   name: "In-app notifications and bell"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 2 }
   status: complete
@@ -3455,7 +3453,7 @@
   name: "Push notifications (Web Push, FCM, APNs) and device registry"
   area: notify
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 5 }
   status: partial
@@ -3480,7 +3478,7 @@
   name: "Record attachments (presigned upload, finalize, delete)"
   area: files
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-files, phase: 5 }
   status: complete
@@ -3502,7 +3500,7 @@
   name: "Record notes"
   area: files
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-files, phase: 5 }
   status: complete
@@ -3519,7 +3517,7 @@
   name: "Direct file serving (range requests)"
   area: files
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-files, phase: 5 }
   status: complete
@@ -3537,7 +3535,7 @@
   name: "Image transforms"
   area: files
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-files, phase: 5 }
   status: complete
@@ -3555,7 +3553,7 @@
   name: "Media fields (public-capable uploads)"
   area: files
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-files, phase: 5 }
   status: complete
@@ -3574,7 +3572,7 @@
   name: "AI chat assistant (SSE streaming, history)"
   area: ai
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3600,7 +3598,7 @@
   name: "AI settings (model, enablement)"
   area: ai
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "model in env + `SystemPromptService` prompts → `providers` + `prompt-templates` catalogs + settings"
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3620,7 +3618,7 @@
   name: "AI token usage ledger"
   area: ai
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3638,7 +3636,7 @@
   name: "AI proposals and AI page generation"
   area: ai
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3656,7 +3654,7 @@
   name: "Governed AI agents"
   area: ai
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3683,7 +3681,7 @@
   name: "AI flow generation"
   area: ai
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3699,7 +3697,7 @@
   name: "Semantic search / RAG over VECTOR fields"
   area: ai
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-ai, phase: 5 }
   status: complete
@@ -3717,7 +3715,7 @@
   name: "MCP server endpoints and sessions"
   area: mcp
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3738,7 +3736,7 @@
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3781,7 +3779,7 @@
   name: "MCP admin tools: layouts, list views, menus, pages, dashboards"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3811,7 +3809,7 @@
   name: "MCP admin tools: flows"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3830,7 +3828,7 @@
   name: "MCP admin tools: metadata export / diff / apply, seed records"
   area: mcp
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3850,7 +3848,7 @@
   name: "MCP admin tools: API spec import and materialize"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
   target: { repo: kn-mcp, phase: 5 }
   status: partial
@@ -3867,7 +3865,7 @@
   name: "MCP user tools: records and schema"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3891,7 +3889,7 @@
   name: "MCP user tools: flows, approvals, notifications"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases; exposed flows and module actions (`actions[].mcp: true`) appear automatically"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3912,7 +3910,7 @@
   name: "MCP user tools: full-text and semantic search"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3929,7 +3927,7 @@
   name: "MCP resources: authoring docs, collections, OpenAPI"
   area: mcp
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-mcp, phase: 5 }
   status: complete
@@ -3947,7 +3945,7 @@
   name: "Request log and request detail"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -3968,7 +3966,7 @@
   name: "Log viewer"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -3985,7 +3983,7 @@
   name: "User activity view"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4002,7 +4000,7 @@
   name: "Metrics API"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4023,7 +4021,7 @@
   name: "Monitoring overview"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4041,7 +4039,7 @@
   name: "Endpoint performance dashboard"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4057,7 +4055,7 @@
   name: "Error dashboard"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4073,7 +4071,7 @@
   name: "Observability settings"
   area: observability
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`observability_settings` table → module settings (setting-definitions owned by kn-observability)"
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4091,10 +4089,10 @@
 - id: observability.tenant-otlp-export
   name: "Per-tenant OTLP trace export"
   area: observability
-  decision: port
-  decisionSource: draft
-  why: ""
-  target: { repo: kn-observability, phase: 5 }
+  decision: drop
+  decisionSource: reviewed
+  why: "0 export targets configured and 0 requests in 30 days; platform telemetry already covers operators."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/observability/otlp-target"
@@ -4104,14 +4102,13 @@
   usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests: []
-  notes: |
-    planned: platform/ — per-tenant OTLP export reaches a stub collector
+  notes: ""
 
 - id: observability.browser-traces
   name: "Browser trace ingest proxy"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4127,7 +4124,7 @@
   name: "Legacy monitoring URL redirects"
   area: observability
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4151,7 +4148,7 @@
   name: "Platform telemetry (traces, metrics, tenant-tagged spans)"
   area: observability
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "OTel Java agent/Micrometer → `tracing` + OTLP for traces, logs and metrics in every Rust service"
   target: { repo: kn-observability, phase: 5 }
   status: complete
@@ -4166,7 +4163,7 @@
   name: "Outbound webhooks (endpoints portal, delivery)"
   area: webhooks
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Svix replaced by native Standard Webhooks signatures with JetStream retries + dead letter; endpoint + delivery-log portal as views"
   target: { repo: kn-webhooks, phase: 5 }
   status: complete
@@ -4185,7 +4182,7 @@
   name: "Billing plans, checkout and customer portal"
   area: billing
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views"
   target: { repo: kn-billing, phase: 4 }
   status: partial
@@ -4204,7 +4201,7 @@
   name: "Entitlements and passes"
   area: billing
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views; entitlements served through the `entitlements` service port"
   target: { repo: kn-billing, phase: 4 }
   status: partial
@@ -4221,7 +4218,7 @@
   name: "Stripe webhook processing"
   area: billing
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module)"
   target: { repo: kn-billing, phase: 4 }
   status: partial
@@ -4237,7 +4234,7 @@
   name: "Compiled-in billing tables"
   area: billing
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "dropped by migrations V207/V209 when compiled-in billing was removed (2026-10-11); the billing module owns its own collections"
   target: { repo: null, phase: null }
   status: complete
@@ -4252,7 +4249,7 @@
   name: "Chat conversations, messages, queues (staff console + portal)"
   area: telehealth
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-telehealth, phase: 6 }
   status: partial
@@ -4294,7 +4291,7 @@
   name: "Appointment scheduling and visit links"
   area: telehealth
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-telehealth, phase: 6 }
   status: partial
@@ -4322,7 +4319,7 @@
   name: "Provider availability rules (self-service)"
   area: telehealth
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-telehealth, phase: 6 }
   status: partial
@@ -4342,7 +4339,7 @@
   name: "Appointment reminder sweep"
   area: telehealth
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
   target: { repo: kn-telehealth, phase: 6 }
   status: partial
@@ -4359,7 +4356,7 @@
   name: "Video visits (LiveKit tokens, webhooks, consent, visit page)"
   area: telehealth
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-telehealth, phase: 6 }
   status: partial
@@ -4390,7 +4387,7 @@
   name: "Encounter archival, legal hold and retention purge"
   area: telehealth
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "auto-archive + purge sweeps → job-type rows; retention becomes the generic retention + legal-hold policy (ROADMAP P3 foundational enhancement)"
   target: { repo: kn-telehealth, phase: 6 }
   status: partial
@@ -4419,7 +4416,7 @@
   name: "Watch targets, watches and alert dedupe model"
   area: alerting
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-alerting, phase: 6 }
   status: complete
@@ -4443,7 +4440,7 @@
   name: "Member watch API (self-scoped)"
   area: alerting
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-alerting, phase: 6 }
   status: partial
@@ -4468,7 +4465,7 @@
   name: "Availability matcher and alert fanout"
   area: alerting
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "queue-group consumer in the worker → module `ingest[]` subject (protocol v2); the legacy `kelta.availability.event.*` subject stays mapped for external pollers; dispatch goes through `notify.send`"
   target: { repo: kn-alerting, phase: 6 }
   status: partial
@@ -4490,7 +4487,7 @@
   name: "Alert latency metric"
   area: alerting
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-alerting, phase: 6 }
   status: partial
@@ -4507,7 +4504,7 @@
   name: "Synthetic availability event injector (admin)"
   area: alerting
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-alerting, phase: 6 }
   status: partial
@@ -4523,7 +4520,7 @@
   name: "Win tracking and live ticker"
   area: alerting
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-alerting, phase: 6 }
   status: partial
@@ -4548,7 +4545,7 @@
   name: "SEO page generation"
   area: alerting
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
   target: { repo: kn-alerting, phase: 6 }
   status: partial
@@ -4568,7 +4565,7 @@
   name: "Support mailboxes: admin, access grants, secret rotation"
   area: support
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-support, phase: 6 }
   status: partial
@@ -4600,7 +4597,7 @@
   name: "Inbound mail ingest (SES / HMAC webhook, sanitizer)"
   area: support
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-support, phase: 6 }
   status: partial
@@ -4619,7 +4616,7 @@
   name: "Support console: threads, replies, assignment"
   area: support
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-support, phase: 6 }
   status: partial
@@ -4652,7 +4649,7 @@
   name: "SLA escalation sweep and escalation contacts"
   area: support
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
   target: { repo: kn-support, phase: 6 }
   status: partial
@@ -4674,7 +4671,7 @@
   name: "Reply templates and auto-reply policy"
   area: support
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting); shadow mode is a setting"
   target: { repo: kn-support, phase: 6 }
   status: partial
@@ -4695,7 +4692,7 @@
   name: "Mass-email campaigns: create, schedule, send, stats"
   area: campaigns
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "campaign poller → SKIP LOCKED job queue; sends go through `notify.send` with throttle + governor (`campaignEmailsPerDay`)"
   target: { repo: kn-campaigns, phase: 6 }
   status: complete
@@ -4730,7 +4727,7 @@
   name: "Campaign open/click tracking and unsubscribe"
   area: campaigns
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-campaigns, phase: 6 }
   status: complete
@@ -4751,7 +4748,7 @@
   name: "Campaign suppression list admin"
   area: campaigns
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-campaigns, phase: 6 }
   status: complete
@@ -4769,7 +4766,7 @@
   name: "Reports: define, run, export (CSV/PDF)"
   area: analytics
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-analytics, phase: 6 }
   status: partial
@@ -4796,7 +4793,7 @@
   name: "Dashboards: widgets, data API, tree apply, viewer"
   area: analytics
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-analytics, phase: 6 }
   status: partial
@@ -4828,7 +4825,7 @@
   name: "Analytics hub (admin) and end-user analytics viewer"
   area: analytics
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-analytics, phase: 6 }
   status: partial
@@ -4848,7 +4845,7 @@
   name: "Embedded analytics (Superset)"
   area: analytics
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Superset embed becomes an optional provider of kn-analytics instead of a built-in integration"
   target: { repo: kn-analytics, phase: 6 }
   status: complete
@@ -4869,7 +4866,7 @@
   name: "Analytics event capture and retention"
   area: analytics
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
   target: { repo: kn-analytics, phase: 6 }
   status: partial
@@ -4892,7 +4889,7 @@
   name: "PDF rendering (report PDF export)"
   area: documents
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "the PDF writer behind report export → Typst document templates as metadata in kn-documents (`GENERATE_DOCUMENT` flow tool, \"Generate PDF\" record action)"
   target: { repo: kn-documents, phase: 6 }
   status: complete
@@ -4908,7 +4905,7 @@
   name: "SCIM 2.0 Users"
   area: scim
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-scim, phase: 6 }
   status: complete
@@ -4932,7 +4929,7 @@
   name: "SCIM 2.0 Groups"
   area: scim
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-scim, phase: 6 }
   status: complete
@@ -4953,7 +4950,7 @@
   name: "SCIM discovery and client tokens"
   area: scim
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-scim, phase: 6 }
   status: complete
@@ -4973,7 +4970,7 @@
   name: "Sandbox environments: create, clone, refresh, archive"
   area: environments
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-environments, phase: 6 }
   status: partial
@@ -5001,7 +4998,7 @@
   name: "Environment snapshots, diff and test"
   area: environments
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-environments, phase: 6 }
   status: partial
@@ -5020,7 +5017,7 @@
   name: "Four-eyes metadata promotion"
   area: environments
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-environments, phase: 6 }
   status: partial
@@ -5047,7 +5044,7 @@
   name: "Bulk data jobs (insert, update, upsert, delete)"
   area: dataops
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`SKIP LOCKED` poller → the shared job queue in core-outbox (one queue for jobs, bulk work and flow steps)"
   target: { repo: kn-dataops, phase: 6 }
   status: complete
@@ -5078,7 +5075,7 @@
   name: "CSV import into a collection"
   area: dataops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dataops, phase: 6 }
   status: complete
@@ -5094,7 +5091,7 @@
   name: "Data export (CSV / JSON)"
   area: dataops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dataops, phase: 6 }
   status: complete
@@ -5119,7 +5116,7 @@
   name: "Duplicate detection and record merge"
   area: dataops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dataops, phase: 6 }
   status: complete
@@ -5140,7 +5137,7 @@
   name: "Mass edit from lists"
   area: dataops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dataops, phase: 6 }
   status: complete
@@ -5157,7 +5154,7 @@
   name: "API spec library (import, validate, browse operations)"
   area: external-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-external-data, phase: 6 }
   status: partial
@@ -5187,7 +5184,7 @@
   name: "Materialize collections from OpenAPI operations"
   area: external-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-external-data, phase: 6 }
   status: partial
@@ -5203,7 +5200,7 @@
   name: "Call-API flow action (idempotent)"
   area: external-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-external-data, phase: 6 }
   status: partial
@@ -5221,7 +5218,7 @@
   name: "External REST / JDBC storage adapters"
   area: external-data
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "`DispatchingStorageAdapter` → module `storageAdapters[]` served by kn-external-data over protocol v2"
   target: { repo: kn-external-data, phase: 6 }
   status: partial
@@ -5237,7 +5234,7 @@
   name: "SPA routing shell (tenant mounts, custom-domain mount, not-found)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "all routes hardcoded in `App.tsx` → runtime router fed by `ui-routes` (seeded with today's paths) via `GET /api/ui/manifest`, live-updated on route change"
   target: { repo: kn-shell, phase: 1 }
   status: complete
@@ -5259,7 +5256,7 @@
   name: "SPA login, OIDC callback, unauthorized, workspace switcher"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 1 }
   status: complete
@@ -5280,7 +5277,7 @@
   name: "Setup hub"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "hardcoded `CATEGORIES` → setup hub + command palette generated from `ui-routes` (area setup) + `ui-setup-categories`"
   target: { repo: kn-shell, phase: 1 }
   status: complete
@@ -5298,7 +5295,7 @@
   name: "End-user app shell: home, nav, header, overlays"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "telehealth, mailbox, AI chat and approval/chat counts are wired into the shell today → `ui-shell-items` + slot assignments; the shell holds no feature pages"
   target: { repo: kn-shell, phase: 1 }
   status: complete
@@ -5319,7 +5316,7 @@
   name: "End-user record pages (list, detail, form)"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 1 }
   status: complete
@@ -5351,7 +5348,7 @@
   name: "Admin resource browser (records in setup)"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 1 }
   status: complete
@@ -5373,7 +5370,7 @@
   name: "List modes: kanban, calendar, gallery, grouping, column chooser"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 2 }
   status: complete
@@ -5396,7 +5393,7 @@
   name: "Record activity timeline"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 2 }
   status: complete
@@ -5413,7 +5410,7 @@
   name: "Offline data sync (IndexedDB replica + outbox)"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 2 }
   status: partial
@@ -5432,7 +5429,7 @@
   name: "PWA and native (Capacitor) shell"
   area: shell
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-shell, phase: 2 }
   status: partial
@@ -5448,7 +5445,7 @@
   name: "UI translation bundles (6 locales, RTL)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "6 JSON bundles shipped with code → base bundles seeded as data + tenant overlay; metadata labels translatable"
   target: { repo: kn-shell, phase: 2 }
   status: complete
@@ -5465,7 +5462,7 @@
   name: "System health page"
   area: shell
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "DashboardPage fetches `/api/admin/dashboard`, which no service maps (no endpoint, no gateway route) — a UI-only stub; monitoring pages cover it"
   target: { repo: null, phase: null }
   status: stub
@@ -5481,7 +5478,7 @@
   name: "Tenant dashboard page"
   area: shell
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "TenantDashboardPage fetches `/api/tenant-dashboard`, which no service maps — a UI-only stub; usage vs limits lives on the governor-limits page"
   target: { repo: null, phase: null }
   status: stub
@@ -5497,7 +5494,7 @@
   name: "CLI auth and profiles"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5523,7 +5520,7 @@
   name: "CLI schema commands: collections, fields, picklists, constraints, validation rules"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5563,7 +5560,7 @@
   name: "CLI UI metadata commands: layouts, list views, menus, pages, dashboards, reports"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5620,7 +5617,7 @@
   name: "CLI flow commands"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5649,7 +5646,7 @@
   name: "CLI record commands"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5674,7 +5671,7 @@
   name: "CLI admin commands: users, tokens, limits, tenants, audit, notifications"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5708,7 +5705,7 @@
   name: "CLI metadata, promotion and sandbox commands"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: complete
@@ -5738,7 +5735,7 @@
   name: "CLI agent ergonomics: manifest, raw API, docs, local MCP, SDK types"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: partial
@@ -5762,7 +5759,7 @@
   name: "CLI binaries, downloads service and self-update"
   area: cli
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
   status: partial
@@ -5785,7 +5782,7 @@
   name: "TypeScript API client and type generator (`@kelta/sdk`)"
   area: sdk
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-sdk-web, phase: 2 }
   status: complete
@@ -5805,7 +5802,7 @@
   name: "UI component library (`@kelta/components`)"
   area: sdk
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "→ `@kn/ui` primitives + `@kn/blocks` data blocks with component descriptors; the deprecated `DataTable` / `FilterBuilder` are not ported"
   target: { repo: kn-sdk-web, phase: 1 }
   status: complete
@@ -5822,7 +5819,7 @@
   name: "Plugin SDK (`@kelta/plugin-sdk`)"
   area: sdk
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "→ `@kn/shell-api` (`registerComponent`, `useApi`, `useRealtime`, `useRoute(id)` …) for MFE custom components"
   target: { repo: kn-sdk-web, phase: 4 }
   status: complete
@@ -5839,7 +5836,7 @@
   name: "Health endpoints and graceful shutdown"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
   status: complete
@@ -5855,7 +5852,7 @@
   name: "Docs-vs-code contract gates (endpoint index, error codes, HTTP paths)"
   area: platform-ops
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "doc gates become snapshot checks of the public API in kn-protocol (captured `/api/docs`, endpoint index, error catalog)"
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5872,7 +5869,7 @@
   name: "Dependency vulnerability audit"
   area: platform-ops
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "npm + Java audits → `cargo-deny` / `cargo-audit` + npm audit in the org CI templates"
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5888,7 +5885,7 @@
   name: "Image bump, deploy and rollback"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5906,7 +5903,7 @@
   name: "Upgrade compatibility check (seed → upgrade → verify)"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5922,7 +5919,7 @@
   name: "Quickstart and first-app tutorial checks"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5940,7 +5937,7 @@
   name: "CI database pool and integration-test guard"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5958,7 +5955,7 @@
   name: "DORA metrics collection"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5976,7 +5973,7 @@
   name: "Playwright visual baselines"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -5992,7 +5989,7 @@
   name: "CI fork-PR guard for self-hosted runners"
   area: platform-ops
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-dev, phase: 0 }
   status: complete
@@ -6007,7 +6004,7 @@
   name: "Marketing and docs site (kelta.io)"
   area: platform-ops
   decision: drop
-  decisionSource: draft
+  decisionSource: reviewed
   why: "out of scope for Kelta Next: kelta-marketing stays where it is (ROADMAP → Modules); its e2e stays in the reference repo"
   target: { repo: null, phase: null }
   status: complete
@@ -6023,7 +6020,7 @@
   name: "HA / failover runbooks (RTO / RPO)"
   area: platform-ops
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "⚪ planned; Phase 7 decision doc needs ops readiness (runbooks, alerts, backups) before cutover"
   target: { repo: kn-dev, phase: 7 }
   status: planned
@@ -6038,7 +6035,7 @@
   name: "Scheduled backups"
   area: platform-ops
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "⚪ planned (data export itself ships); ROADMAP Phase 7 rehearsal relies on CNPG backups"
   target: { repo: kn-dev, phase: 7 }
   status: planned
