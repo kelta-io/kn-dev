@@ -80,8 +80,9 @@ replacement each gets in protocol v2:
 **Same jobs, best design** (Craig, 2026-11-01). Kelta Next does every job today's Kelta does for
 its users: the jobs with real use, as the inventory records them. How it does each job is
 designed fresh, with best practice and judgement: the simplest sound design that does the job
-well. Today's code shows what users need done, not how to build it. The rules below follow from
-this.
+well. Today's code shows what users need done, not how to build it. Wherever possible the design
+is data, configuration and dynamic metadata, not code (Guiding rule 8). The rules below follow
+from this.
 
 1. **Compatible only at the external contract.** Kelta Next keeps only what outside code
    depends on:

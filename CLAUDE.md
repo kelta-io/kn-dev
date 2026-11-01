@@ -35,7 +35,8 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 - **Same jobs, best design** (ROADMAP → Guiding rules). A spec keeps every job today's Kelta
   does for its users and recommends the simplest sound design for each. The reference shows
   what users need done, not how to build it: never keep a reference shape only because it
-  exists. Recommend design calls; ask Craig only for product decisions.
+  exists. Prefer data, configuration and dynamic metadata to code (rule 1). Recommend design
+  calls; ask Craig only for product decisions.
 - Craig reviews the **spec**, not the Rust. Security slices also get the reviewer bot on the
   spec.
 - An **implementer** agent, in a different session, builds the slice. The extractor and the
@@ -53,9 +54,12 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 1. **Nothing hardcoded: code is mechanism, everything else is data.** Litmus test for every PR:
    *could two tenants want this different, or an operator want it changed without a deploy?*
    If yes, it is metadata, a catalog entry or a setting with a seeded default.
-2. **Black-box compatible.** Same public surface as the reference: UI routes, `/api/…` paths,
-   JSON:API shapes, error envelope and codes, OIDC endpoints, MCP URLs, inbound webhook URLs,
-   NATS subjects external pollers use. Internals are free to differ.
+2. **Compatible at the external contract only** (ROADMAP → Guiding rule 1): JSON:API record
+   CRUD and its query grammar with the error envelope on those paths, OIDC, PAT auth, tenant
+   resolution by slug, `/api/me`, realtime record-change events, module routes, the inbound
+   webhook URLs, and the NATS subject external pollers publish to. Everything else (admin and
+   metadata APIs, UI routes, MCP tool names, internals) may change; only Craig adds to the
+   contract.
 3. **Config changes broadcast.** A registry or cache of configuration mutates **only** inside a
    `ConfigChanged` handler fed by NATS, so a one-pod refresh cannot compile. Same-pod
    read-after-write is allowed only in addition to the broadcast.
