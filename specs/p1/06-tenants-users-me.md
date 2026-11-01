@@ -1,11 +1,12 @@
 # P1.06 — Tenants, users, `/api/me`
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#33 comment 6555568220) and the main Claude session under Craig's delegation: all findings accepted, P1–P4 and Q1–Q13 accepted as amended. Security slice (Q11): Craig reviews this spec and every kn-core/kn-sdk-rust code PR of slice 06; none auto-merges.
+> **Status:** 🔵 Building — security PRs awaiting Craig (2026-11-01). Merged: kelta-io/kn-sdk-rust#9 `v0.7.0`, kelta-io/kn-core#8 `v0.7.0`, kelta-io/kn-protocol#6 and #7, kelta-io/kn-acceptance#12, and kn-dev (this spec's build PR). Awaiting Craig: kelta-io/kn-sdk-rust#8 (the assertion verifier, `v0.7.1`) and kelta-io/kn-core#9 (core-authz, `v0.7.1`). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)".
+> Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#33 comment 6555568220) and the main Claude session under Craig's delegation: all findings accepted, P1–P4 and Q1–Q13 accepted as amended. Security slice (Q11): Craig reviews this spec and every PR that touches a security path; those PRs carry a CODEOWNERS entry and never auto-merge, and every other PR of the slice auto-merges (build 2026-11-01: rule 10 by path). The security paths are: the `Kn-Assertion` verifier and its test signer; core's permission stages and grant checks; the platform-admin grant and revoke API and `LAST_PLATFORM_ADMIN`; the internal-API caller check; principal resolution; the claim-link mint permission (slice 09a); `core_settings::authz`.
 > Written for spec 02's new database (no system tenant, no shared rows, tenant and platform
 > tables, `uuid` ids, each slice's own migration) and Craig's principles of 2026-11-01: keep
 > every job today's Kelta does, with the simplest sound design; make data of what a tenant or
 > operator could want different; do not build what production never used.
-> **Repos:** kn-core, kn-sdk-rust, kn-protocol (review 2026-11-01: kn-sdk-rust holds `TenantStatus` and the assertion verifier) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> **Repos:** kn-core, kn-sdk-rust, kn-protocol (review 2026-11-01: kn-sdk-rust holds `TenantStatus` and the assertion verifier) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of kn-dev orchestrator session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -797,6 +798,9 @@ P2, P3, Q2, Q4, Q7, Q8 and Q11 as amended here. X9–X11 are added.
 
 ## 6. Test map
 
+(build 2026-11-01) The kn-core test names below are the spec's. §9 item 15 maps them to the
+modules the build put them in.
+
 `@contract` covers only `/api/me` (R22–R26, R28). Tenant resolution (R6) is contract but its
 `@contract` test is slice 10's (`edge.tenant-resolution`); this slice adds a Kelta Next case for
 the routable rule. Every other rule is a Kelta Next test (spec 03 Q22: system-collection and
@@ -949,3 +953,136 @@ kn-protocol:
     /api/admin/tenants`, which answers `ACTIVE` at once, then the 09a claim link instead of the
     invite mail (a fixture, not contract).
 - This status line.
+
+## 9. As built (build 2026-11-01)
+
+What was built:
+
+- kn-protocol #6 and #7: the contracts, and the package schema regenerated with
+  `profile-system-permissions`.
+- kn-sdk-rust:
+  - #9 (`v0.7.0`): `kn_service::TenantStatus`.
+  - #8 (awaiting Craig, `v0.7.1`): `kn_service::assertion` and `KN_ASSERTION_PUBLIC_KEYS`.
+- kn-core:
+  - #8 (`v0.7.0`): migration `0005`, crates `core-tenancy` and `core-identity-data`, the
+    `users` hooks, provisioning, the registry and the internal reads.
+  - #9 (awaiting Craig, `v0.7.1`): crate `core-authz` (every route of this slice, the caller
+    check, the grant and the `users` access stages) and the settings API mounted.
+- kn-acceptance #12: the suites, gated on `KN_SLICES`.
+- kn-dev: `kn` pinned to `v0.7.0`.
+
+Where the build differs from the text above:
+
+1. **Rule 10 by path** (status line). The slice's PRs split by path. Only the PRs that touch a
+   security path (kn-sdk-rust #8, kn-core #9) wait for Craig. The rest auto-merged.
+2. **Tenant registry API (for slice 07).**
+   - `core_tenancy::TenantRegistry`:
+     - `new(db)` and `load()`, one `PlatformTx` labelled `tenant-registry`;
+     - `apply(&ConfigDelivery)`, the only mutation (rule 3);
+     - `get(TenantId)`, `by_slug(&str)` and `snapshot()`, which give `Arc<Tenant>` and
+       `Arc<Tenants>` with `iter()` and `routable()`;
+     - `impl core_settings::TenantScopes` (`scope(TenantId)`). It answers for every status. A
+       tenant the registry has not heard of yet is read from the table without changing the
+       registry, since a scope never changes.
+   - `Tenant` has `id`, `slug`, `name`, `edition`, `status` (`kn_service::TenantStatus`),
+     `data_schema` (`kn_db::SchemaName`) and `status_changed_at`. `scope()` gives the
+     `TenantScope` (07's `data_schema`). `is_routable()` is the routable check.
+   - `core_tenancy::registry::read_all(&mut PlatformTx)` is the loader slice 07's reconcile
+     loops: one `TenantTx` per tenant from `Tenant::scope()`.
+3. **Provisioning** is `Provisioner::provision(&mut PlatformTx, &Actor, correlation_id,
+   NewTenant) -> ProvisionedTenant { tenant, admin_user_id, pending }`. The caller commits with
+   `Outbox::commit_platform(tx, pending)`. It is the `provision_tenant` of "What other slices get".
+   - The core package is installed as the tenant row's own effect (`Pipeline::create_with`).
+     The tenant row's history version needs the `tenants` definition row in the new tenant,
+     so step 3 runs inside step 2, before the row's version is written.
+   - The bootstrap grant is `core_authz::grant_platform_admin(&Emitter, &mut PlatformTx,
+     TenantId, Uuid) -> BootstrapGrant { id, pending }`, in the provisioning transaction. It is
+     idempotent.
+   - The `kn-core` command that runs both for a split install, and as the recovery, is slice
+     09a's: its values come from 09a's bootstrap config.
+4. **Derived columns.** Triggers write `tenant.data_schema` (`t_` and the id's 32 hex digits;
+   C7) and `status_changed_at` on `tenant` and `platform_user` (X17). No write path computes
+   them.
+5. **Core package records** reference other records by natural key (`profileId: "System
+   Administrator"`) and load in dependency order. The `granted` values of
+   `profile-system-permissions` are today's provisioning grants, read from the reference's
+   tenant provisioning hook, and `MANAGE_TENANTS` is left out. `tenancy.admin-profile` is checked
+   by the `x-kn-check` `core-profile`.
+6. **Reserved segments.** `kn_core::tenancy::CoreSegments` gives the first segments of core's
+   served route table until slice 10's edge route registry replaces it. `kn migrate` gained the
+   step `warn-tenants-on-edge-segments`, which logs a tenant whose slug is now a served segment.
+7. **Routes under `/{slug}`.** `kn_service::Routes` has no middleware. Every tenant route is
+   registered as `/{slug}/api/...`, and each handler calls `core_authz::Authenticator` first:
+   `signed_in`, or `tenant` for a `tid`-only route. The settings API moved under `/{slug}`.
+   `core_settings::api::PrincipalSource` now takes the request head and answers
+   `Result<Principal, Refusal>`: `401`, `404` `TENANT_NOT_FOUND` or `503`.
+8. **The assertion's audience** is `kn-core` (`kn_core::AUDIENCE`) in both binaries. The
+   verifier also checks the claims `htm` and `htu` against the request as forwarded (spec 10
+   X12), so an assertion cannot be replayed on another route.
+9. **Trusted write.** `Actor::is_api_caller` is `Actor::User` only. A platform admin skips spec
+   03's stages 1 and 4 like a platform writer, and the spec 03 test changed with it. The pipeline
+   gained stage 1a, `AccessHook`, right after the read-only check. The `users` permission and
+   grant-holder stages are its first hooks.
+10. **`platform-admins` resource.** The granting user is the field `grantedBy` (column
+    `created_by`), because the audit names are implicit. The table has RLS forced and no
+    policy, so only a `PlatformTx` reads it.
+11. **Error codes.**
+    - A grant already in effect: `409` `DUPLICATE`.
+    - An unknown or unroutable slug: `404` `TENANT_NOT_FOUND`, detail `Tenant not found:
+      <slug>`.
+    - `LAST_PLATFORM_ADMIN`: detail `This would leave no platform admin`.
+    - A create without `slug`, `name` or `adminEmail`: `400` `VALIDATION_FAILED`, pointing at
+      the attribute.
+12. **The lock.** `LAST_PLATFORM_ADMIN` is `pg_advisory_xact_lock` on one fixed key, taken in
+    the writer's own transaction:
+    - the revoke's `PlatformTx`;
+    - the status change's target `TenantTx`;
+    - the users write's `TenantTx`.
+
+    The count then reads `platform_admin` and the grantees in fresh transactions.
+13. **`TenantStatus`** lives in `kn_service` (kn-sdk-rust), shared by core and the edge (Q9).
+14. **The platform tenant list** uses static SQL with optional filters, one `PlatformTx`
+    labelled `tenants-list`. It pages with `query.page-size.default` and
+    `query.page-size.max-http`, like slice 08 (R9, R10).
+15. **Test locations.** The integration tests are in kn-core.
+    - `kn_core::tenancy::it` holds the tests named `core_tenancy::provision::tests::*`,
+      `core_tenancy::internal::tests::*`, `core_tenancy::migrate::tests::*`,
+      `core_identity_data::users::tests::*` (the hooks) and
+      `core_identity_data::internal::tests::*` (the sign-in reads).
+    - `kn_core::authz_it` holds:
+      - `core_api::identity::tests::*`;
+      - `core_identity_data::me::tests::{inactive_user_is_401, unknown_user_is_401,
+        reads_the_principal_per_request}`;
+      - `core_tenancy::grant::tests::*`;
+      - `core_tenancy::api::tests::*`;
+      - `core_identity_data::users::tests::{permission_stage_by_actor,
+        grant_holder_is_managed_by_platform_admins,
+        grant_and_holder_write_are_ordered_by_the_row_lock}`;
+      - `core_api::internal::tests::*`;
+      - `core_identity_data::internal::tests::{principal_never_lists_manage_tenants,
+        principal_is_404_for_a_suspended_tenant, lookup_refuses_users_of_a_suspended_tenant}`;
+      - X4's `principal_reads_are_tenant_bound`.
+    - The unit tests stay where §6 names them: `core_tenancy::lifecycle`,
+      `core_identity_data::me`, `core_authz::users` and the route snapshots.
+16. **Not run yet, or covered another way.**
+    - `public_route_takes_a_tid_only_assertion`. Core serves no public route before slice 08's
+      anonymous tenant view. `Authenticator::tenant` is that path, and the test asserts that a
+      `tid`-only assertion is `401` on a signed-in route.
+    - `atomic_operations_check_the_permission`. Atomic operations are slice 08's. The stage is
+      in the pipeline, so they inherit it; slice 08 adds the test.
+    - C16's `userType` case. `userType` is immutable and no trusted update path changes it
+      before slice 08. The hook lists it, and the test covers the other four fields.
+    - R21's `SERVICE` row. The `platform_user` `CHECK` refuses `SERVICE` in Phase 1, so the test
+      calls the hooks with a fixture record.
+    - Every kn-acceptance suite of this slice (#12) is gated on `KN_SLICES` and waits for slices
+      08, 09a and 10.
+    - `KN_ASSERTION_PUBLIC_KEYS` joins compose and `kn` when `kn` pins kn-sdk-rust and kn-core
+      `v0.7.1`, after Craig merges the security PRs.
+17. **Slice 08 wires:**
+    - the record read check `core_authz::users::may_read` for `users` (C19);
+    - `Actor::User` built from `Authenticator::signed_in` on every record route;
+    - its access stage beside the `users` hooks on stage 1a;
+    - the anonymous `/api/tenants` view through `Authenticator::tenant` (`tid` only);
+    - the atomic-operations permission test.
+
+    The `users` stages already run for every pipeline write.

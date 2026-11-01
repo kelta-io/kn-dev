@@ -847,7 +847,7 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 | R19 | `kn_nats::it::reconnects_after_server_restart` | kn-sdk-rust integration |
 | R20 | `kn_core::lifecycle::tests::shutdown_drains_nats_before_db` | kn-core unit (spec 01 harness) |
 | R21 | `kn_nats::metrics::tests::consumer_instruments` | kn-sdk-rust unit |
-| R22 | `acceptance-drafts/p1-03/kn/platform/config-broadcast.sh` (spec 03 R25–R27), `acceptance-drafts/p1-04/settings-propagation.sh` | `kn-acceptance` `kn/platform/` (not yet run; runs when 03 / 04 land) |
+| R22 | `acceptance-drafts/p1-03/kn/platform/config-broadcast.sh` (spec 03 R25–R27), kn-acceptance `kn/platform/settings-propagation.sh` (build 2026-11-01: moved there by kelta-io/kn-acceptance#11) | `kn-acceptance` `kn/platform/` (not yet run; runs when 03 / 04 land) |
 | R22 | `core_events::it::config_change_reaches_second_process` | kn-core integration (build 2026-11-01: runs now, as a transport test of `emit_config_changed` to a second process's `ConfigDispatcher`; spec 03's emission tests wait for 03) |
 | R23 | `core_events::it::system_collection_record_event_evicts_cache_on_second_process` | kn-core integration (runs when 08 lands; slice 08 owns the cache) |
 | R24 | `kn_outbox::tests::non_envelope_body_is_relayed_unchanged` | kn-sdk-rust unit |

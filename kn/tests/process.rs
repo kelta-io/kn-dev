@@ -116,7 +116,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         }
     });
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005)";
     let started = Instant::now();
     loop {
         let line = logged

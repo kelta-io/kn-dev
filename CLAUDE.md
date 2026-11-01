@@ -204,7 +204,7 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
 - **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
   head, the outbox partitions loaded and the streams present. `stop_grace_period` covers the
   30 s shutdown deadline.
-- Dev values only (passwords, encryption key); ports bind to 127.0.0.1 and move with
+- Dev values only (passwords, encryption key, internal token); ports bind to 127.0.0.1 and move with
   `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and `KN_DEV_NATS_PORT`. These are compose
   variables, never read by a kn binary. kn-acceptance's `kn/platform/` suite reads the streams
   through the published NATS port. Later slices add their services here.

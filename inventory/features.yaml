@@ -1141,6 +1141,7 @@
     - "e2e:admin/security/user-detail.spec.ts › *"
   notes: |
     `/users` carries no permission wrapper (delegated admins use it); `/users/:id` requires MANAGE_USERS.
+    Slice p1/06 building 2026-11-01 (kn-core v0.7.0; the permission and grant-holder stages in kn-core#9, awaiting Craig): the `users` hooks (login names normalized and unique both ways, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal.<userId>`), the sign-in lookup and login recording for kn-identity, and the pipeline's access stage 1a with `users-permission` and `grant-holders`. kn-core `tenancy::it` and `authz_it` cover the internal rules; kn-acceptance `kn/api/tests/users.spec.ts` runs when slices 08, 09a and 10 land, so the row stays open until it passes.
 
 - id: core.identity-data.invites-resets
   name: "User invites and admin-triggered password reset"
@@ -1210,6 +1211,7 @@
     `/api/whoami` is not routed through the gateway (internal). The SPA must never call an authenticated API during bootstrap (401 loops login).
     planned: authz/ — `/api/me` effective permissions match what the request path enforces
     planned: api/ @contract — `/api/me` returns the caller and its effective permissions
+    Slice p1/06 building 2026-11-01 (kn-core#9, awaiting Craig): `/{slug}/api/me/identity` and `/{slug}/api/me/permissions` read the principal per request from the verified `Kn-Assertion` (`kn_service::assertion`, kn-sdk-rust#8); `MANAGE_TENANTS` only from the platform-admin grant. kn-core `authz_it` covers the internal rules; the `@contract` cases (kn-acceptance `api/tests/endpoints/apps-me.spec.ts`) pass on today's Kelta and run on Kelta Next when slices 09a and 10 land, so the row stays open until they pass there.
 
 - id: core.identity-data.self-profile
   name: "Member self-profile (own name, locale, timezone)"
@@ -2096,6 +2098,7 @@
     - "harness:TenantAdminProvisioningScenarioTest#*"
   notes: |
     New tenant admins are claimed by invite (no default password).
+    Slice p1/06 building 2026-11-01 (kn-core v0.7.0, kn-sdk-rust v0.7.0; security PRs kn-core#9 and kn-sdk-rust#8 await Craig): `tenant` gains the slug `CHECK`, `status_changed_at` and the derived `data_schema`; `core_tenancy` holds the `TenantRegistry` (rule 3), `Provisioner` (tenant row, core package, first admin in one `PlatformTx`), the status transitions and the internal tenant reads; the platform tenant API (`/{slug}/api/admin/tenants`, `/{slug}/api/admin/platform-admins`) and `/internal/tenants` (replacing `/internal/tenants/slug-map` for `edge.tenant-resolution`) are in core-authz (kn-core#9). The admin invite moves to slice 09a's claim link (C9). kn-core `tenancy::it` and `authz_it` cover spec p1/06 §6's internal rules; kn-acceptance `kn/api/tests/tenants.spec.ts` and `kn/platform/provisioning.sh` run when slices 08, 09a and 10 land, so the row stays open until they pass.
 
 - id: core.tenancy.bootstrap-token
   name: "Tenant bootstrap token (short-lived admin PAT)"
