@@ -82,7 +82,7 @@ replacement each gets in protocol v2:
    - tenant resolution by slug; `/api/me`;
    - realtime record-change events;
    - module routes at `/api/modules/{id}/…`;
-   - the inbound Stripe, SES and LiveKit webhook URLs;
+   - the inbound Stripe and SES webhook URLs;
    - the NATS subject external availability pollers publish to (`kelta.availability.event.*`,
      with its JSON body).
 
@@ -119,6 +119,15 @@ replacement each gets in protocol v2:
    storage types and protocols. Anything a tenant or operator could want different is metadata
    (next section). Litmus test for every PR: *could two tenants want this different, or an
    operator want it changed without a deploy?* If yes, it is data with a seeded default.
+9. **No telehealth in core.** Core, the system modules and the platform modules carry no
+   telehealth or LiveKit code. That means no configuration, NATS streams or subjects, event
+   payloads, quota keys, audit types, provider categories, catalog components, dev-stack
+   services or library dependencies for chat, scheduling, provider availability, video visits or
+   LiveKit. All of it lives in `kn-telehealth` (tenant tier), installed only where a tenant uses
+   it, and declared through protocol v2 (`quotas[]`, `auditEvents[]`, `channels[]`,
+   `triggers[]`, `webhooks[]`, catalog `components[]`). The LiveKit webhook URL is not part of
+   the external contract. Portal users and magic-link sign-in are generic identity features and
+   stay in core and `kn-identity`.
 
 ## Data-driven platform
 
@@ -299,7 +308,7 @@ existing table (`tableName: chat_message`), so vertical data never moves.
 | `kn-observability` | platform | 2.4k / monitoring pages | monitoring pages (52 e2e cases), request log, metrics API, per-tenant OTLP export |
 | `kn-webhooks` | platform | 0.6k (Svix glue today) | native outbound webhooks: Standard Webhooks signatures, JetStream retries + dead letter (shared engine with module events), endpoint + delivery-log portal as views; replaces Svix |
 | `kn-billing` | tenant | 2.3k (→ Rust in 9f) | plans, subscriptions, passes, entitlements port, Stripe webhook, quota hook |
-| `kn-telehealth` | tenant | 4.4k / 2.8k | chat, scheduling, LiveKit video, archival + retention; catalog components chat-panel, appointment-scheduler, video-visit; console pages as views |
+| `kn-telehealth` | tenant | 4.4k / 2.8k | chat, scheduling, LiveKit video, archival + retention; catalog components chat-panel, appointment-scheduler, video-visit; console pages as views. Owns everything telehealth: the LiveKit client and webhook, the chat realtime channel, the `video-minutes` quota, the `VIDEO_*` audit types and its tables. Core has none of it (Guiding rule 9) |
 | `kn-alerting` | tenant | 3.7k | watch targets, watches, availability matcher (ingest), alert dispatch via `notify.send`, wins, SEO pages, portal signup |
 | `kn-support` | tenant | 7.0k / 1.8k | mailboxes, inbound ingest (SES/HMAC), sanitizer, SLA sweep, replies, templates, auto-reply policy |
 | `kn-campaigns` | tenant | 1.6k / 0.7k | mass email via `notify.send`, throttle, governor |
@@ -340,7 +349,7 @@ validation, MCP/CLI authoring, AI view generation and the live catalog page in s
 | Primitives (`@kn/ui`) | Button, Input, Select, Combobox, Checkbox, Switch, DatePicker, Dialog, Drawer, Popover, Tabs, Card, Badge, Avatar, Tooltip, Toast, Menu, Table, Skeleton, EmptyState, Icon — from `components/ui` (shadcn/radix) + design tokens |
 | Layout | Page, PageHeader, Section, Grid, Row, Column, Split, Stack, Tabs panel, Wizard/Stepper, Toolbar |
 | Data blocks (`@kn/blocks`) | RecordList (table/kanban/calendar/gallery over `ListShell`/`ObjectDataTable`), RecordDetail (`RecordShell`), RecordForm, RelatedList, FieldValue, FieldControl, FilterBuilder, SearchBox, ActivityTimeline, Metric, Chart, DashboardGrid, Inbox list, FileUpload, JsonSchemaForm, Repeater |
-| Communication | MessageList, MessageComposer, ConversationList, VideoRoom (lazy), NotificationList |
+| Communication | NotificationList. Chat and video components (MessageList, MessageComposer, ConversationList, VideoRoom) ship in `kn-telehealth` and register in the catalog only where it is installed |
 | Flow/automation | FlowRunButton, ApprovalActions, ActionButton (module action / flow / navigate) |
 
 Rules: semver per component; a breaking change ships a new major beside the old one plus a
@@ -460,7 +469,7 @@ host allow-list separate from the SSRF guard, breaker → `DEGRADED`, UI pin by 
 | MCP exposure | `actions[].mcp: true` → `kn-mcp` exposes it under the caller's permissions |
 | Streaming routes | SSE responses and WebSocket upgrades through edge |
 | Realtime from modules | `channels[] {name, authorize}` + `POST /api/modules/self/realtime` |
-| Legacy mounts | `routes[].mount: "/api/chat"` for system + first-party platform modules only, collision-checked, so today's URLs keep working |
+| Legacy mounts | `routes[].mount: "<path>"` only for a path in the external contract (Guiding rule 1), for example an inbound webhook URL; collision-checked and granted per module by the platform admin |
 
 System modules also get an **internal contract** (`kn-protocol/internal/`): principal
 resolution (PAT lookup, user + profile + groups claims), tenant + custom-domain resolution,
@@ -479,7 +488,7 @@ verification, JIT provisioning, session revocation. They may use NATS; tenant mo
 | `kn-shell` | app shell |
 | `kn-cli` | `kelta` CLI port (TS + Bun, as today) |
 | `kn-acceptance` | the `@contract` suite (runs on both stacks); reference suites describing today's Kelta; the per-tenant `migration/` gate; progress report |
-| `kn-dev` | Compose dev stack (Postgres+pgvector, NATS, Garage, Mailpit, Keycloak, stripe-mock, LiveKit dev) plus the all-in-one binary, `just` recipes, clone script, **`distribution.yaml`** (pinned versions = one releasable platform), org reusable CI workflows, Renovate config, shared agent docs, `ROADMAP.md` (this plan), `inventory/features.yaml`, slice specs |
+| `kn-dev` | Compose dev stack (Postgres+pgvector, NATS, Garage, Mailpit, Keycloak, stripe-mock; `kn-telehealth` brings its own LiveKit dev service) plus the all-in-one binary, `just` recipes, clone script, **`distribution.yaml`** (pinned versions = one releasable platform), org reusable CI workflows, Renovate config, shared agent docs, `ROADMAP.md` (this plan), `inventory/features.yaml`, slice specs |
 
 Module repo layout: `crates/`, `ui/` (optional), `manifest/` (manifest + metadata package),
 `migrations/` (private schema, optional), `tests/`, `Dockerfile`, `CLAUDE.md`, `.claude/docs/`
@@ -513,7 +522,7 @@ ruleset: changes land through a PR, and force-pushes and deletion are blocked.
    Cerbos-latency incidents).
 2. **Computation is a library, not a network hop.** Authorization, webhook signing, templating,
    PDF rendering and embeddings run in-process in Rust. Network services are for state and for
-   media (Postgres, NATS, object storage, LiveKit).
+   media (Postgres, NATS, object storage; LiveKit only where `kn-telehealth` runs).
 3. **One implementation everywhere.** Rust logic that the browser or the database also needs is
    compiled once and shipped to all three: server (native), browser (WASM), Postgres (pgrx)
    where it pays.
@@ -530,7 +539,7 @@ ruleset: changes land through a PR, and force-pushes and deletion are blocked.
 | Svix (self-hosted, own Postgres + Redis, SSRF allow-list pain) | **replace with a native delivery engine** in `kn-webhooks` | same engine as module event delivery (JetStream redelivery, backoff, dead letter), signed per the **Standard Webhooks** spec; consumer portal is a set of views |
 | Superset (Python) | **optional integration module only** | native reports and dashboards cover the product; Superset stays for tenants that want BI. Phase 8: an **Apache DataFusion** semantic layer whose table scans go through `core-query`, so tenant SQL can never bypass authz |
 | MinIO in dev / Garage in homelab | **Garage everywhere** (Rust, S3 API) | one object store in dev, CI and prod; the code uses the `object_store` crate, so S3, GCS and Azure stay possible |
-| LiveKit (Go SFU) | **keep** | no Rust SFU is close; official Rust server SDK |
+| LiveKit (Go SFU) | **keep, as `kn-telehealth`'s dependency only** | no Rust SFU is close; official Rust server SDK. Core and platform never talk to LiveKit (Guiding rule 9) |
 | GraalVM polyglot JS | **replace with wasmtime + javy** (QuickJS compiled to Wasm) | one sandbox with fuel metering (deterministic timeouts), memory caps and capability-scoped host functions. Shopify Functions runs tenant code this way. The same runtime runs module Wasm components (below) |
 | Spring Cloud Gateway | **Pingora-based `kn-edge`** (Cloudflare's Rust proxy framework) | production-grade pooling, HTTP/1.1 + 2, TLS, WebSocket and SSE proxying, graceful reload; edge logic is Pingora filters and does not hand-roll a proxy on hyper. Traefik stays the cluster ingress and sends the PROXY protocol, so the edge sees real client IPs |
 | Spring Authorization Server | own Rust OP (decided) | borrow designs from **Rauthy** and **Kanidm** (both Rust, OIDC providers, licenses AGPL-compatible); `webauthn-rs` (from Kanidm) for passkeys |
@@ -541,8 +550,8 @@ ruleset: changes land through a PR, and force-pushes and deletion are blocked.
 | Grafana, Loki, Tempo, Mimir, Alloy | keep | traces, logs and metrics all over OTLP from `tracing` |
 
 **Footprint.** Stateful services today: Postgres, Redis, NATS, Cerbos, Svix (+ its own Postgres
-and Redis), Superset (+ its stack), object storage, LiveKit. Kelta Next: **Postgres, NATS, Garage,
-and LiveKit (telehealth only)**; Superset optional.
+and Redis), Superset (+ its stack), object storage, LiveKit. Kelta Next core: **Postgres, NATS, Garage**.
+LiveKit runs only where `kn-telehealth` is installed; Superset is optional.
 
 ### Application architecture
 
@@ -606,7 +615,7 @@ Updated 2026-10-31 from the Phase 0 spike results ([`specs/p0/README.md`](specs/
 | Email | `mail-builder`, `mail-send`, `mail-parser`, `mail-auth`, `ammonia` |
 | Files, images, data | `object_store`, `image` + `fast_image_resize`, `csv`, `calamine` + `rust_xlsxwriter` (Excel import/export) |
 | Schemas | `jsonschema` (validation, also WASM), `schemars` (schemas from Rust types) |
-| Integrations | `livekit-api`, `async-stripe`, `rmcp`, `pgvector`, `maxminddb`, `web-push`, `a2`, `altcha-lib-rs`; Anthropic over `reqwest` + SSE; `fastembed` |
+| Integrations | `async-stripe`, `rmcp`, `pgvector`, `maxminddb`, `web-push`, `a2`, `altcha-lib-rs`; Anthropic over `reqwest` + SSE; `fastembed`; `livekit-api` in `kn-telehealth` only |
 | OpenAPI | `utoipa` (served docs), `progenitor`/`typify` (clients), `openapiv3` (spec import) |
 | Observability | `tracing` + `opentelemetry-otlp` (traces, logs, metrics); today's metric names kept |
 | Tests | `cargo-nextest`, `sqlx::test`, `testcontainers`, `wiremock`, `insta`, `proptest` |
@@ -890,7 +899,7 @@ UI, and with its slice tests.
 | Settings / catalog resolution on every request costs latency | resolved snapshot per tenant in memory, NATS-invalidated (same pattern as the collection registry); p99 budget checked in Phase 7 |
 | MCP tool and CLI command names change under agents and scripts | the agent guide and manifest are regenerated from metadata; a tenant's scripts are ported when the tenant moves |
 | Runtime routing misconfigured by an admin locks users out | validator on save; setup area routes cannot be disabled or retargeted; route history with one-click revert |
-| External consumers break (frontends, pollers, Stripe/SES/LiveKit webhooks) | the `@contract` suite on both stacks (inbound webhook URLs are in it); a tenant's app is ported and passes its e2e on a staging hostname before the tenant moves |
+| External consumers break (frontends, pollers, Stripe/SES webhooks) | the `@contract` suite on both stacks (inbound webhook URLs are in it); a tenant's app is ported and passes its e2e on a staging hostname before the tenant moves |
 | Migration data loss | per-tenant rehearsal on a restored copy; today's DB untouched; counts + checksums gate; rollback routes the tenant back |
 | Two stacks run side by side for a long time (ops cost, two sets of alerts) | small tenants first; each move is small; Craig's continue/pause/stop decision after each tenant |
 | A user or integration spans tenants on both stacks | tenants that share users or integrations move together |
