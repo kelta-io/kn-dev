@@ -1,7 +1,7 @@
 # P1.03 — Kernel metamodel + core metadata package loader; metadata contract items 1, 2, 5, 6, 8 as framework (validators, generic CRUD, history, broadcast, provenance)
 
 > **Status:** ✅ Built (kelta-io/kn-protocol#3, kelta-io/kn-sdk-rust#6 `v0.5.0`,
-> kelta-io/kn-core#6 `v0.5.0`, kelta-io/kn-acceptance#7, kelta-io/kn-dev#PR) on 2026-11-01.
+> kelta-io/kn-core#6 `v0.5.0`, kelta-io/kn-acceptance#7, kelta-io/kn-dev#39) on 2026-11-01.
 > Where the build departs from the text, §9 "As built" says so and the text is marked "(build
 > 2026-11-01)". Later specs' reviews amended it the same day, marked "(spec 06 review
 > 2026-11-01)", "(spec 07 review 2026-11-01)" and "(spec 08 review 2026-11-01)". The HTTP
