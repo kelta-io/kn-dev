@@ -45,11 +45,16 @@ each new crate stays small (Gate 0 build budget).
   in its own transaction as `kn_platform`. Never edit an applied file (its checksum fails the
   job); fix forward with a new one. Follow `docs/schema.md` → Schema conventions: a tenant table
   gets `tenant_id`, the `tenant_isolation` policy, RLS enabled and forced; a platform table gets
-  RLS enabled and forced and no policy. Then accept the `core_tables_are_exactly` snapshot and
-  update `docs/schema.md` → Tables. `catalog_follows_conventions` names anything you missed.
-- **Add a post-migrate step**: append a `kn_db::migrate::Step` to `migrate::steps()`. It runs
-  after the migrations, in its own `PlatformTx`, on every `migrate` run, so it must be
-  idempotent. A step that checks many items pushes each failure into `Failures` and fails once.
+  RLS enabled and forced and no policy (revoke the app role's default grant on a platform table
+  the app role must not read). Then accept the `core_tables_are_exactly` snapshot and update
+  `docs/schema.md` → Tables. `catalog_follows_conventions` names anything you missed. A
+  deliberate exception to a convention is a `kn_db::testing::Exception` (table, convention,
+  reason) in that test, with the spec that decided it.
+- **Add a post-migrate step**: append a `kn_db::migrate::Step` to `migrate::steps()`. It gets
+  the `Db` and opens its own `PlatformTx`s (one per tenant for per-tenant work, each labelled
+  and committed as it finishes). It runs on every `migrate` run, and a failed run leaves what
+  it committed, so it must be idempotent. A step that checks many items pushes each failure
+  into `Failures` and fails once.
   Seed rows and package installs go here or in a migration, never in `serve` (C22).
 
 ## Adding to the core service
@@ -80,7 +85,7 @@ run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 
 ## Dependencies
 
 `kn-config`, `kn-db` and `kn-service` come from the private `kn-sdk-rust` repo by git tag
-(`v0.2.0`); `kn-db`'s `testing` feature is a dev-dependency only. `sqlx` matches kn-db's version
+(`v0.3.0`); `kn-db`'s `testing` feature is a dev-dependency only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

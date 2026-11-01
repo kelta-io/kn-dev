@@ -97,7 +97,10 @@ mode with `max_prepared_statements` set (kn-db's tests run that way).
 8. **Extensions** are created by the first migration that needs one.
 
 `kn_db::testing::check_catalog` checks 1–4, 6 and 7 on a migrated test database
-(`catalog_follows_conventions`).
+(`catalog_follows_conventions`). A deliberate exception is data in the repo that owns the
+table: an `Exception` naming the table, the convention it waives and why, passed to
+`check_catalog`; one that waives nothing fails the check. The history tables' exceptions come
+from `kn_db::testing::history_exceptions`.
 
 ## Policy contract
 
@@ -117,16 +120,17 @@ statement fail.
 
 Grants: `0001` runs `ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT SELECT, INSERT, UPDATE,
 DELETE ON TABLES` (and `USAGE, SELECT ON SEQUENCES`) to the migrate session's login role, so
-every table created later is usable by the app role without a per-table grant. The app role
+every table created later is usable by the app role without a per-table grant. A platform table
+the app role must never touch revokes it (`tenant_db_role`). The app role
 cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 
 ## Tables
 
 | Table | Kind | Since | Notes |
 |---|---|---|---|
-| `tenant` | self-scoped | `0001` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `status` (`PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`), `created_at`, `updated_at`. Slice p1/06 adds the rest. |
-| `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `role_name` → `pinned_tenant_id`. Readable only by `kn_platform` and `kn_pinned_tenant()`. |
-| `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it. |
+| `tenant` | self-scoped | `0001` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `created_at`, `updated_at`. Slice p1/03 adds `status`; later slices add the rest. |
+| `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `id`, `role_name` (unique) → `pinned_tenant_id` (`ON DELETE RESTRICT`), `created_at`. No privilege for the app role; readable only by `kn_platform` and `kn_pinned_tenant()`. |
+| `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it and revokes every app-role privilege on it on each run. |
 
 `kn_pinned_tenant()` returns the tenant of a pinned login (`session_user` in `tenant_db_role`), or
 `NULL`. It is `SECURITY DEFINER`, `STABLE`, `search_path = pg_catalog, public`, executable by
@@ -145,10 +149,13 @@ in `_kn_migrations_core`. There is no templating: `${…}` is stored as written.
 - An applied file whose checksum changed fails the job. A dirty history (a migration that failed
   half way, possible only with `-- no-transaction`) refuses every run until an operator fixes it.
 - Versions the binary does not know are accepted (an older release after a newer one migrated).
-- `migrate` sets no statement timeout and `lock_timeout = 10s`.
+- `migrate` sets no statement timeout and `lock_timeout = 10s`. Transactions in `serve` and in
+  the steps take their timeouts from the pool's `TxTimeouts` provider at every `BEGIN` (Q4
+  defaults until slice p1/04's settings).
 - `serve` never migrates. Its `schema check` startup task keeps it not ready, logging
   ``schema behind: run `kn-core migrate` (missing …)``, until every embedded version is applied
   with a matching checksum.
 
-Post-migrate steps (`kn_core::migrate::steps()`), in order, each in its own `PlatformTx`: none
-yet. Slice p1/03 adds the core package install.
+Post-migrate steps (`kn_core::migrate::steps()`), in order; each gets the `Db` and opens its
+own `PlatformTx`s: none yet. Slice p1/03 adds the core package install, one `PlatformTx` per
+tenant.

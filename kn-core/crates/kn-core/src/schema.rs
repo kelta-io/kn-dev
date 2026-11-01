@@ -16,7 +16,8 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use kn_db::DbOptions;
-    use kn_db::testing::{TestDatabase, check_catalog};
+    use kn_db::testing::{TestDatabase, check_catalog, history_exceptions};
+    use kn_db::{SchemaName, TenantId, TenantScope};
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
     use crate::testing::{migrated, sqlstate};
@@ -26,7 +27,7 @@ mod tests {
         let tdb = migrated(pool, connect).await;
         let db = tdb.db();
         let mut tx = db.begin_platform("test: catalog").await.unwrap();
-        if let Err(violations) = check_catalog(&mut tx).await {
+        if let Err(violations) = check_catalog(&mut tx, &history_exceptions(&[super::migrations()])).await {
             panic!("the core schema breaks the conventions:\n{violations}");
         }
         tx.rollback().await.unwrap();
@@ -103,6 +104,8 @@ mod tests {
             "DROP TABLE tenant_db_role",
             "CREATE TABLE public.extra (id uuid PRIMARY KEY)",
             "DROP FUNCTION kn_pinned_tenant()",
+            "SELECT count(*) FROM tenant_db_role",
+            "INSERT INTO tenant_db_role (id, role_name, pinned_tenant_id) VALUES (gen_random_uuid(), 'x', gen_random_uuid())",
         ] {
             let error = sqlx::query(statement).execute(&mut conn).await.unwrap_err();
             assert_eq!(sqlstate(&error), "42501", "{statement}: {error}");
@@ -115,11 +118,57 @@ mod tests {
         .await
         .unwrap();
         let dml = ["DELETE", "INSERT", "SELECT", "UPDATE"];
-        let expected: Vec<(String, String)> = ["tenant", "tenant_db_role"]
-            .iter()
-            .flat_map(|t| dml.iter().map(move |p| ((*t).to_owned(), (*p).to_owned())))
-            .collect();
-        assert_eq!(grants, expected);
+        let expected: Vec<(String, String)> = dml.iter().map(|p| ("tenant".to_owned(), (*p).to_owned())).collect();
+        assert_eq!(grants, expected, "DML on tenant only: tenant_db_role is kn_platform's");
+    }
+
+    /// R10 on core's own `kn_pinned_tenant()`: it reads `tenant_db_role`, which the app role
+    /// cannot, and a pinned login sees only its tenant whatever its binding says.
+    #[sqlx::test(migrations = false)]
+    async fn pinned_login_sees_only_its_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, data_schema, updated_at) VALUES \
+             ('00000000-0000-7000-8000-00000000000a', 'a', 'tenant_a', now()), \
+             ('00000000-0000-7000-8000-00000000000b', 'b', 'tenant_b', now())",
+        )
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let mut conn = tdb.app_connection().await;
+        let unpinned: Option<uuid::Uuid> = sqlx::query_scalar("SELECT kn_pinned_tenant()")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(unpinned, None, "the app role is not pinned");
+
+        sqlx::query(
+            "INSERT INTO tenant_db_role (id, role_name, pinned_tenant_id) \
+             VALUES ('00000000-0000-7000-8000-0000000000aa', $1, '00000000-0000-7000-8000-00000000000a')",
+        )
+        .bind(tdb.app_role())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let unbound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(unbound, ["a"], "no binding");
+
+        let b = TenantScope::new(
+            TenantId::parse("00000000-0000-7000-8000-00000000000b").unwrap(),
+            SchemaName::parse("tenant_b").unwrap(),
+        );
+        let db = tdb.db();
+        let mut tx = db.begin_tenant(&b).await.unwrap();
+        let bound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(bound, ["a"], "bound to b, the pin wins");
+        tx.rollback().await.unwrap();
     }
 
     /// Slice 02 seeds nothing (C14): every table but the history is empty after migrate.

@@ -16,15 +16,13 @@ BEGIN
 END
 $$;
 
--- The tenant itself: self-scoped (its policy compares id with the binding). Slice p1/06 adds
--- the registry's other columns.
+-- The tenant itself: self-scoped (its policy compares id with the binding). Only the columns
+-- TenantScope needs; slice p1/03 adds status and its lifecycle, later slices the rest.
 CREATE TABLE tenant (
     id uuid PRIMARY KEY,
     slug text NOT NULL UNIQUE CHECK (char_length(slug) BETWEEN 1 AND 63),
     -- The tenant's Postgres schema for user collections (TenantScope; slice p1/07 names it).
     data_schema text NOT NULL UNIQUE CHECK (data_schema ~ '^[a-z_][a-z0-9_]{0,62}$'),
-    status text NOT NULL DEFAULT 'PROVISIONING'
-        CHECK (status IN ('PROVISIONING', 'ACTIVE', 'SUSPENDED', 'DECOMMISSIONED')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL
 );
@@ -32,7 +30,8 @@ ALTER TABLE tenant ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY tenant FORCE ROW LEVEL SECURITY;
 
 -- Per-tenant database logins (Q3): RLS scopes such a login to its tenant whatever its binding
--- says. A platform table: no policy, so only kn_platform reads it.
+-- says. A platform table: no policy and no privilege for the app role, so only kn_platform
+-- (and kn_pinned_tenant(), below) reads it.
 CREATE TABLE tenant_db_role (
     id uuid PRIMARY KEY,
     role_name text NOT NULL UNIQUE CHECK (char_length(role_name) BETWEEN 1 AND 63),
@@ -42,6 +41,12 @@ CREATE TABLE tenant_db_role (
 CREATE INDEX tenant_db_role_pinned_tenant_id ON tenant_db_role (pinned_tenant_id);
 ALTER TABLE tenant_db_role ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY tenant_db_role FORCE ROW LEVEL SECURITY;
+-- Undo the default privileges above for this table.
+DO $$
+BEGIN
+    EXECUTE format('REVOKE ALL ON tenant_db_role FROM %I', session_user);
+END
+$$;
 
 -- The tenant a pinned login belongs to; NULL for every other session. SECURITY DEFINER (owned
 -- by kn_platform, BYPASSRLS) so it can read tenant_db_role, which nobody else can.

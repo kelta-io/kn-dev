@@ -105,7 +105,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn step_collects_all_failures_then_fails(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
-        let check = Step::new("check every tenant", |_tx| {
+        let check = Step::new("check every tenant", |_db| {
             Box::pin(async move {
                 let mut failures = Failures::new();
                 for tenant in ["acme", "globex", "initech"] {
