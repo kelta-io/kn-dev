@@ -1,0 +1,279 @@
+//! The SQL of record reads (spec p1/08 C19, C19a): sea-query statements built from the
+//! definition. Table and column identifiers come only from the resolved collection, looked up
+//! by the request's field names; every request value is a bound parameter. A read selects the
+//! served columns only (`id` and every field that is not server-only), as one JSON object per
+//! row, so the engine decodes every collection the same way.
+
+use core_model::{Collection, Origin, Tenancy};
+use kn_db::{DbError, TableTenancy, TenantTx};
+use sea_query::extension::postgres::PgExpr as _;
+use sea_query::{
+    Alias, Asterisk, BinOper, Expr, ExprTrait as _, Func, IntoIden as _, LockType, Order, PostgresQueryBuilder, Query,
+    SelectStatement, TableName, TableRef,
+};
+use sea_query_sqlx::{SqlxBinder as _, SqlxValues};
+use uuid::Uuid;
+
+use crate::grammar::{Condition, ListQuery, QueryField, SortKey, Typed};
+use crate::operator::Operator;
+use crate::pagination::Page;
+
+/// The alias every statement gives the collection's table.
+const T: &str = "t";
+
+/// A `jsonb_build_object` call takes at most 100 arguments: 50 key and column pairs.
+const PAIRS_PER_CALL: usize = 50;
+
+/// The table a statement reads and its tenant predicate (spec p1/02 R9).
+#[derive(Clone, Debug)]
+pub struct Source {
+    table: TableRef,
+    tenant: Option<(&'static str, Uuid)>,
+}
+
+impl Source {
+    /// The table of `collection` in `tx`: a user collection's table in the tenant's data schema
+    /// (`TenantTx::user_table`), else the table in `public`; and the explicit tenant predicate.
+    pub fn of(tx: &TenantTx<'_>, collection: &Collection) -> Result<Self, DbError> {
+        let table = match collection.origin {
+            Origin::User => tx.user_table(collection.table())?.table_ref(),
+            _ => TableRef::Table(TableName(None, Alias::new(collection.table()).into_iden()), None),
+        };
+        let tenant = match (collection.origin, collection.tenancy()) {
+            (Origin::Platform, _) => None,
+            (_, Tenancy::Tenant) => Some(tx.tenant_predicate(TableTenancy::Tenant)),
+            (_, Tenancy::SelfScoped) => Some(tx.tenant_predicate(TableTenancy::SelfScoped)),
+        };
+        Ok(Self {
+            table: table.alias(Alias::new(T)),
+            tenant: tenant.map(|p| (p.column(), p.value())),
+        })
+    }
+
+    /// A source for tests: `table` in `public`, scoped to `tenant`.
+    #[cfg(test)]
+    pub(crate) fn for_test(table: &str, tenant: Uuid) -> Self {
+        Self {
+            table: TableRef::Table(
+                TableName(None, Alias::new(table).into_iden()),
+                Some(Alias::new(T).into_iden()),
+            ),
+            tenant: Some(("tenant_id", tenant)),
+        }
+    }
+
+    fn select(&self) -> SelectStatement {
+        let mut select = Query::select();
+        select.from(self.table.clone());
+        if let Some((column, tenant)) = self.tenant {
+            select.and_where(column_of(column).eq(tenant));
+        }
+        select
+    }
+}
+
+/// `"t"."<column>"`.
+fn column_of(column: &str) -> Expr {
+    Expr::col((Alias::new(T), Alias::new(column)))
+}
+
+/// The served columns of `collection`: `id`, then every field that is not server-only (C19).
+pub fn served_columns(collection: &Collection) -> Vec<&str> {
+    let mut columns = vec!["id"];
+    for field in &collection.fields {
+        if !field.spec.server_only && !columns.contains(&field.column.as_str()) {
+            columns.push(&field.column);
+        }
+    }
+    columns
+}
+
+/// The row as JSON text keyed by column: `CAST(jsonb_build_object('id', "t"."id", …) || … AS text)`,
+/// with the keys bound.
+fn row_json(collection: &Collection) -> Expr {
+    let calls: Vec<Expr> = served_columns(collection)
+        .chunks(PAIRS_PER_CALL)
+        .map(|chunk| {
+            let args = chunk.iter().flat_map(|c| [Expr::val(*c), column_of(c)]);
+            Func::cust(Alias::new("jsonb_build_object")).args(args).into()
+        })
+        .collect();
+    let mut calls = calls.into_iter();
+    let first = calls.next().unwrap_or_else(|| Expr::val("{}"));
+    let object = calls.fold(first, |all, next| all.concat(next));
+    Func::cast_as(object, Alias::new("text")).into()
+}
+
+/// A bound filter value, cast where the bound type is not the column's.
+fn value(typed: &Typed) -> Expr {
+    match typed {
+        Typed::Text(s) | Typed::Json(s) => Expr::val(s.as_str()),
+        Typed::Integer(i) => Expr::val(*i),
+        Typed::Float(f) => Expr::val(*f),
+        Typed::Boolean(b) => Expr::val(*b),
+        Typed::Uuid(u) => Expr::val(*u),
+        Typed::Decimal(s) => Func::cast_as(Expr::val(s.as_str()), Alias::new("numeric")).into(),
+        Typed::Date(s) => Func::cast_as(Expr::val(s.as_str()), Alias::new("date")).into(),
+        Typed::Instant(s) => Func::cast_as(Expr::val(s.as_str()), Alias::new("timestamptz")).into(),
+    }
+}
+
+/// The text of a typed value, for the text operators.
+fn text_of(typed: &Typed) -> &str {
+    match typed {
+        Typed::Text(s) | Typed::Json(s) => s,
+        // The grammar admits the text operators on text and JSON fields only (R14a).
+        _ => "",
+    }
+}
+
+/// The column as the operators see it: a `JSON` column as its JSON text (R14).
+fn operand(field: &QueryField) -> Expr {
+    let column = column_of(&field.column);
+    if field.storage == core_catalogs::StorageType::Json {
+        Func::cast_as(column, Alias::new("text")).into()
+    } else {
+        column
+    }
+}
+
+/// `%`, `_` and `\` match themselves (C10): escaped with PostgreSQL's default `LIKE` escape.
+fn escape_like(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    for c in text.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `LOWER(<expr>)` (C11: both sides folded in PostgreSQL).
+fn lower(expr: Expr) -> Expr {
+    Func::lower(expr).into()
+}
+
+/// The `WHERE` term of one condition.
+fn condition(condition: &Condition) -> Expr {
+    match condition {
+        Condition::Nothing => Expr::val(false),
+        Condition::IsNull { field, null: true } => column_of(&field.column).is_null(),
+        Condition::IsNull { field, null: false } => column_of(&field.column).is_not_null(),
+        Condition::In { field, values } => operand(field).is_in(values.iter().map(value)),
+        Condition::Compare { field, op, value: v } => {
+            let column = operand(field);
+            let text = text_of(v);
+            let like = |column: Expr, pattern: Expr| column.binary(BinOper::Like, pattern);
+            let contains = || Expr::val(format!("%{}%", escape_like(text)));
+            let starts = || Expr::val(format!("{}%", escape_like(text)));
+            let ends = || Expr::val(format!("%{}", escape_like(text)));
+            match op {
+                Operator::Eq => column.eq(value(v)),
+                // `neq` never matches a null value: SQL's `<>` already does not.
+                Operator::Neq => column.ne(value(v)),
+                Operator::Gt => column.gt(value(v)),
+                Operator::Gte => column.gte(value(v)),
+                Operator::Lt => column.lt(value(v)),
+                Operator::Lte => column.lte(value(v)),
+                Operator::Contains => like(column, contains()),
+                Operator::Starts => like(column, starts()),
+                Operator::Ends => like(column, ends()),
+                Operator::IContains => like(lower(column), lower(contains())),
+                Operator::IStarts => like(lower(column), lower(starts())),
+                Operator::IEnds => like(lower(column), lower(ends())),
+                Operator::IEq => lower(column).eq(lower(Expr::val(text))),
+                // The grammar makes these conditions of their own.
+                Operator::In | Operator::IsNull => Expr::val(false),
+            }
+        }
+    }
+}
+
+/// The order: the sort keys then `id` (C9), or `createdAt` then `id` (R11).
+fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]) {
+    if sort.is_empty() {
+        if let Some(created) = collection.field("createdAt") {
+            select.order_by_expr(column_of(&created.column), Order::Asc);
+        }
+    } else {
+        for key in sort {
+            let direction = if key.descending { Order::Desc } else { Order::Asc };
+            select.order_by_expr(column_of(&key.field.column), direction);
+        }
+    }
+    if !sort.iter().any(|k| k.field.column == "id") {
+        select.order_by_expr(column_of("id"), Order::Asc);
+    }
+}
+
+fn filtered(source: &Source, query: &ListQuery) -> SelectStatement {
+    let mut select = source.select();
+    for term in &query.filters {
+        select.and_where(condition(term));
+    }
+    select
+}
+
+/// `SELECT count(*)` of a list (R8).
+pub fn count(source: &Source, query: &ListQuery) -> SelectStatement {
+    let mut select = filtered(source, query);
+    select.expr(Func::count(Expr::col(Asterisk)));
+    select
+}
+
+/// One page of a list (R8–R11).
+pub fn page(source: &Source, collection: &Collection, query: &ListQuery, page: &Page) -> SelectStatement {
+    let mut select = filtered(source, query);
+    select.expr(row_json(collection));
+    order(&mut select, collection, &query.sort);
+    select.limit(page.size).offset(page.offset());
+    select
+}
+
+/// The record `id` (R5).
+pub fn by_id(source: &Source, collection: &Collection, id: Uuid) -> SelectStatement {
+    let mut select = source.select();
+    select.expr(row_json(collection)).and_where(column_of("id").eq(id));
+    select
+}
+
+/// The record whose `field` equals `value` (R6: a unique, required display field).
+pub fn by_field(source: &Source, collection: &Collection, field: &QueryField, value: &Typed) -> SelectStatement {
+    let mut select = source.select();
+    select
+        .expr(row_json(collection))
+        .and_where(operand(field).eq(self::value(value)))
+        .order_by_expr(column_of("id"), Order::Asc)
+        .limit(1);
+    select
+}
+
+/// The ids (as text) of the records whose `column` holds one of `ids` (C22's collection).
+pub fn referrers(source: &Source, column: &str, ids: &[Uuid]) -> SelectStatement {
+    let mut select = source.select();
+    select
+        .expr(Func::cast_as(column_of("id"), Alias::new("text")))
+        .and_where(column_of(column).is_in(ids.iter().copied()))
+        .order_by_expr(column_of("id"), Order::Asc);
+    select
+}
+
+/// Locks `ids` in id order (C22: every cascade locks in one order, so two cannot deadlock).
+pub fn lock(source: &Source, ids: &[Uuid]) -> SelectStatement {
+    let mut select = source.select();
+    select
+        .expr(Func::cast_as(column_of("id"), Alias::new("text")))
+        .and_where(column_of("id").is_in(ids.iter().copied()))
+        .order_by_expr(column_of("id"), Order::Asc)
+        .lock(LockType::Update);
+    select
+}
+
+/// The SQL text and bound values of a statement.
+pub fn build(select: &SelectStatement) -> (String, SqlxValues) {
+    select.build_sqlx(PostgresQueryBuilder)
+}
+
+#[cfg(test)]
+mod tests;

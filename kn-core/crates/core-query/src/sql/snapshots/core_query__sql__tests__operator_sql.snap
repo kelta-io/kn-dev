@@ -1,0 +1,82 @@
+---
+source: crates/core-query/src/sql/tests.rs
+expression: "lines.join(\"\\n\")"
+---
+filter[name][eq]=a
+  "t"."tenant_id" = $1 AND "t"."name" = $2
+  [String(Some("a"))]
+filter[name][neq]=a
+  "t"."tenant_id" = $1 AND "t"."name" <> $2
+  [String(Some("a"))]
+filter[name][gt]=a
+  "t"."tenant_id" = $1 AND "t"."name" > $2
+  [String(Some("a"))]
+filter[notes][lte]=a
+  "t"."tenant_id" = $1 AND "t"."notes" <= $2
+  [String(Some("a"))]
+filter[name][contains]=a
+  "t"."tenant_id" = $1 AND "t"."name" LIKE $2
+  [String(Some("%a%"))]
+filter[name][starts]=a
+  "t"."tenant_id" = $1 AND "t"."name" LIKE $2
+  [String(Some("a%"))]
+filter[name][ends]=a
+  "t"."tenant_id" = $1 AND "t"."name" LIKE $2
+  [String(Some("%a"))]
+filter[name][icontains]=a
+  "t"."tenant_id" = $1 AND LOWER("t"."name") LIKE LOWER($2)
+  [String(Some("%a%"))]
+filter[name][istarts]=a
+  "t"."tenant_id" = $1 AND LOWER("t"."name") LIKE LOWER($2)
+  [String(Some("a%"))]
+filter[name][iends]=a
+  "t"."tenant_id" = $1 AND LOWER("t"."name") LIKE LOWER($2)
+  [String(Some("%a"))]
+filter[name][ieq]=a
+  "t"."tenant_id" = $1 AND LOWER("t"."name") = LOWER($2)
+  [String(Some("a"))]
+filter[name][in]=a,b
+  "t"."tenant_id" = $1 AND "t"."name" IN ($2, $3)
+  [String(Some("a")), String(Some("b"))]
+filter[name][isnull]=true
+  "t"."tenant_id" = $1 AND "t"."name" IS NULL
+  []
+filter[name][isnull]=false
+  "t"."tenant_id" = $1 AND "t"."name" IS NOT NULL
+  []
+filter[size][gte]=1
+  "t"."tenant_id" = $1 AND "t"."size" >= $2
+  [BigInt(Some(1))]
+filter[big][lt]=1
+  "t"."tenant_id" = $1 AND "t"."big" < $2
+  [BigInt(Some(1))]
+filter[ratio][gt]=1.5
+  "t"."tenant_id" = $1 AND "t"."ratio" > $2
+  [Double(Some(1.5))]
+filter[active][eq]=true
+  "t"."tenant_id" = $1 AND "t"."active" = $2
+  [Bool(Some(true))]
+filter[born][lt]=2026-01-01
+  "t"."tenant_id" = $1 AND "t"."born" < CAST($2 AS date)
+  [String(Some("2026-01-01"))]
+filter[seen][gte]=2026-01-01T00:00:00Z
+  "t"."tenant_id" = $1 AND "t"."seen" >= CAST($2 AS timestamptz)
+  [String(Some("2026-01-01T00:00:00Z"))]
+filter[data][eq]={}
+  "t"."tenant_id" = $1 AND CAST("t"."data" AS text) = $2
+  [String(Some("{}"))]
+filter[data][contains]=a
+  "t"."tenant_id" = $1 AND CAST("t"."data" AS text) LIKE $2
+  [String(Some("%a%"))]
+filter[id][eq]=0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6
+  "t"."tenant_id" = $1 AND "t"."id" = $2
+  [Uuid(Some(0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6))]
+filter[owner][in]=0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6
+  "t"."tenant_id" = $1 AND "t"."owner" IN ($2)
+  [Uuid(Some(0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6))]
+filter[owner][eq]=nobody
+  "t"."tenant_id" = $1 AND $2
+  [Bool(Some(false))]
+filter[colour][eq]=RED
+  "t"."tenant_id" = $1 AND "t"."colour" = $2
+  [String(Some("RED"))]

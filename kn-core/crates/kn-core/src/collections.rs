@@ -96,3 +96,43 @@ pub fn reconcile_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
 
 #[cfg(test)]
 mod it;
+
+/// The `migrate` step `check-reserved-collection-names` (spec p1/08 finding 22): reports each
+/// tenant collection whose name a release reserves (tenant id, collection) and fails, so a
+/// release that reserves a new prefix cannot ship over a tenant's collection of that name.
+pub const RESERVED_NAMES_STEP: &str = "check-reserved-collection-names";
+
+/// The step [`RESERVED_NAMES_STEP`], one `TenantTx` per tenant; each collision goes to `out`.
+pub fn reserved_names_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    Step::new(RESERVED_NAMES_STEP, move |db| {
+        let out = out.clone();
+        Box::pin(async move {
+            let reserved: std::collections::BTreeSet<String> = crate::wiring::reserved_segments().into_iter().collect();
+            let mut failures = Failures::new();
+            for scope in tenant_scopes(db).await? {
+                let mut tx = db.begin_tenant(&scope).await?;
+                let collections = core_storage::definition::load_all(&mut tx).await;
+                tx.rollback().await?;
+                let collections = match collections {
+                    Ok(collections) => collections,
+                    Err(error) => {
+                        failures.push(format!("tenant {}: read collections: {error}", scope.id()));
+                        continue;
+                    }
+                };
+                let names = collections.into_iter().map(|c| (scope.id(), c.name));
+                for (tenant, name) in core_api::routes::collisions(&reserved, names) {
+                    let line = serde_json::json!({
+                        "step": RESERVED_NAMES_STEP,
+                        "tenantId": tenant.as_uuid().to_string(),
+                        "collection": name,
+                        "problem": "the name is reserved",
+                    });
+                    out(&line.to_string());
+                    failures.push(format!("tenant {tenant}: collection {name} takes a reserved name"));
+                }
+            }
+            failures.into_result()
+        })
+    })
+}

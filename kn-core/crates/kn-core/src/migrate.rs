@@ -41,6 +41,7 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
 /// slice p1/10's [`crate::system_modules::LOAD_STEP`] (the system modules' platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
+/// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`]. Later slices append theirs here.
 pub fn database_steps() -> Vec<Step> {
     vec![
@@ -49,6 +50,7 @@ pub fn database_steps() -> Vec<Step> {
         crate::edge::routes_step(Arc::new(print_line)),
         crate::edge::policies_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
+        crate::collections::reserved_names_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(),
     ]
 }
@@ -377,6 +379,7 @@ mod tests {
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
+                crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS
             ]
         );
@@ -406,6 +409,7 @@ mod tests {
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
+                crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS
             ]
         );

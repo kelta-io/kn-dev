@@ -30,6 +30,7 @@ fn field(name: &str, column: &str, type_key: &str) -> UserField {
         required: false,
         order: None,
         reference_target: None,
+        attributes: Default::default(),
     }
 }
 
@@ -43,6 +44,8 @@ fn projects() -> UserCollection {
             field("createdAt", "created_at", "DATETIME"),
             field("title", "title", "STRING"),
         ],
+        display_name: None,
+        display_field: None,
     }
 }
 

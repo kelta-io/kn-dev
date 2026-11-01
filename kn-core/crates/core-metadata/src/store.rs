@@ -5,6 +5,13 @@
 //! Every statement names the tenant explicitly (`tenant_id = $n`, or `id = $n` on the
 //! self-scoped `tenant`), on top of RLS (spec p1/02 R7). Identifiers come only from checked
 //! definitions (package check 1) and are quoted; values are always bound.
+//!
+//! A statement reads back the definition's columns only, never `*` (spec p1/08 C19): an
+//! inactive field's or an orphan column is never read. Server-only values stay inside the write
+//! (its hooks); the answer, the event payload and the history snapshot leave them out.
+//!
+//! A user collection's table ([`Origin::User`]) is named through its tenant's
+//! `TenantTx::user_table`, so it always carries the tenant's data schema (spec p1/07 C7).
 
 use core_catalogs::StorageType;
 use core_model::{Collection, Field, Origin, Tenancy};
@@ -69,6 +76,45 @@ impl<'db> Tx<'_, 'db> {
 /// `"name"`: identifiers are checked definitions, quoted anyway.
 fn quote(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+/// `'text'`: a column name as a JSON key in SQL text. Column names are checked definitions;
+/// quoted anyway.
+fn literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// The table of `collection` in SQL text: `"table"` in `public`, or a user collection's
+/// `"schema"."table"`, which only the tenant's own transaction can name.
+pub(crate) fn table_of(tx: &Tx<'_, '_>, collection: &Collection) -> Result<String, WriteError> {
+    match (collection.origin, tx) {
+        (Origin::User, Tx::Tenant(tx)) => Ok(tx.user_table(collection.table())?.quoted()),
+        (Origin::User, _) => Err(WriteError::Internal(format!(
+            "user collection {} is written in its tenant's own transaction",
+            collection.name()
+        ))),
+        _ => Ok(quote(collection.table())),
+    }
+}
+
+/// The JSON text of a row of `collection` with `id` and every field's column, built from the
+/// definition: `(jsonb_build_object('id', t."id", 'name', t."name", …) || …)::text`. A call takes
+/// at most 100 arguments, so the pairs go in groups of 50.
+fn row_json(collection: &Collection) -> String {
+    let mut columns = vec!["id".to_owned()];
+    columns.extend(collection.fields.iter().map(|f| f.column.clone()));
+    columns.dedup();
+    let groups: Vec<String> = columns
+        .chunks(50)
+        .map(|chunk| {
+            let pairs: Vec<String> = chunk
+                .iter()
+                .map(|c| format!("{}, t.{}", literal(c), quote(c)))
+                .collect();
+            format!("jsonb_build_object({})", pairs.join(", "))
+        })
+        .collect();
+    format!("({})::text", groups.join(" || "))
 }
 
 /// The tenant column of `collection`'s table, if it has one.
@@ -189,8 +235,9 @@ fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> 
     Ok(())
 }
 
-/// A row read back (`to_jsonb(t)`) as a record.
-fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteError> {
+/// A row read back as JSON text keyed by column (`jsonb_build_object` of `id` and the columns)
+/// as a record keyed by field name, each value in its served form.
+pub fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteError> {
     let row: Map<String, Value> =
         serde_json::from_str(row).map_err(|e| WriteError::Internal(format!("row of {}: {e}", collection.table())))?;
     let mut record = Record::new();
@@ -225,8 +272,9 @@ pub async fn find(
     lock: bool,
 ) -> Result<Option<Record>, WriteError> {
     let mut qb = QueryBuilder::new(format!(
-        "SELECT to_jsonb(t)::text FROM {} AS t",
-        quote(collection.table())
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");
@@ -249,8 +297,9 @@ pub async fn find_by(
         .field(field)
         .ok_or_else(|| WriteError::Internal(format!("{} has no field {field}", collection.name())))?;
     let mut qb = QueryBuilder::new(format!(
-        "SELECT to_jsonb(t)::text FROM {} AS t",
-        quote(collection.table())
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
@@ -263,8 +312,9 @@ pub async fn find_by(
 /// Every record of `collection` in the transaction's tenant, by id.
 pub async fn list(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
     let mut qb = QueryBuilder::new(format!(
-        "SELECT to_jsonb(t)::text FROM {} AS t",
-        quote(collection.table())
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" ORDER BY t.\"id\"");
@@ -292,7 +342,7 @@ pub async fn insert(tx: &mut Tx<'_, '_>, collection: &Collection, record: &Recor
     }
     let mut qb = QueryBuilder::new(format!(
         "INSERT INTO {} AS t ({}) VALUES (",
-        quote(collection.table()),
+        table_of(tx, collection)?,
         columns.join(", ")
     ));
     qb.push_bind(id);
@@ -310,7 +360,8 @@ pub async fn insert(tx: &mut Tx<'_, '_>, collection: &Collection, record: &Recor
     if collection.origin == Origin::Platform {
         qb.push(", now()");
     }
-    qb.push(") RETURNING to_jsonb(t)::text");
+    qb.push(") RETURNING ");
+    qb.push(row_json(collection));
     let row: String = on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?;
     to_record(collection, &row)
 }
@@ -325,7 +376,7 @@ pub async fn update(
     let fields: Vec<&Field> = stored_fields(collection)
         .filter(|f| changes.contains_key(f.name()))
         .collect();
-    let mut qb = QueryBuilder::new(format!("UPDATE {} AS t SET ", quote(collection.table())));
+    let mut qb = QueryBuilder::new(format!("UPDATE {} AS t SET ", table_of(tx, collection)?));
     let mut first = true;
     for field in fields {
         if !first {
@@ -348,18 +399,20 @@ pub async fn update(
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");
     qb.push_bind(id);
-    qb.push(" RETURNING to_jsonb(t)::text");
+    qb.push(" RETURNING ");
+    qb.push(row_json(collection));
     let row: Option<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
     row.map(|r| to_record(collection, &r)).transpose()
 }
 
 /// Deletes the record `id` and returns it as it was.
 pub async fn delete(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<Option<Record>, WriteError> {
-    let mut qb = QueryBuilder::new(format!("DELETE FROM {} AS t", quote(collection.table())));
+    let mut qb = QueryBuilder::new(format!("DELETE FROM {} AS t", table_of(tx, collection)?));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");
     qb.push_bind(id);
-    qb.push(" RETURNING to_jsonb(t)::text");
+    qb.push(" RETURNING ");
+    qb.push(row_json(collection));
     let row: Option<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
     row.map(|r| to_record(collection, &r)).transpose()
 }
@@ -374,7 +427,7 @@ pub async fn unique_taken(
 ) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
-        quote(collection.table())
+        table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
@@ -391,7 +444,7 @@ pub async fn unique_taken(
 pub async fn exists(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
-        quote(collection.table())
+        table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");

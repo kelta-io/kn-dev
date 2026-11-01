@@ -27,6 +27,7 @@ fn field(name: &str, type_key: &str, target: Option<&str>, unique: bool) -> User
         required: false,
         order: None,
         reference_target: target.map(str::to_owned),
+        attributes: Default::default(),
     }
 }
 

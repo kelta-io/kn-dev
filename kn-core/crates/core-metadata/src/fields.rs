@@ -148,6 +148,7 @@ fn user_field(record: &Record) -> UserField {
             .and_then(Value::as_i64)
             .and_then(|n| i32::try_from(n).ok()),
         reference_target: text(record, "referenceTarget").map(str::to_owned),
+        attributes: Default::default(),
     }
 }
 

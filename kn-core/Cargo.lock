@@ -512,6 +512,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 
 [[package]]
+name = "core-api"
+version = "0.12.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "core-events",
+ "core-metadata",
+ "core-model",
+ "core-query",
+ "core-settings",
+ "futures",
+ "http",
+ "insta",
+ "jiff",
+ "kn-db",
+ "kn-outbox",
+ "kn-service",
+ "kn-settings",
+ "opentelemetry",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "core-authz"
 version = "0.12.0"
 dependencies = [
@@ -661,6 +689,30 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "core-query"
+version = "0.12.0"
+dependencies = [
+ "base64 0.22.1",
+ "core-catalogs",
+ "core-metadata",
+ "core-model",
+ "core-outbox",
+ "core-storage",
+ "insta",
+ "jiff",
+ "kn-db",
+ "kn-outbox",
+ "proptest",
+ "sea-query",
+ "sea-query-sqlx",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tracing",
  "uuid",
 ]
 
@@ -1779,6 +1831,7 @@ checksum = "b67d3d2e287e4b86c10b3f3b641033d1f89b74bdb39d05f34952e2b9a6fe21cd"
 dependencies = [
  "console",
  "once_cell",
+ "serde",
  "similar",
  "tempfile",
 ]
@@ -1948,8 +2001,8 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -1965,12 +2018,14 @@ dependencies = [
  "async-nats",
  "axum",
  "clap",
+ "core-api",
  "core-authz",
  "core-events",
  "core-identity-data",
  "core-metadata",
  "core-model",
  "core-outbox",
+ "core-query",
  "core-settings",
  "core-storage",
  "core-tenancy",
@@ -1998,8 +2053,8 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "futures",
  "kn-config",
@@ -2015,8 +2070,8 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2037,8 +2092,8 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "bytes",
  "futures",
@@ -2057,8 +2112,8 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -2068,8 +2123,8 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2091,8 +2146,8 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "futures",
  "kn-config",
@@ -2110,8 +2165,8 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.9.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.9.0#faa752dc1071cfb8f099b8f7975a7bac01edabb8"
+version = "0.10.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.10.0#941ab3a3fb7fb3ec054ee0d823520b9129150c52"
 dependencies = [
  "kn-config",
  "opentelemetry",
@@ -3252,6 +3307,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "546040c653a705e60ec65ecd3191a809603734bebbc225775916dea9ae409b31"
 dependencies = [
  "uuid",
+]
+
+[[package]]
+name = "sea-query-sqlx"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4eaa419cdb9157da1361186b1959983eb2ea0dcb9a3c69dc45c449ecb2af8fef"
+dependencies = [
+ "sea-query",
+ "sqlx",
 ]
 
 [[package]]

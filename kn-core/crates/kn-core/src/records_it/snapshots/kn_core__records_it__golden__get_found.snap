@@ -1,0 +1,52 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+---
+{
+  "body": {
+    "data": {
+      "attributes": {
+        "amount": 100.5,
+        "createdAt": "<time>",
+        "createdBy": "admin",
+        "name": "Acme",
+        "owner": null,
+        "region": "reg-1",
+        "slug": "acme",
+        "updatedAt": "<time>",
+        "updatedBy": "admin"
+      },
+      "id": "acc-1",
+      "relationships": {
+        "createdBy": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        },
+        "owner": {
+          "data": null
+        },
+        "region": {
+          "data": {
+            "id": "reg-1",
+            "type": "regions"
+          }
+        },
+        "updatedBy": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        }
+      },
+      "type": "accounts"
+    }
+  },
+  "headers": {
+    "content-type": "application/json",
+    "etag": "<etag>"
+  },
+  "request": "GET accounts/{acc-1}",
+  "status": 200
+}

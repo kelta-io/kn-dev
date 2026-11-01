@@ -597,3 +597,28 @@ async fn revert_restores_and_writes_a_new_version(pool: PgPoolOptions, connect: 
     f.delete(&user, "tools", id(&a), false).await.unwrap();
     assert_eq!(revert(1).await.unwrap_err().status(), 404, "no undelete (Q12)");
 }
+
+/// Spec p1/08 C6: an update's `updatedAt` is the later of now and the stored value plus 1 µs,
+/// in microseconds.
+#[test]
+fn updated_at_strictly_increases() {
+    let future = "2999-01-01T00:00:00.000001Z";
+    assert_eq!(
+        super::next_updated_at(Some(&Value::String(future.into()))),
+        Value::String("2999-01-01T00:00:00.000002Z".into())
+    );
+    let past = Value::String("2000-01-01T00:00:00Z".into());
+    let next = super::next_updated_at(Some(&past));
+    let next: jiff::Timestamp = next.as_str().unwrap().parse().unwrap();
+    assert!(next > "2000-01-01T00:00:00.000001Z".parse::<jiff::Timestamp>().unwrap());
+    assert_eq!(next.subsec_nanosecond() % 1000, 0, "microseconds only");
+    let mut previous = super::next_updated_at(None);
+    for _ in 0..100 {
+        let next = super::next_updated_at(Some(&previous));
+        assert!(
+            next.as_str().unwrap().parse::<jiff::Timestamp>().unwrap()
+                > previous.as_str().unwrap().parse::<jiff::Timestamp>().unwrap()
+        );
+        previous = next;
+    }
+}

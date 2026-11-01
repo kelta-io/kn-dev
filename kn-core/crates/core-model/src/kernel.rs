@@ -110,8 +110,22 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         natural_key_separator: None,
         immutable_fields: Vec::new(),
         owner: None,
+        read_permission: None,
+        write_permission: None,
         fields,
     }
+}
+
+/// What a write of setup metadata needs (spec p1/08 Q9: today's gateway gate on `collections`,
+/// `fields` and `field-types`): one of these.
+pub const CUSTOMIZE: [&str; 2] = ["CUSTOMIZE_APPLICATION", "MODIFY_ALL_DATA"];
+/// What a `users` read needs until Phase 2 adds object grants (spec p1/06 C19, p1/08 Q9).
+pub const USERS_READ: [&str; 3] = ["VIEW_ALL_DATA", "MODIFY_ALL_DATA", "MANAGE_USERS"];
+/// What a `users` or `profiles` write needs (spec p1/06 R15, p1/08 Q9).
+pub const USERS_WRITE: [&str; 2] = ["MANAGE_USERS", "MODIFY_ALL_DATA"];
+
+fn names(names: &[&str]) -> Option<Vec<String>> {
+    Some(names.iter().map(|n| (*n).to_owned()).collect())
 }
 
 /// The `users.email` pattern (spec p1/06 C13).
@@ -173,6 +187,8 @@ fn users() -> CollectionSpec {
     CollectionSpec {
         display_field: Some("email".into()),
         natural_key: Some(vec!["email".into()]),
+        read_permission: names(&USERS_READ),
+        write_permission: names(&USERS_WRITE),
         immutable_fields: vec!["tenantId".into(), "userType".into()],
         ..collection(
             USERS,
@@ -249,6 +265,7 @@ fn profiles() -> CollectionSpec {
     CollectionSpec {
         read_only: true,
         display_field: Some("name".into()),
+        write_permission: names(&USERS_WRITE),
         ..collection(
             PROFILES,
             "Profiles",
@@ -272,6 +289,7 @@ fn profiles() -> CollectionSpec {
 fn collections_collection() -> CollectionSpec {
     CollectionSpec {
         display_field: Some("name".into()),
+        write_permission: names(&CUSTOMIZE),
         ..collection(
             COLLECTIONS,
             "Collections",
@@ -336,6 +354,7 @@ fn fields() -> CollectionSpec {
         natural_key: Some(vec!["collectionId".into(), "name".into()]),
         natural_key_separator: Some(".".into()),
         immutable_fields: vec!["collectionId".into(), "columnName".into()],
+        write_permission: names(&CUSTOMIZE),
         ..collection(
             FIELDS,
             "Fields",
@@ -425,6 +444,7 @@ fn field_types() -> CollectionSpec {
         read_only: true,
         display_field: Some("displayName".into()),
         natural_key: Some(vec!["key".into()]),
+        write_permission: names(&CUSTOMIZE),
         ..collection(
             FIELD_TYPES,
             "Field Types",

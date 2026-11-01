@@ -1,0 +1,147 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+---
+{
+  "body": {
+    "data": [
+      {
+        "attributes": {
+          "amount": 100.5,
+          "createdAt": "<time>",
+          "createdBy": "admin",
+          "name": "Acme",
+          "owner": null,
+          "region": "reg-1",
+          "slug": "acme",
+          "updatedAt": "<time>",
+          "updatedBy": "admin"
+        },
+        "id": "acc-1",
+        "relationships": {
+          "createdBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          },
+          "owner": {
+            "data": null
+          },
+          "region": {
+            "data": {
+              "id": "reg-1",
+              "type": "regions"
+            }
+          },
+          "updatedBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          }
+        },
+        "type": "accounts"
+      },
+      {
+        "attributes": {
+          "amount": null,
+          "createdAt": "<time>",
+          "createdBy": "admin",
+          "name": "Beta",
+          "owner": null,
+          "region": null,
+          "slug": "beta",
+          "updatedAt": "<time>",
+          "updatedBy": "admin"
+        },
+        "id": "acc-2",
+        "relationships": {
+          "createdBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          },
+          "owner": {
+            "data": null
+          },
+          "region": {
+            "data": null
+          },
+          "updatedBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          }
+        },
+        "type": "accounts"
+      },
+      {
+        "attributes": {
+          "amount": null,
+          "createdAt": "<time>",
+          "createdBy": "admin",
+          "name": "Gamma",
+          "owner": null,
+          "region": "reg-2",
+          "slug": "gamma",
+          "updatedAt": "<time>",
+          "updatedBy": "admin"
+        },
+        "id": "acc-3",
+        "relationships": {
+          "createdBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          },
+          "owner": {
+            "data": null
+          },
+          "region": {
+            "data": {
+              "id": "reg-2",
+              "type": "regions"
+            }
+          },
+          "updatedBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          }
+        },
+        "type": "accounts"
+      }
+    ],
+    "links": {
+      "next": null,
+      "prev": null,
+      "self": "/tenant-a/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=200"
+    },
+    "meta": {
+      "currentPage": 1,
+      "pageSize": 200,
+      "pageSizeClamped": true,
+      "requestedPageSize": 500,
+      "totalCount": 3,
+      "totalPages": 1
+    },
+    "metadata": {
+      "currentPage": 1,
+      "pageSize": 200,
+      "pageSizeClamped": true,
+      "requestedPageSize": 500,
+      "totalCount": 3,
+      "totalPages": 1
+    }
+  },
+  "headers": {
+    "content-type": "application/json"
+  },
+  "request": "GET accounts?page[size]=500",
+  "status": 200
+}

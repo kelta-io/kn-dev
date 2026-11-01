@@ -1,0 +1,933 @@
+//! Integration tests of slice p1/08 (spec p1/08 §6) on a migrated database: the record routes
+//! of `core-api` over the record engine of `core-query`, behind a test [`Gate`] (core-authz's
+//! gate is a security path, rule 10, with its own tests). The spec names some of them
+//! `core_query::it::…` and `core_api::records::tests::…`; they live here because only the core
+//! service has the migrations and the hooks wired together.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use core_api::{ApiError, Gate, Operation, RecordsState};
+use core_events::ConfigDispatcher;
+use core_metadata::define;
+use core_metadata::loader::Loader;
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, Pipeline, Request};
+use core_model::Collection;
+use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_outbox::Emitter;
+use core_query::{Engine, Fresh};
+use core_settings::TenantScopes;
+use core_settings::api::RequestHead;
+use core_storage::UserCollections;
+use core_tenancy::provision::PROVISION_TX;
+use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
+use futures::future::BoxFuture;
+use kn_db::testing::TestDatabase;
+use kn_db::{Db, DbOptions, TenantId, TenantScope, TenantTx};
+use kn_outbox::{OutboxReceipt, PendingReceipt};
+use kn_service::{Exit, Process, Routes, Service, SignalSender, Signals, Timings};
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+use crate::collections::Scopes;
+use crate::tenancy::CoreSegments;
+use crate::testing::migrated;
+
+mod golden;
+
+const PROVISIONING: Actor = Actor::Platform("provisioning");
+const SLUG: &str = "tenant-a";
+const JSON_API: &str = "application/vnd.api+json";
+
+/// A platform setting value, written before the settings load.
+fn platform_setting(key: &str, value: &str) -> String {
+    format!(
+        "DELETE FROM setting_platform_value WHERE key = '{key}'; \
+         INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+         VALUES (gen_random_uuid(), 'platform', '{key}', '{value}', now())"
+    )
+}
+
+fn record(value: Value) -> Record {
+    match value {
+        Value::Object(map) => map.into_iter().collect(),
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn id_of(record: &Record) -> Uuid {
+    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+}
+
+fn code(body: &Value) -> &str {
+    body["errors"][0]["code"].as_str().unwrap_or_default()
+}
+
+fn detail(body: &Value) -> &str {
+    body["errors"][0]["detail"].as_str().unwrap_or_default()
+}
+
+fn document(attributes: Value) -> Value {
+    json!({"data": {"attributes": attributes}})
+}
+
+/// The test gate's switches, and the steps it saw in order.
+#[derive(Default)]
+struct Rules {
+    /// Collections whose access stage refuses every operation.
+    deny: BTreeSet<String>,
+    /// How long the access stage takes.
+    delay: Option<Duration>,
+    /// `caller` and `access <collection> <action>`, in call order.
+    steps: Vec<String>,
+}
+
+/// A gate that resolves the slug from a fixed list, admits one user, and refuses what
+/// [`Rules`] says.
+struct TestGate {
+    tenants: Vec<(&'static str, TenantScope)>,
+    user: Uuid,
+    rules: Arc<Mutex<Rules>>,
+}
+
+impl Gate for TestGate {
+    type Identity = TenantScope;
+    type Caller = (TenantId, Uuid);
+
+    fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<TenantScope, ApiError>> {
+        Box::pin(async move {
+            let slug = head
+                .uri
+                .path()
+                .trim_start_matches('/')
+                .split('/')
+                .next()
+                .unwrap_or_default();
+            self.tenants
+                .iter()
+                .find(|(known, _)| *known == slug)
+                .map(|(_, scope)| scope.clone())
+                .ok_or_else(|| ApiError::tenant_not_found(slug))
+        })
+    }
+
+    fn scope(&self, identity: &TenantScope) -> TenantScope {
+        identity.clone()
+    }
+
+    fn caller<'a>(
+        &'a self,
+        identity: &'a TenantScope,
+        _tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<(TenantId, Uuid), ApiError>> {
+        Box::pin(async move {
+            self.rules.lock().unwrap().steps.push("caller".to_owned());
+            Ok((identity.id(), self.user))
+        })
+    }
+
+    fn access<'a>(
+        &'a self,
+        _caller: &'a (TenantId, Uuid),
+        _tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        operation: Operation,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let (denied, delay) = {
+                let mut rules = self.rules.lock().unwrap();
+                rules
+                    .steps
+                    .push(format!("access {} {}", collection.name(), operation.action()));
+                (rules.deny.contains(collection.name()), rules.delay)
+            };
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+            if denied {
+                return Err(ApiError::forbidden(operation.action(), collection.name()));
+            }
+            Ok(())
+        })
+    }
+
+    fn actor(&self, caller: &(TenantId, Uuid)) -> Actor {
+        Actor::User {
+            tenant_id: caller.0,
+            user_id: caller.1,
+        }
+    }
+}
+
+/// The record routes alone, as a process on a loopback port.
+struct Server {
+    addr: std::net::SocketAddr,
+    stop: SignalSender,
+    task: JoinHandle<Exit>,
+}
+
+impl Server {
+    async fn start(state: RecordsState<TestGate>, settings: kn_settings::Settings) -> Self {
+        let method_settings = settings.clone();
+        let routes = core_api::routes::add::<RecordsState<TestGate>, TestGate>(Routes::new())
+            .method_not_allowed_fallback(move |id: kn_service::RequestId, head: RequestHead| {
+                core_api::routes::method_not_allowed(method_settings.clone(), id, head)
+            })
+            .with_state(state);
+        let service =
+            Service::new("records-test", routes).fallback(move |id: kn_service::RequestId, head: RequestHead| {
+                core_api::routes::not_found(settings.clone(), id, head)
+            });
+        let timings = Timings {
+            drain_delay: Duration::ZERO,
+            ..Timings::default()
+        };
+        let process = Process::new(crate::BUILD).timings(timings).service(service);
+        let readiness = process.readiness();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, signals) = Signals::channel();
+        let task = tokio::spawn(process.run(vec![listener], signals));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !readiness.is_ready() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        Self { addr, stop, task }
+    }
+}
+
+/// One tenant on a migrated database, core's hooks, and the record routes serving it.
+struct Harness {
+    tdb: TestDatabase,
+    db: Db,
+    pipeline: Pipeline,
+    emitter: Emitter,
+    dispatcher: ConfigDispatcher,
+    engine: Engine,
+    scope: TenantScope,
+    admin: Uuid,
+    rules: Arc<Mutex<Rules>>,
+    server: Server,
+    http: reqwest::Client,
+}
+
+impl Harness {
+    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::with(pool, connect, &[]).await
+    }
+
+    /// With platform settings `(key, value)` written before the settings load.
+    async fn with(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        let tdb = migrated(pool, connect).await;
+        for (key, value) in settings {
+            tdb.run_as_platform(&platform_setting(key, value)).await;
+        }
+        let db = tdb.db();
+        let tenants = TenantRegistry::new(db.clone());
+        let settings = crate::settings::over(&db, &tenants);
+        settings.load().await.unwrap();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let emitter = Emitter::new(kn_outbox::Outbox::connect(&db).await.unwrap(), || None);
+        let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+        let loader = Loader::new(registry.clone(), emitter.clone());
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings.clone(), Arc::new(CoreSegments));
+        let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
+        let new = NewTenant {
+            slug: SLUG.to_owned(),
+            name: "Tenant A".to_owned(),
+            edition: None,
+            admin_email: "admin@tenant-a.example.com".to_owned(),
+            admin_first_name: Some("Ada".into()),
+            admin_last_name: None,
+        };
+        let done = provisioner.provision(&mut tx, &PROVISIONING, None, new).await.unwrap();
+        let tenant = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
+        emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+        let scope = tenants.scope(tenant).await.unwrap().unwrap();
+        let users = UserCollections::new(db.clone(), Arc::new(Scopes(tenants.clone())));
+        users.load().await.unwrap();
+        let dispatcher = crate::settings::dispatcher(&settings, &tenants, &users);
+        let engine = Engine::new(pipeline.clone(), users);
+        let rules = Arc::new(Mutex::new(Rules::default()));
+        let gate = TestGate {
+            tenants: vec![(SLUG, scope.clone())],
+            user: done.admin_user_id,
+            rules: rules.clone(),
+        };
+        let state = RecordsState::new(gate, engine.clone(), db.clone(), settings.clone(), dispatcher.clone());
+        let server = Server::start(state, settings).await;
+        Self {
+            tdb,
+            db,
+            pipeline,
+            emitter,
+            dispatcher,
+            engine,
+            scope,
+            admin: done.admin_user_id,
+            rules,
+            server,
+            http: reqwest::Client::new(),
+        }
+    }
+
+    fn actor(&self) -> Actor {
+        Actor::User {
+            tenant_id: self.scope.id(),
+            user_id: self.admin,
+        }
+    }
+
+    /// Commits `pending` with `tx`; with `echo`, applies the events on this process as the
+    /// record routes do (the registries change only through the dispatcher, rule 3).
+    async fn commit(&self, tx: TenantTx<'_>, pending: Vec<PendingReceipt>, echo: bool) {
+        let receipts: Vec<OutboxReceipt> = self.emitter.outbox().commit(tx, pending).await.unwrap();
+        if echo {
+            for receipt in &receipts {
+                self.dispatcher.echo(receipt).await.unwrap();
+            }
+        }
+    }
+
+    /// `_define` of collection `name` with `fields`, committed; `echo` as in [`Self::commit`].
+    async fn define(&self, name: &str, display_field: Option<&str>, fields: Value, echo: bool) -> Uuid {
+        let actor = self.actor();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let mut attributes = json!({"name": name, "displayName": name, "fields": fields});
+        if let Some(field) = display_field {
+            attributes["displayField"] = json!(field);
+        }
+        let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": attributes}});
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut defined = define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body)
+            .await
+            .unwrap();
+        let pending = std::mem::take(&mut defined.pending);
+        self.commit(tx, pending, echo).await;
+        id_of(&defined.collection)
+    }
+
+    /// A system record of `kind` written through the pipeline, committed without the echo.
+    async fn system_write(&self, kind: &str, id: Option<Uuid>, body: Value) {
+        let actor = self.actor();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let collection = self.pipeline.registry().get(kind).unwrap();
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let written = match id {
+            None => self
+                .pipeline
+                .create(&mut Tx::Tenant(&mut tx), &request, collection, record(body))
+                .await
+                .unwrap(),
+            Some(id) => self
+                .pipeline
+                .delete(&mut Tx::Tenant(&mut tx), &request, collection, id, true)
+                .await
+                .unwrap(),
+        };
+        self.commit(tx, written.pending, false).await;
+    }
+
+    fn path(&self, rest: &str) -> String {
+        format!("/{SLUG}/api/{rest}")
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        rest: &str,
+        body: Option<&str>,
+        headers: &[(&str, &str)],
+    ) -> reqwest::Response {
+        let mut request = self
+            .http
+            .request(method, format!("http://{}{}", self.server.addr, self.path(rest)));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        if let Some(body) = body {
+            request = request.body(body.to_owned());
+        }
+        request.send().await.unwrap()
+    }
+
+    /// A request with a JSON:API body (when given): status and document.
+    async fn call(&self, method: Method, rest: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let text = body.map(|b| b.to_string());
+        let headers: &[(&str, &str)] = if text.is_some() {
+            &[("content-type", JSON_API)]
+        } else {
+            &[]
+        };
+        read(self.send(method, rest, text.as_deref(), headers).await).await
+    }
+
+    async fn create(&self, collection: &str, attributes: Value) -> Value {
+        let (status, body) = self.call(Method::POST, collection, Some(document(attributes))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"].clone()
+    }
+
+    async fn count(&self, collection: &str) -> u64 {
+        let (status, body) = self.call(Method::GET, collection, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["meta"]["totalCount"].as_u64().unwrap()
+    }
+
+    fn steps(&self) -> Vec<String> {
+        std::mem::take(&mut self.rules.lock().unwrap().steps)
+    }
+
+    fn deny(&self, collection: &str) {
+        self.rules.lock().unwrap().deny.insert(collection.to_owned());
+    }
+
+    async fn stop(self) {
+        self.server.stop.send();
+        let _ = self.server.task.await;
+        drop(self.tdb);
+    }
+}
+
+async fn read(response: reqwest::Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = response.bytes().await.unwrap();
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    };
+    (status, body)
+}
+
+fn gadget_fields() -> Value {
+    json!([
+        {"name": "name", "type": "STRING", "required": true, "unique": true},
+        {"name": "size", "type": "INTEGER"},
+    ])
+}
+
+// --- CRUD (R1, R5, R6, R8, R19, R21, R22, R29) ---
+
+/// R1: create, read (by id and by display field), list, update and delete one record; each
+/// answer carries the request id and, for one record, its ETag.
+#[sqlx::test(migrations = false)]
+async fn crud_round_trip(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+
+    let response = h
+        .send(
+            Method::POST,
+            "gadgets",
+            Some(&document(json!({"name": "alpha", "size": 3})).to_string()),
+            &[("content-type", JSON_API)],
+        )
+        .await;
+    assert!(response.headers().contains_key(kn_service::REQUEST_ID_HEADER));
+    let created_tag = response.headers()["etag"].to_str().unwrap().to_owned();
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(body["data"]["type"], "gadgets");
+    assert_eq!(body["data"]["attributes"]["name"], "alpha");
+
+    let response = h.send(Method::GET, &format!("gadgets/{id}"), None, &[]).await;
+    assert_eq!(response.headers()["etag"].to_str().unwrap(), created_tag);
+    let (status, body) = read(response).await;
+    assert_eq!(
+        (status, body["data"]["attributes"]["size"].as_i64()),
+        (StatusCode::OK, Some(3))
+    );
+    let (status, body) = h.call(Method::GET, "gadgets/alpha", None).await;
+    assert_eq!(
+        (status, body["data"]["id"].as_str()),
+        (StatusCode::OK, Some(id.as_str()))
+    );
+
+    h.create("gadgets", json!({"name": "beta", "size": 1})).await;
+    let (status, body) = h
+        .call(Method::GET, "gadgets?filter[size][gte]=2&sort=-name", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["totalCount"], 1);
+    assert_eq!(body["data"][0]["id"].as_str(), Some(id.as_str()));
+
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("gadgets/{id}"),
+            Some(document(json!({"size": 4}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["size"], 4);
+    assert_eq!(body["data"]["attributes"]["name"], "alpha");
+
+    let (status, body) = h.call(Method::DELETE, &format!("gadgets/{id}"), None).await;
+    assert_eq!((status, body), (StatusCode::NO_CONTENT, Value::Null));
+    let (status, body) = h.call(Method::GET, &format!("gadgets/{id}"), None).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+    assert_eq!(body["errors"][0]["meta"]["path"], format!("/api/gadgets/{id}"));
+    let (status, body) = h.call(Method::GET, "nothing-here", None).await;
+    assert_eq!(
+        (status, detail(&body)),
+        (StatusCode::NOT_FOUND, "Collection 'nothing-here' not found")
+    );
+    h.stop().await;
+}
+
+/// R3, C2, C3: a path no route serves is the `404` envelope; a method the path does not serve
+/// is the `405` envelope.
+#[sqlx::test(migrations = false)]
+async fn unserved_path_is_404_and_wrong_method_405(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.call(Method::GET, "gadgets/1/history/x", None).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+    assert_eq!(detail(&body), "No handler for GET /api/gadgets/1/history/x");
+    let (status, body) = h.call(Method::POST, "gadgets/1", Some(document(json!({})))).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED"),
+        "{body}"
+    );
+    h.stop().await;
+}
+
+// --- Optimistic locking (R30, C5) ---
+
+/// R30 (finding 21): a missing record is `404`, then a stale `If-Match` is `409` even with an
+/// invalid body, then the body is validated; `*` and a blank `If-Match` skip the check; a stale
+/// delete keeps the record.
+#[sqlx::test(migrations = false)]
+async fn if_match_before_validation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let stale = [("content-type", JSON_API), ("if-match", "\"c3RhbGU\"")];
+    let invalid = document(json!({"size": "many"})).to_string();
+
+    let missing = Uuid::now_v7();
+    let (status, body) = read(
+        h.send(Method::PATCH, &format!("gadgets/{missing}"), Some(&invalid), &stale)
+            .await,
+    )
+    .await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+
+    let id = h.create("gadgets", json!({"name": "alpha"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, body) = read(
+        h.send(Method::PATCH, &format!("gadgets/{id}"), Some(&invalid), &stale)
+            .await,
+    )
+    .await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "STALE_WRITE"), "{body}");
+
+    let current = h.send(Method::GET, &format!("gadgets/{id}"), None, &[]).await.headers()["etag"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let fresh = [("content-type", JSON_API), ("if-match", current.as_str())];
+    let (status, body) = read(
+        h.send(Method::PATCH, &format!("gadgets/{id}"), Some(&invalid), &fresh)
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let valid = document(json!({"size": 2})).to_string();
+    for skip in ["*", ""] {
+        let headers = [("content-type", JSON_API), ("if-match", skip)];
+        let (status, body) = read(
+            h.send(Method::PATCH, &format!("gadgets/{id}"), Some(&valid), &headers)
+                .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "If-Match {skip:?}: {body}");
+    }
+
+    let (status, body) = read(h.send(Method::DELETE, &format!("gadgets/{id}"), None, &stale).await).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "STALE_WRITE"));
+    assert_eq!(h.count("gadgets").await, 1);
+    h.stop().await;
+}
+
+/// C5: two writes with the same `ETag`: one commits, the other answers `409`.
+#[sqlx::test(migrations = false)]
+async fn if_match_is_atomic(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let id = h.create("gadgets", json!({"name": "alpha"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tag = h.send(Method::GET, &format!("gadgets/{id}"), None, &[]).await.headers()["etag"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let headers = [("content-type", JSON_API), ("if-match", tag.as_str())];
+    let path = format!("gadgets/{id}");
+    let one = document(json!({"size": 1})).to_string();
+    let two = document(json!({"size": 2})).to_string();
+    let (a, b) = tokio::join!(
+        h.send(Method::PATCH, &path, Some(&one), &headers),
+        h.send(Method::PATCH, &path, Some(&two), &headers),
+    );
+    let mut statuses = [a.status(), b.status()];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+    h.stop().await;
+}
+
+// --- Constraint races (R26) ---
+
+/// R26: two transactions pass the unique validator; the second insert waits for the first and
+/// answers `409 UNIQUE_VIOLATION` with the field's pointer.
+#[sqlx::test(migrations = false)]
+async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let actor = h.actor();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let mut first = h.db.begin_tenant(&h.scope).await.unwrap();
+    let gadgets = h
+        .engine
+        .resolve(&mut first, "gadgets", Fresh::Registry)
+        .await
+        .unwrap()
+        .collection;
+    let written = h
+        .engine
+        .create(&mut first, &request, &gadgets, record(json!({"name": "twin"})))
+        .await
+        .unwrap();
+
+    let (db, scope, engine, collection) = (h.db.clone(), h.scope.clone(), h.engine.clone(), gadgets.clone());
+    let second = tokio::spawn(async move {
+        let actor = Actor::User {
+            tenant_id: scope.id(),
+            user_id: Uuid::now_v7(),
+        };
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let mut tx = db.begin_tenant(&scope).await.unwrap();
+        let result = engine
+            .create(&mut tx, &request, &collection, record(json!({"name": "twin"})))
+            .await;
+        tx.rollback().await.unwrap();
+        result.map(|_| ())
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    h.commit(first, written.pending, false).await;
+    let error = ApiError::from(second.await.unwrap().unwrap_err());
+    assert_eq!(
+        (error.status(), error.code()),
+        (axum::http::StatusCode::CONFLICT, "UNIQUE_VIOLATION")
+    );
+    assert_eq!(error.errors()[0]["source"]["pointer"], "/data/attributes/name");
+    h.stop().await;
+}
+
+// --- Cascade (C22) ---
+
+/// Projects own tasks, tasks own notes (`MASTER_DETAIL`); links look up tasks (`LOOKUP`).
+async fn cascade_collections(h: &Harness) {
+    h.define("projects", None, json!([{"name": "title", "type": "STRING"}]), true)
+        .await;
+    h.define(
+        "tasks",
+        None,
+        json!([
+            {"name": "title", "type": "STRING"},
+            {"name": "project", "type": "MASTER_DETAIL", "reference": {"collection": "projects"}},
+        ]),
+        true,
+    )
+    .await;
+    h.define(
+        "notes",
+        None,
+        json!([
+            {"name": "body", "type": "STRING"},
+            {"name": "task", "type": "MASTER_DETAIL", "reference": {"collection": "tasks"}},
+        ]),
+        true,
+    )
+    .await;
+    h.define(
+        "links",
+        None,
+        json!([
+            {"name": "label", "type": "STRING"},
+            {"name": "task", "type": "LOOKUP", "reference": {"collection": "tasks"}},
+        ]),
+        true,
+    )
+    .await;
+}
+
+fn id(data: &Value) -> String {
+    data["id"].as_str().unwrap().to_owned()
+}
+
+/// C22: deleting a parent deletes its `MASTER_DETAIL` children recursively, each once, and
+/// clears the `LOOKUP`s that point at a deleted record, stamping the clearing write's audit.
+#[sqlx::test(migrations = false)]
+async fn cascade_collects_recursively_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    cascade_collections(&h).await;
+    let project = id(&h.create("projects", json!({"title": "p"})).await);
+    let other = id(&h.create("projects", json!({"title": "q"})).await);
+    let t1 = id(&h.create("tasks", json!({"title": "t1", "project": project})).await);
+    h.create("tasks", json!({"title": "t2", "project": project})).await;
+    let kept = id(&h.create("tasks", json!({"title": "t3", "project": other})).await);
+    h.create("notes", json!({"body": "n1", "task": t1})).await;
+    let cleared = id(&h.create("links", json!({"label": "l1", "task": t1})).await);
+    let untouched = id(&h.create("links", json!({"label": "l2", "task": kept})).await);
+
+    let (status, body) = h.call(Method::DELETE, &format!("projects/{project}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(h.count("projects").await, 1);
+    assert_eq!(h.count("tasks").await, 1);
+    assert_eq!(h.count("notes").await, 0);
+    let (_, link) = h.call(Method::GET, &format!("links/{cleared}"), None).await;
+    let attributes = &link["data"]["attributes"];
+    assert_eq!(attributes["task"], Value::Null, "{link}");
+    assert_eq!(
+        link["data"]["relationships"]["updatedBy"]["data"]["id"],
+        h.admin.to_string()
+    );
+    let (_, link) = h.call(Method::GET, &format!("links/{untouched}"), None).await;
+    assert_eq!(link["data"]["attributes"]["task"], kept);
+
+    // One record.deleted per deleted record, one record.updated for the cleared lookup.
+    let mut admin = h.tdb.admin().await;
+    let deleted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE convert_from(payload, 'UTF8')::jsonb ->> 'eventType' = 'record.deleted' AND tenant_id = $1",
+    )
+    .bind(h.scope.id().as_uuid())
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(deleted, 4, "the project, two tasks and a note");
+    h.stop().await;
+}
+
+/// C22 (finding 10): past `query.cascade.max-records` the delete is `409 CASCADE_TOO_LARGE`
+/// with the counts, and nothing is deleted.
+#[sqlx::test(migrations = false)]
+async fn cascade_limit_is_409(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("query.cascade.max-records", "2")]).await;
+    cascade_collections(&h).await;
+    let project = id(&h.create("projects", json!({"title": "p"})).await);
+    let t1 = id(&h.create("tasks", json!({"title": "t1", "project": project})).await);
+    h.create("tasks", json!({"title": "t2", "project": project})).await;
+    h.create("notes", json!({"body": "n1", "task": t1})).await;
+
+    let (status, body) = h.call(Method::DELETE, &format!("projects/{project}"), None).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "CASCADE_TOO_LARGE"),
+        "{body}"
+    );
+    assert!(body["errors"][0]["meta"]["counts"].is_object(), "{body}");
+    assert_eq!(h.count("projects").await, 1);
+    assert_eq!(h.count("tasks").await, 2);
+    assert_eq!(h.count("notes").await, 1);
+    h.stop().await;
+}
+
+// --- Definitions under the request (C21) ---
+
+/// C21: a collection the registry does not hold yet is read from the database.
+#[sqlx::test(migrations = false)]
+async fn registry_miss_reads_database(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), false).await;
+    h.create("gadgets", json!({"name": "alpha"})).await;
+    assert_eq!(h.count("gadgets").await, 1);
+    h.stop().await;
+}
+
+/// C21: a field added after the registry loaded: the first attempt sees the old definition,
+/// the retry reads the new one, for a write and for a read.
+#[sqlx::test(migrations = false)]
+async fn stale_definition_retries_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let gadgets = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.system_write(
+        FIELDS,
+        None,
+        json!({"collectionId": gadgets.to_string(), "name": "colour", "type": "STRING"}),
+    )
+    .await;
+    let created = h.create("gadgets", json!({"name": "alpha", "colour": "red"})).await;
+    assert_eq!(created["attributes"]["colour"], "red");
+    let (status, body) = h.call(Method::GET, "gadgets?filter[colour][eq]=red", None).await;
+    assert_eq!(
+        (status, body["meta"]["totalCount"].as_u64()),
+        (StatusCode::OK, Some(1)),
+        "{body}"
+    );
+    h.stop().await;
+}
+
+/// C21 (finding 14): a collection deleted after the registry loaded is `404`.
+#[sqlx::test(migrations = false)]
+async fn dropped_table_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let gadgets = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.system_write(COLLECTIONS, Some(gadgets), json!({})).await;
+    let (status, body) = h.call(Method::GET, "gadgets", None).await;
+    assert_eq!(
+        (status, detail(&body)),
+        (StatusCode::NOT_FOUND, "Collection 'gadgets' not found"),
+        "{body}"
+    );
+    h.stop().await;
+}
+
+// --- The request deadline (finding 20) ---
+
+/// Finding 20: a request past `api.request-timeout-seconds` is `503 QUERY_TIMEOUT` with
+/// `Retry-After`, and nothing it wrote commits.
+#[sqlx::test(migrations = false)]
+async fn request_deadline_is_503_query_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("api.request-timeout-seconds", "1")]).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.rules.lock().unwrap().delay = Some(Duration::from_millis(1500));
+    let response = h
+        .send(
+            Method::POST,
+            "gadgets",
+            Some(&document(json!({"name": "late"})).to_string()),
+            &[("content-type", JSON_API)],
+        )
+        .await;
+    assert!(response.headers().contains_key("retry-after"));
+    let (status, body) = read(response).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::SERVICE_UNAVAILABLE, "QUERY_TIMEOUT"),
+        "{body}"
+    );
+    h.rules.lock().unwrap().delay = None;
+    assert_eq!(h.count("gadgets").await, 0);
+    h.stop().await;
+}
+
+// --- The order of checks (steps 4 to 9, findings 25 and 30, C27) ---
+
+/// Steps 6 and 7: a write to a read-only collection is refused before the access stage runs,
+/// and before its content type is read.
+#[sqlx::test(migrations = false)]
+async fn read_only_before_access(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.deny("profile-system-permissions");
+    let (status, body) = h
+        .call(Method::POST, "profile-system-permissions", Some(document(json!({}))))
+        .await;
+    assert_eq!(code(&body), "READ_ONLY_COLLECTION", "{status} {body}");
+    assert_eq!(h.steps(), ["caller"]);
+    let (_, body) = read(
+        h.send(
+            Method::POST,
+            "profile-system-permissions",
+            Some("x"),
+            &[("content-type", "text/plain")],
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(code(&body), "READ_ONLY_COLLECTION", "read-only before the content type");
+    h.stop().await;
+}
+
+/// Steps 7 to 9 (C27): the access stage refuses before the content type, the body and the
+/// query parameters are read.
+#[sqlx::test(migrations = false)]
+async fn access_before_content_type_and_parse(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.deny("gadgets");
+    let (status, body) = read(
+        h.send(Method::POST, "gadgets", Some("x"), &[("content-type", "text/plain")])
+            .await,
+    )
+    .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::FORBIDDEN, "FORBIDDEN"),
+        "access before the content type"
+    );
+    assert_eq!(h.steps(), ["caller", "access gadgets create"]);
+    let (status, _) = read(
+        h.send(Method::POST, "gadgets", Some("{"), &[("content-type", JSON_API)])
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "access before the body");
+    let (status, _) = h.call(Method::GET, "gadgets?filter[nothing][eq]=1", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "access before the query");
+    h.stop().await;
+}
+
+// --- Reserved names (finding 22) ---
+
+/// Finding 22: `migrate` reports a tenant collection whose name a release reserves, and fails.
+#[sqlx::test(migrations = false)]
+async fn migrate_reports_a_colliding_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE collection SET name = 'files' WHERE tenant_id = $1 AND name = 'gadgets'")
+        .bind(h.scope.id().as_uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let out = lines.clone();
+    let step = crate::collections::reserved_names_step(Arc::new(move |line: &str| {
+        out.lock().unwrap().push(line.to_owned());
+    }));
+    let result = kn_db::migrate::run(
+        &h.tdb.database(),
+        &[crate::schema::migrations()],
+        &[step],
+        &DbOptions::default(),
+    )
+    .await;
+    assert!(result.is_err(), "a colliding collection fails migrate");
+    let lines = lines.lock().unwrap().clone();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(line["collection"], "files");
+    assert_eq!(line["tenantId"], h.scope.id().as_uuid().to_string());
+    drop(admin);
+    h.stop().await;
+}

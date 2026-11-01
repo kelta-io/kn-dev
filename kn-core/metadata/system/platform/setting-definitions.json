@@ -265,6 +265,72 @@
       "exposure": "platform"
     },
     {
+      "key": "query.filter.in-max-values",
+      "label": "Largest in filter",
+      "description": "The most values an 'in' list filter may name; more answers 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.cascade.max-records",
+      "label": "Largest cascade",
+      "description": "The most records a delete may remove with its MASTER_DETAIL cascade; past it the delete answers 409 CASCADE_TOO_LARGE and deletes nothing.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "api.request-timeout-seconds",
+      "label": "Request deadline",
+      "description": "How long a record request may run; past it the transaction rolls back and the answer is 503 QUERY_TIMEOUT. Below the 30 s shutdown deadline.",
+      "category": "api",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 29
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "api.retry-after-seconds",
+      "label": "Retry-After",
+      "description": "The Retry-After of a 503 DATABASE_BUSY answer.",
+      "category": "api",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "settings.value-max-bytes",
       "label": "Largest setting value",
       "description": "A setting value is at most this many bytes as compact JSON.",

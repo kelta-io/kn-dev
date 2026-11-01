@@ -1,0 +1,435 @@
+---
+source: crates/core-api/src/error/tests.rs
+expression: "Value::Object(rendered)"
+---
+{
+  "busy": {
+    "body": {
+      "errors": [
+        {
+          "code": "DATABASE_BUSY",
+          "detail": "The database is busy; retry shortly",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "503",
+          "title": "Service Unavailable"
+        }
+      ]
+    },
+    "retryAfter": "7",
+    "status": 503
+  },
+  "cascade": {
+    "body": {
+      "errors": [
+        {
+          "code": "CASCADE_TOO_LARGE",
+          "detail": "Deleting record 'x' would delete more than 10000 records",
+          "meta": {
+            "counts": {
+              "children": 10001
+            },
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "collection": {
+    "body": {
+      "errors": [
+        {
+          "code": "NOT_FOUND",
+          "detail": "Collection 'nope' not found",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "404",
+          "title": "Not Found"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 404
+  },
+  "field error": {
+    "body": {
+      "errors": [
+        {
+          "code": "nullable",
+          "detail": "Field is required",
+          "meta": {
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/name"
+          },
+          "status": "400",
+          "title": "Validation Error"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 400
+  },
+  "forbidden": {
+    "body": {
+      "errors": [
+        {
+          "code": "FORBIDDEN",
+          "detail": "Insufficient permissions for edit on gadgets",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "403",
+          "title": "Forbidden"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 403
+  },
+  "internal": {
+    "body": {
+      "errors": [
+        {
+          "code": "INTERNAL_ERROR",
+          "detail": "An unexpected error occurred",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "500",
+          "title": "Internal Server Error"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 500
+  },
+  "invalid query": {
+    "body": {
+      "errors": [
+        {
+          "code": "INVALID_QUERY",
+          "detail": "Filter field does not exist in collection 'gadgets'",
+          "meta": {
+            "requestId": "req-1"
+          },
+          "source": {
+            "parameter": "filter[nope][eq]",
+            "pointer": "/data/attributes/nope"
+          },
+          "status": "400",
+          "title": "Bad Request"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 400
+  },
+  "method": {
+    "body": {
+      "errors": [
+        {
+          "code": "METHOD_NOT_ALLOWED",
+          "detail": "Method POST is not supported for this endpoint",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "405",
+          "title": "Method Not Allowed"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 405
+  },
+  "missing type": {
+    "body": {
+      "errors": [
+        {
+          "code": "UNSUPPORTED_MEDIA_TYPE",
+          "detail": "Content-Type is required",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "415",
+          "title": "Unsupported Media Type"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 415
+  },
+  "not json": {
+    "body": {
+      "errors": [
+        {
+          "code": "INVALID_PAYLOAD",
+          "detail": "Request body is missing or could not be parsed as JSON",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "400",
+          "title": "Bad Request"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 400
+  },
+  "not object": {
+    "body": {
+      "errors": [
+        {
+          "code": "INVALID_PAYLOAD",
+          "detail": "Request body must be a JSON object",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "400",
+          "title": "Bad Request"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 400
+  },
+  "read only": {
+    "body": {
+      "errors": [
+        {
+          "code": "READ_ONLY_COLLECTION",
+          "detail": "Collection 'gadgets' is read-only",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "403",
+          "title": "Forbidden"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 403
+  },
+  "record": {
+    "body": {
+      "errors": [
+        {
+          "code": "NOT_FOUND",
+          "detail": "Record 'x' not found in collection 'gadgets'",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "404",
+          "title": "Not Found"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 404
+  },
+  "reference": {
+    "body": {
+      "errors": [
+        {
+          "code": "reference",
+          "detail": "Referenced record 'x' does not exist",
+          "meta": {
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/owner"
+          },
+          "status": "400",
+          "title": "Validation Error"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 400
+  },
+  "referenced": {
+    "body": {
+      "errors": [
+        {
+          "code": "REFERENCED_RECORD",
+          "detail": "Record 'x' in collection 'gadgets' is still referenced by other records and cannot be deleted",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "route": {
+    "body": {
+      "errors": [
+        {
+          "code": "NOT_FOUND",
+          "detail": "No handler for GET /api/a/b/c",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "404",
+          "title": "Not Found"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 404
+  },
+  "stale": {
+    "body": {
+      "errors": [
+        {
+          "code": "STALE_WRITE",
+          "detail": "This record was modified since you opened it. Reload the latest version and try again.",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "stale definition": {
+    "body": {
+      "errors": [
+        {
+          "code": "DATABASE_BUSY",
+          "detail": "The database is busy; retry shortly",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "503",
+          "title": "Service Unavailable"
+        }
+      ]
+    },
+    "retryAfter": "7",
+    "status": 503
+  },
+  "tenant": {
+    "body": {
+      "errors": [
+        {
+          "code": "TENANT_NOT_FOUND",
+          "detail": "Tenant not found: nope",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "404",
+          "title": "Not Found"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 404
+  },
+  "timeout": {
+    "body": {
+      "errors": [
+        {
+          "code": "QUERY_TIMEOUT",
+          "detail": "The request took longer than the allowed time",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "503",
+          "title": "Service Unavailable"
+        }
+      ]
+    },
+    "retryAfter": "7",
+    "status": 503
+  },
+  "unauthorized": {
+    "body": {
+      "errors": [
+        {
+          "code": "UNAUTHORIZED",
+          "detail": "Authentication required",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "401",
+          "title": "Unauthorized"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 401
+  },
+  "unique": {
+    "body": {
+      "errors": [
+        {
+          "code": "UNIQUE_VIOLATION",
+          "detail": "Unique constraint violation: field 'code' in collection 'gadgets' already has value 'A1'",
+          "meta": {
+            "fields": [
+              "code"
+            ],
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/code"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "unsupported": {
+    "body": {
+      "errors": [
+        {
+          "code": "UNSUPPORTED_MEDIA_TYPE",
+          "detail": "Content-Type 'text/plain' is not supported",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "415",
+          "title": "Unsupported Media Type"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 415
+  }
+}

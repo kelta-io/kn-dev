@@ -1,0 +1,100 @@
+//! The record routes in the core router (spec p1/08 → Routing contract), the reserved
+//! collection names (finding 22), and the answers of a path or method no route serves (R3).
+//!
+//! One route shape serves every collection: `/{slug}/api/{collection}` and
+//! `/{slug}/api/{collection}/{id}`. A static segment wins over a parameter at the same
+//! position, so `/api/me` never reaches the record handler. A static route whose first segment
+//! is also a collection's name (`collections/_define`) leaves the collection's own paths to the
+//! parameter routes: the router falls back to `{collection}` when the static branch has no
+//! match (finding 23).
+
+use std::collections::BTreeSet;
+
+use axum::extract::FromRef;
+use axum::response::Response;
+use core_settings::api::RequestHead;
+use kn_service::{RequestId, Routes};
+use kn_settings::Settings;
+
+use crate::error::ApiError;
+use crate::records::{self, Gate, RecordsState, context};
+
+/// kn-protocol's `public-api/api-prefixes.yaml` (copied into `schemas/public-api/`): the `/api/`
+/// segments of the external contract and of other services.
+const API_PREFIXES: &str = include_str!("../../../schemas/public-api/api-prefixes.yaml");
+
+/// The segments of [`API_PREFIXES`] (its `- segment: <name>` lines).
+pub fn contract_prefixes() -> BTreeSet<String> {
+    API_PREFIXES
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- segment:"))
+        .map(|segment| segment.trim().to_owned())
+        .filter(|segment| !segment.is_empty())
+        .collect()
+}
+
+/// The reserved collection names (finding 22): the first segment of every static
+/// `/{slug}/api/<segment>` route of the router, kn-protocol's contract prefixes, and the
+/// module prefixes of the edge's route registry. A segment that is itself a collection's name
+/// (`kernel`) serves that collection and reserves nothing.
+pub fn reserved_names<'a>(
+    route_paths: impl IntoIterator<Item = &'a str>,
+    kernel: &BTreeSet<String>,
+    module_prefixes: impl IntoIterator<Item = String>,
+) -> BTreeSet<String> {
+    let mut names: BTreeSet<String> = route_paths
+        .into_iter()
+        .filter_map(|path| path.strip_prefix("/{slug}/api/"))
+        .filter_map(|rest| rest.split('/').next())
+        .filter(|segment| !segment.is_empty() && !segment.starts_with('{') && !kernel.contains(*segment))
+        .map(str::to_owned)
+        .collect();
+    names.extend(contract_prefixes());
+    names.extend(module_prefixes);
+    names
+}
+
+/// The collections that take a reserved name: `(tenant, collection)` pairs, for `migrate`'s
+/// report and `serve`'s readiness (finding 22).
+pub fn collisions<T: Clone>(
+    reserved: &BTreeSet<String>,
+    collections: impl IntoIterator<Item = (T, String)>,
+) -> Vec<(T, String)> {
+    collections
+        .into_iter()
+        .filter(|(_, name)| reserved.contains(name))
+        .collect()
+}
+
+/// Adds the record routes for gate `G` to `routes`. A static segment that is also a
+/// collection's name needs nothing more: its record paths reach these routes (finding 23).
+pub fn add<S, G>(routes: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    G: Gate,
+    RecordsState<G>: FromRef<S>,
+{
+    routes
+        .get("/{slug}/api/{collection}", records::list::<G>)
+        .post("/{slug}/api/{collection}", records::create::<G>)
+        .get("/{slug}/api/{collection}/{id}", records::get::<G>)
+        .put("/{slug}/api/{collection}/{id}", records::update::<G>)
+        .patch("/{slug}/api/{collection}/{id}", records::update::<G>)
+        .delete("/{slug}/api/{collection}/{id}", records::delete::<G>)
+}
+
+/// `404 NOT_FOUND` `No handler for <METHOD> <path>` (R3, C2): the process's fallback.
+pub async fn not_found(settings: Settings, request_id: RequestId, head: RequestHead) -> Response {
+    let ctx = context(request_id, &head, &settings);
+    let error = ApiError::no_route(head.method.as_str(), &ctx.path);
+    ctx.error(error)
+}
+
+/// `405 METHOD_NOT_ALLOWED` (R3, C3): the routes' method fallback.
+pub async fn method_not_allowed(settings: Settings, request_id: RequestId, head: RequestHead) -> Response {
+    let ctx = context(request_id, &head, &settings);
+    ctx.error(ApiError::method_not_allowed(head.method.as_str()))
+}
+
+#[cfg(test)]
+mod tests;

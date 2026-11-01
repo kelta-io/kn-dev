@@ -269,6 +269,11 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
      dropping it. An object that differs from its definition (owner, type, nullability, default,
      key, index, policy) is `FAILED`: that tenant rolls back alone and the step fails. Its report
      is JSON lines on stdout, each with `"step"`; a second run creates nothing.
+   - `check-reserved-collection-names` (spec p1/08 finding 22): for every tenant, one
+     `TenantTx`, it reports each user collection whose name is reserved (a static `/api/`
+     segment of the router, a kn-protocol `api-prefixes.yaml` segment, or a module prefix) as a
+     JSON line (`step`, `tenantId`, `collection`, `problem`) and fails, so a release that reserves
+     a new name cannot ship over a tenant's collection of that name.
    - `warn-tenants-on-edge-segments` (spec p1/06 C6): logs a warning naming each tenant whose
      slug equals a top-level path segment (`kn_core::tenancy::CoreSegments`: the core listener's
      route table and the edge route registry's declared routes). It fails only when the tenants

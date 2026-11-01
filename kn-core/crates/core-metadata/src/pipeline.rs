@@ -84,9 +84,38 @@ impl std::fmt::Debug for Pipeline {
     }
 }
 
+/// The current instant as stored and served: PostgreSQL keeps microseconds.
+fn now_micros() -> jiff::Timestamp {
+    let now = jiff::Timestamp::now();
+    jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now)
+}
+
 /// The current instant as stored and served.
 fn now() -> Value {
-    Value::String(jiff::Timestamp::now().to_string())
+    Value::String(now_micros().to_string())
+}
+
+/// The `updatedAt` of an update (spec p1/08 C6): the later of now and the stored value plus one
+/// microsecond, so two updates never share an `ETag`.
+pub(crate) fn next_updated_at(stored: Option<&Value>) -> Value {
+    let now = now_micros();
+    let after = stored
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+        .and_then(|t| t.checked_add(jiff::SignedDuration::from_micros(1)).ok());
+    match after {
+        Some(after) if after > now => Value::String(after.to_string()),
+        _ => Value::String(now.to_string()),
+    }
+}
+
+/// A check of the locked stored record before any stage reads the body (spec p1/08 R30, Q8):
+/// the `If-Match` of an update or delete. Its error answers.
+pub type Precondition<'a> = &'a (dyn Fn(&Record) -> Result<(), WriteError> + Send + Sync);
+
+/// The precondition that admits every record.
+fn always(_: &Record) -> Result<(), WriteError> {
+    Ok(())
 }
 
 fn is_blank(value: &Value) -> bool {
@@ -133,13 +162,33 @@ impl Lookups for DbLookups<'_, '_, '_> {
         id: Uuid,
     ) -> BoxFuture<'a, Result<Option<bool>, sqlx::Error>> {
         async move {
-            let Some(collection) = self.registry.get(target) else {
+            if let Some(collection) = self.registry.get(target) {
+                if id.is_nil() {
+                    return Ok(Some(false));
+                }
+                return store::exists(self.tx, collection, id).await.map(Some).map_err(to_sqlx);
+            }
+            // A user collection of the write's tenant (spec p1/08): its definition, read in the
+            // write's transaction, names its table.
+            let Tx::Tenant(tenant_tx) = &mut *self.tx else {
+                return Ok(None);
+            };
+            let Some(user) = core_storage::definition::load_by_name(tenant_tx, target, false)
+                .await
+                .map_err(|e| sqlx::Error::Protocol(e.to_string()))?
+                .filter(|c| c.active)
+            else {
                 return Ok(None);
             };
             if id.is_nil() {
                 return Ok(Some(false));
             }
-            store::exists(self.tx, collection, id).await.map(Some).map_err(to_sqlx)
+            let spec = user.spec().map_err(sqlx::Error::Protocol)?;
+            let collection = self
+                .registry
+                .resolve_user(&spec)
+                .map_err(|problems| sqlx::Error::Protocol(problems.join("; ")))?;
+            store::exists(self.tx, &collection, id).await.map(Some).map_err(to_sqlx)
         }
         .boxed()
     }
@@ -467,12 +516,27 @@ impl Pipeline {
         id: Uuid,
         body: Record,
     ) -> Result<Written, WriteError> {
+        self.update_if(tx, request, collection, id, body, &always).await
+    }
+
+    /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
+    /// (spec p1/08 R30: `404`, then `409 STALE_WRITE`, then the stages).
+    pub async fn update_if(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        body: Record,
+        precondition: Precondition<'_>,
+    ) -> Result<Written, WriteError> {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        precondition(&before)?;
         // 1a.
         self.access(tx, request, collection, Access::Update, Some(&before), Some(&body))
             .await?;
@@ -487,7 +551,7 @@ impl Pipeline {
             let actor_id = tenant
                 .and_then(|t| request.actor.stamp(t))
                 .map_or(Value::Null, |u| Value::String(u.to_string()));
-            body.insert("updatedAt".into(), now());
+            body.insert("updatedAt".into(), next_updated_at(before.get("updatedAt")));
             body.insert("updatedBy".into(), actor_id);
         }
         // 10.
@@ -543,12 +607,27 @@ impl Pipeline {
         id: Uuid,
         confirmed: bool,
     ) -> Result<Written, WriteError> {
+        self.delete_if(tx, request, collection, id, confirmed, &always).await
+    }
+
+    /// [`Pipeline::delete`] with `precondition` checked on the locked record before stage 1a
+    /// (spec p1/08 R30).
+    pub async fn delete_if(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        confirmed: bool,
+        precondition: Precondition<'_>,
+    ) -> Result<Written, WriteError> {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        precondition(&before)?;
         // 1a.
         self.access(tx, request, collection, Access::Delete, Some(&before), None)
             .await?;

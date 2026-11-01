@@ -1,0 +1,27 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "INVALID_QUERY",
+        "detail": "include is not supported yet",
+        "meta": {
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "parameter": "include"
+        },
+        "status": "400",
+        "title": "Bad Request"
+      }
+    ]
+  },
+  "headers": {
+    "content-type": "application/json"
+  },
+  "request": "GET accounts?include=bogus,contacts",
+  "status": 400
+}

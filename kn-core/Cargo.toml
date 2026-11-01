@@ -22,20 +22,22 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.9.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.10.0" }
 
+core-api = { path = "crates/core-api" }
 core-catalogs = { path = "crates/core-catalogs" }
 core-events = { path = "crates/core-events" }
 core-metadata = { path = "crates/core-metadata" }
 core-model = { path = "crates/core-model" }
 core-outbox = { path = "crates/core-outbox" }
+core-query = { path = "crates/core-query" }
 core-settings = { path = "crates/core-settings" }
 core-authz = { path = "crates/core-authz" }
 core-storage = { path = "crates/core-storage" }
@@ -43,6 +45,8 @@ core-identity-data = { path = "crates/core-identity-data" }
 core-tenancy = { path = "crates/core-tenancy" }
 
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
+# The `ETag` (spec p1/08 R29): base64url of the served `updatedAt`.
+base64 = "0.22"
 bytes = "1"
 
 # Field patterns: plain patterns run on regex's linear engine; look-around and back-references
@@ -53,6 +57,10 @@ http = "1"
 jiff = "0.2"
 # The package format's JSON Schema is generated from the Rust types (spec p1/03).
 schemars = "1.2"
+# Dynamic collection SQL (spec p1/08 C19a): built with sea-query from the definition, run
+# through sqlx's `QueryBuilder` with the bound values (no `AssertSqlSafe` outside kn-db).
+sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid"] }
+sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "with-uuid"] }
 sha2 = "0.11"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.

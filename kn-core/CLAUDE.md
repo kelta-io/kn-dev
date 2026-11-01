@@ -29,6 +29,9 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collections/_define`), `collection_schema` (`GET /api/collections/{name}/schema`), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
 | `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
+| `crates/core-query` | the record engine (spec p1/08): `grammar` (the list grammar → `ListQuery`, R12–R18, the operator and type matrix R14a), `operator`, `pagination` (`Page`, `PageLimits`), `sql` (sea-query reads: served columns as one `jsonb_build_object`, bound values only), `get` (id or display-field lookup), `constraint` (computed constraint names → fields, `DbError` kinds), `cascade` (the `MASTER_DETAIL`/`LOOKUP` delete cascade), `engine` (`Engine`: resolve, list, get, create, update, delete, `If-Match`, the definition version check) | p1/08 |
+| `crates/core-api` | the record routes (spec p1/08): `routes` (`add`, the reserved collection names, the `404`/`405` fallbacks), `records` (the request order, the C21 retry, the request deadline; the `Gate` trait core-authz implements), `jsonapi` (documents, links), `body` (content type, the two body forms), `etag`, `error` (`ApiError`, `Context`, the `WORDING` table) | p1/08 |
+| `crates/kn-core` | the `check-reserved-collection-names` migrate step (`collections`), the `404` fallback of the process | p1/08 |
 | `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
@@ -39,6 +42,10 @@ The metadata package (format, checks, loader, apply rules) is
 [`docs/metadata-package.md`](docs/metadata-package.md); [`docs/system-collections.md`](docs/system-collections.md)
 and [`docs/field-types.md`](docs/field-types.md) are generated (`tests/metadata_docs.rs`,
 `KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`).
+
+Record routes: [`docs/query.md`](docs/query.md) (routes, request order, list grammar, clamps,
+`ETag`, cascade) and [`docs/errors.md`](docs/errors.md) (the envelope, the code table, how to add
+a code).
 
 The ROADMAP's crate list (`core-model`, `core-storage`, `core-api`, …) arrives slice by slice;
 each new crate stays small (Gate 0 build budget).
@@ -259,6 +266,34 @@ Deep dive: [`.claude/docs/collections.md`](.claude/docs/collections.md). Spec p1
   `FAILED` and refuses the tenant); never add a column to a user table outside a field row; a
   reference target needs `UNIQUE (tenant_id, id)` on its table (`tk_`), or the field is refused.
 
+## Records (spec p1/08)
+
+Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
+
+- **One route shape serves every collection.** `core_api::routes::add` registers
+  `/{slug}/api/{collection}` and `/{slug}/api/{collection}/{id}`; never add a per-collection
+  route. A static route (`/api/me/…`, `/api/collections/_define`) wins over the parameter; its
+  first segment becomes a reserved collection name (`wiring::reserved_segments`), unless it is a
+  kernel collection's own name. To add a static `/api/` route, add it to the router; the
+  reserved names and `migrate`'s collision step follow from the route table.
+- **The request order is fixed** (`core_api::records::attempt`): gate identity, settings view,
+  transaction and caller, collection, read-only, access, content type, body or query,
+  operation, definition check, commit and echo. Nothing in the request is parsed before the
+  access stage.
+- **The access stage is the gate's** (`core_api::Gate`, implemented in core-authz, a security
+  path): it reads the collection's `readPermission` / `writePermission` (`CollectionSpec`;
+  package JSON for system collections, the `collections` row for user collections). To give a
+  collection permissions, set them in its definition; never special-case a collection in code.
+  `serve` mounts the record routes only with core-authz's gate (spec p1/08's security PR);
+  `records_it` drives them through a test gate.
+- **Reads** are sea-query `SELECT`s of the served columns (`core_query::sql`) in a
+  `REPEATABLE READ READ ONLY` `TenantTx`; writes go through `core_metadata::Pipeline` (`update_if`
+  / `delete_if` take the `If-Match` precondition after the row lock). No raw SQL text from a
+  request: `clippy.toml` disallows `Expr::cust*`.
+- **Goldens:** `records_it::golden::router_golden` replays today's router goldens and records
+  each answer in `src/records_it/snapshots/` (`cargo insta review`); a snapshot change is a
+  contract change.
+
 ## Tests
 
 `/verify` runs everything. Database tests need Postgres and PgBouncer:
@@ -288,6 +323,13 @@ ignores. Hook-only unit tests take `testing::lazy_grants()` (a pool that never c
 tenant: definition writes through the pipeline, the DDL they run, the definition version, the
 `UserCollections` registry, `_define`, the schema read and the reconcile step. Hand changes to a
 user table go through `TestDatabase::run_as_platform` (the tables' owner).
+
+`kn-core`'s `records_it` tests (spec p1/08 §6) provision one tenant, define user collections
+through `_define`, and serve `core_api::routes::add` alone on a loopback port behind a test
+`Gate` (`Rules`: refuse a collection's access, delay the access stage, record the steps in
+order). `Harness::define` and `Harness::commit` echo the events through the dispatcher, as the
+routes do; pass `echo: false` to leave the registry behind (the C21 tests). Engine-level races
+(two transactions) call `core_query::Engine` directly. The golden replay is `records_it::golden`.
 
 `crates/kn-core/tests/process.rs` runs the real binary: exit codes, `migrate` (exit `0`, a second
 run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 s drain → exit `0`.

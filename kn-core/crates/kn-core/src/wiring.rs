@@ -25,20 +25,18 @@ pub fn platform_resources() -> Vec<PlatformResource> {
     resources
 }
 
-/// The first path segments under a tenant's `/{slug}/api/` of the core routes that are not
-/// collection routes: no collection may take one (package check 2). A route under a kernel
-/// collection's own segment (`/api/collections/_define`) is that collection's route: the name
-/// already reserves it.
+/// The reserved collection names (spec p1/08 → Routing contract, finding 22): the first path
+/// segments under a tenant's `/{slug}/api/` of the core routes that are not collection routes,
+/// plus kn-protocol's contract prefixes (`core_api::routes::reserved_names`). No collection may
+/// take one (package check 2, spec p1/07 C14). A route under a kernel collection's own segment
+/// (`/api/collections/_define`) is that collection's route: the name already reserves it.
 pub fn reserved_segments() -> Vec<String> {
     let kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
-    let segments: BTreeSet<String> = crate::routes::route_table()
-        .iter()
-        .filter_map(|route| route.path.strip_prefix("/{slug}/api/"))
-        .filter_map(|rest| rest.split('/').next())
-        .filter(|segment| !segment.starts_with('{') && !kernel.contains(*segment))
-        .map(str::to_owned)
-        .collect();
-    segments.into_iter().collect()
+    let table = crate::routes::route_table();
+    // Module prefixes join from the edge's route registry in Phase 6.
+    core_api::routes::reserved_names(table.iter().map(|route| route.path), &kernel, Vec::new())
+        .into_iter()
+        .collect()
 }
 
 /// The registry of the kernel and the embedded core package, checked (package checks 1 to 7

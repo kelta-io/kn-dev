@@ -237,6 +237,16 @@ pub struct CollectionSpec {
     /// Owner scoping.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<OwnerSpec>,
+    /// The system permissions a read (list, get, `_history`, `_diff`) needs: one of them (spec
+    /// p1/08 Q9). Absent: none beyond the edge's `API_ACCESS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1), inner(regex(pattern = r"^[A-Z][A-Z0-9_]*$")), extend("uniqueItems" = true))]
+    pub read_permission: Option<Vec<String>>,
+    /// The system permissions a write (create, update, delete, `_revert`) needs: one of them
+    /// (spec p1/08 Q9). Absent: none beyond the edge's `API_ACCESS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1), inner(regex(pattern = r"^[A-Z][A-Z0-9_]*$")), extend("uniqueItems" = true))]
+    pub write_permission: Option<Vec<String>>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

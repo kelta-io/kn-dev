@@ -1,0 +1,75 @@
+//! `GET /api/{collection}/{id}` (spec p1/08 R5, R6): by id, or, when the id is no UUID, by the
+//! collection's display field if that field is unique and required.
+
+use core_model::Collection;
+use uuid::Uuid;
+
+use crate::grammar::{QueryField, Typed, query_field, typed};
+
+/// How a `GET` finds its record.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lookup {
+    /// By id.
+    Id(Uuid),
+    /// By the display field (R6).
+    DisplayField(QueryField, Typed),
+    /// Nothing can match: `404` (R5, R6).
+    Nothing,
+}
+
+/// The lookup of `raw` in `collection`.
+pub fn lookup(collection: &Collection, raw: &str) -> Lookup {
+    if let Ok(id) = Uuid::try_parse(raw) {
+        return Lookup::Id(id);
+    }
+    let Some(name) = collection.spec.display_field.as_deref() else {
+        return Lookup::Nothing;
+    };
+    let Some(field) = collection.field(name).filter(|f| f.spec.unique && f.required) else {
+        return Lookup::Nothing;
+    };
+    let Some(field) = query_field(collection, field.name()) else {
+        return Lookup::Nothing;
+    };
+    match typed(&field, raw) {
+        Some(value) => Lookup::DisplayField(field, value),
+        None => Lookup::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::testing::gadgets;
+
+    /// R6: the display field is used only when it is unique and required, and only for an id
+    /// that is no UUID.
+    #[test]
+    fn display_field_only_when_unique_and_required() {
+        let mut collection = gadgets();
+        assert_eq!(lookup(&collection, "widget-1"), Lookup::Nothing);
+        collection.spec.display_field = Some("name".into());
+        // `name` is required but not unique.
+        assert_eq!(lookup(&collection, "widget-1"), Lookup::Nothing);
+        for field in &mut collection.fields {
+            if field.spec.name == "name" {
+                field.spec.unique = true;
+            }
+        }
+        assert!(matches!(
+            lookup(&collection, "widget-1"),
+            Lookup::DisplayField(ref f, Typed::Text(ref v)) if f.name == "name" && v == "widget-1"
+        ));
+        let id = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
+        assert_eq!(lookup(&collection, id), Lookup::Id(Uuid::parse_str(id).unwrap()));
+        // Unique but not required.
+        for field in &mut collection.fields {
+            if field.spec.name == "name" {
+                field.required = false;
+            }
+        }
+        assert_eq!(lookup(&collection, "widget-1"), Lookup::Nothing);
+    }
+}

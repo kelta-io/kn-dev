@@ -17,11 +17,13 @@ workspace = true
 [dependencies]
 axum.workspace = true
 clap.workspace = true
+core-api.workspace = true
 core-authz.workspace = true
 core-events.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true
+core-query.workspace = true
 core-identity-data.workspace = true
 core-settings.workspace = true
 core-storage.workspace = true

@@ -395,3 +395,32 @@ fn from_document(spec: &CollectionSpec) -> Value {
         "fields": fields,
     })
 }
+
+/// Spec p1/08 Q9 (check 10): each `readPermission` and `writePermission` name is a system
+/// permission the package knows (its `profile-system-permissions` records); an empty list, a
+/// repeated name and a malformed name are refused too.
+#[test]
+fn unknown_permission_name_is_refused() {
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",
+        "readPermission": ["VIEW_ALL_DATA", "MANAGE_GADGETS"],
+        "writePermission": ["MODIFY_ALL_DATA", "MODIFY_ALL_DATA", "lower_case"],
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let widgets = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget", "readPermission": [],
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let problems = with_core(&[
+        ("collections/gadgets.json", gadgets),
+        ("collections/widgets.json", widgets),
+    ])
+    .unwrap_err();
+    assert_eq!(
+        problems,
+        [
+            "collection gadgets: readPermission MANAGE_GADGETS is not a known system permission",
+            "collection gadgets: writePermission lists MODIFY_ALL_DATA twice",
+            "collection gadgets: writePermission lower_case must match ^[A-Z][A-Z0-9_]*$",
+            "collection widgets: readPermission is empty",
+        ]
+    );
+    let known = crate::registry::known_permissions(&crate::package::core().unwrap());
+    assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && !known.contains("MANAGE_TENANTS"));
+}

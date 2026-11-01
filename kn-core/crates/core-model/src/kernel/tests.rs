@@ -175,3 +175,37 @@ fn no_enum_or_default_for_edition_locale_timezone() {
     assert!(edition.required);
     assert_eq!(edition.rules.max_length, Some(20));
 }
+
+/// A collection's seeded permission list.
+type Seeded<'a> = Option<&'a [&'a str]>;
+
+/// Spec p1/08 Q9: the kernel's `readPermission` and `writePermission` seeds, from today's
+/// gateway gate (`COLLECTION_CHECKED_STATIC_ROUTES`) and spec p1/06 C19, R15.
+#[test]
+fn seeds_match_q9() {
+    let customize = ["CUSTOMIZE_APPLICATION", "MODIFY_ALL_DATA"];
+    let users_write = ["MANAGE_USERS", "MODIFY_ALL_DATA"];
+    let users_read = ["VIEW_ALL_DATA", "MODIFY_ALL_DATA", "MANAGE_USERS"];
+    let expected: [(&str, Seeded<'_>, Seeded<'_>); 6] = [
+        ("tenants", None, None),
+        ("users", Some(&users_read), Some(&users_write)),
+        ("profiles", None, Some(&users_write)),
+        ("collections", None, Some(&customize)),
+        ("fields", None, Some(&customize)),
+        ("field-types", None, Some(&customize)),
+    ];
+    let owned = |names: Option<&[&str]>| names.map(|n| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+    for (name, read, write) in expected {
+        let spec = crate::kernel::collections()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap();
+        assert_eq!(spec.read_permission, owned(read), "{name} readPermission");
+        assert_eq!(spec.write_permission, owned(write), "{name} writePermission");
+    }
+    assert_eq!(
+        crate::kernel::collections().len(),
+        expected.len(),
+        "every kernel collection is listed"
+    );
+}

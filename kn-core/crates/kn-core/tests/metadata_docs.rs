@@ -73,6 +73,7 @@ fn collection_section(collection: &Collection) -> String {
         Origin::Kernel => "kernel",
         Origin::Package => "core package",
         Origin::Platform => "platform resource",
+        Origin::User => "user collection",
     };
     let mut out = format!("## `{}`\n\n", spec.name);
     if let Some(description) = &spec.description {

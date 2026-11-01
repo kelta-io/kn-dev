@@ -1,0 +1,25 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "READ_ONLY_COLLECTION",
+        "detail": "Collection 'profile-system-permissions' is read-only",
+        "meta": {
+          "path": "/api/profile-system-permissions",
+          "requestId": "<request-id>"
+        },
+        "status": "403",
+        "title": "Forbidden"
+      }
+    ]
+  },
+  "headers": {
+    "content-type": "application/json"
+  },
+  "request": "POST profile-system-permissions",
+  "status": 403
+}

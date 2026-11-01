@@ -85,7 +85,7 @@ pub enum PackageDocument {
     /// `package.json`.
     Manifest(Manifest),
     /// `collections/<name>.json`.
-    Collection(CollectionSpec),
+    Collection(Box<CollectionSpec>),
     /// `records/<collection>.json`.
     Records(RecordFile),
     /// `platform/<resource>.json`.

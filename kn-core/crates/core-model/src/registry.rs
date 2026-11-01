@@ -102,6 +102,9 @@ pub enum Origin {
     Package,
     /// A declared platform resource: a platform table, no audit columns but `updated_at`.
     Platform,
+    /// A tenant's user collection (spec p1/07): built per tenant from its definition rows, its
+    /// table (named as the collection) in the tenant's data schema (`TenantTx::user_table`).
+    User,
 }
 
 /// A field resolved against the catalog.
@@ -228,6 +231,7 @@ pub struct SystemCollectionRegistry {
     platform: Vec<(PlatformResource, Collection)>,
     catalog: FieldTypeCatalog,
     package: Package,
+    backtrack_limit: Live<usize>,
 }
 
 impl SystemCollectionRegistry {
@@ -317,6 +321,8 @@ impl SystemCollectionRegistry {
                 natural_key_separator: None,
                 immutable_fields: Vec::new(),
                 owner: None,
+                read_permission: None,
+                write_permission: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(
@@ -338,6 +344,7 @@ impl SystemCollectionRegistry {
 
         // Check 9 and the record files.
         check_namespaces(&package, &mut problems);
+        check_permissions(&specs, &package, &mut problems);
         let file_keys: BTreeMap<&str, BTreeSet<String>> = package
             .records
             .iter()
@@ -371,7 +378,32 @@ impl SystemCollectionRegistry {
                 platform: resolved_platform,
                 catalog,
                 package,
+                backtrack_limit,
             })
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// A tenant's user collection, resolved against this registry's field-type catalog (spec
+    /// p1/08: the write pipeline and the query engine run on it as on a system collection).
+    /// `spec` is built from the tenant's definition rows, which spec p1/07's rules checked when
+    /// they were written; this reports only what makes it unservable (an unknown field type, a
+    /// pattern that does not compile). A reference to a collection this registry does not know
+    /// is a user collection's.
+    pub fn resolve_user(&self, spec: &CollectionSpec) -> Result<Collection, Vec<String>> {
+        let tenancy_of: BTreeMap<&str, Tenancy> = self.collections.iter().map(|c| (c.name(), c.tenancy())).collect();
+        let mut problems = Vec::new();
+        let collection = resolve(
+            spec,
+            Origin::User,
+            &self.catalog,
+            &tenancy_of,
+            &self.backtrack_limit,
+            &mut problems,
+        );
+        if problems.is_empty() {
+            Ok(collection)
         } else {
             Err(problems)
         }
@@ -539,7 +571,8 @@ fn resolve(
 ) -> Collection {
     let name = &spec.name;
     let mut report = |problem: String| problems.push(format!("collection {name}: {problem}"));
-    if origin != Origin::Platform {
+    // A user collection's name and labels were checked when its definition was written.
+    if origin != Origin::Platform && origin != Origin::User {
         if !is_collection_name(name) {
             report("the name must match ^[a-z][a-z0-9-]*$ and be at most 100 characters".to_owned());
         }
@@ -550,7 +583,8 @@ fn resolve(
             report("description is longer than 500".to_owned());
         }
     }
-    if !is_identifier(&spec.table) {
+    // A user table is named as its collection, kebab-case included (kn-db `UserTable`).
+    if origin != Origin::User && !is_identifier(&spec.table) {
         report(format!("table {} is not a Postgres identifier", spec.table));
     }
     // Check 5.
@@ -614,6 +648,8 @@ fn resolve(
             (Some(_), None) => report(format!("field {fname}: a {} field needs a reference", field.type_key)),
             (None, Some(_)) => report(format!("field {fname}: only a reference field has a reference")),
             (Some(relationship), Some(reference)) => match tenancy_of.get(reference.collection.as_str()) {
+                // A user collection's target may be another user collection.
+                None if origin == Origin::User => {}
                 None => report(format!(
                     "field {fname}: reference collection {} is not a known collection",
                     reference.collection
@@ -668,7 +704,7 @@ fn resolve(
                 report(format!("naturalKey names {f}, which is not a field"));
             }
         }
-        None if origin != Origin::Platform => {
+        None if origin != Origin::Platform && origin != Origin::User => {
             report("naturalKey is required when there is no name field".to_owned());
         }
         None => {}
@@ -733,6 +769,60 @@ fn check_platform_files(package: &Package, platform: &[(PlatformResource, Collec
         if let Some(check) = resource.check {
             for problem in check(package, &file.records) {
                 problems.push(format!("platform/{}.json: {problem}", file.resource));
+            }
+        }
+    }
+}
+
+/// The collection whose records name the system permissions a package declares (spec p1/06 X1).
+pub const SYSTEM_PERMISSIONS: &str = "profile-system-permissions";
+
+/// The system permissions `package` knows: every `permissionName` of its
+/// `profile-system-permissions` records (spec p1/06 X1). Data, never a list in code.
+pub fn known_permissions(package: &Package) -> BTreeSet<String> {
+    package
+        .records_of(SYSTEM_PERMISSIONS)
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter_map(|record| record.get("permissionName").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn is_permission_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Check 10 (spec p1/08 Q9): each `readPermission` and `writePermission` is a non-empty list of
+/// distinct system-permission names the package knows ([`known_permissions`]).
+fn check_permissions(specs: &[(&CollectionSpec, Origin)], package: &Package, problems: &mut Vec<String>) {
+    let known = known_permissions(package);
+    for (spec, _) in specs {
+        for (attribute, names) in [
+            ("readPermission", &spec.read_permission),
+            ("writePermission", &spec.write_permission),
+        ] {
+            let Some(names) = names else { continue };
+            if names.is_empty() {
+                problems.push(format!("collection {}: {attribute} is empty", spec.name));
+            }
+            let mut seen = BTreeSet::new();
+            for name in names {
+                if !seen.insert(name) {
+                    problems.push(format!("collection {}: {attribute} lists {name} twice", spec.name));
+                } else if !is_permission_name(name) {
+                    problems.push(format!(
+                        "collection {}: {attribute} {name} must match ^[A-Z][A-Z0-9_]*$",
+                        spec.name
+                    ));
+                } else if !known.contains(name) {
+                    problems.push(format!(
+                        "collection {}: {attribute} {name} is not a known system permission",
+                        spec.name
+                    ));
+                }
             }
         }
     }

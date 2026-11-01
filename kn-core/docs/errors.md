@@ -1,0 +1,72 @@
+# Errors
+
+The error envelope of the record routes and the codes they answer (spec p1/08 R31–R35,
+C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WORDING` table).
+
+## The envelope
+
+```json
+{
+  "errors": [
+    {
+      "status": "409",
+      "code": "STALE_WRITE",
+      "title": "Conflict",
+      "detail": "This record was modified since you opened it. Reload the latest version and try again.",
+      "source": {"pointer": "/data/attributes/name", "parameter": "filter[name][eq]"},
+      "meta": {"requestId": "…", "path": "/api/accounts/…"}
+    }
+  ]
+}
+```
+
+- `status` is the HTTP status as a string; `title` is its reason phrase.
+- `source.pointer` names a body attribute; `source.parameter` names a query parameter (C14).
+- `meta.requestId` is the request id (`X-Request-Id`, also a response header, C4).
+- `meta.path` is the path without the tenant prefix, on errors without a `source`.
+- `meta` may carry a code's own keys (`counts` of `CASCADE_TOO_LARGE`).
+- Every `503` carries `Retry-After` from `api.retry-after-seconds`.
+- A `500` never names its cause (R34); the cause is logged.
+
+## Codes
+
+| Status | Code | Detail | When |
+|---|---|---|---|
+| 400 | `INVALID_PAYLOAD` | `Request body is missing or could not be parsed as JSON`; `Request body must be a JSON object` | R20, R33 |
+| 400 | `INVALID_QUERY` | the grammar's messages (`Filter field does not exist …`, `unknown filter operator …`, …) | R12–R18, C33 |
+| 400 | field codes (`required`, `type`, `unique`, `reference`, …) | the validator's messages, `source.pointer` at the field | R24, R26 (validator) |
+| 403 | `READ_ONLY_COLLECTION` | `Collection '<name>' is read-only` | R25 |
+| 401 | `UNAUTHORIZED` | `Authentication required` | step 2 |
+| 403 | `FORBIDDEN` | `Insufficient permissions for <action> on <collection>` | the access stage (C34) |
+| 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, R3 |
+| 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | step 2 |
+| 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |
+| 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
+| 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
+| 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
+| 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type '<type>' is not supported`; `Content-Type is required` | R33 |
+| 500 | `INTERNAL_ERROR` | `An unexpected error occurred` | R34 |
+| 503 | `QUERY_TIMEOUT` | `The request took longer than the allowed time` | statement timeout, request deadline |
+| 503 | `DATABASE_BUSY` | `The database is busy; retry shortly` | pool timeout, deadlock, serialization failure, a definition that changed twice |
+
+`crates/core-api/src/error/snapshots/` holds every row rendered (`envelope_per_code`).
+
+## Database errors (C23)
+
+`core_query::constraint::kind` maps a `kn_db::DbError`: statement timeout → `QUERY_TIMEOUT`;
+pool timeout, deadlock, serialization failure, lock timeout → `DATABASE_BUSY`; `42703` /
+`42P01` → the stale-definition retry; `23505` → `UNIQUE_VIOLATION`; `23503` on delete →
+`REFERENCED_RECORD`, on insert or update → `400 reference` at the field. A constraint name maps
+to its field by computing every field's constraint name from the definition (user tables:
+`kn_db::ddl::names`; system tables: the Postgres default names), never by parsing it; an
+unmapped constraint, an RLS refusal and a data error on a list are defects: `500`, logged.
+
+## Adding a code
+
+1. Add the wording to `WORDING` in `crates/core-api/src/error.rs` (a `CODE` or `CODE.variant`
+   key; `{name}` placeholders) and the code to `CODES`.
+2. Add a constructor or a `From` arm that produces it.
+3. Run the tests: `every_code_has_wording` fails until both lists agree; `envelope_per_code`
+   records the new row (`cargo insta review`).
+4. Add the code to kn-protocol's `errors.yaml` and to this table.

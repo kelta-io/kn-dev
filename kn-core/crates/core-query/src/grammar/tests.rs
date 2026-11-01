@@ -1,0 +1,282 @@
+#![allow(clippy::unwrap_used)]
+
+use core_catalogs::StorageType;
+use serde_json::json;
+
+use super::*;
+use crate::operator::Operator;
+use crate::testing::{gadgets, params};
+
+fn parse_with(pairs: &[(&str, &str)]) -> Result<ListQuery, QueryError> {
+    parse(&params(pairs), &gadgets(), 200)
+}
+
+fn only_filter(pairs: &[(&str, &str)]) -> Condition {
+    let mut query = parse_with(pairs).unwrap();
+    assert_eq!(query.filters.len(), 1, "{pairs:?}");
+    query.filters.remove(0)
+}
+
+/// R14a (finding 2): every cell of the operator and storage-type matrix.
+#[test]
+fn operator_type_matrix() {
+    let mut lines = Vec::new();
+    for storage in StorageType::ALL {
+        let applies: Vec<&str> = Operator::ALL
+            .iter()
+            .filter(|op| op.applies_to(storage))
+            .map(|op| op.as_str())
+            .collect();
+        lines.push(format!("{}: {}", storage.as_str(), applies.join(" ")));
+    }
+    insta::assert_snapshot!(lines.join("\n"));
+    // Through the grammar: a text operator on a number, an ordering one on a boolean and `id`.
+    for (key, detail) in [
+        (
+            "filter[size][contains]",
+            "operator 'contains' does not apply to field 'size' of type INTEGER",
+        ),
+        (
+            "filter[active][gt]",
+            "operator 'gt' does not apply to field 'active' of type BOOLEAN",
+        ),
+        (
+            "filter[id][lt]",
+            "operator 'lt' does not apply to field 'id' of type ID",
+        ),
+        (
+            "filter[owner][starts_with]",
+            "operator 'starts' does not apply to field 'owner' of type LOOKUP",
+        ),
+    ] {
+        let error = parse_with(&[(key, "1")]).unwrap_err();
+        assert_eq!(error.detail, detail);
+        assert_eq!(error.parameter, key);
+        assert!(error.pointer.is_some());
+    }
+}
+
+/// R15: `in` values are split on commas and repeats, trimmed, blanks dropped, deduplicated.
+#[test]
+fn in_values_trimmed_deduplicated() {
+    let condition = only_filter(&[("filter[name][in]", " a, b ,,a"), ("filter[name][in]", "c,b")]);
+    let Condition::In { values, .. } = condition else {
+        panic!("{condition:?}");
+    };
+    assert_eq!(
+        values,
+        vec![
+            Typed::Text("a".into()),
+            Typed::Text("b".into()),
+            Typed::Text("c".into())
+        ]
+    );
+    let aliased = only_filter(&[("filter[size][ANY]", "1, 2")]);
+    assert!(matches!(aliased, Condition::In { ref values, .. } if values.len() == 2));
+}
+
+/// R15: `eq` takes commas literally.
+#[test]
+fn eq_keeps_commas() {
+    let condition = only_filter(&[("filter[name]", "a,b")]);
+    assert!(matches!(
+        condition,
+        Condition::Compare { op: Operator::Eq, value: Typed::Text(ref v), .. } if v == "a,b"
+    ));
+    // Text is taken as sent: no trimming.
+    let condition = only_filter(&[("filter[name][eq]", " padded ")]);
+    assert!(matches!(condition, Condition::Compare { value: Typed::Text(ref v), .. } if v == " padded "));
+}
+
+/// R15: every operator but `in` keeps the last value of a repeated parameter; so do `sort`,
+/// `fields` and the page parameters.
+#[test]
+fn last_value_wins() {
+    let condition = only_filter(&[("filter[size][gt]", "1"), ("filter[size][gt]", "5")]);
+    assert!(matches!(
+        condition,
+        Condition::Compare {
+            value: Typed::Integer(5),
+            ..
+        }
+    ));
+    let query = parse_with(&[
+        ("sort", "name"),
+        ("sort", "-size"),
+        ("page[size]", "5"),
+        ("page[size]", "7"),
+        ("fields", "name"),
+        ("fields", "size"),
+    ])
+    .unwrap();
+    assert_eq!(query.sort.len(), 1);
+    assert_eq!(
+        (query.sort[0].field.name.as_str(), query.sort[0].descending),
+        ("size", true)
+    );
+    assert_eq!(query.page_size.as_deref(), Some("7"));
+    assert_eq!(query.fields, Some(["size".to_owned()].into()));
+    // `filter[f]` and `filter[f][eq]` are the same filter.
+    let condition = only_filter(&[("filter[size]", "1"), ("filter[size][eq]", "2")]);
+    assert!(matches!(
+        condition,
+        Condition::Compare {
+            value: Typed::Integer(2),
+            ..
+        }
+    ));
+}
+
+/// R16, R18, C14, C33: today's details, the parameter as sent and the field pointer.
+#[test]
+fn messages_match_reference() {
+    let cases: &[&[(&str, &str)]] = &[
+        &[("filter[nope][eq]", "1")],
+        &[("filter[name][like]", "a")],
+        &[("filter[name][]", "a")],
+        &[("filter[name][eq][x]", "a")],
+        &[("filter", "a")],
+        &[("filter[]", "a")],
+        &[("filter[name]x", "a")],
+        &[("filter[name][in]", "")],
+        &[("filter[name][in]", " , ")],
+        &[("sort", "name,-nope")],
+        &[("fields", "name,nope")],
+        &[("fields[gadgets]", "token")],
+        &[("filter[size][eq]", "ten")],
+        &[("filter[ratio][gt]", "x")],
+        &[("filter[active]", "yes")],
+        &[("filter[born][lt]", "01/02/2026")],
+        &[("filter[seen][gte]", "yesterday")],
+        &[("filter[name][isnull]", "yes")],
+        &[("filter[data][gt]", "1")],
+        &[("include", "owner")],
+    ];
+    let mut lines = Vec::new();
+    for pairs in cases {
+        let error = parse_with(pairs).unwrap_err();
+        lines.push(format!(
+            "{pairs:?}\n  detail: {}\n  parameter: {}\n  pointer: {}",
+            error.detail,
+            error.parameter,
+            error.pointer.as_deref().unwrap_or("-")
+        ));
+    }
+    let many: Vec<String> = (0..201).map(|i| i.to_string()).collect();
+    let error = parse(&params(&[("filter[size][in]", &many.join(","))]), &gadgets(), 200).unwrap_err();
+    lines.push(format!("201 in values\n  detail: {}", error.detail));
+    insta::assert_snapshot!(lines.join("\n"));
+}
+
+/// R17 (finding 1): each value form, trimmed; an integral decimal; a date from an instant.
+#[test]
+fn filter_value_forms() {
+    let value = |key: &str, raw: &str| match only_filter(&[(key, raw)]) {
+        Condition::Compare { value, .. } => value,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(value("filter[size][eq]", " 10.0 "), Typed::Integer(10));
+    assert_eq!(
+        value("filter[big][gt]", "9007199254740993"),
+        Typed::Integer(9_007_199_254_740_993)
+    );
+    assert_eq!(value("filter[ratio][lt]", " 1.5"), Typed::Float(1.5));
+    assert_eq!(value("filter[active]", " TRUE "), Typed::Boolean(true));
+    assert_eq!(
+        value("filter[born][eq]", "2026-03-01"),
+        Typed::Date("2026-03-01".into())
+    );
+    assert_eq!(
+        value("filter[born][eq]", "2026-03-01T23:30:00Z"),
+        Typed::Date("2026-03-01".into())
+    );
+    assert_eq!(
+        value("filter[seen][gte]", " 2026-03-01T10:00:00+02:00 "),
+        Typed::Instant("2026-03-01T08:00:00Z".into())
+    );
+    assert_eq!(
+        value("filter[seen][gte]", "2026-03-01T10:00"),
+        Typed::Instant("2026-03-01T10:00:00Z".into())
+    );
+    assert_eq!(
+        value("filter[seen][gte]", "2026-03-01"),
+        Typed::Instant("2026-03-01T00:00:00Z".into())
+    );
+    assert_eq!(value("filter[data][contains]", "{\"a\""), Typed::Json("{\"a\"".into()));
+    let id = "0192F1A2-B3C4-7D5E-8F70-8192A3B4C5D6";
+    assert_eq!(value("filter[owner]", id), Typed::Uuid(Uuid::parse_str(id).unwrap()));
+    // Out of range and fractional integers are wrong values.
+    assert!(parse_with(&[("filter[size][eq]", "3000000000")]).is_err());
+    assert!(parse_with(&[("filter[size][eq]", "1.5")]).is_err());
+    // `isnull` takes true, false, 1 or 0, in any case, trimmed (C13).
+    for (raw, null) in [("true", true), (" 1 ", true), ("FALSE", false), ("0", false)] {
+        assert_eq!(
+            only_filter(&[("filter[name][isnull]", raw)]),
+            Condition::IsNull {
+                field: query_field(&gadgets(), "name").unwrap(),
+                null
+            }
+        );
+    }
+    let _ = json!(null);
+}
+
+/// R17 (finding 5): a value that is no UUID on `id` or a reference matches nothing in `eq`, is
+/// dropped from `in`, and `neq` matches every row with a value.
+#[test]
+fn non_uuid_values_match_nothing() {
+    assert_eq!(only_filter(&[("filter[id]", "42")]), Condition::Nothing);
+    assert_eq!(only_filter(&[("filter[owner][eq]", "nobody")]), Condition::Nothing);
+    let id = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
+    let condition = only_filter(&[("filter[id][in]", &format!("x,{id},y"))]);
+    assert!(
+        matches!(condition, Condition::In { ref values, .. } if values == &[Typed::Uuid(Uuid::parse_str(id).unwrap())])
+    );
+    assert_eq!(only_filter(&[("filter[owner][in]", "x,y")]), Condition::Nothing);
+    assert!(matches!(
+        only_filter(&[("filter[owner][neq]", "x")]),
+        Condition::IsNull { null: false, .. }
+    ));
+}
+
+/// C15: a server-only field is unknown to filters and sorts, with the same detail as a field
+/// that does not exist.
+#[test]
+fn server_only_is_unknown() {
+    let unknown = parse_with(&[("filter[nope]", "a")]).unwrap_err();
+    let server_only = parse_with(&[("filter[token]", "a")]).unwrap_err();
+    assert_eq!(unknown.detail, server_only.detail);
+    let unknown = parse_with(&[("sort", "nope")]).unwrap_err();
+    let server_only = parse_with(&[("sort", "-token")]).unwrap_err();
+    assert_eq!(unknown.detail, server_only.detail);
+    assert_eq!(server_only.pointer.as_deref(), Some("/data/attributes/token"));
+    assert!(query_field(&gadgets(), "token").is_none());
+}
+
+/// C15 (finding 7), C16: a sparse fieldset naming a server-only field is `400`, on a list and a
+/// `GET` by id; a bracket for another type is ignored; `fields[<collection>]` wins.
+#[test]
+fn server_only_in_sparse_fieldset_is_400() {
+    let collection = gadgets();
+    for pairs in [&[("fields", "name,token")][..], &[("fields[gadgets]", "token")][..]] {
+        let error = get_params(&params(pairs), &collection).unwrap_err();
+        assert_eq!(error.detail, "Requested field does not exist in collection 'gadgets'");
+        assert_eq!(error.pointer.as_deref(), Some("/data/attributes/token"));
+        assert!(parse(&params(pairs), &collection, 200).is_err());
+    }
+    let chosen = get_params(
+        &params(&[
+            ("fields[gadgets]", "name"),
+            ("fields", "size"),
+            ("fields[users]", "nope"),
+        ]),
+        &collection,
+    )
+    .unwrap();
+    assert_eq!(chosen, Some(["name".to_owned()].into()));
+    assert_eq!(
+        get_params(&params(&[("fields[users]", "x")]), &collection).unwrap(),
+        None
+    );
+    assert_eq!(get_params(&params(&[("include", "")]), &collection).unwrap(), None);
+}

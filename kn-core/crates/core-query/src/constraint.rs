@@ -1,0 +1,154 @@
+//! Database errors by kind (spec p1/08 C23), and constraint names mapped to their fields by
+//! computing every field's constraint name from the definition, never by parsing the name.
+
+use core_model::{Collection, Origin};
+use kn_db::DbError;
+use kn_db::ddl::names;
+
+/// PostgreSQL's longest identifier, in bytes.
+const NAME_MAX: usize = 63;
+
+/// The name PostgreSQL gives a constraint it names itself (`makeObjectName`): `<table>_<columns>_<label>`,
+/// the table and columns parts shortened, the longer first, until the name fits 63 bytes.
+fn postgres_default(table: &str, columns: &str, label: &str) -> String {
+    let available = NAME_MAX - (label.len() + 2);
+    let (mut a, mut b) = (table.len(), columns.len());
+    while a + b > available {
+        if a > b {
+            a -= 1;
+        } else {
+            b -= 1;
+        }
+    }
+    // Identifiers are ASCII (package check 1, spec p1/07 naming).
+    let cut = |s: &str, n: usize| s.get(..n).unwrap_or(s).to_owned();
+    format!("{}_{}_{label}", cut(table, a), cut(columns, b))
+}
+
+/// The names a unique constraint on `column` may have: the user-table unique index, or the
+/// name PostgreSQL gives `UNIQUE (tenant_id, column)` or `UNIQUE (column)` on a system table.
+fn unique_names(collection: &Collection, column: &str) -> Vec<String> {
+    match collection.origin {
+        Origin::User => vec![names::unique(collection.table(), column)],
+        _ => vec![
+            postgres_default(collection.table(), &format!("tenant_id_{column}"), "key"),
+            postgres_default(collection.table(), column, "key"),
+        ],
+    }
+}
+
+/// The names a reference constraint on `column` may have.
+fn reference_names(collection: &Collection, column: &str) -> Vec<String> {
+    match collection.origin {
+        Origin::User => vec![names::reference(collection.table(), column)],
+        _ => vec![
+            postgres_default(collection.table(), &format!("tenant_id_{column}"), "fkey"),
+            postgres_default(collection.table(), column, "fkey"),
+        ],
+    }
+}
+
+/// The field a unique constraint named `constraint` is on.
+pub fn unique_field<'c>(collection: &'c Collection, constraint: &str) -> Option<&'c str> {
+    collection
+        .fields
+        .iter()
+        .filter(|f| f.spec.unique)
+        .find(|f| unique_names(collection, &f.column).iter().any(|n| n == constraint))
+        .map(|f| f.name())
+}
+
+/// The reference field a foreign key named `constraint` is on.
+pub fn reference_field<'c>(collection: &'c Collection, constraint: &str) -> Option<&'c str> {
+    collection
+        .fields
+        .iter()
+        .filter(|f| f.target().is_some())
+        .find(|f| reference_names(collection, &f.column).iter().any(|n| n == constraint))
+        .map(|f| f.name())
+}
+
+/// What a database error means for a request, before the statement's own context.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// `57014`: `503 QUERY_TIMEOUT`.
+    Timeout,
+    /// A pool timeout, `40P01`, `40001`, `55P03`: `503 DATABASE_BUSY`.
+    Busy,
+    /// `42703`, `42P01`: the definition changed under the request (C21).
+    StaleDefinition,
+    /// `23505` on this constraint.
+    Unique(String),
+    /// `23503` on this constraint.
+    ForeignKey(String),
+    /// Anything else: `500`, logged as a defect (`42501`, the grammar's `22P02`, `22007`,
+    /// `22008`, `42883`, …).
+    Defect,
+}
+
+/// The kind of `error`.
+pub fn kind(error: &DbError) -> Kind {
+    match error {
+        DbError::StatementTimeout => Kind::Timeout,
+        DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout => Kind::Busy,
+        DbError::UndefinedColumn(_) | DbError::UndefinedTable(_) => Kind::StaleDefinition,
+        DbError::UniqueViolation { constraint } => Kind::Unique(constraint.clone()),
+        DbError::ForeignKey { constraint } => Kind::ForeignKey(constraint.clone()),
+        _ => Kind::Defect,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::testing::registry;
+
+    /// C23 (finding 16): a name past 63 bytes is computed as PostgreSQL computes it.
+    #[test]
+    fn constraint_names_are_computed_not_parsed() {
+        let long = "a".repeat(40);
+        let name = postgres_default(&long, &format!("tenant_id_{}", "b".repeat(40)), "key");
+        assert_eq!(name.len(), 63);
+        assert!(name.starts_with(&"a".repeat(28)), "{name}");
+        assert_eq!(
+            postgres_default("gadget", "tenant_id_code", "key"),
+            "gadget_tenant_id_code_key"
+        );
+        let registry = registry();
+        let mut user = registry.get("gadgets").unwrap().clone();
+        user.origin = Origin::User;
+        for field in &mut user.fields {
+            if field.spec.name == "name" {
+                field.spec.unique = true;
+            }
+        }
+        assert_eq!(unique_field(&user, &names::unique("gadget", "name")), Some("name"));
+        assert_eq!(unique_field(&user, "gadget_name_key"), None);
+        assert_eq!(
+            reference_field(&user, &names::reference("gadget", "owner")),
+            Some("owner")
+        );
+        // Unmapped: the primary key, the tenant key and its foreign key.
+        for name in [
+            names::primary_key("gadget"),
+            names::tenant_key("gadget"),
+            names::tenant_foreign_key("gadget"),
+        ] {
+            assert_eq!(unique_field(&user, &name), None);
+            assert_eq!(reference_field(&user, &name), None);
+        }
+    }
+
+    /// C23: every kind of database error.
+    #[test]
+    fn kinds() {
+        assert_eq!(kind(&DbError::StatementTimeout), Kind::Timeout);
+        assert_eq!(kind(&DbError::Deadlock), Kind::Busy);
+        assert_eq!(kind(&DbError::SerializationFailure), Kind::Busy);
+        assert_eq!(kind(&DbError::PoolTimeout), Kind::Busy);
+        assert_eq!(kind(&DbError::UndefinedColumn("x".into())), Kind::StaleDefinition);
+        assert_eq!(kind(&DbError::PermissionDenied("x".into())), Kind::Defect);
+    }
+}

@@ -25,6 +25,8 @@ pub mod wiring;
 #[cfg(test)]
 mod authz_it;
 #[cfg(test)]
+mod records_it;
+#[cfg(test)]
 mod testing;
 
 use std::sync::Arc;
@@ -178,7 +180,13 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let package_hash = registry.package().hash.clone();
     let (settings_load, settings_events) =
         settings::tasks(nats.clone(), settings.clone(), tenants, collections, dispatcher);
-    let mut service = Service::new(SERVICE_NAME, routes::routes(state))
+    let fallback_settings = settings.clone();
+    let mut service = Service::new(SERVICE_NAME, routes::routes(state, settings.clone()))
+        .fallback(
+            move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
+                core_api::routes::not_found(fallback_settings.clone(), id, head)
+            },
+        )
         .timings(settings::timings(&settings))
         .startup_task(startup::schema_check(db.clone(), migrate_command))
         .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))

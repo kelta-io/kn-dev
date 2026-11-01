@@ -112,6 +112,11 @@ mod tests {
         ),
         // Spec p1/07 → Contracts touched.
         ("metadata.ddl.lock-timeout-ms", r#"5000"#, "P", "platform", false),
+        // Spec p1/08 → Contracts touched.
+        ("query.filter.in-max-values", r#"200"#, "P", "platform", false),
+        ("query.cascade.max-records", r#"10000"#, "P T N", "platform", false),
+        ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
+        ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

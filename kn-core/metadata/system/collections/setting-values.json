@@ -11,6 +11,12 @@
     "scope",
     "key"
   ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "VIEW_SETUP"
+  ],
   "fields": [
     {
       "name": "scope",

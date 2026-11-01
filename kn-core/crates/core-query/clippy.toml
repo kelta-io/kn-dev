@@ -1,0 +1,12 @@
+# The workspace's settings (a crate's own clippy.toml replaces the root one).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# Spec p1/08 C19a: SQL is built only from the definition. `Expr::cust*` takes raw SQL text, so it
+# is forbidden here; a constant it would need gets its own reviewed `#[allow]` with the reason.
+disallowed-methods = [
+    { path = "sea_query::expr::Expr::cust", reason = "raw SQL text (spec p1/08 C19a): build the expression from the definition" },
+    { path = "sea_query::expr::Expr::cust_with_values", reason = "raw SQL text (spec p1/08 C19a)" },
+    { path = "sea_query::expr::Expr::cust_with_expr", reason = "raw SQL text (spec p1/08 C19a)" },
+    { path = "sea_query::expr::Expr::cust_with_exprs", reason = "raw SQL text (spec p1/08 C19a)" },
+]

@@ -1,0 +1,472 @@
+//! The record engine (spec p1/08): resolves a collection for a request (C21), runs a list, a
+//! `GET` and the writes in the request's `TenantTx`, and maps database errors by kind (C23).
+//! Every statement runs in the transaction it is given; the caller commits.
+
+use std::collections::BTreeSet;
+
+use core_metadata::messages::render;
+use core_metadata::store::{self, Record, Tx};
+use core_metadata::{FieldError, Pipeline, Request, WriteError, Written};
+use core_model::{Collection, Origin};
+use core_storage::UserCollections;
+use core_storage::definition;
+use kn_db::{DbError, TenantTx};
+use serde_json::{Map, Value};
+use sqlx::{Postgres, QueryBuilder};
+use uuid::Uuid;
+
+use crate::cascade;
+use crate::constraint::{self, Kind};
+use crate::error::EngineError;
+use crate::get::{self, Lookup};
+use crate::grammar::ListQuery;
+use crate::pagination::Page;
+use crate::sql::{self, Source};
+
+/// The `STALE_WRITE` detail (R30).
+pub const STALE_WRITE: &str = "This record was modified since you opened it. Reload the latest version and try again.";
+
+/// Where a request reads its collection's definition from (C21).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fresh {
+    /// The user-collection registry; a name it does not know is read from the database.
+    Registry,
+    /// The database, in the request's transaction: a retry. `lock` reads the `collection` row
+    /// `FOR SHARE` (a write retry), so no DDL commits a third version under it.
+    Database {
+        /// `FOR SHARE`.
+        lock: bool,
+    },
+}
+
+/// The definition a user collection was resolved from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Definition {
+    /// The `collection` row.
+    pub id: Uuid,
+    /// Its `current_version`.
+    pub version: i32,
+}
+
+/// A collection resolved for one request.
+#[derive(Clone, Debug)]
+pub struct Resolved {
+    /// The collection.
+    pub collection: Collection,
+    /// The definition of a user collection; `None` for a system collection.
+    pub definition: Option<Definition>,
+}
+
+/// One page of a list.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    /// The records of the page, served fields only.
+    pub records: Vec<Record>,
+    /// The count of every matching record.
+    pub total: u64,
+}
+
+/// How a delete runs.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DeleteOptions<'a> {
+    /// The request's `If-Match` (R30).
+    pub if_match: Option<&'a str>,
+    /// `?force=true`: a delete guard's confirmation (spec p1/07).
+    pub confirmed: bool,
+    /// `query.cascade.max-records` (C22).
+    pub cascade_max: u64,
+}
+
+/// The record engine.
+#[derive(Clone, Debug)]
+pub struct Engine {
+    pipeline: Pipeline,
+    users: UserCollections,
+}
+
+/// The ETag of a record (R29): `"` + base64url without padding of `updatedAt` as served + `"`.
+pub fn etag(record: &Record) -> Option<String> {
+    use base64::Engine as _;
+    let updated = record.get("updatedAt")?.as_str()?;
+    Some(format!(
+        "\"{}\"",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(updated)
+    ))
+}
+
+/// `record` without its server-only fields (C19).
+pub fn served(collection: &Collection, mut record: Record) -> Record {
+    for name in collection.server_only() {
+        record.remove(&name);
+    }
+    record
+}
+
+/// A record id from the path: a malformed id names no record (R5).
+fn record_id(collection: &Collection, raw: &str) -> Result<Uuid, EngineError> {
+    Uuid::try_parse(raw).map_err(|_| not_found(collection, raw))
+}
+
+fn not_found(collection: &Collection, id: &str) -> EngineError {
+    EngineError::RecordNotFound {
+        collection: collection.name().to_owned(),
+        id: id.to_owned(),
+    }
+}
+
+/// A database error of a read (C23). A data or operator error is a grammar defect (R14a).
+pub(crate) fn read_error(collection: &Collection, error: DbError) -> EngineError {
+    match constraint::kind(&error) {
+        Kind::Timeout => EngineError::Timeout,
+        Kind::Busy => EngineError::Busy(error.to_string()),
+        Kind::StaleDefinition if collection.origin == Origin::User => {
+            EngineError::StaleDefinition(collection.name().to_owned())
+        }
+        _ => {
+            tracing::error!(collection = collection.name(), %error, "record read failed: a defect");
+            EngineError::internal(error)
+        }
+    }
+}
+
+/// What a write was, for the error mapping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Write {
+    /// A create.
+    Insert,
+    /// An update.
+    Update,
+    /// A delete.
+    Delete,
+}
+
+/// A failed write (C23): the pipeline's own refusals as they are, database errors by kind.
+pub(crate) fn write_error(
+    collection: &Collection,
+    write: Write,
+    body: &Record,
+    id: Option<&str>,
+    error: WriteError,
+) -> EngineError {
+    let db = match error {
+        WriteError::NotFound => return not_found(collection, id.unwrap_or_default()),
+        WriteError::Database(e) => DbError::from(e),
+        WriteError::Db(e) => e,
+        other => return EngineError::Write(other),
+    };
+    match constraint::kind(&db) {
+        Kind::Timeout => EngineError::Timeout,
+        Kind::Busy => EngineError::Busy(db.to_string()),
+        Kind::StaleDefinition if collection.origin == Origin::User => {
+            EngineError::StaleDefinition(collection.name().to_owned())
+        }
+        Kind::Unique(name) => match constraint::unique_field(collection, &name) {
+            Some(field) => EngineError::UniqueViolation {
+                collection: collection.name().to_owned(),
+                field: field.to_owned(),
+                value: text(body.get(field)),
+            },
+            None => defect(collection, &format!("unmapped unique constraint {name}")),
+        },
+        Kind::ForeignKey(_) if write == Write::Delete => EngineError::ReferencedRecord {
+            collection: collection.name().to_owned(),
+            id: id.unwrap_or_default().to_owned(),
+        },
+        Kind::ForeignKey(name) => match constraint::reference_field(collection, &name) {
+            Some(field) => {
+                let target = collection.field(field).and_then(|f| f.target()).unwrap_or_default();
+                let value = text(body.get(field));
+                EngineError::Write(WriteError::Validation(vec![FieldError::new(
+                    field,
+                    "reference",
+                    render(
+                        "reference",
+                        &[("value", &value), ("collection", target), ("field", field)],
+                    ),
+                )]))
+            }
+            None => defect(collection, &format!("unmapped foreign key {name}")),
+        },
+        _ => defect(collection, &db.to_string()),
+    }
+}
+
+fn defect(collection: &Collection, cause: &str) -> EngineError {
+    tracing::error!(collection = collection.name(), cause, "record write failed: a defect");
+    EngineError::internal(cause)
+}
+
+/// A value as text, for a detail.
+fn text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// Runs a select that answers one JSON text per row.
+pub(crate) async fn rows(tx: &mut TenantTx<'_>, select: &sea_query::SelectStatement) -> Result<Vec<String>, DbError> {
+    let (text, values) = sql::build(select);
+    QueryBuilder::<Postgres>::with_arguments(text, values)
+        .build_query_scalar::<String>()
+        .fetch_all(tx.conn())
+        .await
+        .map_err(DbError::from)
+}
+
+fn decode(collection: &Collection, rows: &[String]) -> Result<Vec<Record>, EngineError> {
+    rows.iter()
+        .map(|row| {
+            store::to_record(collection, row)
+                .map(|r| served(collection, r))
+                .map_err(EngineError::internal)
+        })
+        .collect()
+}
+
+impl Engine {
+    /// An engine writing through `pipeline`, with the user collections of `users`.
+    pub fn new(pipeline: Pipeline, users: UserCollections) -> Self {
+        Self { pipeline, users }
+    }
+
+    /// The write pipeline.
+    pub fn pipeline(&self) -> &Pipeline {
+        &self.pipeline
+    }
+
+    /// Step 5: the collection `name` of the transaction's tenant (R2, C1, C21): a system
+    /// collection (kernel or package), else an active user collection. A platform resource is
+    /// no tenant collection.
+    pub async fn resolve(&self, tx: &mut TenantTx<'_>, name: &str, fresh: Fresh) -> Result<Resolved, EngineError> {
+        let registry = self.pipeline.registry();
+        if let Some(collection) = registry.get(name) {
+            if collection.origin == Origin::Platform {
+                return Err(EngineError::CollectionNotFound(name.to_owned()));
+            }
+            return Ok(Resolved {
+                collection: collection.clone(),
+                definition: None,
+            });
+        }
+        let from_database = |error: DbError| match constraint::kind(&error) {
+            Kind::Timeout => EngineError::Timeout,
+            Kind::Busy => EngineError::Busy(error.to_string()),
+            _ => EngineError::internal(error),
+        };
+        let user = match fresh {
+            Fresh::Registry => match self.users.get(tx.tenant(), name) {
+                Some(user) => Some((*user).clone()),
+                // A name the registry does not know yet: the database decides (C21).
+                None => definition::load_by_name(tx, name, false).await.map_err(from_database)?,
+            },
+            Fresh::Database { lock } => definition::load_by_name(tx, name, lock).await.map_err(from_database)?,
+        };
+        let Some(user) = user.filter(|c| c.active) else {
+            return Err(EngineError::CollectionNotFound(name.to_owned()));
+        };
+        let spec = user.spec().map_err(EngineError::internal)?;
+        let collection = registry
+            .resolve_user(&spec)
+            .map_err(|problems| EngineError::internal(problems.join("; ")))?;
+        Ok(Resolved {
+            collection,
+            definition: Some(Definition {
+                id: user.id,
+                version: user.version,
+            }),
+        })
+    }
+
+    /// C21: after the main statement, the definition the request ran on must still be current.
+    pub async fn check_definition(&self, tx: &mut TenantTx<'_>, resolved: &Resolved) -> Result<(), EngineError> {
+        let Some(definition) = resolved.definition else {
+            return Ok(());
+        };
+        let version = definition::version(tx, definition.id)
+            .await
+            .map_err(|e| read_error(&resolved.collection, e))?;
+        if version == Some(definition.version) {
+            Ok(())
+        } else {
+            Err(EngineError::StaleDefinition(resolved.collection.name().to_owned()))
+        }
+    }
+
+    /// A list (R8–R18): the count, then the page unless it starts past the count (R9). In a
+    /// read snapshot both come from one snapshot (C30).
+    pub async fn list(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        query: &ListQuery,
+        page: &Page,
+    ) -> Result<Listed, EngineError> {
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let (text, values) = sql::build(&sql::count(&source, query));
+        let total: i64 = QueryBuilder::<Postgres>::with_arguments(text, values)
+            .build_query_scalar()
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|e| read_error(collection, DbError::from(e)))?;
+        let total = u64::try_from(total).unwrap_or_default();
+        if page.is_past(total) {
+            return Ok(Listed {
+                records: Vec::new(),
+                total,
+            });
+        }
+        let found = rows(tx, &sql::page(&source, collection, query, page))
+            .await
+            .map_err(|e| read_error(collection, e))?;
+        Ok(Listed {
+            records: decode(collection, &found)?,
+            total,
+        })
+    }
+
+    /// `GET` by id, or by display field (R5, R6).
+    pub async fn get(&self, tx: &mut TenantTx<'_>, collection: &Collection, raw: &str) -> Result<Record, EngineError> {
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let select = match get::lookup(collection, raw) {
+            Lookup::Id(id) => sql::by_id(&source, collection, id),
+            Lookup::DisplayField(field, value) => sql::by_field(&source, collection, &field, &value),
+            Lookup::Nothing => return Err(not_found(collection, raw)),
+        };
+        let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
+        decode(collection, &found)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| not_found(collection, raw))
+    }
+
+    /// `POST` (R19).
+    pub async fn create(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+    ) -> Result<Written, EngineError> {
+        let sent = body.clone();
+        let mut written = self
+            .pipeline
+            .create(&mut Tx::Tenant(tx), request, collection, body)
+            .await
+            .map_err(|e| write_error(collection, Write::Insert, &sent, None, e))?;
+        written.record = served(collection, written.record);
+        Ok(written)
+    }
+
+    /// `PATCH` and `PUT` (R4, R21): locks the record, checks `if_match` against it (R30, C5),
+    /// then runs the stages.
+    pub async fn update(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        raw: &str,
+        body: Record,
+        if_match: Option<&str>,
+    ) -> Result<Written, EngineError> {
+        let id = record_id(collection, raw)?;
+        let sent = body.clone();
+        let precondition = |stored: &Record| match_etag(stored, if_match);
+        let mut written = self
+            .pipeline
+            .update_if(&mut Tx::Tenant(tx), request, collection, id, body, &precondition)
+            .await
+            .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
+        written.record = served(collection, written.record);
+        Ok(written)
+    }
+
+    /// `DELETE` (R22; `confirmed` is `?force=true` for a delete guard): locks the record and
+    /// checks `if_match` (R30), then deletes what a
+    /// `MASTER_DETAIL` cascade deletes with it and clears the `LOOKUP`s to every deleted
+    /// record, each through the pipeline (C22), at most `cascade_max` records.
+    pub async fn delete(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        raw: &str,
+        options: DeleteOptions<'_>,
+    ) -> Result<Written, EngineError> {
+        let DeleteOptions {
+            if_match,
+            confirmed,
+            cascade_max,
+        } = options;
+        let id = record_id(collection, raw)?;
+        let none = Record::new();
+        let stored = store::find(&mut Tx::Tenant(tx), collection, id, true)
+            .await
+            .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?
+            .ok_or_else(|| not_found(collection, raw))?;
+        match_etag(&stored, if_match).map_err(EngineError::Write)?;
+        let mut pending = cascade::run(&self.pipeline, tx, request, collection, id, cascade_max).await?;
+        let precondition = |stored: &Record| match_etag(stored, if_match);
+        let mut written = self
+            .pipeline
+            .delete_if(&mut Tx::Tenant(tx), request, collection, id, confirmed, &precondition)
+            .await
+            .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
+        pending.append(&mut written.pending);
+        written.pending = pending;
+        written.record = served(collection, written.record);
+        Ok(written)
+    }
+}
+
+/// R30: an `If-Match` that is absent, blank or `*` checks nothing; any other value must be the
+/// stored record's ETag.
+fn match_etag(stored: &Record, if_match: Option<&str>) -> Result<(), WriteError> {
+    let Some(expected) = if_match.map(str::trim).filter(|v| !v.is_empty() && *v != "*") else {
+        return Ok(());
+    };
+    if etag(stored).as_deref() == Some(expected) {
+        Ok(())
+    } else {
+        Err(WriteError::Conflict {
+            code: "STALE_WRITE",
+            detail: STALE_WRITE.to_owned(),
+            meta: Map::new(),
+        })
+    }
+}
+
+/// The served names of a sparse fieldset (R18, C16): the named fields plus `id`, `type` and the
+/// audit attributes; `None` keeps everything.
+pub fn keep(fields: Option<&BTreeSet<String>>, name: &str) -> bool {
+    fields.is_none_or(|f| f.contains(name) || core_model::spec::AUDIT_FIELDS.contains(&name))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// R30: absent, blank and `*` pass; the current ETag passes; anything else is `STALE_WRITE`.
+    #[test]
+    fn if_match_rules() {
+        let mut record = Record::new();
+        record.insert("updatedAt".into(), json!("2026-03-01T10:00:00.123456Z"));
+        let current = etag(&record).unwrap();
+        for value in [None, Some(""), Some("  "), Some("*"), Some(current.as_str())] {
+            assert!(match_etag(&record, value).is_ok(), "{value:?}");
+        }
+        let stale = match_etag(&record, Some("\"x\"")).unwrap_err();
+        assert!(matches!(
+            stale,
+            WriteError::Conflict {
+                code: "STALE_WRITE",
+                ..
+            }
+        ));
+    }
+}

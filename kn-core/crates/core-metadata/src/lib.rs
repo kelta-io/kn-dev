@@ -29,5 +29,5 @@ mod testing;
 pub use actor::Actor;
 pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
-pub use pipeline::{Pipeline, Request, Written};
+pub use pipeline::{Pipeline, Precondition, Request, Written};
 pub use store::{Record, Tx};

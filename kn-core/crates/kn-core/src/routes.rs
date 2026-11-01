@@ -91,9 +91,16 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
 
 /// The core service's routes: the internal settings layers (spec p1/04), tenancy reads (spec
 /// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
-/// (spec p1/04, p1/06). Slice p1/08 adds record CRUD.
-pub fn routes(state: CoreState) -> Routes {
-    table(Routes::new()).with_state(state)
+/// (spec p1/04, p1/06), with core's `405` envelope (spec p1/08 R3). Slice p1/08's security PR
+/// adds record CRUD.
+pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
+    table(Routes::new())
+        .method_not_allowed_fallback(
+            move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
+                core_api::routes::method_not_allowed(settings.clone(), id, head)
+            },
+        )
+        .with_state(state)
 }
 
 /// Every route [`routes`] registers.
