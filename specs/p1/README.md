@@ -10,7 +10,7 @@ for CRUD, green twice in a row on **both** topologies (all-in-one and split).
 
 | # | Slice | Repo | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 01 | Workspace skeleton: bootstrap config, explicit wiring, health + graceful shutdown, all-in-one and split binaries, CI template, route-table snapshot test | kn-core, kn-sdk-rust, kn-dev | `platform-ops.health-shutdown` | — | [🔵 Building](01-workspace-skeleton.md) |
+| 01 | Workspace skeleton: bootstrap config, explicit wiring, health + graceful shutdown, all-in-one and split binaries, CI template, route-table snapshot test | kn-core, kn-sdk-rust, kn-dev | `platform-ops.health-shutdown` | — | [✅ Built](01-workspace-skeleton.md) |
 | 02 | `kn-db`: `TenantTx`/`PlatformTx`, fail-closed platform role, per-tx `statement_timeout`, explicit tenant predicate, baseline schema copied from the reference, migrate job | kn-sdk-rust, kn-core | `core.storage.rls`, `core.storage.migrate-job` | 01 · spike a | [⚪ Draft](02-kn-db.md) |
 | 03 | Kernel metamodel + core metadata package loader; metadata contract items 1, 2, 5, 6, 8 as framework (validators, generic CRUD, history, broadcast, provenance) | kn-core | `core.metadata.system-collections-package`, `core.metadata.field-types` | 02 | [⚪ Draft](03-kernel-metadata.md) |
 | 04 | Settings service: definitions, values, precedence, cache + NATS invalidation | kn-core | `core.settings.tenant-settings`, `core.settings.platform-properties` | 03 | [⚪ Draft](04-settings.md) |

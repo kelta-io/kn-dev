@@ -1,6 +1,6 @@
 # P1.01 — Workspace skeleton: bootstrap config, explicit wiring, health + graceful shutdown, all-in-one and split binaries, CI template, route-table snapshot test
 
-> **Status:** 🔵 Building — Craig reviewed the spec on 2026-10-31 and accepted every recommendation in §5 as written. The acceptance drafts have not run on today's Kelta yet (they wait for kn-acceptance's `platform/` suite, kelta-io/kn-acceptance#5).
+> **Status:** ✅ Built (kelta-io/kn-sdk-rust#1 `v0.1.0`, kelta-io/kn-core#1 and #2 `v0.1.0`, kelta-io/kn-dev#6, kelta-io/kn-dev#7) — Craig reviewed the spec on 2026-10-31 and accepted every recommendation in §5 as written. The acceptance drafts have not run on today's Kelta yet (they wait for kn-acceptance's `platform/` suite, kelta-io/kn-acceptance#5); `platform-ops.health-shutdown` stays open until they pass.
 > **Repos:** kn-core, kn-dev, kn-sdk-rust · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** Claude Code session in kn-dev, 2026-10-31
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
