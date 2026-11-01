@@ -79,7 +79,7 @@
     Fields are served as a child resource of collections (`/api/collections/{id}/fields`) and as the `fields` system collection.
 
 - id: core.metadata.field-types
-  name: "Field type catalog (28 types)"
+  name: "Field type catalog and the basic types"
   area: core.metadata
   decision: change
   decisionSource: reviewed
@@ -87,16 +87,84 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns:
-    - "field-type:*"
-    - "ui-registry:field-controls:*"
+    - "field-type:STRING"
+    - "field-type:TEXT"
+    - "field-type:INTEGER"
+    - "field-type:LONG"
+    - "field-type:DOUBLE"
+    - "field-type:BOOLEAN"
+    - "field-type:DATE"
+    - "field-type:DATETIME"
+    - "field-type:JSON"
+    - "field-type:LOOKUP"
+    - "field-type:MASTER_DETAIL"
+    - "field-type:REFERENCE"
+    - "ui-registry:field-controls:string"
+    - "ui-registry:field-controls:number"
+    - "ui-registry:field-controls:boolean"
+    - "ui-registry:field-controls:date"
+    - "ui-registry:field-controls:datetime"
+    - "ui-registry:field-controls:json"
+    - "ui-registry:field-controls:lookup"
+    - "ui-registry:field-controls:master_detail"
+    - "ui-registry:field-controls:reference"
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    planned: slice p1/03
+    Phase 1 is the catalog (closed storage-type set, per-tenant core entries, read-only `/api/field-types`) and the basic types the system collections use plus `TEXT` (spec p1/03 Q5). The other types are `core.metadata.extended-field-types` (Phase 2), split by spec p1/03 Q13.
+    `REFERENCE` is not ported: a stored `REFERENCE` becomes `MASTER_DETAIL` at cutover, and the `reference` input alias resolves to `MASTER_DETAIL` (spec p1/03 §4, Appendix B).
+    finding: `REFERENCE` is marked deprecated in its Javadoc but is still an enum constant; do not seed it into the Kelta Next catalog without a usage check.
+    finding: the UI field-control registry has 23 entries for 28 server `FieldType` constants; the two lists are maintained by hand on each side.
+
+- id: core.metadata.extended-field-types
+  name: "Field types beyond the basic set (picklists, currency, formula, …)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "each type becomes a `field-types` catalog entry over a storage type, with its formatter and renderer; split from `core.metadata.field-types` (spec p1/03 Q13): Phase 1 ships only the catalog and the basic types"
+  target: { repo: kn-core, phase: 2 }
+  status: complete
+  owns:
+    - "field-type:ARRAY"
+    - "field-type:PICKLIST"
+    - "field-type:MULTI_PICKLIST"
+    - "field-type:CURRENCY"
+    - "field-type:PERCENT"
+    - "field-type:AUTO_NUMBER"
+    - "field-type:PHONE"
+    - "field-type:EMAIL"
+    - "field-type:URL"
+    - "field-type:RICH_TEXT"
+    - "field-type:ENCRYPTED"
+    - "field-type:EXTERNAL_ID"
+    - "field-type:GEOLOCATION"
+    - "field-type:FORMULA"
+    - "field-type:ROLLUP_SUMMARY"
+    - "field-type:VECTOR"
+    - "ui-registry:field-controls:picklist"
+    - "ui-registry:field-controls:multi_picklist"
+    - "ui-registry:field-controls:currency"
+    - "ui-registry:field-controls:percent"
+    - "ui-registry:field-controls:auto_number"
+    - "ui-registry:field-controls:phone"
+    - "ui-registry:field-controls:email"
+    - "ui-registry:field-controls:url"
+    - "ui-registry:field-controls:rich_text"
+    - "ui-registry:field-controls:encrypted"
+    - "ui-registry:field-controls:external_id"
+    - "ui-registry:field-controls:geolocation"
+    - "ui-registry:field-controls:formula"
+    - "ui-registry:field-controls:rollup_summary"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:journeys/field-types-journey.spec.ts › *"
     - "e2e:journeys/record-parity.spec.ts › * › create through the form persists every field type"
   notes: |
-    finding: `REFERENCE` is marked deprecated in its Javadoc but is still an enum constant; do not seed it into the Kelta Next catalog without a usage check.
-    finding: the UI field-control registry has 23 entries for 28 server `FieldType` constants; the two lists are maintained by hand on each side.
+    planned: slice p2
+    Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
 
 - id: core.metadata.relationships
   name: "Lookup and master-detail relationships"
@@ -204,6 +272,23 @@
   notes: |
     planned: slice p2
 
+- id: core.metadata.history
+  name: "Metadata history, diff and revert (metadata contract item 5)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "today system-collection records keep no versions (only the setup audit trail and migration-planner snapshots); Kelta Next writes a version per write to a config collection in the write's transaction and serves history, diff and revert for every config collection (spec p1/03, contract item 5)"
+  target: { repo: kn-core, phase: 1 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    planned: slice p1/03
+    Added by spec p1/03 Q13: contract item 5 had no row. Phase 1 records the versions and serves the history, diff and revert endpoints; Phase 2 adds the admin UI. No undelete through revert in Phase 1 (spec p1/03 Q12).
+    Retention is the Phase 2 `core-audit` sweep with the `history.retention.*` settings (spec p1/03 Q7, spec p1/04 Q22). `core.metadata.schema-history` is a different thing: migration-planner snapshots of collections and fields.
+
 - id: core.metadata.schema-history
   name: "Schema version history (collection + field versions)"
   area: core.metadata
@@ -258,10 +343,20 @@
   docs:
     - "docs/authoring/system-collections.md"
   tests:
-    - "router-golden:*system*"
+    - "router-golden:*_system_collection"
     - "router-golden:*read_only*"
+    - "router-golden:*validation_error"
+    - "router-golden:get_system_other_tenant"
+    - "router-golden:*shared_system*"
+    - "router-golden:*platform_non_system*"
+    - "router-golden:*_system_foreign_tenant"
+    - "router-golden:create_system_matching_tenant"
   notes: |
+    planned: slice p1/03
     Read-only system collections (direct-JDBC-written) refuse writes with READ_ONLY_COLLECTION (router goldens *read_only*).
+    Tests (spec p1/03 Q13): the router goldens of spec p1/03 §6, which slice p1/08 replays; the cache goldens are `core.query.system-collection-cache`'s. Spec §6 C22 names `create_system_explicit_tenant`; at the inventory's reference SHA the forged-tenant goldens are `*_system_foreign_tenant` and `create_system_matching_tenant`.
+    Kelta Next ownership (spec p1/03 Q13; not inventory items): the core metadata package (`metadata-package:core`) and the per-collection `kn.config.<collection>.changed.<tenantId>` emission. Slice p1/03's migration creates `collection`, `field`, `field_type`, `profile`, `platform_user`, `package_resource`, `package_install`, `package_state` and `package_platform_resource`; today's `table:*` items stay with their feature rows (`table:platform_user` slice p1/06, `table:collection` and `table:field` slice p1/07, `table:profile` `core.authz.profiles`), which take the endpoints and hooks of their kernel collections.
+    Split with `core.events.config-broadcast` (spec p1/03 Q13, spec p1/05 Q24): slice p1/03 owns per-collection `ConfigChanged` emission and the `ConfigRegistry` bindings in kn-core; slice p1/05 owns the transport, the stream, gap detection and the registry types in kn-sdk-rust `kn_nats::config`.
 
 - id: core.settings.tenant-settings
   name: "Tenant settings and feature toggles (incl. map provider settings)"
@@ -277,6 +372,7 @@
   docs: []
   tests: []
   notes: |
+    planned: slice p1/04
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
     finding: `/map-settings` has no setup-hub entry; it is reachable only by URL or the search modal.
 
@@ -295,7 +391,8 @@
   docs: []
   tests: []
   notes: |
-    untestable: configuration plumbing; settings precedence is covered by the new-stack-only `metadata-contract/` suite.
+    planned: slice p1/04
+    Precedence, validation and propagation are black-box testable: spec p1/04 §6 tests them as Kelta Next tests in kn-acceptance `kn/platform/`, none `@contract` (spec p1/04 Q15).
     finding: 75 `kelta.*` keys are read by Java but declared in no config file (java-only defaults); 205 distinct env vars bind properties.
 
 - id: core.storage.physical-ddl
@@ -1799,8 +1896,9 @@
   tests: []
   notes: |
     Feeds flows, search index, webhooks, realtime and cross-pod cache eviction. `containsMaskedFields` ⇒ realtime omits data; `payloadOmitted` ⇒ re-read by id.
-    finding: zero black-box test of event delivery; the planned `platform/` lost-event check (kill mid-write) has no equivalent today.
-    planned: platform/ — lost-event check: kill the core mid-write; the flow and search index still see the change
+    finding: zero black-box test of event delivery; the Kelta Next lost-event check (kill mid-write) has no equivalent today.
+    planned: slice p1/05
+    Lost-event check (spec p1/05 Q18, Q32): a Kelta Next test in kn-acceptance `kn/platform/`, not `@contract`. Kill the core mid-write; Phase 1 asserts exactly one stream event per committed write and none for an uncommitted one; the search-index assertion turns on in Phase 2 and the flow assertion in Phase 3, in the same test.
 
 - id: core.events.config-broadcast
   name: "Configuration change broadcast"
@@ -1819,7 +1917,9 @@
   notes: |
     finding: `kelta.config.api-spec.changed`, `kelta.config.environment.changed`, `kelta.config.page.changed` and `kelta.config.promotion.executed` are published with no in-repo subscriber.
     finding: CLAUDE.md's NATS table omits `kelta.config.module.changed` and lists a nonexistent `kelta.config.field.changed`.
+    finding: CLAUDE.md's NATS table says `kelta.config.collection.changed.<tenantId>`, but the last token is the collection id (`CollectionConfigEventPublisher.java:41`).
     untestable: multi-pod refresh needs a second pod; covered by the new-stack-only `metadata-contract/` NATS refresh check.
+    Split with `core.metadata.system-collections-package` (spec p1/03 Q13, spec p1/05 Q24): slice p1/05 owns the transport (outbox relay, `KN_CONFIG` stream, broadcast consumer), gap detection and the registry types in kn-sdk-rust `kn_nats::config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`); slice p1/03 owns per-collection emission and the `ConfigRegistry` bindings in kn-core.
 
 - id: core.events.subscription-infra
   name: "NATS subscription manager (retry, lag polling)"
@@ -1836,6 +1936,7 @@
   tests: []
   notes: |
     untestable: internal plumbing with no public surface.
+    Slice p1/05 builds the broadcast consumer; the work consumer (redelivery, dead letters, handler timeout) and its `events.consumer.*` settings come with their first user, the Phase 2 search slice (spec p1/05 Q11). The row turns green for that part then.
 
 - id: core.events.worker-assignment
   name: "Worker assignment change events"

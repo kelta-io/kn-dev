@@ -181,15 +181,21 @@ constants:
 
 - `setting-definitions` `{key, schema, default, allowedScopes, secret?, restartRequired:
   false, owner (core|module)}`, contributed by core and modules.
-- `setting-values` `{scope, scopeId, key, value}`, resolved with precedence
+- `setting-values` `{scope, profileId?, userId?, key, value}` for tenant, profile and user
+  values, and a platform table for platform and tier values, resolved with precedence
   **platform → tier → tenant → profile → user** (allowed scopes per key), cached and
-  NATS-invalidated.
+  NATS-invalidated. Phase 1 stores platform, tier and tenant values; profile and user values
+  come with the first setting that needs them (spec p1/04 Q26, Q29).
 - Every setting is editable in the UI (schema-rendered `JsonSchemaForm`), through API, MCP and
   CLI. Secrets are never settings; they are credentials in the vault.
-- Only bootstrap values stay in environment variables: the values a process needs before the
-  settings service is reachable. Required: DB URL, NATS URL, the encryption master key. Optional:
-  the module signing key, DB password, pool size, listen port, OTLP endpoint and service name,
-  and the log filter. The list and its checks live in `kn-sdk-rust` `kn-config` (spec p1/01).
+- Only bootstrap values stay in environment variables: values a process needs before the
+  settings service is reachable, values that cannot change while it runs, and secrets needed to
+  reach the vault. Required: DB URL, NATS URL, the encryption master key. Optional: the module
+  signing key, DB password, pool size, listen port, OTLP endpoint and service name, and the log
+  filter. The list and its checks live in `kn-sdk-rust` `kn-config` (spec p1/01). Each
+  process adds its own in the same struct style (spec p1/04 Appendix A): the internal-call
+  secret, its address of core, kn-identity's issuer and signing keys, kn-edge's upstream pool
+  size and geo database path.
 
 ### Catalogs (registries are data)
 
@@ -198,7 +204,7 @@ tenant entries. UIs, validators, designers and generators read the catalog, neve
 
 | Catalog | Entries define | Tenant-defined entries |
 |---|---|---|
-| `field-types` | base storage type (closed, small: string, text, integer, decimal, boolean, date, datetime, json, uuid, vector, reference) + validation + formatter + renderer + masking default + search behavior | yes: e.g. Phone = string + pattern + formatter |
+| `field-types` | base storage type (closed, small: string (`many` for arrays), text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference) + companion columns (e.g. a currency code) + validation + formatter + renderer + masking default + search behavior; a computed type (formula, rollup) has no storage type | yes: e.g. Phone = string + pattern + formatter |
 | `flow-tools` (step catalog) | key, input/output/config schema, editor, retry defaults, implementation (core, module action, **subflow**, **API operation**, script) | yes: subflows, API-spec operations, scripts become reusable tools without code |
 | `trigger-types` | record, schedule, webhook, event topic, module trigger, form submit | — |
 | `event-types` | every platform and module event with a payload schema | yes (custom `PUBLISH_EVENT` topics) |
@@ -242,7 +248,7 @@ most become cheap once the foundation exists.
 | Enhancement | What a tenant gets | When |
 |---|---|---|
 | Metadata contract + self-describing core | every config type has UI, API, MCP, CLI, history, packages, i18n for free | foundational (P1–P2) |
-| Metadata history + revert + diff | undo any admin change; audit of who changed what; basis for promotion change sets | foundational (P2) |
+| Metadata history + revert + diff | undo any admin change; audit of who changed what; basis for promotion change sets | foundational (P1: versions and the history, diff and revert API; P2: admin UI) |
 | Unified settings with precedence | one place for every knob, per platform/tier/tenant/profile/user | foundational (P1) |
 | Catalogs as data | field types, flow tools, permissions, quotas, job types, providers, templates editable or extendable without code | foundational (P2–P3) |
 | Data classification on fields (`pii`, `sensitive`, `secret`) | drives masking defaults, anonymization, export redaction, retention, AI tool-result masking from one tag | foundational (P2) |
@@ -299,7 +305,7 @@ one of today's tables.
 | `core-flows` | engine (8 state types), JSONPath (RFC 9535), durable store, retry/catch, Wait/resume, triggers (record, webhook, cron, NATS), step catalog, core handlers (`CREATE/UPDATE/DELETE/QUERY_RECORDS`, `FIELD_UPDATE`, `DECISION`, `LOG_MESSAGE`, `TRIGGER_FLOW`, `HTTP_CALLOUT`, `OUTBOUND_MESSAGE`, `PUBLISH_EVENT`, `INVOKE_SCRIPT`, `SQL_QUERY`, `SUBMIT_FOR_APPROVAL`, `ANONYMIZE_USER`), scheduled jobs | `FlowEngine`, `runtime-module-*` |
 | `core-approvals` | processes, steps, locking, inbox API | `ApprovalService` |
 | `core-wasm` | the one sandbox (wasmtime, fuel + memory caps, WIT world `kn:extension`): tenant JS scripts via javy for flows, record scripts and scheduled scripts; module Wasm components (hooks, validators, field types) | `GraalVmScriptExecutor` |
-| `core-outbox` | transactional outbox + relay to JetStream (`Nats-Msg-Id` de-dup, `LISTEN/NOTIFY` wake-up); `SKIP LOCKED` job queue shared by jobs, bulk work and flow steps | `NatsRecordEventPublisher`, `JdbcFlowStore`, bulk poller |
+| `core-outbox` | transactional outbox + relay to JetStream (`Nats-Msg-Id` de-dup, woken in process after commit, with a poll fallback); `SKIP LOCKED` job queue shared by jobs, bulk work and flow steps | `NatsRecordEventPublisher`, `JdbcFlowStore`, bulk poller |
 | `core-audit` | field history, record versions, security + setup audit, retention sweeps | `FieldHistoryHook`, `RecordVersionHook` |
 | `core-tenancy` | tenants, custom-domain data, governor limits, packages export/import, metadata dependency graph, config health, credentials vault | `PackageService`, `MetadataDependencyService` |
 | `core-search` | `tsvector` full-text index + `/api/_search` | `SearchIndexService` |
@@ -405,8 +411,8 @@ Suspense; unknown `type` renders a visible placeholder, never a blank page.
   audience (portal vs internal), disable, choose the app home.
 - Server-side validation on save: path grammar, reserved prefixes (`/api`, `/auth`, `/ui`,
   `/ws`), collisions, target exists and is enabled, permission exists.
-- Saved changes publish `kn.config.ui-route.changed.<tenant>` (NATS, Rule 1). Edge pushes it to
-  connected shells over the realtime socket; the shell rebuilds the route tree in place
+- Saved changes publish `kn.config.ui-routes.changed.<tenantId>` (NATS, Rule 1). Edge pushes it
+  to connected shells over the realtime socket; the shell rebuilds the route tree in place
   (React Router data router with lazy route discovery, `patchRoutesOnNavigation`), with no
   reload. A route-manifest version stamp guards against a missed event.
 - **Nav references routes by id**, not path strings: `ui-menu-items.routeId` replaces today's
@@ -495,7 +501,7 @@ verification, JIT provisioning, session revocation. They may use NATS; tenant mo
 | Repo | Contents |
 |---|---|
 | `kn-protocol` | protocol v2 OpenAPI + manifest JSON Schema, internal contract, public API snapshot (captured `/api/docs`, endpoint index, error catalog), event schemas; generated `kn-protocol-types` crate + `@kn/protocol`; `kn-conformance` CLI that checks a running module |
-| `kn-sdk-rust` | `kn-module` (grown from 9f's `kelta-module`: assertion-verifying axum extractors, typed requests, manifest builder, platform client, `MockPlatform`); shared crates `kn-telemetry`, `kn-config`, `kn-jsonapi`, `kn-db` (`TenantTx`/`PlatformTx`), `kn-nats` |
+| `kn-sdk-rust` | `kn-module` (grown from 9f's `kelta-module`: assertion-verifying axum extractors, typed requests, manifest builder, platform client, `MockPlatform`); shared crates `kn-telemetry`, `kn-config`, `kn-jsonapi`, `kn-db` (`TenantTx`/`PlatformTx`), `kn-outbox` (transactional outbox + relay), `kn-nats` (streams, `PlatformEvent<T>`, consumers, the `ConfigChanged` registry types) |
 | `kn-sdk-web` | `@kn/ui` (primitives + tokens), `@kn/blocks` (data blocks), `@kn/view-runtime` (view renderer, data sources, actions, upgraders), `@kn/shell-api`, `@kn/sdk` (port of `@kelta/sdk`), `@kn/formula` (WASM), `@kn/mfe-vite`; component descriptors + generated catalog docs (Ladle) + visual tests per component |
 | `kn-core` | core workspace, core MFEs, migrations, `kn-migrate-from-kelta` |
 | modules | one repo each (table above) |
@@ -590,8 +596,8 @@ LiveKit runs only where `kn-telehealth` is installed; Superset is optional.
   connection for up to 5 s inside a transaction.
 - **Transactional outbox for every event.** Record and config changes write an outbox row in the
   same transaction; a relay publishes to JetStream with `Nats-Msg-Id` for de-duplication,
-  woken by `LISTEN/NOTIFY`. Today a crash between commit and publish loses the event (flows,
-  search index, webhooks); with the outbox it cannot.
+  woken in process after commit, with a poll fallback. Today a crash between commit and publish
+  loses the event (flows, search index, webhooks); with the outbox it cannot.
 - **Durable work on Postgres.** Outbox, jobs, bulk work and flow steps share one `SKIP LOCKED`
   queue family, transactional with the business write. No separate workflow server (Temporal,
   Restate) — Restate's license is not OSS, and both add a stateful service.
