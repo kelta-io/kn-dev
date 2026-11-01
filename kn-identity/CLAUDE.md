@@ -77,7 +77,7 @@ Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords
   `identity.kv.timeout-ms`, the settings layers call by `wiring::SETTINGS_CALL_TIMEOUT`.
 - **Settings change only in `ConfigChanged` handlers** (`wiring::dispatcher`). `identity.*`
   definitions live in `package/platform/setting-definitions.json`; the protocol copy is
-  kn-protocol `packages/identity/platform/setting-definitions.json`. Change both together.
+  kn-protocol `packages/system-modules/kn-identity/platform/setting-definitions.json`. Change both together.
 - **Add a route**: `routes::table()` (public) or `internal::table()` (internal), then accept the
   `route_table` snapshot (`cargo insta review`). No route under `/api`; no catch-all.
 - **Add a migration**: `crates/kn-identity/migrations/<head + 1>_<description>.sql`, the
