@@ -1,0 +1,28 @@
+# NATS KV buckets
+
+Three buckets, one per kind of state, so a flood of anonymous authorization requests fills only
+`KN_IDENTITY_PENDING`. NATS ≥ 2.11 (`allow_msg_ttl`), history 1, file storage. Keys hold hashes,
+never a raw id, code or token. `kn migrate`'s `provision-identity-buckets` step creates them;
+`serve`'s `bucket check` keeps the process not ready until they exist.
+
+| Bucket | Key | Per-key TTL | `max_age` | `max_bytes` |
+|---|---|---|---|---|
+| `KN_IDENTITY_PENDING` | `p.<sha256(request id)>` | `identity.authorize.pending-ttl-seconds` | 3600 s | 64 MiB |
+| `KN_IDENTITY_CODES` | `c.<sha256(code)>` | 300 s issued; the client's longest token lifetime once redeemed | 86400 s | 64 MiB |
+| `KN_IDENTITY_SESSIONS` | `u.<tenantId>.<userId>.<sha256(id)>` | `identity.session.max-age-seconds` | 2592000 s | 256 MiB |
+
+`max_bytes` is the default of `identity.stream.<slug>.max-bytes`. The migrate step uses the
+defaults in Phase 1: kn-identity's definitions are not yet installable into core's settings
+tables, so no other value can be set (deviation recorded in the spec).
+
+Rules for every call (`store::kv`):
+
+- **Expiry is in the value.** Every value carries `expiresAt`; a read past it is a miss. The NATS
+  TTL is cleanup only.
+- **Single use is a purge at the revision read** (`KV-Operation: PURGE`, `Nats-Rollup: sub`,
+  `Nats-Expected-Last-Subject-Sequence`, a `Nats-TTL` on the marker), never a plain delete.
+- **Code redemption** is a compare-and-swap publish with `Nats-Expected-Last-Subject-Sequence`
+  and a new `Nats-TTL`; a wrong sequence means another request won.
+- **Timeouts**: every call is bounded by `identity.kv.timeout-ms`. A failure or timeout answers
+  `503` and never signs anyone in or issues a token.
+- KV writes are the protocol's own ephemeral state: written directly, not through the outbox.

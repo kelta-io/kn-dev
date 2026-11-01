@@ -1,0 +1,51 @@
+# OIDC provider
+
+Spec: kn-dev `specs/p1/09a-identity-core.md` → OIDC contract. The contract is external
+(ROADMAP Guiding rule 1); kn-protocol `openapi/identity/oidc.yaml` is its machine form.
+
+## Issuer and routes
+
+Each tenant has its own issuer `I = {KELTA_AUTH_ISSUER_URI}/{slug}`. The edge strips the issuer
+base's path, so kn-identity's router serves `/{slug}/…` (`routes::table()`; snapshot
+`src/snapshots/kn_identity__routes__tests__route_table.snap`):
+
+| Route | Module |
+|---|---|
+| `GET I/.well-known/openid-configuration`, and the RFC 8414 path-inserted form | `oidc::discovery` |
+| `GET I/oauth2/jwks` | `oidc::jwks` (the public set; every tenant serves the same set in Phase 1) |
+| `GET`/`POST I/oauth2/authorize` | `oidc::authorize` |
+| `GET`/`POST I/login` | `oidc::signin` |
+| `POST I/oauth2/token` | `oidc::token` |
+| `GET`/`POST I/userinfo` | `oidc::userinfo` |
+| `POST I/auth/direct-login` | `direct` (test only) |
+| `GET`/`POST I/claim`, `POST I/claim-links` | `claim` |
+
+The tenant comes only from the edge's `Kn-Assertion` (`web::resolve`): no assertion, a bad one,
+or a `tid` that is not the URL's tenant is `401`; an unknown or unroutable slug is `404`.
+
+## Authorization endpoint
+
+Checks in spike e's order: request size, then the client and its redirect URI (a `400` page
+until both hold; never a redirect to an unchecked URI), then `response_type=code`, PKCE `S256`
+(required unless a confidential client sets `requirePkce: false`), scope, `prompt`, `max_age`.
+A valid request is stored in `KN_IDENTITY_PENDING` (key: the request id's SHA-256) and the
+browser goes to the sign-in form, or straight back with a code when its session is good
+(`session_user_check`: the user is still `ACTIVE` and the session is newer than its
+`statusChangedAt`).
+
+## Token endpoint
+
+`grant_type=authorization_code` only. Client authentication: `none` for public clients;
+`client_secret_basic` or `client_secret_post` for confidential ones, as the client lists, against
+the HMAC in `identity.client_secret` (constant-time compare). Redemption runs under the user
+lock: the code's KV entry moves `issued` → `redeemed` by compare-and-swap; a reuse or a lost
+race revokes the grant (`identity.grant` by `code_hash`) and answers `invalid_grant`. A code
+older than 300 s, from a purged session, or of a user whose status changed after the session is
+`invalid_grant`.
+
+## Tokens and userinfo
+
+RS256 compact JWS. The access token has `typ: at+jwt`, `aud` `I/api` (client `apiAccess`) or
+`I/userinfo`, `client_id`, the scope as an array and today's tenant and user claims; the ID
+token adds the client's `idTokenClaims`. Userinfo verifies the bearer (issuer, audience, `typ`,
+expiry, the grant still live in Postgres) and reads the user by email from core.

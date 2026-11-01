@@ -1,0 +1,83 @@
+//! kn-identity's public router (rule 7).
+//!
+//! Every public route is added in [`table`], through `kn_service::Routes`, so the snapshot below
+//! lists the full table the public listener serves. Accept a deliberate change with
+//! `cargo insta review`.
+//!
+//! The edge forwards every request under the issuer base here with the base's path stripped, so
+//! each route is `/{slug}/…` (spec p1/09a → Topology 1). Each handler resolves the tenant from
+//! the edge's `Kn-Assertion` and the slug first ([`crate::web::resolve`]). The public listener
+//! serves no `/internal/**` route ([`crate::internal`]).
+
+use kn_service::{RouteEntry, Routes};
+
+use crate::oidc::{authorize, signin, token, userinfo};
+use crate::web::AppState;
+use crate::{claim, direct, oidc};
+
+fn table(routes: Routes<AppState>) -> Routes<AppState> {
+    routes
+        .get("/{slug}/.well-known/openid-configuration", oidc::discovery)
+        .get("/{slug}/.well-known/oauth-authorization-server", oidc::discovery)
+        .get("/{slug}/oauth2/jwks", oidc::jwks)
+        .get("/{slug}/oauth2/authorize", authorize::get)
+        .post("/{slug}/oauth2/authorize", authorize::post)
+        .get("/{slug}/login", signin::page)
+        .post("/{slug}/login", signin::submit)
+        .post("/{slug}/oauth2/token", token::token)
+        .get("/{slug}/userinfo", userinfo::userinfo)
+        .post("/{slug}/userinfo", userinfo::userinfo)
+        .post("/{slug}/auth/direct-login", direct::direct_login)
+        .get("/{slug}/claim", claim::page)
+        .post("/{slug}/claim", claim::redeem)
+        .post("/{slug}/claim-links", claim::mint_route)
+}
+
+/// The public routes over `state`.
+pub fn routes(state: AppState) -> Routes {
+    table(Routes::new()).with_state(state)
+}
+
+/// The public route table.
+pub fn route_table() -> Vec<RouteEntry> {
+    table(Routes::new()).table().to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_service::{Process, check_no_wildcard_under_api};
+
+    fn listener_table() -> Vec<kn_service::RouteEntry> {
+        let mut table = Process::new(crate::BUILD).route_table();
+        table.extend(super::route_table());
+        table
+    }
+
+    #[test]
+    fn route_table() {
+        let lines: Vec<String> = listener_table().iter().map(ToString::to_string).collect();
+        insta::assert_snapshot!(lines.join("\n"));
+    }
+
+    #[test]
+    fn no_wildcard_under_api() {
+        let allowed: &[&str] = &[];
+        if let Err(offending) = check_no_wildcard_under_api(&listener_table(), allowed) {
+            panic!("catch-all routes under /api shadow specific routes: {offending:?}");
+        }
+    }
+
+    /// Spec p1/09a → Internal calls: the public listener serves no `/internal/**` route.
+    #[test]
+    fn public_listener_serves_no_internal_route() {
+        let internal: Vec<_> = super::route_table()
+            .into_iter()
+            .filter(|e| e.path.starts_with("/internal"))
+            .collect();
+        assert!(internal.is_empty(), "{internal:?}");
+        assert!(
+            super::route_table().iter().all(|e| e.path.starts_with("/{slug}/")),
+            "every public route is under the tenant issuer"
+        );
+    }
+}

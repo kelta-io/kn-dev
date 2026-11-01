@@ -1,0 +1,151 @@
+//! kn-identity: the per-tenant OIDC provider of Kelta Next (spec p1/09a). It serves discovery,
+//! the key set, the authorization code flow with PKCE, the sign-in form, userinfo, claim links
+//! and (test only) direct login under each tenant's issuer, and keeps its own schema `identity`
+//! and three KV buckets. It reads core only through core's internal API.
+//!
+//! [`service`] is the one wiring of the service, used by the split binary (`kn-identity serve`,
+//! [`cli`]) and by the all-in-one `kn` binary in kn-dev.
+
+pub mod claim;
+pub mod cli;
+pub mod clients;
+pub mod config;
+pub mod core_client;
+pub mod direct;
+pub mod internal;
+pub mod keys;
+pub mod migrate;
+pub mod oidc;
+pub mod pages;
+pub mod password;
+pub mod registry;
+pub mod routes;
+pub mod session;
+pub mod settings;
+pub mod store;
+pub mod util;
+pub mod web;
+pub mod wiring;
+
+#[cfg(test)]
+mod it;
+#[cfg(test)]
+mod testing;
+
+use std::sync::Arc;
+
+use kn_config::{Bootstrap, Live};
+use kn_db::{Db, DbOptions};
+use kn_nats::{Nats, NatsOptions};
+use kn_service::assertion::{AssertionKeys, Verifier};
+use kn_service::{BoxError, BuildInfo, Service};
+use kn_settings::{HttpLayers, Settings};
+
+use crate::config::{IdentityConfig, Topology};
+use crate::core_client::HttpCore;
+use crate::pages::Pages;
+use crate::password::Hasher;
+use crate::registry::Tenants;
+use crate::settings::{IdentitySettings, PREFIXES, fallback_registry};
+use crate::store::kv::{KvStore, NatsKv};
+use crate::util::SystemClock;
+use crate::web::Identity;
+
+/// The service's name in a process.
+pub const SERVICE_NAME: &str = "identity";
+
+/// The services the split binary runs.
+pub const SERVICE_NAMES: &[&str] = &[SERVICE_NAME];
+
+/// The `aud` of the edge's assertions to kn-identity (spec 06 Caller identity contract).
+pub const AUDIENCE: &str = "kn-identity";
+
+/// The split binary.
+pub const BUILD: BuildInfo = BuildInfo {
+    name: "kn-identity",
+    version: env!("CARGO_PKG_VERSION"),
+};
+
+/// Builds the identity service. `binary` names the NATS connection; `migrate_command` is what a
+/// schema or bucket that is behind tells the operator to run.
+///
+/// In the split topology the internal route runs on its own listener
+/// (`KN_IDENTITY_INTERNAL_PORT`). In the all-in-one binary it joins the process's listener, next
+/// to core's `/internal/**` routes, and a set port also starts the separate listener.
+pub fn service(
+    bootstrap: &Bootstrap,
+    identity: &IdentityConfig,
+    topology: Topology,
+    binary: &'static str,
+    migrate_command: &'static str,
+) -> Result<Service, BoxError> {
+    let db = Db::connect(&bootstrap.database, DbOptions::default())?;
+    let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
+    let layers = HttpLayers::new(
+        &identity.core_url,
+        bootstrap.internal_token.clone(),
+        PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
+        wiring::SETTINGS_CALL_TIMEOUT,
+    )?;
+    let settings = IdentitySettings::new(Settings::new(Arc::new(layers), fallback_registry()));
+    let core_timeout = {
+        let settings = settings.clone();
+        Live::from_fn(move || settings.platform().core_timeout())
+    };
+    let core = Arc::new(HttpCore::new(
+        identity.core_url.clone(),
+        bootstrap.internal_token.clone(),
+        core_timeout,
+    )?);
+    let kv_timeout = {
+        let settings = settings.clone();
+        Live::from_fn(move || settings.platform().kv_timeout())
+    };
+    let nats_kv = Arc::new(NatsKv::new(nats.jetstream().clone(), kv_timeout));
+    let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
+    let tenants = Tenants::new(core.clone());
+    if identity.direct_login_allowed {
+        tracing::warn!(
+            target: "security",
+            action = "direct_login.allowed",
+            "KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true: direct login can be enabled by a setting (test installs only)"
+        );
+    }
+    let state = Arc::new(Identity {
+        issuer: identity.issuer.clone(),
+        keys: identity.keys.clone(),
+        hash_key: identity.hash_key.clone(),
+        direct_login_allowed: identity.direct_login_allowed,
+        internal_token: bootstrap.internal_token.clone(),
+        settings: settings.clone(),
+        tenants: tenants.clone(),
+        core,
+        kv: KvStore::new(nats_kv.clone()),
+        db: db.clone(),
+        hasher: Hasher::new(password::default_workers()),
+        verifier: Verifier::new(keys, AUDIENCE),
+        clock: Arc::new(SystemClock),
+        pages: Pages::new(),
+    });
+    let mut routes = routes::routes(state.clone());
+    if topology == Topology::AllInOne {
+        routes = routes.merge(internal::routes(state.clone()))?;
+    }
+    let dispatcher = wiring::dispatcher(&settings, &tenants);
+    let (settings_load, settings_events) = wiring::settings_tasks(nats.clone(), settings.clone(), tenants, dispatcher);
+    let mut service = Service::new(SERVICE_NAME, routes)
+        .timings(wiring::timings(&settings))
+        .startup_task(wiring::schema_check(db.clone(), migrate_command))
+        .startup_task(wiring::bucket_check(nats_kv, migrate_command))
+        .startup_task(settings_load)
+        .background_task(settings_events)
+        .background_task(wiring::claim_link_revocations(state.clone(), nats.clone()))
+        .health_check(wiring::nats_health(nats.clone()));
+    if let Some(port) = identity.internal_port {
+        service = service.background_task(internal::listener(state, port));
+    }
+    for step in wiring::shutdown_steps(db, nats) {
+        service = service.shutdown_step(step);
+    }
+    Ok(service)
+}

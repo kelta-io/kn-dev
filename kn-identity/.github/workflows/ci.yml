@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    with:
+      # The integration tests run on sqlx::test databases with core's and kn-identity's schemas
+      # (spec p1/02 §6), and on NATS 2.11 with JetStream for the KV buckets (spec p1/09a X14).
+      postgres: true
+      nats: true
+    secrets: inherit

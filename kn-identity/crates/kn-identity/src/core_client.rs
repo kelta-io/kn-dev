@@ -1,0 +1,388 @@
+//! Calls to core (spec p1/09a → Internal calls): only spec 06's routes that name kn-identity as
+//! a caller, each with `KN_INTERNAL_TOKEN` and bounded by `identity.core-call.timeout-ms`
+//! (rule 8). kn-identity reads and writes no core table.
+
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use jiff::Timestamp;
+use kn_config::{Live, Secret};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use url::Url;
+use uuid::Uuid;
+
+/// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
+pub const ROUTES: [(&str, &str); 5] = [
+    ("GET", "/internal/tenants"),
+    ("GET", "/internal/tenants/{id}"),
+    ("GET", "/internal/principals/{tenantId}/{userId}"),
+    ("POST", "/internal/users/lookup"),
+    ("POST", "/internal/users/{userId}/logins"),
+];
+
+/// A tenant of `/internal/tenants`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TenantDoc {
+    /// The tenant id.
+    pub id: Uuid,
+    /// Its slug.
+    pub slug: String,
+    /// `PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`.
+    pub status: String,
+    /// When `status` last changed (spec 09b X17).
+    pub status_changed_at: Timestamp,
+}
+
+impl TenantDoc {
+    /// Whether it answers requests (only `ACTIVE`).
+    pub fn is_routable(&self) -> bool {
+        self.status == "ACTIVE"
+    }
+}
+
+#[derive(Deserialize)]
+struct TenantList {
+    tenants: Vec<TenantDoc>,
+}
+
+/// A principal of `/internal/principals/{tenantId}/{userId}`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Principal {
+    /// The user.
+    pub user_id: Uuid,
+    /// The user's tenant.
+    pub tenant_id: Uuid,
+    /// The email.
+    pub email: String,
+    /// `INTERNAL`, `PORTAL`, `SERVICE`.
+    pub user_type: String,
+    /// `ACTIVE`, …
+    pub status: String,
+    /// When `status` last changed.
+    pub status_changed_at: Timestamp,
+    /// The profile.
+    #[serde(default)]
+    pub profile_id: Option<Uuid>,
+    /// The profile's name.
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    /// The display name.
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// The granted system permissions.
+    #[serde(default)]
+    pub system_permissions: Vec<String>,
+    /// The user holds the platform-admin grant.
+    #[serde(default)]
+    pub platform_admin: bool,
+}
+
+impl Principal {
+    /// `ACTIVE` and `INTERNAL`.
+    pub fn is_active_internal(&self) -> bool {
+        self.status == "ACTIVE" && self.user_type == "INTERNAL"
+    }
+
+    /// Whether it holds `permission`.
+    pub fn has(&self, permission: &str) -> bool {
+        self.system_permissions.iter().any(|p| p == permission)
+    }
+
+    /// The display name, or the email when there is none.
+    pub fn name(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.email)
+    }
+}
+
+/// A match of `POST /internal/users/lookup`: an `ACTIVE`, non-service user.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginMatch {
+    /// The user.
+    pub user_id: Uuid,
+    /// The email.
+    pub email: String,
+    /// The profile.
+    #[serde(default)]
+    pub profile_id: Option<Uuid>,
+    /// The profile's name.
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    /// `INTERNAL` or `PORTAL`.
+    pub user_type: String,
+    /// The display name.
+    pub display_name: String,
+    /// When `status` last changed.
+    pub status_changed_at: Timestamp,
+}
+
+/// Why a call failed.
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    /// `404`.
+    #[error("not found")]
+    NotFound,
+    /// Unreachable, over the timeout, or any other answer: `503`, never a guess.
+    #[error("core unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// The calls kn-identity makes to core. [`HttpCore`] in production; a stub in tests.
+pub trait CoreApi: Send + Sync + 'static {
+    /// `GET /internal/tenants`.
+    fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>>;
+    /// `GET /internal/tenants/{id}`.
+    fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CoreError>>;
+    /// `GET /internal/principals/{tenantId}/{userId}`.
+    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>>;
+    /// `POST /internal/users/lookup` `{tenantId, login}`.
+    fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>>;
+    /// `POST /internal/users/{userId}/logins` `{tenantId}`.
+    fn record_login(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<(), CoreError>>;
+}
+
+/// Core over HTTP.
+pub struct HttpCore {
+    client: reqwest::Client,
+    base: Url,
+    token: Secret<String>,
+    timeout: Live<Duration>,
+}
+
+impl std::fmt::Debug for HttpCore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpCore")
+            .field("base", &self.base.as_str())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The failure counter's name (Q16).
+pub const FAILURES_METRIC: &str = "identity_core_call_failures_total";
+
+impl HttpCore {
+    /// A client of core at `base` (`KN_CORE_URL`), every call bounded by `timeout`.
+    pub fn new(base: Url, token: Secret<String>, timeout: impl Into<Live<Duration>>) -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            // The per-call timeout below is the live setting; this one is its ceiling.
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            client,
+            base,
+            token,
+            timeout: timeout.into(),
+        })
+    }
+
+    fn url(&self, path: &str) -> Result<Url, CoreError> {
+        self.base.join(path).map_err(|e| CoreError::Unavailable(e.to_string()))
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder, route: &'static str) -> Result<bytes::Bytes, CoreError> {
+        let request = request.header("authorization", format!("Bearer {}", self.token.expose()));
+        let call = async {
+            let response = request
+                .send()
+                .await
+                .map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            match response.status().as_u16() {
+                200..=299 => response
+                    .bytes()
+                    .await
+                    .map_err(|e| CoreError::Unavailable(e.to_string())),
+                404 => Err(CoreError::NotFound),
+                status => Err(CoreError::Unavailable(format!("status {status}"))),
+            }
+        };
+        let result = match tokio::time::timeout(self.timeout.get(), call).await {
+            Ok(result) => result,
+            Err(_) => Err(CoreError::Unavailable("timed out".to_owned())),
+        };
+        if let Err(CoreError::Unavailable(error)) = &result {
+            tracing::warn!(route, %error, metric = FAILURES_METRIC, "core call failed");
+        }
+        result
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str, route: &'static str) -> Result<T, CoreError> {
+        let bytes = self.send(self.client.get(self.url(path)?), route).await?;
+        serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+    }
+
+    async fn post(&self, path: &str, body: serde_json::Value, route: &'static str) -> Result<bytes::Bytes, CoreError> {
+        let request = self
+            .client
+            .post(self.url(path)?)
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        self.send(request, route).await
+    }
+}
+
+impl CoreApi for HttpCore {
+    fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>> {
+        Box::pin(async move {
+            let list: TenantList = self.get("/internal/tenants", ROUTES[0].1).await?;
+            Ok(list.tenants)
+        })
+    }
+
+    fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CoreError>> {
+        Box::pin(async move { self.get(&format!("/internal/tenants/{id}"), ROUTES[1].1).await })
+    }
+
+    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>> {
+        Box::pin(async move {
+            self.get(&format!("/internal/principals/{tenant}/{user}"), ROUTES[2].1)
+                .await
+        })
+    }
+
+    fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "tenantId": tenant, "login": login });
+            let bytes = self.post("/internal/users/lookup", body, ROUTES[3].1).await?;
+            serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+        })
+    }
+
+    fn record_login(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "tenantId": tenant });
+            self.post(&format!("/internal/users/{user}/logins"), body, ROUTES[4].1)
+                .await
+                .map(drop)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::body::Bytes as Body;
+    use axum::extract::{Request, State};
+    use axum::routing::any;
+
+    use super::*;
+
+    type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
+
+    async fn record(State(seen): State<Seen>, request: Request) -> axum::response::Response {
+        let method = request.method().to_string();
+        let path = request.uri().path().to_owned();
+        let body = axum::body::to_bytes(request.into_body(), 1 << 16)
+            .await
+            .unwrap_or_default();
+        seen.lock()
+            .unwrap()
+            .push((method, path.clone(), String::from_utf8_lossy(&body).into_owned()));
+        let answer = if path == "/internal/tenants" {
+            r#"{"tenants":[]}"#.to_owned()
+        } else if path.starts_with("/internal/tenants/") {
+            r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
+        } else if path.starts_with("/internal/principals/") {
+            r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":"a@x.test","userType":"INTERNAL","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","systemPermissions":[],"platformAdmin":false}"#.to_owned()
+        } else if path == "/internal/users/lookup" {
+            r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
+        } else {
+            return axum::response::IntoResponse::into_response(axum::http::StatusCode::NO_CONTENT);
+        };
+        axum::response::Response::new(axum::body::Body::from(Body::from(answer)))
+    }
+
+    async fn serve(router: Router) -> Url {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        Url::parse(&format!("http://{address}")).unwrap()
+    }
+
+    fn pattern_of(path: &str) -> String {
+        path.split('/')
+            .enumerate()
+            .map(|(i, part)| {
+                if Uuid::parse_str(part).is_ok() {
+                    match (path.starts_with("/internal/principals/"), i) {
+                        (true, 3) => "{tenantId}",
+                        (true, _) => "{userId}",
+                        (false, 3) if path.starts_with("/internal/users/") => "{userId}",
+                        _ => "{id}",
+                    }
+                    .to_owned()
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    /// C21: the client's routes are exactly the Internal calls table.
+    #[tokio::test]
+    async fn calls_only_spec_06_routes() {
+        let seen: Seen = Arc::default();
+        let url = serve(Router::new().fallback(any(record)).with_state(seen.clone())).await;
+        let core = HttpCore::new(url, Secret::new("t".repeat(32)), Duration::from_secs(5)).unwrap();
+        let (t, u) = (Uuid::now_v7(), Uuid::now_v7());
+        core.tenants().await.unwrap();
+        core.tenant(t).await.unwrap();
+        core.principal(t, u).await.unwrap();
+        core.lookup(t, "a@x.test").await.unwrap();
+        core.record_login(t, u).await.unwrap();
+        let called: BTreeSet<(String, String)> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(m, p, _)| (m.clone(), pattern_of(p)))
+            .collect();
+        let table: BTreeSet<(String, String)> =
+            ROUTES.iter().map(|(m, p)| ((*m).to_owned(), (*p).to_owned())).collect();
+        assert_eq!(called, table);
+    }
+
+    /// C23: `/logins` sends the tenant id only.
+    #[tokio::test]
+    async fn logins_sends_tenant_id_only() {
+        let seen: Seen = Arc::default();
+        let url = serve(Router::new().fallback(any(record)).with_state(seen.clone())).await;
+        let core = HttpCore::new(url, Secret::new("t".repeat(32)), Duration::from_secs(5)).unwrap();
+        let (t, u) = (Uuid::now_v7(), Uuid::now_v7());
+        core.record_login(t, u).await.unwrap();
+        let body: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0].2).unwrap();
+        assert_eq!(body, serde_json::json!({ "tenantId": t }));
+    }
+
+    /// Rule 8: a core that never answers is a timeout, not a hang.
+    #[tokio::test]
+    async fn every_call_has_a_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        // Accepts and never answers.
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let url = Url::parse(&format!("http://{address}")).unwrap();
+        let core = HttpCore::new(url, Secret::new("t".repeat(32)), Duration::from_millis(100)).unwrap();
+        let (t, u) = (Uuid::now_v7(), Uuid::now_v7());
+        let started = std::time::Instant::now();
+        assert!(matches!(core.tenants().await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.principal(t, u).await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.lookup(t, "x").await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.record_login(t, u).await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.tenant(t).await, Err(CoreError::Unavailable(_))));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+}

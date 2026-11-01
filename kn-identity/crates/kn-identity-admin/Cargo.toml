@@ -1,0 +1,39 @@
+[package]
+name = "kn-identity-admin"
+description = "Kelta Next identity's one-shot admin commands: `kn bootstrap` and `kn identity-client-secret` (spec p1/09a → Bootstrap, Clients). Only the all-in-one `kn` binary links it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+core-authz.workspace = true
+core-identity-data.workspace = true
+core-metadata.workspace = true
+core-outbox.workspace = true
+core-tenancy.workspace = true
+jiff.workspace = true
+kn-config.workspace = true
+kn-core.workspace = true
+kn-db.workspace = true
+kn-identity.workspace = true
+kn-outbox.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+kn-telemetry.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+kn-db = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true

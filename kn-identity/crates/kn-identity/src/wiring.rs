@@ -1,0 +1,240 @@
+//! The service's lifecycle parts, wired explicitly in [`crate::service`] (rule 6): the settings
+//! and tenant registry load, the config subscription (rule 3), the startup checks, the health
+//! check and the shutdown steps.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use kn_config::Live;
+use kn_db::Db;
+use kn_db::migrate::check_schema;
+use kn_nats::config::{ConfigDispatcher, ConfigSubscription};
+use kn_nats::{BroadcastSettings, Nats};
+use kn_service::{
+    BackgroundTask, BoxError, HealthCheck, HealthStatus, ShutdownPhase, ShutdownStep, StartupTask, Timings,
+};
+use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, View};
+use tokio_util::sync::CancellationToken;
+
+use crate::registry::{TENANTS, Tenants};
+use crate::settings::IdentitySettings;
+use crate::store::kv::NatsKv;
+use crate::web::AppState;
+
+/// The startup task that loads the settings and the tenant registry.
+pub const SETTINGS_LOAD: &str = "settings load";
+/// The background task that applies config events.
+pub const SETTINGS_EVENTS: &str = "settings events";
+/// The startup task that checks the schema is at head.
+pub const SCHEMA_CHECK: &str = "schema check";
+/// The startup task that checks the KV buckets exist.
+pub const BUCKET_CHECK: &str = "bucket check";
+/// The background task that revokes claim links on principal changes.
+pub const CLAIM_LINK_REVOCATIONS: &str = "claim-link revocations";
+/// The config broadcast consumer's name.
+pub const CONFIG_CONSUMER: &str = "kn-identity-config";
+/// The bound of each call to core's settings layers endpoint (rule 8).
+pub const SETTINGS_CALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+const NATS_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn millis(view: &View, key: &str, fallback: Duration) -> Duration {
+    view.millis_or(key, fallback)
+}
+
+/// The lifecycle timings, read live from the `service.*` settings.
+pub fn timings(settings: &IdentitySettings) -> Live<Timings> {
+    let settings = settings.settings().clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        let d = Timings::default();
+        Timings {
+            drain_delay: millis(&view, "service.shutdown.drain-delay-ms", d.drain_delay),
+            shutdown_deadline: millis(&view, "service.shutdown.deadline-ms", d.shutdown_deadline),
+            health_check_timeout: millis(&view, "service.health.check-timeout-ms", d.health_check_timeout),
+            backoff_initial: millis(&view, "service.startup.backoff-initial-ms", d.backoff_initial),
+            backoff_max: millis(&view, "service.startup.backoff-max-ms", d.backoff_max),
+        }
+    })
+}
+
+fn broadcast(settings: &IdentitySettings) -> Live<BroadcastSettings> {
+    let settings = settings.settings().clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        let d = BroadcastSettings::default();
+        BroadcastSettings {
+            idle_heartbeat: millis(&view, "events.broadcast.idle-heartbeat-ms", d.idle_heartbeat),
+            subscribe_retry: millis(&view, "events.subscribe.retry-ms", d.subscribe_retry),
+        }
+    })
+}
+
+fn backstop(settings: &IdentitySettings) -> Live<Duration> {
+    let settings = settings.settings().clone();
+    Live::from_fn(move || settings.platform().seconds_or(BACKSTOP_KEY, BACKSTOP_DEFAULT))
+}
+
+/// Applies `service.log-filter` and `telemetry.traces.sample-ratio`.
+pub fn push_telemetry(settings: &IdentitySettings) {
+    let Some(controls) = kn_telemetry::controls() else {
+        return;
+    };
+    let view = settings.settings().platform();
+    if let Ok(filter) = view.get::<String>("service.log-filter")
+        && let Err(error) = controls.set_log_filter(&filter)
+    {
+        tracing::warn!(%error, "service.log-filter not applied");
+    }
+    if let Ok(ratio) = view.get::<f64>("telemetry.traces.sample-ratio") {
+        controls.set_sample_ratio(ratio);
+    }
+}
+
+/// The config handlers (rule 3): the tenant registry on `tenants`, the settings on every
+/// settings name.
+pub fn dispatcher(settings: &IdentitySettings, tenants: &Tenants) -> ConfigDispatcher {
+    let registry = tenants.clone();
+    let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
+        let registry = registry.clone();
+        async move {
+            registry.apply(&delivery).await?;
+            Ok(())
+        }
+    });
+    for name in CONFIG_NAMES {
+        let settings = settings.clone();
+        dispatcher = dispatcher.on(name, move |delivery| {
+            let settings = settings.clone();
+            async move {
+                settings.apply(&delivery).await?;
+                push_telemetry(&settings);
+                Ok(())
+            }
+        });
+    }
+    dispatcher
+}
+
+type Slot = Arc<Mutex<Option<ConfigSubscription>>>;
+
+/// The settings load (subscribe first, then load the registry and the settings) and the task
+/// that applies config events after it.
+pub fn settings_tasks(
+    nats: Nats,
+    settings: IdentitySettings,
+    tenants: Tenants,
+    dispatcher: ConfigDispatcher,
+) -> (StartupTask, BackgroundTask) {
+    let slot: Slot = Arc::new(Mutex::new(None));
+    let subscribed = CancellationToken::new();
+    let load = {
+        let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
+        StartupTask::new(SETTINGS_LOAD, move || {
+            let (slot, subscribed, settings, tenants, nats, dispatcher) = (
+                slot.clone(),
+                subscribed.clone(),
+                settings.clone(),
+                tenants.clone(),
+                nats.clone(),
+                dispatcher.clone(),
+            );
+            async move {
+                // A retry after a failed load keeps the subscription it already made.
+                let missing = slot.lock().unwrap_or_else(PoisonError::into_inner).is_none();
+                if missing {
+                    let subscription = dispatcher
+                        .subscribe(&nats, CONFIG_CONSUMER, broadcast(&settings), &subscribed)
+                        .await?;
+                    *slot.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some(subscription.with_backstop(backstop(&settings)));
+                }
+                tenants.load().await?;
+                settings.settings().load().await?;
+                settings.observe();
+                push_telemetry(&settings);
+                Ok::<(), BoxError>(())
+            }
+        })
+    };
+    let run = BackgroundTask::critical(SETTINGS_EVENTS, move |cancel| {
+        let (slot, subscribed) = (slot.clone(), subscribed.clone());
+        async move {
+            let _stop = subscribed.drop_guard();
+            let subscription = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+            match subscription {
+                Some(subscription) => {
+                    subscription.run(cancel).await;
+                    Ok(())
+                }
+                None => Err(BoxError::from("the settings subscription was not made")),
+            }
+        }
+    });
+    (load, run)
+}
+
+/// The schema is at head (serve never migrates).
+pub fn schema_check(db: Db, migrate_command: &'static str) -> StartupTask {
+    StartupTask::new(SCHEMA_CHECK, move || {
+        let db = db.clone();
+        async move {
+            check_schema(&db, &crate::migrate::migrations(), migrate_command).await?;
+            Ok(())
+        }
+    })
+}
+
+/// The KV buckets exist (serve never creates them).
+pub fn bucket_check(kv: Arc<NatsKv>, migrate_command: &'static str) -> StartupTask {
+    StartupTask::new(BUCKET_CHECK, move || {
+        let kv = kv.clone();
+        async move {
+            kv.check().await.map_err(|e| {
+                BoxError::from(format!(
+                    "KV buckets missing or unreachable: run `{migrate_command}` ({e})"
+                ))
+            })
+        }
+    })
+}
+
+/// Claim-link revocation (restartable: each start sweeps first, the reconnect and gap rule).
+pub fn claim_link_revocations(state: AppState, nats: Nats) -> BackgroundTask {
+    BackgroundTask::restartable(CLAIM_LINK_REVOCATIONS, move |cancel| {
+        let (state, nats) = (state.clone(), nats.clone());
+        async move {
+            crate::claim::run_revocations(&state, nats.jetstream(), cancel)
+                .await
+                .map_err(BoxError::from)
+        }
+    })
+}
+
+/// NATS is connected.
+pub fn nats_health(nats: Nats) -> HealthCheck {
+    HealthCheck::new("nats", move || {
+        let connected = nats.is_connected();
+        async move {
+            if connected {
+                HealthStatus::Up
+            } else {
+                HealthStatus::OutOfService
+            }
+        }
+    })
+}
+
+/// Drain NATS, then close the pool.
+pub fn shutdown_steps(db: Db, nats: Nats) -> [ShutdownStep; 2] {
+    [
+        ShutdownStep::new("nats", ShutdownPhase::Messaging, move || async move {
+            if let Err(error) = nats.drain(NATS_DRAIN_TIMEOUT).await {
+                tracing::warn!(%error, "NATS drain failed");
+            }
+        }),
+        ShutdownStep::new("database pool", ShutdownPhase::Storage, move || async move {
+            db.close().await;
+        }),
+    ]
+}

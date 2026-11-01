@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign In — Kelta Platform</title>
+<style>{{ style|safe }}</style>
+</head>
+<body>
+<main>
+<h1>Sign In</h1>
+{% if expired %}<div class="alert-warning" role="alert">Your sign-in page expired. Please sign in again.</div>{% endif %}
+{% if failed %}<div class="alert-error" role="alert">Invalid email or password. Please try again.</div>{% endif %}
+<form method="post" action="{{ action }}">
+<input type="hidden" name="auth_request" value="{{ auth_request }}">
+<input type="hidden" name="authorize_url" value="{{ authorize_url }}">
+<label for="username">Email or username</label>
+<input id="username" name="username" type="text" autocomplete="username" value="{{ login_hint }}" required autofocus>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button id="submit" type="submit" class="btn-primary">Sign In</button>
+</form>
+</main>
+</body>
+</html>
