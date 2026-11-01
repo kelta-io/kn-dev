@@ -125,6 +125,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_AVAILABILITY"
     ],
@@ -150,8 +151,11 @@
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/listener/AvailabilityEventListener.java:176"
     ],
+    "carriedOn": [
+      "kelta.trigger"
+    ],
     "streams": [
-      "KELTA_AVAILABILITY"
+      "KELTA_TRIGGERS"
     ],
     "noStream": false,
     "inClaudeMdTable": false,
@@ -200,6 +204,9 @@
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:458"
     ],
+    "carriedOn": [
+      "kelta.cerbos.policies.changed"
+    ],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -240,6 +247,9 @@
     ],
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/listener/ChatConversationHook.java:60"
+    ],
+    "carriedOn": [
+      "kelta.chat.conversation"
     ],
     "streams": [
       "KELTA_CHAT"
@@ -282,6 +292,9 @@
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/listener/ChatMessageHook.java:110"
     ],
+    "carriedOn": [
+      "kelta.chat.message"
+    ],
     "streams": [
       "KELTA_CHAT"
     ],
@@ -307,6 +320,7 @@
     ],
     "subscribers": [],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -382,6 +396,9 @@
       "kelta-worker/src/main/java/io/kelta/worker/listener/ValidationRuleRefreshHook.java:136",
       "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:272"
     ],
+    "carriedOn": [
+      "kelta.config.collection.changed"
+    ],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -428,6 +445,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -474,6 +492,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -500,6 +519,7 @@
     ],
     "subscribers": [],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -537,6 +557,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -583,6 +604,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -633,6 +655,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -670,6 +693,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -711,6 +735,9 @@
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/module/ModuleConfigEventPublisher.java:45"
     ],
+    "carriedOn": [
+      "kelta.config.module.changed"
+    ],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -736,6 +763,7 @@
     ],
     "subscribers": [],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -761,6 +789,7 @@
     ],
     "subscribers": [],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -798,6 +827,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -835,6 +865,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -872,6 +903,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -897,6 +929,7 @@
     ],
     "subscribers": [],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],
@@ -922,6 +955,7 @@
     ],
     "subscribers": [],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_EVENTS"
     ],
@@ -959,6 +993,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_PRESENCE"
     ],
@@ -1050,6 +1085,9 @@
       "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:258",
       "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:482"
     ],
+    "carriedOn": [
+      "kelta.record.changed"
+    ],
     "streams": [
       "KELTA_RECORDS"
     ],
@@ -1089,6 +1127,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_TRIGGERS"
     ],
@@ -1117,6 +1156,10 @@
     "subscribers": [],
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/service/telehealth/LiveKitWebhookService.java:157"
+    ],
+    "carriedOn": [
+      "kelta.trigger",
+      "kelta.video.session"
     ],
     "streams": [
       "KELTA_VIDEO_SESSION"
@@ -1151,6 +1194,7 @@
       }
     ],
     "eventTypeSites": [],
+    "carriedOn": [],
     "streams": [
       "KELTA_CONFIG"
     ],

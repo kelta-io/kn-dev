@@ -632,6 +632,8 @@ new.
   `kelta.availability.matched` is an `eventType` on `kelta.trigger.<tenantId>.availability`, so
   its stream is `KELTA_TRIGGERS`, not `KELTA_AVAILABILITY`. Add a `disposition` field to each
   of the 35 items from Appendix A, and move the module-owned subjects to their module rows.
+  (follow-up 2026-11-01) The generated file gets no `disposition` field, because the next
+  regeneration would wipe it; Appendix A already records each subject's disposition.
 - **Q16. Writes outside the engine.** Some services write rows with direct SQL (for example
   login timestamps and token tables); today those writes emit no event. *Recommendation:* keep
   that. A slice whose direct write has a consumer must call `core_outbox::emit_record_changed`

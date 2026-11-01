@@ -12,7 +12,7 @@
     "modules": 17,
     "nats-subjects": 35,
     "permissions": 36,
-    "properties": 350,
+    "properties": 448,
     "quotas": 16,
     "scheduled-jobs": 25,
     "system-collections": 95,
@@ -71,13 +71,14 @@
         "kelta-worker/src/main/resources/application.yml"
       ],
       "byDeclaredIn": {
-        "config-file": 269,
+        "config-file": 364,
         "configuration-properties-prefix": 11,
-        "java-only": 70
+        "java-only": 73
       },
       "byNamespace": {
+        "env": 3,
         "kelta": 275,
-        "spring-standard": 75
+        "spring-standard": 170
       }
     },
     "endpoints": {

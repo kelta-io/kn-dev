@@ -162,8 +162,16 @@ schemas and descriptors are not extracted (only `hasDescriptor`).
   - a `createEvent(` event type;
   - a value ending in `.`, `.*` or `.>`.
 - Literals are grouped into a family (trailing `.<id>`, `.*` and `.>` stripped). Each family has
-  `roles`, `publishSites`, `subscribers`, the covering `streams` (NATS wildcard match) and
-  `inClaudeMdTable`.
+  `roles`, `publishSites`, `subscribers`, `carriedOn`, the covering `streams` (NATS wildcard
+  match) and `inClaudeMdTable`.
+- An event type is not a subject. For each `createEvent("kelta…", …)` the extractor finds the
+  `publish…(subject, …)` call that sends the event in the same method: either the call wraps
+  `createEvent`, or it passes the local variable that `createEvent` was assigned to. The
+  subject's constant prefix (constants and a local `subject = PREFIX + …` are followed) gives a
+  family, listed in `carriedOn`.
+- `streams` come from subjects only. A family with subject evidence takes the streams of its
+  own subjects. A family known only as an event type takes the streams of its `carriedOn`
+  subjects. The event-type string is never matched against a stream.
 
 **Cross-check against the CLAUDE.md Messaging table (23 rows).**
 
@@ -178,42 +186,57 @@ schemas and descriptors are not extracted (only `hasDescriptor`).
 
 **False positives and gaps.**
 
-- `kelta.availability.matched` is an event-type string only (`subjectEvidence: false`). Its
-  summary is republished on `kelta.trigger.<tenantId>.availability`.
+- `kelta.availability.matched` is an event-type string only (`subjectEvidence: false`). It is
+  published on `kelta.trigger.<tenantId>.availability`, so `carriedOn` is `kelta.trigger` and
+  its stream is `KELTA_TRIGGERS` (spec p1/05 Q15).
+- `kelta.video.session` is also bridged onto `kelta.trigger.<tenantId>.video.session`.
+  `carriedOn` lists both families; its `streams` stay those of its own subject
+  (`KELTA_VIDEO_SESSION`). Every other literal event type is published on its own family.
+- Event types held in a constant (`createEvent(EVENT_TYPE, …)`) or outside the `kelta.`
+  namespace (`data.export.completed`) are not recorded as event types. Their families come from
+  the subject constants.
+- An event built in one method and published from another has an empty `carriedOn`, and the
+  extractor writes a warning. The current run has none.
 - A prefix constant counts as `publish` even when it is only used to parse a subject. One example
   is `NatsTriggerFlowListener.SUBJECT_PREFIX`.
 - Subjects built entirely at runtime, with no namespace literal, are invisible.
 - Publish and subscribe calls through other APIs (raw `Connection.publish`) are not separated.
 - Payload types are not extracted.
 
-### properties — 350
+### properties — 448
 
 **How.**
 
 - Every `src/main/resources/application*.{yml,properties}` is flattened with PyYAML. Line numbers
   come from the composed node tree, and sequences of mappings become `key[i].sub`.
-- All `kelta.*` keys are kept. A Spring-standard key (`server|spring|management|logging`) is kept
-  only when it binds an env var, because those are deployment knobs.
-- `${ENV:${ENV2:default}}` chains are parsed into `envVars` (203 distinct), `propertyRefs` and
-  `default`. SpEL `#{…}` defaults are kept intact.
+- Every key is kept: `kelta.*` keys and Spring-standard keys
+  (`server|spring|management|logging`), with or without an env var. A Spring key with a literal
+  value (`spring.cloud.gateway.httpclient.connect-timeout: 5000`) is a knob too (spec p1/04
+  A.7).
+- `${ENV:${ENV2:default}}` chains are parsed into `envVars` (203 distinct in config files),
+  `propertyRefs` and `default`. SpEL `#{…}` defaults are kept intact.
 - Java references are attached as `javaRefs`: `@Value` (resolved as a string expression first),
   other `${kelta…}` placeholders, `getProperty("kelta…")` and `@ConditionalOnProperty`.
-- A key that Java reads but no config file declares becomes `declaredIn: java-only` (70), with
-  its code default.
+- A key that Java reads but no config file declares becomes `declaredIn: java-only`, with its
+  code default.
+- Java reads of a bare environment variable become `namespace: env` items keyed by the variable
+  name (`property:<service>:<ENV>`, `declaredIn: java-only`): `@Value("${ENV:…}")` and
+  `System.getenv("ENV")`, `System.getenv().get("ENV")` or `.getOrDefault("ENV", d)`.
 - `@ConfigurationProperties("kelta.x")` becomes a `kelta.x.*` item, `declaredIn:
   configuration-properties-prefix` (11).
 - The packaged `runtime-core/application.properties` is its own service
   (`runtime:runtime-core`). It is inherited by worker, ai, mcp and auth.
 
-**Split.** 269 from config files (194 `kelta`, 75 env-bound Spring keys), 70 java-only, 11
-prefixes. There is no documented expected count.
+**Split.** 364 from config files (194 `kelta`; 170 Spring keys: 75 env-bound, 95 literal), 73
+java-only (70 `kelta` keys, 3 env vars), 11 prefixes. There is no documented expected count.
 
 **Gaps.**
 
 - Fields bound under a `@ConfigurationProperties` prefix are not enumerated unless a config file
   or `@Value` also names them. Read the prefix class.
-- Spring-standard keys without an env var are dropped on purpose. This includes the migrate
-  profile's `spring.flyway.enabled: true`.
+- `@Value` reads of a Spring key (`${spring.datasource.url:}`) are not attached as `javaRefs`.
+- An env var read outside `@Value` and `System.getenv` (for example `Environment.getProperty`
+  with an env name) is not seen. None exists at this SHA.
 - Deployment-only env vars (homelab-argo manifests, docker-compose) are out of scope.
 - The `module:*` and `runtime:*` Java refs are attached to every service that declares the key.
 
