@@ -1,7 +1,9 @@
 # P1.04 — Settings service: definitions, values, precedence, cache + NATS invalidation
 
-> **Status:** ⚪ Draft — revised 2026-11-01 for spec 02's new database and schema conventions
-> (no system tenant, no shared rows, platform tables, `uuid` ids; spec 02 Q16)
+> **Status:** 🟡 Spec reviewed — decided 2026-11-01 by the main Claude session under Craig's delegation ("use your best judgement"): every §5 recommendation accepted, amended by "Review decisions" below.
+> Revised 2026-11-01 for spec 02's new database and schema conventions
+> (no system tenant, no shared rows, platform tables, `uuid` ids; spec 02 Q16). Text changed by
+> the review is marked "(review 2026-11-01)".
 > **Repos:** kn-core, kn-sdk-rust, kn-protocol · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
@@ -33,6 +35,13 @@ process current. It delivers:
     `PlatformTx` reads them. They are not collections. Core loads them into the in-memory
     registry, and tenant requests see them only through that registry and the settings API
     (Cache and invalidation contract).
+- (review 2026-11-01) **Phase 1 builds platform, tier and tenant values only** (Q29 accepted).
+  The resolver and the definition format keep all five scope names and the fixed order. The
+  profile and user parts of this spec stay as the design for when the first setting needs them
+  and are not built in Phase 1: `setting_value.profile_id` / `user_id` and Q26's foreign keys,
+  the user cache and `settings.cache.max-users`, `PUT`/`DELETE /api/me/settings/{key}`, the
+  `profiles` and `users` write paths of `/api/admin/settings`, `/internal/settings/users/{userId}`
+  and the profile part of `PrincipalScopes`. Each is marked "(not in Phase 1, Q29)" below.
 - **`kn-settings`** (kn-sdk-rust): the resolver, the registry and snapshot cache, and the
   `ConfigChanged` handler. Core, kn-edge and kn-identity resolve with this one crate, and core
   uses it to resolve the values it sends modules (Phase 4), so resolution never differs between
@@ -41,17 +50,22 @@ process current. It delivers:
   database loader behind `kn-settings`, the read and write API, and the internal layers endpoint
   that other processes load from.
 - **The core definitions this slice seeds** (§1 Seeded definitions). Slices 01, 02, 03, 05 and 08
-  read them instead of constants (revised 2026-11-01: slice 03 reads the tier and `users.*`
-  defaults, spec 03 Q24).
+  read them instead of constants. (review 2026-11-01) This slice also wires slice 03's kernel:
+  the validator hook that checks `tenants.edition` against the `tier` registry, and the
+  defaults-stage entries that fill `edition` from `tenancy.default-tier` and `users.locale` /
+  `users.timezone` from `users.*.default` (spec 03 Q24, C32).
 - **Appendix A**: a class for every one of the 357 `property:*` items in the inventory (bootstrap,
   setting, credential, module-owned or dropped), with the setting key, scopes, default, owner and
   the slice or phase that introduces it.
 - **Appendix B**: today's tenant setting columns, `settings` JSON keys, feature toggles and other
   settings stores, mapped to setting keys, with the cutover migration (Phase 7).
 
-Gate suites moved: none of the Phase 1 e2e gate. This slice adds the `platform/` drafts in
-`acceptance-drafts/p1-04/` and the "settings precedence" rows of the new-stack-only
-`metadata-contract/` suite (ROADMAP → The metadata contract).
+Gate suites moved: none of the Phase 1 e2e gate. This slice adds the Kelta Next drafts in
+`acceptance-drafts/p1-04/` (kn-acceptance `kn/platform/`; review 2026-11-01) and the
+`setting-values` rows of the new-stack-only `metadata-contract/` suite (ROADMAP → The metadata
+contract): contract items 1, 2, 5 and 6, as for every config collection (§6; review
+2026-11-01: the first draft promised "settings precedence" rows there; precedence is tested in
+`kn/platform/`).
 
 Out of scope, owned elsewhere: the generic settings editor UI (`JsonSchemaForm`, metadata contract
 item 3, Phase 2); MCP and CLI descriptors (item 4, Phase 2); Cedar policies for settings (item 10,
@@ -98,19 +112,20 @@ platform-admin grant (Q23).
 (revised 2026-11-01) Definitions are platform data. They live in the platform table
 `setting_definition` (spec 02 convention 4: RLS enabled and forced, no policy), natural key
 `key`. They are not a package collection: no tenant transaction can read them, and no generic
-CRUD route serves them (Q27). `migrate` writes them in a `PlatformTx`, in a post-migrate step
-(spec 02 migrate contract, step 5) that runs after slice 03's package install, from
-`kn-core/metadata/system/records/setting-definitions.json` with owner `core`. The step follows
-slice 03's apply rule for package records (insert, update when changed, report `ORPHANED`, never
-delete). Module manifests add theirs in Phase 4 (protocol v2 `settingDefinitions[]`) and system
-modules in Phase 1 through Q5. No API writes them. Tenants read them only through the registry
-(Cache and invalidation contract) and the settings API, where every item carries its
+CRUD route serves them (Q27). (review 2026-11-01) They are platform content of core's package,
+`kn-core/metadata/system/platform/setting-definitions.json`, with owner `core`: `migrate`
+applies them once per deployment, in a `PlatformTx`, in slice 03's `load-core-metadata-package`
+step before any tenant install, by spec 03's platform-content apply rule (create, update when
+changed, mark `ORPHANED`, never adopt or delete), with provenance in `package_platform_resource`
+(spec 03 C33). Module manifests add theirs in Phase 4 (protocol v2 `settingDefinitions[]`) and
+system modules in Phase 1 through Q5. No API writes them. Tenants read them only through the
+registry (Cache and invalidation contract) and the settings API, where every item carries its
 definition. The field list below is the definition's shape in packages and in kn-protocol's
 `setting-definition` schema; the columns are in Storage.
 
 | Field | Field type | Rule |
 |---|---|---|
-| `key` | `STRING` ≤ 128, unique | Natural key. Pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*){1,7}$`. The first segment is the namespace. (revised 2026-11-01) The namespaces a package owns are data in that package (`settingNamespaces` in its package manifest), not a list in code. Core's package lists `api`, `audit`, `cache`, `credentials`, `db`, `events`, `flows`, `history`, `jobs`, `modules`, `platform`, `query`, `scripts`, `security`, `service`, `settings`, `telemetry`, `tenancy`, `ui`, `users`. A module's package owns its module id without the `kn-` prefix (`edge.`, `identity.`, `notify.`, …). |
+| `key` | `STRING` ≤ 128, unique | Natural key. Pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*){1,7}$`. The first segment is the namespace. (revised 2026-11-01) The namespaces a package owns are data in that package (`settingNamespaces` in its package manifest), not a list in code. Core's package lists `api`, `audit`, `cache`, `credentials`, `db`, `events`, `flows`, `history`, `jobs`, `metadata` (review 2026-11-01, spec 03 Q16), `modules`, `platform`, `query`, `scripts`, `security`, `service`, `settings`, `telemetry`, `tenancy`, `ui`, `users`. A module's package owns its module id without the `kn-` prefix (`edge.`, `identity.`, `notify.`, …). |
 | `label` | `STRING` ≤ 200 | Required. |
 | `description` | `STRING` ≤ 2000 | |
 | `category` | `STRING` ≤ 100 | Required. Groups settings for search and the editor (`db`, `identity.sessions`, …). |
@@ -149,10 +164,10 @@ step does):
 6. A key that already exists with a different owner is refused (a module cannot take over a core
    key, or another module's key).
 
-A definition its package no longer has is reported `ORPHANED` and stays (slice 03 apply rule:
-nothing is deleted on upgrade). It keeps resolving, so a process still on the previous version
-works during a rolling upgrade. Removing it for good is an explicit kn-core migration, or the
-module's uninstall (Phase 6 removal decisions).
+A definition its package no longer has is reported `ORPHANED` and stays (slice 03
+platform-content apply rule: nothing is deleted on upgrade). It keeps resolving, so a process
+still on the previous version works during a rolling upgrade. Removing it for good is an
+explicit kn-core migration, or the module's uninstall (Phase 6 removal decisions).
 
 ### Value contract (`setting-values` and platform-level values)
 
@@ -184,10 +199,12 @@ module's uninstall (Phase 6 removal decisions).
 A `setting_platform_value` row has the same `key` and `value` rules, `scope` `platform` or
 `tier`, and for `tier` a reference to a `tier` row (Q28).
 
-A write to an existing natural key replaces the value. Every committed write gets a version and
-a `ConfigChanged`: tenant, profile and user values through slice 03's write pipeline (history and
-broadcast come with `kind: config`); platform-level values through the settings write path,
-with the version in a platform version table (Q25) and a `PlatformConfigChanged` event (Q24).
+A write to an existing natural key replaces the value. Every committed write gets a
+`ConfigChanged`: tenant, profile and user values through slice 03's write pipeline, with a
+version (history and broadcast come with `kind: config`); (review 2026-11-01) platform-level
+values through the settings write path, with one platform `ConfigChanged` on
+`kn.config.setting-platform-values.changed` (spec 05 C27, Q24) and no version: their history is
+deferred (Q25).
 
 Write checks, in this order. The `/api/admin/settings` and `/api/me/settings` handlers run
 steps 1–5 before they call the write pipeline. On generic CRUD the route check (slices 08 and
@@ -205,9 +222,10 @@ table below), except that step 6 reports every failing schema keyword in one res
    stored upper case); the profile or user belongs to the caller's tenant (the composite
    foreign key backs this check, Q26).
 6. The value is at most `settings.value-max-bytes` bytes, then passes the schema.
-7. (revised 2026-11-01) The write, its version and its `ConfigChanged` outbox row commit in one
-   transaction: a `TenantTx` through slice 03 stages 10–13 for tenant, profile and user values;
-   a `PlatformTx` for platform-level values (Q24, Q25).
+7. (revised 2026-11-01) The write and its `ConfigChanged` outbox row commit in one
+   transaction: a `TenantTx` through slice 03 stages 10–13 for tenant, profile and user values,
+   with their version; (review 2026-11-01) a `PlatformTx` for platform-level values, which
+   enqueues a platform event (`enqueue_platform`, spec 05 C25) and writes no version (Q25).
 
 ### Storage (kn-core migration `NNNN_settings.sql`)
 
@@ -273,8 +291,8 @@ CREATE TABLE setting_value (
   id          uuid PRIMARY KEY,
   tenant_id   uuid NOT NULL REFERENCES tenant (id), -- ON DELETE RESTRICT (spec 02 Q11)
   scope       text NOT NULL CHECK (scope IN ('tenant','profile','user')),
-  profile_id  uuid,
-  user_id     uuid,
+  profile_id  uuid,                                 -- not in Phase 1 (Q29)
+  user_id     uuid,                                 -- not in Phase 1 (Q29)
   key         text NOT NULL CHECK (char_length(key) <= 128),
   value       jsonb NOT NULL,                       -- JSON null is a value; SQL NULL is never stored
   created_at  timestamptz NOT NULL DEFAULT now(),
@@ -283,8 +301,8 @@ CREATE TABLE setting_value (
   CHECK ((scope = 'profile') = (profile_id IS NOT NULL)),
   CHECK ((scope = 'user')    = (user_id IS NOT NULL)),
   UNIQUE NULLS NOT DISTINCT (tenant_id, scope, profile_id, user_id, key),
-  FOREIGN KEY (tenant_id, profile_id) REFERENCES profile (tenant_id, id),       -- Q26
-  FOREIGN KEY (tenant_id, user_id)    REFERENCES platform_user (tenant_id, id)  -- Q26; table name as slice 03/06 fix it
+  FOREIGN KEY (tenant_id, profile_id) REFERENCES profile (tenant_id, id),       -- Q26; not in Phase 1 (Q29)
+  FOREIGN KEY (tenant_id, user_id)    REFERENCES platform_user (tenant_id, id)  -- Q26; not in Phase 1 (Q29); table name as slice 03/06 fix it
 );
 ```
 
@@ -293,8 +311,10 @@ platform tables, with RLS enabled and forced and no policy, so a `TenantTx` read
 them. `setting_value` is a tenant table with the `tenant_isolation` policy. Its unique index
 leads with `tenant_id`, so a tenant snapshot load is one index range scan.
 
-(revised 2026-11-01) The tier list is data (Q28): adding a tier is a `tier` row, not a
-migration, and `migrate` seeds today's four from core's package (`records/tiers.json`). Seeded
+(revised 2026-11-01) The tier list is data (Q28): today's four are platform content of core's
+package (`platform/tiers.json`, spec 03 C33), applied by `migrate`. (review 2026-11-01) Tiers
+change only through `migrate` until the Phase 2 `tiers` catalog; no API or operator writes a
+`tier` row. Seeded
 `tier` and definition rows get UUIDv7 ids when first inserted and are matched by natural key
 (`code`, `key`) afterwards; no id is a fixed literal (spec 02 C10, C14). Profile and user values
 reference their parent by composite foreign key (spec 02 convention 3, Q26), `ON DELETE
@@ -348,12 +368,12 @@ events, idempotency, local echo); this section adds what is specific to settings
 
 - **How a tenant request sees platform data** (new 2026-11-01). Definitions, platform values,
   tier values and the tier list are platform tables with no policy, so a `TenantTx` reads
-  nothing from them (spec 02 convention 5). A tenant request never reads them from the
-  database. It reads the registry in memory. Core fills the registry in a `PlatformTx`
+  nothing from them (spec 02 convention 5). A tenant request never reads them from the database.
+  It reads the registry in memory. Core fills the registry in a `PlatformTx`
   (`db.begin_platform("settings.registry")`) at startup and again in its config-event handler
-  when a `PlatformConfigChanged` arrives (Q24); that handler is the only code that replaces it
-  (agent guide rule 3). kn-edge and kn-identity fill theirs through the internal layers endpoint, which
-  core answers from its own registry.
+  when a platform `ConfigChanged` for one of its resources arrives (Q24; spec 05 C27); that
+  handler is the only code that replaces it (agent guide rule 3). kn-edge and kn-identity fill
+  theirs through the internal layers endpoint, which core answers from its own registry.
 - **Registry.** Definitions, platform values, tier values and the tier list, in one immutable
   map held by a `ConfigRegistry` (slice 03). A slice 01 startup task subscribes, then loads it
   (core: under `PlatformTx`; kn-edge and kn-identity: through the internal layers endpoint); the
@@ -365,26 +385,29 @@ events, idempotency, local echo); this section adds what is specific to settings
   `cache.backstop-ttl-seconds`. The first lookup for a tenant loads it (core: in that tenant's
   `TenantTx`, from `setting_value` only) with single flight (one query; concurrent lookups wait
   for the same load).
-- **User values.** A `moka` cache keyed by (tenant id, user id): capacity
+- **User values** (not in Phase 1, Q29). A `moka` cache keyed by (tenant id, user id): capacity
   `settings.cache.max-users`, same time to live. A user with no values caches an empty map.
 - **Lookups are memory only.** A hit does no I/O and does not await (latency budget).
 - **Rule 3.** Only two code paths change the caches: `apply(&ConfigDelivery, …)` (slice 03),
   which removes entries or replaces the registry, and the read-through loader, which only fills
   an absent entry. The cache types expose no other mutating method, so a request handler cannot
   change them (a compile-fail test checks this, C9).
-- **Events.** Slice 03's generic `ConfigChanged`, or `PlatformConfigChanged` for platform data
-  (Q24), ids only, enqueued in the write's transaction: by write-pipeline stage 12 for `setting-values`, by the settings write path for
-  platform-level values, by `migrate` for definitions and tiers. The settings handler is bound in
-  `main()` to these subjects. (revised 2026-11-01) Spec 03's `ConfigChanged` always names one
-  tenant, so a change to platform data is a separate `PlatformConfigChanged` event with no
-  tenant (Q24):
+- **Events.** Slice 03's generic `ConfigChanged`, ids only, enqueued in the write's
+  transaction: by write-pipeline stage 12 for `setting-values`, by the settings write path for
+  platform-level values, by `migrate` for definitions and tiers. (review 2026-11-01) There is
+  one `ConfigChanged` type. A change to platform data is a platform event (spec 05 C27):
+  envelope `tenantId` `null`, no `X-Tenant-Id`, subject `kn.config.<resource>.changed`. The
+  settings handler is bound in `main()` to the collections `setting-values` and `tenants` and
+  the platform resources `setting-platform-values`, `setting-definitions` and `tiers` (spec 03
+  C21), and subscribes to `kn.config.<name>.>` for each, which receives both tenant and platform
+  events:
 
   | Subject | Sent when | The handler |
   |---|---|---|
   | `kn.config.setting-values.changed.<tenantId>` | a tenant, profile or user value of that tenant changes | drops that tenant's snapshot and its user entries |
-  | `kn.config.platform.setting-platform-values.changed` (`PlatformConfigChanged`) | a platform or tier value changes | reloads the registry |
-  | `kn.config.platform.setting-definitions.changed` (`PlatformConfigChanged`) | `migrate` applies a definition | reloads the registry |
-  | `kn.config.platform.tiers.changed` (`PlatformConfigChanged`) | `migrate` (or, from Phase 2, the `tiers` catalog) changes a `tier` row | reloads the registry; drops every snapshot, because a snapshot holds its tenant's tier |
+  | `kn.config.setting-platform-values.changed` (platform event) | a platform or tier value changes | reloads the registry |
+  | `kn.config.setting-definitions.changed` (platform event) | `migrate` applies a definition | reloads the registry |
+  | `kn.config.tiers.changed` (platform event) | `migrate` (or, from Phase 2, the `tiers` catalog) changes a `tier` row | reloads the registry; drops every snapshot, because a snapshot holds its tenant's tier |
   | `kn.config.tenants.changed.<tenantId>` | a tenant row changes, for example its edition | drops that tenant's snapshot, because the snapshot holds the tier |
   | (a `reloaded` delivery, slice 03 "missed events") | the consumer reconnected or saw a sequence gap | drops every snapshot and user entry; reloads the registry |
 
@@ -411,15 +434,14 @@ events, idempotency, local echo); this section adds what is specific to settings
 |---|---|---|---|
 | GET | `/api/me/settings` | signed in (portal users included) | Effective values of every `client` setting for the caller. Optional `filter[key][in]=a,b`. |
 | GET | `/api/me/settings/{key}` | signed in | One `client` setting. Any other key: 404 `NOT_FOUND`, so admin keys cannot be probed. |
-| PUT, DELETE | `/api/me/settings/{key}` | signed in; the setting is `client`, `userEditable` and allows `user` | The caller's own user value. |
+| PUT, DELETE | `/api/me/settings/{key}` | signed in; the setting is `client`, `userEditable` and allows `user` | The caller's own user value. (not in Phase 1, Q29) |
 | GET | `/api/admin/settings` | `VIEW_SETUP` | Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition. Filters `filter[key][in]`, `filter[category][eq]`. |
 | GET | `/api/admin/settings/{key}` | `VIEW_SETUP`; a platform admin for `platform` exposure (anyone else: 404) | One setting with its `chain`. `?profileId=` and `?userId=` preview those scopes. |
 | PUT, DELETE | `/api/admin/settings/{key}/tenant` | `writePermission`; plus the platform-admin grant when `protected` (revised 2026-11-01) | The tenant value. |
-| PUT, DELETE | `/api/admin/settings/{key}/profiles/{profileId}` | `writePermission`; plus the platform-admin grant when `protected` (revised 2026-11-01) | A profile value. |
-| PUT, DELETE | `/api/admin/settings/{key}/users/{userId}` | `MANAGE_USERS` | A user value. |
+| PUT, DELETE | `/api/admin/settings/{key}/profiles/{profileId}` | `writePermission`; plus the platform-admin grant when `protected` (revised 2026-11-01) | A profile value. (not in Phase 1, Q29) |
+| PUT, DELETE | `/api/admin/settings/{key}/users/{userId}` | `MANAGE_USERS` | A user value. (not in Phase 1, Q29) |
 | PUT, DELETE | `/api/admin/settings/{key}/tiers/{tier}` | platform admin | A tier value: a `setting_platform_value` row, written in a `PlatformTx` (revised 2026-11-01). `{tier}` is a tier code. |
 | PUT, DELETE | `/api/admin/settings/{key}/platform` | platform admin | The platform value: a `setting_platform_value` row, written in a `PlatformTx` (revised 2026-11-01). |
-| GET | `/api/admin/settings/{key}/_history` | platform admin | (new 2026-11-01, Q25) The versions of that key's platform and tier values, newest first. |
 | GET, POST, PATCH, DELETE | `/api/setting-values`, `/api/setting-values/{id}` | reads: `VIEW_SETUP`; writes: `VIEW_SETUP` at the route check, then as the matching `/api/admin/settings` write | Generic CRUD (slice 03) with the same write checks. (revised 2026-11-01) The collection holds only tenant, profile and user values: a `platform` or `tier` scope fails validation (400, constraint `enum`). Reads leave out values of `platform`-exposure settings for anyone but a platform admin. |
 | GET, POST | `/api/setting-values/{id}/_history`, `/_history/{version}`, `/_diff`, `/_revert` | as a read of the value; `_revert` as a write | Slice 03 history (metadata contract item 5): who changed a setting, when, and from what. |
 
@@ -502,13 +524,16 @@ setting whose items need minimum 10 gives pointer `/data/attributes/value/2`, co
 ### Internal layers endpoint and the `kn-settings` client
 
 kn-edge and kn-identity run their own request paths and have no database access to core's
-tables. They load through core:
+tables. (review 2026-11-01) kn-identity writes no core table, the outbox included, until slice
+09a decides how it reaches core's data (spec 05 Q4); it reads settings only through this
+endpoint. They load through core:
 
 - `GET /internal/settings/layers?prefix=edge.&prefix=identity.` → the definitions with those key
   prefixes, their platform values and tier values.
 - `GET /internal/settings/layers?tenantId=<id>&prefix=…` → also that tenant's tier id, tenant
-  values and profile values.
-- `GET /internal/settings/users/{userId}?tenantId=<id>&prefix=…` → that user's values.
+  values and profile values (profile values not in Phase 1, Q29).
+- `GET /internal/settings/users/{userId}?tenantId=<id>&prefix=…` → that user's values (not in
+  Phase 1, Q29).
 
 (revised 2026-11-01) Core answers the platform layers from its registry, with no database read,
 and a tenant's layers from that tenant's snapshot, loaded in a `TenantTx` for the tenant named
@@ -523,11 +548,15 @@ v2), and core resolves them with the same crate (Phase 4). Contracts in kn-proto
 
 ### Seeded definitions (this slice)
 
-All `owner: core`, seeded from `records/setting-definitions.json`. Defaults equal today's values
-(cited) or slice 01 / 02 proposals. (revised 2026-11-01) The `db.*` origins cite spec 02 Q4,
-its timeout question since the rewrite. `tenancy.default-tier` (Q28) and the two `users.*`
-defaults are new: spec 03 Q24 moves those values from code to settings. The four tiers are
-seeded from `records/tiers.json` into the `tier` table, not defined in code.
+All `owner: core`, seeded from core's platform content `platform/setting-definitions.json`
+(review 2026-11-01; spec 03 C33). Defaults equal today's values (cited) or slice 01 / 02 / 05
+proposals. (revised 2026-11-01) The `db.*` origins cite spec 02 Q4, its timeout question since
+the rewrite. `tenancy.default-tier` (Q28) and the two `users.*` defaults are new: spec 03 Q24
+moves those values from code to settings. The four tiers are platform content
+`platform/tiers.json`, written into the `tier` table, not defined in code. (review 2026-11-01)
+The `events.*` rows are spec 05's keys (its Settings); stream keys use the stream's lower-case
+slug (`KELTA_RECORDS` → `kelta-records`), and a module's streams take keys in the module's own
+namespace. Spec 05's `events.consumer.*` keys come with the first work consumer (A.8).
 
 | Key | Schema | Default | Scopes | Exposure | Read by | Origin |
 |---|---|---|---|---|---|---|
@@ -544,15 +573,31 @@ seeded from `records/tiers.json` into the `tier` table, not defined in code.
 | `service.log-filter` | string, `tracing` EnvFilter syntax, at most 1024 characters | `info` | P | platform | kn-telemetry (reloadable filter) | slice 01 Q8; `KN_LOG` stays a startup override |
 | `telemetry.traces.sample-ratio` | number 0–1 | 1.0 | P | platform | kn-telemetry | `management.tracing.sampling.probability` |
 | `cache.backstop-ttl-seconds` | integer 10–86400 | 600 | P | platform | every NATS-invalidated cache | `W/cache/WorkerCacheManager.java:50` (10 min); spike h |
-| `query.page-size.default` | integer 1–1000 | 20 | P T N R U, `userEditable` | client | slice 08 (clamped to `query.page-size.max-http`) | `RC/query/Pagination.java:38` |
+| `query.page-size.default` | integer 1–1000 | 20 | P T N (review 2026-11-01, Q29: R U and `userEditable` when profile and user values land) | client | slice 08 (clamped to `query.page-size.max-http`) | `RC/query/Pagination.java:38` |
 | `query.page-size.max-http` | integer 1–1000 | 200 | P T | client | slice 08 | `RC/query/Pagination.java:62` |
 | `query.page-size.max-internal` | integer 1–10000 | 1000 | P | platform | slice 08 | `RC/query/Pagination.java:50` |
 | `settings.value-max-bytes` | integer 1024–1048576 | 65536 | P | platform | this slice | new (C19) |
 | `settings.cache.max-tenants` | integer 100–1000000 | 10000 | P | platform | this slice | new |
-| `settings.cache.max-users` | integer 100–10000000 | 100000 | P | platform | this slice | new |
-| `tenancy.default-tier` | string, a `tier` code (validator hook: the code names a `tier` row) | `PROFESSIONAL` | P | platform | slice 03's defaults stage for a new tenant's `edition` (spec 03 Q24); `TenantTierSource` for a tenant whose edition is blank or unknown | `RC/model/system/CoreSystemCollections.java:34-37`; `W/service/TenantTierQuotas.java:18-32` (today constants); new key, Q28 |
-| `users.locale.default` | string, at most 35 characters, pattern `^[a-z]{2,3}(_[A-Z]{2})?$` | `en_US` | P N | admin | slice 03's defaults stage for a new user's `locale` (spec 03 Q24, R14) | `users.locale` default today; new key (revised 2026-11-01) |
-| `users.timezone.default` | string, at most 64 characters (validator hook: an IANA time zone name) | `UTC` | P N | admin | slice 03's defaults stage for a new user's `timezone` (spec 03 Q24, R14) | `users.timezone` default today; new key (revised 2026-11-01) |
+| `settings.cache.max-users` | integer 100–10000000 | 100000 | P | platform | the user cache (not in Phase 1, Q29: seeded when user values land) | new |
+| `tenancy.default-tier` | string, a `tier` code (validator hook: the code names a `tier` row) | `PROFESSIONAL` | P | platform | slice 03's defaults stage for a new tenant's `edition`, wired by this slice (spec 03 Q24, C32); `TenantTierSource` for a tenant whose edition is blank or unknown | `RC/model/system/CoreSystemCollections.java:34-37`; `W/service/TenantTierQuotas.java:18-32` (today constants); new key, Q28 |
+| `users.locale.default` | string, at most 35 characters, pattern `^[a-z]{2,3}(_[A-Z]{2})?$` | `en_US` | P N | admin | slice 03's defaults stage for a new user's `locale`, wired by this slice (spec 03 Q24, C32, R14) | `users.locale` default today; new key (revised 2026-11-01) |
+| `users.timezone.default` | string, at most 64 characters (validator hook: an IANA time zone name) | `UTC` | P N | admin | slice 03's defaults stage for a new user's `timezone`, wired by this slice (spec 03 Q24, C32, R14) | `users.timezone` default today; new key (revised 2026-11-01) |
+| `metadata.validation.regex-backtrack-limit` | integer 1000–100000000 | 1000000 | P | platform | slice 03's `pattern` check (`fancy-regex` backtrack limit) | new (review 2026-11-01, spec 03 Q16); `fancy-regex`'s own default |
+| `events.max-payload-bytes` | integer 0–67108864 | 0 | P | platform | slice 05 slim rule; 0 = the server's `max_payload` minus 65 536 bytes | `kelta.nats.max-event-payload-bytes` (spec 05 Q23; review 2026-11-01) |
+| `events.outbox.relay.tasks` | integer 1–64 | 4 | P | platform | slice 05 relay: drain tasks per process | spec 05 Q4 (review 2026-11-01) |
+| `events.outbox.relay.batch-size` | integer 1–10000 | 500 | P | platform | slice 05 relay: rows per drain iteration | spec 05 (review 2026-11-01) |
+| `events.outbox.relay.poll-ms` | integer 10–60000 | 100 | P | platform | slice 05 relay: poll fallback | spec 05 Q8 (review 2026-11-01) |
+| `events.outbox.relay.ack-timeout-ms` | integer 100–60000 | 5000 | P | platform | slice 05 relay: per publish ack | spec 05 C14 (review 2026-11-01) |
+| `events.outbox.relay.idle-in-transaction-timeout-ms` | integer 1000–600000 | 15000 | P | platform | slice 05 relay transaction guard | spec 05 C14 (review 2026-11-01) |
+| `events.broadcast.idle-heartbeat-ms` | integer 1000–60000 | 5000 | P | platform | slice 05 broadcast consumer | spec 05 C17 (review 2026-11-01) |
+| `events.subscribe.retry-ms` | integer 100–60000 | 5000 | P | platform | slice 05: retry of a failed subscribe at startup | today 5 s (spec 05 R18; review 2026-11-01) |
+| `events.stale-filter.max-records` | integer 1000–10000000 | 100000 | P | platform | slice 05 `StaleFilter` | spec 05 Q33 (review 2026-11-01) |
+| `events.stream.kelta-records.max-age-ms` | integer 60000–31536000000 | 86400000 | P | platform | slice 05 `provision-streams` | today 24 h (spec 05 R13; review 2026-11-01) |
+| `events.stream.kelta-records.duplicate-window-ms` | integer 1000–31536000000 (validator hook: at least 2 min, or the max age when that is shorter) | 120000 | P | platform | slice 05 `provision-streams` | today 2 min (spec 05 R13; review 2026-11-01) |
+| `events.stream.kn-config.max-age-ms` | integer 60000–31536000000 | 86400000 | P | platform | slice 05 `provision-streams` | spec 05 Q9 (review 2026-11-01) |
+| `events.stream.kn-config.duplicate-window-ms` | integer 1000–31536000000 (as above) | 120000 | P | platform | slice 05 `provision-streams` | spec 05 (review 2026-11-01) |
+| `events.stream.kn-inval.max-age-ms` | integer 60000–31536000000 | 300000 | P | platform | slice 05 `provision-streams` | spec 05 Q9 (review 2026-11-01) |
+| `events.stream.kn-inval.duplicate-window-ms` | integer 1000–31536000000 (as above) | 120000 | P | platform | slice 05 `provision-streams` | spec 05 (review 2026-11-01) |
 
 Scopes: P platform, T tier, N tenant, R profile, U user. Cross-setting rules (a default page size
 above the HTTP maximum) are not schema rules: the consumer clamps.
@@ -597,7 +642,7 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
 | C6 | New read API: `/api/me/settings` (effective `client` values for the caller) and `/api/admin/settings` (definition, effective value, source and chain). | yes (new endpoints) | The roadmap asks for "GET effective value + where it came from" |
 | C7 | The `tenants.settings` and `users.settings` attributes are removed (slice 06). Their content moves to setting values and credentials at cutover (Appendix B). | yes: `GET /api/tenants/{id}` no longer returns `settings` | Q3; `users.settings` has no reader (only `W/controller/DelegatedUserAdminController.java:304` strips it) |
 | C8 | Secrets are never settings. A definition with `secret: true` or `restartRequired: true` is refused at load. The secret paths of today's `tenant.settings` (`email.smtp.password`, `push.fcm.privateKey`, `push.apns.authKey`) become credentials and are never served. | yes: those values are no longer readable | kn rule 5; today any signed-in user of the tenant can read the whole bag (reference finding) |
-| C9 | Every value write commits the value, a version and a `ConfigChanged` outbox row in one transaction (revised 2026-11-01): tenant, profile and user values through slice 03's write pipeline in a `TenantTx`; platform and tier values through the settings write path in a `PlatformTx`, with the version in a platform version table (Q25) and a `PlatformConfigChanged` event (Q24). `ConfigRegistry::apply` and the read-through fill are the only code that changes the settings caches. Today a governor write evicts its own pod, then publishes outside any transaction (`W/controller/GovernorLimitsController.java:216-217`). | no | kn rules 3 and 8 |
+| C9 | Every value write commits the value and its `ConfigChanged` outbox row in one transaction (revised 2026-11-01; review 2026-11-01): tenant, profile and user values, with their version, through slice 03's write pipeline in a `TenantTx`; platform and tier values through the settings write path in a `PlatformTx`, as a platform event (spec 05 C27, Q24) and with no version (the platform version table is deferred, Q25). `ConfigRegistry::apply` and the read-through fill are the only code that changes the settings caches. Today a governor write evicts its own pod, then publishes outside any transaction (`W/controller/GovernorLimitsController.java:216-217`). | no | kn rules 3 and 8 |
 | C10 | Every process with a settings cache receives every change: core replicas, kn-edge and kn-identity; modules get fresh values on each invocation. A tenant's edition change drops its snapshot everywhere. Today the gateway learns of a tier change only through a `tenants` record event, which the tier write does not publish (only the limits write does). | yes: a tier change reaches the edge's budget within the latency budget | `W/controller/GovernorLimitsController.java:216-217`, `:246`; `G/listener/SystemCollectionRouteListener.java:65-69` |
 | C11 | Every NATS reconnect flushes tenant snapshots and reloads the registry; a backstop TTL of `cache.backstop-ttl-seconds` (600) bounds a lost event. | no | spike h (`kn-dev/spikes/h-no-redis/RESULT.md:154-158`, `:317-319`) |
 | C12 | A cache load that raced a write never sticks (per-tenant epoch). | no | Rule 3 with read-through caches |
@@ -629,16 +674,44 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
 
 ## 5. Open questions
 
-- **Q1. Where do platform and tier values live?** (revised 2026-11-01) The first draft put
-  them, and the definitions, in rows of the system tenant. Spec 02 now has no system tenant
-  and no shared rows (its C12, Q9): platform-wide data is a platform table. *Recommendation:*
-  the platform table `setting_platform_value`, next to the platform table `setting_definition`
+**Review decisions (2026-11-01).** Every recommendation below is accepted, amended by these
+decisions of the cross-check of specs 03–05. The body above already follows them.
+
+- **Platform events.** No `PlatformConfigChanged`: one `ConfigChanged` type, and a change to
+  platform data is a platform event on `kn.config.<resource>.changed` (spec 05 C27; Q24).
+- **IP allowlist.** `edge.ip-allowlist.enabled` and `.cidrs` stay settings; spec 03 drops the
+  kernel fields (B.1).
+- **Platform content.** `setting-definitions.json` and `tiers.json` are core's platform content
+  `platform/<resource>.json`, applied by spec 03's platform-content rule (spec 03 C33; Q5).
+- **Outbox settings.** The seeded definitions and Appendix A gain spec 05's keys as
+  `events.outbox.relay.*`; `events.publish.max-in-flight` is dropped (A.5, A.8).
+- **No defaults in code.** This slice adds the `edition` check against the `tier` registry and
+  the defaults from `tenancy.default-tier` and `users.*.default` (spec 03 C32; Q7).
+- **Registry home.** `kn_nats::config` (kn-sdk-rust) owns `ConfigChanged`, `ConfigRegistry`,
+  `ConfigDelivery` and `local_echo` (spec 05 Q24; Q21).
+- **Stream keys.** `events.stream.<slug>.*` with the stream's lower-case slug.
+- **Retention keys.** Q22's `history.retention.*` is adopted by spec 03.
+- **Test location.** Kelta Next tests live in kn-acceptance `kn/platform/`; §6 adds the
+  `setting-values` rows of `metadata-contract/` that §1 promises.
+- **Deferred.** The platform version table and `GET /api/admin/settings/{key}/_history` (Q25).
+- **kn-identity.** kn-identity writes no core table, the outbox included, until slice 09a
+  decides (spec 05 Q4).
+- **Tiers.** Tiers change through `migrate` until the Phase 2 `tiers` catalog; no operator row
+  writes (Q28).
+- **`@contract` boundary.** The anonymous `/api/tenants` view (R3) is not contract (Q15).
+- **Phase 1 cut.** Q29 is accepted: profile and user values are not built in Phase 1 (§1).
+- **Spec 02 follow-ups.** Stated in §8; spec 02's text is the p1/02 build session's.
+
+- **Q1. Where do platform and tier values live?** (revised 2026-11-01) The first draft put them,
+  and the definitions, in rows of the system tenant. Spec 02 now has no system tenant and no
+  shared rows (its C12, Q9): platform-wide data is a platform table. *Recommendation:* the
+  platform table `setting_platform_value`, next to the platform table `setting_definition`
   (Storage). Core loads both into the registry in a `PlatformTx`; tenant requests read the
-  registry in memory, never the tables; a change reloads the registry through a
-  `PlatformConfigChanged` event (Q24). The tenant snapshot load still runs in the tenant's own
-  `TenantTx` and reads only `setting_value`. The event stays slice 03's ids-only payload: it does
-  not carry the setting key, because dropping one tenant's snapshot and reloading it is one
-  index range scan, and reloading the registry reads a few small tables.
+  registry in memory, never the tables; a change reloads the registry through a platform
+  `ConfigChanged` event (Q24; review 2026-11-01). The tenant snapshot load still runs in the
+  tenant's own `TenantTx` and reads only `setting_value`. The event stays slice 03's ids-only
+  payload: it does not carry the setting key, because dropping one tenant's snapshot and
+  reloading it is one index range scan, and reloading the registry reads a few small tables.
 - **Q2. `MANAGE_PLATFORM` or `MANAGE_TENANTS`?** The roadmap says protected settings need
   `MANAGE_PLATFORM` (ROADMAP → Risks), which does not exist today. Today `MANAGE_TENANTS` is the
   platform-admin grant, and only the system tenant's admin profile holds it. *Recommendation*
@@ -657,7 +730,10 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
   settings before module protocol v2 (Phase 4). *Recommendation:* kn-protocol holds each system
   module's settings package as a contract file; core's migrate job applies the packages of the
   pinned versions with `owner: module:kn-identity` / `module:kn-edge`. Phase 4 replaces this with
-  manifests.
+  manifests. (review 2026-11-01) Definitions are platform content: each package carries them in
+  `platform/setting-definitions.json` and `migrate` applies them once per deployment by spec
+  03's platform-content rule (spec 03 C33); its `settingNamespaces` lists the namespaces it
+  owns.
 - **Q6. Internal-call authentication and service addresses.** `/internal/settings/layers` needs
   an authenticated caller, and processes need each other's addresses. Today the live mechanism is
   the shared `KELTA_INTERNAL_TOKEN` (set in `homelab-argo/emf/` worker and auth manifests); the
@@ -668,9 +744,10 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
 - **Q7. Tier source before the `tiers` catalog.** *Recommendation* (revised 2026-11-01): the
   tenant's edition, through a `TenantTierSource` port. Spec 02's `0001` creates `tenant`
   without an edition; slice 03's migration adds `edition` as a kernel field holding a tier code
-  (spec 03 Q17, Q24). The port maps the code to a `tier` row (Q28). Once this slice lands,
-  spec 03's kernel validates `edition` against the `tier` table instead of its fixed list
-  (spec 03 Q24). The Phase 2 catalog keeps the four seeded codes.
+  (spec 03 Q17, Q24). The port maps the code to a `tier` row (Q28). (review 2026-11-01) Slice
+  03 stores `edition` as required text with no enum, `CHECK` or default (spec 03 C32); this
+  slice adds the validator hook that checks it against the `tier` registry and the default from
+  `tenancy.default-tier`. The Phase 2 catalog keeps the four seeded codes.
 - **Q8. Quotas and settings.** `TenantTierQuotas` keys are tier defaults with tenant overrides,
   which is exactly a setting with scopes tier and tenant. *Recommendation:* the `quotas` catalog
   (Phase 2) defines each quota key and its counter; the limit values are settings `quota.<key>`
@@ -702,9 +779,9 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
   test here is `@contract`: settings, governor limits and the tenants admin API are admin APIs,
   outside the external contract (ROADMAP → Guiding rule 1), so none has to pass on today's Kelta.
   The drafts were written to pass on today's stack. Once this spec is reviewed they are rewritten
-  as Kelta Next tests, and the today-only cases are dropped (ROADMAP → Acceptance: no new
-  reference tests are written). If Craig counts the anonymous tenant view (R3) as part of
-  "tenant resolution by slug", its test moves to slice 06 as `@contract`. Also fix the
+  as Kelta Next tests in kn-acceptance `kn/platform/`, and the today-only cases are dropped
+  (ROADMAP → Acceptance: no new reference tests are written). (review 2026-11-01) The anonymous
+  tenant view (R3) is not contract: its test stays here as a Kelta Next test. Also fix the
   extractor gaps listed in Appendix A.7.
 - **Q16. Slice order.** `specs/p1/README.md` lists only slice 03 as a dependency. This slice also
   needs slice 05 (the outbox relay that delivers slice 03's `ConfigChanged`) and reads the tier,
@@ -732,17 +809,21 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
   endpoint also needs a second, bootstrap-level opt-in.
 - **Q21. Where do `ConfigRegistry` and `ConfigDelivery` live?** Slice 03 puts them in kn-core's
   `core-events`. kn-edge and kn-identity need the same compile-time rule for their settings
-  caches through `kn-settings` (kn-sdk-rust), which cannot depend on kn-core. *Recommendation:*
-  move both types and the NATS dispatcher that creates deliveries into a kn-sdk-rust crate
-  (`kn-config-events`); `core-events` re-exports them and keeps `local_echo`, which needs core's
-  outbox receipt. Slice 03 confirms.
+  caches through `kn-settings` (kn-sdk-rust), which cannot depend on kn-core. *Recommendation*
+  (first draft): move both types and the NATS dispatcher that creates deliveries into a
+  kn-sdk-rust crate (`kn-config-events`); `core-events` re-exports them and keeps `local_echo`.
+  *Decided* (review 2026-11-01, spec 05 Q24): the kn-sdk-rust module `kn_nats::config` owns
+  `ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, the dispatcher that creates deliveries
+  and `local_echo`; `core-events` re-exports them, and `kn-settings` depends on
+  `kn_nats::config`.
 - **Q22. Version-history retention: which keys and which phase?** Slice 03 Q7 proposes
   `history.max-age-days` and `history.max-versions-per-record` for a Phase 2 `core-audit` sweep;
   the ROADMAP puts job rows in the Phase 3 `scheduled-jobs` catalog. *Recommendation:* one
   namespace, `history.retention.*` (Appendix A: `max-age-days` 365, `max-versions-per-record` 0,
   `dry-run` true, `batch-size` 1000, `max-batches` 20), owner core, Phase 2 with the sweep. Until
   Phase 3 the sweep runs on a fixed hourly schedule; Phase 3 turns that into the
-  `history-retention` job row. Slice 03 adopts the names.
+  `history-retention` job row. Slice 03 adopts the names. (review 2026-11-01) Adopted: spec 03
+  uses `history.retention.*` and drops `history.max-age-days`.
 - **Q23. Who is a platform admin without a system tenant?** (new 2026-11-01) Today a
   platform admin is a user whose profile grants `MANAGE_TENANTS`; only the system tenant's
   admin profile has it (`W/listener/TenantProvisioningHook.java:199-210`;
@@ -758,24 +839,29 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
   calls `core-settings`' write function with that tenant's `TenantTx` (agent guide rule 4); this
   slice adds no cross-tenant route. In Phase 1 the only protected setting with tenant scope is
   `db.tenant-tx.statement-timeout-ms`, which works at tier and platform level until then.
+  (review 2026-11-01) Whichever process runs the bootstrap admin step, kn-identity writes no
+  core table until slice 09a decides (spec 05 Q4).
 - **Q24. How is a change to platform data broadcast?** (new 2026-11-01) Spec 03's revision
   makes every `ConfigChanged` name one tenant (no "all tenants" event); the first draft sent
   platform and tier changes under the system tenant's id. Emitting one event per tenant to
-  reload one registry would be wasteful. *Recommendation:* a separate event type,
-  `PlatformConfigChanged`: the `ConfigChanged` payload without `tenantId` and `parents`, ids only,
-  on `kn.config.platform.<resource>.changed` in the same `KN_CONFIG` stream. Resources here:
-  `setting-definitions`, `setting-platform-values`, `tiers`. The settings write path and
-  `migrate` enqueue it through the outbox in their `PlatformTx`. Slice 03's dispatcher turns it
-  into a `ConfigDelivery` like any other, so the registry rule (agent guide rule 3) and
-  `local_echo` work unchanged. Specs 03 and 05 confirm the event schema
-  (`schemas/events/platform-config-changed.v1.schema.json`), the subject and the outbox row
-  without a tenant.
+  reload one registry would be wasteful. *Recommendation* (first draft): a separate event type,
+  `PlatformConfigChanged`, on `kn.config.platform.<resource>.changed`. *Decided* (review
+  2026-11-01, spec 05 C27): no separate type. There is one `ConfigChanged` type; a change to
+  platform data is a platform event: envelope `tenantId` `null`, no `X-Tenant-Id`, subject
+  `kn.config.<resource>.changed` in the `KN_CONFIG` stream. Tenant events stay on
+  `kn.config.<resource>.changed.<tenantId>`, and a subscriber uses `kn.config.<resource>.>`.
+  Resources here: `setting-definitions`, `setting-platform-values`, `tiers`. The settings write
+  path and `migrate` enqueue it through the platform outbox in their `PlatformTx`. Slice 03's
+  dispatcher turns it into a `ConfigDelivery` like any other, so the registry rule (agent guide
+  rule 3) and `local_echo` work unchanged. The `platform-config-changed` schema and the
+  `kn.config.platform.` subjects are withdrawn.
 - **Q25. History of platform and tier values.** (new 2026-11-01) Slice 03's history (versions,
   `_history`, `_diff`, `_revert`) is per tenant, and platform-level values are no longer tenant
-  rows. *Recommendation:* a platform twin of slice 03's version table (same columns, no
-  `tenant_id`; a platform table), written in the same `PlatformTx` as the value. A platform admin
-  reads it at `GET /api/admin/settings/{key}/_history`. No `_revert`: writing the old value back
-  is the same operation. Slice 03 owns the version format and confirms the twin.
+  rows. *Recommendation* (first draft): a platform twin of slice 03's version table, read at
+  `GET /api/admin/settings/{key}/_history`. *Decided* (review 2026-11-01): deferred. Phase 1 has
+  no platform version table and no `_history` route for platform and tier values: their writes
+  are broadcast (C9) but not versioned. The slice that needs their history decides, with slice
+  03's version format.
 - **Q26. Profile and user values: composite foreign keys?** (new 2026-11-01) Spec 02 convention
   3 makes a child carry `tenant_id` and reference its parent by composite foreign key. The first
   draft held tier codes and tenant, profile and user ids in one text `scope_id` with no foreign
@@ -792,17 +878,19 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
   item already carries its definition, served from the registry, and no client outside Kelta
   Next reads definitions (a new route, not in the external contract). The Phase 2 editor, MCP
   and CLI descriptors read `/api/admin/settings`.
-- **Q28. The tier list and the default tier as data.** (new 2026-11-01; Craig's 2026-11-01
-  "no hard coding wherever possible") The first draft kept today's four tiers in a `CHECK` and
-  the `PROFESSIONAL` fallback in code, as today does (`W/service/TenantTierQuotas.java:18-32`).
+- **Q28. The tier list and the default tier as data.** (new 2026-11-01; Craig's 2026-11-01 "no
+  hard coding wherever possible") The first draft kept today's four tiers in a `CHECK` and the
+  `PROFESSIONAL` fallback in code, as today does (`W/service/TenantTierQuotas.java:18-32`).
   *Recommendation:* a small platform table `tier` (`id`, `code`, `label`), created here and
   seeded by `migrate` from core's package with today's four codes. Tier values reference it by
-  id; the tenant's `edition` names it by code, and spec 03's kernel validates `edition` against
-  it once this slice lands (spec 03 Q24). The platform setting `tenancy.default-tier` (seeded
-  `PROFESSIONAL`) is both the edition of a new tenant created without one (spec 03 Q24) and the
-  fallback for a blank or unknown edition. An operator adds a tier with
-  a row, not a release. The Phase 2 `tiers` catalog extends this table (quotas, admin API)
-  instead of creating its own. Today's behavior (R5) is unchanged with the seeded data.
+  id; the tenant's `edition` names it by code, and this slice adds the validator hook that
+  checks `edition` against it (spec 03 C32, Q24; review 2026-11-01). The platform setting
+  `tenancy.default-tier` (seeded `PROFESSIONAL`) is both the edition of a new tenant created
+  without one (spec 03 Q24) and the fallback for a blank or unknown edition. (review 2026-11-01)
+  The tiers are core's platform content `platform/tiers.json` (spec 03 C33): they change through
+  `migrate` until the Phase 2 `tiers` catalog adds an admin API, never by an operator writing a
+  row. The Phase 2 `tiers` catalog extends this table (quotas, admin API) instead of creating
+  its own. Today's behavior (R5) is unchanged with the seeded data.
 - **Q29. Build profile and user values in Phase 1?** (new 2026-11-01; Craig's 2026-11-01
   "accomplish the same tasks, simplify") Today's Kelta has three levels in use: platform
   (environment variables), tier (code) and tenant (`tenant.settings`, `tenant.limits`). No
@@ -816,7 +904,8 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
   `settings.cache.max-users`, `PUT`/`DELETE /api/me/settings/{key}`, the `profiles` and `users`
   write paths of `/api/admin/settings`, `/internal/settings/users/{userId}`, and the profile
   part of `PrincipalScopes`. `query.page-size.default` then has scopes P T N. Every job today's
-  Kelta does is still covered.
+  Kelta does is still covered. (review 2026-11-01) Accepted: the body marks each part "(not in
+  Phase 1, Q29)".
 
 ## 6. Test map
 
@@ -829,124 +918,139 @@ today-only case (the map settings round trip through the tenant row, retired by 
 no new reference test is written (ROADMAP → Acceptance). Black-box tests live in
 `acceptance-drafts/p1-04/` until kn-acceptance adopts them and are rewritten against this spec
 once it is reviewed; none has run yet. Unit and integration tests live in the named crate. Rows
-changed in this revision carry the date.
+changed in this revision carry the date. (review 2026-11-01) Kelta Next tests live in
+kn-acceptance `kn/platform/`, not in the reference `platform/` folder, whose untagged tests are
+reference tests. The `setting-values` rows of `metadata-contract/` (§1) run spec 03's generic
+contract cases on this collection; that suite keeps its top-level name, because
+`inventory/gen/check.py` and `inventory/features.yaml` name it. Cases that write a profile or
+user value wait for those values (Q29).
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `settings-api.spec.ts › a tenant value round-trips with its JSON type` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| R2 | `tenant-settings.spec.ts › member cannot write tenant settings` (kn); `tier-precedence.spec.ts › member gets 403 before body validation` (kn P2) | `kn-acceptance` `platform/` (not yet run) |
-| R2 | `settings-api.spec.ts › member cannot write a tenant value`, `› permission is checked before the body` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| R3 | `tenant-settings.spec.ts › anonymous tenant view has only name and slug` (kn; slice 06 `@contract` if Q15 says so); `settings-api.spec.ts › anonymous settings read is 401` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| R4 | `tenant-settings.spec.ts › another tenant's row is 404` (kn); `settings-api.spec.ts › a value in one tenant is invisible in another` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R1 | `settings-api.spec.ts › a tenant value round-trips with its JSON type` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R2 | `tenant-settings.spec.ts › member cannot write tenant settings` (kn); `tier-precedence.spec.ts › member gets 403 before body validation` (kn P2) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R2 | `settings-api.spec.ts › member cannot write a tenant value`, `› permission is checked before the body` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R3 | `tenant-settings.spec.ts › anonymous tenant view has only name and slug` (kn; not contract, review 2026-11-01, Q15); `settings-api.spec.ts › anonymous settings read is 401` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R4 | `tenant-settings.spec.ts › another tenant's row is 404` (kn); `settings-api.spec.ts › a value in one tenant is invisible in another` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R4 | `core_settings::it::snapshot_never_crosses_tenants` | kn-core integration (Postgres) |
-| R5 | `tier-precedence.spec.ts › governor limits report one of the four tiers` (kn P2) | `kn-acceptance` `platform/` (not yet run) |
+| R5 | `tier-precedence.spec.ts › governor limits report one of the four tiers` (kn P2) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R5 | (revised 2026-11-01, Q28) `core_settings::tier::blank_or_unknown_edition_uses_default_tier`, `::missing_tenant_uses_default_tier`, `::default_tier_follows_setting`, `core_settings::seed::four_tiers_seeded_as_rows` | kn-core unit; kn-core integration |
-| R6 | `tier-precedence.spec.ts › member gets 403 before body validation`, `› missing tier is 400 MISSING_TIER`, `› unknown tier is 400 INVALID_TIER`, `› tier write is trimmed, case-insensitive and answers with the new state` (kn P2) | `kn-acceptance` `platform/` (not yet run) |
-| R6 | `settings-api.spec.ts › unknown tier code is 400` (kn; revised 2026-11-01: the code names no `tier` row) | `kn-acceptance` `platform/` (not yet run) |
-| R7 | `tier-precedence.spec.ts › a tenant override wins over the tier default key by key` (kn P2); `settings-api.spec.ts › precedence chain user to default` (kn; `ALLOW_MUTATION=1`) | `kn-acceptance` `platform/` (not yet run) |
+| R6 | `tier-precedence.spec.ts › member gets 403 before body validation`, `› missing tier is 400 MISSING_TIER`, `› unknown tier is 400 INVALID_TIER`, `› tier write is trimmed, case-insensitive and answers with the new state` (kn P2) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R6 | `settings-api.spec.ts › unknown tier code is 400` (kn; revised 2026-11-01: the code names no `tier` row) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R7 | `tier-precedence.spec.ts › a tenant override wins over the tier default key by key` (kn P2); `settings-api.spec.ts › precedence chain user to default` (kn; `ALLOW_MUTATION=1`; Phase 1 runs its tenant-to-default steps, Q29) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R7 | `kn_settings::resolve::lower_scope_wins`, `::missing_scope_id_is_skipped`, `::disallowed_scope_is_skipped` | kn-sdk-rust unit |
-| R8 | `settings-propagation.sh › every replica sees the write within the budget` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R8 | `settings-propagation.sh › every replica sees the write within the budget` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R8 | `core_settings::it::two_instances_see_write_within_budget` | kn-core integration (Postgres + NATS) |
-| R9 | `tier-precedence.spec.ts › tier write is trimmed, case-insensitive and answers with the new state` (kn P2); `settings-api.spec.ts › PUT answers with the effective value` (kn); `settings-propagation.sh › writes are visible on the writing replica at once` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| R9 | `tier-precedence.spec.ts › tier write is trimmed, case-insensitive and answers with the new state` (kn P2); `settings-api.spec.ts › PUT answers with the effective value` (kn); `settings-propagation.sh › writes are visible on the writing replica at once` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R10 | `core_settings::seed::defaults_match_appendix_a` (table-driven from Appendix A) | kn-core unit |
-| R10 | `settings-api.spec.ts › seeded defaults` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| R11 | `tier-precedence.spec.ts › aiEnabled follows the tier unless overridden` (kn P2). The kn-ai (Phase 5) and kn-telehealth (Phase 6) specs carry `ai.enabled` and `telehealth.video.enabled` (Appendix B.3); `AI_DISABLED` stays in the `api/` suite | `kn-acceptance` `platform/` (not yet run) |
-| R12 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`) | `kn-acceptance` `platform/` (not yet run) |
-| R13 | `settings-api.spec.ts › portal user cannot read admin settings` (kn; needs `PORTAL_TOKEN`) | `kn-acceptance` `platform/` (not yet run) |
+| R10 | `settings-api.spec.ts › seeded defaults` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R11 | `tier-precedence.spec.ts › aiEnabled follows the tier unless overridden` (kn P2). The kn-ai (Phase 5) and kn-telehealth (Phase 6) specs carry `ai.enabled` and `telehealth.video.enabled` (Appendix B.3); `AI_DISABLED` stays in the `api/` suite | `kn-acceptance` `kn/platform/` (not yet run) |
+| R12 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R13 | `settings-api.spec.ts › portal user cannot read admin settings` (kn; needs `PORTAL_TOKEN`) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C1 | `core_settings::seed::every_appendix_a_setting_has_a_definition_when_its_phase_lands` (table-driven) and slice 01's `kn_config` bootstrap tests | kn-core unit; kn-sdk-rust unit |
-| C2 | `settings-api.spec.ts › precedence chain user to default` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C2 | `settings-api.spec.ts › precedence chain user to default` (kn; Phase 1 runs its tenant-to-default steps, Q29) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C2 | `kn_settings::resolve::object_value_replaces_whole` | kn-sdk-rust unit |
-| C3 | `settings-api.spec.ts › unknown key is 404`, `› schema violation is 400 with pointer and constraint` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C3 | `settings-api.spec.ts › unknown key is 404`, `› schema violation is 400 with pointer and constraint` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C3 | `core_settings::validate::keyword_to_constraint_map`, `::reports_every_failing_keyword` | kn-core unit |
-| C4 | `settings-api.spec.ts › scope not allowed is 400 SCOPE_NOT_ALLOWED` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| C5 | `settings-api.spec.ts › member cannot write a tenant value`, `› tenant admin cannot write a protected value`, `› tenant admin cannot write the platform value`, `› member edits own user value` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C4 | `settings-api.spec.ts › scope not allowed is 400 SCOPE_NOT_ALLOWED` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C5 | `settings-api.spec.ts › member cannot write a tenant value`, `› tenant admin cannot write a protected value`, `› tenant admin cannot write the platform value`, `› member edits own user value` (kn; the last when user values land, Q29) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C5 | `core_settings::authz::write_permission_matrix` (revised 2026-11-01: the platform-admin grant comes only from `PrincipalScopes`, never from a tenant profile's permissions) | kn-core unit |
-| C6 | `settings-api.spec.ts › me lists client settings only`, `› me hides admin keys as 404`, `› admin read shows source and chain` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| C7 | `tenant-settings.spec.ts › tenants have no settings attribute` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C6 | `settings-api.spec.ts › me lists client settings only`, `› me hides admin keys as 404`, `› admin read shows source and chain` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C7 | `tenant-settings.spec.ts › tenants have no settings attribute` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C7 | `migration/settings-json.spec.ts › every Appendix B key lands as a value or credential`, `› unknown keys are reported` | Phase 7, `kn-migrate-from-kelta` |
 | C8 | `core_settings::definitions::refuses_secret`, `::refuses_restart_required` | kn-core unit |
-| C8 | `settings-api.spec.ts › no definition is secret or restart-required` (kn); Phase 7 `migration/settings-json.spec.ts › secret paths become credentials` | `kn-acceptance` `platform/` (not yet run); Phase 7 |
-| C9 | `kn_settings::cache::request_code_cannot_mutate` (trybuild compile-fail), `core_settings::it::write_version_and_outbox_row_commit_together`, (new 2026-11-01) `core_settings::it::platform_value_version_and_outbox_row_commit_together` (one `PlatformTx`, Q24, Q25) | kn-sdk-rust compile-fail; kn-core integration |
-| C10 | `settings-propagation.sh › every replica sees the write within the budget`, `› every replica sees the delete within the budget` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C8 | `settings-api.spec.ts › no definition is secret or restart-required` (kn); Phase 7 `migration/settings-json.spec.ts › secret paths become credentials` | `kn-acceptance` `kn/platform/` (not yet run); Phase 7 |
+| C9 | `kn_settings::cache::request_code_cannot_mutate` (trybuild compile-fail), `core_settings::it::write_version_and_outbox_row_commit_together`, (review 2026-11-01) `core_settings::it::platform_value_and_platform_event_commit_together` (one `PlatformTx`, a platform event, no version; Q24, Q25) | kn-sdk-rust compile-fail; kn-core integration |
+| C10 | `settings-propagation.sh › every replica sees the write within the budget`, `› every replica sees the delete within the budget` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C10 | `kn_settings::client::applies_config_changed`, (new 2026-11-01) `kn_settings::client::platform_event_reloads_registry`, `core_settings::it::edition_change_drops_snapshot` | kn-sdk-rust integration; kn-core integration |
 | C11 | `kn_settings::cache::reloaded_delivery_flushes_tenants_and_reloads_registry`, `core_settings::it::ttl_backstop_reloads_after_lost_event` | kn-sdk-rust unit; kn-core integration |
 | C12 | `kn_settings::cache::load_racing_invalidation_never_sticks` | kn-sdk-rust unit |
-| C13 | `settings-api.spec.ts › delete inherits and is idempotent`, `› null is refused when the schema forbids it` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| C14 | `settings-api.spec.ts › concurrent writes to different rows both stick` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C13 | `settings-api.spec.ts › delete inherits and is idempotent`, `› null is refused when the schema forbids it` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C14 | `settings-api.spec.ts › concurrent writes to different rows both stick` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C15 | `core_settings::definitions::duration_and_size_keys_end_in_a_unit` (lint over every loaded definition) | kn-core unit |
 | C16 | `kn_settings::bench::resolve_warm` (CI gate, ≤ 2 µs p99), `core_settings::it::cold_load_p99` | kn-sdk-rust bench; kn-core integration |
-| C16 | `settings-propagation.sh › every replica sees the write within the budget` (kn, `BUDGET_MS=1000`); Phase 7 replay | `kn-acceptance` `platform/` (not yet run); Phase 7 |
+| C16 | `settings-propagation.sh › every replica sees the write within the budget` (kn, `BUDGET_MS=1000`); Phase 7 replay | `kn-acceptance` `kn/platform/` (not yet run); Phase 7 |
 | C17 | `kn_db::tests::statement_timeout_follows_setting`, `kn_service::tests::drain_delay_follows_setting`, `kn_telemetry::tests::log_filter_reloads_on_change` | kn-sdk-rust integration |
-| C18 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`); the Phase 2 shell e2e for the map component | `kn-acceptance` `platform/` (not yet run); Phase 2 |
-| C19 | `settings-api.spec.ts › oversized value is 400 maxBytes` (kn) | `kn-acceptance` `platform/` (not yet run) |
-| C20 | (revised 2026-11-01) `settings-api.spec.ts › no setting-definitions route`, `› admin read carries the definition`, `› generic CRUD refuses platform and tier scopes` (kn) | `kn-acceptance` `platform/` (not yet run) |
+| C18 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`); the Phase 2 shell e2e for the map component | `kn-acceptance` `kn/platform/` (not yet run); Phase 2 |
+| C19 | `settings-api.spec.ts › oversized value is 400 maxBytes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C20 | (revised 2026-11-01) `settings-api.spec.ts › no setting-definitions route`, `› admin read carries the definition`, `› generic CRUD refuses platform and tier scopes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C21 | `core_settings::it::internal_layers_requires_internal_auth`, `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver) | kn-core integration; kn-sdk-rust integration |
-| C22 | (new 2026-11-01) spec 02's `check_catalog` on kn-core's schema (`kn_core::schema::tests::catalog_follows_conventions` covers the four tables); `core_settings::it::tenant_tx_reads_no_platform_setting_rows`, `::registry_loads_through_platform_tx`, `::profile_value_of_other_tenants_profile_fails_23503` | kn-core integration |
+| C22 | (new 2026-11-01) spec 02's `check_catalog` on kn-core's schema (`kn_core::schema::tests::catalog_follows_conventions` covers the four tables); `core_settings::it::tenant_tx_reads_no_platform_setting_rows`, `::registry_loads_through_platform_tx`, `::profile_value_of_other_tenants_profile_fails_23503` (when profile values land, Q29) | kn-core integration |
+| C3 | (review 2026-11-01) metadata contract item 1 on `setting-values`: spec 03's generic validator cases (a violation is 400 `VALIDATION_FAILED` with `source.pointer`) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
+| C20 | (review 2026-11-01) metadata contract item 2 on `setting-values`: spec 03's generic CRUD cases (list, read, create, update, delete as JSON:API) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
+| C9 | (review 2026-11-01) metadata contract item 5 on `setting-values`: spec 03's history cases (`_history`, `_diff`, `_revert`; a write names its caller) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
+| C10 | (review 2026-11-01) metadata contract item 6 on `setting-values`: spec 03's broadcast case (a write reaches every replica as one `ConfigChanged`) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 
-Totals (revised 2026-11-01): 13 rules, 22 changes, 49 test-map rows. They name 42 black-box
-cases in `acceptance-drafts/p1-04/` (39 Playwright cases, 3 shell cases), all Kelta Next tests
-and none `@contract`: 35 run from Phase 1 and the 7 governor-limits cases from Phase 2. The map
-also names 38 unit, integration, compile-fail and bench tests in the new repos. Every R and C
-row appears at least once.
+Totals (revised 2026-11-01; review 2026-11-01): 13 rules, 22 changes, 53 test-map rows. They
+name 42 black-box cases in `acceptance-drafts/p1-04/` (39 Playwright cases, 3 shell cases), all
+Kelta Next tests in `kn/platform/` and none `@contract`: 35 run from Phase 1 and the 7
+governor-limits cases from Phase 2. Four rows add the `setting-values` cases of the
+`metadata-contract/` suite (items 1, 2, 5 and 6). The map also names 38 unit, integration,
+compile-fail and bench tests in the new repos. Every R and C row appears at least once.
 
 ## 7. Contracts touched
 
 kn-protocol:
 
 - `openapi/core/settings.yaml` (new): `/api/me/settings`, `/api/me/settings/{key}`,
-  `/api/admin/settings`, `/api/admin/settings/{key}`, the five write paths under
-  `/api/admin/settings/{key}/…`, and (revised 2026-11-01, Q25) `/api/admin/settings/{key}/_history`.
+  `/api/admin/settings`, `/api/admin/settings/{key}`, and the write paths under
+  `/api/admin/settings/{key}/…` (tenant, tier and platform in Phase 1; profiles and users when
+  they land, Q29). (review 2026-11-01) No `/api/admin/settings/{key}/_history`: deferred (Q25).
 - `openapi/core/system-collections.yaml` (slice 03's generated file): `setting-values`, with its
   `_history`, `_diff` and `_revert` paths. (revised 2026-11-01) No `setting-definitions` entry:
   definitions are a platform table with no route (Q27).
-- `openapi/internal/settings.yaml` (new): `/internal/settings/layers`,
-  `/internal/settings/users/{userId}`.
+- `openapi/internal/settings.yaml` (new): `/internal/settings/layers`, and
+  `/internal/settings/users/{userId}` when user values land (Q29).
 - `schemas/settings/setting-definition.schema.json`, `setting-value.schema.json`,
   `effective-setting.schema.json`, and `definition-schema.meta.json` (the allowed JSON Schema
   subset). Module protocol v2 `settingDefinitions[]` (Phase 4) reuses `setting-definition`.
-- (revised 2026-11-01) Events: tenant values use slice 03's
-  `schemas/events/config-changed.v1.schema.json` on `kn.config.setting-values.changed.<tenantId>`.
-  Platform data uses the new `schemas/events/platform-config-changed.v1.schema.json` (Q24) on
-  `kn.config.platform.setting-definitions.changed`,
-  `kn.config.platform.setting-platform-values.changed` and `kn.config.platform.tiers.changed`.
-  The subject list in the event catalog gains all four.
+- (revised 2026-11-01; review 2026-11-01) Events: every change uses slice 03's
+  `schemas/events/config-changed.v1.schema.json` (one type, Q24). Tenant values publish on
+  `kn.config.setting-values.changed.<tenantId>`; platform data publishes platform events
+  (spec 05 C27) on `kn.config.setting-definitions.changed`,
+  `kn.config.setting-platform-values.changed` and `kn.config.tiers.changed`. The subject list
+  in the event catalog gains all four.
 - `errors.yaml` (error catalog): new code `SCOPE_NOT_ALLOWED`; new `meta.constraint` values
   `maxBytes`, `format`, `multipleOf`, `required`, `additionalProperties`, `minItems`, `maxItems`,
   `uniqueItems`; `meta.setting`.
 - `packages/system-modules/kn-edge.settings.json`, `kn-identity.settings.json` (Q5).
 - (revised 2026-11-01) The package manifest format gains `settingNamespaces` (definition
-  contract, check 1).
+  contract, check 1); (review 2026-11-01) spec 03's package schema carries it, with the
+  `platform/<resource>.json` files (spec 03 C33).
 
 kn-core (revised 2026-11-01): migration `NNNN_settings.sql` (the four tables of Storage);
 `metadata/system/collections/setting-values.json` (the package collection file);
-`metadata/system/records/setting-definitions.json` (the seeded definitions, §1) and
-`metadata/system/records/tiers.json` (the four tiers, Q28), both written to platform tables by
-`migrate`; `docs/schema.md` gains the four tables and their mapping from today's tables
-(Storage).
+(review 2026-11-01) `metadata/system/platform/setting-definitions.json` (the seeded
+definitions, §1) and `metadata/system/platform/tiers.json` (the four tiers, Q28), platform
+content that `migrate` writes to platform tables (spec 03 C33); `docs/schema.md` gains the
+four tables and their mapping from today's tables (Storage).
 
 kn-sdk-rust: the `kn-settings` crate's public API (`Settings::get::<T>(key, &context)`, the
-resolver, the client for `/internal/settings/layers`), and, if Q21 is accepted, the
-`kn-config-events` crate with `ConfigRegistry` and `ConfigDelivery`.
+resolver, the client for `/internal/settings/layers`); (review 2026-11-01) `ConfigRegistry`,
+`ConfigDelivery` and `local_echo` come from spec 05's `kn_nats::config` (Q21).
 
 ## 8. Docs to update
 
-- kn-core `CLAUDE.md`: how to add a setting (a record in `records/setting-definitions.json`; a
+- kn-core `CLAUDE.md`: how to add a setting (an entry in `platform/setting-definitions.json`; a
   consumer reads through `Settings`, never through `std::env`); the Rule 3 cache contract;
   (revised 2026-11-01) "platform data reaches a tenant request only through the registry".
 - kn-core `.claude/docs/settings.md` (new): this slice's contracts, the namespace list, the JSON
   Schema subset, the latency budget.
 - kn-sdk-rust `CLAUDE.md`: `kn-settings` usage for kn-edge, kn-identity and modules.
 - kn-dev `CLAUDE.md` rule 6 and ROADMAP → Unified settings: the bootstrap wording (Q14), and
-  (revised 2026-11-01) the `setting-values` sketch `{scope, scopeId, key, value}` if Q26 or Q29
-  is accepted.
+  (revised 2026-11-01) the `setting-values` sketch `{scope, scopeId, key, value}`, now that Q26
+  and Q29 are accepted.
 - `specs/p1/README.md`: slice 04 depends on 03 and 05 (Q16); repos add kn-sdk-rust and
-  kn-protocol.
-- (revised 2026-11-01) Slice 03's spec: `ConfigRegistry` placement (Q21); the `setting-values`
-  row in its Appendix A collection list (definitions are a platform table, not a collection);
-  the platform version table (Q25); `PlatformConfigChanged` and its delivery (Q24); `edition`
-  validated against `tier` once this slice lands (Q28, spec 03 Q24).
-- (new 2026-11-01) Spec 05: `PlatformConfigChanged` subjects and the outbox row without a
-  tenant (Q24).
+  kn-protocol. Done at review (2026-11-01).
+- (revised 2026-11-01) Slice 03's spec: done at review (2026-11-01). It has the `setting-values`
+  row in its Appendix A collection list, platform content (C33), the platform event (Q24), the
+  `edition` check and defaults wired by this slice (spec 03 C32), and `history.retention.*`.
+- (new 2026-11-01) Spec 05: done at review (2026-11-01). Its C27 defines the platform event, its
+  Q24 the home of `ConfigRegistry`, and its keys are seeded here.
+- (review 2026-11-01) Spec 02 (a follow-up for the p1/02 build session; this review does not
+  edit spec 02): kn-db takes the transaction timeouts from settings, through a source this slice
+  supplies, not only from `DbOptions` at connect. `db.tenant-tx.statement-timeout-ms` resolves
+  per tenant (C17), so `TenantTx` begin reads it for that tenant.
 - (new 2026-11-01) Slice 06's spec: the platform-admin grant and the cross-tenant write of
   protected values (Q23); the profile and user delete that removes setting values first (Q26).
 - `inventory/features.yaml`: `core.settings.tenant-settings` and
@@ -1307,14 +1411,14 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
 | `kelta.encryption.master-key`<br>`kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/service/FieldEncryptionService.java:26` | dropped | — | — | — | — | dead: production wiring passes `null` for `FieldEncryptionService` (`KeltaRuntimeAutoConfiguration.java:156-158`); unset, the class makes a random key per process |
-| `kelta.query.default-page-size`<br>`kelta-platform/runtime/runtime-core/src/main/resources/application.properties:17` | setting | `query.page-size.default` | P T N R U | 20 | core · P1·04 (read by slice 08) | the property is dead today: the value is the constant `Pagination.DEFAULT_PAGE_SIZE` |
+| `kelta.query.default-page-size`<br>`kelta-platform/runtime/runtime-core/src/main/resources/application.properties:17` | setting | `query.page-size.default` | P T N (R U later, Q29) | 20 | core · P1·04 (read by slice 08) | the property is dead today: the value is the constant `Pagination.DEFAULT_PAGE_SIZE` |
 | `kelta.query.max-page-size`<br>`kelta-platform/runtime/runtime-core/src/main/resources/application.properties:18` | setting | `query.page-size.max-internal` | P | 1000 | core · P1·04 (read by slice 08) | dead property; constant `Pagination.MAX_PAGE_SIZE`. The HTTP clamp `MAX_HTTP_PAGE_SIZE` (200) becomes `query.page-size.max-http` (P T, 200) |
 
 #### runtime-messaging-nats
 
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
-| `kelta.nats.*`<br>`kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsProperties.java:10` | setting | its fields not listed elsewhere: `max-inflight-publishes` → `events.publish.max-in-flight` (P, 1000); `max-event-payload-bytes` → `events.max-payload-bytes` (P, 0 = no cap) | P | see Becomes | core · P1·05 | `url` and `connection-name` are classified under each service |
+| `kelta.nats.*`<br>`kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsProperties.java:10` | setting | its fields not listed elsewhere: `max-inflight-publishes` dropped (review 2026-11-01: the relay has no in-flight cap, spec 05 C11); `max-event-payload-bytes` → `events.max-payload-bytes` (P, 0 = the server's `max_payload` minus 65 536 bytes, spec 05 Q23) | P | see Becomes | core · P1·05 | `url` and `connection-name` are classified under each service |
 
 ### A.6 kelta-worker (205 items: bootstrap 12, setting 29, setting (job row) 8, module-owned 108, dropped 48)
 
@@ -1690,19 +1794,36 @@ are classified the same way but are not part of the 357 count (Q15).
 | `spring.flyway.*` (worker, both profiles)<br>`kelta-worker/src/main/resources/application.yml:26-39`; `kelta-worker/src/main/resources/application-migrate.yml:5` | dropped | — | — | — | — | `kn-core migrate` has its own runner and checks (slice 02 migrate contract) |
 | `HOSTNAME`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java:649` | bootstrap | OpenTelemetry resource detection (`HOSTNAME`) | — | `unknown` | slice 01 | the pod name in a module health answer |
 
+### A.8 Spec 05's event settings (review 2026-11-01)
+
+Spec 05's Settings, as setting keys. They are new keys, not `property:*` items, so they are not
+part of the 357 count; `events.max-payload-bytes` is the A.5 `kelta.nats.*` row. The Phase 1
+keys are seeded by this slice (Seeded definitions). The `events.consumer.*` keys land with the
+first work consumer, the Phase 2 search slice (spec 05 Q11).
+
+| Key | Scopes | Default | Owner · lands | Note |
+|---|---|---|---|---|
+| `events.outbox.relay.tasks`, `.batch-size`, `.poll-ms`, `.ack-timeout-ms`, `.idle-in-transaction-timeout-ms` | P | 4, 500, 100, 5000, 15000 | core · P1·04 (read by slice 05) | renamed from spec 05's first-draft `outbox.relay.*` |
+| `events.broadcast.idle-heartbeat-ms` | P | 5000 | core · P1·04 (read by slice 05) | |
+| `events.subscribe.retry-ms` | P | 5000 | core · P1·04 (read by slice 05) | today 5 s |
+| `events.stale-filter.max-records` | P | 100000 | core · P1·04 (read by slice 05) | |
+| `events.stream.<slug>.max-age-ms`, `.duplicate-window-ms` | P | the stream's declared values (spec 05 Streams) | core · P1·04 for `kelta-records`, `kn-config`, `kn-inval`; each later stream with its slice | `<slug>` is the stream name in lower case with `-` for `_`; a module's streams use keys in the module's own namespace |
+| `events.consumer.ack-wait-ms`, `.handler-timeout-ms`, `.max-deliver`, `.nak-delay-ms` | P | 30000, 25000, 5, 2000 | core · P2 (first work consumer) | `handler-timeout-ms` must stay below `ack-wait-ms` |
+| `events.publish.max-in-flight` | — | — | — | dropped: the relay has no in-flight cap (spec 05 C11) |
+
 ## Appendix B — today's tenant settings, toggles and other stores
 
 ### B.1 `tenant` columns (`MIG/V1__baseline.sql:2532-2556`; `RC/model/system/CoreSystemCollections.java:24-56`)
 
 | Column | Becomes | Scopes | Owner · lands | Note |
 |---|---|---|---|---|
-| `edition` | stays a column: a tier code naming a `tier` row (R5, Q7, Q28; revised 2026-11-01) | — | core · P1·03 (spec 03 Q17) | read through `TenantTierSource`; a new tenant's default is `tenancy.default-tier` |
+| `edition` | stays a column: a tier code naming a `tier` row (R5, Q7, Q28; revised 2026-11-01) | — | core · P1·03 (spec 03 Q17) | read through `TenantTierSource`; a new tenant's default is `tenancy.default-tier`; (review 2026-11-01) no enum, `CHECK` or default in slice 03, this slice adds the check and the default (spec 03 C32) |
 | `settings` | removed (C7); each key in B.2 | — | — | migrated at cutover (B.5) |
 | `limits` | `quota.<key>` values at scope `tenant` and the toggles in B.3 | T N | core · P2 (Q8) | one value per override key |
 | `email_smtp_credential_id` | `notify.email.smtp-credential` (the credential id) | N | kn-notify · P5 | the credential itself stays in the vault |
 | `email_from_address`, `email_from_name` | `notify.email.from-address`, `notify.email.from-name` | P N | kn-notify · P5 | |
 | `auto_invite_on_create` | `users.invite-on-create` | P T N | core · P2 | default `true` as today |
-| `ip_allowlist_enabled`, `ip_allowlist_cidrs` | `edge.ip-allowlist.enabled`, `edge.ip-allowlist.cidrs` | N | kn-edge · P2 | `cidrs` is a JSON array of `cidr` strings. (revised 2026-11-01) Spec 03's revision keeps `ipAllowlistEnabled` as a `tenants` kernel column; one of the two specs changes in review (this one recommends the setting) |
+| `ip_allowlist_enabled`, `ip_allowlist_cidrs` | `edge.ip-allowlist.enabled`, `edge.ip-allowlist.cidrs` | N | kn-edge · P2 | `cidrs` is a JSON array of `cidr` strings. (review 2026-11-01) Settings, as recommended here: spec 03 drops `ipAllowlistEnabled` and `ipAllowlistCidrs` from the `tenants` kernel fields (spec 03 C31) |
 | `cell_id` | not carried (revised 2026-11-01): nothing reads it, so it gets no column (spec 02 C9); spec 03's `tenants` kernel fields leave it out | — | — | the converter drops it |
 | `slug`, `name`, `status`, `parent_tenant_id` | not settings; tenant attributes (slice 06) | — | — | |
 

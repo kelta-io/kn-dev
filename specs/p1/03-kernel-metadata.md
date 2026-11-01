@@ -1,8 +1,10 @@
 # P1.03 — Kernel metamodel + core metadata package loader; metadata contract items 1, 2, 5, 6, 8 as framework (validators, generic CRUD, history, broadcast, provenance)
 
-> **Status:** ⚪ Draft — revised 2026-11-01 for spec 02's new database and schema conventions.
+> **Status:** 🟡 Spec reviewed — decided 2026-11-01 by the main Claude session under Craig's delegation ("use your best judgement"): every §5 recommendation accepted, amended by "Review decisions" below.
+> Revised 2026-11-01 for spec 02's new database and schema conventions.
 > Each changed rule, change or question is marked "(revised 2026-11-01)"; new ones are marked
-> "(added 2026-11-01)". The first draft is in git history (commit `b273679`).
+> "(added 2026-11-01)"; text changed by the review is marked "(review 2026-11-01)". The first
+> draft is in git history (commit `b273679`).
 > **Repos:** kn-core · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
@@ -44,14 +46,20 @@ It delivers:
 - **Contract item 5, history** (`core-metadata`): a metadata version per write to a config
   collection, in the same transaction, plus diff and revert.
 - **Contract item 6, broadcast** (`core-events`): a generic `ConfigChanged` event per write to
-  a config collection, and the `ConfigRegistry<T>` type, whose mutation needs a delivery token
-  only the broadcast path can create. Slice 05 owns the outbox relay and the JetStream stream.
+  a config collection or a platform resource, and the bindings of `ConfigRegistry<T>`, whose
+  mutation needs a delivery token only the broadcast path can create. (review 2026-11-01) The
+  types `ConfigChanged`, `ConfigRegistry`, `ConfigDelivery` and `local_echo` live in kn-sdk-rust
+  `kn_nats::config` (spec 05 Q24, built first); `core-events` re-exports them. Slice 05 owns the
+  outbox relay and the JetStream stream.
 - **Contract item 8, provenance** (`core-metadata`): `core` / `module:<id>` / `tenant`, the
   content hash, and the upgrade rule that never overwrites a tenant edit.
 - (revised 2026-11-01) One kn-core migration, `NNNN_kernel_metadata.sql` (head + 1 when the
   slice lands; `0002` if it lands right after slice 02): the kernel tables, `record_version`,
-  `package_resource`, `package_install` and `package_state`, each with its mapping from today's
-  tables (Tables below).
+  `package_resource`, `package_install`, `package_state` and (review 2026-11-01)
+  `package_platform_resource`, each with its mapping from today's tables (Tables below).
+- (review 2026-11-01) **Platform content** in the package format: rows of platform tables that
+  a package ships (Phase 1: spec 04's setting definitions and tiers), applied once per
+  deployment by `migrate`, not per tenant, with their own apply rule and provenance.
 
 Gate suites moved: none directly. The Phase 1 gate journeys (collections-crud,
 collection-fields, record-crud) run on this validator and these field types. The new-stack-only
@@ -76,7 +84,9 @@ the setup audit trail and record versions for user collections (`core.audit.*`, 
 | system definition rows | The `collection` and `field` rows that describe system collections, `system_collection = true`. (revised 2026-11-01) Each tenant has its own, written by the package install; there is no system tenant and no shared row (C26). |
 | package install | (added 2026-11-01) Applying a package to one tenant: its definition rows, its records with provenance, and the tenant's `package_install` row. |
 | package hash | (added 2026-11-01) SHA-256 over the canonical JSON of the kernel definitions and every file of the package. It changes whenever the content does. |
-| kind | A package collection's `kind`: `config` (configuration: history and `ConfigChanged`), `data` (business or runtime data: record-change events only, slice 05), `log` (append-only, written by the platform: neither). |
+| kind | A package collection's `kind`: `config` (configuration), `data` (business or runtime data) or `log` (append-only, written by the platform). (review 2026-11-01) Every kind emits the record-change event (spec 05 R1, C5); `kind` decides only history and `ConfigChanged`, which `config` collections get and `data` and `log` collections do not (C11). |
+| platform content | (review 2026-11-01) Rows of a platform table that a package ships under `platform/` (Package format contract), applied once per deployment. |
+| platform resource | (review 2026-11-01) A platform table that platform content or a platform write path fills, declared by the slice that creates it under a resource name. Phase 1 (spec 04): `setting-definitions` (`setting_definition`), `setting-platform-values` (`setting_platform_value`), `tiers` (`tier`). |
 | natural key | The field values that identify a record across installs (for example a field is `<collection name>.<field name>`). |
 | provenance | Who put a record there: `core`, `module:<id>`, or `tenant` (no provenance row). |
 | content hash | SHA-256 of a record's canonical JSON, taken when the package applied it (R28). |
@@ -90,18 +100,32 @@ the setup audit trail and record versions for user collections (`core.audit.*`, 
 
 The five existing kernel collections keep today's API definitions field for field
 (`SYS/CoreSystemCollections.java:25-219`): names, types, required flags, lengths, defaults, enum
-values, references and collection-level immutable fields. (revised 2026-11-01) Tables and
+values, references and collection-level immutable fields, except where the kept-field list and
+the values below say otherwise (review 2026-11-01). (revised 2026-11-01) Tables and
 columns are kn's own under spec 02's conventions (`uuid` ids and references, `text`,
 `timestamptz`); the Table column names today's table, which kn keeps where it fits those
 conventions. This slice's migration creates them (Tables below). The key constraints:
 
 | Collection | Table | Tenancy | Display field | Notable constraints |
 |---|---|---|---|---|
-| `tenants` | `tenant` | self | `slug` | `slug` required, ≤ 63, unique, pattern `^[a-z][a-z0-9-]{1,61}[a-z0-9]$`; `name` required ≤ 200; `edition` required, default `PROFESSIONAL`, enum `FREE`/`PROFESSIONAL`/`ENTERPRISE`/`UNLIMITED`; `status` default `PROVISIONING`, enum `PROVISIONING`/`ACTIVE`/`SUSPENDED`/`DECOMMISSIONED`; `ipAllowlistEnabled` default `false`; `parentTenantId` lookup → `tenants` |
-| `users` | `platform_user` | tenant | `email` | immutable `tenantId`, `userType`; `email` required ≤ 320; `userType` default `INTERNAL`, enum `INTERNAL`/`PORTAL`; `status` default `ACTIVE`, enum `ACTIVE`/`INACTIVE`/`LOCKED`/`PENDING_ACTIVATION`/`ANONYMIZED`; `locale` default `en_US`; `timezone` default `UTC`; `loginCount` default `0`; `mfaEnabled` default `false`; `profileId` lookup → `profiles`; `managerId` lookup → `users` |
+| `tenants` | `tenant` | self | `slug` | `slug` required, ≤ 63, unique, pattern `^[a-z][a-z0-9-]{1,61}[a-z0-9]$`; `name` required ≤ 200; (review 2026-11-01) `edition` required text ≤ 20 with no enum, no `CHECK` list and no default (slice 04 validates it against the `tier` registry and fills it from `tenancy.default-tier`, Q24); `status` default `PROVISIONING`, enum `PROVISIONING`/`ACTIVE`/`SUSPENDED`/`DECOMMISSIONED`; `parentTenantId` lookup → `tenants` |
+| `users` | `platform_user` | tenant | `email` | immutable `tenantId`, `userType`; `email` required ≤ 320; `userType` default `INTERNAL`, enum `INTERNAL`/`PORTAL`; `status` default `ACTIVE`, enum `ACTIVE`/`INACTIVE`/`LOCKED`/`PENDING_ACTIVATION`/`ANONYMIZED`; (review 2026-11-01) `locale` ≤ 10 and `timezone` ≤ 50 with no default in code (slice 04 fills them from `users.locale.default` and `users.timezone.default`, Q24); `loginCount` default `0`; `mfaEnabled` default `false`; `profileId` lookup → `profiles`; `managerId` lookup → `users` |
 | `profiles` | `profile` | tenant | `name` | `name` required ≤ 255; `isSystem` default `false` |
 | `collections` | `collection` | tenant (revised 2026-11-01; today shared) | `name` | `name` required ≤ 100, unique per tenant; `currentVersion` required, default `1`; `active` default `true`; `systemCollection` default `false` (system-maintained here, C23); `ownerScope` ≤ 10, default `NONE`; `ownerScopeReads` default `true`; `displayFieldId` lookup → `fields` |
 | `fields` | `field` | tenant (revised 2026-11-01; today shared) | `name` | immutable `collectionId` (master-detail → `collections`); `name` required ≤ 100; `type` required ≤ 50; `systemMaintained` default `false`; `referenceCollectionId` lookup → `collections` |
+
+Kept `tenants` and `users` fields (review 2026-11-01; C31), besides `id` and the four audit
+fields:
+
+- `tenants`: `slug`, `name`, `edition`, `status`, `parentTenantId`.
+- `users`: `tenantId`, `email`, `userType`, `username`, `firstName`, `lastName`, `status`,
+  `locale`, `timezone`, `profileId`, `managerId`, `lastLoginAt`, `loginCount`, `mfaEnabled`.
+- Dropped from today's API definitions: `tenants.settings` and `tenants.limits` (spec 04 C7,
+  B.1, B.3), `tenants.ipAllowlistEnabled` and `tenants.ipAllowlistCidrs` (the settings
+  `edge.ip-allowlist.enabled` and `.cidrs`, spec 04 B.1), and `users.settings` (spec 04 C7).
+- Today's `tenant` columns outside the API definition get no column either: the email columns
+  (`email_smtp_credential_id`, `email_from_address`, `email_from_name`),
+  `auto_invite_on_create` and `cell_id` (spec 04 B.1).
 
 The new kernel collection `field-types` (table `field_type`, tenancy tenant, display field
 `displayName`, kind config, read-only through the API in Phase 1, Q5). (revised 2026-11-01)
@@ -137,8 +161,8 @@ are never copied: the package install creates each tenant's own (C26).
 
 | Table | Kind | Holds | Today's source | Converter |
 |---|---|---|---|---|
-| `tenant` | self-scoped (spec 02 `0001`) | `tenants`. This migration adds the columns of the kernel fields that `0001` lacks (`name`, `edition`, `ip_allowlist_enabled`, `parent_tenant_id`, …; Q17). | `tenant` | The moving tenant's row. The system tenant and the `'system'` row are never copied. |
-| `platform_user` | tenant | `users` | `platform_user` | The tenant's rows. The `'system'` user is not copied; a reference to it becomes `NULL` (C27). |
+| `tenant` | self-scoped (spec 02 `0001`) | `tenants`. This migration adds the columns of the kept kernel fields that `0001` lacks (`name`, `edition`, `parent_tenant_id`; Q17; review 2026-11-01). | `tenant` | The moving tenant's row. The system tenant and the `'system'` row are never copied. Its `settings`, `limits`, IP allowlist and email columns become setting values and credentials (spec 04 B.5); `cell_id` is dropped. |
+| `platform_user` | tenant | `users` | `platform_user` | The tenant's rows. The `'system'` user is not copied; a reference to it becomes `NULL` (C27). `settings` is dropped (spec 04 C7). |
 | `profile` | tenant | `profiles` | `profile` | The tenant's rows. A row that matches a core-package profile by natural key and is unedited gets a `CREATED` provenance row (Q19). |
 | `collection` | tenant | `collections` | `collection` | The tenant's user collections (`system_collection = false`). System rows are not copied. |
 | `field` | tenant; child of `collection` | `fields` | `field` | The fields of the tenant's user collections. `type` becomes the catalog key (C5); a stored `REFERENCE` becomes `MASTER_DETAIL` (Appendix B). |
@@ -147,6 +171,7 @@ are never copied: the package install creates each tenant's own (C26).
 | `package_resource` | tenant | provenance (Q8) | `module_provisioned_resource` (`MIG/V190__module_provisioned_resource.sql:14-27`) | The tenant's rows: `module_id` → `package_id`; today's 18 upper-case resource types → collection names. |
 | `package_install` | tenant | per tenant and package: version, package hash, install time (Q20) | `tenant_module` for modules (Phase 6); none for core | Nothing for core: the converter's import ends with a core package install. Module rows come with Phase 6. |
 | `package_state` | platform | per package: the package hash that the last successful `migrate` installed into every tenant (`serve` readiness, C2) | none | Nothing. |
+| `package_platform_resource` | platform | (review 2026-11-01) provenance of platform content (C33): `package_id`, `resource_type` (the platform resource name), `natural_key`, `resource_id` (`uuid`), `content_hash`, `package_version`, `state` (`CHECK (state IN ('CURRENT', 'ORPHANED'))`); unique `(package_id, resource_type, natural_key)` | none (today's platform data is code) | Nothing: `migrate` writes it. |
 
 The converter gives every source id a new UUIDv7 (spec 02 C10), and every reference to a
 remapped row follows it. A reference from a user field or record to one of today's system rows
@@ -160,10 +185,14 @@ by `schemars` from the Rust types and checked in. Module packages (Phase 6) use 
 
 ```
 kn-core/metadata/system/
-  package.json                  {"formatVersion": 1, "id": "core"}
+  package.json                  {"formatVersion": 1, "id": "core", "settingNamespaces": [...]}
   collections/<name>.json       one collection definition per file
   records/<collection>.json     records the package seeds into a collection, keyed by natural key
+  platform/<resource>.json      platform content: rows of one platform resource (review 2026-11-01)
 ```
+
+(review 2026-11-01) `settingNamespaces` lists the setting-key namespaces the package owns (spec
+04 definition contract, check 1); core's list is in spec 04. A module package lists its own.
 
 Kernel collections are not in `collections/`. Their Rust definitions are `CollectionSpec`
 values and serialize to the same schema (a test checks this). Example, today's
@@ -243,15 +272,38 @@ Types used by today's system collections: `STRING` (including the misnamed `text
 
 A record file is `{"collection": "<name>", "records": [ {attributes…} ]}`. Each record is
 identified by the collection's natural key. Phase 1 record files: `field-types` (the basic
-type entries) and `profiles` (today's seven seeded profiles as package content, installed into
-every tenant, Q2; revised 2026-11-01).
+type entries) and `profiles` (the seven profiles today's `TenantProvisioningHook` gives every
+tenant, with today's names and descriptions, as package content installed into every tenant,
+Q2; revised 2026-11-01; review 2026-11-01).
+
+**Platform content** (review 2026-11-01). A platform file is
+`{"resource": "<platform resource>", "records": [ {attributes…} ]}`; each record is identified
+by the resource's natural key (`key` for `setting-definitions`, `code` for `tiers`). It is
+applied once per deployment, never per tenant, and no tenant transaction reads it (spec 02
+convention 5). Phase 1 platform files ship with slice 04: `platform/setting-definitions.json`
+and `platform/tiers.json`. Apply rule, by natural key, in one `PlatformTx` per resource:
+
+| Row in DB | Provenance row | Action |
+|---|---|---|
+| absent | — | `CREATE`; record provenance with the hash |
+| present | `CURRENT`, hash equals the package content | `KEEP` |
+| present | `CURRENT`, package content changed | `UPDATE` to the package content; record the new hash |
+| present | none, or another package's | `FAILED`: the package does not own the row (no adopt; spec 04 definition check 6) |
+| any | a row for a key the package no longer has | `ORPHANED`: provenance `state` becomes `ORPHANED`; the row stays and keeps working; never deleted on upgrade |
+
+No API writes platform content, so there is no tenant edit to keep: the package owns its rows.
+Provenance is `package_platform_resource` (platform table, Tables). Each `CREATE` and `UPDATE`
+emits one platform `ConfigChanged` on `kn.config.<resource>.changed` (`ConfigChanged`
+contract). Removing an orphaned row for good is an explicit migration or, for a module, its
+uninstall (Phase 6).
 
 **Package checks.** The build (a kn-core test) and `migrate` run the same checks, and report
 every problem before failing:
 
 1. The files match the JSON Schema.
 2. Collection names are unique across the kernel and the package, and none equals a
-   non-collection route segment in the core route-table snapshot (slice 01).
+   non-collection route segment in the core route-table snapshot (slice 01) or a declared
+   platform resource name (review 2026-11-01).
 3. Field names are unique in a collection. None is `id`, `tenantId`, `type`, `attributes`,
    `relationships` or an audit field name.
 4. Every `type` is a `field-types` key. Every `reference.collection` is a known collection.
@@ -264,6 +316,10 @@ every problem before failing:
    column type of its field type's storage type (Field-type catalog contract; revised
    2026-11-01). Missing tables or columns are reported per collection. The table's tenancy,
    policy and foreign keys are spec 02's catalog check, which kn-core's tests run.
+9. (review 2026-11-01) `settingNamespaces` holds distinct names matching
+   `^[a-z][a-z0-9-]*$`. Every `platform/<resource>.json` names a declared platform resource,
+   its records are unique by natural key, and they pass that resource's own checks (spec 04's
+   definition checks for `setting-definitions`).
 
 ### Loader contract
 
@@ -277,7 +333,10 @@ run `kn-core migrate`", so the process stays not ready (C2). An older release's 
 rollback writes its own hash (it installs its own package), so its pods become ready.
 
 **`migrate`** runs the post-migrate step `load-core-metadata-package` after the schema
-migrations. (revised 2026-11-01) It runs the package checks once. Then it takes every tenant
+migrations. (revised 2026-11-01) It runs the package checks once. (review 2026-11-01) It then
+applies the package's platform content once, by the platform-content apply rule (Package format
+contract), one `PlatformTx` per resource, before any tenant install; a `FAILED` line there fails
+the step before any tenant is touched. Then it takes every tenant
 whose `status` is not `DECOMMISSIONED` and whose `package_install` row for `core` does not hold
 the embedded package hash, and installs the package into each, in one `PlatformTx` per tenant
 (Q21):
@@ -304,12 +363,12 @@ hash) in its own `PlatformTx`. Tenant provisioning (slice 06) and the converter'
 (Phase 7) install the package into a new tenant with the same function, in the transaction that
 creates the tenant.
 
-The step prints one JSON line per item (`tenant`, `collection`, `naturalKey`, `action`) and a
-summary. Actions: `CREATE`, `UPDATE`, `DEACTIVATE`, `ADOPT`, `KEEP`, `KEEP_MODIFIED`,
+The step prints one JSON line per item (`tenant`, `collection`, `naturalKey`, `action`; for
+platform content `resource` instead of `collection` and no `tenant`) and a summary. Actions: `CREATE`, `UPDATE`, `DEACTIVATE`, `ADOPT`, `KEEP`, `KEEP_MODIFIED`,
 `KEEP_DELETED`, `ORPHANED`, `FAILED`. Any `FAILED` makes `migrate` exit non-zero (spec 02 R15).
-On an up-to-date database the step writes nothing: every tenant is skipped by its
-`package_install` hash, `package_state` already matches, and no row, version or event is
-written.
+On an up-to-date database the step writes nothing: every platform row is `KEEP`, every tenant
+is skipped by its `package_install` hash, `package_state` already matches, and no row, version
+or event is written.
 
 ### Write-pipeline contract (for slice 08)
 
@@ -334,8 +393,8 @@ comes from `RC/router/RecordWritePipeline.java:20-44` (pinned by the router gold
 10. **Store** in the request's `TenantTx`.
 11. **History**: one metadata version if the kind is `config` and a tracked attribute changed
     (C12).
-12. **Events**: enqueue one `ConfigChanged` (config kind) and the record-change event
-    (slice 05) in the same transaction (C16).
+12. **Events**: enqueue one `ConfigChanged` (config kind only) and the record-change event
+    (every kind; slice 05 R1, C5; review 2026-11-01) in the same transaction (C16).
 13. **Commit.** Then the same-pod local echo (C17) and the response.
 
 ### Field-type catalog contract
@@ -421,43 +480,49 @@ only when its package version ships it.
   Undelete is not supported in Phase 1 (`404` for a deleted record, Q12).
 - **`/api/record-versions`**, once served (row `core.audit.record-versions`, Phase 2), keeps
   excluding rows of system collections until per-collection snapshot authorization exists (C15).
-- **Retention.** Phase 1 keeps every metadata version (Q7).
+- **Retention.** Phase 1 keeps every metadata version (Q7). The Phase 2 sweep reads the
+  `history.retention.*` settings (spec 04 Q22; review 2026-11-01).
 
 ### `ConfigChanged` contract (item 6)
 
 - **When.** Stage 12 enqueues one event per committed write to a `config` collection, through
   the outbox (slice 05), in the write's transaction. `migrate` does the same for the rows it
-  changes. Rolled-back writes publish nothing.
+  changes. (review 2026-11-01) A write to a platform resource (platform content, spec 04's
+  platform and tier values) enqueues one platform event through `enqueue_platform` (spec 05
+  C25). Rolled-back writes publish nothing.
 - **Subject.** `kn.config.<collection>.changed.<tenantId>`, with the collection name verbatim
-  (Q11). (revised 2026-11-01) Every event names the one tenant whose row changed. There is no
-  system-tenant event that stands for all tenants: `migrate` emits one event per changed row
-  in each tenant it installs.
+  (Q11). (revised 2026-11-01) Every tenant event names the one tenant whose row changed. There
+  is no system-tenant event that stands for all tenants: `migrate` emits one event per changed
+  row in each tenant it installs. (review 2026-11-01) There is one `ConfigChanged` type. A
+  change to a platform resource is a platform event (spec 05 C27): envelope `tenantId` `null`,
+  no `X-Tenant-Id`, subject `kn.config.<resource>.changed`. A subscriber that wants both kinds
+  for one name subscribes to `kn.config.<name>.>`.
 - **Payload** (`kn-protocol/schemas/events/config-changed.v1.schema.json`), ids only, never
-  record data:
+  record data. (review 2026-11-01, spec 05 Q20) It holds only what the envelope does not:
+  `eventId`, `tenantId`, `userId` (`null` for a platform write, C27), `correlationId` and the
+  `timestamp` are the `PlatformEvent` envelope's (spec 05 Envelope contract).
 
   ```json
   {
-    "eventId": "<UUIDv7, also the Nats-Msg-Id>",
-    "tenantId": "<uuid>",
     "collection": "fields",
     "recordId": "<id>",
     "change": "created | updated | deleted | reloaded",
     "version": 3,
     "changedFields": ["displayName"],
-    "parents": { "collectionId": "<id>" },
-    "userId": "<user id, or null for a platform write (C27)>",
-    "correlationId": "<request id>",
-    "occurredAt": "2026-10-31T00:00:00Z"
+    "parents": { "collectionId": "<id>" }
   }
   ```
 
-  `parents` holds the value of every `MASTER_DETAIL` field of the record (taken before a
-  delete), so a consumer can find the parent after the child is gone. The envelope around it
-  is slice 05's.
+  `collection` is the collection name, or the platform resource name on a platform event.
+  `version` is the metadata version the write added, or `null` when it added none (a platform
+  resource). `parents` holds the value of every `MASTER_DETAIL` field of the record (taken
+  before a delete), so a consumer can find the parent after the child is gone; it is `{}` on a
+  platform event.
 - **Registry rule.** A registry is a `ConfigRegistry<T>`. Construction at startup is not a
   mutation. After that, the only mutator is `apply(&self, delivery: &ConfigDelivery, …)`.
-  `ConfigDelivery` has no public constructor. Two functions in `core-events` create one: the
-  NATS dispatcher, for a received event; and `local_echo(receipt)`, for the writing pod, where
+  `ConfigDelivery` has no public constructor. Two functions in kn-sdk-rust `kn_nats::config`
+  create one (review 2026-11-01; spec 05 Q24; `core-events` re-exports them): the NATS
+  dispatcher, for a received event; and `local_echo(receipt)`, for the writing pod, where
   the `OutboxReceipt` exists only after the transaction that enqueued the event has committed.
   So a refresh on one pod without the broadcast does not compile (kn-dev rule 3).
 - **Startup.** Each registry subscribes before its initial load and applies deliveries that
@@ -466,8 +531,10 @@ only when its package version ships it.
   registry receives a `reloaded` delivery and rebuilds from the database.
 - **Idempotency.** Handlers remember applied `eventId`s for the stream's de-duplication window,
   so the local echo and the later NATS delivery of the same event apply once.
-- **Handlers** are registered explicitly in `main()` per collection name. Startup refuses an
-  unknown name (C21).
+- **Handlers** are registered explicitly in `main()` per collection name or (review
+  2026-11-01) declared platform resource name (Phase 1: `setting-definitions`,
+  `setting-platform-values`, `tiers`, over the platform tables `setting_definition`,
+  `setting_platform_value`, `tier`). Startup refuses a name that is neither (C21).
 
 ### Provenance contract (item 8)
 
@@ -526,7 +593,7 @@ only when its package version ships it.
 | R20 | `tenants` is self-scoped: a tenant reads only its own row. | `SYS/SystemCollectionTenancy.java:43`, `:64` |
 | R21 | System definition rows: one `collection` row per system collection in each tenant that has the package (revised 2026-11-01; today in the system tenant), with `name`, `display_name`, `description`, `path` `/api/<name>`, `active = true`, `current_version = 1`, `system_collection = true`. One `field` row per field with `field_order` = position, `display_name` = name, `required` = not nullable, `unique_constraint`, `indexed` = unique or reference, `default_value` (JSON), `constraints` (JSON with any of `minLength`, `maxLength`, `pattern`, `minValue`, `maxValue`, `enumValues`), `field_type_config`, `reference_target`, `reference_collection_id`, `relationship_type`, `relationship_name`, `cascade_delete`, `column_name`, `immutable` (field-level), `active = true`, `track_history = false`. The names are today's columns; kn's columns carry the same attributes. | `SYS/SystemCollectionSeeder.java:40-70`, `:225-285`, `:363-385` |
 | R22 | Loading keeps existing row ids and deletes nothing. | `SYS/SystemCollectionSeeder.java:130-220` |
-| R23 | The five existing kernel definitions are exactly today's API definitions (kernel contract above). (revised 2026-11-01) Tables and columns are kn's own. | `SYS/CoreSystemCollections.java:25-219` |
+| R23 | The five existing kernel definitions are exactly today's API definitions (kernel contract above). (revised 2026-11-01) Tables and columns are kn's own. (review 2026-11-01) The fields C31 drops are left out, and `edition`, `locale` and `timezone` carry no enum or default in code (C32). | `SYS/CoreSystemCollections.java:25-219` |
 | R24 | Field type keys are today's `FieldType` names: stored user field types and the `type` in `/api/collections/{name}/schema` stay the same. Input aliases stay: the lowercase names in `VALID_FIELD_TYPES` (no lowercase `integer`, `long` or `double`), `number` → `DOUBLE`, `object` → `JSON`, `array` → `JSON`, `reference` → `MASTER_DETAIL`. | `RC/model/FieldType.java:11-118`; `W/controller/CollectionSchemaController.java:155`; `kelta-platform/runtime/runtime-module-schema/src/main/java/io/kelta/runtime/module/schema/hooks/FieldLifecycleHook.java:27-58`, `:142-151` |
 | R25 | A collection or field change on one pod reaches every pod: schema, validation and `/schema` output follow it. | `W/config/NatsSubscriptionConfig.java:130`; `W/listener/CollectionSchemaListener.java:72-127`; `W/listener/CollectionConfigEventPublisher.java:125-140` |
 | R26 | A write to any system collection evicts cached responses for (tenant, collection) on every pod. (revised 2026-11-01) Today it also evicts the (no tenant, collection) key of shared rows, which kn does not have (C26). | `W/listener/SystemCollectionCacheInvalidationListener.java:34-71`; `GOLDEN/patch_system_collection.json`, `delete_system_collection.json` |
@@ -535,7 +602,7 @@ only when its package version ships it.
 | R29 | Removal by provenance: `ADOPTED` → keep; resource gone → nothing to do; no recorded hash → keep (unverifiable); hash differs → keep (modified); `CREATED` and unchanged → remove. | `W/module/ModuleUninstaller.java:160-182` |
 | R30 | Natural keys keep today's string form: a field is `<collection>.<name>`; a picklist value `<source>:<value>`; a validation rule, page layout, list view or approval process `<collection>:<name>`; a unique constraint `<collection>:<sorted fields>`; a UI page its path or name; a menu item `<menu>:<parent label>:<label>`; anything else its name. | `W/service/PackageImportService.java:404-430` |
 | R31 | A version snapshot leaves out server-only fields. Changed fields leave out audit fields. An update that changes nothing writes no version. Version numbers count from 1 per (tenant, collection, record) under a per-record lock. A delete version holds the record as it was. | `W/listener/RecordVersionHook.java:46-60`, `:103-175`, `:194-212`; `W/repository/RecordVersionRepository.java:77-95`; `MIG/V174__record_versioning.sql:9-56` |
-| R32 | Version retention knobs and defaults: age window 365 days, per-record cap 0 (none), dry-run on. | `W/service/RecordVersionRetentionSweep.java:23-63` |
+| R32 | Version retention knobs and defaults: age window 365 days, per-record cap 0 (none), dry-run on. (review 2026-11-01) Kept in Phase 2 with the `core-audit` sweep, as the settings `history.retention.*` (spec 04 Q22); Phase 1 keeps every version and has no test for it. | `W/service/RecordVersionRetentionSweep.java:23-63` |
 | R33 | Withdrawn (revised 2026-11-01). Today the system tenant `00000000-0000-0000-0000-000000000001` owns the system definition rows. Kelta Next has no system tenant (spec 02 C12): each tenant owns its own definition rows (C26). The number stays so citations hold. | `SYS/SystemCollectionDefinitions.java:42`; `SYS/SystemCollectionSeeder.java:40-41` |
 
 ## 3. Deliberate changes
@@ -552,26 +619,29 @@ only when its package version ships it.
 | C8 | One immutability rule. A field-level `immutable` field now behaves like a collection-level one: only a real change is refused; a same or blank value is accepted and not rewritten. Today field-level immutability refuses any update that carries the field, even with the stored value (`RC/validation/DefaultValidationEngine.java:128-132`); 6 fields use it (`SYS/IntegrationSystemCollections.java:35`, `:79`, `:153-162`). | yes (re-sending a stored value succeeds) | Full-record round trips from forms, the #1330 reasoning at `RC/query/DefaultQueryEngine.java:362-369` |
 | C9 | A pattern that does not compile is refused when the definition is saved or loaded. Today the check is skipped silently on every write (`RC/validation/DefaultValidationEngine.java:321-331`). | Package: no. Tenant fields (slice 07): yes | A rule that never runs is a hidden hole |
 | C10 | The package is checked at build time and at `migrate` (package checks above), and `migrate` lists every problem before failing. Today definition mistakes surface at run time, for example an unknown reference target answers `reference` on every write (`RC/validation/DefaultValidationEngine.java:396-401`). | no | Fail at deploy, not at the first request |
-| C11 | Each package collection has a `kind`. Only `config` collections get history and `ConfigChanged`; `data` collections publish record-change events only (slice 05); `log` collections neither. Today about 13 config types have hand-written publishers, and cache eviction listens to every system collection. | no | One generic rule; no history of history |
+| C11 | Each package collection has a `kind`. (review 2026-11-01) Every collection, whatever its kind, emits the record-change event through the write pipeline (spec 05 R1, C5). `kind` decides only history and `ConfigChanged`: `config` collections get both, `data` and `log` collections neither. Today about 13 config types have hand-written publishers, and cache eviction listens to every system collection. | no | One generic rule; no history of history |
 | C12 | Metadata history for every `config` collection, in the write's transaction. A failed version write fails the request. Today system collections have no history (`W/listener/RecordVersionHook.java:183`), and a failed version write is logged and dropped (`W/listener/RecordVersionHook.java:214-221`). | yes (new endpoints) | ROADMAP contract item 5 |
 | C13 | `changed_by` is the request principal and `change_source` follows the write path (`API`, `WORKFLOW`, `SYSTEM`, `IMPORT`). Today the author is taken from the record (`updatedBy`, then `createdBy`) and every non-platform write is `UI` (`W/listener/RecordVersionHook.java:226-242`). | yes (new rows only) | Who changed what must be the actor |
 | C14 | History, diff and revert endpoints: `GET /api/{collection}/{id}/_history`, `GET …/_history/{version}`, `GET …/_diff`, `POST …/_revert` (history contract). | yes (new endpoints, new-stack only) | ROADMAP contract item 5 |
 | C15 | History is read through the record's own authorization. `/api/record-versions` (Phase 2) keeps excluding system-collection rows. | no | Today's advice protects fields of the referenced collection (`W/interceptor/RecordVersionSecurityAdvice.java:33-52`); object-level checks per referenced collection arrive with Cedar (Phase 2) |
-| C16 | One generic `ConfigChanged` per write to a config collection, enqueued through the outbox on `kn.config.<collection>.changed.<tenantId>`, ids only. It replaces 13 hand-written publishers and the `kelta.config.*` subjects (§4). It fixes today's gaps: a field delete publishes nothing (`W/listener/FieldConfigEventPublisher.java:108-114`); a field change publishes no tenant (`:116-140`), so other pods skip the Cerbos eviction and search rebuild (`W/service/CerbosAuthorizationService.java:598-601`, `W/listener/CollectionSchemaListener.java:123-127`); a publish is dropped when the in-flight cap is reached (`kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsEventPublisher.java:151-156`); a crash after commit loses the event. | no (internal subjects; no external poller subscribes) | Rules 3 and 8 |
+| C16 | One generic `ConfigChanged` per write to a config collection, enqueued through the outbox on `kn.config.<collection>.changed.<tenantId>`, ids only; a write to a platform resource is one platform event on `kn.config.<resource>.changed` (spec 05 C27; review 2026-11-01). It replaces 13 hand-written publishers and the `kelta.config.*` subjects (§4). It fixes today's gaps: a field delete publishes nothing (`W/listener/FieldConfigEventPublisher.java:108-114`); a field change publishes no tenant (`:116-140`), so other pods skip the Cerbos eviction and search rebuild (`W/service/CerbosAuthorizationService.java:598-601`, `W/listener/CollectionSchemaListener.java:123-127`); a publish is dropped when the in-flight cap is reached (`kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsEventPublisher.java:151-156`); a crash after commit loses the event. | no (internal subjects; no external poller subscribes) | Rules 3 and 8 |
 | C17 | `ConfigRegistry<T>` mutates only with a `ConfigDelivery`, which only the NATS dispatcher or a post-commit `local_echo(OutboxReceipt)` can create. Today the rule is a comment: "Callers MUST still publish the NATS config event" (`W/service/CollectionLifecycleManager.java:421-434`). | no | Rule 3 by construction |
 | C18 | Registries subscribe before their initial load and replay deliveries that arrive during it. A consumer gap or reconnect triggers a full reload. Today a missed `collection.changed` leaves a pod stale until the next change to that collection. | no | No silent drift |
 | C19 | Delivery handling is idempotent by `eventId`. | no | The local echo and the NATS delivery both arrive |
 | C20 | Provenance for every package-applied record, with the apply rule above: unedited `CREATED` rows are updated on upgrade; edited, adopted and tenant-deleted rows are never written or re-created; nothing is deleted on upgrade. Today a module upgrade never updates even an unedited row (import with `ConflictMode.SKIP`, `W/module/ModuleMetadataProvisioner.java:186-190`) and re-creates a row the tenant deleted: an absent row plans `CREATE` even when provenance owns it (`:260-261`), and today's core seeds (the seven profiles and the rest of `MIG/V1__baseline.sql`'s seed rows) have no provenance at all (revised 2026-11-01). | yes (after a kn upgrade, unedited core records get new content) | ROADMAP contract item 8 and module protocol v2 |
-| C21 | Validator hooks and `ConfigChanged` handlers are bound to collection names explicitly in `main()`. Startup refuses a name that is not a known collection. There is no switch that turns the hook registry off. Today hooks are Spring beans keyed by unchecked strings (`W/service/AuditBeforeSaveHook.java:50`, `:67` name `groups` and `governor-limits`, which match no collection), and `kelta.flow.enabled=false` removes the whole hook registry, every platform guard included (`W/config/FlowConfig.java:63-85`, `W/config/BeforeSaveHookRegistrar.java:30`, `:44-50`). | no | Rule 6 |
+| C21 | Validator hooks and `ConfigChanged` handlers are bound to collection names explicitly in `main()`; a `ConfigChanged` handler may also bind to a declared platform resource (review 2026-11-01). Startup refuses a name that is neither. There is no switch that turns the hook registry off. Today hooks are Spring beans keyed by unchecked strings (`W/service/AuditBeforeSaveHook.java:50`, `:67` name `groups` and `governor-limits`, which match no collection), and `kelta.flow.enabled=false` removes the whole hook registry, every platform guard included (`W/config/FlowConfig.java:63-85`, `W/config/BeforeSaveHookRegistrar.java:30`, `:44-50`). | no | Rule 6 |
 | C22 | On a tenant-scoped system collection, a body `tenantId` other than the bound tenant answers `400` `systemMaintained` at `/data/attributes/tenantId`; the same value is accepted. Today atomic operations already refuse it (`RC/router/AtomicOperationExecutor.java:137-141`), but the router keeps a caller-supplied `tenantId` (`RC/router/RecordWritePipeline.java:113-114`, `RC/router/RecordTenantScope.java:264-269`, `GOLDEN/create_system_explicit_tenant.json`), hooks run under that tenant (`RC/query/DefaultQueryEngine.java:872-885`), and only RLS stops the insert. | yes (`400` instead of a storage error); `GOLDEN/create_system_explicit_tenant.json` inverts | Tenant isolation by type (rule 4) |
 | C23 | `collections.systemCollection` is system-maintained: an API write that sets it answers `400` `systemMaintained`. An API write to a system definition row (a `collections` or `fields` row with `systemCollection = true`) answers `403` `FORBIDDEN` (Q9). Today nothing refuses the flag, and the reserved-name check is skipped when the body says `systemCollection: true` (`W/listener/ReservedCollectionNameHook.java:63-66`). | yes | Packages own system definitions |
 | C24 | A user collection may not take the name of a system collection (kernel, core package or a module installed for the tenant): `400` `RESERVED_COLLECTION_NAME`, enforced by slice 07 with this slice's registry. Today only gateway static segments are reserved (`W/interceptor/GatewayStaticRoutes.java:35-47`, `W/listener/ReservedCollectionNameHook.java:67-73`). | yes | One name, one collection per tenant |
 | C25 | New record ids are UUIDv7 in the same 36-character form. Today they are random v4 (`RC/query/DefaultQueryEngine.java:278`). | no (ids are opaque) | kn-dev code conventions |
 | C26 | (added 2026-11-01) No system tenant and no shared rows. Each tenant has its own definition rows for the system collections served to it, its own `field-types` entries and its own package records, all written by the package install (Loader contract). Today the system tenant `00000000-0000-0000-0000-000000000001` owns one set (`SYS/SystemCollectionSeeder.java:40-41`) that a `FOR SELECT` policy shows to every tenant (`MIG/V200__rls_system_rows_readable.sql:24-36`), and the router has a shared-row branch (`RC/router/RecordTenantScope.java:169-262`). | yes: a system collection's definition row has a different id in each tenant | Spec 02 C12 and Q9; agent guide rules 0 and 4 |
-| C27 | (added 2026-11-01) No `'system'` user id. A platform write (`migrate`, a package install, the converter) stamps `createdBy` and `updatedBy` `NULL`; its metadata version has `changed_by` `NULL` and `change_source` `SYSTEM` or `IMPORT`; its `ConfigChanged` has `userId: null`. Today a seeded `platform_user` row with the non-UUID id `'system'` stands for the platform (spec 02 C10). | yes: `createdBy` of package-installed records is `null` | Spec 02 C10: no non-UUID ids |
+| C27 | (added 2026-11-01) No `'system'` user id. A platform write (`migrate`, a package install, the converter) stamps `createdBy` and `updatedBy` `NULL`; its metadata version has `changed_by` `NULL` and `change_source` `SYSTEM` or `IMPORT`; its `ConfigChanged` envelope has `userId: null`. Today a seeded `platform_user` row with the non-UUID id `'system'` stands for the platform (spec 02 C10). | yes: `createdBy` of package-installed records is `null` | Spec 02 C10: no non-UUID ids |
 | C28 | (added 2026-11-01) Field storage follows spec 02's conventions: `string` is `TEXT` (`maxLength` is a validator rule), `datetime` is `TIMESTAMPTZ`, `uuid` and `reference` are `UUID`, and a reference between tenant tables has a composite foreign key. Today: `VARCHAR(n)`, `TIMESTAMP`, `VARCHAR(36)` (Appendix B). | no (served values keep today's form); only to SQL readers | Spec 02 conventions 1, 3 and 6; spike l's question no longer arises (spec 02 C10) |
 | C29 | (added 2026-11-01) This slice's tables are kn's own, created by its own migration, with the mapping from today's tables that the converter implements (Tables). The kernel tables come from this slice, not from a baseline (Q17). Today they come from `MIG/V1__baseline.sql` and later Flyway migrations. | no | Spec 02 C8, C9 and Q7 |
 | C30 | (added 2026-11-01) Package installs are recorded: `package_install` per tenant and package (version, package hash), `package_state` per package (the hash the last successful `migrate` installed everywhere). `migrate` skips a tenant whose install is current and installs the others one transaction per tenant; one tenant's failure does not roll back another's. Today the seeder writes the one shared set on every worker start and records nothing. | Operators: yes (the `migrate` report names the tenant) | One writer, cheap no-op runs, failure isolation (Q20, Q21) |
+| C31 | (review 2026-11-01) The `tenants` and `users` kernel collections keep only the fields listed in the kernel contract. `tenants.settings`, `tenants.limits`, `tenants.ipAllowlistEnabled`, `tenants.ipAllowlistCidrs` and `users.settings` are gone; their content becomes setting values and credentials (spec 04 C7, B.1, B.5). Today's `tenant` email columns, `auto_invite_on_create` and `cell_id` get no column. | yes: `GET /api/tenants/{id}` and `/api/users/{id}` no longer carry those attributes | Settings are one mechanism (spec 04); a free-form bag has no schema or permission |
+| C32 | (review 2026-11-01) No value list or default in code for `tenants.edition`, `users.locale` and `users.timezone`. In this slice `edition` is required text; slice 04 validates it against the `tier` registry and fills a missing one from `tenancy.default-tier`, and fills `locale` and `timezone` from `users.locale.default` and `users.timezone.default`. Today the enum and the defaults are Java constants (`SYS/CoreSystemCollections.java:35-37`, `:85`, `:87`). | yes: an edition outside the `tier` rows answers `400` from slice 04 on, instead of the fixed enum | Agent guide rule 1 (Q24) |
+| C33 | (review 2026-11-01) Packages carry platform content (`platform/<resource>.json`), applied once per deployment by its own rule (create, update when changed, mark `ORPHANED`, never adopt or delete) with provenance in `package_platform_resource`. Today platform data such as tiers and property defaults is code (spec 04 Appendix A, B.3). | no | Platform data ships the way tenant content does, as package data (spec 02 C12: no shared rows) |
 
 ## 4. Not ported
 
@@ -598,6 +668,41 @@ only when its package version ships it.
 
 For Craig. Each with the extractor's recommendation.
 
+**Review decisions (2026-11-01).** Every recommendation below is accepted, amended by these
+decisions of the cross-check of specs 03–05. The body above already follows them.
+
+- **Platform events.** One `ConfigChanged` type; a platform-resource change is a platform event
+  on `kn.config.<resource>.changed` (spec 05 C27); subscribers use `kn.config.<name>.>`.
+- **IP allowlist.** `ipAllowlistEnabled` (and `ipAllowlistCidrs`) leave the `tenants` kernel
+  fields; they are spec 04's `edge.ip-allowlist.*` settings.
+- **Platform content.** The package format gains `platform/<resource>.json`, applied once per
+  deployment with its own rule and provenance table `package_platform_resource` (C33); the
+  manifest gains `settingNamespaces`.
+- **Kernel fields.** The kept `tenants` and `users` fields are listed; the settings bag,
+  `limits`, the email columns, `auto_invite_on_create`, `cell_id` and `users.settings` go
+  (C31); R23's golden test excludes them.
+- **No enum or defaults in code.** `edition` is required text with no enum, `CHECK` or default;
+  slice 04 adds the `tier` validation and every default (C32, Q24).
+- **Registry home.** `ConfigChanged`, `ConfigRegistry`, `ConfigDelivery` and `local_echo` live in
+  kn-sdk-rust `kn_nats::config` (spec 05 Q24); `core-events` re-exports them.
+- **Record events.** Every kind emits the record-change event; `kind` controls only history and
+  `ConfigChanged` (Terms, C11).
+- **Payload.** `ConfigChanged` is `{collection, recordId, change, version, changedFields,
+  parents}`; the envelope fields are spec 05's (Q20 there).
+- **Retention keys.** `history.retention.*` (spec 04 Q22); R32 has no Phase 1 test (Q7).
+- **Handler binding.** A `ConfigChanged` handler binds to a collection or a declared platform
+  resource (C21).
+- **Test location.** Kelta Next suites live under kn-acceptance `kn/<suite>/`;
+  `metadata-contract/` keeps its name, because `inventory/gen/check.py` and
+  `inventory/features.yaml` name it.
+- **Profiles.** The core package ships the seven profiles today's `TenantProvisioningHook` gives
+  every tenant, without `MANAGE_TENANTS` or module permissions; Portal User is kn-identity's
+  `profileTemplate` (Q2, Q19).
+- **`@contract` boundary.** Only the validator and error-envelope rules run on record CRUD of a
+  user collection are `@contract`; system-collection admin APIs are Kelta Next tests (Q22, §6).
+- **Regex.** `fancy-regex` with a backtrack limit setting (Q16).
+- **Spec 02 follow-ups.** Stated in §8; spec 02's text is the p1/02 build session's.
+
 - **Q1. Slice order: 03 needs 05's outbox.** Rule 8 says every event goes through the outbox,
   and 05 depends only on 02. *Recommendation:* build 05 first (or alongside) and make 03
   depend on 02 and 05 in `specs/p1/README.md`. If 03 starts first, it codes against an
@@ -612,10 +717,20 @@ For Craig. Each with the extractor's recommendation.
   (slice 11) may ship with `readOnly: true` until its slice lands. A format-coverage test
   converts all 95 reference definitions (a JSON dump generated at the SHA and checked in) and
   round-trips them through the schema, without shipping them. (revised 2026-11-01) The
-  `profiles` record file ships today's seven seeded profiles (`MIG/V1__baseline.sql`) as
-  package content: the install creates them in every tenant with new UUIDv7 ids and `CREATED`
-  provenance, so a later release can update the unedited ones. They are not seed rows of a
-  migration (spec 02 C14). A moving tenant's existing profiles follow Q19.
+  `profiles` record file ships the profiles today gives every tenant as package content: the
+  install creates them in every tenant with new UUIDv7 ids and `CREATED` provenance, so a
+  later release can update the unedited ones. They are not seed rows of a migration (spec 02
+  C14). A moving tenant's existing profiles follow Q19. (review 2026-11-01) The source is
+  today's `TenantProvisioningHook` (`W/listener/TenantProvisioningHook.java:198-236`), with
+  today's names and descriptions: System Administrator, Standard User, Read Only, Marketing
+  User, Contract Manager, Solution Manager and Minimum Access. Their permission grants ship
+  with `profile-system-permissions` (Phase 2, `core.authz.profiles`) and leave out
+  `MANAGE_TENANTS` (no profile of a new tenant holds it today either) and every permission a
+  module owns: mailbox (`VIEW_SUPPORT_MAILBOX`, `MANAGE_SUPPORT_MAILBOX`), campaigns
+  (`MANAGE_CAMPAIGNS`), chat (`MANAGE_CHAT`), billing (`MANAGE_BILLING`) and the like. Each
+  module grants its own through `permissions.defines[]` and `profileTemplates[]` (ROADMAP
+  reverse-coupling table). The hook's eighth profile, Portal User, is kn-identity's
+  `profileTemplate`, not core content.
 - **Q3. The ROADMAP storage set misses types today's data needs.** `DOUBLE PRECISION` (the
   `number` alias, so every UI-created number field, and 5 system fields), `BYTEA`
   (`ENCRYPTED`), `TEXT[]` (`MULTI_PICKLIST`), companion columns (`CURRENCY`, `GEOLOCATION`)
@@ -638,10 +753,11 @@ For Craig. Each with the extractor's recommendation.
   `lastLoginAt`/`loginCount`. *Recommendation:* `data` in Phase 1. Revisit in Phase 2 together
   with history scrubbing on anonymization.
 - **Q7. History retention.** *Recommendation:* keep every metadata version in Phase 1 (volume
-  is small). Phase 2 `core-audit` adds the sweep as a job type with settings
-  `history.max-age-days` (default 365), `history.max-versions-per-record` (default 0) and
-  dry-run (default on), as today (R32), but never removes a record's newest version. Today's
-  age window can remove every version of an old record.
+  is small). Phase 2 `core-audit` adds the sweep as a job type with settings (review
+  2026-11-01: spec 04 Q22's names) `history.retention.max-age-days` (default 365),
+  `history.retention.max-versions-per-record` (default 0) and `history.retention.dry-run`
+  (default on), as today (R32), but never removes a record's newest version. Today's age
+  window can remove every version of an old record. Phase 1 has no retention test (R32).
 - **Q8. Provenance table.** (revised 2026-11-01) The first draft reused today's
   `module_provisioned_resource` from spec 02's `0001`; kn has no such table now.
   *Recommendation:* a new tenant table `package_resource` in this slice's migration, named for
@@ -669,7 +785,8 @@ For Craig. Each with the extractor's recommendation.
     (revised 2026-11-01) It also owns the tables this slice creates except `record_version`
     (`table:collection`, `table:field`, `table:field_type`, `table:profile`,
     `table:platform_user`, `table:package_resource`, `table:package_install`,
-    `table:package_state`) until slices 06 and 07 take the rows of their kernel collections.
+    `table:package_state`, and, review 2026-11-01, `table:package_platform_resource`) until
+    slices 06 and 07 take the rows of their kernel collections.
   - `core.metadata.field-types` is Phase 1, but its tests are Phase 2 gate journeys
     (`field-types-journey`, `record-parity`). *Recommendation:* split it: Phase 1 basic types
     and the catalog (tests: `p1-03` drafts), Phase 2 the remaining types (tests: the journeys).
@@ -699,6 +816,13 @@ For Craig. Each with the extractor's recommendation.
   stack (C9). *Recommendation:* use `regex` (linear time, no catastrophic backtracking). The
   Phase 7 cutover report lists every tenant pattern that does not compile, and the tenant
   fixes it before cutover. The four system patterns compile in both.
+  *Decided at review (2026-11-01), replacing the recommendation:* use the `fancy-regex` crate.
+  It runs a plain pattern through `regex`'s linear engine and keeps look-around and
+  back-references working, so no tenant rewrites a pattern. Its backtracking is capped by the
+  platform setting `metadata.validation.regex-backtrack-limit` (seeded 1 000 000, spec 04
+  seeded definitions; compiled in until slice 04 lands). A value whose check hits the cap fails
+  with the field's `pattern` error; it never hangs a request. The Phase 7 cutover report lists
+  only patterns that neither engine compiles.
 - **Q17. Which slice creates the kernel tables?** (added 2026-11-01) Spec 02 Q7 has `0001`
   create a minimal `tenant` and says "slice 06 adds the rest". But this slice declares all six
   kernel collections, and package check 8 needs every kernel field's column at `migrate`.
@@ -718,7 +842,9 @@ For Craig. Each with the extractor's recommendation.
   profiles are seed rows with no provenance, so after the converter imports them the install
   would find them present with no provenance and adopt them: never updated again.
   *Recommendation:* the converter compares each imported row that matches a core-package
-  record by natural key with the package content. Equal: it writes a `CREATED` provenance row
+  record by natural key with the package content (review 2026-11-01: for profiles, the seven of
+  Q2, by `name`, against today's `TenantProvisioningHook` names and descriptions; a tenant's
+  Portal User profile is left to kn-identity's `profileTemplate`). Equal: it writes a `CREATED` provenance row
   with kn's hash, so later releases update it while the tenant leaves it alone. Different (the
   tenant edited it): no provenance row, so the install adopts it and never writes it. Today's
   `module_provisioned_resource` rows map as Q8 says.
@@ -744,7 +870,11 @@ For Craig. Each with the extractor's recommendation.
   today's Kelta (agent guide, Spec workflow). *Recommendation:* the API-surface rules (paths,
   JSON:API shapes, error codes: R1–R10, R12–R20 and R24 through the API) are `@contract`; SQL probes
   (`package-rows.sh`), cross-pod checks (`config-broadcast.sh`), history and every §3 change
-  are Kelta Next suites (§6). The drafts in `acceptance-drafts/p1-03/` were written for the
+  are Kelta Next suites (§6). *Decided at review (2026-11-01), narrowing the recommendation*
+  (ROADMAP Guiding rule 1): `@contract` covers only the validator and error-envelope rules run
+  against record CRUD on a user collection (R8–R10, R12–R17). System-collection admin APIs
+  (`/api/collections`, `/api/fields`, `/api/tenants`, `/schema`, definition rows, the R24
+  alias) are Kelta Next tests, under kn-acceptance `kn/<suite>/`. The drafts in `acceptance-drafts/p1-03/` were written for the
   first draft (system tenant, shared rows, today's tables) and are rewritten against this
   revision once it is reviewed: `package-rows.sh` reads kn's tables, its R33 case goes, and the
   shared-row cases become "each tenant has its own" cases.
@@ -759,13 +889,16 @@ For Craig. Each with the extractor's recommendation.
   - `tenancy` has two values, not four (`tenant`, `self`): children carry `tenant_id`.
 - **Q24. Values fixed in code that a tenant or operator may want different** (added
   2026-11-01, agent guide rule 1). *Recommendation:*
-  - `tenants.edition` (enum `FREE`/`PROFESSIONAL`/`ENTERPRISE`/`UNLIMITED`, default
-    `PROFESSIONAL`): validated against the tiers catalog (ROADMAP `core-catalogs`: quotas +
-    tiers) with today's four as seeded entries; the default for a new tenant is a platform
-    setting (spec 04) seeded `PROFESSIONAL`. Until the catalog exists the kernel keeps today's
-    list.
-  - `users.locale` (`en_US`) and `users.timezone` (`UTC`) defaults: tenant settings (spec 04)
-    with today's values seeded, read by the defaults stage (R14) for `users`.
+  - `tenants.edition` (today enum `FREE`/`PROFESSIONAL`/`ENTERPRISE`/`UNLIMITED`, default
+    `PROFESSIONAL`). (review 2026-11-01) No enum, no `CHECK` list and no default in code. In
+    slice 03 it is required text (≤ 20). Slice 04 adds the validator hook that checks it
+    against the `tier` registry (today's four are seeded `tier` rows, spec 04 Q28) and the
+    defaults-stage entry that fills a missing one from the platform setting
+    `tenancy.default-tier` (seeded `PROFESSIONAL`).
+  - `users.locale` (`en_US`) and `users.timezone` (`UTC`) defaults: (review 2026-11-01) spec
+    04's settings `users.locale.default` and `users.timezone.default`, with today's values
+    seeded; slice 04 wires them into the defaults stage (R14) for `users`. Slice 03's kernel has
+    no default for them.
   - Validator messages (R9): one table keyed by code in `core-metadata`, the seed of the
     Phase 2 `error-messages` catalog (translatable); Phase 1 serves today's text unchanged.
   - Already data here: field types (catalog), profiles (package records), retention (settings,
@@ -779,7 +912,14 @@ Black-box drafts are in `acceptance-drafts/p1-03/`. None has run yet, and they a
 against this revision once it is reviewed (Q22). (revised 2026-11-01) Only a test of the
 external contract (ROADMAP Guiding rule 1: `/api/…` paths, JSON:API shapes, error codes) is
 `@contract`: it must pass on today's Kelta first, then on Kelta Next. Every other black-box test
-is a Kelta Next suite and runs on Kelta Next only. HTTP drafts first run on kn at the Phase 1
+is a Kelta Next suite and runs on Kelta Next only. (review 2026-11-01) `@contract` covers only
+the validator and error-envelope rules run against record CRUD on a user collection (R8–R10,
+R12–R17, Q22); each test creates its user collection through its stack's own admin API, and
+that fixture is not contract. Every system-collection test is a Kelta Next test. Kelta Next
+suites live in kn-acceptance under `kn/<suite>/` (`kn/api/`, `kn/platform/`), because every
+untagged test in the reference folders (`api/`, `platform/`, …) is a reference test of today's
+Kelta (ROADMAP → Acceptance); `metadata-contract/` keeps its top-level name, because
+`inventory/gen/check.py` and `inventory/features.yaml` name it. HTTP drafts first run on kn at the Phase 1
 gate, because they need slices 06, 07, 08, 09a and 10. Router goldens are replayed by slice 08's
 golden suite; they are listed here for the rules they pin.
 
@@ -789,133 +929,144 @@ checked into kn-core `tests/fixtures/reference-definitions.json`.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `system-collections.spec.ts › every listed system collection answers a list read` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R1 | `system-collections.spec.ts › every listed system collection answers a list read` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R1 | `core_model::tests::every_collection_is_served_at_api_name` | kn-core unit |
-| R2 | `system-collections.spec.ts › a created system record carries the four audit fields` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R2 | `package-rows.sh › audit field rows come first` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-| R3 | `system-collections.spec.ts › create stamps audit fields`, `› update keeps createdBy and createdAt` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R2 | `system-collections.spec.ts › a created system record carries the four audit fields` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
+| R2 | `package-rows.sh › audit field rows come first` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| R3 | `system-collections.spec.ts › create stamps audit fields`, `› update keeps createdBy and createdAt` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R3 | `GOLDEN/create_system_collection.json`, `patch_system_collection.json` | slice 08 golden replay |
-| R4 | `system-collections.spec.ts › read-only collections refuse every write` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R4 | `system-collections.spec.ts › read-only collections refuse every write` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R4 | `GOLDEN/create_read_only.json`, `put_read_only.json`, `delete_read_only.json`, `child_create_read_only.json`, `child_put_read_only.json`, `child_delete_read_only.json`, `list_read_only_system.json` | slice 08 golden replay |
-| R5 | `system-collections.spec.ts › server-only fields are never served` (skips collections the stack does not serve) | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R5 | `system-collections.spec.ts › server-only fields are never served` (skips collections the stack does not serve) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R5 | `core_metadata::pipeline::tests::server_only_dropped_on_write_and_absent_on_read` | kn-core unit |
-| R6 | `validation.spec.ts › system-maintained field refuses an API value` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R6 | `validation.spec.ts › system-maintained field refuses an API value` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R6 | `core_metadata::pipeline::tests::system_maintained_rules` | kn-core unit |
-| R7 | `validation.spec.ts › fields.collectionId is immutable` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R7 | `validation.spec.ts › fields.collectionId is immutable` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R7 | `core_metadata::pipeline::tests::collection_immutable_rules` | kn-core unit |
-| R8 | `validation.spec.ts › several invalid fields give several errors` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R8 | `validation.spec.ts › several invalid fields give several errors` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
 | R8 | `core_metadata::validate::tests::rule_order_and_short_circuits` (table-driven) | kn-core unit |
 | R9 | `core_metadata::validate::tests::messages_match_reference` (`insta` snapshot of every error) | kn-core unit |
-| R9 | `validation.spec.ts › an enum value outside the list is refused`, `› a too-long value is refused` (plus the messages asserted in the R6–R16 cases) | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R10 | `validation.spec.ts › each error carries code, pointer and requestId` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R9 | `validation.spec.ts › an enum value outside the list is refused`, `› a too-long value is refused` (plus the messages asserted in the R8–R16 cases) | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
+| R10 | `validation.spec.ts › each error carries code, pointer and requestId` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
 | R10 | `GOLDEN/create_validation_error.json`, `patch_validation_error.json`, `child_create_validation_error.json` | slice 08 golden replay |
 | R11 | `core_metadata::validate::tests::hook_error_without_field_or_code` | kn-core unit |
-| R12 | `validation.spec.ts › wrong value types are refused per type` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R12 | `validation.spec.ts › wrong value types are refused per type` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
 | R12 | `core_catalogs::field_types::tests::accepted_values_per_basic_type` (`proptest`) | kn-core unit |
-| R13 | `validation.spec.ts › numeric and boolean strings are coerced` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R13 | `validation.spec.ts › numeric and boolean strings are coerced` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
 | R13 | `core_catalogs::field_types::tests::coercions_match_reference` | kn-core unit |
-| R14 | `validation.spec.ts › defaults fill absent fields` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R15 | `validation.spec.ts › a duplicate unique value is refused` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R16 | `validation.spec.ts › an unresolved reference is refused with meta` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R17 | `validation.spec.ts › an unknown attribute is ignored` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R18 | `system-collections.spec.ts › another tenant's system record is 404` (needs a second tenant) | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R14 | `validation.spec.ts › defaults fill absent fields` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
+| R15 | `validation.spec.ts › a duplicate unique value is refused` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
+| R16 | `validation.spec.ts › an unresolved reference is refused with meta` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
+| R17 | `validation.spec.ts › an unknown attribute is ignored` | `kn-acceptance` `api/` `@contract`, on a user collection (passes on today's Kelta and Kelta Next; not yet run) |
+| R18 | `system-collections.spec.ts › another tenant's system record is 404` (needs a second tenant) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R18 | `GOLDEN/get_system_other_tenant.json` | slice 08 golden replay |
-| R19 | `system-collections.spec.ts › system definitions are visible from a second tenant` (needs a second tenant) | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R19 | `system-collections.spec.ts › system definitions are visible from a second tenant` (needs a second tenant) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R19 | `GOLDEN/get_shared_system_row.json`, `get_shared_system_field.json`, `list_shared_system_rows.json`, `list_shared_system_rows_include_fields.json`, `get_platform_non_system_row_not_found.json`, `get_platform_non_system_field_not_found.json`, `child_get_shared_system_field.json`, `child_get_platform_non_system_field_not_found.json` | slice 08 golden replay (revised 2026-11-01: on kn the shared-row goldens read the tenant's own definition row id, C26) |
-| R20 | `system-collections.spec.ts › tenants lists only the caller's tenant` (needs a second tenant) | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
-| R21 | `package-rows.sh › each tenant has one active definition row per served system collection` (revised 2026-11-01), `› field rows follow the projection`, `› indexed means unique or reference`, `› constraints keys are the known six` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-| R22 | `package-rows.sh › a second migrate keeps every id` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
+| R20 | `system-collections.spec.ts › tenants lists only the caller's tenant` (needs a second tenant) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
+| R21 | `package-rows.sh › each tenant has one active definition row per served system collection` (revised 2026-11-01), `› field rows follow the projection`, `› indexed means unique or reference`, `› constraints keys are the known six` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| R22 | `package-rows.sh › a second migrate keeps every id` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
 | R22 | `core_model::loader::tests::apply_never_deletes` | kn-core integration |
-| R23 | `core_model::kernel::tests::kernel_matches_reference` (kernel `CollectionSpec`s vs the golden dump, without table and column names; revised 2026-11-01) | kn-core unit |
-| R24 | `validation.spec.ts › the number alias is stored as DOUBLE` | `kn-acceptance` `api/` `@contract` (passes on today's Kelta and Kelta Next; not yet run) |
+| R23 | `core_model::kernel::tests::kernel_matches_reference` (kernel `CollectionSpec`s vs the golden dump, without table and column names; revised 2026-11-01; review 2026-11-01: without the fields C31 drops, and without `edition`'s enum and default and the `locale` and `timezone` defaults, C32) | kn-core unit |
+| R24 | `validation.spec.ts › the number alias is stored as DOUBLE` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run; review 2026-11-01: was `api/` `@contract`) |
 | R24 | `core_catalogs::field_types::tests::aliases_resolve_like_reference` | kn-core unit |
-| R25 | `config-broadcast.sh › a field added on pod A is used on pod B` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run; needs two replicas) |
-| R26 | `config-broadcast.sh › a system record changed on pod A is fresh on pod B` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run; needs two replicas) |
+| R25 | `config-broadcast.sh › a field added on pod A is used on pod B` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run; needs two replicas) |
+| R26 | `config-broadcast.sh › a system record changed on pod A is fresh on pod B` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run; needs two replicas) |
 | R26 | `GOLDEN/create_system_collection.json`, `patch_system_collection.json`, `delete_system_collection.json` (`cache.evict` after the write) | slice 08 golden replay |
-| R27 | `config-broadcast.sh › read-after-write on the writing pod` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
+| R27 | `config-broadcast.sh › read-after-write on the writing pod` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
 | R28 | `core_metadata::provenance::tests::hash_matches_reference_vectors` (vectors computed with the reference algorithm) and `::create_then_adopt` | kn-core unit + integration |
 | R29 | `core_metadata::provenance::tests::removal_decisions` | kn-core unit |
 | R30 | `core_metadata::natural_key::tests::formats_match_reference` | kn-core unit |
 | R31 | `history.spec.ts › a no-op update writes no version` (today system collections have no history) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
 | R31 | `core_metadata::history::tests::snapshot_without_server_only`, `::versions_serialized_per_record` (concurrent updates of one record under its row lock, no advisory lock; revised 2026-11-01) | kn-core integration |
-| R32 | `core_metadata::history::tests::retention_defaults_recorded` (setting definitions only; the sweep is Phase 2) | kn-core unit |
+| R32 | None in Phase 1 (review 2026-11-01): retention is Phase 2; the `core-audit` sweep's spec tests the `history.retention.*` settings (spec 04 Q22). | — |
 | R33 | Withdrawn (revised 2026-11-01): no test. The `package-rows.sh` case "definition rows belong to the system tenant" is removed (Q22); C26 covers per-tenant ownership. | — |
 | C1 | `core_model::registry::tests::built_from_embedded_package_without_db` | kn-core unit |
-| C1 | `package-rows.sh › kernel and package rows exist after migrate` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
+| C1 | `package-rows.sh › kernel and package rows exist after migrate` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
 | C2 | `core_model::startup::tests::not_ready_until_package_state_matches` (missing row, other hash; revised 2026-11-01) | kn-core integration |
-| C3 | `system-collections.spec.ts › collections outside the installed packages are 404` | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
+| C3 | `system-collections.spec.ts › collections outside the installed packages are 404` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C4 | `core_model::loader::tests::updates_changed_attribute`, `::deactivates_removed_field`, `::writes_version_and_event_per_changed_row` | kn-core integration |
-| C4 | `package-rows.sh › a second migrate writes nothing` (counts versions and outbox rows) | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-| C5 | `package-rows.sh › system field types are catalog keys` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-| C5 | `system-collections.spec.ts › system field rows carry catalog keys and descriptions` | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
+| C4 | `package-rows.sh › a second migrate writes nothing` (counts versions and outbox rows) | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| C5 | `package-rows.sh › system field types are catalog keys` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| C5 | `system-collections.spec.ts › system field rows carry catalog keys and descriptions` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C6 | `system-collections.spec.ts › field-types lists the basic types and refuses writes` | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
 | C6 | `core_catalogs::field_types::tests::each_tenant_gets_its_own_core_entries` (installed per tenant; tenant A reads none of B's; revised 2026-11-01) | kn-core integration |
 | C7 | `core_catalogs::storage::tests::storage_set_is_closed` (exhaustive `match` + `insta` snapshot of the set) | kn-core unit |
-| C8 | `validation.spec.ts › a field-level immutable field accepts its stored value` (skips without `FIELD_IMMUTABLE_PROBE`, because no Phase 1 collection has a field-level immutable field) | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
+| C8 | `validation.spec.ts › a field-level immutable field accepts its stored value` (skips without `FIELD_IMMUTABLE_PROBE`, because no Phase 1 collection has a field-level immutable field) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C8 | `core_metadata::pipeline::tests::field_immutable_same_value_accepted` | kn-core unit |
 | C9 | `core_model::package::tests::invalid_pattern_refused` | kn-core unit |
 | C10 | `core_model::package::tests::files_match_schema`, `::semantic_checks_report_every_problem`, `::format_covers_reference_definitions` (golden dump round trip) | kn-core unit |
 | C10 | `core_model::loader::tests::migrate_fails_on_missing_column` | kn-core integration |
-| C11 | `core_metadata::pipeline::tests::data_and_log_kinds_write_no_version_or_config_event` | kn-core unit |
+| C11 | `core_metadata::pipeline::tests::data_and_log_kinds_write_no_version_or_config_event`, `::every_kind_emits_the_record_event` (review 2026-11-01) | kn-core unit |
 | C12 | `core_metadata::history::tests::version_in_same_transaction`, `::version_failure_fails_write` | kn-core integration |
 | C13 | `history.spec.ts › a version names the caller and source API` | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
 | C14 | `history.spec.ts › history lists versions newest first`, `› diff shows the changed field`, `› revert restores and writes a new version`, `› revert to the current state writes nothing`, `› history outlives the record` | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
 | C15 | `history.spec.ts › record-versions has no system-collection rows` (skips while `record-versions` is not served) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
 | C15 | `core_metadata::history::tests::history_read_needs_record_read` | kn-core integration |
 | C16 | `core_metadata::pipeline::tests::one_config_changed_per_committed_write`, `::rollback_enqueues_nothing`; `kn-protocol` schema check of the payload | kn-core integration |
-| C16 | `config-broadcast.sh › a field deleted on pod A is gone on pod B` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-| C17 | trybuild: `ConfigDelivery` cannot be built outside `core-events`; `apply` without a delivery does not compile; `local_echo` refuses a receipt from an uncommitted transaction | kn-core compile-fail |
-| C18 | `core_events::registry::tests::deliveries_during_initial_load_are_applied`, `::gap_triggers_full_reload` | kn-core integration |
-| C19 | `core_events::registry::tests::duplicate_event_applied_once` | kn-core unit |
+| C16 | `config-broadcast.sh › a field deleted on pod A is gone on pod B` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| C17 | trybuild: `ConfigDelivery` cannot be built outside `kn_nats::config`; `apply` without a delivery does not compile; `local_echo` refuses a receipt from an uncommitted transaction | kn-sdk-rust compile-fail (`kn_nats::config`, spec 05 Q24; review 2026-11-01: was kn-core) |
+| C18 | `kn_nats::config::tests::deliveries_during_initial_load_are_applied`, `::gap_triggers_full_reload` (review 2026-11-01: the registry lives in `kn_nats::config`) | kn-sdk-rust integration |
+| C19 | `kn_nats::config::tests::duplicate_event_applied_once` (review 2026-11-01) | kn-sdk-rust unit |
 | C20 | `core_metadata::provenance::tests::upgrade_updates_unedited_created`, `::keeps_edited_and_adopted`, `::never_recreates_deleted`, `::never_deletes` | kn-core integration |
-| C20 | `package-rows.sh › core records have provenance rows` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-| C21 | `kn_core::wiring::tests::startup_refuses_unknown_binding` + `insta` snapshot of every hook and handler binding | kn-core unit |
-| C22 | `system-collections.spec.ts › a foreign tenantId is refused` | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
+| C20 | `package-rows.sh › core records have provenance rows` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| C21 | `kn_core::wiring::tests::startup_refuses_unknown_binding`, `::binding_accepts_declared_platform_resource` (review 2026-11-01) + `insta` snapshot of every hook and handler binding | kn-core unit |
+| C22 | `system-collections.spec.ts › a foreign tenantId is refused` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C22 | `GOLDEN/create_system_explicit_tenant.json`, new-stack expectation `400` | slice 08 golden replay |
-| C23 | `system-collections.spec.ts › systemCollection cannot be set through the API`, `› system definition rows refuse API writes` | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
-| C24 | `system-collections.spec.ts › a user collection cannot take a system collection name` | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
+| C23 | `system-collections.spec.ts › systemCollection cannot be set through the API`, `› system definition rows refuse API writes` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C24 | `system-collections.spec.ts › a user collection cannot take a system collection name` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C25 | `core_metadata::pipeline::tests::new_ids_are_uuid_v7` | kn-core unit |
 | C26 | `core_model::loader::tests::install_gives_each_tenant_its_own_definition_rows` (two tenants; no row outside a tenant; no `system_rows_read` policy) | kn-core integration |
-| C26 | `system-collections.spec.ts › each tenant has its own system definition rows` (same name, different ids, each tenant's `404` for the other's id) | `kn-acceptance` `api/`, Kelta Next suite (not yet run) |
+| C26 | `system-collections.spec.ts › each tenant has its own system definition rows` (same name, different ids, each tenant's `404` for the other's id) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C27 | `core_metadata::pipeline::tests::platform_write_stamps_null_actor` (`createdBy`, `updatedBy`, `changed_by`, `userId`) | kn-core integration |
 | C28 | `core_catalogs::storage::tests::column_types_follow_conventions` (`insta` snapshot of storage type → column); spec 02's `catalog_follows_conventions` on this slice's tables (`uuid` ids and references, composite foreign keys) | kn-core unit; kn-core integration |
 | C29 | `kn_core::schema::tests::core_tables_are_exactly` (spec 02 C9 snapshot, updated with this slice's tables) | kn-core integration (insta) |
 | C30 | `core_model::loader::tests::skips_current_tenants`, `::one_tenant_failure_rolls_back_only_that_tenant`, `::package_state_written_only_when_all_succeed`, `::skips_decommissioned_tenants` | kn-core integration |
-| C30 | `package-rows.sh › the migrate report names each tenant`, `› a second migrate reads only package_install` | `kn-acceptance` `platform/`, Kelta Next suite (not yet run) |
-
-Totals (revised 2026-11-01): 33 rules (R33 withdrawn), 30 changes, 93 test-map rows (44 name a
-kn-acceptance draft: 20 `@contract`, 24 Kelta Next suite; 7 a golden replay; 41 an internal
-kn-core test; 1 the withdrawn R33).
+| C30 | `package-rows.sh › the migrate report names each tenant`, `› a second migrate reads only package_install` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| C31 | `core_model::kernel::tests::kept_tenant_and_user_fields` (exact field lists; review 2026-11-01) | kn-core unit |
+| C31 | `system-collections.spec.ts › tenants and users carry no settings, limits or IP allowlist attribute` (review 2026-11-01) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C32 | `core_model::kernel::tests::no_enum_or_default_for_edition_locale_timezone` (review 2026-11-01; slice 04 tests the `tier` validation and the setting defaults) | kn-core unit |
+| C33 | `core_model::loader::tests::platform_content_applied_once_per_deployment`, `::platform_content_updates_changed_and_marks_orphans`, `::platform_row_without_own_provenance_fails`, `::platform_change_emits_one_platform_event` (review 2026-11-01) | kn-core integration |
+Totals (review 2026-11-01): 33 rules (R33 withdrawn), 33 changes, 97 test-map rows (45 name a
+kn-acceptance draft: 9 `@contract`, 36 Kelta Next suite; 7 a golden replay; 43 an internal
+test, 40 in kn-core and 3 in kn-sdk-rust; 2 have no Phase 1 test, the withdrawn R33 and R32).
 
 ## 7. Contracts touched
 
 - `kn-protocol`:
-  - `schemas/metadata/package.v1.schema.json` (manifest, collection document, field, record
-    file), generated by `schemars` from `core-model` and checked in.
+  - `schemas/metadata/package.v1.schema.json` (manifest with `settingNamespaces`, collection
+    document, field, record file, platform file; review 2026-11-01), generated by `schemars`
+    from `core-model` and checked in.
   - `schemas/metadata/field-type.v1.schema.json` (a `field-types` record).
-  - `schemas/events/config-changed.v1.schema.json` (`userId` nullable, C27; revised
-    2026-11-01) and the event-type entry `kn.config.changed` for the `event-types` catalog.
+  - `schemas/events/config-changed.v1.schema.json`: (review 2026-11-01) the payload
+    `{collection, recordId, change, version, changedFields, parents}` only; `eventId`,
+    `tenantId` (`null` on a platform event), `userId` (`null` for a platform write, C27),
+    `correlationId` and `timestamp` are spec 05's envelope. Plus the event-type entry
+    `kn.config.changed` for the `event-types` catalog.
   - OpenAPI: `/api/field-types` (generic collection paths), and for every system collection
     `GET /api/{collection}/{id}/_history`, `GET /api/{collection}/{id}/_history/{version}`,
     `GET /api/{collection}/{id}/_diff`, `POST /api/{collection}/{id}/_revert`, with the
     `metadata-diffs` and `metadata-reverts` resource types. No new error code (Q9).
-- NATS: `kn.config.<collection>.changed.<tenantId>`. Slice 05 provisions the stream and the
-  native de-duplication window.
+- NATS: `kn.config.<collection>.changed.<tenantId>` (tenant events) and (review 2026-11-01)
+  `kn.config.<resource>.changed` (platform events, spec 05 C27). Slice 05 provisions the
+  stream and the native de-duplication window.
 - Database (kn-core `docs/schema.md`; revised 2026-11-01): migration
   `NNNN_kernel_metadata.sql` (head + 1) creates the tenant tables `collection`, `field`,
   `field_type` (unique `(tenant_id, key)`), `profile`, `platform_user`, `record_version`,
   `package_resource` and `package_install`, each with the `tenant_isolation` policy of spec 02;
-  the platform table `package_state` with RLS on and no policy; and the `tenants` kernel
-  columns on `tenant` (Q17). The default privileges of spec 02 `0001` cover the grants. The
-  migrate step list gains `load-core-metadata-package`, which installs the core package into
-  every tenant (Loader contract). Each table's mapping from today's schema is in Tables.
+  the platform tables `package_state` and (review 2026-11-01) `package_platform_resource`
+  with RLS on and no policy; and the kept `tenants` kernel columns on `tenant` (Q17, C31). The
+  default privileges of spec 02 `0001` cover the grants. The migrate step list gains
+  `load-core-metadata-package`, which applies the package's platform content once and installs
+  the core package into every tenant (Loader contract). Each table's mapping from today's schema is in Tables.
 - Rust API (kn-core, rustdoc): `core_model::{CollectionSpec, FieldSpec, Tenancy, Kind,
   SystemCollectionRegistry, kernel, Package}`, `core_catalogs::field_types::{StorageType,
   FieldTypeEntry, FieldTypeCatalog}`, `core_metadata::{validate, FieldError, WriteStage,
   history, provenance, apply_package}` (`apply_package(&mut PlatformTx, TenantId, &Package)`,
   shared by `migrate`, slice 06 provisioning and the converter; revised 2026-11-01),
-  `core_events::{ConfigChanged, ConfigRegistry,
-  ConfigDelivery, OutboxReceipt, local_echo}`.
+  `core_metadata::apply_platform_content(&mut PlatformTx, &Package)` (review 2026-11-01), and
+  `core_events`, which re-exports `kn_nats::config::{ConfigChanged, ConfigRegistry,
+  ConfigDelivery, local_echo}` and `kn_outbox::OutboxReceipt` (kn-sdk-rust, spec 05 Q24;
+  review 2026-11-01).
 
 ## 8. Docs to update
 
@@ -930,9 +1081,17 @@ kn-core test; 1 the withdrawn R33).
   step list (revised 2026-11-01).
 - `ROADMAP.md`: storage set (Q3), subject example (Q11), history phase wording (Q13). Craig
   edits these after review.
-- (added 2026-11-01) Spec 02: Q7's wording on who adds the `tenant` columns (Q17) and the
-  migrate contract's step 5 wording (Q21), after review.
-- `specs/p1/README.md`: slice 03 dependency on 05 (Q1) and status.
+- (added 2026-11-01; review 2026-11-01) Spec 02 follow-ups. The p1/02 build session owns spec
+  02's text; this slice needs:
+  - Q7's wording: slice 03's migration adds the kept `tenants` kernel columns to `tenant` (Q17,
+    C31), not slice 06.
+  - Migrate contract step 5: "each step runs in one or more `PlatformTx`", so this step can
+    open one per tenant and one per platform resource (Q21, C33).
+  - The post-migrate step list: `load-core-metadata-package` after spec 05's
+    `provision-streams`.
+- `specs/p1/README.md`: slice 03 dependency on 05 (Q1) and status (done at review).
+- (review 2026-11-01) Spec 04: platform content replaces its `records/setting-definitions.json`
+  and `records/tiers.json` (done in the same review).
 - `inventory/features.yaml`: the rows in Q13; status green when the `@contract` drafts pass on
   both stacks and the Kelta Next suites pass on Kelta Next (revised 2026-11-01).
 - `acceptance-drafts/p1-03/`: rewritten against this revision once it is reviewed (Q22).
