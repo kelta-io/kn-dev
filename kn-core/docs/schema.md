@@ -1,0 +1,154 @@
+# Core database contract
+
+The rules every kn database object follows, owned by kn-core. Module repos follow them too:
+their migrations run as `kn_platform`, inherit the default privileges below and pass
+`kn_db::testing::check_catalog`. Source: [spec p1/02](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/02-kn-db.md)
+(schema conventions, database and role contract, policy contract, migrate contract).
+
+Kelta Next has its own database. It never reads, writes or adopts today's Kelta database
+(spec 02, C8); tenants arrive one at a time through `kn-migrate-from-kelta`.
+
+## Roles and database
+
+Provisioned outside migrations, by the compose init script or CNPG, never by a migration
+(C18). PostgreSQL 15 or later.
+
+| Object | Shape | Why |
+|---|---|---|
+| `kn_platform` | `NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB` | Owns the database, `public` and every kn object. `PlatformTx` and `migrate` switch to it. |
+| app role (any name; the one `DATABASE_URL` names) | `LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`, member of `kn_platform` | Every service session. RLS applies to it; `NOINHERIT` keeps `kn_platform`'s ownership out of reach until a `PlatformTx` runs `SET LOCAL ROLE`. |
+| database | new, `OWNER kn_platform` | `public` then belongs to `kn_platform` (`pg_database_owner`). |
+
+```sql
+CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+CREATE ROLE kn_app LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
+       PASSWORD '<secret>';
+GRANT kn_platform TO kn_app;
+CREATE DATABASE kelta_next OWNER kn_platform;
+```
+
+`kn-core migrate` checks this shape before it touches the schema and refuses, one line per
+problem, an app role that is a superuser, has `BYPASSRLS`, inherits `kn_platform` or is not its
+member, and a database or `public` not owned by `kn_platform`.
+
+### CNPG
+
+In Kubernetes the database is a new CNPG database in the `kelta-next/` app, never today's
+`kelta` database. The roles are managed roles on the cluster, and the database is a `Database`
+resource:
+
+```yaml
+# Cluster (excerpt)
+spec:
+  managed:
+    roles:
+      - name: kn_platform
+        ensure: present
+        login: false
+        superuser: false
+        bypassrls: true
+        createdb: false
+        createrole: false
+      - name: kn_app
+        ensure: present
+        login: true
+        inherit: false
+        superuser: false
+        bypassrls: false
+        createdb: false
+        createrole: false
+        inRoles: [kn_platform]
+        passwordSecret:
+          name: kelta-next-db-app   # kubernetes.io/basic-auth: username kn_app, password
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: kelta-next
+spec:
+  cluster:
+    name: postgres
+  name: kelta_next
+  owner: kn_platform
+```
+
+`kn-core migrate` runs as an Argo CD PreSync hook Job (`backoffLimit: 0`) with only the
+`DATABASE_*` values; serving pods start after it succeeds. Through PgBouncer, use transaction
+mode with `max_prepared_statements` set (kn-db's tests run that way).
+
+## Schema conventions
+
+1. **Ids.** Every primary key and reference is `uuid`; new ids are UUIDv7 from the application
+   (`Uuid::now_v7()`, `TenantId::generate()`). Id columns have no default.
+2. **Tenant tables** have `tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT`. A
+   tenant table that other tables reference also has `UNIQUE (tenant_id, id)`.
+3. **Children carry the tenant**: their own `tenant_id`, and
+   `FOREIGN KEY (tenant_id, parent_id) REFERENCES parent (tenant_id, id)`.
+4. **One policy form.** Every table has RLS enabled and forced. A tenant table has exactly one
+   policy, `tenant_isolation` (below); a platform table has none, so only `kn_platform` reads it.
+   `tenant` itself is self-scoped (`id` instead of `tenant_id`).
+5. **No shared rows.** Content every tenant gets is installed into each tenant; platform-wide
+   data is a platform table.
+6. **Types.** `text` (with a `CHECK` where a length matters), `timestamptz`, `jsonb`, `numeric`
+   for money, no `ENUM` types. Every table has `created_at timestamptz NOT NULL DEFAULT now()`; a
+   table whose rows change has `updated_at timestamptz NOT NULL`, set by the application.
+7. **Names.** snake_case, singular, no `kelta_` / `kn_` prefix except on once-per-database
+   objects (`kn_platform`, `kn_pinned_tenant()`, `_kn_migrations_<repo>`).
+8. **Extensions** are created by the first migration that needs one.
+
+`kn_db::testing::check_catalog` checks 1–4, 6 and 7 on a migrated test database
+(`catalog_follows_conventions`).
+
+## Policy contract
+
+```sql
+ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY <t> FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON <t> FOR ALL
+  USING      (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                   NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+  WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
+                                   NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+```
+
+`tenant` uses the same form on `id`. Platform tables: `ENABLE` + `FORCE`, no policy. There is no
+`admin_bypass` policy. An empty or unset binding matches no row; a non-UUID binding makes the
+statement fail.
+
+Grants: `0001` runs `ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT SELECT, INSERT, UPDATE,
+DELETE ON TABLES` (and `USAGE, SELECT ON SEQUENCES`) to the migrate session's login role, so
+every table created later is usable by the app role without a per-table grant. The app role
+cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
+
+## Tables
+
+| Table | Kind | Since | Notes |
+|---|---|---|---|
+| `tenant` | self-scoped | `0001` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `status` (`PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`), `created_at`, `updated_at`. Slice p1/06 adds the rest. |
+| `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `role_name` → `pinned_tenant_id`. Readable only by `kn_platform` and `kn_pinned_tenant()`. |
+| `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it. |
+
+`kn_pinned_tenant()` returns the tenant of a pinned login (`session_user` in `tenant_db_role`), or
+`NULL`. It is `SECURITY DEFINER`, `STABLE`, `search_path = pg_catalog, public`, executable by
+`PUBLIC`. A pinned login sees only its tenant whatever it sets the binding to.
+
+The exact table list is pinned by `core_tables_are_exactly`; a new table updates the snapshot in
+the PR that adds it.
+
+## Migrations
+
+`crates/kn-core/migrations/NNNN_description.sql`, embedded by `sqlx::migrate!` and applied by
+`kn-core migrate` in version order, each in its own transaction, as `kn_platform`, with history
+in `_kn_migrations_core`. There is no templating: `${…}` is stored as written.
+
+- Concurrent runs serialize on an advisory lock; the second finds nothing to do.
+- An applied file whose checksum changed fails the job. A dirty history (a migration that failed
+  half way, possible only with `-- no-transaction`) refuses every run until an operator fixes it.
+- Versions the binary does not know are accepted (an older release after a newer one migrated).
+- `migrate` sets no statement timeout and `lock_timeout = 10s`.
+- `serve` never migrates. Its `schema check` startup task keeps it not ready, logging
+  ``schema behind: run `kn-core migrate` (missing …)``, until every embedded version is applied
+  with a matching checksum.
+
+Post-migrate steps (`kn_core::migrate::steps()`), in order, each in its own `PlatformTx`: none
+yet. Slice p1/03 adds the core package install.

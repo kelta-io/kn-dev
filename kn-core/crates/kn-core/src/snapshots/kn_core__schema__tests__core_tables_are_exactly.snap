@@ -1,0 +1,7 @@
+---
+source: crates/kn-core/src/schema.rs
+expression: "tables.join(\"\\n\")"
+---
+_kn_migrations_core
+tenant
+tenant_db_role

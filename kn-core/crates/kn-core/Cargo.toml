@@ -17,7 +17,12 @@ workspace = true
 [dependencies]
 clap.workspace = true
 kn-config.workspace = true
+kn-db.workspace = true
 kn-service.workspace = true
+sqlx.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+tokio.workspace = true
+uuid.workspace = true

@@ -10,7 +10,7 @@ Plan: [`kn-dev/ROADMAP.md`](https://github.com/kelta-io/kn-dev/blob/main/ROADMAP
 
 ```text
 kn-core [serve]   # serve HTTP on SERVER_PORT until SIGTERM (the default)
-kn-core migrate   # apply the core's schema migrations, then exit (slice p1/02)
+kn-core migrate   # apply the core's schema migrations, then exit; needs only DATABASE_*
 ```
 
 Exit codes: `0` clean, `1` fatal or forced shutdown, `2` usage error, `78` bad bootstrap config.
@@ -19,19 +19,25 @@ contracts ([README](https://github.com/kelta-io/kn-sdk-rust#readme)).
 
 ## Run locally
 
+The database must follow the role contract in [`docs/schema.md`](docs/schema.md): a new database
+owned by `kn_platform`, and a `NOINHERIT` app role that is a member of it. kn-dev's compose
+stack provisions one. Migrate first; `serve` stays not ready until the schema is at head.
+
 ```bash
-DATABASE_URL=postgres://kelta@localhost:5432/kelta \
+export DATABASE_URL=postgres://kn_app:<password>@localhost:5432/kelta_next
+cargo run -p kn-core -- migrate
 NATS_URL=nats://localhost:4222 \
 KELTA_ENCRYPTION_KEY=$(openssl rand -base64 32) \
 cargo run -p kn-core
 curl -s localhost:8080/actuator/health/readiness
 ```
 
-Nothing connects to Postgres or NATS before slices p1/02 and p1/05.
+Nothing connects to NATS before slice p1/05.
 
 ## Develop
 
 ```bash
+eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"   # Postgres + PgBouncer for the database tests
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked

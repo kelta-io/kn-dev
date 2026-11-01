@@ -1,5 +1,6 @@
 //! The real `kn-core` binary as a child process: exit codes and SIGTERM handling end to end
-//! (spec p1/01, lifecycle contract; C1, C8, R13).
+//! (spec p1/01, lifecycle contract; C1, C8, R13), and the migrate job (spec p1/02, R14–R16,
+//! C15).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -7,6 +8,9 @@ use std::io::{Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
+
+use kn_db::testing::TestDatabase;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
@@ -17,13 +21,47 @@ fn kn_core() -> Command {
 }
 
 fn valid_env(command: &mut Command, port: u16) -> &mut Command {
-    // Nothing connects to these in this slice; they only have to be well-formed.
+    // Well-formed only: nothing answers on these.
     command
         .env("DATABASE_URL", "postgres://kelta:url-secret@127.0.0.1:1/kelta")
         .env("NATS_URL", "nats://127.0.0.1:1")
         .env("KELTA_ENCRYPTION_KEY", KEY)
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
+}
+
+/// The app role's `DATABASE_URL` for a test database.
+fn database_url(tdb: &TestDatabase) -> String {
+    tdb.database().connect_url().expose().to_string()
+}
+
+/// `kn-core migrate` with nothing but `DATABASE_URL` (C15).
+fn migrate(url: &str) -> Output {
+    kn_core().arg("migrate").env("DATABASE_URL", url).output().unwrap()
+}
+
+/// Listening TCP sockets the process `pid` holds (Linux `/proc`).
+fn listening_sockets(pid: u32) -> usize {
+    let mut listening = std::collections::BTreeSet::new();
+    for table in ["tcp", "tcp6"] {
+        let Ok(text) = std::fs::read_to_string(format!("/proc/{pid}/net/{table}")) else {
+            continue;
+        };
+        for line in text.lines().skip(1) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            // st 0A = LISTEN; field 9 is the inode.
+            if fields.get(3) == Some(&"0A")
+                && let Some(inode) = fields.get(9)
+            {
+                listening.insert(format!("socket:[{inode}]"));
+            }
+        }
+    }
+    std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .unwrap()
+        .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+        .filter(|target| listening.contains(target.to_string_lossy().as_ref()))
+        .count()
 }
 
 fn free_port() -> u16 {
@@ -88,16 +126,105 @@ fn usage_error_exits_2() {
     assert_eq!(output.status.code(), Some(2));
 }
 
-#[test]
-fn migrate_has_nothing_to_do_yet() {
-    let output = valid_env(&mut kn_core(), free_port()).arg("migrate").output().unwrap();
-    assert_eq!(output.status.code(), Some(0));
+/// R14, R16: migrate exits 0, and a second run on the migrated database changes nothing.
+#[sqlx::test(migrations = false)]
+async fn migrate_exits_0_and_a_second_run_changes_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let first = migrate(&url);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&first.stdout)
+    );
+    let mut admin = tdb.admin().await;
+    let history = "SELECT count(*) FROM _kn_migrations_core";
+    let applied: i64 = sqlx::query_scalar(history).fetch_one(&mut admin).await.unwrap();
+    assert!(applied > 0);
+    let second = migrate(&url);
+    assert_eq!(
+        second.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&second.stdout)
+    );
+    let again: i64 = sqlx::query_scalar(history).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(again, applied);
 }
 
-#[test]
-fn sigterm_drains_then_exits_0() {
+/// R15: a failure (here, a wrong password) exits non-zero; a config problem exits 78.
+#[sqlx::test(migrations = false)]
+async fn migrate_failure_exits_1(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let output = kn_core()
+        .arg("migrate")
+        .env("DATABASE_URL", database_url(&tdb))
+        .env("DATABASE_PASSWORD", "wrong-password")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("wrong-password"));
+
+    let output = kn_core().arg("migrate").env("DATABASE_POOL_MAX", "0").output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(78), "{stderr}");
+    assert!(stderr.contains("config error: DATABASE_URL: "), "{stderr}");
+    assert!(stderr.contains("config error: DATABASE_POOL_MAX: "), "{stderr}");
+    assert!(!stderr.contains("NATS_URL"), "migrate reads only DATABASE_*:\n{stderr}");
+}
+
+/// R14: the migrate job never listens. It is held mid-run (a lock on the history table) and its
+/// sockets inspected.
+#[sqlx::test(migrations = false)]
+async fn binds_no_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    assert_eq!(migrate(&url).status.code(), Some(0));
+
+    let mut admin = tdb.admin().await;
+    sqlx::raw_sql("BEGIN; LOCK TABLE _kn_migrations_core IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let mut child = kn_core()
+        .arg("migrate")
+        .env("DATABASE_URL", &url)
+        .env("SERVER_PORT", free_port().to_string())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut probe = tdb.admin().await;
+    let started = Instant::now();
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&mut probe)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "migrate never reached the history"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(listening_sockets(child.id()), 0, "migrate listens");
+    sqlx::raw_sql("COMMIT").execute(&mut admin).await.unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn sigterm_drains_then_exits_0(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    assert_eq!(migrate(&url).status.code(), Some(0));
     let port = free_port();
     let mut child = valid_env(&mut kn_core(), port)
+        .env("DATABASE_URL", &url)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -106,6 +233,10 @@ fn sigterm_drains_then_exits_0() {
     wait_for("readiness", Duration::from_secs(10), || {
         status(port, "/actuator/health/readiness") == Some(200)
     });
+    assert!(
+        listening_sockets(child.id()) > 0,
+        "serve listens (the socket probe works)"
+    );
     assert_eq!(status(port, "/actuator/health/liveness"), Some(200));
     assert_eq!(status(port, "/actuator/health"), Some(200));
     assert_eq!(status(port, "/actuator/info"), Some(200));

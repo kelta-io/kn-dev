@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-core"
@@ -22,10 +22,16 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.1.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.1.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.2.0" }
 
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+# Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
+sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+# Below 1.54 for Pingora, as in kn-sdk-rust (ROADMAP → Library picks).
+tokio = { version = ">=1.48, <1.54", features = ["macros", "rt", "time"] }
 
 # Tests only.
 insta = "1.49"
+uuid = { version = "1.18", features = ["v7"] }
