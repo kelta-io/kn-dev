@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# P1.09a — kn-identity's startup refusals and the direct-login opt-in (spec:
+# kn-dev/specs/p1/09a-identity-core.md, "Keys", "Bootstrap config", "Direct login", R15, R22,
+# C4, C17, Q8).
+#
+# Draft for kn-acceptance `kn/platform/` (Kelta Next suite), Kelta Next only. Status: not yet
+# run.
+#
+# The refusal cases start one-off `serve` containers of the stack's image with one bootstrap
+# value broken (`compose run --no-deps`, the P1.01 pattern). Each must exit 78, name the
+# variable and never print a key or secret. The running stack is not touched.
+#
+# The direct-login case uses the running stack: it flips the platform setting
+# identity.direct-login.enabled and checks that direct login answers only when the bootstrap
+# value KN_IDENTITY_DIRECT_LOGIN_ALLOWED is true as well.
+#
+# Cases:
+#   a missing key set refuses to start                                   C4
+#   a key under 2048 bits refuses to start                               C4
+#   two private keys refuse to start                                     C4
+#   a non-RSA key refuses to start                                       C4
+#   an issuer base that is not https, or has a query or trailing slash, refuses to start
+#   the direct-login opt-in logs a warning at start                      Q8
+#   direct login is 404 unless both keys are on                          R22, C17 (ALLOW_MUTATION=1)
+#
+# Environment:
+#   COMPOSE                 compose command (default "docker compose").
+#   SERVICE                 compose service that serves kn-identity (default kn).
+#   RUN_TIMEOUT             seconds before a container that did not refuse is killed (default 60).
+#   ISSUER                  the issuer of an existing tenant, as this script reaches it.
+#   USERNAME, PASSWORD      an account of that tenant (direct-login case).
+#   PLATFORM_BASE_URL, PLATFORM_TOKEN
+#                           a platform admin (direct-login case).
+#   STACK_DIRECT_LOGIN_ALLOWED
+#                           "true" or "false": the running stack's KN_IDENTITY_DIRECT_LOGIN_ALLOWED.
+#   ALLOW_MUTATION          "1" runs the direct-login case, which changes a platform setting for a
+#                           moment and restores it.
+#   SETTLE_SECONDS          how long a setting change may take to apply (default 5).
+#
+# Needs bash 4.4+, docker compose v2, curl, jq, node 20+ (to make test keys), GNU coreutils.
+set -euo pipefail
+shopt -s inherit_errexit
+
+COMPOSE="${COMPOSE:-docker compose}"
+SERVICE="${SERVICE:-kn}"
+RUN_TIMEOUT="${RUN_TIMEOUT:-60}"
+SETTLE_SECONDS="${SETTLE_SECONDS:-5}"
+read -r -a COMPOSE_CMD <<<"$COMPOSE"
+WORK="$(mktemp -d)"
+FAILURES=0
+NAMES=()
+CLEANUPS=()
+cleanup() {
+  local name i
+  for ((i = ${#CLEANUPS[@]} - 1; i >= 0; i--)); do "${CLEANUPS[i]}" >/dev/null 2>&1 || true; done
+  for name in "${NAMES[@]}"; do docker rm -f "$name" >/dev/null 2>&1 || true; done
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+pass() { printf 'PASS   %s\n' "$1"; }
+fail() { printf 'FAIL   %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
+skip() { printf 'SKIP   %s: %s\n' "$1" "$2"; }
+
+# run_case <label> <env assignments…>: starts `serve` once with the given -e overrides. Sets RC
+# (124 = still running at RUN_TIMEOUT) and OUT.
+run_case() {
+  local label="$1"; shift
+  local name="acc-identity-$$-${#NAMES[@]}"
+  local -a envs=()
+  local kv
+  for kv in "$@"; do envs+=(-e "$kv"); done
+  NAMES+=("$name")
+  OUT="$WORK/$label.log"
+  RC=0
+  timeout "$RUN_TIMEOUT" "${COMPOSE_CMD[@]}" run --rm --no-deps -T --name "$name" "${envs[@]}" "$SERVICE" serve \
+    >"$OUT" 2>&1 </dev/null || RC=$?
+}
+
+# key_set <spec…>: a JWK set, one key per spec: "rsa:<bits>:private", "rsa:<bits>:public" or
+# "ec:private". Keys get a kid.
+key_set() {
+  node -e '
+    const { generateKeyPairSync, randomUUID } = require("node:crypto");
+    const keys = process.argv.slice(1).map((spec) => {
+      const [kind, a, b] = spec.split(":");
+      const pair = kind === "rsa"
+        ? generateKeyPairSync("rsa", { modulusLength: Number(a) })
+        : generateKeyPairSync("ec", { namedCurve: "P-256" });
+      const priv = (kind === "rsa" ? b : a) === "private";
+      const jwk = (priv ? pair.privateKey : pair.publicKey).export({ format: "jwk" });
+      return { ...jwk, kid: randomUUID(), use: "sig", alg: kind === "rsa" ? "RS256" : "ES256" };
+    });
+    process.stdout.write(JSON.stringify({ keys }));
+  ' "$@"
+}
+
+# expect_refusal <case> <variable> [secret]: the last run exited 78, named the variable and did
+# not print the secret.
+expect_refusal() {
+  local name="$1" variable="$2" secret="${3:-}"
+  if ((RC != 78)); then
+    fail "$name" "want exit 78, got $RC: $(tr '\n' ' ' <"$OUT" | cut -c1-300)"
+  elif ! grep -qF -- "$variable" "$OUT"; then
+    fail "$name" "the output does not name $variable"
+  elif [[ -n "$secret" ]] && grep -qF -- "$secret" "$OUT"; then
+    fail "$name" "the output holds the secret value"
+  else
+    pass "$name"
+  fi
+}
+
+echo "== identity-startup: SERVICE=$SERVICE"
+
+# --- keys (C4)
+run_case no-keys "JWK_SET="
+expect_refusal "a missing key set refuses to start" JWK_SET
+
+short="$(key_set rsa:1024:private)"
+run_case short-key "JWK_SET=$short"
+expect_refusal "a key under 2048 bits refuses to start" JWK_SET "$(jq -r '.keys[0].d' <<<"$short")"
+
+two="$(key_set rsa:2048:private rsa:2048:private)"
+run_case two-private "JWK_SET=$two"
+expect_refusal "two private keys refuse to start" JWK_SET "$(jq -r '.keys[1].d' <<<"$two")"
+
+ec="$(key_set ec:private)"
+run_case ec-key "JWK_SET=$ec"
+expect_refusal "a non-RSA key refuses to start" JWK_SET "$(jq -r '.keys[0].d' <<<"$ec")"
+
+# --- issuer base (spec "Bootstrap config")
+verdict=""
+for bad in "http://acc-issuer.example.com" "https://acc-issuer.example.com/" "https://acc-issuer.example.com?x=1" "https://user@acc-issuer.example.com" "acc-issuer.example.com"; do
+  run_case issuer "KELTA_AUTH_ISSUER_URI=$bad"
+  if ((RC != 78)) || ! grep -qF KELTA_AUTH_ISSUER_URI "$OUT"; then verdict+="'$bad' exit $RC; "; fi
+done
+if [[ -n "$verdict" ]]; then
+  fail "an issuer base that is not https, or has a query or trailing slash, refuses to start" "$verdict"
+else
+  pass "an issuer base that is not https, or has a query or trailing slash, refuses to start"
+fi
+
+# --- the opt-in warns at start (Q8): the container keeps running, so RC is 124
+run_case direct-login-warning "KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true"
+if grep -qiE 'warn.*direct.?login|direct.?login.*warn' "$OUT"; then
+  pass "the direct-login opt-in logs a warning at start"
+else
+  fail "the direct-login opt-in logs a warning at start" "no WARN line naming direct login (exit $RC)"
+fi
+
+# --- direct login is 404 unless both keys are on (R22, C17)
+case_name="direct login is 404 unless both keys are on"
+if [[ "${ALLOW_MUTATION:-}" != "1" ]]; then
+  skip "$case_name" "changes a platform setting; set ALLOW_MUTATION=1 on a throwaway stack"
+elif [[ -z "${ISSUER:-}" || -z "${USERNAME:-}" || -z "${PASSWORD:-}" || -z "${PLATFORM_BASE_URL:-}" || -z "${PLATFORM_TOKEN:-}" ]]; then
+  skip "$case_name" "needs ISSUER, USERNAME, PASSWORD, PLATFORM_BASE_URL and PLATFORM_TOKEN"
+elif [[ "${STACK_DIRECT_LOGIN_ALLOWED:-}" != true && "${STACK_DIRECT_LOGIN_ALLOWED:-}" != false ]]; then
+  skip "$case_name" "needs STACK_DIRECT_LOGIN_ALLOWED=true|false"
+else
+  setting_url="${PLATFORM_BASE_URL%/}/api/admin/settings/identity.direct-login.enabled"
+  auth=(-H "Authorization: Bearer $PLATFORM_TOKEN" -H 'Accept: application/vnd.api+json')
+  before="$(curl -sS --max-time 30 "${auth[@]}" "$setting_url" | jq -c '.data.attributes.value')"
+  put_setting() {
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X PUT "${auth[@]}" \
+      -H 'Content-Type: application/vnd.api+json' \
+      --data "$(jq -cn --argjson v "$1" '{data: {type: "setting-values", attributes: {value: $v}}}')" \
+      "$setting_url/platform"
+  }
+  restore_setting() { put_setting "$before" >/dev/null; }
+  CLEANUPS+=(restore_setting)
+  direct_status() {
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -H 'Content-Type: application/json' \
+      --data "$(jq -cn --arg u "$USERNAME" --arg p "$PASSWORD" '{username: $u, password: $p}')" \
+      "${ISSUER%/}/auth/direct-login"
+  }
+  # settles_to <status>: direct login answers <status> within SETTLE_SECONDS
+  settles_to() {
+    local i got=""
+    for ((i = 0; i < SETTLE_SECONDS * 2; i++)); do
+      got="$(direct_status)"; [[ "$got" == "$1" ]] && return 0; sleep 0.5
+    done
+    echo "$got"; return 1
+  }
+  verdict=""
+  [[ "$(put_setting false)" == 200 ]] || verdict+="setting false not written; "
+  settles_to 404 >/dev/null || verdict+="setting off: not 404; "
+  [[ "$(put_setting true)" == 200 ]] || verdict+="setting true not written; "
+  if [[ "$STACK_DIRECT_LOGIN_ALLOWED" == true ]]; then
+    settles_to 200 >/dev/null || verdict+="both on: not 200; "
+  else
+    sleep "$SETTLE_SECONDS"
+    [[ "$(direct_status)" == 404 ]] || verdict+="setting on, bootstrap off: not 404; "
+  fi
+  restore_setting
+  if [[ -n "$verdict" ]]; then fail "$case_name" "$verdict"; else pass "$case_name" ; fi
+fi
+
+exit $((FAILURES == 0 ? 0 : 1))
