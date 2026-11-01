@@ -1,0 +1,135 @@
+/**
+ * Kelta Next suite for kn-acceptance `kn/ui/admin/` (spec 11 R18, C9). Ports gate cases 17–22
+ * of kn-acceptance `ui/tests/admin/collections/collection-wizard.spec.ts` with the same titles.
+ * Differences (spec C9): three steps (Basics, Fields, Review; no Authorization step), the
+ * current step is read from `aria-current="step"`, and Create sends one `_define` call.
+ * Status: not yet run. Environment: see ../../../support.ts.
+ */
+import { SLUG, expect, requireSlices, test, uniqueName } from '../../../support';
+import { CollectionWizardPage, CollectionsListPage } from '../pages';
+
+test.describe('Collection Wizard', () => {
+  requireSlices('07');
+
+  test('opens collection creation wizard', async ({ page }) => {
+    const list = new CollectionsListPage(page);
+    await list.goto();
+    await list.createButton.click();
+
+    await expect(new CollectionWizardPage(page).container).toBeVisible();
+  });
+
+  test('progresses through wizard steps', async ({ page }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    expect(await wizard.currentStep()).toBe(1);
+
+    await wizard.fillBasics({ displayName: 'Step Test Collection', name: 'step_test_collection' });
+    await wizard.nextButton.click();
+    expect(await wizard.currentStep()).toBe(2);
+
+    await wizard.nextButton.click();
+    expect(await wizard.currentStep()).toBe(3);
+    await expect(wizard.reviewName).toHaveText('step_test_collection');
+
+    await wizard.backButton.click();
+    expect(await wizard.currentStep()).toBe(2);
+  });
+
+  test('can select a template on fields step', async ({ page }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    await wizard.fillBasics({ displayName: 'Template Test Collection', name: 'template_test_collection' });
+    await wizard.nextButton.click();
+
+    await page.getByTestId('wizard-template-custom').click();
+    await expect(wizard.container).toBeVisible();
+    await expect(wizard.noFields).toBeVisible();
+  });
+
+  test('fills in basic collection info', async ({ page }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+
+    await wizard.fillBasics({
+      displayName: 'My Test Collection',
+      name: 'my_test_collection',
+      description: 'A collection created during e2e testing',
+    });
+
+    await expect(wizard.displayNameInput).toHaveValue('My Test Collection');
+    await expect(wizard.nameInput).toHaveValue('my_test_collection');
+    await expect(wizard.descriptionInput).toHaveValue('A collection created during e2e testing');
+  });
+
+  test('can add fields in wizard', async ({ page }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    await wizard.fillBasics({ displayName: 'Fields Test Collection', name: 'fields_test_collection' });
+    await wizard.nextButton.click();
+    await expect(wizard.addFieldButton).toBeVisible();
+
+    await wizard.addField({ name: 'test_field', displayName: 'Test Field', type: 'STRING' });
+
+    await expect(wizard.fieldsTable).toBeVisible();
+    await expect(page.locator('[data-testid^="wizard-field-row-"]')).toHaveCount(1);
+  });
+
+  test('completes wizard and creates collection', async ({ page, data }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    const name = uniqueName('wizard');
+
+    await wizard.fillBasics({ displayName: `Wizard ${name}`, name, description: 'Created by the wizard test' });
+    await wizard.nextButton.click();
+    await wizard.addField({ name: 'title', displayName: 'Title', type: 'STRING' });
+    await wizard.nextButton.click();
+
+    await expect(wizard.reviewDisplayName).toBeVisible();
+    await expect(wizard.reviewName).toHaveText(name);
+
+    const defined = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().endsWith('/api/collections/_define'),
+    );
+    await wizard.createButton.click();
+    expect((await defined).status()).toBe(201);
+    await data.track(name);
+
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/collections`));
+    await expect(page.getByTestId('collection-detail-page')).toBeVisible();
+  });
+
+  test('a refused definition shows each error at its field', async ({ page }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    // The server's answer is faked: one error on the name, one on field 0 (spec 07 pointers).
+    await page.route('**/api/collections/_define', (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/vnd.api+json',
+        body: JSON.stringify({
+          errors: [
+            { status: '400', code: 'VALIDATION_FAILED', detail: 'Name is taken', source: { pointer: '/data/attributes/name' } },
+            {
+              status: '400',
+              code: 'VALIDATION_FAILED',
+              detail: 'Field name is reserved',
+              source: { pointer: '/data/attributes/fields/0/name' },
+            },
+          ],
+        }),
+      }),
+    );
+    await wizard.fillBasics({ displayName: 'Refused', name: 'acc_p111_refused' });
+    await wizard.nextButton.click();
+    await wizard.addField({ name: 'title', displayName: 'Title', type: 'STRING' });
+    await wizard.nextButton.click();
+    await wizard.createButton.click();
+
+    // Back on the basics step, with the name's error under the name and the field's in its row.
+    expect(await wizard.currentStep()).toBe(1);
+    await expect(page.getByText('Name is taken')).toBeVisible();
+    await wizard.nextButton.click();
+    await expect(page.getByTestId('wizard-field-row-0')).toContainText('Field name is reserved');
+  });
+});

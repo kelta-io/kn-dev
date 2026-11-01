@@ -1,0 +1,115 @@
+/**
+ * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 Router, R1–R3, C1, C19): the
+ * routes come from the tenant's `ui-routes` rows, and every seeded row renders.
+ * Status: not yet run. Environment: see ../../../support.ts.
+ */
+import type { APIRequestContext } from '@playwright/test';
+import { SLUG, api, expect, isRecord, requireSlices, tenantPath, test } from '../../../support';
+
+interface RouteRow {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly enabled: boolean;
+  readonly kind: string;
+}
+
+/** Every `ui-routes` row, all pages. */
+async function routeRows(request: APIRequestContext): Promise<RouteRow[]> {
+  const rows: RouteRow[] = [];
+  let path: string | null = '/api/ui-routes?page[size]=200';
+  while (path !== null) {
+    const reply = await api(request, 'GET', path);
+    expect(reply.status, reply.text.slice(0, 300)).toBe(200);
+    for (const item of Array.isArray(reply.body.data) ? reply.body.data : []) {
+      if (isRecord(item) && isRecord(item.attributes)) {
+        const a = item.attributes;
+        const target = isRecord(a.target) ? a.target : {};
+        rows.push({
+          id: String(item.id),
+          name: String(a.name),
+          path: String(a.path),
+          enabled: a.enabled !== false,
+          kind: String(target.kind ?? ''),
+        });
+      }
+    }
+    const next = isRecord(reply.body.links) ? reply.body.links.next : undefined;
+    path = typeof next === 'string' && next !== '' ? next.replace(/^.*?\/api\//, '/api/') : null;
+  }
+  return rows;
+}
+
+test.describe('Routes from data', () => {
+  requireSlices('07');
+
+  test('every seeded route renders under the workspace slug', async ({ page }) => {
+    const rows = (await routeRows(page.request)).filter((row) => row.enabled && !row.path.includes(':'));
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining(['core.app.home', 'core.setup', 'core.collections']));
+    for (const row of rows) {
+      await page.goto(tenantPath(row.path === '/' ? '' : row.path));
+      await expect(page, row.name).toHaveURL(new RegExp(`/${SLUG}(/|$)`));
+      await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();
+    }
+  });
+
+  test('the workspace root and /app open the app home', async ({ page }) => {
+    await page.goto(tenantPath(''));
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/app/home$`));
+    await page.goto(tenantPath('/app'));
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/app/home$`));
+  });
+
+  test('an unknown path shows the not-found page', async ({ page }) => {
+    await page.goto(tenantPath('/acc-p111-no-such-page/deeper'));
+    await expect(page.getByTestId('not-found-page')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/acc-p111-no-such-page/deeper$`));
+  });
+
+  test('every enabled seeded route renders without the unknown-component placeholder', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const record = await data.createRecord(collection, { title: 'Route check' });
+    const users = await api(page.request, 'GET', '/api/users?page[size]=1');
+    const userId = Array.isArray(users.body.data) && isRecord(users.body.data[0]) ? String(users.body.data[0].id) : '';
+
+    const rows = (await routeRows(page.request)).filter((row) => row.enabled && row.kind === 'component');
+    for (const row of rows) {
+      // Fill the seed's parameters (spec Seeded routes): a collection, then a record, a
+      // collection id or a user id for `:id`.
+      const id = row.path.startsWith('/collections/') ? collection.id : row.path.startsWith('/users/') ? userId : record;
+      const path = row.path.replace(':collection', collection.name).replace(':id', id);
+      await page.goto(tenantPath(path));
+      await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();
+      await expect(page.getByTestId('unknown-component'), row.name).toHaveCount(0);
+      await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
+      await expect(page.getByTestId('error-message'), row.name).toHaveCount(0);
+    }
+  });
+
+  test('route rows are read-only', async ({ page }) => {
+    const [row] = await routeRows(page.request);
+    if (row === undefined) {
+      throw new Error('no ui-routes rows');
+    }
+    const patched = await api(page.request, 'PATCH', `/api/ui-routes/${row.id}`, {
+      data: { type: 'ui-routes', id: row.id, attributes: { title: 'Changed' } },
+    });
+    expect(patched.status).toBe(403);
+    expect(patched.text).toContain('READ_ONLY_COLLECTION');
+    const created = await api(page.request, 'POST', '/api/ui-routes', {
+      data: { type: 'ui-routes', attributes: { name: 'acc.p111.route', path: '/acc-p111', area: 'app', chrome: 'app' } },
+    });
+    expect(created.status).toBe(403);
+  });
+
+  test('the users pages list and open users', async ({ page }) => {
+    await page.goto(tenantPath('/users'));
+    const rows = page.getByTestId('data-table').locator('tbody tr');
+    await expect(rows.first()).toBeVisible();
+
+    await rows.first().click();
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/users/[^/]+$`));
+    await expect(page.getByTestId('field-values')).toBeVisible();
+  });
+});
