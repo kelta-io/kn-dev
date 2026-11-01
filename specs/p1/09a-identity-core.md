@@ -1,6 +1,6 @@
 # P1.09a — Identity core: OIDC authorization code + PKCE, password sign-in, direct login, bootstrap admin
 
-> **Status:** 🟡 Build in PRs (2026-11-01). Both security PRs merged after Craig's review: kelta-io/kn-identity#1 (the service and `kn-identity-admin`, tagged `v0.1.0`) and kn-dev#54 (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). Only follow-ups remain (§9 → Follow-ups): kn-identity's adoption of `Routes::options`, the declared variables and the installed definitions (Craig's review), and `kn`'s pin moves. Not ✅ Built until the identity suites and the OIDF job pass. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** 🟡 Build in PRs (2026-11-01). Both security PRs merged after Craig's review: kelta-io/kn-identity#1 (the service and `kn-identity-admin`, tagged `v0.1.0`) and kn-dev#54 (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). Only follow-ups remain (§9 → Follow-ups): kelta-io/kn-identity#11 (the preflights, the declared variables, the bucket sizes, the package copy and `/actuator/info`; waiting for Craig's review), then `kn`'s pin moves. Not ✅ Built until the identity suites and the OIDF job pass. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It carries the spec 06 review decisions that bind 09a (kn-dev#33,
 > comment 6555568220, accepted 2026-11-01): claim-link rules, grant-holder protection, no user
@@ -1596,7 +1596,10 @@ input (X14).
   `GET /internal/jwks` (the RFC 7517 set, public members only), added by slice 09a's build.
 - `kn-protocol/openapi/internal/tenancy.yaml` (spec 06's): the lookup answer adds
   `profileName`; (review 2026-11-01, finding 3) the principal answer adds `displayName` and
-  `profileName` (X1).
+  `profileName` (X1). (build 2026-11-01, claim decision 4) The lookup answer
+  (`schemas/internal/user-lookup.v1.schema.json`) also adds `firstName`, `lastName` and
+  `updatedAt`, which userinfo serves as `given_name`, `family_name` and `updated_at`
+  (kelta-io/kn-protocol#19, kelta-io/kn-core#26).
 - `kn-protocol/packages/identity/platform/setting-definitions.json` (new): the `identity.*`
   definitions above, owner `module:kn-identity`, `settingNamespaces: ["identity"]` (spec 04 Q5).
   (review 2026-11-01, findings 6, 7, 8, 10, 13, 20 and 22) With the new and changed keys and
@@ -1690,8 +1693,9 @@ What was built:
 Where the build differs from the text above:
 
 1. **Identity's bootstrap variables are not in kn-sdk-rust's `kn-config` yet** (§7, X13).
-   (follow-up 2026-11-01: the mechanism is in kn-sdk-rust `v0.11.3`; adoption open. See
-   Follow-ups.)
+   (follow-up 2026-11-01: the mechanism is in kn-sdk-rust `v0.11.3`; kn-core's runners take
+   it in `v0.17.0`; kn-identity adopts it and drops `split_vars` in kelta-io/kn-identity#11;
+   `kn` follows. See Follow-ups.)
    kn-sdk-rust `v0.8.1` refuses an unknown `KN_*` variable, so kn-identity's
    `config::split_vars` takes its own variables out before `kn_config` reads the rest, in
    `kn-identity serve`, `kn serve` (`kn::read_config`) and both admin commands. Effect: kn-core's
@@ -1699,7 +1703,7 @@ Where the build differs from the text above:
    environment that holds `KN_IDENTITY_HASH_KEY`; the dev stack runs them in a one-off
    `kn-migrate` container. Follow-up: kn-sdk-rust lists the variables, then `split_vars` goes.
 2. **Bucket sizes** (X9). (follow-up 2026-11-01: core installs the definitions, kelta-io/kn-core#20;
-   the step reading the platform value is open. See Follow-ups.)
+   the step reads the platform value in kelta-io/kn-identity#11. See Follow-ups.)
    `provision-identity-buckets` creates each bucket with the default of
    `identity.stream.<slug>.max-bytes`: core does not install a module package's setting
    definitions yet (spec 04 Q5), so no other value can be set. Follow-up in kn-core: install
@@ -1716,7 +1720,7 @@ Where the build differs from the text above:
    exist as functions; core's validator hook for module definitions runs them later (kn-core
    follow-up).
 4. **No CORS preflight route.** (follow-up 2026-11-01: `Routes::options` is in kn-sdk-rust
-   `v0.11.2`; kn-identity's routes are open. See Follow-ups.)
+   `v0.11.2`; kn-identity's preflight routes are in kelta-io/kn-identity#11. See Follow-ups.)
    `kn_service::Routes` has no `OPTIONS` registration, so the
    token and userinfo endpoints answer CORS headers on the actual request only. The token
    request is a simple form POST and needs no preflight; a cross-origin browser call to userinfo
@@ -1810,6 +1814,31 @@ and 13 above as marked; items 5 to 8 and 10 to 12 stand.
   no "Continue to sign in" link on the claim page; Phase 2 derives a blank value from
   `platform.public-base-url`. An `http` or `https` URL without userinfo, query or fragment; a
   trailing slash is ignored. Spec 04 Appendix A.2 follows.
+- **CORS preflights (item 4; spec 09b; spec 11 X20).** `OPTIONS` on `I/oauth2/token`,
+  `I/oauth2/revoke`, `I/userinfo`, `I/auth/password/change` and `I/claim-links` only; any other
+  path keeps answering `405`. A preflight resolves the tenant from the edge's assertion like every
+  route (`401` without it, `404` for an unknown slug), then answers `204` with `Allow: OPTIONS,
+  <methods>`. A listed origin (`identity.cors.allowed-origins`) also gets
+  `Access-Control-Allow-Origin`, `Vary: Origin`, `Access-Control-Allow-Methods` (the path's
+  methods) and `Access-Control-Allow-Headers: Authorization, Content-Type`;
+  `Access-Control-Allow-Credentials: true` only on token and revocation, which the refresh cookie
+  rides on. An unlisted origin, `null` or no origin gets no CORS header. No
+  `Access-Control-Max-Age`: a fixed value would be a hardcoded knob, and the browser default is
+  short and safe.
+- **Bucket sizes at migrate (item 2).** `provision-identity-buckets` runs before core serves, so
+  it reads the platform values with core's own one-shot reader
+  (`core_settings::layers::job_registry`, the reader of core's `provision-streams`), not over
+  HTTP. A key core lacks answers the package default. kn-identity's crate links `core-settings`
+  for this one step; its services still read no core table.
+- **`/actuator/info` entries (finding 24).** kn-service lets a service add a member next to
+  `build` (`InfoEntry`, `Service::info`), computed per request; `build` is reserved and a
+  duplicate key fails the process at start. kn-identity adds
+  `identity.directLogin.{allowed, enabled}`: the bootstrap opt-in and the setting's current
+  value, two booleans. Spec 01 Q7 is amended.
+- **`kn outbox dead` lists every outbox.** kn-core's runner takes the module outboxes the binary
+  links (`cli::outbox_with(command, declared, modules)`); `list` shows one listing across them
+  with a `schema` column, oldest first, and `replay` / `discard` take the id alone (a
+  `Nats-Msg-Id` names one row in one outbox). Simpler for the operator than a `--schema` flag.
 - **The test edge lives in kn-dev** (`tools/test-edge`), not kn-identity: every slice's test
   stack uses it, and kn-identity stays a service repo. It signs the `Kn-Assertion` with a fixed,
   well-known test key (kid `veD4shPTKfgmsHcHe8RjM1xmOQdUHPumhmkc8IhRVa8`; the public half is
@@ -1870,6 +1899,27 @@ and 13 above as marked; items 5 to 8 and 10 to 12 stand.
   the suite's public hosts (`registry.gitlab.com`, `gitlab.com`, `gcr.io`). The first run on
   `kn-runner` (dispatched, run 41338790614) gave the same counts and is red: the job's gate
   fails on a WARNING, and the four warnings wait for the claim decision below.
+- kelta-io/kn-protocol#19 (merged): the claim decisions in `openapi/identity/oidc.yaml`
+  (`claims_parameter_supported: false`, `email_verified`, the profile claims) and the lookup
+  answer's `firstName`, `lastName` and `updatedAt`.
+- kelta-io/kn-identity#8 (merged after Craig's review, 86c25d8; tagged `v0.3.0` with #9): the
+  claim decisions in code, and the conformance gate's accepted warnings
+  (`conformance/accepted-warnings.json`).
+- kelta-io/kn-core#25 and #26 (merged, tagged `v0.17.0`): `migrate::run_with`,
+  `cli::outbox_with` and `cli::streams_with` take the declared variables (item 1); `kn outbox
+  dead` lists every outbox the binary links (design call above, kn-core
+  `docs/runbooks/outbox.md`); the lookup answer's new members. kelta-io/kn-identity#10 (merged,
+  pin only) moved kn-identity to it.
+- kelta-io/kn-sdk-rust#18 (merged, `v0.11.4`): `InfoEntry` and `Service::info`. kelta-io/kn-core#28
+  (merged, tagged `v0.18.1`) moves kn-core to it.
+- kelta-io/kn-identity#11 (open, Craig's review): the preflights (item 4), `config::VARS` and no
+  `split_vars` (item 1; the admin commands and the conformance harness too), the platform bucket
+  sizes (item 2), the package copy with its `x-kn-check` annotations (byte-identical to
+  kn-protocol's again, a test ties each annotation to the check kn-identity implements), and
+  `/actuator/info` (finding 24). It moves kn-core to `v0.18.1` and kn-sdk-rust to `v0.11.4`
+  together; kn-core `v0.18.0` (kelta-io/kn-core#27) takes the reserved segments as a value, so
+  bootstrap's provisioning now also refuses the issuer base's path segment as the first tenant's
+  slug (spec 10 Q7).
 
 **Test stack results** (kn on kn-identity `v0.1.0`, before kn-core#20): `api` OIDC contract 9
 passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 2 skipped;
@@ -1878,7 +1928,8 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
 
 - Failed: an authorization request whose GET query is about 6 KB or more answers `401`
   (below); the userinfo preflight answers `405` (item 4); `/actuator/info` lacks
-  `identity.directLogin.allowed` and `.enabled` (finding 24, not built; kn-identity follow-up).
+  `identity.directLogin.allowed` and `.enabled` (finding 24). The last two are built in
+  kelta-io/kn-identity#11.
 - Skipped until another slice lands: the claim-link cases, the deactivated user and lockout
   need slice 08's `/api/users`; the `identity.clients` cases and the startup direct-login case
   need kn-core#20 in `kn`; the direct-login cases need `identity.direct-login.enabled`; the
@@ -1912,7 +1963,11 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
      `idTokenClaims` adds claims (the SPA's list keeps today's 7). Clears
      `EnsureIdTokenDoesNotContainEmailForScopeEmail`.
   3. The `claims` parameter is not supported: discovery says `claims_parameter_supported: false`
-     and `acr` follows `acr_values` only. Clears `EnsureUserInfoContainsName`.
+     and `acr` follows `acr_values` only. (build 2026-11-01) This does not clear
+     `EnsureUserInfoContainsName`: `oidcc-claims-essential` requests `name` as an essential
+     userinfo claim with scope `openid` alone and checks for it whatever discovery says. The
+     conformance gate accepts that condition by name for that module only
+     (`conformance/accepted-warnings.json`).
   4. Userinfo returns the `profile` claims Kelta holds (`name`, `given_name`, `family_name`,
      `preferred_username`, `updated_at`); the rest are absent, and the conformance job accepts
      `VerifyScopesReturnedInUserInfoClaims` for them by name.
@@ -1921,19 +1976,17 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
 
 **Still open.**
 
-- kn-identity (code, Craig's review): `OPTIONS` on token and userinfo (item 4);
-  `config::VARS: ServiceVars` replaces `split_vars` (item 1); `provision-identity-buckets` reads
-  the platform value (item 2); the package copy picks up the `x-kn-check` annotations;
-  `/actuator/info` shows the direct-login values (finding 24).
-- Pin order: kn-identity cannot move to kn-sdk-rust `v0.11.3` alone. It links kn-core crates
-  that share kn-config and kn-db types, so with kn-core on an older kn-sdk-rust the build has two
-  copies of each (31 errors on kn-identity `main`). kn-core tags a release on `v0.11.3` first;
-  then kn-identity moves both pins (after 09b's branch, which moves them to `v0.11.1`); then the
-  code changes above.
-- kn-core's `migrate`, `outbox dead` and `streams sync` take the declarations, and `kn` passes
-  `[kn_identity::config::VARS]` (item 1); `kn` moves to kn-core `v0.14.0` (items 2, 3, 9).
-- The test stack: `tenancy.reserved-slugs` gets the issuer base's segment (`auth`), which core
-  does not reserve itself (spec 06 Q7); `tools/test-edge`'s image is published, not only built.
-- The OIDF job goes green after the claim decision; the refresh-token test plan runs after 09b.
-  `seed-clients` gives way to core's settings API once `kn-identity-conformance` links kn-core
-  `v0.14.0`.
+- kelta-io/kn-identity#11 waits for Craig's review; then kn-identity is tagged.
+- `kn` (kn-dev, `kn/src/identity_commands.rs` untouched): pin kn-core `v0.18.1`, kn-sdk-rust
+  `v0.11.4` and that kn-identity tag. `kn::read_config` reads `Bootstrap::from_env_with(&[VARS])`
+  and `IdentityConfig::from_env` (no `split_vars`); `kn migrate` calls kn-core's `run_with` with
+  `&[VARS]` and hands the `CoreSegments` it gets on to `kn_core::migrate::steps`; `kn outbox`
+  calls `outbox_with(command, &[VARS], &[kn_identity::store::outbox_schema()])`; `kn streams`
+  calls `streams_with`; `kn_core::service` gets `CoreSegments::new(Some(issuer.path()))`. Then
+  the operator commands run in the `kn` container too, and `CLAUDE.md` → All-in-one binary and
+  Dev stack drop their notes on kn-sdk-rust `v0.8.1` refusing `KN_IDENTITY_HASH_KEY`.
+- The test stack: `tools/test-edge`'s image is published, not only built. (The issuer base's
+  segment is reserved by core itself since kn-core `v0.18.0`, kelta-io/kn-core#27.)
+- The OIDF job has not run since the claim decision merged (last run before kelta-io/kn-identity#8);
+  the refresh-token test plan runs after 09b. `seed-clients` gives way to core's settings API
+  once `kn-identity-conformance` uses it.

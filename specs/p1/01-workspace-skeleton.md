@@ -217,6 +217,10 @@ Decided by Craig on 2026-10-31: every recommendation below is accepted as writte
   same files against both stacks. Add no `/healthz` alias.
 - **Q7. What does `/actuator/info` return?** *Recommendation:* `{"build":{"name","version"}}`
   only: no commit hash, build time or dependency versions. It is public on every service.
+  (spec 09a finding 24, kn-sdk-rust `v0.11.4`) A service may add a member next to `build`
+  (`kn_service::InfoEntry`, `Service::info`), computed per request and never a secret; `build`
+  is reserved and a duplicate key fails the process at start. kn-identity adds
+  `identity.directLogin`.
 - **Q8. Logging and telemetry configuration.** *Recommendation:* the standard
   `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME` plus `KN_LOG`, parsed into the bootstrap
   struct (so a typo is an error, not silence). The log filter later becomes a setting; `KN_LOG`
