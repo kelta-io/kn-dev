@@ -1814,6 +1814,26 @@
     ]
   },
   {
+    "id": "table:module_async_task",
+    "file": "kelta-worker/src/main/resources/db/migration/V223__module_async_task.sql",
+    "line": 29,
+    "name": "module_async_task",
+    "service": "worker",
+    "createdIn": "V223__module_async_task.sql",
+    "createdBy": "create",
+    "dropped": false,
+    "droppedIn": null,
+    "renamedTo": null,
+    "history": [
+      {
+        "op": "create",
+        "file": "V223__module_async_task.sql",
+        "line": 29
+      }
+    ],
+    "systemCollections": []
+  },
+  {
     "id": "table:module_event_dead_letter",
     "file": "kelta-worker/src/main/resources/db/migration/V222__module_event_dead_letter.sql",
     "line": 19,
@@ -2985,14 +3005,19 @@
     "service": "worker",
     "createdIn": "V186__tenant_module_signing_key.sql",
     "createdBy": "create",
-    "dropped": false,
-    "droppedIn": null,
+    "dropped": true,
+    "droppedIn": "V226__drop_jar_module_columns.sql",
     "renamedTo": null,
     "history": [
       {
         "op": "create",
         "file": "V186__tenant_module_signing_key.sql",
         "line": 24
+      },
+      {
+        "op": "drop",
+        "file": "V226__drop_jar_module_columns.sql",
+        "line": 40
       }
     ],
     "systemCollections": []

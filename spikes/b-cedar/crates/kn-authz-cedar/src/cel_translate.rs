@@ -33,10 +33,12 @@ impl FieldTy {
     pub fn from_kelta(ty: &str) -> FieldTy {
         match ty.to_ascii_uppercase().as_str() {
             "BOOLEAN" | "CHECKBOX" => FieldTy::Bool,
-            "INTEGER" | "LONG" | "AUTO_NUMBER" => FieldTy::Long,
+            // not AUTO_NUMBER: its values are formatted strings (prefix, zero padding); the
+            // prod-clone half found 253 sampled values a Long could not hold
+            "INTEGER" | "LONG" => FieldTy::Long,
             "DOUBLE" | "NUMBER" | "CURRENCY" | "PERCENT" | "DECIMAL" => FieldTy::Decimal,
             "DATETIME" | "TIMESTAMP" => FieldTy::DateTimeStr,
-            // STRING, TEXT, EMAIL, PICKLIST, LOOKUP, DATE, MULTI_PICKLIST (stringified by the
+            // STRING, TEXT, EMAIL, PICKLIST, LOOKUP, DATE, AUTO_NUMBER, MULTI_PICKLIST (stringified by the
             // worker's toAttributeValue), ...
             _ => FieldTy::Str,
         }

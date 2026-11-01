@@ -20,7 +20,7 @@ use kn_authz_cedar::residual_sql::{SqlTable, select_ids};
 use kn_authz_cedar::table::{Effect, Kind, PrincipalIn, ResourceIn, Row};
 use serde_json::{Map, Value, json};
 
-use crate::{cerbos, root, write_json};
+use crate::{cerbos, out_dir, write_json};
 
 struct User {
     email: &'static str,
@@ -213,14 +213,13 @@ fn sql_literal(v: &Value) -> String {
 }
 
 pub fn run(cerbos_url: &str, pg_url: &str) {
-    let root = root();
     let fixture: Fixture =
-        serde_json::from_str(&std::fs::read_to_string(root.join("out/fixtures/owner-share.json")).expect("run `spike-b prepare` first"))
+        serde_json::from_str(&std::fs::read_to_string(out_dir().join("fixtures/owner-share.json")).expect("run `spike-b prepare` first"))
             .expect("fixture");
     let t = fixture.tenant_id.clone();
     let compiled = compile::compile(&fixture, &Options::default()).expect("compile");
     assert!(compiled.validation_errors.is_empty(), "{:?}", compiled.validation_errors);
-    let dir = root.join("out/cedar").join(&t);
+    let dir = out_dir().join("cedar").join(&t);
     std::fs::create_dir_all(&dir).expect("mkdir");
     std::fs::write(dir.join("schema.cedarschema"), &compiled.schema_src).expect("write");
     std::fs::write(dir.join("policies.cedar"), &compiled.policy_src).expect("write");
@@ -232,7 +231,7 @@ pub fn run(cerbos_url: &str, pg_url: &str) {
     }
 
     // 1. the reference composition: real PDP decisions + ported owner scope / widening / guard
-    let pushes = cerbos::push_all(cerbos_url, &root.join("out/policies"), std::slice::from_ref(&t));
+    let pushes = cerbos::push_all(cerbos_url, &out_dir().join("policies"), std::slice::from_ref(&t));
     let failed: Vec<_> = pushes.iter().filter(|p| !p.ok).map(|p| format!("{} {} {}", p.file, p.status, p.body)).collect();
     assert!(failed.is_empty(), "policy push failed: {failed:?}");
     let mut rows = Vec::new();
@@ -387,7 +386,7 @@ pub fn run(cerbos_url: &str, pg_url: &str) {
         }
     }
     write_json(
-        &root.join("out/owner-share.json"),
+        &out_dir().join("owner-share.json"),
         &json!({
             "perRow": {"decisions": per_row.len(), "mismatches": per_row_bad},
             "sql": {"queries": queries, "mismatches": sql_bad, "tpeAndSqlBuildMicros": {"p50": p50, "max": max}},
