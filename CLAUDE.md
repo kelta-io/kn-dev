@@ -110,6 +110,34 @@ and metrics. Full library list: `ROADMAP.md` → Library picks.
 - Before pushing a follow-up commit, check the PR is still open: a push after a squash-merge
   never reaches `main`.
 
+## CI
+
+Every Rust repo calls the org template [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml)
+(spec p1/01) on `kn-runner`:
+
+```yaml
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    secrets: inherit
+```
+
+- **One required check:** `ci / Quality Gate`. A skipped job passes it; a failed or cancelled job
+  fails it, change detection included.
+- **Inputs:** `working-directory` (cargo workspace root, default `.`), `paths` (regex of changed
+  paths that run the Rust jobs, default every path), `semver-checks` (libraries: compare with the
+  latest `v*` tag).
+- **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
+  semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`);
+  `Quality Gate`. Every job and step has a timeout.
+- **Private crates:** the job token cannot read other private repos. A repo that depends on
+  another `kn-*` repo holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
+  repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
+  each key to its repo with `url.insteadOf`. New dependency: add a read-only deploy key to the
+  dependency's repo and append the pair to the consumer's secret.
+- `ci-template-selftest.yml` checks the gate logic, actionlint and the timeout rule on every
+  change under `.github/`.
+
 ## All-in-one binary (`kn/`)
 
 `kn/` is the cargo package of the all-in-one `kn` binary (spec p1/01): every service in one

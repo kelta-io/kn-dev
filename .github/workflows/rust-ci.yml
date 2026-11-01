@@ -1,0 +1,197 @@
+name: Rust CI
+
+# Org CI template for every kn-* Rust repo (spec p1/01, R18 and C20). A caller:
+#
+#   on: { pull_request: {}, push: { branches: [main] } }
+#   jobs:
+#     ci:
+#       uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+#       secrets: inherit
+#
+# The one required check is "ci / Quality Gate". It is green only if every job that ran
+# passed: a skipped job passes, a failed or cancelled one (change detection included) fails it.
+# Jobs run on the homelab kn-runner pool, never on GitHub-hosted runners; there is no
+# type=gha cache for Rust there (Gate 0 9f review), so each run builds from a clean target.
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Cargo workspace root, relative to the repository root.
+        type: string
+        default: "."
+      paths:
+        description: Extended regex; the Rust jobs run when a changed path matches it.
+        type: string
+        default: "."
+      semver-checks:
+        description: Run cargo-semver-checks against the latest v* tag (library repos).
+        type: boolean
+        default: false
+    secrets:
+      KN_DEPLOY_KEYS:
+        description: >-
+          Read-only deploy keys for the private kelta-io crate repos this repo depends on.
+          Format: a line with the repo name, then its OpenSSH private key, repeated.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # git CLI, so the url.insteadOf rules below apply to cargo's git fetches.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: kn-runner
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Detect changed paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PATTERN: ${{ inputs.paths }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "No usable base commit; running every job."
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq -- "$PATTERN"; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No path matches '$PATTERN'; the Rust jobs are skipped."
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  rust:
+    name: Rust
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: kn-runner
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Private crate access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+            echo "Deploy key configured for kelta-io/${repo}"
+          done
+      - name: Install Rust
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustc" --version
+      - name: Install cargo tools
+        timeout-minutes: 5
+        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        with:
+          tool: cargo-nextest,cargo-deny,cargo-semver-checks
+      - name: Format
+        timeout-minutes: 5
+        run: cargo fmt --all --check
+      - name: Fetch dependencies
+        timeout-minutes: 10
+        run: cargo fetch --locked
+      - name: Clippy
+        timeout-minutes: 20
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        timeout-minutes: 20
+        env:
+          CI: "true"
+        run: cargo nextest run --workspace --locked --no-tests=pass
+      - name: Doc tests
+        timeout-minutes: 10
+        run: cargo test --doc --workspace --locked
+      - name: cargo-deny
+        timeout-minutes: 5
+        run: cargo deny check
+      - name: Semver
+        if: inputs.semver-checks
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          if ! tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null); then
+            echo "No v* tag yet; nothing to compare against."
+            exit 0
+          fi
+          cargo semver-checks --workspace --baseline-rev "$tag"
+
+  wiring:
+    name: Wiring
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: kn-runner
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: No self-registration (spec p1/01, C5)
+        run: |
+          set -euo pipefail
+          pattern='#\[ctor|linkme|inventory::submit!|distributed_slice'
+          if grep -rnE --include='*.rs' --include='Cargo.toml' --exclude-dir=target "$pattern" .; then
+            echo "::error::Self-registration found. Wire services explicitly in main() (kn-dev CLAUDE.md, rule 6)."
+            exit 1
+          fi
+          echo "No self-registration."
+
+  gate:
+    name: Quality Gate
+    needs: [changes, rust, wiring]
+    if: always()
+    runs-on: kn-runner
+    timeout-minutes: 5
+    steps:
+      - id: gate
+        name: Every job that ran passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::Quality Gate failed: ${failed}"
+            exit 1
+          fi
+          echo "Quality Gate passed."
