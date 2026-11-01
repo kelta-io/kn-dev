@@ -1,7 +1,8 @@
 # The OIDC provider (spec p1/09a → OIDC contract; spec p1/09b → OIDC contract additions). EXTERNAL
 # CONTRACT (ROADMAP Guiding rule 1): relying parties, the CLI and the SPA depend on it; a change
 # needs Craig. Marked "Not external contract" below: the refresh cookie of a client with
-# `refreshTokenCookie` and the forced-change form post `/{slug}/change-password`.
+# `refreshTokenCookie`, the forced-change form post `/{slug}/change-password` and the sign-out
+# confirmation's form post `/{slug}/connect/logout/confirm`.
 #
 # Each tenant has its own issuer `I = {KELTA_AUTH_ISSUER_URI}/{slug}`. The paths below are
 # relative to the issuer base: the edge strips the base's path and kn-identity serves
@@ -34,7 +35,8 @@ info:
     revoked grant's refresh tokens answer `invalid_grant` at once and its live access tokens are
     refused at the edge within 1 s. Refresh tokens, `/oauth2/revoke`'s `token`, `id_token_hint`
     and the refresh cookie are secrets: the bodies and query strings of the token, revocation,
-    end-session and change-password routes are never logged or traced.
+    end-session, sign-out confirmation and change-password routes are never logged or traced.
+    End-session without `id_token_hint` asks the user to confirm (spec p1/09b P4, C20).
 paths:
   /{slug}/.well-known/openid-configuration:
     get:
@@ -302,28 +304,38 @@ paths:
       operationId: endSession
       description: |
         OpenID Connect RP-Initiated Logout 1.0 (slice p1/09b). Every check runs before any
-        effect, and each failure answers the error page: a repeated parameter; `id_token_hint`
-        missing; a hint that does not verify with the tenant's published keys, whose `iss` is not
+        effect, and each failure answers the error page: a repeated parameter; a hint that does
+        not verify with the tenant's published keys, whose `iss` is not
         `I`, or whose header `typ` is `at+jwt` (an access token is not a hint; an expired hint,
         and a hint whose grant is already revoked, are accepted); a `client_id` that is not in
         the hint's `aud`; a `post_logout_redirect_uri` that the client's post-logout rule
         (`postLogoutRedirectRule` of `identity.clients`) refuses. The client is `client_id`, else
         the hint's `azp`; a client with no rule refuses every URI.
 
-        Effect, in one transaction: the hint's `sid` session of the hint's `sub` ends, and so does
-        the browser's own session when it belongs to the same `sub`. No live session is needed,
-        and the cookie's session is never compared with the hint's `sid`. Every grant bound to
-        those sessions is revoked: its refresh tokens at once, its access tokens at the edge
-        within 1 s. The tenant's session cookie and its refresh cookie are cleared (`Max-Age=0`)
+        Without `id_token_hint` (spec p1/09b P4, C20; RP-Initiated Logout 1.0 §2) nothing ends
+        until the user confirms in this browser. Checks: a repeated parameter; a
+        `post_logout_redirect_uri` needs a `client_id` (§3: nothing else ties the URI to a client)
+        whose post-logout rule allows it. A `client_id` alone is not checked. Then the answer is
+        the sign-out confirmation (`200`): one form posting a single-use `logout_request` to
+        `/{slug}/connect/logout/confirm`, bound to the browser's session cookie (a browser
+        without one gets an anonymous id first). The page sets `frame-ancestors 'none'` and
+        `form-action 'self'`, plus the post-logout URI's origin when there is one (a browser may
+        check `form-action` on the redirect after the post).
+
+        Effect of a request with a hint, in one transaction: the hint's `sid` session of the
+        hint's `sub` ends, and so does the browser's own session when it belongs to the same
+        `sub`. No live session is needed, and the cookie's session is never compared with the
+        hint's `sid`. Every grant bound to those sessions is revoked: its refresh tokens at once,
+        its access tokens at the edge within 1 s. The tenant's session cookie and its refresh cookie are cleared (`Max-Age=0`)
         only when the session cookie holds an anonymous id or a session of the hint's `sub`; a
         session cookie of another user is left alone, with no `Set-Cookie`.
 
         The `GET` form puts `id_token_hint` in the query string, which is never logged; prefer a
         `POST` form (kn-shell signs out with one). Every page carries the sign-in pages' security
-        headers, with `form-action 'none'`.
+        headers; the signed-out and error pages have no form, so `form-action 'none'`.
       parameters:
         - { $ref: '#/components/parameters/slug' }
-        - { name: id_token_hint, in: query, required: true, description: "An ID token this issuer issued. A secret: never logged.", schema: { type: string } }
+        - { name: id_token_hint, in: query, description: "An ID token this issuer issued. A secret: never logged. Without it, the sign-out confirmation.", schema: { type: string } }
         - { name: client_id, in: query, schema: { type: string } }
         - { name: post_logout_redirect_uri, in: query, schema: { type: string, format: uri } }
         - { name: state, in: query, schema: { type: string } }
@@ -338,10 +350,15 @@ paths:
               description: 'The session cookie and the refresh cookie cleared, under the condition in the description.'
               schema: { type: string }
         '200':
-          description: 'Signed out, without a `post_logout_redirect_uri`: the "Signed out" page (title "Signed out — Kelta Platform", text "You are signed out.").'
+          description: |
+            With a hint and without a `post_logout_redirect_uri`: signed out, the "Signed out" page
+            (title "Signed out — Kelta Platform", text "You are signed out."). Without a hint: the
+            sign-out confirmation (title "Sign out — Kelta Platform", text "Do you want to sign
+            out?", one form with a hidden `logout_request` and `button#submit` "Sign out"); nothing
+            ended.
           headers:
             Set-Cookie:
-              description: 'The session cookie and the refresh cookie cleared, under the condition in the description.'
+              description: 'The session cookie and the refresh cookie cleared, under the condition in the description; on the confirmation, an anonymous id when the browser had no session cookie.'
               schema: { type: string }
           content:
             text/html: { schema: { type: string } }
@@ -350,7 +367,7 @@ paths:
           content:
             text/html: { schema: { type: string } }
         '503':
-          description: 'A session purge or the commit failed: the error page with "Sign-out did not finish. Try again." A retry with the same hint finishes it.'
+          description: 'A session purge or the commit failed (or, without a hint, storing the confirmation''s ticket): the error page with "Sign-out did not finish. Try again." A retry with the same hint finishes it.'
           content:
             text/html: { schema: { type: string } }
     post:
@@ -363,7 +380,6 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               type: object
-              required: [id_token_hint]
               properties:
                 id_token_hint: { type: string }
                 client_id: { type: string }
@@ -376,6 +392,50 @@ paths:
         '200': { description: "As GET." }
         '400': { description: "As GET." }
         '503': { description: "As GET." }
+  /{slug}/connect/logout/confirm:
+    post:
+      operationId: confirmEndSession
+      description: |
+        Not external contract. The post of the sign-out confirmation (spec p1/09b P4, C20) that
+        end-session answers without `id_token_hint`. `logout_request` is a secret: the body is
+        never logged.
+
+        An empty, unknown, used or expired `logout_request`, or a browser whose session cookie
+        does not match the ticket's binding (a cross-site post carries no `SameSite=Lax` cookie),
+        answers the error page (`400`); nothing ends and the ticket is not spent. Otherwise the
+        ticket is spent and only this browser's own session ends: its grants are revoked like
+        end-session's, the session cookie and the refresh cookie are cleared. An anonymous cookie
+        ends nothing and still succeeds.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [logout_request]
+              properties:
+                logout_request: { type: string, description: "The confirmation's ticket. A secret: never logged." }
+      responses:
+        '302':
+          description: 'Signed out: to the request''s checked `post_logout_redirect_uri`, with its `state` added when sent.'
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Set-Cookie: { description: 'The session cookie and the refresh cookie cleared.', schema: { type: string } }
+        '200':
+          description: 'Signed out, without a `post_logout_redirect_uri`: the "Signed out" page.'
+          headers:
+            Set-Cookie: { description: 'The session cookie and the refresh cookie cleared.', schema: { type: string } }
+          content:
+            text/html: { schema: { type: string } }
+        '400':
+          description: 'The error page (title "Sign-out error"). Never a redirect; nothing ended.'
+          content:
+            text/html: { schema: { type: string } }
+        '503':
+          description: 'The ticket was spent but a session purge or the commit failed: the error page with "Sign-out did not finish. Try again."; the user starts again.'
+          content:
+            text/html: { schema: { type: string } }
   /{slug}/change-password:
     post:
       operationId: forcedChangePassword
