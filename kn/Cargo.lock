@@ -991,7 +991,7 @@ dependencies = [
 [[package]]
 name = "kn-config"
 version = "0.1.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?branch=feature%2Fp1-01-config-service#d637ababbd7d058d1d2211d2ed32ced99350fb8b"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.1.0#c32b8638d70af1e03dc1b4d2c4e4b24e83d33762"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -1003,7 +1003,7 @@ dependencies = [
 [[package]]
 name = "kn-core"
 version = "0.1.0"
-source = "git+https://github.com/kelta-io/kn-core?branch=feature%2Fp1-01-workspace-skeleton#fb1838c406cc8f1dd03adc77d193b47c2243e061"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.1.0#ef8b28f33747654791165d85904e5f1ba329354f"
 dependencies = [
  "clap",
  "kn-config",
@@ -1013,7 +1013,7 @@ dependencies = [
 [[package]]
 name = "kn-service"
 version = "0.1.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?branch=feature%2Fp1-01-config-service#d637ababbd7d058d1d2211d2ed32ced99350fb8b"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.1.0#c32b8638d70af1e03dc1b4d2c4e4b24e83d33762"
 dependencies = [
  "axum",
  "futures",
@@ -1032,7 +1032,7 @@ dependencies = [
 [[package]]
 name = "kn-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?branch=feature%2Fp1-01-config-service#d637ababbd7d058d1d2211d2ed32ced99350fb8b"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.1.0#c32b8638d70af1e03dc1b4d2c4e4b24e83d33762"
 dependencies = [
  "kn-config",
  "opentelemetry",
