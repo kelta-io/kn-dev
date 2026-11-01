@@ -2,6 +2,7 @@
 source: crates/kn-core/src/wiring.rs
 expression: "hooks.bindings().join(\"\\n\")"
 ---
+* access collection-permission
 collections normalize user-definitions
 collections validator system-definition-guard
 collections validator user-definitions
@@ -20,7 +21,6 @@ fields delete-effect user-definitions
 setting-values validator setting-value-checks
 tenants defaults default-tier
 tenants validator edition-names-a-tier
-users access users-permission
 users access grant-holders
 users normalize login-names
 users defaults default-locale-and-timezone

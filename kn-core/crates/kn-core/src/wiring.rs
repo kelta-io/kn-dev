@@ -7,6 +7,7 @@
 //! collection nor a declared platform resource.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use core_authz::Grants;
 use core_metadata::guards::SystemDefinitionGuard;
@@ -60,12 +61,17 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
     }
 }
 
-/// Every hook binding of the core, in registration order: slice p1/03's guards, then slice
-/// p1/04's settings defaults and validators (C32), which read `settings`, then slice p1/06's
-/// `users` access stages (permission, then grant holders, which read `grants`) and `users`
-/// rules, then slice p1/07's collection and field rules (they read
-/// `metadata.ddl.lock-timeout-ms` and the route segments).
+/// Every hook binding of the core, in registration order: slice p1/08's permission hook of
+/// every collection (`readPermission` / `writePermission`, C34), slice p1/03's guards, then
+/// slice p1/04's settings defaults and validators (C32), which read `settings`, then slice
+/// p1/06's `users` grant-holder stage (it reads `grants`) and `users` rules, then slice p1/07's
+/// collection and field rules (they read `metadata.ddl.lock-timeout-ms` and the route
+/// segments).
 pub fn bind(builder: HooksBuilder, settings: &Settings, grants: &Grants) -> HooksBuilder {
+    let builder = builder.access_every(
+        core_authz::records::COLLECTION_PERMISSION,
+        Arc::new(core_authz::CollectionPermission),
+    );
     let builder = core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings);
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);

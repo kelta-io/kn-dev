@@ -1,10 +1,15 @@
 //! The JSON:API error envelope of core-authz's routes.
 
+use axum::body::Body;
+use axum::extract::Request;
+use axum::handler::Handler;
 use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use core_metadata::{FieldError, WriteError};
 use core_settings::api::Refusal;
 use core_tenancy::ProvisionError;
+use kn_service::RequestId;
 use serde_json::{Map, Value, json};
 
 /// The JSON:API media type.
@@ -217,8 +222,64 @@ impl IntoResponse for ApiError {
         if let Some(seconds) = self.retry_after_secs {
             headers.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
         }
+        response.extensions_mut().insert(Answered(self.errors));
         response
     }
+}
+
+/// The error objects of an answer, kept on the response for [`envelope`].
+#[derive(Clone, Debug)]
+struct Answered(Vec<Value>);
+
+/// The request's `meta` on every error object (spec p1/08 C4, R31): `requestId` always, `path`
+/// (the path without the tenant prefix) on an error without `source`. A code's own `meta` keys
+/// stay.
+fn with_request(errors: &mut [Value], request_id: &str, path: &str) {
+    for error in errors {
+        let Value::Object(object) = error else { continue };
+        let has_source = object.contains_key("source");
+        let meta = object.entry("meta").or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(meta) = meta {
+            meta.insert("requestId".into(), Value::String(request_id.to_owned()));
+            if !has_source {
+                meta.insert("path".into(), Value::String(path.to_owned()));
+            }
+        }
+    }
+}
+
+/// `path` without its first segment (the tenant's slug): `/<slug>/api/x` is `/api/x`.
+fn tenant_relative(path: &str) -> &str {
+    path.strip_prefix('/')
+        .and_then(|rest| rest.find('/').map(|i| &rest[i..]))
+        .unwrap_or(path)
+}
+
+/// The middleware of every `/{slug}/api` route of this crate: re-renders an [`ApiError`] answer
+/// with the request's `meta` ([`with_request`]). The request id is `kn-service`'s, set before
+/// routing.
+pub async fn envelope(request: Request, next: Next) -> Response {
+    let request_id = request.extensions().get::<RequestId>().cloned();
+    let path = tenant_relative(request.uri().path()).to_owned();
+    let mut response = next.run(request).await;
+    let (Some(Answered(mut errors)), Some(request_id)) = (response.extensions_mut().remove::<Answered>(), request_id)
+    else {
+        return response;
+    };
+    with_request(&mut errors, request_id.as_str(), &path);
+    *response.body_mut() = Body::from(json!({ "errors": errors }).to_string());
+    response.headers_mut().remove(header::CONTENT_LENGTH);
+    response
+}
+
+/// `handler` behind [`envelope`].
+pub fn enveloped<H, T, S>(handler: H) -> impl Handler<T, S>
+where
+    H: Handler<T, S>,
+    T: 'static,
+    S: Clone + Send + Sync + 'static,
+{
+    handler.layer(axum::middleware::from_fn(envelope))
 }
 
 /// A `200`/`201` JSON:API document.
@@ -300,5 +361,26 @@ mod tests {
         assert_eq!(conflict.status(), StatusCode::CONFLICT);
         assert_eq!(conflict.errors()[0]["meta"], json!({"fields": ["f"]}));
         assert!(conflict.into_response().headers().get(header::RETRY_AFTER).is_none());
+    }
+
+    /// Spec p1/08 C4, R31: every error gets `meta.requestId`; one without `source` also gets
+    /// `meta.path`, the path without the tenant prefix; a code's own `meta` stays.
+    #[test]
+    fn request_meta_on_every_error() {
+        let mut meta = Map::new();
+        meta.insert("fields".into(), json!(["f"]));
+        let mut errors = ApiError::forbidden("no").with_meta(meta).errors().to_vec();
+        errors.extend(
+            ApiError::at(StatusCode::BAD_REQUEST, "required", "x", "/data/attributes/x")
+                .errors()
+                .to_vec(),
+        );
+        with_request(&mut errors, "req-1", tenant_relative("/acme/api/collections/_define"));
+        assert_eq!(
+            errors[0]["meta"],
+            json!({"fields": ["f"], "requestId": "req-1", "path": "/api/collections/_define"})
+        );
+        assert_eq!(errors[1]["meta"], json!({"requestId": "req-1"}));
+        assert_eq!(tenant_relative("/acme"), "/acme");
     }
 }

@@ -157,10 +157,12 @@ impl Fixture {
         }
     }
 
-    async fn create_in(&self, scope: &TenantScope, kind: &str, body: Value) -> Result<Record, WriteError> {
+    /// Creates as `user`, a user of `scope` (the pipeline's `collection-permission` stage reads
+    /// the user's permissions in `scope`).
+    async fn create_in(&self, scope: &TenantScope, user: Uuid, kind: &str, body: Value) -> Result<Record, WriteError> {
         let actor = Actor::User {
             tenant_id: scope.id(),
-            user_id: self.admin,
+            user_id: user,
         };
         let mut tx = self.db.begin_tenant(scope).await.unwrap();
         let request = Request {
@@ -185,7 +187,7 @@ impl Fixture {
     }
 
     async fn create(&self, kind: &str, body: Value) -> Result<Record, WriteError> {
-        self.create_in(&self.scope, kind, body).await
+        self.create_in(&self.scope, self.admin, kind, body).await
     }
 
     async fn update(&self, kind: &str, id: Uuid, body: Value) -> Result<Record, WriteError> {
@@ -1012,10 +1014,10 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
 #[sqlx::test(migrations = false)]
 async fn registry_loads_every_tenant_and_applies_deliveries(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let (other, _) = f.tenant("globex").await;
+    let (other, other_admin) = f.tenant("globex").await;
     let projects = f.collection("projects").await;
     f.field(projects, "title", "STRING").await.unwrap();
-    f.create_in(&other, COLLECTIONS, json!({"name": "invoices"}))
+    f.create_in(&other, other_admin, COLLECTIONS, json!({"name": "invoices"}))
         .await
         .unwrap();
 
@@ -1052,7 +1054,7 @@ async fn registry_loads_every_tenant_and_applies_deliveries(pool: PgPoolOptions,
         .unwrap();
     assert!(registry.get(acme, "tasks").is_none());
 
-    f.create_in(&other, COLLECTIONS, json!({"name": "payments"}))
+    f.create_in(&other, other_admin, COLLECTIONS, json!({"name": "payments"}))
         .await
         .unwrap();
     registry.apply(&reloaded_delivery()).await.unwrap();
@@ -1333,17 +1335,18 @@ async fn reconcile_reports_orphans_and_keeps_them(pool: PgPoolOptions, connect: 
 #[sqlx::test(migrations = false)]
 async fn reconcile_type_mismatch_fails_only_that_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let (other, _) = f.tenant("globex").await;
+    let (other, other_admin) = f.tenant("globex").await;
     let projects = f.collection("projects").await;
     f.field(projects, "title", "STRING").await.unwrap();
     f.field(projects, "budget", "DOUBLE").await.unwrap();
     let invoices = id_of(
-        &f.create_in(&other, COLLECTIONS, json!({"name": "invoices"}))
+        &f.create_in(&other, other_admin, COLLECTIONS, json!({"name": "invoices"}))
             .await
             .unwrap(),
     );
     f.create_in(
         &other,
+        other_admin,
         FIELDS,
         json!({"collectionId": invoices.to_string(), "name": "total", "type": "DOUBLE"}),
     )

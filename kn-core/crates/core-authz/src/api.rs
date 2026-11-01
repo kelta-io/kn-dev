@@ -6,10 +6,13 @@
 //!   and `/api/admin/platform-admins/**`, for a platform admin only (`403`, checked before the
 //!   body is read, from the grant row re-read for this request);
 //! - spec p1/07's collection definitions ([`crate::collections`]; `openapi/core/collections.yaml`):
-//!   `POST /api/collections/_define` and `GET /api/collections/{name}/schema`.
+//!   `POST /api/collections/_define` and `GET /api/collections/{name}/schema`;
+//! - the tenant view (spec p1/06 R8, spec p1/08 Q9): `GET /api/tenants` and
+//!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only.
 //!
 //! Every route verifies the caller first ([`Authenticator::signed_in`]: `401`, `404`
-//! `TENANT_NOT_FOUND`).
+//! `TENANT_NOT_FOUND`), except the tenant view, which takes any assertion for the URL's tenant,
+//! with or without `sub` ([`Authenticator::tenant`]): the client reads it before sign-in.
 
 use std::collections::HashMap;
 
@@ -35,7 +38,7 @@ use uuid::Uuid;
 
 use crate::caller::{Authenticator, Caller};
 use crate::collections;
-use crate::error::{ApiError, document, json};
+use crate::error::{ApiError, document, enveloped, json};
 use crate::grant::{self, Grants};
 
 /// The detail of the platform tenant API's `403`.
@@ -161,17 +164,55 @@ where
     AuthzState: FromRef<S>,
 {
     routes
-        .get("/{slug}/api/me/identity", me_identity)
-        .get("/{slug}/api/me/permissions", me_permissions)
-        .get("/{slug}/api/admin/tenants", list_tenants)
-        .post("/{slug}/api/admin/tenants", create_tenant)
-        .get("/{slug}/api/admin/tenants/{id}", get_tenant)
-        .patch("/{slug}/api/admin/tenants/{id}", update_tenant)
-        .get("/{slug}/api/admin/platform-admins", list_grants)
-        .post("/{slug}/api/admin/platform-admins", create_grant)
-        .delete("/{slug}/api/admin/platform-admins/{id}", revoke_grant)
-        .post("/{slug}/api/collections/_define", collections::define)
-        .get("/{slug}/api/collections/{name}/schema", collections::schema)
+        .get("/{slug}/api/me/identity", enveloped(me_identity))
+        .get("/{slug}/api/me/permissions", enveloped(me_permissions))
+        .get("/{slug}/api/admin/tenants", enveloped(list_tenants))
+        .post("/{slug}/api/admin/tenants", enveloped(create_tenant))
+        .get("/{slug}/api/admin/tenants/{id}", enveloped(get_tenant))
+        .patch("/{slug}/api/admin/tenants/{id}", enveloped(update_tenant))
+        .get("/{slug}/api/admin/platform-admins", enveloped(list_grants))
+        .post("/{slug}/api/admin/platform-admins", enveloped(create_grant))
+        .delete("/{slug}/api/admin/platform-admins/{id}", enveloped(revoke_grant))
+        .post("/{slug}/api/collections/_define", enveloped(collections::define))
+        .get("/{slug}/api/collections/{name}/schema", enveloped(collections::schema))
+        .get("/{slug}/api/tenants", enveloped(tenant_list))
+        .get("/{slug}/api/tenants/{id}", enveloped(tenant_one))
+}
+
+/// The tenant view of `tenant` (spec p1/06 R8): `name` and `slug`, never its settings, limits,
+/// edition or status.
+fn tenant_view(tenant: &core_tenancy::Tenant) -> Value {
+    json!({
+        "type": TENANTS,
+        "id": tenant.id.as_uuid(),
+        "attributes": { "name": tenant.name, "slug": tenant.slug },
+    })
+}
+
+/// `GET /{slug}/api/tenants`: a list of the URL's tenant alone, whatever the query asks (today's
+/// gateway narrowed it the same way).
+async fn tenant_list(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+    let (tenant, _) = state.auth.tenant(&head)?;
+    let meta = json!({ "totalCount": 1, "currentPage": 1, "pageSize": 1, "totalPages": 1 });
+    Ok(document(
+        StatusCode::OK,
+        json!({ "data": [tenant_view(&tenant)], "meta": meta.clone(), "metadata": meta }),
+    ))
+}
+
+/// `GET /{slug}/api/tenants/{id}`: the URL's tenant by its id; any other id is `404`.
+async fn tenant_one(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (tenant, _) = state.auth.tenant(&head)?;
+    if Uuid::parse_str(&id).ok() != Some(tenant.id.as_uuid()) {
+        return Err(ApiError::not_found(format!(
+            "Record '{id}' not found in collection '{TENANTS}'"
+        )));
+    }
+    Ok(document(StatusCode::OK, json!({ "data": tenant_view(&tenant) })))
 }
 
 /// The actor of a platform tenant API write (spec p1/03 Actor): stamps `NULL` in the target

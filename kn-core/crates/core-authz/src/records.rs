@@ -1,0 +1,299 @@
+//! Who may use the record routes (spec p1/08 → Request contract steps 2, 4 and 7; C34, Q9).
+//!
+//! - [`RecordGate`] is core's [`core_api::Gate`]: the assertion and the URL's tenant (step 2,
+//!   [`Authenticator::tenant`]), the caller read in the request's transaction (step 4: a `sub`
+//!   whose user is missing or not `ACTIVE` is `401`; no `sub` is anonymous), and the access stage
+//!   (step 7): an anonymous caller is `401` (no record collection admits one in Phase 1), then
+//!   the permission rule.
+//! - [`CollectionPermission`] is the same permission rule as a stage 1a access hook bound to
+//!   every collection, so every write path (`_define`, nested writes, later atomic operations
+//!   and imports) checks it, not only the record routes.
+//!
+//! **The permission rule** is data: a collection's `readPermission` (list, get) or
+//! `writePermission` (create, update, delete), when set, needs one of its listed system
+//! permissions, else `403 FORBIDDEN` `Insufficient permissions for <action> on <collection>`
+//! (today's gateway text). Absent means no permission beyond the edge's `API_ACCESS`. Trusted
+//! actors (`Actor::Platform`, `Actor::PlatformAdmin`) skip it.
+
+use std::sync::Arc;
+
+use core_api::{ApiError, Gate, Operation};
+use core_identity_data::me::Principal;
+use core_metadata::hooks::{Access, AccessHook, HookContext};
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, WriteError};
+use core_model::Collection;
+use core_settings::api::{Refusal, RequestHead};
+use core_tenancy::Tenant;
+use futures::future::BoxFuture;
+use kn_db::{Db, TenantScope, TenantTx};
+use uuid::Uuid;
+
+use crate::caller::Authenticator;
+use crate::principal;
+
+/// Name of the stage 1a permission hook.
+pub const COLLECTION_PERMISSION: &str = "collection-permission";
+
+/// The status of a user who may call.
+const ACTIVE: &str = "ACTIVE";
+
+/// Whether the caller's `ACTIVE` row has a profile granting one of `$3`, in the write's tenant.
+const HOLDS_ANY: &str = "SELECT EXISTS (SELECT 1 FROM platform_user u \
+     JOIN profile_system_permission p ON p.tenant_id = u.tenant_id AND p.profile_id = u.profile_id \
+     WHERE u.tenant_id = $1 AND u.id = $2 AND u.status = 'ACTIVE' AND p.granted AND p.permission_name = ANY($3))";
+
+/// The detail of a refused operation (today's gateway text).
+pub fn forbidden_detail(action: &str, collection: &str) -> String {
+    format!("Insufficient permissions for {action} on {collection}")
+}
+
+/// The permissions `operation` on `collection` needs: one of them, or none when `None`.
+pub fn needed(collection: &Collection, operation: Operation) -> Option<&[String]> {
+    match operation {
+        Operation::Read => collection.spec.read_permission.as_deref(),
+        Operation::Create | Operation::Update | Operation::Delete => collection.spec.write_permission.as_deref(),
+    }
+}
+
+/// Whether a principal holding `has` may do what `needed` asks.
+pub fn admits(needed: Option<&[String]>, has: impl Fn(&str) -> bool) -> bool {
+    needed.is_none_or(|names| names.iter().any(|name| has(name)))
+}
+
+/// The step 2 result: the URL's routable tenant and the assertion's user, if any.
+#[derive(Clone, Debug)]
+pub struct Identity {
+    tenant: Arc<Tenant>,
+    user: Option<Uuid>,
+}
+
+/// The step 4 result.
+#[derive(Clone, Debug)]
+pub enum RecordCaller {
+    /// A signed-in, `ACTIVE` user.
+    User(Box<Principal>),
+    /// An assertion without `sub`.
+    Anonymous,
+}
+
+/// Core's record gate.
+#[derive(Clone)]
+pub struct RecordGate {
+    auth: Authenticator,
+    db: Db,
+}
+
+impl std::fmt::Debug for RecordGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecordGate").finish_non_exhaustive()
+    }
+}
+
+impl RecordGate {
+    /// Verifies with `auth` and reads grants from `db`.
+    pub fn new(auth: Authenticator, db: Db) -> Self {
+        Self { auth, db }
+    }
+}
+
+fn refusal(refusal: Refusal) -> ApiError {
+    match refusal {
+        Refusal::Unauthorized => ApiError::unauthorized(),
+        Refusal::TenantNotFound(slug) => ApiError::tenant_not_found(&slug),
+        Refusal::Unavailable(cause) => ApiError::busy(&cause),
+    }
+}
+
+impl Gate for RecordGate {
+    type Identity = Identity;
+    type Caller = RecordCaller;
+
+    fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Identity, ApiError>> {
+        Box::pin(async move {
+            let (tenant, assertion) = self.auth.tenant(head).map_err(refusal)?;
+            Ok(Identity {
+                tenant,
+                user: assertion.subject,
+            })
+        })
+    }
+
+    fn scope(&self, identity: &Identity) -> TenantScope {
+        identity.tenant.scope()
+    }
+
+    fn caller<'a>(
+        &'a self,
+        identity: &'a Identity,
+        tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<RecordCaller, ApiError>> {
+        Box::pin(async move {
+            let Some(user) = identity.user else {
+                return Ok(RecordCaller::Anonymous);
+            };
+            let platform_admin = principal::grant_held(&self.db, identity.tenant.id, user)
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            let read = principal::read(tx, user, platform_admin)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            match read {
+                Some(principal) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
+                _ => Err(ApiError::unauthorized()),
+            }
+        })
+    }
+
+    fn access<'a>(
+        &'a self,
+        caller: &'a RecordCaller,
+        _tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        operation: Operation,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            // 7.1: no record collection admits an anonymous caller in Phase 1.
+            let RecordCaller::User(principal) = caller else {
+                return Err(ApiError::unauthorized());
+            };
+            // 7.2: the permission rule.
+            if admits(needed(collection, operation), |name| principal.has(name)) {
+                Ok(())
+            } else {
+                Err(ApiError::forbidden(operation.action(), collection.name()))
+            }
+        })
+    }
+
+    fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
+        match caller {
+            RecordCaller::User(principal) => Some(Actor::User {
+                tenant_id: principal.tenant_id,
+                user_id: principal.user_id,
+            }),
+            RecordCaller::Anonymous => None,
+        }
+    }
+}
+
+/// The permission rule as a stage 1a hook of every collection (C34): an `Actor::User` write
+/// needs one of the collection's `writePermission`, read from the user's row in the write's
+/// tenant. Trusted actors pass.
+#[derive(Debug)]
+pub struct CollectionPermission;
+
+fn operation(access: Access) -> Operation {
+    match access {
+        Access::Create => Operation::Create,
+        Access::Update => Operation::Update,
+        Access::Delete => Operation::Delete,
+    }
+}
+
+impl AccessHook for CollectionPermission {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        _stored: Option<&'a Record>,
+        _body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let Actor::User { tenant_id, user_id } = context.actor else {
+                return Ok(());
+            };
+            let operation = operation(access);
+            let collection = context.collection;
+            let Some(names) = needed(collection, operation) else {
+                return Ok(());
+            };
+            let refused = || WriteError::Forbidden(forbidden_detail(operation.action(), collection.name()));
+            if tx.tenant() != Some(*tenant_id) {
+                return Err(refused());
+            }
+            let query = sqlx::query_scalar::<_, bool>(HOLDS_ANY)
+                .bind(tenant_id.as_uuid())
+                .bind(user_id)
+                .bind(names);
+            let holds = match tx {
+                Tx::Tenant(t) => query.fetch_one(t.conn()).await,
+                Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_one(t.conn()).await,
+            }
+            .map_err(WriteError::Database)?;
+            if holds { Ok(()) } else { Err(refused()) }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// Q9: absent means no permission; any listed permission admits; none refuses.
+    #[test]
+    fn any_listed_permission_admits() {
+        assert!(admits(None, |_| false));
+        let needed = names(&["CUSTOMIZE_APPLICATION", "MODIFY_ALL_DATA"]);
+        assert!(admits(Some(&needed), |n| n == "MODIFY_ALL_DATA"));
+        assert!(admits(Some(&needed), |n| n == "CUSTOMIZE_APPLICATION"));
+        assert!(!admits(Some(&needed), |n| n == "API_ACCESS"));
+    }
+
+    /// C34: the detail is today's gateway text.
+    #[test]
+    fn detail_is_todays_gateway_text() {
+        assert_eq!(
+            forbidden_detail("create", "collections"),
+            "Insufficient permissions for create on collections"
+        );
+        assert_eq!(
+            ApiError::forbidden(Operation::Update.action(), "fields").errors()[0]["detail"],
+            "Insufficient permissions for edit on fields"
+        );
+    }
+
+    /// Q9: the permission hook reads the definition: `readPermission` for reads,
+    /// `writePermission` for every write.
+    #[test]
+    fn permission_hook_reads_the_definition() {
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        let registry = core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        let collections = registry.get(core_model::kernel::COLLECTIONS).unwrap();
+        assert_eq!(needed(collections, Operation::Read), None);
+        for write in [Operation::Create, Operation::Update, Operation::Delete] {
+            assert_eq!(
+                needed(collections, write),
+                Some(names(&["CUSTOMIZE_APPLICATION", "MODIFY_ALL_DATA"]).as_slice())
+            );
+        }
+        let users = registry.get(core_model::kernel::USERS).unwrap();
+        assert_eq!(
+            needed(users, Operation::Read),
+            Some(names(&["VIEW_ALL_DATA", "MODIFY_ALL_DATA", "MANAGE_USERS"]).as_slice())
+        );
+    }
+}

@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use core_authz::grant::{LAST_PLATFORM_ADMIN, grant_platform_admin};
-use core_authz::users::{GRANT_HOLDER_DETAIL, INSUFFICIENT_DETAIL};
+use core_authz::records::forbidden_detail as permission_detail;
+use core_authz::users::GRANT_HOLDER_DETAIL;
 use core_authz::{Grants, LAST_PLATFORM_ADMIN as LAST};
 use core_metadata::loader::Loader;
 use core_metadata::store::{Record, Tx};
@@ -741,8 +742,10 @@ async fn deactivating_the_last_holder_is_refused(pool: PgPoolOptions, connect: P
 
 // --- The users access stages (R15, C23; findings 1, 11, 17) ---
 
-/// R15, findings 11 and 17: `Actor::User` needs `MANAGE_USERS` or `MODIFY_ALL_DATA` to create or
-/// update a user, before any value is checked; `PlatformAdmin` and `Platform` pass.
+/// R15, findings 11 and 17: `Actor::User` needs `MANAGE_USERS` or `MODIFY_ALL_DATA` (the `users`
+/// collection's `writePermission` since spec p1/08, checked by the permission hook of every
+/// collection) to create or update a user, before any value is checked; `PlatformAdmin` and
+/// `Platform` pass.
 #[sqlx::test(migrations = false)]
 async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -753,12 +756,16 @@ async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOption
     };
     let taken = json!({"email": "admin@tenant-b.example.com", "firstName": "Copy"});
     let refused = h.write_user(&h.b, &as_member, None, taken).await.unwrap_err();
-    assert_eq!(forbidden_detail(&refused), INSUFFICIENT_DETAIL, "403, not 400 unique");
+    assert_eq!(
+        forbidden_detail(&refused),
+        permission_detail("create", "users"),
+        "403, not 400 unique"
+    );
     let refused = h
         .write_user(&h.b, &as_member, Some(h.b.admin), json!({"firstName": "Eve"}))
         .await
         .unwrap_err();
-    assert_eq!(forbidden_detail(&refused), INSUFFICIENT_DETAIL);
+    assert_eq!(forbidden_detail(&refused), permission_detail("edit", "users"));
 
     let as_admin = Actor::User {
         tenant_id: h.b.id,
@@ -1268,16 +1275,24 @@ async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect:
             kn_service::assertion::HEADER,
             h.running.assertion(h.b.uuid(), Some(h.b.admin), "POST", &path),
         )
+        .header(kn_service::REQUEST_ID_HEADER, "define-req-1")
         .body("{not json")
         .send()
         .await
         .unwrap();
+    assert_eq!(response.headers()[kn_service::REQUEST_ID_HEADER], "define-req-1");
     let (status, body) = read(response).await;
     assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
     assert_eq!(detail(&body), core_authz::collections::NOT_JSON);
+    // Spec p1/08 C4, R31 (slice 07's leftover): the request id and the path in `meta`.
+    assert_eq!(
+        body["errors"][0]["meta"],
+        json!({"requestId": "define-req-1", "path": "/api/collections/_define"})
+    );
 }
 
-/// Spec p1/08 finding 9: `_define` needs `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`, refused
+/// Spec p1/08 finding 9: `_define` needs the `collections` collection's `writePermission`
+/// (`CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`, data since spec p1/08 C34), refused
 /// before the body is read (a body an admin gets `400` for is still `403`); the schema read
 /// needs only a signed-in caller; no user is `401`. The profile is reread on every call (C18).
 #[sqlx::test(migrations = false)]
@@ -1288,7 +1303,7 @@ async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, conn
     let bad = json!({"nope": true});
     let (status, body) = h.call(Method::POST, &path, &h.b, Some(member), Some(bad.clone())).await;
     assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"));
-    assert_eq!(detail(&body), core_authz::collections::DEFINE_FORBIDDEN);
+    assert_eq!(detail(&body), "Insufficient permissions for create on collections");
     let (status, _) = h
         .call(Method::POST, &path, &h.b, Some(h.b.admin), Some(bad.clone()))
         .await;
@@ -1323,4 +1338,191 @@ async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, conn
     let tasks = definition("tasks", json!([{"name": "title", "type": "STRING"}]));
     let (status, body) = h.call(Method::POST, &path, &h.b, Some(member), Some(tasks)).await;
     assert_eq!(status, StatusCode::CREATED, "MODIFY_ALL_DATA defines too: {body}");
+}
+
+// --- The record routes' gate (spec p1/08 C34, Q9; spec p1/06 §9 item 17) ---
+
+fn api_path(tenant: &T, rest: &str) -> String {
+    format!("/{}/api/{rest}", tenant.slug)
+}
+
+/// C34, Q9 (finding 9): through the record routes, a member gets `403` with today's gateway text
+/// on a setup collection's write before the body is read (`collections`, `fields`), and on a
+/// `users` read or write; reading `collections` needs nothing; an admin passes.
+#[sqlx::test(migrations = false)]
+async fn record_routes_check_the_collection_permissions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let invalid = json!({"data": {"attributes": {"nope": true}}});
+    for (method, rest, refused) in [
+        (Method::POST, "collections".to_owned(), "create on collections"),
+        (Method::POST, "fields".to_owned(), "create on fields"),
+        (Method::GET, "users".to_owned(), "read on users"),
+        (Method::GET, format!("users/{}", h.b.admin), "read on users"),
+        (Method::PATCH, format!("users/{member}"), "edit on users"),
+    ] {
+        let body = (method != Method::GET).then(|| invalid.clone());
+        let (status, response) = h
+            .call(method.clone(), &api_path(&h.b, &rest), &h.b, Some(member), body)
+            .await;
+        assert_eq!(
+            (status, code(&response)),
+            (StatusCode::FORBIDDEN, "FORBIDDEN"),
+            "{method} {rest}"
+        );
+        assert_eq!(detail(&response), format!("Insufficient permissions for {refused}"));
+    }
+    let (status, body) = h.get(&api_path(&h.b, "collections"), &h.b, member).await;
+    assert_eq!(status, StatusCode::OK, "metadata reads need no permission: {body}");
+    let (status, body) = h.get(&api_path(&h.b, "users"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == h.b.admin.to_string())
+    );
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "collections"),
+            &h.b,
+            Some(h.b.admin),
+            Some(invalid),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "an admin reaches the body: {body}");
+}
+
+/// Q9: an anonymous caller (an assertion without `sub`) is `401` on a record route, after the
+/// collection is resolved (an unknown collection is still `404`); a signed-in member reads and
+/// writes a user collection, which has no permission in Phase 1; a record of another tenant is
+/// `404`.
+#[sqlx::test(migrations = false)]
+async fn anonymous_is_401_on_a_user_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let projects = definition("projects", json!([{"name": "title", "type": "STRING"}]));
+    let define = collections_path(&h.b, "_define");
+    let (status, _) = h
+        .call(Method::POST, &define, &h.b, Some(h.b.admin), Some(projects.clone()))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = h
+        .call(
+            Method::POST,
+            &collections_path(&h.a, "_define"),
+            &h.a,
+            Some(h.a.admin),
+            Some(projects),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, body) = h.call(Method::GET, &api_path(&h.b, "projects"), &h.b, None, None).await;
+    assert_eq!((status, code(&body)), (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"));
+    let (status, body) = h
+        .call(Method::GET, &api_path(&h.b, "nothing-here"), &h.b, None, None)
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let title = json!({"data": {"attributes": {"title": "Roadmap"}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "projects"),
+            &h.b,
+            Some(member),
+            Some(title.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["createdBy"]["data"]["id"],
+        member.to_string()
+    );
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let (status, _) = h.get(&api_path(&h.b, &format!("projects/{id}")), &h.b, member).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = h.get(&api_path(&h.a, &format!("projects/{id}")), &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "another tenant's record");
+}
+
+/// Spec p1/06 R8 and C22 (`public_route_takes_a_tid_only_assertion`): the tenant view takes an
+/// assertion with `tid` only and answers the URL's tenant with `name` and `slug` alone; another
+/// tenant's id is `404`; no assertion is `401`.
+#[sqlx::test(migrations = false)]
+async fn public_route_takes_a_tid_only_assertion(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.call(Method::GET, &api_path(&h.b, "tenants"), &h.b, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = body["data"].as_array().unwrap();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0]["id"], h.b.uuid().to_string());
+    let keys: Vec<&String> = data[0]["attributes"].as_object().unwrap().keys().collect();
+    let mut keys: Vec<&str> = keys.into_iter().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["name", "slug"]);
+    assert_eq!(data[0]["attributes"]["slug"], h.b.slug);
+
+    let one = api_path(&h.b, &format!("tenants/{}", h.b.uuid()));
+    let (status, body) = h.call(Method::GET, &one, &h.b, None, None).await;
+    assert_eq!(
+        (status, body["data"]["attributes"]["name"].as_str()),
+        (StatusCode::OK, Some("Tenant tenant-b"))
+    );
+    let other = api_path(&h.b, &format!("tenants/{}", h.a.uuid()));
+    let (status, _) = h.call(Method::GET, &other, &h.b, Some(h.b.admin), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let unsigned = h
+        .http
+        .get(h.running.url(&api_path(&h.b, "tenants")))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// C34 (spec p1/06's `atomic_operations_check_the_permission`; atomic operations are a later
+/// row): the permission hook runs in the pipeline's stage 1a for every write path, not only the
+/// record routes. A member's direct pipeline write to `collections` is refused; a trusted
+/// actor's is not.
+#[sqlx::test(migrations = false)]
+async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let as_member = Actor::User {
+        tenant_id: h.b.id,
+        user_id: member,
+    };
+    let scope = h.scope(&h.b).await;
+    let collections = h.registry.get(core_model::kernel::COLLECTIONS).unwrap();
+    for (actor, refused) in [(&as_member, true), (&PLATFORM, false)] {
+        let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+        let request = Request {
+            actor,
+            correlation_id: None,
+        };
+        let written = h
+            .pipeline
+            .create(
+                &mut Tx::Tenant(&mut tx),
+                &request,
+                collections,
+                record(json!({"name": "widgets", "displayName": "Widgets"})),
+            )
+            .await;
+        tx.rollback().await.unwrap();
+        match written {
+            Err(error) if refused => {
+                assert_eq!(
+                    forbidden_detail(&error),
+                    "Insufficient permissions for create on collections"
+                );
+            }
+            Ok(_) if !refused => {}
+            other => panic!("{actor:?}: {other:?}"),
+        }
+    }
 }

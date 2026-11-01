@@ -9,7 +9,8 @@
 //! `/internal/**` routes are never forwarded: they check `KN_INTERNAL_TOKEN`.
 
 use axum::extract::FromRef;
-use core_authz::{AuthzState, InternalState};
+use core_api::RecordsState;
+use core_authz::{AuthzState, InternalState, RecordGate};
 use core_settings::api::ApiState;
 use core_settings::internal::LayersState;
 
@@ -24,6 +25,7 @@ pub struct CoreState {
     authz: AuthzState,
     internal: InternalState,
     edge: EdgeState,
+    records: RecordsState<RecordGate>,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -40,6 +42,7 @@ impl CoreState {
         authz: AuthzState,
         internal: InternalState,
         edge: EdgeState,
+        records: RecordsState<RecordGate>,
     ) -> Self {
         Self {
             layers,
@@ -47,6 +50,7 @@ impl CoreState {
             authz,
             internal,
             edge,
+            records,
         }
     }
 }
@@ -81,18 +85,25 @@ impl FromRef<CoreState> for EdgeState {
     }
 }
 
+impl FromRef<CoreState> for RecordsState<RecordGate> {
+    fn from_ref(state: &CoreState) -> Self {
+        state.records.clone()
+    }
+}
+
 fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::internal::add(routes);
     let routes = core_authz::internal::add(routes);
     let routes = crate::edge::internal::add(routes);
     let routes = core_authz::api::add(routes);
-    core_settings::api::add(routes)
+    let routes = core_settings::api::add(routes);
+    core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 
 /// The core service's routes: the internal settings layers (spec p1/04), tenancy reads (spec
 /// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
-/// (spec p1/04, p1/06), with core's `405` envelope (spec p1/08 R3). Slice p1/08's security PR
-/// adds record CRUD.
+/// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), with core's `405`
+/// envelope (spec p1/08 R3).
 pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
     table(Routes::new())
         .method_not_allowed_fallback(

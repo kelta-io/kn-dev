@@ -69,6 +69,10 @@ struct Fixture {
     service: SettingsService,
     a: TenantScope,
     b: TenantScope,
+    /// An `ACTIVE` System Administrator of `a`, and of `b`: the pipeline's `collection-permission`
+    /// stage reads a writing user's permissions from the database (spec p1/08 C34).
+    admin_a: Uuid,
+    admin_b: Uuid,
 }
 
 async fn emitter(db: &Db) -> Emitter {
@@ -97,6 +101,20 @@ async fn add_tenant(tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollection
     TenantScope::new(id, SchemaName::parse(&schema).unwrap())
 }
 
+/// An `ACTIVE` user of `tenant` with the package's System Administrator profile.
+async fn add_admin(tdb: &TestDatabase, tenant: &TenantScope) -> Uuid {
+    let id = Uuid::now_v7();
+    let tenant_id = tenant.id();
+    let tenant_id = tenant_id.as_uuid();
+    tdb.run_as_platform(&format!(
+        "INSERT INTO platform_user (id, tenant_id, email, user_type, status, profile_id, updated_at) \
+         SELECT '{id}', '{tenant_id}', 'admin@example.test', 'INTERNAL', 'ACTIVE', p.id, now() \
+         FROM profile p WHERE p.tenant_id = '{tenant_id}' AND p.name = 'System Administrator'"
+    ))
+    .await;
+    id
+}
+
 impl Fixture {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = migrated(pool, connect).await;
@@ -110,6 +128,8 @@ impl Fixture {
         let registry = Arc::new(crate::wiring::registry().unwrap());
         let a = add_tenant(&tdb, &db, &registry, "alpha").await;
         let b = add_tenant(&tdb, &db, &registry, "beta").await;
+        let admin_a = add_admin(&tdb, &a).await;
+        let admin_b = add_admin(&tdb, &b).await;
         // The installs' own versions and events are not what the tests count.
         let mut admin = tdb.admin().await;
         sqlx::raw_sql("DELETE FROM outbox; DELETE FROM platform_outbox; DELETE FROM record_version")
@@ -131,6 +151,21 @@ impl Fixture {
             service,
             a,
             b,
+            admin_a,
+            admin_b,
+        }
+    }
+
+    /// The System Administrator of `tenant` (`a` or `b`) as a writing user.
+    fn user_of(&self, tenant: &TenantScope) -> Actor {
+        let user_id = if tenant.id() == self.b.id() {
+            self.admin_b
+        } else {
+            self.admin_a
+        };
+        Actor::User {
+            tenant_id: tenant.id(),
+            user_id,
         }
     }
 
@@ -146,13 +181,6 @@ impl Fixture {
     async fn count(&self, sql: &'static str) -> i64 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar(sql).fetch_one(&mut admin).await.unwrap()
-    }
-}
-
-fn user_of(tenant: &TenantScope) -> Actor {
-    Actor::User {
-        tenant_id: tenant.id(),
-        user_id: Uuid::now_v7(),
     }
 }
 
@@ -187,7 +215,7 @@ where
 #[sqlx::test(migrations = false)]
 async fn snapshot_never_crosses_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    f.put(&user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
+    f.put(&f.user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
         .await;
 
     let (a, b) = (f.view(&f.a).await, f.view(&f.b).await);
@@ -220,7 +248,7 @@ async fn snapshot_never_crosses_tenants(pool: PgPoolOptions, connect: PgConnectO
 #[sqlx::test(migrations = false)]
 async fn write_version_and_outbox_row_commit_together(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let actor = user_of(&f.a);
+    let actor = f.user_of(&f.a);
     let rows = || async {
         (
             f.count("SELECT count(*) FROM setting_value").await,
@@ -497,7 +525,7 @@ async fn two_instances_see_write_within_budget(pool: PgPoolOptions, connect: PgC
         assert_eq!(page(s).await, 20, "each holds a's snapshot");
     }
 
-    let actor = user_of(&f.a);
+    let actor = f.user_of(&f.a);
     f.put(&actor, PAGE, Target::Tenant(f.a.clone()), json!(50)).await;
     for s in [&one, &two] {
         within(BUDGET, "the tenant write", || async { page(s).await == 50 }).await;
@@ -561,7 +589,7 @@ async fn cold_load_p99(pool: PgPoolOptions, connect: PgConnectOptions) {
 async fn internal_layers_requires_internal_auth(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let (_server, nats) = crate::testing::nats().await;
-    f.put(&user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
+    f.put(&f.user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
         .await;
     f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
     let running = Running::start(f.tdb.db(), nats).await;
@@ -799,7 +827,7 @@ async fn tenant_and_user_defaults_follow_settings(pool: PgPoolOptions, connect: 
     assert!(matches!(refused, Err(SettingsFailure::Invalid { .. })), "{refused:?}");
 
     f.put(
-        &user_of(&f.a),
+        &f.user_of(&f.a),
         ZONE,
         Target::Tenant(f.a.clone()),
         json!("Europe/Amsterdam"),
@@ -842,7 +870,7 @@ async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect:
     let f = Fixture::new(pool, connect).await;
     let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
     let collection = f.registry.get(kn_settings::SETTING_VALUES).unwrap();
-    let actor = user_of(&f.a);
+    let actor = f.user_of(&f.a);
     let request = Request {
         actor: &actor,
         correlation_id: None,
@@ -905,10 +933,16 @@ impl PrincipalSource for Callers {
 /// The tenant prefix the edge forwards under; [`Callers`] does not read it.
 const SLUG_PREFIX: &str = "/test-tenant";
 
-fn principal(tenant: &TenantScope, permissions: &[&str], platform_admin: bool, portal: bool) -> Principal {
+fn principal(
+    tenant: &TenantScope,
+    user_id: Uuid,
+    permissions: &[&str],
+    platform_admin: bool,
+    portal: bool,
+) -> Principal {
     Principal {
         tenant: tenant.clone(),
-        user_id: Uuid::now_v7(),
+        user_id,
         permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
         platform_admin,
         portal,
@@ -927,11 +961,11 @@ impl Api {
     async fn serve(f: &Fixture) -> Self {
         let editor = [VIEW_SETUP, DEFAULT_WRITE_PERMISSION];
         let callers = Callers(vec![
-            ("member", principal(&f.a, &[VIEW_SETUP], false, false)),
-            ("admin", principal(&f.a, &editor, false, false)),
-            ("operator", principal(&f.a, &editor, true, false)),
-            ("portal", principal(&f.a, &editor, false, true)),
-            ("other", principal(&f.b, &editor, false, false)),
+            ("member", principal(&f.a, f.admin_a, &[VIEW_SETUP], false, false)),
+            ("admin", principal(&f.a, f.admin_a, &editor, false, false)),
+            ("operator", principal(&f.a, f.admin_a, &editor, true, false)),
+            ("portal", principal(&f.a, f.admin_a, &editor, false, true)),
+            ("other", principal(&f.b, f.admin_b, &editor, false, false)),
         ]);
         let state = ApiState::new(f.service.clone(), Arc::new(callers));
         let timings = Timings {
@@ -1003,6 +1037,34 @@ fn error_of(body: &Value) -> (String, Value) {
         error["code"].as_str().unwrap_or_default().to_owned(),
         error["source"].clone(),
     )
+}
+
+/// Spec p1/08 C34: the pipeline's `collection-permission` stage reads the writer's permissions
+/// from the database. A writer whose profile lost `VIEW_SETUP` (the `setting-values`
+/// `writePermission`) is `403 FORBIDDEN`, never a `503`.
+#[sqlx::test(migrations = false)]
+async fn api_pipeline_refusal_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let tenant_id = f.a.id();
+    let tenant_id = tenant_id.as_uuid();
+    f.tdb
+        .run_as_platform(&format!(
+            "UPDATE platform_user SET profile_id = (SELECT id FROM profile \
+             WHERE tenant_id = '{tenant_id}' AND name = 'Standard User') WHERE id = '{}'",
+            f.admin_a
+        ))
+        .await;
+    let api = Api::serve(&f).await;
+    let (status, body) = api
+        .put(&format!("/api/admin/settings/{PAGE}/tenant"), "admin", json!(50))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(error_of(&body).0, "FORBIDDEN");
+    assert_eq!(
+        body["errors"][0]["detail"],
+        "Insufficient permissions for create on setting-values"
+    );
+    api.stop().await;
 }
 
 /// R1, R4, R9: a tenant value round-trips with its JSON type; the PUT answers the new state; the

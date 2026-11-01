@@ -1,13 +1,16 @@
-//! The `users` access stages (spec p1/06 → Users contract; R15, C19, C23, findings 1, 7, 11, 17).
-//! Both run in the write pipeline's stage 1a, right after the read-only stage and before any value
-//! is coerced or checked, so a refused caller learns nothing from a validation error. They hold
-//! for every write path, atomic operations and import included.
+//! The `users` grant-holder stage (spec p1/06 → Users contract; C23, findings 1 and 7). It runs
+//! in the write pipeline's stage 1a, after the row lock and `If-Match` and before any value is
+//! coerced or checked, for every write path, atomic operations and import included.
 //!
-//! 1. [`UsersPermission`]: an `Actor::User` creating or updating a user needs `MANAGE_USERS` or
-//!    `MODIFY_ALL_DATA` (`403`). `Actor::PlatformAdmin` and `Actor::Platform` pass.
-//! 2. [`GrantHolders`]: a change to a principal field of a user who holds a grant not revoked
-//!    needs a platform admin (`403`); a change that moves a holder out of `ACTIVE` keeps one
-//!    effective grant (`409` `LAST_PLATFORM_ADMIN`).
+//! The users permission (spec p1/06 R15, C19) is data since spec p1/08 (Q9, C34): the `users`
+//! collection's `readPermission` (`VIEW_ALL_DATA`, `MODIFY_ALL_DATA`, `MANAGE_USERS`) and
+//! `writePermission` (`MANAGE_USERS`, `MODIFY_ALL_DATA`), checked by
+//! [`crate::records::CollectionPermission`] on every write and by the record routes' gate before
+//! the body is read.
+//!
+//! [`GrantHolders`]: a change to a principal field of a user who holds a grant not revoked needs
+//! a platform admin (`403`); a change that moves a holder out of `ACTIVE` keeps one effective
+//! grant (`409` `LAST_PLATFORM_ADMIN`).
 
 use std::sync::Arc;
 
@@ -24,37 +27,15 @@ use uuid::Uuid;
 use crate::error::ApiError;
 use crate::grant::{self, Grants};
 
-/// Name of the permission stage.
-pub const USERS_PERMISSION: &str = "users-permission";
 /// Name of the grant-holder stage.
 pub const GRANT_HOLDERS: &str = "grant-holders";
 
-/// What a `users` create or update needs (R15): one of these.
-pub const WRITE_PERMISSIONS: [&str; 2] = ["MANAGE_USERS", "MODIFY_ALL_DATA"];
-/// What a `users` read needs until Phase 2 adds object grants (C19): one of these. Slice p1/08's
-/// read path checks it with [`may_read`].
-pub const READ_PERMISSIONS: [&str; 3] = ["VIEW_ALL_DATA", "MODIFY_ALL_DATA", "MANAGE_USERS"];
-
-/// The detail of a refused users write (today's text).
-pub const INSUFFICIENT_DETAIL: &str = "Insufficient permissions to modify users";
 /// The detail of a refused change to a grant holder.
 pub const GRANT_HOLDER_DETAIL: &str = "Platform admins are managed by platform admins";
 
-/// Whether the caller's `ACTIVE` row has a profile granting one of `$3`, in the write's tenant.
-const HOLDS_ANY: &str = "SELECT EXISTS (SELECT 1 FROM platform_user u \
-     JOIN profile_system_permission p ON p.tenant_id = u.tenant_id AND p.profile_id = u.profile_id \
-     WHERE u.tenant_id = $1 AND u.id = $2 AND u.status = 'ACTIVE' AND p.granted AND p.permission_name = ANY($3))";
-
-/// Whether a principal holding `granted` may read users (C19).
-pub fn may_read<'a>(mut granted: impl Iterator<Item = &'a str>) -> bool {
-    granted.any(|name| READ_PERMISSIONS.contains(&name))
-}
-
-/// Binds both stages to `users`, permission first.
+/// Binds the grant-holder stage to `users`.
 pub fn bind(builder: HooksBuilder, grants: &Grants) -> HooksBuilder {
-    builder
-        .access(USERS, USERS_PERMISSION, Arc::new(UsersPermission))
-        .access(USERS, GRANT_HOLDERS, Arc::new(GrantHolders { grants: grants.clone() }))
+    builder.access(USERS, GRANT_HOLDERS, Arc::new(GrantHolders { grants: grants.clone() }))
 }
 
 fn forbidden(detail: &str) -> WriteError {
@@ -65,50 +46,7 @@ fn internal(error: &dyn std::fmt::Display) -> WriteError {
     WriteError::Internal(error.to_string())
 }
 
-/// Stage 1: the users permission (R15, finding 11).
-#[derive(Debug)]
-pub struct UsersPermission;
-
-impl AccessHook for UsersPermission {
-    fn check<'a>(
-        &'a self,
-        context: HookContext<'a>,
-        tx: &'a mut Tx<'_, '_>,
-        access: Access,
-        _stored: Option<&'a Record>,
-        _body: Option<&'a Record>,
-    ) -> BoxFuture<'a, Result<(), WriteError>> {
-        Box::pin(async move {
-            let Actor::User { tenant_id, user_id } = context.actor else {
-                return Ok(());
-            };
-            // A delete is refused for every API caller by the `no-delete` guard (C12).
-            if access == Access::Delete {
-                return Ok(());
-            }
-            if tx.tenant() != Some(*tenant_id) {
-                return Err(forbidden(INSUFFICIENT_DETAIL));
-            }
-            let names: Vec<String> = WRITE_PERMISSIONS.iter().map(|n| (*n).to_owned()).collect();
-            let query = sqlx::query_scalar::<_, bool>(HOLDS_ANY)
-                .bind(tenant_id.as_uuid())
-                .bind(user_id)
-                .bind(&names);
-            let holds = match tx {
-                Tx::Tenant(t) => query.fetch_one(t.conn()).await,
-                Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_one(t.conn()).await,
-            }
-            .map_err(WriteError::Database)?;
-            if holds {
-                Ok(())
-            } else {
-                Err(forbidden(INSUFFICIENT_DETAIL))
-            }
-        })
-    }
-}
-
-/// Stage 2: grant holders are managed by platform admins (C23, finding 1) and the last effective
+/// Grant holders are managed by platform admins (C23, finding 1) and the last effective
 /// grant stays (finding 7).
 #[derive(Debug)]
 pub struct GrantHolders {
@@ -267,13 +205,5 @@ mod tests {
         assert!(leaves_active(&stored, &record(json!({"status": "INACTIVE"}))));
         assert!(!leaves_active(&stored, &record(json!({"status": "ACTIVE"}))));
         assert!(!leaves_active(&stored, &record(json!({"email": "b@x.io"}))));
-    }
-
-    /// C19: the read permissions.
-    #[test]
-    fn read_needs_one_of_three() {
-        assert!(may_read(["API_ACCESS", "VIEW_ALL_DATA"].into_iter()));
-        assert!(may_read(["MANAGE_USERS"].into_iter()));
-        assert!(!may_read(["API_ACCESS", "VIEW_SETUP"].into_iter()));
     }
 }

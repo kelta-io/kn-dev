@@ -83,6 +83,10 @@ pub enum SettingsFailure {
     /// The write pipeline refused it with field errors (a validator hook).
     #[error("the write was refused")]
     Refused(Vec<FieldError>),
+    /// The write pipeline's access stage refused the writer (`403`; spec p1/08 C34: the
+    /// `setting-values` collection's `writePermission`).
+    #[error("{0}")]
+    Forbidden(String),
     /// The settings are not loaded, or the database failed.
     #[error("{0}")]
     Unavailable(String),
@@ -92,6 +96,7 @@ impl From<WriteError> for SettingsFailure {
     fn from(error: WriteError) -> Self {
         match error {
             WriteError::Validation(errors) => SettingsFailure::Refused(errors),
+            WriteError::Forbidden(detail) => SettingsFailure::Forbidden(detail),
             other => SettingsFailure::Unavailable(other.to_string()),
         }
     }

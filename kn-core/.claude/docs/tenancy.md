@@ -120,18 +120,19 @@ the body is parsed. Writes use `Actor::PlatformAdmin` (a trusted write: stamps `
   idempotent.
 - `security(actor, action, tenant, user)`: the one `security` log line (no email, no token).
 
-## The `users` access stages (`core_authz::users`)
+## The `users` access stages
 
-Bound before the `users` rules in `kn_core::wiring::bind`; the pipeline runs them as stage 1a
-(`AccessHook`, after the read-only check, before coercion):
+Bound in `kn_core::wiring::bind`; the pipeline runs them as stage 1a (`AccessHook`, after the
+read-only check, before coercion):
 
 | Name | Rule |
 |---|---|
-| `users-permission` | `Actor::User` creating or updating needs `MANAGE_USERS` or `MODIFY_ALL_DATA` (read in the write's transaction) → `403` `Insufficient permissions to modify users` |
-| `grant-holders` | an update changing `email`, `username`, `status`, `userType` or `profileId` of a grant holder needs a platform admin (`Actor::PlatformAdmin`, `Actor::Platform`, or an `Actor::User` holding a grant) → `403`; moving a holder out of `ACTIVE` keeps one effective grant (`409`) |
+| `collection-permission` (every collection, `core_authz::records`) | `Actor::User` writing needs one of the collection's `writePermission` (for `users`: `MANAGE_USERS` or `MODIFY_ALL_DATA`), read in the write's transaction → `403` `Insufficient permissions for <create\|edit\|delete> on users` |
+| `grant-holders` (`core_authz::users`) | an update changing `email`, `username`, `status`, `userType` or `profileId` of a grant holder needs a platform admin (`Actor::PlatformAdmin`, `Actor::Platform`, or an `Actor::User` holding a grant) → `403`; moving a holder out of `ACTIVE` keeps one effective grant (`409`) |
 
 The pipeline read the stored row `FOR UPDATE`, which orders this stage with a concurrent grant's
-share lock. `users::may_read` is the read rule (C19) slice p1/08's read path applies.
+share lock. Reads of `users` need one of its `readPermission` (C19), checked by the record
+routes' gate (`core_authz::RecordGate`, spec p1/08).
 
 ## The internal API (`core_authz::internal`)
 

@@ -31,10 +31,12 @@ mod testing;
 
 use std::sync::Arc;
 
-use core_authz::{Authenticator, AuthzParts, AuthzState, Grants, InternalState};
+use core_api::RecordsState;
+use core_authz::{Authenticator, AuthzParts, AuthzState, Grants, InternalState, RecordGate};
 use core_metadata::Pipeline;
 use core_metadata::loader::Loader;
 use core_model::SystemCollectionRegistry;
+use core_query::Engine;
 use core_settings::SettingsService;
 use core_settings::api::ApiState;
 use core_settings::internal::LayersState;
@@ -165,10 +167,10 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             Arc::new(auth.clone()),
         ),
         AuthzState::new(AuthzParts {
-            auth,
+            auth: auth.clone(),
             grants,
             provisioner,
-            pipeline,
+            pipeline: pipeline.clone(),
             db: db.clone(),
             tenants: tenants.clone(),
             settings: settings.clone(),
@@ -176,6 +178,13 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         }),
         InternalState::new(db.clone(), internal_token.clone()),
         edge::internal::EdgeState::new(db.clone(), internal_token),
+        RecordsState::new(
+            RecordGate::new(auth, db.clone()),
+            Engine::new(pipeline.clone(), collections.clone()),
+            db.clone(),
+            settings.clone(),
+            dispatcher.clone(),
+        ),
     );
     let package_hash = registry.package().hash.clone();
     let (settings_load, settings_events) =

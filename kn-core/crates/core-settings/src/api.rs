@@ -269,6 +269,9 @@ pub fn errors_of(failure: SettingsFailure) -> Vec<ApiError> {
             })
             .collect(),
         SettingsFailure::Refused(errors) => errors.iter().map(field_error).collect(),
+        SettingsFailure::Forbidden(detail) => {
+            vec![ApiError::new(StatusCode::FORBIDDEN, "FORBIDDEN", "Forbidden", detail)]
+        }
         SettingsFailure::Unavailable(message) => {
             tracing::warn!(%message, "settings unavailable");
             vec![ApiError::unavailable("Settings are not available; try again")]

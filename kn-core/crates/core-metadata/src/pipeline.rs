@@ -233,7 +233,8 @@ impl Pipeline {
         }
     }
 
-    /// Stage 1a: the collection's access hooks, in order; the first refusal answers.
+    /// Stage 1a: the access hooks bound to every collection, then the collection's own, in
+    /// order; the first refusal answers.
     async fn access(
         &self,
         tx: &mut Tx<'_, '_>,
@@ -243,7 +244,8 @@ impl Pipeline {
         stored: Option<&Record>,
         body: Option<&Record>,
     ) -> Result<(), WriteError> {
-        for (_, hook) in &self.hooks.of(collection.name()).access {
+        let every = self.hooks.every_access().iter();
+        for (_, hook) in every.chain(self.hooks.of(collection.name()).access.iter()) {
             let context = self.context(collection, request);
             hook.check(context, tx, access, stored, body).await?;
         }

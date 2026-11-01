@@ -116,8 +116,9 @@ pub trait Gate: Send + Sync + 'static {
         operation: Operation,
     ) -> BoxFuture<'a, Result<(), ApiError>>;
 
-    /// The actor the caller's writes stamp.
-    fn actor(&self, caller: &Self::Caller) -> Actor;
+    /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
+    /// anonymous caller an access hook admitted for a read), which answers `401`.
+    fn actor(&self, caller: &Self::Caller) -> Option<Actor>;
 }
 
 /// Counts of record-request attempts and stale-definition retries (C21).
@@ -357,7 +358,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     state.gate.access(&caller, &mut tx, collection, operation).await?;
     let actor = state.gate.actor(&caller);
     // 8 to 10.
-    let done = match perform(call, &mut tx, collection, &actor).await {
+    let done = match perform(call, &mut tx, collection, actor.as_ref()).await {
         Ok(done) => done,
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };
@@ -408,7 +409,7 @@ async fn perform<G: Gate>(
     call: &Call<'_, G>,
     tx: &mut TenantTx<'_>,
     collection: &Collection,
-    actor: &Actor,
+    actor: Option<&Actor>,
 ) -> Result<Done, Failure> {
     let Call {
         state,
@@ -419,9 +420,14 @@ async fn perform<G: Gate>(
         ..
     } = *call;
     let params = params(head);
-    let request = Request {
-        actor,
-        correlation_id: Some(ctx.request_id.as_str()),
+    // A write needs an actor; a read does not.
+    let request = || {
+        actor
+            .map(|actor| Request {
+                actor,
+                correlation_id: Some(ctx.request_id.as_str()),
+            })
+            .ok_or_else(ApiError::unauthorized)
     };
     let written = match op {
         Op::List => {
@@ -493,7 +499,7 @@ async fn perform<G: Gate>(
             let relationships = sent.relationships;
             state
                 .engine
-                .create(tx, &request, collection, sent.attributes)
+                .create(tx, &request()?, collection, sent.attributes)
                 .await
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
@@ -504,14 +510,14 @@ async fn perform<G: Gate>(
             let if_match = etag::if_match(&head.headers);
             state
                 .engine
-                .update(tx, &request, collection, id, sent.attributes, if_match.as_deref())
+                .update(tx, &request()?, collection, id, sent.attributes, if_match.as_deref())
                 .await
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Revert(id, bytes) => {
             body::content_type(&head.headers)?;
             let version = body::revert_version(bytes)?;
-            state.engine.revert(tx, &request, collection, id, version).await?
+            state.engine.revert(tx, &request()?, collection, id, version).await?
         }
         Op::Delete(id) => {
             let if_match = etag::if_match(&head.headers);
@@ -520,7 +526,7 @@ async fn perform<G: Gate>(
                 confirmed: params.iter().any(|(k, v)| k == "force" && v == "true"),
                 cascade_max: view.u64_or(CASCADE_MAX_RECORDS, 10_000),
             };
-            state.engine.delete(tx, &request, collection, id, options).await?
+            state.engine.delete(tx, &request()?, collection, id, options).await?
         }
     };
     Ok(Done::Write(written))

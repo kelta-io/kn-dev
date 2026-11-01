@@ -544,6 +544,7 @@ name = "core-authz"
 version = "0.14.0"
 dependencies = [
  "axum",
+ "core-api",
  "core-events",
  "core-identity-data",
  "core-metadata",

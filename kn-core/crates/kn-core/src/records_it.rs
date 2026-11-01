@@ -159,11 +159,11 @@ impl Gate for TestGate {
         })
     }
 
-    fn actor(&self, caller: &(TenantId, Uuid)) -> Actor {
-        Actor::User {
+    fn actor(&self, caller: &(TenantId, Uuid)) -> Option<Actor> {
+        Some(Actor::User {
             tenant_id: caller.0,
             user_id: caller.1,
-        }
+        })
     }
 }
 

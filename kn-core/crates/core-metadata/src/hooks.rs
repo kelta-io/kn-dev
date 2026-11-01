@@ -178,10 +178,13 @@ pub struct CollectionHooks {
     pub delete_effects: Vec<(String, Arc<dyn DeleteEffect>)>,
 }
 
-/// Every hook, by collection name.
+/// Every hook, by collection name, and the access hooks bound to every collection.
 #[derive(Clone, Default)]
 pub struct Hooks {
     by_collection: BTreeMap<String, CollectionHooks>,
+    /// Stage 1a hooks of every collection, system or user, run before the collection's own
+    /// (spec p1/08 Q9: the permission hook).
+    every: Vec<(String, Arc<dyn AccessHook>)>,
 }
 
 static NONE: std::sync::LazyLock<CollectionHooks> = std::sync::LazyLock::new(CollectionHooks::default);
@@ -192,6 +195,11 @@ impl Hooks {
         HooksBuilder::default()
     }
 
+    /// The access hooks bound to every collection, in registration order.
+    pub fn every_access(&self) -> &[(String, Arc<dyn AccessHook>)] {
+        &self.every
+    }
+
     /// The hooks bound to `collection`.
     pub fn of(&self, collection: &str) -> &CollectionHooks {
         self.by_collection.get(collection).unwrap_or(&NONE)
@@ -200,7 +208,7 @@ impl Hooks {
     /// One line per binding: `<collection> <kind> <hook name>`, in registration order (the
     /// startup snapshot of C21).
     pub fn bindings(&self) -> Vec<String> {
-        let mut lines = Vec::new();
+        let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
         for (collection, hooks) in &self.by_collection {
             let mut add = |kind: &str, names: Vec<&String>| {
                 lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
@@ -232,6 +240,14 @@ impl HooksBuilder {
     #[must_use]
     pub fn access(mut self, collection: &str, name: &str, hook: Arc<dyn AccessHook>) -> Self {
         self.entry(collection).access.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds an access hook named `name` to every collection, system or user: it runs before
+    /// each collection's own access hooks.
+    #[must_use]
+    pub fn access_every(mut self, name: &str, hook: Arc<dyn AccessHook>) -> Self {
+        self.hooks.every.push((name.to_owned(), hook));
         self
     }
 

@@ -179,6 +179,7 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
             .map(|v| FieldError::new(&format!("value{}", v.path), v.code, v.message.clone()).with_meta(meta(key)))
             .collect(),
         SettingsFailure::Refused(errors) => errors.clone(),
+        SettingsFailure::Forbidden(detail) => vec![FieldError::new("_record", "forbidden", detail.clone())],
         SettingsFailure::Unavailable(message) => vec![FieldError::new("_record", "unavailable", message.clone())],
     }
 }

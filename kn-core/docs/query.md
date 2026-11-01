@@ -29,6 +29,20 @@ collection: `_define` refuses it, and `migrate`'s `check-reserved-collection-nam
 on an existing one. A path no route serves is `404 NOT_FOUND` (`No handler for <METHOD>
 <path>`); a method its path does not serve is `405 METHOD_NOT_ALLOWED`.
 
+`GET /{slug}/api/tenants` and `GET /{slug}/api/tenants/{id}` are not record routes: core-authz
+serves a static view of the URL's tenant (`name`, `slug`) to any caller the edge vouches for,
+signed in or not (a `tid`-only assertion is enough; no assertion is `401`), so a login page can
+show it. Another id is `404`; query parameters are ignored.
+
+## Who may call
+
+`serve` mounts the routes with `core_authz::RecordGate`. A caller without `sub` is `401` on
+every record collection. A signed-in caller whose user is missing or not `ACTIVE` is `401`. A
+collection's `readPermission` (list, get) or `writePermission` (create, update, delete), when
+set, needs one of the listed system permissions of the caller's profile, else `403 FORBIDDEN`.
+Every write path checks `writePermission` again in the pipeline (the stage 1a hook
+`collection-permission`), so nested writes and `_define` keep the rule.
+
 ## Request order
 
 Every record request runs these steps in order; the first that fails answers:
