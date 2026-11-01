@@ -46,8 +46,8 @@
 #   PACKAGE_COLLECTIONS   optional. Comma-separated <collection>:<table> pairs the core package
 #                         must define besides the kernel. A pair counts once its table exists:
 #                         each core-package file ships with the migration of its slice (Q2).
-#                         Default "migration-runs:migration_run,migration-steps:migration_step"
-#                         (slice 07).
+#                         Default "setting-values:setting_value" (slice 04, spec 04 value
+#                         contract).
 #   CORE_PROFILES         optional. Comma-separated names of the core package's profiles
 #                         (Q2). Default: the seven profiles today gives every new tenant.
 #
@@ -63,7 +63,7 @@ export TENANT_STATUS="${TENANT_STATUS:-ACTIVE}"
 source "${KN_PLATFORM_LIB:-$(dirname "$0")/../../../p1-02/lib.sh}"
 MIGRATE_CMD="${MIGRATE_CMD:-}"
 MIGRATE_TIMEOUT="${MIGRATE_TIMEOUT:-300}"
-PACKAGE_COLLECTIONS="${PACKAGE_COLLECTIONS:-migration-runs:migration_run,migration-steps:migration_step}"
+PACKAGE_COLLECTIONS="${PACKAGE_COLLECTIONS:-setting-values:setting_value}"
 CORE_PROFILES="${CORE_PROFILES:-System Administrator,Standard User,Read Only,Marketing User,Contract Manager,Solution Manager,Minimum Access}"
 WORK="$(mktemp -d)"
 remove_work() { rm -rf "$WORK"; }
@@ -99,7 +99,7 @@ wanted="$(want_columns collection tenant_id,id,name,display_name,path,active,cur
 $(want_columns field tenant_id,id,collection_id,name,type,field_order,display_name,description,unique_constraint,indexed,constraints,reference_target,track_history,active,updated_at),
 $(want_columns field_type tenant_id,id,key,active,updated_at),
 $(want_columns profile tenant_id,id,name,updated_at),
-$(want_columns package_resource tenant_id,package_id,resource_type,natural_key,resource_id,ownership,content_hash,package_version),
+$(want_columns package_resource tenant_id,package_key,resource_type,natural_key,resource_id,ownership,content_hash,package_version),
 $(want_columns record_version tenant_id),
 $(want_columns package_install id,tenant_id,package_key,version,package_hash,installed_at),
 $(want_columns package_state id,package_key,version,package_hash,installed_at),
@@ -340,7 +340,7 @@ else
     printf "SELECT r.tenant_id || ' %s:' || r.%s FROM %s r JOIN tenant t ON t.id = r.tenant_id AND t.%s
             WHERE %s AND NOT EXISTS (
               SELECT 1 FROM package_resource p
-              WHERE p.tenant_id = r.tenant_id AND p.package_id = 'core' AND p.resource_type = '%s'
+              WHERE p.tenant_id = r.tenant_id AND p.package_key = 'core' AND p.resource_type = '%s'
                 AND p.natural_key = r.%s AND p.resource_id = r.id AND p.ownership = 'CREATED'
                 AND coalesce(p.content_hash, '') <> '' AND p.package_version IS NOT NULL)" \
       "$2" "$3" "$1" "$LIVE" "$4" "$2" "$3"

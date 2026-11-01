@@ -12,23 +12,24 @@
 #
 # Black-box over HTTP. The script writes a tenant value of `query.page-size.default` through the
 # first replica's API and reads the effective value through every other replica's API until each
-# one shows it; then it deletes the value and waits again. It talks to each replica directly, not
-# through the edge, so it knows which replica served each read. It does not read NATS: the
-# `ConfigChanged` subjects are internal (spec 05 C27), and the rule is that a write reaches every
-# replica, however it travels. Each round first reads the setting on every replica, so each one
-# holds the tenant's snapshot and the round measures invalidation, not a cold load. The slowest
-# of ROUNDS rounds must stay within BUDGET_MS (spec §1 Latency budget, C16). The value is removed
-# on exit.
+# one shows it; then it deletes the value and waits again. It talks to each replica's own public
+# listener, not through a load balancer, so it knows which replica served each read, and it sends
+# the same `Authorization: Bearer` token a client sends through the edge: there is no
+# replica-private header and no back door (spec 03 §6, spec 04 §6). In the all-in-one `kn` binary
+# each replica serves the edge routes itself; in the split topology the URLs name `kn-core`
+# replicas. It does not read NATS: the `ConfigChanged` subjects are internal (spec 05 C27), and
+# the rule is that a write reaches every replica, however it travels. Each round first reads the
+# setting on every replica, so each one holds the tenant's snapshot and the round measures
+# invalidation, not a cold load. The slowest of ROUNDS rounds must stay within BUDGET_MS (spec §1
+# Latency budget, C16). The value is removed on exit.
 #
 # Environment:
-#   POD_URLS          required. Comma-separated base URLs of the core replicas, up to, not
-#                     including, "/api", each with tenant A's prefix as a replica expects it (for
-#                     example http://<replica-1>:8080/<tenant A slug>,http://<replica-2>:8080/<slug>).
+#   POD_URLS          required. Comma-separated base URLs of the replicas, up to, not including,
+#                     "/api", each with tenant A's prefix as a replica expects it (for example
+#                     http://<replica-1>:8080/<tenant A slug>,http://<replica-2>:8080/<slug>).
 #                     At least two; with one, only the writing-replica case runs.
-#   ADMIN_TOKEN       Bearer token of a tenant A admin with VIEW_SETUP and CUSTOMIZE_APPLICATION.
-#   POD_HEADERS_FILE  optional, instead of ADMIN_TOKEN. A file of curl header lines ("Name: value",
-#                     one per line) that authenticate that admin on a replica directly, for when a
-#                     replica wants more than a bearer token.
+#   API_TOKEN         required. Bearer token (access token or PAT) of a tenant A admin with
+#                     VIEW_SETUP and CUSTOMIZE_APPLICATION: the one a client uses through the edge.
 #   BUDGET_MS         optional. Longest allowed time from the write's answer to visibility on
 #                     every replica (default 1000, spec latency budget).
 #   ROUNDS            optional. Write-and-wait rounds (default 5). The slowest round counts.
@@ -54,7 +55,7 @@ CASE_LOCAL="writes are visible on the writing replica at once"
 CASE_WRITE="every replica sees the write within the budget"
 CASE_DELETE="every replica sees the delete within the budget"
 
-: "${POD_URLS:?set POD_URLS}"
+: "${POD_URLS:?set POD_URLS}" "${API_TOKEN:?set API_TOKEN}"
 BUDGET_MS="${BUDGET_MS:-1000}"
 ROUNDS="${ROUNDS:-5}"
 CURL_TIMEOUT="${CURL_TIMEOUT:-10}"
@@ -64,15 +65,7 @@ IFS=',' read -r -a PODS <<<"$POD_URLS"
 for i in "${!PODS[@]}"; do PODS[i]="${PODS[i]%/}"; done
 WRITER="${PODS[0]}"
 
-HEADER_ARGS=()
-if [[ -n "${POD_HEADERS_FILE:-}" ]]; then
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ -n "$line" ]]; then HEADER_ARGS+=(-H "$line"); fi
-  done <"$POD_HEADERS_FILE"
-else
-  : "${ADMIN_TOKEN:?set ADMIN_TOKEN or POD_HEADERS_FILE}"
-  HEADER_ARGS+=(-H "Authorization: Bearer $ADMIN_TOKEN")
-fi
+HEADER_ARGS=(-H "Authorization: Bearer $API_TOKEN")
 
 now_ms() { date +%s%3N; }
 

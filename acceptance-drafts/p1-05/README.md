@@ -46,7 +46,7 @@ Cases, by name (the name is what Playwright reports as passed, failed or skipped
 | `config-events.spec.ts › a refused config write publishes nothing` | C16 | 03 / 07 land |
 
 Two §6 rows name black-box drafts in other folders: R22 is
-[`../p1-03/config-broadcast.sh`](../p1-03/config-broadcast.sh) and
+[`../p1-03/kn/platform/config-broadcast.sh`](../p1-03/kn/platform/config-broadcast.sh) and
 [`../p1-04/settings-propagation.sh`](../p1-04/settings-propagation.sh) (runs when 03 / 04
 land), and R24 is the Phase 3 flow slice's `flows/publish-event.spec.ts`. Every other row of §6
 is a kn-sdk-rust or kn-core test and is not repeated here: R12, R15–R21, R23, R25, C6, C11–C14,

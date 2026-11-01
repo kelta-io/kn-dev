@@ -2,7 +2,7 @@
  * P1.03 — system collections over HTTP (spec: kn-dev/specs/p1/03-kernel-metadata.md).
  *
  * Draft for kn-acceptance `kn/api/`: a Kelta Next suite, run on Kelta Next only. Black-box: HTTP
- * only. Status: not yet run; first runs at the Phase 1 gate (slices 06, 07, 08, 09a and 10).
+ * only. Status: not yet run; first runs at the Phase 1 gate (slices 04, 06, 07, 08, 09a and 10).
  * See README.md in this folder. The `field-types` case (C6) is in
  * `../../metadata-contract/field-types.spec.ts`.
  *
@@ -13,9 +13,10 @@
  * Environment (beyond support.ts):
  *   SYSTEM_COLLECTIONS      optional. Collections that must answer a list read and have a
  *                           definition row in each tenant (R1, R19). Default: the Phase 1 set
- *                           (the kernel plus migration-runs and migration-steps, spec Q2).
+ *                           (the kernel plus slice 04's setting-values, spec Q2).
  *   READ_ONLY_COLLECTIONS   optional. Read-only collections to probe (R4). Default
- *                           "field-types,migration-steps". One not served yet (404) skips.
+ *                           "field-types" (read-only in Phase 1, spec Q5). One not served yet
+ *                           (404) skips.
  *   SERVER_ONLY_PROBES      optional. collection:field pairs that must never be served (R5). The
  *                           default names collections of later slices; each skips until served.
  *   TENANT_SCOPED_PROBE     optional. A tenant-scoped system collection with at least one row
@@ -23,8 +24,9 @@
  *   ABSENT_COLLECTIONS      optional. Collections no package installed for tenant A declares
  *                           (C3). Default: module collections (Appendix A).
  *   RESERVED_NAME_PROBES    optional. System collection names that are not gateway route
- *                           segments, to try as user collection names (C24). Default
- *                           "fields,field-types,migration-steps". One not served yet skips.
+ *                           segments, to try as user collection names (C24): kernel names and a
+ *                           core-package name. Default "fields,field-types,setting-values". One
+ *                           not served yet skips.
  */
 import { test, expect } from '@playwright/test';
 import {
@@ -49,7 +51,7 @@ import {
 } from '../../support';
 
 const SYSTEM_COLLECTIONS = listFromEnv('SYSTEM_COLLECTIONS', KN_PHASE1_COLLECTIONS);
-const READ_ONLY_COLLECTIONS = listFromEnv('READ_ONLY_COLLECTIONS', ['field-types', 'migration-steps']);
+const READ_ONLY_COLLECTIONS = listFromEnv('READ_ONLY_COLLECTIONS', ['field-types']);
 const SERVER_ONLY_PROBES = listFromEnv('SERVER_ONLY_PROBES', [
   'connected-apps:clientSecretHash',
   'connected-app-tokens:tokenHash',
@@ -64,7 +66,7 @@ const ABSENT_COLLECTIONS = listFromEnv('ABSENT_COLLECTIONS', [
   'seo-pages',
   'campaigns',
 ]);
-const RESERVED_NAME_PROBES = listFromEnv('RESERVED_NAME_PROBES', ['fields', 'field-types', 'migration-steps']);
+const RESERVED_NAME_PROBES = listFromEnv('RESERVED_NAME_PROBES', ['fields', 'field-types', 'setting-values']);
 
 const AUDIT_FIELDS = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'] as const;
 /** The audit fields' descriptions (reference `SYS/SystemCollectionBuilders.java:32-39`). */

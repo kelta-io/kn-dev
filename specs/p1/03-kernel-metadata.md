@@ -175,16 +175,20 @@ are never copied: the package install creates each tenant's own (C26).
 | `field` | tenant; child of `collection` | `fields` | `field` | The fields of the tenant's user collections. `type` becomes the catalog key (C5); a stored `REFERENCE` becomes `MASTER_DETAIL` (Appendix B). |
 | `field_type` | tenant | `field-types` | none (today an enum) | Nothing: the package install creates the core entries. |
 | `record_version` | tenant | metadata versions (history contract) | `record_version` (`MIG/V174__record_versioning.sql:9-56`) | The tenant's rows, once row `core.audit.record-versions` is built (Phase 2): `change_source` `UI` → `API`, `changed_by` `'system'` → `NULL`. |
-| `package_resource` | tenant | provenance (Q8) | `module_provisioned_resource` (`MIG/V190__module_provisioned_resource.sql:14-27`) | The tenant's rows: `module_id` → `package_id`; today's 18 upper-case resource types → collection names. |
+| `package_resource` | tenant | provenance (Q8) | `module_provisioned_resource` (`MIG/V190__module_provisioned_resource.sql:14-27`) | The tenant's rows: `module_id` → `package_key` (follow-up 2026-11-01: was `package_id`); today's 18 upper-case resource types → collection names. |
 | `package_install` | tenant | per tenant and package: version, package hash, install time (Q20). (follow-up 2026-11-01) Columns: `id`, `tenant_id`, `package_key` (`text`: `core` or the module id), `version` (`text`), `package_hash` (`text`), `installed_at` (`timestamptz`); unique `(tenant_id, package_key)` | `tenant_module` for modules (Phase 6); none for core | Nothing for core: the converter's import ends with a core package install. Module rows come with Phase 6. |
 | `package_state` | platform | per package: the package hash that the last successful `migrate` installed into every tenant (`serve` readiness, C2). (follow-up 2026-11-01) Columns: `id`, `package_key` (`text`, unique), `version` (`text`), `package_hash` (`text`), `installed_at` (`timestamptz`) | none | Nothing. |
-| `package_platform_resource` | platform | (review 2026-11-01) provenance of platform content (C33): `package_id`, `resource_type` (the platform resource name), `natural_key`, `resource_id` (`uuid`), `content_hash`, `package_version`, `state` (`CHECK (state IN ('CURRENT', 'ORPHANED'))`); unique `(package_id, resource_type, natural_key)` | none (today's platform data is code) | Nothing: `migrate` writes it. |
+| `package_platform_resource` | platform | (review 2026-11-01) provenance of platform content (C33): `package_key` (follow-up 2026-11-01: was `package_id`), `resource_type` (the platform resource name), `natural_key`, `resource_id` (`uuid`), `content_hash`, `package_version`, `state` (`CHECK (state IN ('CURRENT', 'ORPHANED'))`); unique `(package_key, resource_type, natural_key)` | none (today's platform data is code) | Nothing: `migrate` writes it. |
 
 (follow-up 2026-11-01) Column names. Every table has spec 02's `id` (`uuid` primary key); a
 tenant table has `tenant_id uuid NOT NULL` with its foreign key to `tenant`; a system
 collection's table has the audit columns `created_at`, `created_by`, `updated_at`,
 `updated_by` (R2). A kernel field's column is the snake_case of its name (Field keys, `column`).
-The definition rows of R21 use these columns:
+(follow-up 2026-11-01) The column that names a package is `package_key` (`text`: `core` or the
+module id) in all four package tables (`package_resource`, `package_install`, `package_state`,
+`package_platform_resource`). It is not `package_id`: a `…_id` column is a `uuid` reference
+(spec 02 convention 1), and a package key is text. The definition rows of R21 use these
+columns:
 
 - `collection`: `name`, `display_name`, `description`, `path`, `active`, `current_version`,
   `system_collection`.
@@ -245,6 +249,8 @@ values and serialize to the same schema (a test checks this). Example, today's
 (revised 2026-11-01) The example has no `tenancy` line. Today `migration-steps` has no
 `tenant_id` and is isolated through its run; in kn its table carries `tenant_id` and references
 its run by composite foreign key (spec 02 C11), so it is an ordinary tenant collection.
+(follow-up 2026-11-01) The example shows the format only: `migration-steps` does not ship in
+Phase 1 (Q2).
 
 Collection keys. Every feature the 95 definitions use today has a key; the count is how many
 times today's definitions use it (`SYS/*SystemCollections.java`):
@@ -495,11 +501,13 @@ only when its package version ships it.
   (HTTP), `WORKFLOW` (flows), `SYSTEM` (`migrate`), `IMPORT` (package or module apply);
   (follow-up 2026-11-01) `created_at` (`timestamptz`) = when the version was written.
 - **Resource.** (follow-up 2026-11-01) A version is served as a `record-versions` resource
-  whose `id` is the row's `id`. Its attributes are `collection`, `recordId`, `versionNumber`,
+  whose `id` is the row's `id`. Its attributes are `collectionId`, `recordId`, `versionNumber`,
   `changeType`, `changeSource`, `changedBy`, `changedFields`, `snapshot` and `createdAt`, and
   no others. They map 1:1 to the columns `collection_id` (the collection's definition row id
   in the tenant), `record_id`, `version_number`, `change_type`, `change_source`,
-  `changed_by`, `changed_fields`, `snapshot` and `created_at`.
+  `changed_by`, `changed_fields`, `snapshot` and `created_at`. (follow-up 2026-11-01)
+  `collectionId`, not `collection`: the value is an id, not the collection name (today's
+  `record-versions` attribute is `collectionId` too).
 - **Version order.** (revised 2026-11-01) Versions of one record are serialized by the
   record's own row lock, which the write's `UPDATE` or `DELETE` already holds (a create is
   version 1), with `UNIQUE (tenant_id, collection_id, record_id, version_number)` as a
@@ -588,9 +596,10 @@ only when its package version ships it.
 - **Store.** (revised 2026-11-01) `package_resource`, a tenant table this slice's migration
   creates (Q8; today's `module_provisioned_resource`,
   `MIG/V190__module_provisioned_resource.sql:14-27`), one row per package-applied record:
-  `package_id` = `core` or the module id (the id `core` is reserved), `resource_type` = the
-  collection name, `natural_key`, `resource_id` (`uuid`), `ownership` `CREATED` / `ADOPTED`,
-  `content_hash`, `package_version` = the package version that last wrote it.
+  `package_key` (`text`; follow-up 2026-11-01: was `package_id`) = `core` or the module id
+  (the key `core` is reserved), `resource_type` = the collection name, `natural_key`,
+  `resource_id` (`uuid`), `ownership` `CREATED` / `ADOPTED`, `content_hash`,
+  `package_version` = the package version that last wrote it.
 - **Content hash.** As today (R28): SHA-256 over the UTF-8 canonical JSON (keys sorted at every
   level) of the record read back through its collection, without `id`, `tenantId`,
   `createdAt`, `updatedAt`, `createdBy`, `updatedBy` and server-only fields.
@@ -807,10 +816,11 @@ decisions of the cross-check of specs 03–05. The body above already follows th
 - **Q8. Provenance table.** (revised 2026-11-01) The first draft reused today's
   `module_provisioned_resource` from spec 02's `0001`; kn has no such table now.
   *Recommendation:* a new tenant table `package_resource` in this slice's migration, named for
-  what it holds (core and module packages alike): `package_id` (`core` reserved, or a module
-  id), `resource_type` = collection name, `resource_id` `uuid`. The converter (Phase 7) maps
-  today's rows into it, and today's 18 upper-case resource types
-  (`W/service/PackageImportService.java:353-430`) to collection names.
+  what it holds (core and module packages alike): `package_key` (`text`; `core` reserved, or a
+  module id; follow-up 2026-11-01: was `package_id`), `resource_type` = collection name,
+  `resource_id` `uuid`. The converter (Phase 7) maps today's rows into it, and today's 18
+  upper-case resource types (`W/service/PackageImportService.java:353-430`) to collection
+  names.
 - **Q9. Error for API writes to system definition rows.** *Recommendation:* `403` `FORBIDDEN`
   with detail "Collection '`<name>`' is defined by the core metadata package and cannot be
   changed through the API". It is an existing code (`errors.md`), and `READ_ONLY_COLLECTION`
@@ -926,7 +936,9 @@ decisions of the cross-check of specs 03–05. The body above already follows th
   alias) are Kelta Next tests, under kn-acceptance `kn/<suite>/`. The drafts in `acceptance-drafts/p1-03/` were written for the
   first draft (system tenant, shared rows, today's tables) and are rewritten against this
   revision once it is reviewed: `package-rows.sh` reads kn's tables, its R33 case goes, and the
-  shared-row cases become "each tenant has its own" cases.
+  shared-row cases become "each tenant has its own" cases. (follow-up 2026-11-01) Done: the
+  drafts were rewritten in kn-dev#27, and the open points of that rewrite were settled in
+  kn-dev#30.
 - **Q23. Simpler than the reference** (added 2026-11-01, Craig's principle: same jobs,
   simpler design). *Recommendation:*
   - History version numbers use the record's own row lock, which the write already holds, plus
@@ -957,9 +969,10 @@ decisions of the cross-check of specs 03–05. The body above already follows th
 
 ## 6. Test map
 
-Black-box drafts are in `acceptance-drafts/p1-03/`. None has run yet, and they are rewritten
-against this revision once it is reviewed (Q22). (revised 2026-11-01) Only a test of the
-external contract (ROADMAP Guiding rule 1: `/api/…` paths, JSON:API shapes, error codes) is
+Black-box drafts are in `acceptance-drafts/p1-03/`. None has run yet. (follow-up 2026-11-01)
+They were rewritten against the reviewed spec in kn-dev#27 (Q22), and the open points of that
+rewrite were settled in kn-dev#30. (revised 2026-11-01) Only a test of the external contract
+(ROADMAP Guiding rule 1: `/api/…` paths, JSON:API shapes, error codes) is
 `@contract`: it must pass on today's Kelta first, then on Kelta Next. Every other black-box test
 is a Kelta Next suite and runs on Kelta Next only. (review 2026-11-01) `@contract` covers only
 the validator and error-envelope rules run against record CRUD on a user collection (R8–R10,
@@ -969,8 +982,10 @@ suites live in kn-acceptance under `kn/<suite>/` (`kn/api/`, `kn/platform/`), be
 untagged test in the reference folders (`api/`, `platform/`, …) is a reference test of today's
 Kelta (ROADMAP → Acceptance); `metadata-contract/` keeps its top-level name, because
 `inventory/gen/check.py` and `inventory/features.yaml` name it. HTTP drafts first run on kn at the Phase 1
-gate, because they need slices 06, 07, 08, 09a and 10. Router goldens are replayed by slice 08's
-golden suite; they are listed here for the rules they pin.
+gate, because they need slices 06, 07, 08, 09a and 10 (follow-up 2026-11-01: and 04, whose
+`setting-values` is the Phase 1 core-package collection the system-collection cases list, Q2).
+Router goldens are replayed by slice 08's golden suite; they are listed here for the rules they
+pin.
 
 (follow-up 2026-11-01) The R9 `enum` case puts `constraints.enumValues` on a `STRING` field,
 because Phase 1 has no `PICKLIST` (Q5). That today's Kelta accepts this on a tenant field is
@@ -1162,7 +1177,8 @@ test, 40 in kn-core and 3 in kn-sdk-rust; 2 have no Phase 1 test, the withdrawn 
   and `records/tiers.json` (done in the same review).
 - `inventory/features.yaml`: the rows in Q13; status green when the `@contract` drafts pass on
   both stacks and the Kelta Next suites pass on Kelta Next (revised 2026-11-01).
-- `acceptance-drafts/p1-03/`: rewritten against this revision once it is reviewed (Q22).
+- `acceptance-drafts/p1-03/`: (follow-up 2026-11-01) done. Rewritten against the reviewed spec
+  in kn-dev#27 (Q22); the open points of that rewrite were settled in kn-dev#30.
 - This status line.
 
 ## Appendix A — the 95 system collections and their targets
@@ -1262,7 +1278,7 @@ Totals: 6 kernel (5 today + `field-types`), 53 core package, 37 module package (
 | 78 | `bulk-jobs` | `bulk_job` | — | tenant | (module decides) | module package `kn-dataops` | `dataops.bulk-jobs` (6) |
 | 79 | `packages` | `package` | — | tenant | data | core package | `core.tenancy.packages` (2) |
 | 80 | `package-items` | `package_item` | not TS | child of `packageId` | data | core package | `core.tenancy.packages` (2) |
-| 81 | `migration-runs` | `migration_run` | — | tenant | data | core package | `core.storage.schema-migrations` (1) |
+| 81 | `migration-runs` | `migration_run` | — | tenant | data | core package | `core.storage.schema-migrations` (later; follow-up 2026-11-01: was (1), Q2) |
 | 82 | `security-audit-logs` | `security_audit_log` | RO | tenant | log | core package | `core.audit.security-audit-log` (2) |
 | 83 | `setup-audit-entries` | `setup_audit_trail` | RO | tenant | log | core package | `core.audit.setup-audit-trail` (2) |
 | 84 | `field-history` | `field_history` | RO | tenant | log | core package | `core.audit.field-history` (2) |
@@ -1275,7 +1291,7 @@ Totals: 6 kernel (5 today + `field-types`), 53 core package, 37 module package (
 | 91 | `login-history` | `login_history` | RO | tenant | log | core package | `core.audit.login-history` (2) |
 | 92 | `collection-versions` | `collection_version` | RO not TS | child of `collectionId` | log | core package | `core.metadata.schema-history` (2) |
 | 93 | `field-versions` | `field_version` | RO not TS | child of `collectionVersionId` | log | core package | `core.metadata.schema-history` (2) |
-| 94 | `migration-steps` | `migration_step` | RO not TS | child of `migrationRunId` | log | core package | `core.storage.schema-migrations` (1) |
+| 94 | `migration-steps` | `migration_step` | RO not TS | child of `migrationRunId` | log | core package | `core.storage.schema-migrations` (later; follow-up 2026-11-01: was (1), Q2) |
 | new | `field-types` | — (kn: `field_type`) | — | — (kn: tenant) | config | kernel | `core.metadata.field-types` (1) |
 
 ## Appendix B — the 28 field types

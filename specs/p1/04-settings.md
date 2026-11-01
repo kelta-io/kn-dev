@@ -920,14 +920,21 @@ Kelta Next from Phase 2, carried by the governor-limits spec (the first draft ma
 "today; kn from Phase 2"). The first draft's "today" and "both" labels are gone, and its one
 today-only case (the map settings round trip through the tenant row, retired by C7) is dropped:
 no new reference test is written (ROADMAP → Acceptance). Black-box tests live in
-`acceptance-drafts/p1-04/` until kn-acceptance adopts them and are rewritten against this spec
-once it is reviewed; none has run yet. Unit and integration tests live in the named crate. Rows
+`acceptance-drafts/p1-04/` until kn-acceptance adopts them; none has run yet. (follow-up
+2026-11-01) They were rewritten against the reviewed spec in kn-dev#24, and the open points of
+that rewrite were settled in kn-dev#25. Unit and integration tests live in the named crate. Rows
 changed in this revision carry the date. (review 2026-11-01) Kelta Next tests live in
 kn-acceptance `kn/platform/`, not in the reference `platform/` folder, whose untagged tests are
 reference tests. The `setting-values` rows of `metadata-contract/` (§1) run spec 03's generic
 contract cases on this collection; that suite keeps its top-level name, because
 `inventory/gen/check.py` and `inventory/features.yaml` name it. Cases that write a profile or
 user value wait for those values (Q29).
+
+(follow-up 2026-11-01) `settings-propagation.sh` (R8, R9, C10, C16) addresses each replica's own
+public listener with the same `Authorization: Bearer` token a client sends through the edge, as
+spec 03's `config-broadcast.sh` does (spec 03 §6). There is no replica-private header and no
+unauthenticated back door. It takes a list of replica base URLs (`POD_URLS`) and one token
+(`API_TOKEN`).
 
 | Rule | Test | Where |
 |---|---|---|

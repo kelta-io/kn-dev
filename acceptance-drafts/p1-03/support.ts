@@ -65,12 +65,11 @@ export const KERNEL_COLLECTIONS: readonly string[] = [
 ];
 
 /**
- * What Kelta Next serves at the Phase 1 gate: the kernel plus the Phase 1 core-package files,
- * which ship with slice 07 (spec Q2).
+ * What Kelta Next serves at the Phase 1 gate: the kernel plus the Phase 1 core-package files.
+ * Each core-package file ships with its owning slice (spec Q2); in Phase 1 that is slice 04's
+ * `setting-values` (spec 04 value contract).
  */
-export const KN_PHASE1_COLLECTIONS: readonly string[] = [
-  ...KERNEL_COLLECTIONS, 'migration-runs', 'migration-steps',
-];
+export const KN_PHASE1_COLLECTIONS: readonly string[] = [...KERNEL_COLLECTIONS, 'setting-values'];
 
 /** The Phase 1 basic field types (spec Terms, Q5). */
 export const BASIC_FIELD_TYPES: readonly string[] = [

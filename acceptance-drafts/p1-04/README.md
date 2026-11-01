@@ -75,6 +75,7 @@ folder.
 | Variable | Who | Why |
 |---|---|---|
 | `ADMIN_TOKEN` | a tenant A user with the System Administrator profile | `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_USERS`. It must not hold the platform-admin grant: the settings suite checks that first and stops if it does |
+| `API_TOKEN` | the same tenant A admin as `ADMIN_TOKEN` | `settings-propagation.sh` only: its one bearer token for every replica (`VIEW_SETUP`, `CUSTOMIZE_APPLICATION`) |
 | `MEMBER_TOKEN` | a tenant A user with the Standard User profile | the "caller without the permission" of R2 |
 | `PLATFORM_TOKEN` (+ `PLATFORM_BASE_URL`, default `API_BASE_URL`) | a principal with the platform-admin grant | platform and tier values, platform-exposure settings, governor-limits writes. Slice 06 decides what confers the grant (spec Q23); until then nobody holds it (Q16) and these cases skip |
 | `PORTAL_TOKEN` | a tenant A portal user | R13 |
@@ -111,19 +112,21 @@ A read that follows a write may reach another core replica through the edge. Suc
 for up to `SETTLE_MS` (default 2000): every replica sees a write within 1 s (spec C16), and
 `settings-propagation.sh` measures that budget on its own.
 
-`settings-propagation.sh` talks to each core replica directly:
+`settings-propagation.sh` talks to each replica's own public listener, with the same
+`Authorization: Bearer` token a client sends through the edge (spec §6, as spec 03's
+`config-broadcast.sh`). There is no replica-private header and no back door: the script takes the
+replica URLs and one token.
 
 ```bash
 POD_URLS=http://<kn-core replica 1>:8080/<tenant A slug>,http://<kn-core replica 2>:8080/<tenant A slug> \
-ADMIN_TOKEN=<tenant A admin token> ./settings-propagation.sh
+API_TOKEN=<tenant A admin token> ./settings-propagation.sh
 ```
 
-How a replica is addressed directly, with the tenant prefix and the caller's identity, is the
-slice 10 edge contract: adjust `POD_URLS`, or put the headers a replica wants in a file and pass
-`POD_HEADERS_FILE` instead of `ADMIN_TOKEN`. In the all-in-one topology run two `kn` replicas.
-The script reads no NATS subject: `kn.config.<resource>.changed[.<tenantId>]` is internal (spec 05
-C27); the rule is that a write reaches every replica, and the script checks that through each
-replica's API.
+`API_TOKEN` is a tenant A admin with `VIEW_SETUP` and `CUSTOMIZE_APPLICATION` (the same user as
+`ADMIN_TOKEN` above). In the split topology the URLs name `kn-core` replicas; in the all-in-one
+topology run two `kn` replicas, each of which serves the edge routes itself. The script reads no
+NATS subject: `kn.config.<resource>.changed[.<tenantId>]` is internal (spec 05 C27); the rule is
+that a write reaches every replica, and the script checks that through each replica's API.
 
 ## Output
 
