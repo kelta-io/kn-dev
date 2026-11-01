@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use kn_config::{Bootstrap, ConfigErrors, EXIT_CONFIG};
+use kn_core::tenancy::CoreSegments;
 use kn_db::migrate::{Migrations, Step};
 use kn_identity::config::{IdentityConfig, Topology};
 use kn_service::{BoxError, BuildInfo, Service};
@@ -35,29 +36,36 @@ pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
 /// The services `kn` runs: core and identity (p1/09a). The edge (p1/10) joins here through its
 /// own `service()` function, and its split binary joins [`SPLIT_BINARIES`]. Identity runs in the
 /// all-in-one topology: its internal route joins the one listener next to core's `/internal/**`.
-/// Call it inside a tokio runtime: the database pools connect lazily.
+/// Core reserves the first segment of identity's issuer base path as a tenant slug (spec p1/10
+/// Q7). Call it inside a tokio runtime: the database pools connect lazily.
 pub fn services(bootstrap: &Bootstrap, identity: &IdentityConfig) -> Result<Vec<Service>, BoxError> {
     Ok(vec![
-        kn_core::service(bootstrap, BUILD.name, MIGRATE_COMMAND)?,
+        kn_core::service(
+            bootstrap,
+            CoreSegments::new(Some(identity.issuer.path())),
+            BUILD.name,
+            MIGRATE_COMMAND,
+        )?,
         kn_identity::service(bootstrap, identity, Topology::AllInOne, BUILD.name, MIGRATE_COMMAND)?,
     ])
 }
 
-/// The two configs of `kn serve`: [`Bootstrap`] from every variable but kn-identity's (kn-sdk-rust
-/// does not list them yet, so `kn_config` would refuse them as unknown `KN_*` variables), then
-/// [`IdentityConfig`] from kn-identity's. Identity reaches core on `SERVER_PORT` of the loopback
-/// address unless `KN_CORE_URL` is set. Every problem of both, never a value.
+/// The two configs of `kn serve` from the same variables: [`Bootstrap`], which accepts the
+/// `KN_*` names kn-identity declares ([`kn_identity::config::VARS`]) and still refuses any other
+/// unknown one, then [`IdentityConfig`], which reads only its own. Identity reaches core on
+/// `SERVER_PORT` of the loopback address unless `KN_CORE_URL` is set. Every problem of both, never
+/// a value.
 pub fn config_from<I, K, V>(vars: I) -> Result<(Bootstrap, IdentityConfig), Vec<ConfigErrors>>
 where
     I: IntoIterator<Item = (K, V)>,
     K: Into<String>,
     V: Into<String>,
 {
-    let (ours, rest): (BTreeMap<String, String>, BTreeMap<String, String>) = kn_identity::config::split_vars(vars);
-    let bootstrap = Bootstrap::from_vars(rest);
+    let vars: BTreeMap<String, String> = vars.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let bootstrap = Bootstrap::from_vars_with(vars.clone(), &[kn_identity::config::VARS]);
     let port = bootstrap.as_ref().map_or(8080, |b| b.server_port);
     let loopback = Url::parse(&format!("http://127.0.0.1:{port}")).ok();
-    let identity = IdentityConfig::from_vars(&ours, Topology::AllInOne, port, loopback);
+    let identity = IdentityConfig::from_vars(&vars, Topology::AllInOne, port, loopback);
     match (bootstrap, identity) {
         (Ok(b), Ok(i)) => Ok((b, i)),
         (b, i) => Err([b.err(), i.err()].into_iter().flatten().collect()),
@@ -83,20 +91,21 @@ pub fn migrations() -> Vec<Migrations> {
 }
 
 /// Every service's post-migrate steps, in the same order as [`migrations`], on the NATS servers
-/// of `nats`: the core's `provision-streams` comes first (spec p1/05, C15; it also provisions
+/// of `nats`, with the reserved slugs of `segments` (the issuer base's, spec p1/10 Q7): the core's `provision-streams` comes first (spec p1/05, C15; it also provisions
 /// `KN_REVOCATIONS`), then identity's `provision-identity-buckets` (spec p1/09a; from p1/09b it
 /// also provisions `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS`).
-pub fn steps(nats: kn_config::Nats) -> Vec<Step> {
-    let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name);
+pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
+    let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name, segments);
     steps.extend(kn_identity::migrate::steps(nats, BUILD.name));
     steps
 }
 
-/// The `migrate` subcommand: reads only the `DATABASE_*` and `NATS_*` values, applies
-/// [`migrations`] and runs [`steps`]. Exit `0` when everything succeeded, `1` otherwise, `78` on
-/// a config problem.
+/// The `migrate` subcommand: reads only the `DATABASE_*` and `NATS_*` values and the optional
+/// issuer base `KELTA_AUTH_ISSUER_URI` (for the reserved slugs), accepting kn-identity's declared
+/// `KN_*` names, so it runs in the `kn` container too; applies [`migrations`] and runs [`steps`].
+/// Exit `0` when everything succeeded, `1` otherwise, `78` on a config problem.
 pub fn migrate() -> ExitCode {
-    kn_core::migrate::run(BUILD, migrations(), steps)
+    kn_core::migrate::run_with(BUILD, migrations(), steps, &[kn_identity::config::VARS])
 }
 
 #[cfg(test)]

@@ -37,7 +37,7 @@ async fn readiness(addresses: &[SocketAddr]) -> Vec<u16> {
 async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
     let nats = NatsServer::start();
-    let steps = kn::steps(nats.config());
+    let steps = kn::steps(nats.config(), kn_core::tenancy::CoreSegments::new(None));
     if let Err(e) = kn_db::migrate::run(&tdb.database(), &kn::migrations(), &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }

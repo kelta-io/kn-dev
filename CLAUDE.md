@@ -217,10 +217,14 @@ with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core and kn-identity).
 Identity (spec p1/09a) runs in the all-in-one topology: `kn::services(bootstrap, identity)`
 passes `Topology::AllInOne`, so its `GET /internal/jwks` joins the one listener next to core's
 `/internal/**`, and it reaches core on the loopback `SERVER_PORT` unless `KN_CORE_URL` is set.
-`kn::read_config()` reads `serve`'s two configs: `kn_config::Bootstrap` from every variable but
-kn-identity's (kn-identity v0.1.2 does not yet declare them as kn-config `ServiceVars`, so
-kn-config would refuse them as unknown `KN_*` variables), then kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`,
-`KN_IDENTITY_HASH_KEY`, …); a problem in either exits `78`.
+`kn::read_config()` reads `serve`'s two configs from the same variables: `kn_config::Bootstrap`
+with kn-identity's declared names (`kn_identity::config::VARS`, kn-config `ServiceVars`: any
+other unknown `KN_*` name is still refused), then kn-identity's `IdentityConfig`
+(`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); a problem in either exits `78`.
+`migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
+`outbox_with`, `streams_with`), so every command runs in the `kn` container. Core reserves the
+first segment of the issuer base's path as a tenant slug (`CoreSegments`, spec p1/10 Q7), in
+`serve` and in `migrate`.
 
 `kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
 `kn::migrations()` (core first, then each module in dependency order) and runs
@@ -283,16 +287,17 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   `nats-data` volume, healthy once JetStream answers (`/healthz?js-enabled-only=true` on the
   monitor port 8222, not published).
 - **`kn-migrate`**: a one-shot service running `kn migrate` with only `DATABASE_URL`,
-  `DATABASE_PASSWORD` and `NATS_URL`: it applies the schema, then provisions the streams (spec
+  `DATABASE_PASSWORD`, `NATS_URL` and the issuer base `KELTA_AUTH_ISSUER_URI` (for the reserved
+  tenant slugs): it applies the schema, then provisions the streams (spec
   p1/05, C15), the revocation bucket `KN_REVOCATIONS` and identity's KV buckets
   (`KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`, `_TICKETS`). `kn` (serve) depends on it with `condition:
   service_completed_successfully`, so serve never starts against a schema migrate refused, and
   serve itself never migrates or creates a stream. Rerun it with `docker compose run --rm
   kn-migrate`; a second run applies nothing. The operator commands run in a one-off container
-  of this service, which has only the database and NATS values: `docker compose run --rm
-  kn-migrate outbox dead list`, `docker compose run --rm kn-migrate streams sync`. (Not in the
-  `kn` container: kn-core's runners refuse its `KN_IDENTITY_HASH_KEY` as an unknown variable
-  until kn-identity declares its variables.)
+  of this service, which has only the database, NATS and issuer values: `docker compose run
+  --rm kn-migrate outbox dead list`, `docker compose run --rm kn-migrate streams sync`. They also
+  run in the `kn` container (`docker compose exec kn /usr/local/bin/kn outbox dead list`), since its
+  kn-identity values are declared variables.
 - **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
   `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
   grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters). It is stored

@@ -80,7 +80,8 @@ services:
     <<: *kn-image
     command: [migrate]
     environment:
-      <<: *database
+      # The issuer base only names the reserved tenant slug its path adds (spec p1/10 Q7).
+      <<: [*database, *issuer]
     depends_on:
       postgres:
         condition: service_healthy
