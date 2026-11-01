@@ -7,6 +7,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use axum::http::request::Parts;
 use core_events::{ConfigDispatcher, ConfigSubscription};
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_outbox::Emitter;
@@ -18,7 +19,7 @@ use kn_db::{Db, DbOptions};
 use kn_nats::streams::StreamValues;
 use kn_nats::{BroadcastSettings, Nats, StreamDecl};
 use kn_outbox::{Outbox, RelaySettings};
-use kn_service::{BackgroundTask, BoxError, StartupTask, Timings};
+use kn_service::{BackgroundTask, BodyLimit, BoxError, StartupTask, Timings};
 use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, Registry, Settings, View};
 use tokio_util::sync::CancellationToken;
 
@@ -110,6 +111,42 @@ pub fn timings(settings: &Settings) -> Live<Timings> {
             backoff_max: millis(&view, "service.startup.backoff-max-ms", d.backoff_max),
         }
     })
+}
+
+/// `edge.request.max-body-bytes`, the edge's body limit (spec p1/10 X13).
+pub const MAX_BODY_BYTES: &str = "edge.request.max-body-bytes";
+
+/// Core's body limit (spec p1/10 X13): the setting the edge enforces, so core never refuses a
+/// body the edge accepted and there is no second knob. A `/{slug}/api/…` request of a known
+/// tenant reads that tenant's effective value (its tenant and tier values, as the edge does);
+/// any other request, or a tenant whose settings cannot be read, the platform's. The compiled
+/// default is the setting's seeded one.
+pub fn body_limit(settings: &Settings, tenants: &TenantRegistry) -> BodyLimit {
+    let settings = settings.clone();
+    let tenants = tenants.clone();
+    BodyLimit::per_request(move |parts: &Parts| {
+        let tenant = api_slug(parts.uri.path())
+            .and_then(|slug| tenants.by_slug(slug))
+            .map(|tenant| tenant.id);
+        let settings = settings.clone();
+        async move {
+            let fallback = kn_service::body_limit::MAX_BODY_BYTES;
+            if let Some(tenant) = tenant {
+                match settings.tenant(tenant).await {
+                    Ok(view) => return view.u64_or(MAX_BODY_BYTES, fallback),
+                    Err(e) => tracing::warn!(error = %e, "tenant settings unreadable; the platform body limit applies"),
+                }
+            }
+            settings.platform().u64_or(MAX_BODY_BYTES, fallback)
+        }
+    })
+}
+
+/// The slug of a `/{slug}/api` or `/{slug}/api/…` path.
+fn api_slug(path: &str) -> Option<&str> {
+    let mut segments = path.strip_prefix('/')?.splitn(3, '/');
+    let slug = segments.next().filter(|s| !s.is_empty())?;
+    (segments.next() == Some("api")).then_some(slug)
 }
 
 /// `api.request-timeout-seconds`, core's request deadline: a record request's (spec p1/08) and

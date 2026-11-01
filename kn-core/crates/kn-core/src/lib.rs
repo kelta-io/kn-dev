@@ -204,13 +204,23 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         ),
     );
     let package_hash = registry.package().hash.clone();
+    let body_limit = settings::body_limit(&settings, &tenants);
     let (settings_load, settings_events) =
         settings::tasks(nats.clone(), settings.clone(), tenants, collections, dispatcher);
     let fallback_settings = settings.clone();
+    let too_large_settings = settings.clone();
     let mut service = Service::new(SERVICE_NAME, routes::routes(state, settings.clone()))
         .fallback(
             move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
                 core_api::routes::not_found(fallback_settings.clone(), id, head)
+            },
+        )
+        .body_limit(body_limit)
+        .payload_too_large(
+            move |id: kn_service::RequestId,
+                  head: core_settings::api::RequestHead,
+                  too_large: kn_service::PayloadTooLarge| {
+                core_api::routes::payload_too_large(too_large_settings.clone(), id, head, too_large)
             },
         )
         .timings(settings::timings(&settings))

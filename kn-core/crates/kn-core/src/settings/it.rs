@@ -1490,3 +1490,42 @@ async fn live_knobs_follow_platform_values(pool: PgPoolOptions, connect: PgConne
     assert_eq!(after, (Duration::from_millis(250), Duration::ZERO, 5000));
     assert_eq!(super::max_payload(&f.settings).get(), 0, "0: the server's limit alone");
 }
+
+/// Spec p1/10 X13: core's body limit is `edge.request.max-body-bytes`, read for each request: a
+/// `/{slug}/api` request of a known tenant reads that tenant's effective value, any other the
+/// platform's; with no value, the setting's default (10 MiB).
+#[sqlx::test(migrations = false)]
+async fn body_limit_follows_the_edge_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let tenants = core_tenancy::TenantRegistry::new(f.db.clone());
+    tenants.load().await.unwrap();
+    let limit = super::body_limit(&f.settings, &tenants);
+    let of = |path: &'static str| {
+        let limit = limit.clone();
+        async move {
+            let (parts, ()) = axum::http::Request::post(path).body(()).unwrap().into_parts();
+            limit.of(&parts).await
+        }
+    };
+    assert_eq!(of("/alpha/api/gadgets").await, 10 * 1024 * 1024);
+    assert_eq!(of("/internal/users/lookup").await, 10 * 1024 * 1024);
+
+    let actor = operator(&f.a);
+    f.put(&actor, super::MAX_BODY_BYTES, Target::Platform, json!(2048))
+        .await;
+    f.put(&actor, super::MAX_BODY_BYTES, Target::Tenant(f.a.clone()), json!(4096))
+        .await;
+    for path in ["/alpha/api/gadgets", "/alpha/api", "/alpha/api/gadgets/1/_revert"] {
+        assert_eq!(of(path).await, 4096, "{path}");
+    }
+    for path in [
+        "/beta/api/gadgets",
+        "/gamma/api/gadgets",
+        "/alpha/apis/gadgets",
+        "/alpha",
+        "/internal/users/lookup",
+        "/",
+    ] {
+        assert_eq!(of(path).await, 2048, "{path}");
+    }
+}

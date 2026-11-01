@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use axum::extract::FromRef;
 use axum::response::Response;
 use core_settings::api::RequestHead;
-use kn_service::{RequestId, Routes};
+use kn_service::{PayloadTooLarge, RequestId, Routes};
 use kn_settings::Settings;
 
 use crate::error::ApiError;
@@ -95,6 +95,19 @@ pub async fn not_found(settings: Settings, request_id: RequestId, head: RequestH
     let ctx = context(request_id, &head, &settings);
     let error = ApiError::no_route(head.method.as_str(), &ctx.path);
     ctx.error(error)
+}
+
+/// `413 PAYLOAD_TOO_LARGE` `The request body is larger than <n> bytes` (spec p1/10 X13): the
+/// process's answer to a body over core's limit (kn-service's body-limit layer), on every core
+/// route.
+pub async fn payload_too_large(
+    settings: Settings,
+    request_id: RequestId,
+    head: RequestHead,
+    too_large: PayloadTooLarge,
+) -> Response {
+    let ctx = context(request_id, &head, &settings);
+    ctx.error(ApiError::payload_too_large(too_large.max_bytes))
 }
 
 /// `405 METHOD_NOT_ALLOWED` (R3, C3): the routes' method fallback.

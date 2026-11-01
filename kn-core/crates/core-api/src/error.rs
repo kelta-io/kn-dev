@@ -59,6 +59,7 @@ pub const WORDING: &[(&str, &str)] = &[
         "CASCADE_TOO_LARGE",
         "Deleting record '{id}' would delete more than {limit} records",
     ),
+    ("PAYLOAD_TOO_LARGE", "The request body is larger than {limit} bytes"),
     (
         "UNSUPPORTED_MEDIA_TYPE.unsupported",
         "Content-Type '{type}' is not supported",
@@ -83,6 +84,7 @@ pub const CODES: &[&str] = &[
     "UNIQUE_VIOLATION",
     "REFERENCED_RECORD",
     "CASCADE_TOO_LARGE",
+    "PAYLOAD_TOO_LARGE",
     "UNSUPPORTED_MEDIA_TYPE",
     "INTERNAL_ERROR",
     "QUERY_TIMEOUT",
@@ -226,6 +228,16 @@ impl ApiError {
             StatusCode::METHOD_NOT_ALLOWED,
             "METHOD_NOT_ALLOWED",
             &[("method", method)],
+        )
+    }
+
+    /// `413 PAYLOAD_TOO_LARGE`: the body passed core's limit, `edge.request.max-body-bytes`
+    /// (spec p1/10 X13), the edge's wording.
+    pub fn payload_too_large(limit: u64) -> Self {
+        Self::worded(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            &[("limit", &limit.to_string())],
         )
     }
 

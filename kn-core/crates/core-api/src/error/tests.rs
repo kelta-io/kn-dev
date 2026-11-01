@@ -104,6 +104,7 @@ fn every_case() -> Vec<(&'static str, ApiError)> {
             }
             .into(),
         ),
+        ("payload too large", ApiError::payload_too_large(10_485_760)),
         (
             "unsupported",
             ApiError::worded(

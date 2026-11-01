@@ -30,9 +30,9 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collections/_define`), `collection_schema` (`GET /api/collections/{name}/schema`), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
 | `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
 | `crates/core-query` | the record engine (spec p1/08): `grammar` (the list grammar → `ListQuery`, R12–R18, the operator and type matrix R14a), `operator`, `pagination` (`Page`, `PageLimits`), `sql` (sea-query reads: served columns as one `jsonb_build_object`, bound values only), `get` (id or display-field lookup), `constraint` (computed constraint names → fields, `DbError` kinds), `cascade` (the `MASTER_DETAIL`/`LOOKUP` delete cascade), `engine` (`Engine`: resolve, list, get, create, update, delete, `If-Match`, the definition version check) | p1/08 |
-| `crates/core-api` | the record routes (spec p1/08) and spec p1/03's history routes: `routes` (`add`, the reserved collection names, the `404`/`405` fallbacks), `records` (the request order, the C21 retry, the request deadline; `_history`, `_diff`, `_revert`; the `Gate` trait core-authz implements), `jsonapi` (documents, links, `record-versions` and `metadata-diffs` resources), `body` (content type, the two body forms, the relationships a body sent, the revert body), `etag`, `error` (`ApiError`, `Context`, the `WORDING` table, relationship pointers) | p1/08 |
+| `crates/core-api` | the record routes (spec p1/08) and spec p1/03's history routes: `routes` (`add`, the reserved collection names, the `404`/`405` fallbacks, the `413` answer), `records` (the request order, the C21 retry, the request deadline; `_history`, `_diff`, `_revert`; the `Gate` trait core-authz implements), `jsonapi` (documents, links, `record-versions` and `metadata-diffs` resources), `body` (content type, the two body forms, the relationships a body sent, the revert body), `etag`, `error` (`ApiError`, `Context`, the `WORDING` table, relationship pointers) | p1/08 |
 | `crates/kn-core` | the `check-reserved-collection-names` migrate step (`collections`), the `404` fallback of the process | p1/08 |
-| `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, stream values) | p1/04 |
+| `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, the body limit, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
 [`docs/schema.md`](docs/schema.md). Change it in the PR that changes the schema. Events (families,
@@ -328,6 +328,11 @@ Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
   fields, and every record route serves it. `SystemCollectionRegistry::resolve_user` never
   requires a field; "a collection needs at least one field" is a package-file rule (spec p1/03).
   `records_it::collection_without_fields_serves_crud` covers each operation.
+- **Body limit** (spec p1/10 X13). Core bounds every request body at
+  `edge.request.max-body-bytes`, the edge's own setting (`settings::body_limit`: the tenant's
+  effective value on a `/{slug}/api` path, else the platform's), through kn-service's
+  `Service::body_limit`; over it, `core_api::routes::payload_too_large` answers `413
+  PAYLOAD_TOO_LARGE`. Never set axum's `DefaultBodyLimit` on a route: kn-service turns it off.
 - **`/{slug}/api/tenants`** is a static view in core-authz (the URL's tenant, `name` and `slug`,
   anonymous callers with a `tid`-only assertion too), not a record collection.
 - **Reads** are sea-query `SELECT`s of the served columns (`core_query::sql`) in a

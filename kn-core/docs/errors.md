@@ -47,6 +47,7 @@ C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WOR
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
 | 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |
+| 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | the body passed `edge.request.max-body-bytes` (the tenant's value on a `/{slug}/api` route): kn-service's body-limit layer, before the route for a `Content-Length` over it, else when a streamed body passes it (spec p1/10 X13) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type '<type>' is not supported`; `Content-Type is required` | R33 |
 | 500 | `INTERNAL_ERROR` | `An unexpected error occurred` | R34 |
 | 503 | `QUERY_TIMEOUT` | `The request took longer than the allowed time` | statement timeout, request deadline |

@@ -29,7 +29,7 @@ use futures::future::BoxFuture;
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions, TenantId, TenantScope, TenantTx};
 use kn_outbox::{OutboxReceipt, PendingReceipt};
-use kn_service::{Exit, Process, Routes, Service, SignalSender, Signals, Timings};
+use kn_service::{BodyLimit, Exit, PayloadTooLarge, Process, Routes, Service, SignalSender, Signals, Timings};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -175,17 +175,25 @@ struct Server {
 }
 
 impl Server {
-    async fn start(state: RecordsState<TestGate>, settings: kn_settings::Settings) -> Self {
+    async fn start(state: RecordsState<TestGate>, settings: kn_settings::Settings, limit: BodyLimit) -> Self {
         let method_settings = settings.clone();
+        let too_large_settings = settings.clone();
         let routes = core_api::routes::add::<RecordsState<TestGate>, TestGate>(Routes::new())
             .method_not_allowed_fallback(move |id: kn_service::RequestId, head: RequestHead| {
                 core_api::routes::method_not_allowed(method_settings.clone(), id, head)
             })
             .with_state(state);
-        let service =
-            Service::new("records-test", routes).fallback(move |id: kn_service::RequestId, head: RequestHead| {
+        // The body limit and its answer as `service()` wires them (spec p1/10 X13).
+        let service = Service::new("records-test", routes)
+            .fallback(move |id: kn_service::RequestId, head: RequestHead| {
                 core_api::routes::not_found(settings.clone(), id, head)
-            });
+            })
+            .body_limit(limit)
+            .payload_too_large(
+                move |id: kn_service::RequestId, head: RequestHead, too_large: PayloadTooLarge| {
+                    core_api::routes::payload_too_large(too_large_settings.clone(), id, head, too_large)
+                },
+            );
         let timings = Timings {
             drain_delay: Duration::ZERO,
             ..Timings::default()
@@ -272,7 +280,8 @@ impl Harness {
             rules: rules.clone(),
         };
         let state = RecordsState::new(gate, engine.clone(), db.clone(), settings.clone(), dispatcher.clone());
-        let server = Server::start(state, settings).await;
+        let limit = crate::settings::body_limit(&settings, &tenants);
+        let server = Server::start(state, settings, limit).await;
         Self {
             tdb,
             db,
@@ -672,6 +681,86 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
         .to_owned();
     let (status, body) = h.call(Method::GET, &format!("bare-defined/{id}"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    h.stop().await;
+}
+
+// --- Body limit (spec p1/10 X13) ---
+
+/// Spec p1/10 X13: a body over `edge.request.max-body-bytes` answers the `413`
+/// `PAYLOAD_TOO_LARGE` envelope, whether its `Content-Length` says so or a chunked body passes
+/// the limit, and nothing is written; a body up to the limit is served.
+#[sqlx::test(migrations = false)]
+async fn body_over_the_limit_is_the_413_envelope(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let h = Harness::with(pool, connect, &[(crate::settings::MAX_BODY_BYTES, "4096")]).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let big = document(json!({"name": "x".repeat(5000)})).to_string();
+    let response = h
+        .send(
+            Method::POST,
+            "gadgets",
+            Some(&big),
+            &[
+                ("content-type", JSON_API),
+                ("accept", JSON_API),
+                ("x-request-id", "big-1"),
+            ],
+        )
+        .await;
+    assert_eq!(response.headers()["content-type"], JSON_API);
+    assert_eq!(response.headers()[kn_service::REQUEST_ID_HEADER], "big-1");
+    let (status, body) = read(response).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE"),
+        "{body}"
+    );
+    assert_eq!(detail(&body), "The request body is larger than 4096 bytes");
+    assert_eq!(body["errors"][0]["title"], "Payload Too Large");
+    assert_eq!(
+        body["errors"][0]["meta"],
+        json!({"requestId": "big-1", "path": "/api/gadgets"})
+    );
+
+    // A chunked body, as the edge streams it: no length, so the limit trips while it is read.
+    let mut socket = tokio::net::TcpStream::connect(h.server.addr).await.unwrap();
+    let head = format!(
+        "PATCH /{SLUG}/api/gadgets/{} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\
+         Content-Type: {JSON_API}\r\nTransfer-Encoding: chunked\r\n\r\n",
+        Uuid::now_v7()
+    );
+    socket.write_all(head.as_bytes()).await.unwrap();
+    for chunk in big.as_bytes().chunks(1000) {
+        socket
+            .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+            .await
+            .unwrap();
+        socket.write_all(chunk).await.unwrap();
+        socket.write_all(b"\r\n").await.unwrap();
+    }
+    socket.write_all(b"0\r\n\r\n").await.unwrap();
+    let mut answer = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), socket.read_to_end(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    let answer = String::from_utf8(answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    let (_, json) = answer.split_once("\r\n\r\n").unwrap();
+    let body: Value = serde_json::from_str(json).unwrap();
+    assert_eq!(code(&body), "PAYLOAD_TOO_LARGE", "{body}");
+    assert!(
+        body["errors"][0]["meta"]["path"]
+            .as_str()
+            .unwrap()
+            .starts_with("/api/gadgets/"),
+        "{body}"
+    );
+
+    assert_eq!(h.count("gadgets").await, 0);
+    h.create("gadgets", json!({"name": "small", "padding": "x".repeat(3000)}))
+        .await;
     h.stop().await;
 }
 

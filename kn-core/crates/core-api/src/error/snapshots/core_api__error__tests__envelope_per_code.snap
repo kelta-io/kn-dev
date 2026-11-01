@@ -209,6 +209,24 @@ expression: "Value::Object(rendered)"
     "retryAfter": null,
     "status": 400
   },
+  "payload too large": {
+    "body": {
+      "errors": [
+        {
+          "code": "PAYLOAD_TOO_LARGE",
+          "detail": "The request body is larger than 10485760 bytes",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "413",
+          "title": "Payload Too Large"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 413
+  },
   "read only": {
     "body": {
       "errors": [
