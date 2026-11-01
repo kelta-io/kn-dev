@@ -32,6 +32,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
   Every other slice test runs only on Kelta Next. The extractor reads `kn-acceptance`'s
   reference suites to see how today's Kelta behaves, then records each kept or changed behavior
   in the spec.
+- **Same jobs, best design** (ROADMAP → Guiding rules). A spec keeps every job today's Kelta
+  does for its users and recommends the simplest sound design for each. The reference shows
+  what users need done, not how to build it: never keep a reference shape only because it
+  exists. Recommend design calls; ask Craig only for product decisions.
 - Craig reviews the **spec**, not the Rust. Security slices also get the reviewer bot on the
   spec.
 - An **implementer** agent, in a different session, builds the slice. The extractor and the
