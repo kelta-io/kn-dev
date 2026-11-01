@@ -232,7 +232,10 @@ Decided by Craig on 2026-10-31: every recommendation below is accepted as writte
 - **Q10. All-in-one listener layout.** *Recommendation:* the public listener binds
   `SERVER_PORT`. Services that only the edge calls bind loopback ephemeral ports in the
   all-in-one process, and `main()` hands their bound addresses to the edge. No extra variables.
-  Until slice 10, the all-in-one binary serves the core service on `SERVER_PORT`.
+  Until slice 10, the all-in-one binary serves the core service on `SERVER_PORT`. (slice p1/10
+  wiring, 2026-11-01) Built: the edge holds `SERVER_PORT` (and `KN_EDGE_HEALTH_PORT`); core and
+  identity serve one loopback listener on an ephemeral port, whose bound address `main()` hands
+  to the edge and to identity (kn-dev `kn/src/serve.rs`).
 - **Q11. The inventory row says "untestable".** `platform-ops.health-shutdown` has `tests: []`
   and the note "untestable: actuator/health endpoints are not extracted; covered by deploy smoke
   and the kill-mid-write check". Health and drain are black-box testable against kn-acceptance's

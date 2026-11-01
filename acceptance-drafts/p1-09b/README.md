@@ -70,7 +70,8 @@ neither copy nor contradict them:
     the platform SPA on today's Kelta (`OIDC_SPA_*`), a test client on Kelta Next
     (`OIDC_REFRESH_*`, Fixtures). It skips without it.
 - **`kn/identity/*.spec.ts`**: when slice 09b lands, on P1.09a's test stack (its spec §6) until
-  slice 10 lands, then on the real edge. The test edge has no revocation view, so every check
+  slice 10 lands, then on the real edge ((slice p1/10 wiring, 2026-11-01) landed: the test
+  stack runs the real edge). The test edge had no revocation view, so every check
   that a revoked access token is refused **at the edge** runs only when `KN_SLICES` includes
   `10` (or is unset) and `API_BASE_URL` is set (`edgeChecks()` in `support.ts`); the rest of each
   case runs without it. Cases that need more skip with the reason:

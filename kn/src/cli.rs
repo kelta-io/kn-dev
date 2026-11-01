@@ -25,7 +25,7 @@ pub struct Cli {
 /// A `kn` subcommand.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum Command {
-    /// Serve every service on SERVER_PORT until SIGTERM (the default).
+    /// Serve every service until SIGTERM, the edge on SERVER_PORT (the default).
     Serve,
     /// Apply every service's schema migrations and post-migrate steps, then exit.
     Migrate,
@@ -54,9 +54,10 @@ impl Cli {
 }
 
 /// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
-/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap and kn-identity's
-/// values ([`crate::read_config`]), `migrate` only the `DATABASE_*` and `NATS_*` values (spec
-/// p1/02, C15; spec p1/05), `outbox dead` only the `DATABASE_*` values, `streams sync` the
+/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, kn-identity's
+/// and kn-edge's values ([`crate::read_config`]), `migrate` only the `DATABASE_*` and `NATS_*`
+/// values and the issuer base (spec p1/02, C15; spec p1/05), `outbox dead` only the `DATABASE_*`
+/// values, `streams sync` the
 /// `NATS_*` and `DATABASE_*` values (it reads the stream settings, spec p1/04), and the identity
 /// commands theirs (spec p1/09a).
 pub fn main() -> ExitCode {
@@ -69,24 +70,18 @@ pub fn main() -> ExitCode {
         }
     };
     match cli.command() {
-        Command::Serve => {
-            let (bootstrap, identity) = match crate::read_config() {
-                Ok(config) => config,
-                Err(code) => return code,
-            };
-            kn_service::serve(crate::BUILD, &bootstrap, |b| crate::services(b, &identity))
-        }
+        Command::Serve => match crate::read_config() {
+            Ok(config) => crate::serve::serve(&config),
+            Err(code) => code,
+        },
         Command::Migrate => crate::migrate(),
-        // kn-identity's declared `KN_*` names are accepted, so the operator commands run in the
-        // `kn` container too; `outbox dead` also covers its outbox in schema `identity` (spec p1/09b X3).
-        Command::Outbox { command } => kn_core::cli::outbox_with(
-            command,
-            &[kn_identity::config::VARS],
-            &[kn_identity::store::outbox_schema()],
-        ),
-        Command::Streams { command } => {
-            kn_core::cli::streams_with(crate::BUILD.name, command, &[kn_identity::config::VARS])
+        // kn-identity's and kn-edge's declared `KN_*` names are accepted (`DECLARED_VARS`), so the
+        // operator commands run in the `kn` container too; `outbox dead` also covers kn-identity's
+        // outbox in schema `identity` (spec p1/09b X3).
+        Command::Outbox { command } => {
+            kn_core::cli::outbox_with(command, crate::DECLARED_VARS, &[kn_identity::store::outbox_schema()])
         }
+        Command::Streams { command } => kn_core::cli::streams_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
     }
 }

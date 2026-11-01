@@ -588,7 +588,7 @@ What was built:
 - kn-dev: `kn` pinned to kn-core `v0.10.0` and kn-sdk-rust `v0.8.1`; `kn::steps()` now runs
   `reconcile-collection-tables` after the package install. With core-authz in `v0.10.0`, `kn`
   needs `KN_ASSERTION_PUBLIC_KEYS`: compose sets a dev public key until slice 10's edge derives
-  it.
+  it. (slice p1/10 wiring, 2026-11-01) Done: `kn serve` derives it from the edge's key.
 
 - kn-core #14 (`v0.11.0`, security path, reviewed by Craig): `POST /api/collections/_define`
   and `GET /api/collections/{name}/schema` behind core-authz's `Authenticator`; the router maps

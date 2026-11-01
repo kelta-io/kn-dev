@@ -1,25 +1,20 @@
-# Kelta Next test stack: the dev stack (compose.yaml) behind the test edge (spec p1/09a §6).
+# Kelta Next test stack: the dev stack (compose.yaml) as kn-acceptance's `kn/` suites need it.
 #
 #   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait
 #
-# `test-edge` (tools/test-edge) stands in for slice p1/10's edge until it lands: it routes
-# `/auth/<slug>/…` to kn-identity and `/<slug>/api/…` to kn-core, answers 404 for `/internal/**`
-# and unknown or non-routable slugs, strips client identity headers, verifies kn-identity's
-# access tokens, and signs Kn-Assertion with the test key below, which `kn` trusts here. Clients
-# use only the edge's port:
+# The stack is compose.yaml's: `kn serve` runs the edge (spec p1/10) on its one published port,
+# KN_DEV_HTTP_PORT, which clients use for everything:
 #
-#   issuer  http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth/<slug>
-#   API     http://localhost:${KN_TEST_EDGE_PORT:-8090}/<slug>/api/…
+#   shell   http://localhost:${KN_DEV_HTTP_PORT:-8080}/<slug>/…
+#   issuer  http://localhost:${KN_DEV_HTTP_PORT:-8080}/auth/<slug>
+#   API     http://localhost:${KN_DEV_HTTP_PORT:-8080}/<slug>/api/…
 #
-# Needs the slice p1/09a build of compose.yaml (`kn` runs identity; the `kn-bootstrap` service).
-# This file overrides `kn` and `kn-bootstrap` and adds `test-edge`; Compose cannot override a
-# service compose.yaml does not define, so before that build it refuses to start.
+# This file changes two things: direct login may be enabled, and the admin's first access is by
+# claim link.
 #
-# TEST ONLY. The signing key is a well-known test key: anyone can sign an assertion with it and
-# act as any user of this stack. Never use it, or this file, outside the test stack. Only this
-# override sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a, Q8; kn/tests/compose.rs).
-# The issuer base's first segment `auth` is an edge segment: a tenant slugged `auth` cannot be
-# reached at /auth/api (the test edge logs an error when one exists).
+# TEST ONLY. Only this override sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a, Q8;
+# kn/tests/compose.rs): never use this file outside the test stack. Nothing here signs a
+# Kn-Assertion: core and identity trust the edge's key alone, as on the dev stack.
 #
 # First access is by claim link (spec p1/09b Q9, X10): a password set by `kn bootstrap` must be
 # changed at the first sign-in, so the suites could not sign in with it. `kn-bootstrap` writes
@@ -29,62 +24,21 @@
 # suites use. The link lives as long as the container: `down` removes it. Once the admin has a
 # password, a rerun keeps it; an `up` before the link is redeemed finds the file and fails, so
 # `down` (a new container mints a new link, which supersedes the old one) and `up` again.
+#
+# The shell (spec p1/11) signs in on the stack's origin once scripts/stack-origin.sh has added
+# that origin to the SPA client (X4): run it after first access, with the admin's new password as
+# ADMIN_PASSWORD.
 
 services:
-  kn-migrate:
-    environment:
-      # The test issuer base: migrate reserves its path's first segment, `auth`, as a tenant slug.
-      KELTA_AUTH_ISSUER_URI: http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth
-
   kn-bootstrap:
     command: [bootstrap, --claim-link-out, /tmp/kn-claim-link]
     environment:
-      KELTA_AUTH_ISSUER_URI: http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth
       # Empty is unset: with a password, bootstrap would store it (flagged) and write no link.
       # One way in, the link (kn/tests/compose.rs).
       KELTA_BOOTSTRAP_ADMIN_PASSWORD: ""
 
   kn:
     environment:
-      # The issuer base sits on the test edge's origin, under /auth.
-      KELTA_AUTH_ISSUER_URI: http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth
-      # The public half of test-edge's TEST_EDGE_SIGNING_KEY: core and identity accept the
-      # test edge's assertions (and nothing else's).
-      KN_ASSERTION_PUBLIC_KEYS: |
-        -----BEGIN PUBLIC KEY-----
-        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUb701OUBlz/LzLmLNOlNYlK5gITq
-        +zJH3lbT7noa36R4kOlW6P7uPjGliLbdI4Hn0oKuZ60nOvVkDW2Qo0GMqA==
-        -----END PUBLIC KEY-----
       # Direct login's deployment key (spec p1/09a Q8): the test suites sign in with it once the
       # platform setting identity.direct-login.enabled is true too.
       KN_IDENTITY_DIRECT_LOGIN_ALLOWED: "true"
-
-  test-edge:
-    image: kelta-next/test-edge:dev
-    build:
-      context: tools/test-edge
-      secrets: [github_token]
-    environment:
-      KELTA_AUTH_ISSUER_URI: http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth
-      # The all-in-one kn serves core and identity on one port.
-      TEST_EDGE_CORE_URL: http://kn:8080
-      # compose.yaml's dev KN_INTERNAL_TOKEN: /internal/tenants and /internal/jwks.
-      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
-      # TEST ONLY: a well-known P-256 key (PKCS#8). Its public key is kn's KN_ASSERTION_PUBLIC_KEYS
-      # above.
-      TEST_EDGE_SIGNING_KEY: |
-        -----BEGIN PRIVATE KEY-----
-        MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg/e2RGzirElFpogat
-        xXySfYjwkw4XKNv+K8ngTBRhhMahRANCAARRvvTU5QGXP8vMuYs06U1iUrmAhOr7
-        MkfeVtPuehrfpHiQ6Vbo/u4+MaWItt0jgefSgq5nrSc69WQNbZCjQYyo
-        -----END PRIVATE KEY-----
-    ports:
-      - 127.0.0.1:${KN_TEST_EDGE_PORT:-8090}:8090
-    depends_on:
-      kn:
-        condition: service_healthy
-    healthcheck:
-      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8090/healthz]
-      interval: 2s
-      timeout: 3s
-      retries: 30

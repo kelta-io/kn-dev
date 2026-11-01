@@ -1628,10 +1628,14 @@ What differs from the text above:
 Open after this slice:
 
 - **kn-shell#3 and #4**: Craig reviews #3; #4 is then rebased onto `main` and auto-merges;
-  kn-shell is tagged `v0.1.0`, and the `profiles: [shell]` line leaves `compose.yaml`.
+  kn-shell is tagged `v0.1.0`, and the `profiles: [shell]` line leaves `compose.yaml`. (slice
+  p1/10 wiring, 2026-11-01) Done: kn-shell `v0.1.0` is tagged, and the wiring PR drops the line.
 - **The `kn/ui/` suite has not run.** `kn` pins kn-core `v0.14.1` on `main` (no `ui-routes`;
   kelta-io/kn-dev#78 moves it to `v0.17.0`) and does not run the edge yet (slice 10's `kn`
   wiring). Then the dev stack's setup step must write the stack's origin to the SPA client's
-  redirect URIs and `identity.cors.allowed-origins` (X4).
+  redirect URIs and `identity.cors.allowed-origins` (X4). (slice p1/10 wiring, 2026-11-01) The
+  wiring PR moves nothing in `kn`'s pins (kelta-io/kn-dev#78 did), runs the edge in `kn serve`
+  with `KN_SHELL_URL`, and adds the setup step: `scripts/stack-origin.sh` (spec 10 §9). The
+  `kn/ui` suite still needs a machine with Playwright's Chromium.
 - `distribution.yaml` does not exist yet; it will list the kn-shell image and kn-sdk-web's tag.
 - The gate's split topology (slice 12).

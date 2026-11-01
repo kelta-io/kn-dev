@@ -88,9 +88,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
-    p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a): CODEOWNERS + required human
-    review, never auto-merge, although other kn-dev PRs are. Auto-merge has appeared on
-    security PRs unasked before: check the PR ~10 minutes after creating it.
+    p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's
+    trust in `kn serve`, spec p1/10): CODEOWNERS + required human review, never auto-merge,
+    although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
+    check the PR ~10 minutes after creating it.
     **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
     `kelta-io/kn-*` git dependencies in `Cargo.toml` (plus the package `version` and comments)
     and the matching `Cargo.lock`, with every check green, is merged without Craig's review:
@@ -220,19 +221,45 @@ process for dev, CI and small installs. It wires the same `service()` values as 
 binaries; `kn::services()` is the only list, and a test asserts it equals the union of
 `kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. Dependencies are
 pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
-with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core and kn-identity).
+with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity and kn-edge). The
+Pingora fork `kelta-io/pingora` is public: `kn/Cargo.toml` carries kn-edge's `[patch.crates-io]`
+table (`[patch]` applies only in a workspace root), and `kn/tests/pingora_fork.rs` fails unless
+`Cargo.lock` takes every Pingora crate from the fork (spec p1/10 → Pingora), under the one
+required check.
 
-Identity (spec p1/09a) runs in the all-in-one topology: `kn::services(bootstrap, identity)`
-passes `Topology::AllInOne`, so its `GET /internal/jwks` joins the one listener next to core's
-`/internal/**`, and it reaches core on the loopback `SERVER_PORT` unless `KN_CORE_URL` is set.
-`kn::read_config()` reads `serve`'s two configs from the same variables: `kn_config::Bootstrap`
-with kn-identity's declared names (`kn_identity::config::VARS`, kn-config `ServiceVars`: any
-other unknown `KN_*` name is still refused), then kn-identity's `IdentityConfig`
-(`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); a problem in either exits `78`.
-`migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
-`outbox_with`, `streams_with`), so every command runs in the `kn` container. Core reserves the
-first segment of the issuer base's path as a tenant slug (`CoreSegments`, spec p1/10 Q7), in
-`serve` and in `migrate`.
+**`kn serve`** (`kn/src/serve.rs`, a security path: it builds the edge's trust; spec p1/01 Q10,
+spec p1/10) runs the edge in front of core and identity:
+
+- The edge (`kn_edge::service`) holds the public listener on `SERVER_PORT`, and the health-only
+  listener on `KN_EDGE_HEALTH_PORT` when set (an intake serving kn-service's health router alone:
+  every axum listener of a process serves every service's routes).
+- Core and identity serve one loopback listener on an ephemeral port (`kn::serve::LOOPBACK`),
+  which only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
+  `kn-identity` upstreams (routes, `/internal/**`, `GET /internal/jwks`) and to identity as core's
+  address (unless `KN_CORE_URL` is set). `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are
+  refused (`78`): they would be ignored. Identity runs in `Topology::AllInOne`, so its
+  `GET /internal/jwks` joins core's `/internal/**` there.
+- Trust: the edge's signing key (`KN_EDGE_ASSERTION_SIGNING_KEY_FILE` or
+  `KN_EDGE_ASSERTION_SIGNING_KEY`) is the key core's and identity's `Kn-Assertion` verifiers
+  trust. Unset, `KN_ASSERTION_PUBLIC_KEYS` becomes its public half; set, it must list it (`78`).
+- `kn::read_config()` reads three configs from the same variables into one `kn::ServeConfig`:
+  kn-edge's `EdgeConfig` (all-in-one: no upstream addresses), `kn_config::Bootstrap` with the
+  declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: kn-identity's
+  `kn_identity::config::VARS` and `kn::EDGE_VARS`, kn-edge's names, which kn-edge v0.1.3 does not
+  declare itself; any other unknown `KN_*` name is still refused), and kn-identity's
+  `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); any problem
+  exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
+- `migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
+  `outbox_with`, `streams_with`), so they run in the `kn` container. Core reserves the first
+  segment of the issuer base's path as a tenant slug (`CoreSegments`, spec p1/10 Q7), in `serve`
+  and in `migrate`.
+- The edge has no schema and no migrate step: core's steps write its routes, route policies and
+  settings (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS`.
+- Readiness waits for every startup task: core's, identity's and the edge's eight (settings,
+  NATS subscriptions, tenants, route table, JWKS, revocation view, route policies, PROXY
+  settings). `kn::serve`'s tests check the edge's internal calls are served on the loopback
+  listener and its tasks are registered; `kn/tests/listeners.rs` checks all three listeners
+  report the process's readiness and that the health listener serves nothing else.
 
 `kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
 `kn::migrations()` (core first, then each module in dependency order) and runs
@@ -251,7 +278,8 @@ the revoking `TenantTx`, and kn-identity's own relay (the background task `ident
 relay` of its `service()`, on `kn-outbox`) publishes them to `$KV.KN_REVOCATIONS.j.<jti>`, beside
 core's relay. Serve is not ready without `KN_REVOCATIONS` (the startup task `revocations bucket
 check`); a bucket failure stalls only identity's relay. `kn/tests/process.rs` checks both in the
-all-in-one binary (`missing_revocations_bucket_is_not_ready`, `identity_markers_are_relayed`).
+all-in-one binary (`missing_revocations_bucket_is_not_ready`, `identity_markers_are_relayed`; the
+latter also sees the edge refuse the revoked token).
 
 `kn outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and `kn streams sync`
 (`NATS_*`, and `DATABASE_*` for the stream settings) are kn-core's operator commands (spec p1/05,
@@ -272,11 +300,18 @@ work and the exit codes (`0`, `1`, `2`, `78`). Bootstrap provisions the first te
 admin the platform-admin role when no one holds an effective grant, and gives the admin a first
 credential: `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (stored with `force_change`) or a claim link written
 only to the new `0600` file `--claim-link-out`. Neither command prints a password, a link or a
-secret. A split install runs `kn bootstrap` from the `kn` image as a Job.
+secret. A split install runs `kn bootstrap` from the `kn` image as a Job. Both read the
+environment with kn-identity's declared names only (kn-identity v0.4.0), so they refuse the
+edge's `KN_EDGE_*` and `KN_SHELL_URL` (`78`): run them without the edge's values (the dev stack's
+`kn-bootstrap` service), not in `kn serve`'s container.
 
 `kn`'s tests run on `postgres: true` databases (`kn_db::testing::TestDatabase`) and a NATS server
 in Docker (`kn_nats::testing::NatsServer`), like kn-core's. Test builds compile kn-identity's
 password hashing (`argon2`, `bcrypt`, …) at `opt-level = 3`, as kn-identity's workspace does.
+The tests that run `kn serve` (`kn/tests/common`) reach every service through the edge, as a
+browser or API client does: first access by claim link, the code flow, then the access token
+(`kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user`, spec p1/10 C7, M1).
+None signs a `Kn-Assertion`: the edge strips a client's.
 
 ## Dev stack (`compose.yaml`)
 
@@ -305,7 +340,9 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   of this service, which has only the database, NATS and issuer values: `docker compose run
   --rm kn-migrate outbox dead list`, `docker compose run --rm kn-migrate streams sync`. They also
   run in the `kn` container (`docker compose exec kn /usr/local/bin/kn outbox dead list`), since its
-  kn-identity values are declared variables.
+  kn-identity and kn-edge values are declared variables (`kn::DECLARED_VARS`). `kn bootstrap`
+  and `kn identity-client-secret` do not: kn-identity-admin declares only kn-identity's names and
+  refuses the edge's (`78`), so they run in a one-off container of `kn-bootstrap`.
 - **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
   `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
   grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters). It is stored
@@ -317,42 +354,52 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   bootstrap writes no link), for an admin without a credential; the link is written only to that
   file in the container (copy it out with `docker compose cp`), never printed. The test stack
   does this (below).
-- **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
-  head, core's and identity's outbox partitions loaded, the streams, `KN_REVOCATIONS` and
-  identity's buckets present, and identity's settings loaded from core over the loopback
-  listener. `stop_grace_period` covers the
-  30 s shutdown deadline.
+- **`kn`** runs the edge (spec p1/10) on its one published port, `KN_DEV_HTTP_PORT`: clients use
+  the shell `http://localhost:8080/<slug>/…`, the issuer `http://localhost:8080/auth/<slug>` and
+  the API `http://localhost:8080/<slug>/api/…`. The issuer base has the path `/auth` (an issuer
+  base without a path takes its whole host, and no core route would answer there), so a tenant
+  slugged `auth` is unreachable. It is healthy once `/actuator/health/readiness` answers 200,
+  which needs the schema at head, core's and identity's outbox partitions loaded, the streams,
+  `KN_REVOCATIONS` and identity's buckets present, identity's settings loaded from core over the
+  loopback listener, and the edge's startup tasks done (its settings, tenants, route table,
+  policies, JWKS and revocation view). `stop_grace_period` covers the 30 s shutdown deadline.
 - **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
   `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.1.0}` with the same
   `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
   git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
-  `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: `kn`'s edge reaches it at
-  `KN_SHELL_URL`. For now it is in the profile `shell` (`docker compose --profile shell up
-  --build --wait`): kn-shell has no `v0.1.0` tag yet and `kn` does not run the edge yet.
+  `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: the edge in `kn` routes `/`,
+  `/ui/shell/**` and the `/{slug}/…` pages to it at `KN_SHELL_URL` with the `shell` header
+  profile (kn-core's `kn-shell` routes), and answers 502 `UPSTREAM_UNAVAILABLE` while it is down.
+- **The stack origin** (spec p1/11 X4): the shipped seed lists only `http://localhost:5173` (Vite)
+  in the SPA client `kelta-platform`'s redirect URIs and in `identity.cors.allowed-origins`.
+  `scripts/stack-origin.sh` adds the stack's origin to both through core's settings API, signed in
+  as the platform admin with the CLI client: run it once per stack after the admin has a password
+  it may keep (`NEW_PASSWORD` changes the dev password at that first sign-in; on the test stack,
+  after kn-acceptance's `identity-first-access.sh`). A rerun changes nothing.
 - Dev values only (passwords, encryption key, internal token, identity's RSA signing key
-  `JWK_SET` and `KN_IDENTITY_HASH_KEY`, an assertion public key whose private key nobody holds, so
-  signed-in routes and every identity route answer 401 until the edge joins). The issuer base
-  `KELTA_AUTH_ISSUER_URI` is the stack's own origin until then. `compose.yaml` never sets
-  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; only the test stack's override will. Ports bind to
-  127.0.0.1 and move with `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and `KN_DEV_NATS_PORT`.
-  These are compose variables, never read by a kn binary. kn-acceptance's `kn/platform/` suite
-  reads the streams through the published NATS port. Later slices add their services here.
+  `JWK_SET` and `KN_IDENTITY_HASH_KEY`, the edge's P-256 signing key
+  `compose/kn/edge-assertion-signing-key.test-only.pem`, mounted as the compose secret
+  `kn_edge_assertion_signing_key` for `KN_EDGE_ASSERTION_SIGNING_KEY_FILE`). No stack file sets
+  `KN_ASSERTION_PUBLIC_KEYS`: `kn serve` derives it, so core and identity trust the edge alone.
+  `compose.yaml` never sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; only the test stack's override
+  does. Ports bind to 127.0.0.1 and move with `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and
+  `KN_DEV_NATS_PORT`. These are compose variables, never read by a kn binary. kn-acceptance's
+  `kn/platform/` suite reads the streams through the published NATS port. Later slices add their
+  services here.
 
 ## Test stack (`compose.test.yaml`)
 
 `GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
-runs the dev stack behind **`test-edge`** (`tools/test-edge`, spec p1/09a §6): a test-only proxy
-that stands in for slice p1/10's edge until it lands, so kn-identity and kn-core get a signed
-`Kn-Assertion`. It is never deployed and never in `distribution.yaml`; its `README.md` lists what
-it does and does not do (no PATs, no revocation). Its CI is `.github/workflows/test-edge.yml`.
+runs the dev stack as kn-acceptance's `kn/` suites need it: the real edge in `kn serve` (spec
+p1/10; the test edge of spec p1/09a §6 is retired).
 
-- Clients use only the edge's port (`KN_TEST_EDGE_PORT`, default 8090): issuer
-  `http://localhost:8090/auth/<slug>`, API `http://localhost:8090/<slug>/api/…`.
-- The override adds `test-edge` and overrides `kn` (the issuer base, `KN_ASSERTION_PUBLIC_KEYS` =
-  the public half of the edge's well-known **test** signing key, and
-  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) and `kn-bootstrap` (the issuer base, and first access
-  by claim link, below). It needs the slice p1/09a build of `compose.yaml` (identity in `kn`, the
-  `kn-bootstrap` service).
+- Clients use the dev stack's one port, `KN_DEV_HTTP_PORT` (default 8080): shell
+  `http://localhost:8080/<slug>/…`, issuer `http://localhost:8080/auth/<slug>`, API
+  `http://localhost:8080/<slug>/api/…`. A second stack
+  next to the dev stack needs its own project name (`-p`) and its own three `KN_DEV_*_PORT`s.
+- The override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn` and gives the admin first
+  access by claim link on `kn-bootstrap` (below). It signs nothing and trusts no other key: core
+  and identity trust the edge alone, as on the dev stack.
 - **First access by claim link** (spec p1/09b Q9, X10): a bootstrap password must be changed at
   the first sign-in, so the suites cannot use one. The override runs `kn bootstrap
   --claim-link-out /tmp/kn-claim-link` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty: the admin
@@ -366,10 +413,15 @@ it does and does not do (no PATs, no revocation). Its CI is `.github/workflows/t
   `kn/platform/identity-refresh-client.sh` signs the stack admin in and adds a body-refresh copy
   of the SPA client to `identity.clients` through core's settings API, then prints
   `OIDC_REFRESH_CLIENT_ID` and `OIDC_REFRESH_REDIRECT_URI`. No stack file seeds a test client.
+- **The shell's origin** (spec p1/11 X4): after first access, `ADMIN_PASSWORD=<the admin's new
+  password> scripts/stack-origin.sh` (with the stack's `KN_DEV_HTTP_PORT`) adds the stack origin
+  to the SPA client and `identity.cors.allowed-origins`, as on the dev stack (above).
 - Only this override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml`, which small
-  installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge's
-  key and internal token match what `kn` trusts, and that the test stack's bootstrap writes a
-  claim link with the password variable empty; `kn.yml` runs on changes to either compose file.
+  installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge
+  signs with the dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key,
+  that the issuer base is under `/auth` on the one published port, that `kn-shell` is in the
+  default stack behind the edge, and that the test stack's bootstrap writes a claim link with the
+  password variable empty; `kn.yml` runs on changes to either compose file or `compose/kn/`.
 
 ## Cross-repo discipline
 

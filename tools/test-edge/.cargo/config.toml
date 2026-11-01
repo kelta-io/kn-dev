@@ -1,4 +1,0 @@
-[net]
-# kn-sdk-rust is a private git dependency: fetch with the git CLI so local credentials and CI's
-# url.insteadOf deploy-key rules apply.
-git-fetch-with-cli = true

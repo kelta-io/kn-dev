@@ -168,7 +168,9 @@ worker's port can act as any user (C22).
      when the user is missing or not `ACTIVE`, C24).
 - **Tests before slice 10.** Phase 1 tests that run before slice 10 lands sign with a test
   signer (`kn_service::assertion::testing::TestSigner`). The test lists its public key in
-  `KN_ASSERTION_PUBLIC_KEYS`.
+  `KN_ASSERTION_PUBLIC_KEYS`. (slice p1/10 wiring, 2026-11-01) Slice 10 has landed in `kn`:
+  `kn`'s tests and the kn-acceptance suites reach core through the edge with real access tokens;
+  a service's own integration tests still sign with the test signer.
 - Spec 01's bootstrap table gains a `KN_ASSERTION_PUBLIC_KEYS` row when this slice is built
   (§8). Slice 10 adds the signing key's bootstrap value.
 

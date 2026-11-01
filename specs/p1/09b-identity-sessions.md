@@ -87,6 +87,8 @@ Dependencies: 09a (sessions, codes, tokens, credentials, the tenant registry, th
 sweep), 06 (principals, lookup, `kn.inval.principal`), 05 (the outbox, the `kv` family,
 `KN_INVAL`, `KN_CONFIG`), 04 (settings), and slice 10 for the edge's view and the black-box
 edge checks. Until slice 10 lands, the Kelta Next suites run on 09a's test stack (09a §6).
+(slice p1/10 wiring, 2026-11-01) Slice 10 has landed in `kn serve`: the test stack is the dev
+stack with the real edge, and the test edge is retired.
 `specs/p1/README.md` lists only 09a and spike h (X16). (review 2026-11-01) Done in the review
 PR: the row lists 09a, 04, 05 and 06.
 

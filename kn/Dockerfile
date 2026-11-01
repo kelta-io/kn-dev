@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 #
 # The all-in-one `kn` image (spec p1/01, Q14): a static musl binary on distroless, no shell.
-# kn-sdk-rust and kn-core are private git dependencies: the build reads a GitHub token from the
-# BuildKit secret `github_token` and keeps it out of every layer.
+# The kn-* repos are private git dependencies (the Pingora fork is public): the build reads a
+# GitHub token from the BuildKit secret `github_token` and keeps it out of every layer.
 #
 #   GH_TOKEN=$(gh auth token) docker compose build              # from the repo root
 #   GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn kn/

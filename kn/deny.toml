@@ -7,6 +7,21 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+# Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.3, through kn-edge) and needs
+# a fork tag to clear; kn-edge's deny.toml lists the same entries for the same reasons. Remove an
+# entry with that bump. Nothing else may be ignored here.
+ignore = [
+    # zstd 0.13 / zstd-safe 7 in pingora-header-serde: pingora-proxy always depends on
+    # pingora-cache, which uses it to store cached headers. kn-edge never enables Pingora's cache,
+    # so no zstd context is ever created.
+    { id = "RUSTSEC-2026-0391", reason = "zstd via pingora-cache, which kn-edge never enables; fork bump pending" },
+    { id = "RUSTSEC-2026-0398", reason = "zstd-safe via pingora-cache, which kn-edge never enables; fork bump pending" },
+    { id = "RUSTSEC-2026-0403", reason = "zstd-safe via pingora-cache, which kn-edge never enables; fork bump pending" },
+    # Unmaintained, no fixed release: a derive macro (build time only) and the YAML parser behind
+    # Pingora's config file, which kn-edge never loads (the adapter builds ServerConf in code).
+    { id = "RUSTSEC-2024-0388", reason = "derivative: proc macro in pingora-core, build time only" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via pingora-core's serde_yaml; kn-edge loads no Pingora YAML" },
+]
 
 [licenses]
 version = 2
