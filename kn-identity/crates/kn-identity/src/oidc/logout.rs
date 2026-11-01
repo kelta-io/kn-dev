@@ -1,5 +1,5 @@
 //! End-session, `GET` or `POST I/connect/logout` (OIDC RP-Initiated Logout 1.0; spec p1/09b →
-//! End-session, R8–R11, C5–C8, Q12, Q19).
+//! End-session, R8–R11, C5–C8, Q12, Q19), and its sign-out confirmation (P4, C20).
 //!
 //! Every check runs before any effect: the request size, a repeated parameter, the
 //! `id_token_hint` (it must verify with the provider's keys, have `iss` = `I` and no `typ`
@@ -12,36 +12,54 @@
 //! those sessions' keys unconditionally, commit. The session cookie and the refresh cookie are
 //! cleared only when the session cookie holds an anonymous id or a session of the hint's `sub`
 //! (finding 12). The hint is a token: it is never logged.
+//!
+//! Without a hint nothing ends until the user confirms in this browser (RP-Initiated Logout §2):
+//! [`ask`] checks the post-logout URI (it needs a `client_id`, §3), stores a sign-out ticket
+//! `l.<sha256(ticket)>` in `KN_IDENTITY_TICKETS` bound to the browser's cookie (an anonymous id
+//! first when it has none) and answers the confirmation page. [`confirm`] (`POST
+//! I/connect/logout/confirm`) takes the ticket once, checks the binding and runs [`end`] for the
+//! browser's own cookie session only. The ticket is a `Secret<String>` from parsing on and the
+//! post's body is never logged.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, Uri};
 use axum::response::{IntoResponse, Response};
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::authorize::redirect_with;
 use super::refresh::RefreshCookie;
+use super::signin::origin_of;
 use crate::clients;
 use crate::keys::Typ;
-use crate::pages::security_headers;
+use crate::pages::{SignOutForm, security_headers};
+use crate::password::forced::TICKET_OVERHEAD_BYTES;
 use crate::session::{self, CookieSpec, CookieValue};
+use crate::settings::Values;
+use crate::store::kv::{Bucket, Expires, KvError};
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql;
+use crate::util::{random_token, sha256_hex};
 use crate::web::{AppState, Identity, TenantCtx, found, pairs, resolve, set_cookie, single, take_secret};
 
 /// The error texts: fixed, never a request value.
 const NOT_VALID: &str = "The sign-out request is not valid.";
-const NO_HINT: &str = "The sign-out request has no id_token_hint.";
 const BAD_HINT: &str = "The id_token_hint is not valid.";
 const BAD_CLIENT: &str = "The client_id does not match the id_token_hint.";
 const BAD_REDIRECT: &str = "The post-logout redirect URI is not allowed for this client.";
+const NO_CLIENT: &str = "A post-logout redirect URI without an id_token_hint needs a client_id.";
+const CONFIRM_INVALID: &str = "The sign-out request expired or is not valid.";
+const OTHER_BROWSER: &str = "This sign-out request belongs to another browser.";
 
 /// A checked end-session request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
-    /// The hint's `sub`.
+    /// The hint's `sub`; on a confirmation, the user of the browser's session cookie.
     pub user: Uuid,
     /// The hint's `sid`, when it names a browser session.
     pub sid: Option<Uuid>,
@@ -51,6 +69,56 @@ pub struct Request {
     pub redirect_uri: Option<String>,
     /// `state`.
     pub state: Option<String>,
+    /// The user confirmed a request without a hint (P4, C20).
+    pub confirmed: bool,
+}
+
+/// A sign-out ticket in `KN_IDENTITY_TICKETS` (`l.<sha256(ticket)>`; spec p1/09b → Sign-out
+/// confirmation): a checked request without a hint, waiting for the user. The ticket itself is
+/// never stored: only its hash names the key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignOutTicket {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// The SHA-256 of the browser's cookie: only that browser may confirm.
+    pub binding: String,
+    /// `client_id`, when sent.
+    pub client_id: Option<String>,
+    /// The checked `post_logout_redirect_uri`.
+    pub post_logout_redirect_uri: Option<String>,
+    /// `state`.
+    pub state: Option<String>,
+    /// The end.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for SignOutTicket {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// The key of a sign-out ticket: `l.<sha256(ticket)>`.
+pub fn sign_out_key(ticket: &str) -> String {
+    format!("l.{}", sha256_hex(ticket.as_bytes()))
+}
+
+/// A checked end-session request without a hint (P4, C20): what its sign-out ticket keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Unhinted {
+    client_id: Option<String>,
+    redirect_uri: Option<String>,
+    state: Option<String>,
+}
+
+/// What a checked end-session request asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Checked {
+    /// A valid hint: sign out now.
+    Hint(Request),
+    /// No hint: ask the user first.
+    Unhinted(Unhinted),
 }
 
 /// The hint's claims that end-session reads, once its signature, header and issuer checked.
@@ -91,10 +159,18 @@ pub fn verify_hint(keys: &crate::keys::SigningKeys, issuer: &str, hint: &str) ->
     Some(Hint { sub, sid, aud, azp })
 }
 
-/// The checks before any effect (spec 09b → End-session steps 1–5). `Err` is the error page's
-/// fixed text.
+/// Whether `client` may return to `uri` after a sign-out: a client of the issuer whose
+/// post-logout rule allows it. No client refuses every URI.
+fn post_logout_allowed(state: &Identity, client: Option<&str>, uri: &str) -> bool {
+    client
+        .and_then(|id| state.settings.platform().client(id))
+        .is_some_and(|c| clients::post_logout_allowed(&c, uri))
+}
+
+/// The checks before any effect (spec 09b → End-session steps 1–5; without a hint, Sign-out
+/// confirmation → Checks). `Err` is the error page's fixed text.
 /// `id_token_hint` leaves the parsed form as a [`Secret`] (review finding 6).
-fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) -> Result<Request, &'static str> {
+fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) -> Result<Checked, &'static str> {
     let mut names = BTreeSet::new();
     if !pairs.iter().all(|(name, _)| names.insert(name.as_str())) {
         return Err(NOT_VALID);
@@ -105,7 +181,21 @@ fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) ->
     let redirect_uri = one("post_logout_redirect_uri")?;
     let state_param = one("state")?;
     let Some(hint) = hint.filter(|h| !h.expose().is_empty()) else {
-        return Err(NO_HINT);
+        // P4, C20: nothing but the URI ties the request to a client, so the URI needs a
+        // `client_id` (RP-Initiated Logout §3). A `client_id` alone is not checked (§9 item 9).
+        if let Some(uri) = redirect_uri {
+            if client_id.is_none() {
+                return Err(NO_CLIENT);
+            }
+            if !post_logout_allowed(state, client_id, uri) {
+                return Err(BAD_REDIRECT);
+            }
+        }
+        return Ok(Checked::Unhinted(Unhinted {
+            client_id: client_id.map(str::to_owned),
+            redirect_uri: redirect_uri.map(str::to_owned),
+            state: state_param.map(str::to_owned),
+        }));
     };
     let hint = verify_hint(&state.keys, &ctx.issuer, hint.expose()).ok_or(BAD_HINT)?;
     let client = match client_id {
@@ -113,22 +203,19 @@ fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) ->
         Some(id) => Some(id.to_owned()),
         None => hint.azp.clone(),
     };
-    if let Some(uri) = redirect_uri {
-        let allowed = client
-            .as_deref()
-            .and_then(|id| state.settings.platform().client(id))
-            .is_some_and(|c| clients::post_logout_allowed(&c, uri));
-        if !allowed {
-            return Err(BAD_REDIRECT);
-        }
+    if let Some(uri) = redirect_uri
+        && !post_logout_allowed(state, client.as_deref(), uri)
+    {
+        return Err(BAD_REDIRECT);
     }
-    Ok(Request {
+    Ok(Checked::Hint(Request {
         user: hint.sub,
         sid: hint.sid,
         client_id: client,
         redirect_uri: redirect_uri.map(str::to_owned),
         state: state_param.map(str::to_owned),
-    })
+        confirmed: false,
+    }))
 }
 
 /// Whether end-session clears this browser's cookies: only when the session cookie holds an
@@ -157,7 +244,8 @@ pub struct Signed {
 /// of the hint's `sub`. The sessions to end are the hint's `sid` session (found by listing the
 /// user's keys, so a cross-site `POST` without the cookie still ends it) and the browser's own
 /// session when it is the same user's. Their grants are revoked (`sign-out`), their keys purged
-/// unconditionally before the commit (Q12, finding 7).
+/// unconditionally before the commit (Q12, finding 7). A confirmation (C20) has no `sid`: it
+/// ends the cookie session only.
 ///
 /// # Errors
 ///
@@ -227,6 +315,7 @@ pub async fn end(
         client_id = request.client_id.as_deref().unwrap_or_default(),
         sids = ?sids,
         grants,
+        confirmed = request.confirmed,
         "end-session completed"
     );
     if sessions > 0 {
@@ -259,6 +348,15 @@ pub async fn post(
     run(&state, &slug, &method, &uri, &headers, &body).await
 }
 
+fn cookie_spec(state: &Identity, ctx: &TenantCtx, values: &Values) -> CookieSpec {
+    CookieSpec::new(
+        &values.cookie_name(),
+        ctx.id(),
+        state.issuer.is_secure(),
+        values.same_site(),
+    )
+}
+
 async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: &HeaderMap, raw: &str) -> Response {
     let ctx = match resolve(state, headers, method, uri, slug) {
         Ok(ctx) => ctx,
@@ -268,26 +366,48 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     if raw.len() > values.max_request_bytes() {
         return state.pages.sign_out_error(NOT_VALID);
     }
-    let request = match check(state, &ctx, pairs(raw)) {
-        Ok(request) => request,
+    let checked = match check(state, &ctx, pairs(raw)) {
+        Ok(checked) => checked,
         Err(message) => return state.pages.sign_out_error(message),
     };
-    let spec = CookieSpec::new(
-        &values.cookie_name(),
-        ctx.id(),
-        state.issuer.is_secure(),
-        values.same_site(),
-    );
-    let cookie = session::read_cookie(headers, &spec.name).and_then(|v| session::parse(&v));
+    let spec = cookie_spec(state, &ctx, &values);
+    let raw_cookie = session::read_cookie(headers, &spec.name);
+    let request = match checked {
+        Checked::Hint(request) => request,
+        Checked::Unhinted(request) => return ask(state, &ctx, &values, &spec, raw_cookie, request).await,
+    };
+    let cookie = raw_cookie.as_deref().and_then(session::parse);
     if let Err(error) = end(state, &ctx, &request, cookie.as_ref()).await {
         tracing::warn!(tenant_id = %ctx.id(), user_id = %request.user, %error, "end-session did not finish");
         return state.pages.sign_out_unfinished();
     }
-    let mut response = match &request.redirect_uri {
+    let clear = clears_cookies(cookie.as_ref(), request.user);
+    finished(
+        state,
+        &ctx,
+        &spec,
+        request.redirect_uri.as_deref(),
+        request.state.as_deref(),
+        clear,
+    )
+}
+
+/// The answer of a finished sign-out: `302` to the post-logout URI with `state` added when sent,
+/// else the "Signed out" page; with `clear`, the session cookie and the refresh cookie are
+/// cleared.
+fn finished(
+    state: &Identity,
+    ctx: &TenantCtx,
+    spec: &CookieSpec,
+    redirect_uri: Option<&str>,
+    state_param: Option<&str>,
+    clear: bool,
+) -> Response {
+    let mut response = match redirect_uri {
         Some(target) => {
-            let location = match &request.state {
+            let location = match state_param {
                 Some(s) => redirect_with(target, &[("state", s)]),
-                None => target.clone(),
+                None => target.to_owned(),
             };
             let mut response = found(&location);
             security_headers(response.headers_mut());
@@ -295,11 +415,150 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         }
         None => state.pages.signed_out(),
     };
-    if clears_cookies(cookie.as_ref(), request.user) {
-        set_cookie(&mut response, &spec.set("", std::time::Duration::ZERO));
-        set_cookie(&mut response, &RefreshCookie::of(state, &ctx).clear());
+    if clear {
+        set_cookie(&mut response, &spec.set("", Duration::ZERO));
+        set_cookie(&mut response, &RefreshCookie::of(state, ctx).clear());
     }
     response
+}
+
+/// The sign-out confirmation (spec 09b → Sign-out confirmation, C20): stores the checked
+/// `request` as a sign-out ticket bound to this browser's cookie, a new anonymous id when it has
+/// none (as the sign-in form does), for the bucket's TTL, and answers the page. An anonymous
+/// cookie is set again for the ticket's lifetime; a session cookie is left as it is. Nothing
+/// ends here.
+async fn ask(
+    state: &Identity,
+    ctx: &TenantCtx,
+    values: &Values,
+    spec: &CookieSpec,
+    cookie: Option<String>,
+    request: Unhinted,
+) -> Response {
+    let ttl = values.pending_ttl();
+    let (cookie_value, anonymous) = match cookie.filter(|v| session::parse(v).is_some()) {
+        Some(value) => {
+            let anonymous = matches!(session::parse(&value), Some(CookieValue::Anonymous(_)));
+            (value, anonymous)
+        }
+        None => (random_token(), true),
+    };
+    let ticket = SignOutTicket {
+        tenant_id: ctx.id(),
+        binding: session::binding(&cookie_value),
+        client_id: request.client_id,
+        post_logout_redirect_uri: request.redirect_uri,
+        state: request.state,
+        expires_at: state.clock.now() + ttl,
+    };
+    let id = random_token();
+    let max_bytes = values.max_request_bytes() + TICKET_OVERHEAD_BYTES;
+    match state
+        .kv
+        .create(Bucket::Tickets, &sign_out_key(&id), &ticket, ttl, max_bytes)
+        .await
+    {
+        Ok(_) => {}
+        Err(KvError::TooLarge) => return state.pages.sign_out_error(NOT_VALID),
+        Err(_) => return state.pages.sign_out_unfinished(),
+    }
+    let action = ctx.path("/connect/logout/confirm");
+    let origin = ticket.post_logout_redirect_uri.as_deref().map(origin_of);
+    let form = SignOutForm {
+        action: &action,
+        logout_request: &id,
+    };
+    let mut response = state.pages.sign_out_confirm(&form, origin.as_deref());
+    if anonymous {
+        set_cookie(&mut response, &spec.set(&cookie_value, ttl));
+    }
+    response
+}
+
+/// `POST I/connect/logout/confirm` (spec 09b → Sign-out confirmation, C20). An unknown, used or
+/// expired ticket, or a browser whose cookie does not hash to the ticket's binding (a cross-site
+/// post carries no `SameSite=Lax` cookie), is the 400 error page and ends nothing. Otherwise the
+/// ticket is taken at the revision read, then [`end`] runs for the browser's own cookie session
+/// only (an anonymous cookie ends nothing), and both cookies are cleared. A KV or commit failure
+/// is `503`; the ticket is spent, so the user starts again.
+pub async fn confirm(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let ctx = match resolve(&state, &headers, &method, &uri, &slug) {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let values = state.settings.platform();
+    if body.len() > values.max_request_bytes() {
+        return state.pages.sign_out_error(NOT_VALID);
+    }
+    let mut fields = pairs(&body);
+    drop(body);
+    let ticket = take_secret(&mut fields, "logout_request");
+    drop(fields);
+    let key = match ticket {
+        Ok(Some(ticket)) if !ticket.expose().is_empty() => sign_out_key(ticket.expose()),
+        _ => return state.pages.sign_out_error(CONFIRM_INVALID),
+    };
+    let read = match state
+        .kv
+        .read::<SignOutTicket>(Bucket::Tickets, &key, state.clock.now())
+        .await
+    {
+        Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
+        Ok(_) => return state.pages.sign_out_error(CONFIRM_INVALID),
+        Err(_) => return state.pages.sign_out_unfinished(),
+    };
+    let spec = cookie_spec(&state, &ctx, &values);
+    let raw_cookie = session::read_cookie(&headers, &spec.name);
+    if raw_cookie.as_deref().map(session::binding).as_deref() != Some(read.value.binding.as_str()) {
+        return state.pages.sign_out_error(OTHER_BROWSER);
+    }
+    match state.kv.take(Bucket::Tickets, &key, read.revision).await {
+        Ok(()) => {}
+        Err(KvError::Conflict) => return state.pages.sign_out_error(CONFIRM_INVALID),
+        Err(_) => return state.pages.sign_out_unfinished(),
+    }
+    let ticket = read.value;
+    let cookie = raw_cookie.as_deref().and_then(session::parse);
+    if let Some(CookieValue::Session { user, .. }) = &cookie {
+        let request = Request {
+            user: *user,
+            sid: None,
+            client_id: ticket.client_id.clone(),
+            redirect_uri: ticket.post_logout_redirect_uri.clone(),
+            state: ticket.state.clone(),
+            confirmed: true,
+        };
+        if let Err(error) = end(&state, &ctx, &request, cookie.as_ref()).await {
+            tracing::warn!(tenant_id = %ctx.id(), user_id = %user, %error, "end-session did not finish");
+            return state.pages.sign_out_unfinished();
+        }
+    } else {
+        // An anonymous cookie: no session to end.
+        tracing::info!(
+            target: "security",
+            action = "end_session.completed",
+            tenant_id = %ctx.id(),
+            client_id = ticket.client_id.as_deref().unwrap_or_default(),
+            grants = 0_usize,
+            confirmed = true,
+            "end-session completed"
+        );
+    }
+    finished(
+        &state,
+        &ctx,
+        &spec,
+        ticket.post_logout_redirect_uri.as_deref(),
+        ticket.state.as_deref(),
+        true,
+    )
 }
 
 #[cfg(test)]
@@ -500,7 +759,8 @@ mod tests {
     }
 
     /// R10, R11, C7: every refusal is the 400 "Sign-out error" page with no `Location`, decided
-    /// before any effect (the pool here never connects).
+    /// before any effect (the pool here never connects). A missing hint is no longer one (P4,
+    /// C20) unless its post-logout URI has no `client_id`.
     #[tokio::test]
     async fn errors_are_pages_never_redirects() {
         let h = harness(lazy_db()).await;
@@ -530,7 +790,8 @@ mod tests {
                 .finish()
         };
         let cases: Vec<(&str, String)> = vec![
-            ("no hint", query(&[("post_logout_redirect_uri", target)])),
+            // P4: without a hint a post-logout URI needs a client_id (C20).
+            ("no hint, no client_id", query(&[("post_logout_redirect_uri", target)])),
             (
                 "access token",
                 query(&[("id_token_hint", &access), ("post_logout_redirect_uri", target)]),
@@ -600,6 +861,327 @@ mod tests {
                 );
             }
         }
+        served.stop().await;
+    }
+
+    /// A case of a table test: its name or method, its parameters, and what it expects.
+    type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str);
+
+    fn encoded(pairs: &[(&str, &str)]) -> String {
+        form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish()
+    }
+
+    fn set_cookies(headers: &axum::http::HeaderMap) -> Vec<String> {
+        headers
+            .get_all("set-cookie")
+            .iter()
+            .map(|v| v.to_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// The hidden `logout_request` of a confirmation page.
+    fn ticket_of(body: &str) -> String {
+        let marker = r#"name="logout_request" value=""#;
+        let start = body.find(marker).unwrap() + marker.len();
+        body[start..start + body[start..].find('"').unwrap()].to_owned()
+    }
+
+    /// End-session of `slug` by `method`, with `cookie` (`name=value`) when given.
+    async fn end_session(
+        h: &crate::testing::Harness,
+        served: &Served,
+        tenant: Uuid,
+        method: &str,
+        pairs: &[(&str, &str)],
+        cookie: Option<&str>,
+    ) -> (u16, axum::http::HeaderMap, String) {
+        let headers: Vec<(&str, String)> = cookie.map(|c| ("cookie", c.to_owned())).into_iter().collect();
+        if method == "GET" {
+            let path = format!("/acme/connect/logout?{}", encoded(pairs));
+            h.call_with(served, tenant, "GET", &path, &headers, None).await
+        } else {
+            let body = ("application/x-www-form-urlencoded", encoded(pairs));
+            h.call_with(served, tenant, "POST", "/acme/connect/logout", &headers, Some(body))
+                .await
+        }
+    }
+
+    /// `POST <slug>/connect/logout/confirm` with `body`, and `cookie` when given.
+    async fn confirm_with(
+        h: &crate::testing::Harness,
+        served: &Served,
+        (tenant, slug): (Uuid, &str),
+        body: String,
+        cookie: Option<&str>,
+    ) -> (u16, axum::http::HeaderMap, String) {
+        let headers: Vec<(&str, String)> = cookie.map(|c| ("cookie", c.to_owned())).into_iter().collect();
+        let path = format!("/{slug}/connect/logout/confirm");
+        let body = ("application/x-www-form-urlencoded", body);
+        h.call_with(served, tenant, "POST", &path, &headers, Some(body)).await
+    }
+
+    fn assert_error_page(answer: &(u16, axum::http::HeaderMap, String), text: &str, name: &str) {
+        let (status, headers, body) = answer;
+        assert_eq!(*status, 400, "{name}: {body}");
+        assert!(headers.get("location").is_none(), "{name}");
+        assert!(headers.get("set-cookie").is_none(), "{name}");
+        assert!(body.contains("<title>Sign-out error</title>"), "{name}");
+        assert!(body.contains(&format!(r#"<p id="error">{text}</p>"#)), "{name}: {body}");
+    }
+
+    /// P4, C20: without a hint, end-session answers the confirmation: `200`, its title and
+    /// question, one form posting the ticket to `I/connect/logout/confirm` and no cancel control.
+    /// It carries 09a's security headers with `form-action 'self'` (plus the checked post-logout
+    /// URI's origin when the confirmation redirects there, finding 15) and `frame-ancestors
+    /// 'none'`. No request value reaches the page; the ticket keeps them, under `l.<sha256>`. A
+    /// browser without the tenant's cookie gets an anonymous id for the ticket's lifetime.
+    #[tokio::test]
+    async fn confirmation_page_headers() {
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let target = "http://localhost:5173/acme/login";
+        let state_marker = "marker-state-0909";
+        let ttl = h.state.settings.platform().pending_ttl().as_secs();
+        let cases: [Case<'_>; 3] = [
+            ("GET", vec![], "form-action 'self'"),
+            ("POST", vec![("state", state_marker)], "form-action 'self'"),
+            (
+                "GET",
+                vec![
+                    ("client_id", "kelta-platform"),
+                    ("post_logout_redirect_uri", target),
+                    ("state", state_marker),
+                    ("ui_locales", "en"),
+                    ("logout_hint", "ada"),
+                ],
+                "form-action 'self' http://localhost:5173",
+            ),
+        ];
+        for (n, (method, pairs, form_action)) in cases.iter().enumerate() {
+            let (status, headers, body) = end_session(&h, &served, tenant, method, pairs, None).await;
+            assert_eq!(status, 200, "{method} {pairs:?}: {body}");
+            let csp = headers["content-security-policy"].to_str().unwrap();
+            assert!(csp.starts_with("default-src 'none';"), "{csp}");
+            assert!(csp.ends_with(form_action), "{csp}");
+            assert!(
+                csp.contains("frame-ancestors 'none'") && csp.contains("base-uri 'none'"),
+                "{csp}"
+            );
+            assert!(csp.contains("script-src 'none'"), "{csp}");
+            assert_eq!(headers["x-content-type-options"], "nosniff");
+            assert_eq!(headers["referrer-policy"], "no-referrer");
+            assert_eq!(headers["cache-control"], "no-store");
+            assert!(headers.get("location").is_none());
+            for needle in [
+                "<title>Sign out — Kelta Platform</title>",
+                r#"<p id="message">Do you want to sign out?</p>"#,
+                r#"<form method="post" action="&#x2f;acme&#x2f;connect&#x2f;logout&#x2f;confirm">"#,
+                r#"<input type="hidden" name="logout_request" value=""#,
+                r#"<button id="submit" type="submit" class="btn-primary">Sign out</button>"#,
+            ] {
+                assert!(body.contains(needle), "missing {needle}: {body}");
+            }
+            assert_eq!(body.matches("<form").count(), 1);
+            assert_eq!(body.matches("<button").count(), 1, "no cancel control");
+            assert!(!body.contains(state_marker) && !body.contains("localhost"), "{body}");
+
+            let cookies = set_cookies(&headers);
+            assert_eq!(cookies.len(), 1, "{cookies:?}");
+            let (pair, attributes) = cookies[0].split_once(';').unwrap();
+            let (name, value) = pair.split_once('=').unwrap();
+            assert_eq!(name, format!("__Host-kelta_auth_session-{tenant}"));
+            assert!(
+                matches!(session::parse(value), Some(CookieValue::Anonymous(_))),
+                "{value}"
+            );
+            assert!(attributes.contains(&format!("Max-Age={ttl};")), "{attributes}");
+
+            assert_eq!(h.kv.len(Bucket::Tickets), n + 1);
+            let stored = h
+                .state
+                .kv
+                .read::<SignOutTicket>(Bucket::Tickets, &sign_out_key(&ticket_of(&body)), h.state.clock.now())
+                .await
+                .unwrap()
+                .unwrap()
+                .value;
+            assert_eq!(stored.tenant_id, tenant);
+            assert_eq!(stored.binding, session::binding(value));
+            let param = |name: &str| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned());
+            assert_eq!(stored.client_id, param("client_id"));
+            assert_eq!(stored.post_logout_redirect_uri, param("post_logout_redirect_uri"));
+            assert_eq!(stored.state, param("state"));
+        }
+        served.stop().await;
+    }
+
+    /// P4, C20: only the browser the page was answered to may confirm. No cookie (a cross-site
+    /// post carries no `SameSite=Lax` cookie), another browser's cookie, an unknown ticket and
+    /// another tenant's issuer are the 400 error page and spend nothing. The right cookie signs
+    /// out (an anonymous one ends nothing) and clears both cookies; the ticket is single use. A
+    /// browser that already has an anonymous id keeps it.
+    #[tokio::test]
+    async fn confirm_needs_the_browser_binding() {
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let beta = h.tenant("beta").await;
+        let served = Served::start(h.state.clone()).await;
+        let acme = (tenant, "acme");
+        let name = format!("__Host-kelta_auth_session-{tenant}");
+        let (status, headers, body) = end_session(&h, &served, tenant, "GET", &[], None).await;
+        assert_eq!(status, 200, "{body}");
+        let cookie = set_cookies(&headers)[0].split(';').next().unwrap().to_owned();
+        let ticket = ticket_of(&body);
+        let posted = || encoded(&[("logout_request", ticket.as_str())]);
+
+        let other = format!("{name}={}", crate::util::random_token());
+        for (case, answer, text) in [
+            (
+                "no cookie",
+                confirm_with(&h, &served, acme, posted(), None).await,
+                OTHER_BROWSER,
+            ),
+            (
+                "another browser",
+                confirm_with(&h, &served, acme, posted(), Some(&other)).await,
+                OTHER_BROWSER,
+            ),
+            (
+                "unknown ticket",
+                confirm_with(
+                    &h,
+                    &served,
+                    acme,
+                    encoded(&[("logout_request", &crate::util::random_token())]),
+                    Some(&cookie),
+                )
+                .await,
+                CONFIRM_INVALID,
+            ),
+            (
+                "no ticket",
+                confirm_with(&h, &served, acme, String::new(), Some(&cookie)).await,
+                CONFIRM_INVALID,
+            ),
+            (
+                "repeated",
+                confirm_with(
+                    &h,
+                    &served,
+                    acme,
+                    encoded(&[("logout_request", ticket.as_str()), ("logout_request", "x")]),
+                    Some(&cookie),
+                )
+                .await,
+                CONFIRM_INVALID,
+            ),
+            (
+                "another tenant",
+                confirm_with(&h, &served, (beta, "beta"), posted(), Some(&cookie)).await,
+                CONFIRM_INVALID,
+            ),
+        ] {
+            assert_error_page(&answer, text, case);
+            assert!(!answer.2.contains(&ticket), "{case}: no request value on the page");
+        }
+        assert_eq!(h.kv.len(Bucket::Tickets), 1, "nothing spent");
+
+        let (status, headers, body) = confirm_with(&h, &served, acme, posted(), Some(&cookie)).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("<title>Signed out — Kelta Platform</title>"));
+        let cleared = set_cookies(&headers);
+        assert_eq!(cleared.len(), 2, "{cleared:?}");
+        assert!(cleared[0].starts_with(&format!("{name}=;")) && cleared[0].contains("Max-Age=0"));
+        assert!(cleared[1].starts_with("__Secure-kn_rt=;") && cleared[1].contains("Max-Age=0"));
+        assert_eq!(h.kv.len(Bucket::Tickets), 0);
+        let again = confirm_with(&h, &served, acme, posted(), Some(&cookie)).await;
+        assert_error_page(&again, CONFIRM_INVALID, "spent");
+
+        // A browser with an anonymous id keeps it: the ticket binds that id, set again for the
+        // ticket's lifetime.
+        let (status, headers, body) = end_session(&h, &served, tenant, "POST", &[], Some(&cookie)).await;
+        assert_eq!(status, 200, "{body}");
+        let set = set_cookies(&headers);
+        assert_eq!(set.len(), 1);
+        assert!(set[0].starts_with(&format!("{cookie};")), "{set:?}");
+        let ticket = ticket_of(&body);
+        let (status, ..) = confirm_with(
+            &h,
+            &served,
+            acme,
+            encoded(&[("logout_request", &ticket)]),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(status, 200);
+        served.stop().await;
+    }
+
+    /// P4, C20 (RP-Initiated Logout §3): without a hint, a post-logout URI needs a `client_id` of
+    /// a client whose post-logout rule allows it. Each refusal is the 400 page, stores no ticket
+    /// and sets no cookie. A `client_id` alone is not checked. An allowed URI is where the
+    /// confirmation returns, with `state`.
+    #[tokio::test]
+    async fn post_logout_uri_without_hint_needs_client_id() {
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let target = "http://localhost:5173/acme/login";
+        let refused: [Case<'_>; 4] = [
+            ("no client_id", vec![("post_logout_redirect_uri", target)], NO_CLIENT),
+            (
+                "unknown client",
+                vec![("client_id", "nobody"), ("post_logout_redirect_uri", target)],
+                BAD_REDIRECT,
+            ),
+            (
+                "no rule",
+                vec![
+                    ("client_id", "kelta-cli"),
+                    ("post_logout_redirect_uri", "http://127.0.0.1:8400/acme/auth/callback"),
+                ],
+                BAD_REDIRECT,
+            ),
+            (
+                "another origin",
+                vec![
+                    ("client_id", "kelta-platform"),
+                    ("post_logout_redirect_uri", "https://evil.test/acme/login"),
+                    ("state", "s1"),
+                ],
+                BAD_REDIRECT,
+            ),
+        ];
+        for (case, pairs, text) in &refused {
+            for method in ["GET", "POST"] {
+                let answer = end_session(&h, &served, tenant, method, pairs, None).await;
+                assert_error_page(&answer, text, &format!("{case} {method}"));
+            }
+        }
+        assert_eq!(h.kv.len(Bucket::Tickets), 0, "no ticket for a refusal");
+
+        let (status, _, body) = end_session(&h, &served, tenant, "GET", &[("client_id", "nobody")], None).await;
+        assert_eq!(status, 200, "a client_id alone is not checked: {body}");
+        assert!(body.contains("Do you want to sign out?"));
+
+        let pairs = [
+            ("client_id", "kelta-platform"),
+            ("post_logout_redirect_uri", target),
+            ("state", "s1"),
+        ];
+        let (status, headers, body) = end_session(&h, &served, tenant, "POST", &pairs, None).await;
+        assert_eq!(status, 200, "{body}");
+        let cookie = set_cookies(&headers)[0].split(';').next().unwrap().to_owned();
+        let posted = encoded(&[("logout_request", &ticket_of(&body))]);
+        let (status, headers, body) = confirm_with(&h, &served, (tenant, "acme"), posted, Some(&cookie)).await;
+        assert_eq!(status, 302, "{body}");
+        assert_eq!(headers["location"], format!("{target}?state=s1"));
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(headers["referrer-policy"], "no-referrer");
+        assert_eq!(set_cookies(&headers).len(), 2, "both cookies cleared");
         served.stop().await;
     }
 }

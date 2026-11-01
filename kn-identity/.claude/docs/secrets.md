@@ -11,14 +11,15 @@ use, and reaches no log line, trace attribute, metric label, error, snapshot, co
   `code_verifier`; a client secret in a request; the claim token (the mint's `url`, the claim
   form's field and post); the issued access and ID tokens; `id_token_hint`; (spec p1/09b)
   `currentPassword`, `newPassword` and `confirmPassword` of both password changes, the change
-  ticket (`change_request`), the bearer token of `POST I/auth/password/change`, and the refresh
-  cookie's value.
+  ticket (`change_request`), the bearer token of `POST I/auth/password/change`, the refresh
+  cookie's value, and (P4) the sign-out ticket (`logout_request`).
 
 The bodies of `POST I/login`, `I/claim`, `I/oauth2/token`, `I/oauth2/revoke`,
-`I/auth/direct-login`, `I/auth/password/change` and `I/change-password`, and the body and query
+`I/auth/direct-login`, `I/auth/password/change`, `I/change-password` and
+`I/connect/logout/confirm`, and the body and query
 string of `I/connect/logout` (the `id_token_hint`, spec p1/09b X19), are never logged or
 traced; no span records a query string or a cookie. A ticket is stored only as its hash (the
-key `t.<sha256(ticket)>`); the parsed bodies (`password::change::ChangeBody`,
+key `t.<sha256(ticket)>` or `l.<sha256(ticket)>`); the parsed bodies (`password::change::ChangeBody`,
 `password::forced::ForcedForm`) hold every password as a `Secret<String>`. The mint response exposes the
 token in one place (the response writer).
 
@@ -26,13 +27,15 @@ token in one place (the response writer).
 `web::take_secret(&mut pairs, name)` moves every value of `name` out of the form into a
 `Secret<String>` and refuses a repeat, so no plain `String` of the token outlives parsing and
 no later lookup of the form reaches it. It takes `refresh_token` (token endpoint), `token`
-(revocation endpoint) and `id_token_hint` (end-session); the raw body is dropped right after
+(revocation endpoint), `id_token_hint` (end-session) and `logout_request` (the sign-out
+confirmation); the raw body is dropped right after
 parsing.
 
 Tests that hold this list: `it::full_flow_and_no_secret_reaches_tracing` (every tracing event of
 a sign-in, token, userinfo, claim and direct login, at TRACE), `it::logout::end_session_logs_no_hint`
 (end-session by `GET` and `POST`), `it::secrets::new_route_bodies_are_not_logged` (marker values
-through the refresh grant, revocation, end-session and both password changes),
+through the refresh grant, revocation, end-session, the sign-out confirmation and both password
+changes),
 `it::secrets::refresh_cookie_is_not_logged`, `store::tests::passwords_and_ticket_have_no_serialize`
 (a compile-time check that the secrets and the bodies holding them have no `Serialize`),
 kn-identity-admin's

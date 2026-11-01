@@ -46,7 +46,7 @@ compile next to them: a broken import fails that one instead of passing the othe
 | Refresh, step 9 | `refresh::run` | `refresh_token_for_update`, the re-check (revoked, rotated, and the idle and family expiry on the database clock), then `rotate`, or a reuse revoke when a concurrent rotation won (`refresh.md`) |
 | Refresh, steps 6 and 8 | `refresh::revoke_in_own_tx` | the revoke procedure, in a transaction of its own (`refresh-reuse`, `user-inactive`, `tenant-inactive`) |
 | Revocation endpoint | `revocation::run` → `revoke_in_own_tx` | the revoke procedure (`client-revoke`) |
-| End-session | `logout::end` | the session listing, the revoke by `sid`, the purges, the commit (`sessions.md`) |
+| End-session, and its confirmation without a hint (C20: the cookie session's user, no `sid`) | `logout::end` | the session listing, the revoke by `sid`, the purges, the commit (`sessions.md`) |
 | Self-service password change | `password::change` | the caller's grant re-read (`sql::grant_is_live`, revoked since: `401`), the guarded write, the revoke of every grant but the caller's, every session purge (`passwords.md`) |
 | Forced change at sign-in | `password::forced` | the guarded write, the ticket, the revoke of every grant, every session purge, the new session (`session::create`) |
 | Sweeps | `sweeps::end_user` | the revoke by `User` or `UserCreatedBefore`, the purges (`sessions.md`) |

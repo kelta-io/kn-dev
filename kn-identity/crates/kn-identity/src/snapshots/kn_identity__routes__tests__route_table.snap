@@ -18,6 +18,7 @@ POST /{slug}/oauth2/token
 POST /{slug}/oauth2/revoke
 GET /{slug}/connect/logout
 POST /{slug}/connect/logout
+POST /{slug}/connect/logout/confirm
 GET /{slug}/userinfo
 POST /{slug}/userinfo
 POST /{slug}/auth/direct-login

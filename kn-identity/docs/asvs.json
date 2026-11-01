@@ -653,7 +653,8 @@
       "id": "V3.4.6",
       "tests": [
         "kn-identity::pages::tests::seeded_template_renders_todays_markup",
-        "kn-identity::pages::tests::every_page_sends_the_security_headers"
+        "kn-identity::pages::tests::every_page_sends_the_security_headers",
+        "kn-identity::oidc::logout::tests::confirmation_page_headers"
       ],
       "note": "frame-ancestors 'none' on every HTML page; JSON answers and redirects render nothing to frame."
     },
@@ -663,9 +664,10 @@
         "kn-identity::store::kv::tests::pending_request_taken_once",
         "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
         "kn-identity::it::claim_link_mint_redeem_once",
-        "kn-identity::oidc::token::tests::client_secret_basic_and_post"
+        "kn-identity::oidc::token::tests::client_secret_basic_and_post",
+        "kn-identity::oidc::logout::tests::confirm_needs_the_browser_binding"
       ],
-      "note": "The sign-in post carries the auth_request id of a stored single-use pending request bound to the browser's anonymous id; the claim post carries the claim token; the token endpoint and the mint route authenticate the client or a bearer token; the session cookie is SameSite."
+      "note": "The sign-in post carries the auth_request id of a stored single-use pending request bound to the browser's anonymous id; the sign-out confirmation's post carries a single-use sign-out ticket bound the same way to the browser's cookie (09b C20); the claim post carries the claim token; the token endpoint and the mint route authenticate the client or a bearer token; the session cookie is SameSite."
     },
     {
       "id": "V3.5.2",
@@ -1065,6 +1067,7 @@
         "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant",
         "kn-identity::it::logout::redemption_racing_sign_out_leaves_no_live_grant",
         "kn-identity::it::logout::sign_out_wins_over_a_concurrent_touch",
+        "kn-identity::it::logout::confirm_ends_only_the_cookie_session",
         "kn-identity::session::tests::touch_never_recreates_a_purged_session",
         "kn-identity::it::revoke::revoking_an_access_token_ends_its_grant",
         "kn-identity::it::revoke::markers_cover_every_live_access_token"
@@ -1447,9 +1450,13 @@
         "kn-identity::oidc::logout::tests::access_token_hint_is_refused",
         "kn-identity::oidc::logout::tests::errors_are_pages_never_redirects",
         "kn-identity::oidc::logout::tests::cookie_session_of_another_user_is_kept",
-        "kn-identity::it::logout::another_users_hint_keeps_this_browsers_session"
+        "kn-identity::it::logout::another_users_hint_keeps_this_browsers_session",
+        "kn-identity::oidc::logout::tests::confirmation_page_headers",
+        "kn-identity::oidc::logout::tests::confirm_needs_the_browser_binding",
+        "kn-identity::oidc::logout::tests::post_logout_uri_without_hint_needs_client_id",
+        "kn-identity::it::logout::confirm_ends_only_the_cookie_session"
       ],
-      "note": "end-session needs an id_token_hint signed with the tenant's keys (iss = I, not an access token); without a valid one it signs nobody out and shows an error page. A hint ends its own user's session only, and leaves another user's cookie alone (09b R10, C6, finding 12). The OpenID RP-Initiated Logout plan runs nightly (.claude/docs/conformance.md)."
+      "note": "end-session signs out at once only with an id_token_hint signed with the tenant's keys (iss = I, not an access token); a bad hint signs nobody out and shows an error page. A hint ends its own user's session only, and leaves another user's cookie alone (09b R10, C6, finding 12). Without a hint it ends nothing until the user confirms: the confirmation page (frame-ancestors 'none') posts a single-use ticket bound to this browser's cookie, and only that browser's own session ends; a post-logout URI without a hint needs a client_id whose rule allows it (09b P4, C20). The OpenID RP-Initiated Logout plan runs nightly (.claude/docs/conformance.md)."
     },
     {
       "id": "V10.7.1",

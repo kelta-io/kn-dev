@@ -10,12 +10,17 @@ never a raw id, code or token. `kn migrate`'s `provision-identity-buckets` step 
 | `KN_IDENTITY_PENDING` | `p.<sha256(request id)>` | `identity.authorize.pending-ttl-seconds` | 3600 s | 64 MiB |
 | `KN_IDENTITY_CODES` | `c.<sha256(code)>` | 300 s issued; the client's longest token lifetime once redeemed | 86400 s | 64 MiB |
 | `KN_IDENTITY_SESSIONS` | `u.<tenantId>.<userId>.<sha256(id)>` | `identity.session.max-age-seconds` | 2592000 s | 256 MiB |
-| `KN_IDENTITY_TICKETS` | `t.<sha256(ticket)>` | `identity.authorize.pending-ttl-seconds` | 3600 s | 64 MiB |
+| `KN_IDENTITY_TICKETS` | `t.<sha256(ticket)>` (change), `l.<sha256(ticket)>` (sign-out) | `identity.authorize.pending-ttl-seconds` | 3600 s | 64 MiB |
 
 A ticket (spec p1/09b → Forced change at sign-in) holds the tenant, the user, the login, the
 pending request its sign-in took, the browser binding and `expiresAt`; it is taken (purged at
 the revision read) in the transaction of the change, after the guarded write. Its size bound is
 `identity.authorize.max-request-bytes` plus the pending and ticket overheads.
+
+A sign-out ticket (spec p1/09b → Sign-out confirmation, P4/C20) holds the tenant, the browser
+binding, `client_id`, the checked post-logout URI, `state` and `expiresAt`; the confirmation's
+post takes it at the revision read before it ends the browser's session. Its size bound is
+`identity.authorize.max-request-bytes` plus the ticket overhead.
 
 `max_bytes` is the default of `identity.stream.<slug>.max-bytes`. The migrate step uses the
 defaults in Phase 1: kn-identity's definitions are not yet installable into core's settings

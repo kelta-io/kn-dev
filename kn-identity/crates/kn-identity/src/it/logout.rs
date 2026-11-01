@@ -215,6 +215,131 @@ async fn end_session_clears_it_only_with_the_session_cookie(pool: PgPoolOptions,
     }
 }
 
+/// The hidden `logout_request` of a sign-out confirmation.
+fn logout_request_of(page: &Answer) -> String {
+    let marker = r#"name="logout_request" value=""#;
+    let start = page.body.find(marker).unwrap() + marker.len();
+    page.body[start..start + page.body[start..].find('"').unwrap()].to_owned()
+}
+
+impl Stack {
+    /// `POST I/connect/logout/confirm` with `jar`'s cookies; the jar takes the answer's cookies.
+    async fn confirm_sign_out(&self, jar: &mut Jar, ticket: &str) -> Answer {
+        let body = form_urlencoded::Serializer::new(String::new())
+            .append_pair("logout_request", ticket)
+            .finish();
+        let answer = self
+            .send(
+                "POST",
+                &format!("/{SLUG}/connect/logout/confirm"),
+                None,
+                &[("cookie", jar.header())],
+                Some(("application/x-www-form-urlencoded", body)),
+            )
+            .await;
+        jar.take(&answer);
+        answer
+    }
+}
+
+/// `identity_logout::it::confirm_ends_only_the_cookie_session` (P4, C20): end-session without a
+/// hint ends nothing until this browser confirms. The confirmation then ends only the browser's
+/// own session (its grant revoked, `sign-out`; its key purged), keeps the user's other device,
+/// clears both cookies and returns to the post-logout URI with `state`; the ticket is single
+/// use. A KV failure in the effect answers `503`, ends nothing and spends the ticket. An
+/// anonymous browser's confirmation ends nothing and still succeeds.
+#[sqlx::test(migrations = false)]
+async fn confirm_ends_only_the_cookie_session(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let (mut laptop, mut phone) = (Jar::default(), Jar::default());
+    let (here, mut here_refresh) = s.tokens(&mut laptop, "ada@example.test").await;
+    let (there, _) = s.tokens(&mut phone, "ada@example.test").await;
+    let laptop_key = s.session_key_of(ada.user_id, &laptop);
+    let phone_key = s.session_key_of(ada.user_id, &phone);
+
+    let page = s
+        .end_session(
+            &mut laptop,
+            "GET",
+            &[
+                ("client_id", CLIENT),
+                ("post_logout_redirect_uri", SIGNED_OUT_TO),
+                ("state", "xyz"),
+            ],
+        )
+        .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(page.body.contains("Do you want to sign out?"));
+    assert!(set_cookies(&page).is_empty(), "a session cookie is left as it is");
+    assert_eq!(s.live_grants(ada.user_id).await, 2, "asking ends nothing");
+    assert!(s.has_session(&laptop_key).await);
+    assert_eq!(s.userinfo(&access_token(&here)).await.status, 200);
+
+    let ticket = logout_request_of(&page);
+    let done = s.confirm_sign_out(&mut laptop, &ticket).await;
+    assert_eq!(done.status, 302, "{}", done.body);
+    assert_eq!(done.location(), format!("{SIGNED_OUT_TO}?state=xyz"));
+    let cookies = set_cookies(&done);
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with(&format!("{}=;", session_cookie_name(&s))) && c.contains("Max-Age=0")),
+        "{cookies:?}"
+    );
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with("__Secure-kn_rt=;") && c.contains("Max-Age=0")),
+        "{cookies:?}"
+    );
+    assert!(!s.has_session(&laptop_key).await, "this browser's session ended");
+    assert_eq!(s.userinfo(&access_token(&here)).await.status, 401);
+    assert_eq!(s.refresh(&mut here_refresh).await.json()["error"], "invalid_grant");
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["sign-out"]);
+    assert!(s.has_session(&phone_key).await, "the other device keeps its session");
+    assert_eq!(s.userinfo(&access_token(&there)).await.status, 200);
+    assert_eq!(s.live_grants(ada.user_id).await, 1);
+    assert!(s.authorize(&mut phone).await.location().starts_with(REDIRECT));
+    assert!(
+        s.authorize(&mut laptop)
+            .await
+            .location()
+            .starts_with(&format!("{ISSUER_BASE}/{SLUG}/login")),
+        "R9: this browser signs in again"
+    );
+    let spent = s.confirm_sign_out(&mut Jar(laptop.0.clone()), &ticket).await;
+    assert_eq!(spent.status, 400, "{}", spent.body);
+    assert!(spent.body.contains("<title>Sign-out error</title>"));
+
+    // A KV failure in the effect: 503, nothing ended, the ticket spent.
+    let page = s.end_session(&mut phone, "POST", &[]).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    let ticket = logout_request_of(&page);
+    s.h.kv.set_failing_session_purges(true);
+    let failed = s.confirm_sign_out(&mut phone, &ticket).await;
+    s.h.kv.set_failing_session_purges(false);
+    assert_eq!(failed.status, 503, "{}", failed.body);
+    assert!(failed.body.contains("Sign-out did not finish. Try again."));
+    assert!(set_cookies(&failed).is_empty());
+    assert!(s.has_session(&phone_key).await);
+    assert_eq!(s.live_grants(ada.user_id).await, 1, "the revocation rolled back");
+    let retried = s.confirm_sign_out(&mut phone, &ticket).await;
+    assert_eq!(retried.status, 400, "the ticket is spent: {}", retried.body);
+
+    // An anonymous browser: the confirmation ends nothing and still signs out.
+    let mut anonymous = Jar::default();
+    let page = s.end_session(&mut anonymous, "GET", &[("state", "s")]).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert_eq!(anonymous.0.len(), 1, "an anonymous id first");
+    let done = s.confirm_sign_out(&mut anonymous, &logout_request_of(&page)).await;
+    assert_eq!(done.status, 200, "{}", done.body);
+    assert!(done.body.contains("You are signed out."));
+    assert!(anonymous.0.is_empty(), "both cookies cleared");
+    assert_eq!(s.live_grants(ada.user_id).await, 1);
+    assert!(s.has_session(&phone_key).await);
+}
+
 /// Q12 (finding 9): a purge that fails answers `503` with the error page and revokes nothing; a
 /// retry with the same hint finishes it.
 #[sqlx::test(migrations = false)]
@@ -267,6 +392,7 @@ async fn sign_out_wins_over_a_concurrent_touch(pool: PgPoolOptions, connect: PgC
             client_id: None,
             redirect_uri: None,
             state: None,
+            confirmed: false,
         };
         let creates = || s.h.kv.calls().iter().filter(|(op, ..)| *op == "create").count();
         if touch_first {

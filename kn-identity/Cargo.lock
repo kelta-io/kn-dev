@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "asvs-map"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "kn-identity"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "argon2",
  "async-nats",
@@ -2164,7 +2164,7 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-admin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "core-authz",
@@ -2192,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-conformance"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "axum",

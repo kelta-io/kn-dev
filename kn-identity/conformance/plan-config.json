@@ -528,7 +528,7 @@
           ]
         },
         {
-          "comment": "kn-identity shows its sign-out error page, no redirect",
+          "comment": "a post-logout URI without id_token_hint needs a client_id (spec p1/09b C20): kn-identity shows its sign-out error page, no redirect",
           "match": "@ISSUER@/connect/logout*",
           "tasks": [
             {
@@ -593,11 +593,11 @@
           ]
         },
         {
-          "comment": "kn-identity requires id_token_hint (spec p1/09b R10): without one it shows its sign-out error page and signs nobody out",
+          "comment": "without id_token_hint kn-identity asks the user (spec p1/09b P4, C20): confirm, then its signed-out page",
           "match": "@ISSUER@/connect/logout*",
           "tasks": [
             {
-              "task": "Expect page",
+              "task": "Confirm sign-out",
               "match": "@ISSUER@/connect/logout*",
               "commands": [
                 [
@@ -605,7 +605,25 @@
                   "xpath",
                   "//*",
                   10,
-                  "Sign-out error",
+                  "Do you want to sign out?"
+                ],
+                [
+                  "click",
+                  "id",
+                  "submit"
+                ]
+              ]
+            },
+            {
+              "task": "Expect page",
+              "match": "@ISSUER@/connect/logout/confirm*",
+              "commands": [
+                [
+                  "wait",
+                  "xpath",
+                  "//*",
+                  10,
+                  "You are signed out.",
                   "update-image-placeholder"
                 ]
               ]
@@ -658,11 +676,11 @@
           ]
         },
         {
-          "comment": "kn-identity requires id_token_hint (spec p1/09b R10): without one it shows its sign-out error page and signs nobody out",
+          "comment": "without id_token_hint kn-identity asks the user (spec p1/09b P4, C20): confirm, then its signed-out page",
           "match": "@ISSUER@/connect/logout*",
           "tasks": [
             {
-              "task": "Expect page",
+              "task": "Confirm sign-out",
               "match": "@ISSUER@/connect/logout*",
               "commands": [
                 [
@@ -670,7 +688,25 @@
                   "xpath",
                   "//*",
                   10,
-                  "Sign-out error",
+                  "Do you want to sign out?"
+                ],
+                [
+                  "click",
+                  "id",
+                  "submit"
+                ]
+              ]
+            },
+            {
+              "task": "Expect page",
+              "match": "@ISSUER@/connect/logout/confirm*",
+              "commands": [
+                [
+                  "wait",
+                  "xpath",
+                  "//*",
+                  10,
+                  "You are signed out.",
                   "update-image-placeholder"
                 ]
               ]

@@ -429,6 +429,19 @@ impl Harness {
         path: &str,
         body: Option<(&str, String)>,
     ) -> (u16, axum::http::HeaderMap, String) {
+        self.call_with(served, tenant, method, path, &[], body).await
+    }
+
+    /// [`Harness::call`] with these extra request headers (a browser's `cookie`, say).
+    pub(crate) async fn call_with(
+        &self,
+        served: &Served,
+        tenant: Uuid,
+        method: &str,
+        path: &str,
+        headers: &[(&str, String)],
+        body: Option<(&str, String)>,
+    ) -> (u16, axum::http::HeaderMap, String) {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(30))
@@ -437,6 +450,9 @@ impl Harness {
         let mut request = client
             .request(method.parse().unwrap(), format!("http://{}{path}", served.addr))
             .header("kn-assertion", self.assertion(tenant, None, method, path));
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
         if let Some((content_type, body)) = body {
             // A browser's POST carries its Origin: the issuer's own here, which the refresh
             // cookie clients require (spec 09b → Refresh cookie) and CORS ignores.

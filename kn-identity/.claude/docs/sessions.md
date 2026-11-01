@@ -1,7 +1,7 @@
 # Browser sessions, end-session and the status sweeps
 
-Spec: kn-dev `specs/p1/09b-identity-sessions.md` → Browser sessions, End-session, Ending access,
-Missed events. Code: `session.rs`, `oidc/logout.rs`, `sweeps.rs`, `store/kv.rs` (listing),
+Spec: kn-dev `specs/p1/09b-identity-sessions.md` → Browser sessions, End-session (and its Sign-out
+confirmation, P4/C20), Ending access, Missed events. Code: `session.rs`, `oidc/logout.rs`, `sweeps.rs`, `store/kv.rs` (listing),
 `clients::post_logout_allowed`, `wiring::{dispatcher, tenant_sweep}`.
 
 ## The session value and its two limits
@@ -63,7 +63,7 @@ sign-out purged. A KV failure is `503`. Refresh, userinfo and the token endpoint
 page (`p#error`, `form-action 'none'`), never a redirect:
 
 1. body or query over `identity.authorize.max-request-bytes`; any repeated parameter;
-2. `id_token_hint` missing;
+2. `id_token_hint` missing or empty: the sign-out confirmation below instead of steps 3–5;
 3. the hint fails `verify_hint`: the provider's keys, no `typ` header (an `at+jwt` access token
    is refused), `iss` = `I`, a UUID `sub`. Expiry is ignored and a revoked grant does not matter
    (Q19);
@@ -96,6 +96,37 @@ Cookies (`logout::clears_cookies`) are cleared only when the session cookie hold
 id or a session of the hint's `sub`. Then both go: the session cookie (`Max-Age=0`) and the
 refresh cookie. Another user's session cookie, an unreadable one or none: no `Set-Cookie`
 (finding 12).
+
+### Sign-out confirmation (no `id_token_hint`; P4, C20)
+
+RP-Initiated Logout §2: without a hint the OP asks the user. Nothing ends until this browser
+confirms.
+
+- **Checks** (`logout::check`, before any page; each refusal is the `400` page): step 1; a
+  `post_logout_redirect_uri` needs a `client_id` (§3: nothing else ties the URI to a client) and
+  must pass that client's post-logout rule. A `client_id` alone is not checked.
+- **The page** (`logout::ask`): `200` "Sign out — Kelta Platform", `p#message` "Do you want to
+  sign out?", one form posting the hidden `logout_request` to `I/connect/logout/confirm`,
+  `button#submit` "Sign out", no cancel control. The CSP has `frame-ancestors 'none'` and
+  `form-action 'self'`, plus the post-logout URI's origin when there is one (Chromium applies
+  `form-action` to the redirect after the post, finding 15).
+- **The ticket**: `l.<sha256(ticket)>` in `KN_IDENTITY_TICKETS` (`logout::SignOutTicket`: tenant,
+  the browser binding, `client_id`, the checked URI, `state`, `expiresAt`), TTL
+  `identity.authorize.pending-ttl-seconds`. The binding is the SHA-256 of the tenant's session
+  cookie; a browser without one first gets an anonymous id, as the sign-in form does. An
+  anonymous cookie is set again for the ticket's lifetime; a session cookie is left alone. A KV
+  failure is `503` "Sign-out did not finish".
+- **`POST I/connect/logout/confirm`** (`logout::confirm`): `logout_request` goes straight into a
+  `Secret<String>` (`web::take_secret`); the body is never logged. An empty, repeated, unknown,
+  used or expired ticket, or another tenant's, is the `400` page "The sign-out request expired or
+  is not valid."; a cookie that does not hash to the binding (no cookie: a cross-site post) is
+  "This sign-out request belongs to another browser." Neither spends the ticket. Then the ticket
+  is taken at the revision read, and a session cookie runs `logout::end` with no `sid` and
+  `confirmed: true`: the cookie user's lock, that one session's grants revoked (`sign-out`), its
+  key purged, commit, `security` `end_session.completed` with `confirmed=true`. An anonymous
+  cookie ends nothing (the same line, without a user). A purge or commit failure is `503`; the
+  ticket is already spent, so the user starts again. Success clears both cookies, then `302` to
+  the ticket's URI with `state`, or the "Signed out" page.
 
 ## Ending access on status changes (`sweeps.rs`)
 
@@ -143,8 +174,8 @@ anything in it failed), one `tenant`/`ok` per `reloaded` tenant part with no fai
 |---|---|
 | `identity_sessions::tests::idle_session_is_no_session`, `touch_is_throttled_to_a_tenth_of_idle`, `touch_never_passes_max_age`, `revision_conflict_retries_once`, `touch_never_recreates_a_purged_session`, `idle_limit_is_read_at_use` | `session::tests::*` (test clock; `idle_limit_is_read_at_use` also at the endpoint in `it::sessions`) |
 | `identity_sessions::tests::refresh_never_touches`, `idle_expiry_keeps_the_grants` | `it::sessions::*` (they need the database) |
-| `identity_logout::tests::*` | `oidc::logout::tests::*` |
-| `identity_logout::it::*`, `identity_oidc::it::code_from_an_ended_session_is_invalid_grant`, `redemption_racing_sign_out_leaves_no_live_grant`, `identity_cookie::tests::end_session_clears_it_only_with_the_session_cookie` | `it::logout::*` |
+| `identity_logout::tests::*` (C20: `confirmation_page_headers`, `confirm_needs_the_browser_binding`, `post_logout_uri_without_hint_needs_client_id`) | `oidc::logout::tests::*` |
+| `identity_logout::it::*` (C20: `confirm_ends_only_the_cookie_session`), `identity_oidc::it::code_from_an_ended_session_is_invalid_grant`, `redemption_racing_sign_out_leaves_no_live_grant`, `identity_cookie::tests::end_session_clears_it_only_with_the_session_cookie` | `it::logout::*` |
 | `identity_sweeps::it::*` | `it::sweeps::*` (`reloaded_applies_the_tenant_rule` and `tenant_reactivated_before_the_event_still_loses_older_grants` run on NATS) |
 | (review finding 1) one failing user or tenant never stops a sweep or the consumer | `it::sweeps::one_failing_user_does_not_stop_the_gap_sweep`, `::consumer_runs_beside_a_stuck_or_failing_sweep` (NATS); `store::kv::tests::tenant_listing_has_its_own_bound` |
 | (review finding 8) progress acks | `it::sweeps::tenant_rule_reports_progress_per_user` |

@@ -560,6 +560,7 @@ pub struct MemoryKv {
     sequence: AtomicU64,
     fail: std::sync::atomic::AtomicBool,
     fail_purges: std::sync::atomic::AtomicBool,
+    fail_session_purges: std::sync::atomic::AtomicBool,
     /// Every call made, as `(operation, bucket, revision, ttl)`.
     calls: Mutex<Vec<MemoryCall>>,
 }
@@ -578,6 +579,12 @@ impl MemoryKv {
     /// Makes every later purge fail (or succeed again); other calls are unchanged.
     pub fn set_failing_purges(&self, fail: bool) {
         self.fail_purges.store(fail, Ordering::SeqCst);
+    }
+
+    /// Makes every later purge in `KN_IDENTITY_SESSIONS` fail (or succeed again); a ticket or a
+    /// code is still taken.
+    pub fn set_failing_session_purges(&self, fail: bool) {
+        self.fail_session_purges.store(fail, Ordering::SeqCst);
     }
 
     /// The calls made so far.
@@ -612,7 +619,10 @@ impl MemoryKv {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((op, bucket, revision, ttl));
-        if self.fail.load(Ordering::SeqCst) || (op == "purge" && self.fail_purges.load(Ordering::SeqCst)) {
+        let purge_fails = op == "purge"
+            && (self.fail_purges.load(Ordering::SeqCst)
+                || (bucket == Bucket::Sessions && self.fail_session_purges.load(Ordering::SeqCst)));
+        if self.fail.load(Ordering::SeqCst) || purge_fails {
             Err(KvError::Unavailable("failing".to_owned()))
         } else {
             Ok(())

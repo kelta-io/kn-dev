@@ -11,6 +11,7 @@ const MARKER_CURRENT: &str = "marker current password 0404";
 const MARKER_NEW: &str = "marker velvet anchor prism 0505";
 const MARKER_FORCED_CURRENT: &str = "marker forced current 0606";
 const MARKER_FORCED_NEW: &str = "marker quartz willow ember 0707";
+const MARKER_CONFIRM: &str = "marker-logout-request-0808";
 
 /// A capture of every tracing field from here on (see `full_flow_and_no_secret_reaches_tracing`
 /// for the second dispatcher).
@@ -41,8 +42,9 @@ fn assert_clean(captured: &Captured, secrets: &[String]) {
 }
 
 /// Finding 6 (X19): one request to each route this slice adds (the refresh grant at
-/// `/oauth2/token`, `/oauth2/revoke`, `/connect/logout`, `/auth/password/change` and
-/// `/change-password`, failing and succeeding) puts no body or query value into tracing.
+/// `/oauth2/token`, `/oauth2/revoke`, `/connect/logout`, (P4, C20) `/connect/logout/confirm`,
+/// `/auth/password/change` and `/change-password`, failing and succeeding) puts no body or query
+/// value into tracing.
 #[sqlx::test(migrations = false)]
 async fn new_route_bodies_are_not_logged(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (captured, _guard, _second) = capture();
@@ -84,6 +86,25 @@ async fn new_route_bodies_are_not_logged(pool: PgPoolOptions, connect: PgConnect
         .await;
     s.end_session(&mut Jar::default(), "POST", &[("id_token_hint", MARKER_HINT)])
         .await;
+    // The sign-out confirmation: an unknown ticket, then this browser's own.
+    let confirm = format!("/{SLUG}/connect/logout/confirm");
+    let mut signed_in = Jar::default();
+    s.tokens(&mut signed_in, "ada@example.test").await;
+    secrets.push(signed_in.session().unwrap());
+    let unknown = s
+        .form(&confirm, &signed_in, &[("logout_request", MARKER_CONFIRM)])
+        .await;
+    assert_eq!(unknown.status, 400, "{}", unknown.body);
+    let page = s.end_session(&mut signed_in, "GET", &[]).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    let marker = r#"name="logout_request" value=""#;
+    let start = page.body.find(marker).unwrap() + marker.len();
+    let logout_request = page.body[start..start + page.body[start..].find('"').unwrap()].to_owned();
+    let confirmed = s
+        .form(&confirm, &signed_in, &[("logout_request", logout_request.as_str())])
+        .await;
+    assert_eq!(confirmed.status, 200, "{}", confirmed.body);
+    secrets.push(logout_request);
     // The self-service change: refused, then done.
     let body = |current: &str, new: &str| {
         json!({"data": {"type": "password-changes", "attributes": {"currentPassword": current, "newPassword": new}}})
@@ -158,6 +179,7 @@ async fn new_route_bodies_are_not_logged(pool: PgPoolOptions, connect: PgConnect
             MARKER_NEW,
             MARKER_FORCED_CURRENT,
             MARKER_FORCED_NEW,
+            MARKER_CONFIRM,
         ]
         .map(str::to_owned),
     );
@@ -166,6 +188,10 @@ async fn new_route_bodies_are_not_logged(pool: PgPoolOptions, connect: PgConnect
     assert!(lines.iter().any(|l| l == "action=password.changed"));
     assert!(lines.iter().any(|l| l == "action=password.forced_change_completed"));
     assert!(lines.iter().any(|l| l == "action=password.change_refused"));
+    assert!(
+        lines.iter().any(|l| l == "confirmed=true"),
+        "the confirmation's security line"
+    );
     assert_clean(&captured, &secrets);
 }
 

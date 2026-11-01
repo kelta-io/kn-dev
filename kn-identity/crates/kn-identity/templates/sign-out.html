@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign out — Kelta Platform</title>
+<style>{{ style|safe }}</style>
+</head>
+<body>
+<main>
+<h1>Sign out</h1>
+<p id="message">Do you want to sign out?</p>
+<form method="post" action="{{ action }}">
+<input type="hidden" name="logout_request" value="{{ logout_request }}">
+<button id="submit" type="submit" class="btn-primary">Sign out</button>
+</form>
+</main>
+</body>
+</html>

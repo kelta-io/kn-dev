@@ -135,9 +135,14 @@ page it is sent to; `override` replaces it for one module.
   - "Sign In" on the second sign-in page: `oidcc-prompt-login`, `oidcc-max-age-1`;
   - "Sign-in error": `oidcc-ensure-registered-redirect-uri`,
     `oidcc-ensure-request-object-with-redirect-uri`;
-  - "Sign-out error": the logout modules with a bad or missing hint, a bad or extended
-    post-logout URI, no parameters, or only `state`;
+  - "Sign-out error": the logout modules with a bad hint, a bad or extended post-logout URI,
+    or a post-logout URI without a hint (`-no-id-token-hint`, which sends no `client_id`, so
+    the URI is refused: spec 09b C20);
   - "You are signed out.": `oidcc-rp-initiated-logout-no-post-logout-redirect-uri`.
+- `-no-params` and `-only-state` (no hint: the sign-out confirmation, spec 09b P4, C20): the
+  task "Confirm sign-out" on `I/connect/logout*` waits for "Do you want to sign out?" and
+  clicks `#submit`; the task "Expect page" on `I/connect/logout/confirm*` waits for "You are
+  signed out." and takes the screenshot.
 
 A change to a page's title or text, or to the sign-in or change form's field ids, changes this
 file with it.
@@ -165,7 +170,7 @@ All by digest. Bump the suite release, both digests and the commit together.
 
 The job and every step have a timeout. The job is not a required check.
 
-## Results (local run, 2026-11-01, suite 5.3.4, slice 09b; about 3.5 minutes)
+## Results (local run, 2026-11-01, suite 5.3.4, slice 09b with the sign-out confirmation; about 3.5 minutes)
 
 Config plan: `oidcc-discovery-endpoint-verification` PASSED.
 
@@ -180,11 +185,10 @@ RP-Initiated Logout plan: 11 modules, 0 FAILURE, 0 WARNING; gate passes.
     `-query-added-to-post-logout-redirect-uri`, `-modified-id-token-hint`,
     `-bad-id-token-hint`, `-no-id-token-hint`;
   - the "Signed out" page: `-no-post-logout-redirect-uri`;
-  - the "Sign-out error" page where the suite expects a sign-out: `-no-params`, `-only-state`.
-    kn-identity requires `id_token_hint` (spec 09b R10) and signs nobody out without one.
-    RP-Initiated Logout 1.0 §2 says the OP must then ask the user whether to sign out, so a
-    certification submission needs these two explained, or a confirmation page. That is a
-    product decision; the gate passes either way.
+  - the confirmation, then the "Signed out" page (`ExpectSuccessfulLogoutPage` matched "You
+    are signed out."): `-no-params`, `-only-state`. Without `id_token_hint` kn-identity asks
+    the user to confirm (RP-Initiated Logout 1.0 §2; spec 09b P4, C20) and signs out on the
+    confirmation's post.
 
 Basic plan: 35 modules.
 

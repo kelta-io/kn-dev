@@ -30,6 +30,7 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/oauth2/revoke", revocation::revoke)
         .get("/{slug}/connect/logout", logout::get)
         .post("/{slug}/connect/logout", logout::post)
+        .post("/{slug}/connect/logout/confirm", logout::confirm)
         .get("/{slug}/userinfo", userinfo::userinfo)
         .post("/{slug}/userinfo", userinfo::userinfo)
         .post("/{slug}/auth/direct-login", direct::direct_login)

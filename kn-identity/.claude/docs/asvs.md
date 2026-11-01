@@ -105,7 +105,7 @@ Spec p1/09b → Two lifetimes, P1 (Craig) and finding 19. Every sign-in has two 
 | | Count |
 |---|---|
 | Requirement ids | 205 (12 chapters, 58 sections) |
-| Held by tests (126 in-repo, 191 distinct tests; 1 by kn-dev's CI SQL guard only) | 127 |
+| Held by tests (126 in-repo, 195 distinct tests; 1 by kn-dev's CI SQL guard only) | 127 |
 | Held by files only (documentation requirements, lints, ban list) | 20 |
 | Planned only, nothing holds them yet | 30 |
 | Not applicable | 28 |
@@ -113,7 +113,9 @@ Spec p1/09b → Two lifetimes, P1 (Craig) and finding 19. Every sign-in has two 
 
 Slice 09b closed its 13 planned entries: V6.2.2, V6.2.3, V6.4.1, V7.1.1–V7.1.3, V7.3.1,
 V7.4.1, V7.4.3, V7.5.1, V7.6.1, V10.6.2 and V14.3.1, and added its tests to V7.3.2, V7.4.2,
-V10.4.5 and V10.4.8. V14.3.1 keeps a slice 11 part: kn-shell clears what it keeps in the
+V10.4.5 and V10.4.8. The sign-out confirmation (09b P4, C20) added its tests to V3.4.6,
+V3.5.1, V7.4.1 and V10.6.2: without `id_token_hint`, end-session asks the user and ends only the
+confirming browser's session. V14.3.1 keeps a slice 11 part: kn-shell clears what it keeps in the
 browser. Spec 09b P3 defers three to Phase 2: an administrator ending a user's or everyone's
 sessions (V7.4.5), a user listing and ending their sessions (V7.5.2), and a user revoking a
 client's grants (V10.4.9). Each entry names what holds the ground meanwhile.

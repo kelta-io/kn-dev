@@ -1,7 +1,7 @@
 //! kn-identity's HTML pages (spec p1/09a → Sign-in form, Claim links, Security headers; spec
-//! p1/09b → Forced change at sign-in): the seeded templates (Q10, `templates/`), rendered with
-//! autoescaping, and the headers every page sends. Error pages show no request value
-//! (finding 19).
+//! p1/09b → Forced change at sign-in, End-session, Sign-out confirmation): the seeded templates
+//! (Q10, `templates/`), rendered with autoescaping, and the headers every page sends. Error
+//! pages show no request value (finding 19).
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -17,6 +17,7 @@ const SIGNIN: &str = include_str!("../templates/signin.html");
 const MESSAGE: &str = include_str!("../templates/message.html");
 const CLAIM: &str = include_str!("../templates/claim.html");
 const CHANGE_PASSWORD: &str = include_str!("../templates/change-password.html");
+const SIGN_OUT: &str = include_str!("../templates/sign-out.html");
 
 /// The sign-in error page's title.
 pub const SIGN_IN_ERROR: &str = "Sign-in error";
@@ -44,6 +45,10 @@ pub const SIGNED_OUT: &str = "Signed out — Kelta Platform";
 pub const SIGNED_OUT_TEXT: &str = "You are signed out.";
 /// The text of a sign-out whose purge or commit failed (`503`, Q12).
 pub const SIGN_OUT_UNFINISHED: &str = "Sign-out did not finish. Try again.";
+/// The sign-out confirmation's title (spec p1/09b → Sign-out confirmation, C20).
+pub const SIGN_OUT_CONFIRM: &str = "Sign out — Kelta Platform";
+/// The sign-out confirmation's question.
+pub const SIGN_OUT_QUESTION: &str = "Do you want to sign out?";
 
 /// Which `form-action` a page sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +92,15 @@ pub struct SignInForm<'a> {
     pub expired: bool,
 }
 
+/// The sign-out confirmation's values (spec p1/09b → Sign-out confirmation, C20).
+#[derive(Debug, Default)]
+pub struct SignOutForm<'a> {
+    /// `<path of I>/connect/logout/confirm`.
+    pub action: &'a str,
+    /// The sign-out ticket (`logout_request`).
+    pub logout_request: &'a str,
+}
+
 /// The forced change form's values (spec p1/09b → Forced change at sign-in).
 #[derive(Debug, Default)]
 pub struct ChangeForm<'a> {
@@ -115,6 +129,7 @@ impl Pages {
             ("message.html", MESSAGE),
             ("claim.html", CLAIM),
             ("change-password.html", CHANGE_PASSWORD),
+            ("sign-out.html", SIGN_OUT),
         ] {
             if let Err(e) = env.add_template(name, source) {
                 // A broken seeded template is a build error; the tests render every one.
@@ -215,6 +230,27 @@ impl Pages {
             false,
             &FormAction::SelfAnd(redirect_origin.to_owned()),
         )
+    }
+
+    /// The sign-out confirmation (`200`; spec p1/09b → Sign-out confirmation, C20): one form
+    /// posting the ticket to `I/connect/logout/confirm`, framed by nobody (`frame-ancestors
+    /// 'none'`). Its `form-action` is `'self'`, plus the origin of the checked post-logout URI
+    /// when the confirmation redirects there: Chromium applies `form-action` to every redirect of
+    /// a form navigation (finding 15, as the change form).
+    pub fn sign_out_confirm(&self, form: &SignOutForm<'_>, redirect_origin: Option<&str>) -> Response {
+        let html = self.render(
+            "sign-out.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                logout_request => form.logout_request,
+            },
+        );
+        let action = match redirect_origin {
+            Some(origin) => FormAction::SelfAnd(origin.to_owned()),
+            None => FormAction::SelfOnly,
+        };
+        self.page(StatusCode::OK, html, false, &action)
     }
 
     fn message(&self, status: StatusCode, title: &str, message: &str, link: Option<(&str, &str)>) -> Response {
@@ -430,6 +466,10 @@ mod tests {
             ("claim", pages.claim(StatusCode::OK, "/acme/claim", "", &[])),
             ("link expired", pages.link_expired()),
             ("password set", pages.password_set(None)),
+            (
+                "sign-out confirmation",
+                pages.sign_out_confirm(&SignOutForm::default(), None),
+            ),
         ] {
             let headers = response.headers();
             assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{name}");
