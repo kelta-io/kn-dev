@@ -1,6 +1,6 @@
 # P1.10 — Edge (security): Pingora; tenant resolution, JWT auth (the PAT path for Phase 2), routing from the registry, Cedar route check, security headers
 
-> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-edge#1 (`kn-edge-core`, the pipeline) and #2 (the Pingora adapter, the binary, the integration tests; tagged `v0.1.0`). Merged: kelta-io/kn-sdk-rust#12 (`v0.9.0`: `kn-routes`, `kn-revocation`'s view, `KN_REVOCATIONS`, kn-service intakes, no tokio cap), kelta-io/kn-core#15 (`v0.12.0`: the registry tables, feeds and migrate steps) and #27 (`v0.18.0`: the issuer segment reserved, the kn-edge package re-vendored), kelta-io/kn-protocol#9, #11, #17 (contracts), kelta-io/kn-acceptance#17 (suites). Merged as pin-only: kelta-io/kn-edge#3 (kn-sdk-rust `v0.11.3`, tagged `v0.1.1`) and #4 (kn-sdk-rust `v0.11.4`, tagged `v0.1.2`). Merged: kelta-io/pingora#1 (the fork's patches (a)–(d)); (build 2026-11-01, §9 difference 13) kelta-io/pingora#2 (patch (e), tag `0.9.0-kn.3`) and kelta-io/kn-edge#5 (Pingora's early refusals answer the edge's envelope, tagged `v0.1.3`) under rule 10's Phase 1 exception, kelta-io/kn-acceptance#26 (their cases). Open: the `kn` wiring (§9 → Follow-ups 1, kn-dev#81). Not ✅ Built until the edge runs in `kn` and the `kn/edge` suites pass. §9 "As built" lists every deviation and design call. Security slice: Craig reviews this spec. kn-edge code PRs needed his review until rule 10's Phase 1 exception (kn-dev#83), under which they auto-merge once green until the p1/12 gate passes.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-edge#1 (`kn-edge-core`, the pipeline) and #2 (the Pingora adapter, the binary, the integration tests; tagged `v0.1.0`). Merged: kelta-io/kn-sdk-rust#12 (`v0.9.0`: `kn-routes`, `kn-revocation`'s view, `KN_REVOCATIONS`, kn-service intakes, no tokio cap), kelta-io/kn-core#15 (`v0.12.0`: the registry tables, feeds and migrate steps) and #27 (`v0.18.0`: the issuer segment reserved, the kn-edge package re-vendored), kelta-io/kn-protocol#9, #11, #17 (contracts), kelta-io/kn-acceptance#17 (suites). Merged as pin-only: kelta-io/kn-edge#3 (kn-sdk-rust `v0.11.3`, tagged `v0.1.1`) and #4 (kn-sdk-rust `v0.11.4`, tagged `v0.1.2`). Merged: kelta-io/pingora#1 (the fork's patches (a)–(d)); (build 2026-11-01, §9 difference 13) kelta-io/pingora#2 (patch (e), tag `0.9.0-kn.3`) and kelta-io/kn-edge#5 (Pingora's early refusals answer the edge's envelope, tagged `v0.1.3`) under rule 10's Phase 1 exception, kelta-io/kn-acceptance#26 (their cases). Open: the `kn` wiring kelta-io/kn-dev#81 (squash auto-merge under rule 10's Phase 1 exception; §9 → Follow-ups 1). Not ✅ Built until the edge runs in `kn` and the `kn/edge` suites pass. §9 "As built" lists every deviation and design call. Security slice: Craig reviews this spec. kn-edge code PRs needed his review until rule 10's Phase 1 exception (kn-dev#83), under which they auto-merge once green until the p1/12 gate passes.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot and Craig's review. It carries three decisions of the spec 09a
 > review that bind the edge (relayed by the orchestrator, 2026-11-01): the bearer-token header
@@ -1561,7 +1561,7 @@ unless noted; integration tests run the real Pingora server against stub upstrea
 | C29 | (review 2026-11-01, finding 12) see R5 (`jwt::tests::aud_must_name_the_tenant_api`) | unit |
 | C30 | (review 2026-11-01, finding 11) see C7 | — |
 | A1 | — (an assumption; `public` routes run no credential, principal or Cedar step: `pipeline::tests::public_route_skips_auth_steps`) | unit |
-| M1 | `smoke::proxies_one_request` (the release binary, one request through a stub upstream, every CI run); (review 2026-11-01, finding 28) in `kn`'s CI, `kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user`; in both, a CI step that fails unless `cargo tree -i pingora-core` shows the fork's source | kn-edge integration; `kn` integration; CI |
+| M1 | `smoke::proxies_one_request` (the release binary, one request through a stub upstream, every CI run); (review 2026-11-01, finding 28) in `kn`'s CI, `kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user`; in both, a CI step that fails unless `cargo tree -i pingora-core` shows the fork's source ((build 2026-11-01) in `kn`, the test `kn/tests/pingora_fork.rs › every_pingora_crate_comes_from_the_fork` on `Cargo.lock`) | kn-edge integration; `kn` integration; CI |
 | M2 | (review 2026-11-01, findings 2 and 31) In Phase 1: `proxy_it::upgrade_on_http_route_is_not_forwarded`, `::upstream_101_on_http_route_is_502`, `registry::tests::ws_is_refused_in_phase_1`. The 2,000-connection burst test comes with the first `ws` route. | integration; unit |
 | M3 | `proxy_protocol::tests::silent_untrusted_client_is_closed_without_peek`, `::header_timeout_closes`; (review 2026-11-01, finding 4) `proxy_it::slow_header_is_closed_at_the_deadline` | unit; integration |
 | M5 | `proxy_it::client_disconnect_logs_no_error` | integration |
@@ -1688,8 +1688,78 @@ What was built:
   `kn/edge` (caller identity, CORS, errors, headers, JWT, limits, route check, routing, tenant
   resolution).
 
-Not built yet: the `kn` wiring (Follow-ups 1). Until it lands, `kn serve` has no edge, so the
-`kn/edge` suites have not run against `kn`; spec 10 is not ✅ Built until they pass.
+The `kn` wiring (Follow-ups 1; kelta-io/kn-dev#81, a security PR, merged under rule 10's Phase 1
+exception): kn-edge `v0.1.3` joins `kn` beside kn-core `v0.19.0` and kn-identity `v0.4.0`, all on
+kn-sdk-rust `v0.11.4` (one copy of each crate in `kn/Cargo.lock`).
+
+- `kn/src/serve.rs` (a security path, `.github/CODEOWNERS`): `kn serve` binds the loopback
+  listener `127.0.0.1:0` for core and identity (kn-service's `serve_with`), then, inside the
+  runtime, the edge's public listener on `SERVER_PORT` (and `KN_EDGE_HEALTH_PORT`). The edge's
+  `EdgeConfig` (`Topology::AllInOne`) gets the loopback listener's bound address as its `core`,
+  `identity` and `identity_internal` upstreams; identity gets it as core's address unless
+  `KN_CORE_URL` is set. `kn_edge::service` joins `kn::services()` after core and identity, and
+  `kn-edge` joins `kn::SPLIT_BINARIES`.
+- Trust: `kn::config_from` reads kn-edge's config first. When `KN_ASSERTION_PUBLIC_KEYS` is unset
+  it becomes the public half of the edge's signing key (`Signer::public_key_pem`), so core's and
+  identity's verifiers trust the edge alone; when set, it must list that key, else exit `78`.
+  `kn::services()` checks again that the edge's `kid` is trusted before anything serves.
+- Design calls: `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are refused in `kn serve` (`78`):
+  they would be silently ignored. `KN_EDGE_HEALTH_PORT` is an intake that serves kn-service's
+  health router alone, because every axum listener of a process serves every service's routes.
+  `KN_EDGE_THREADS` sets the whole process's worker threads. The edge has no migrate step (core's
+  steps write its routes, policies and settings and provision `KN_REVOCATIONS`).
+- Declared variables (kn-config `ServiceVars`, spec 04 Q14): kn-edge `v0.1.3` declares none, so
+  `kn::EDGE_VARS` declares its twelve `kn_edge_core::bootstrap::NAMES` (the signing key value as
+  a secret), and `kn::DECLARED_VARS` is kn-identity's `VARS` plus `EDGE_VARS`. `kn serve`'s
+  `Bootstrap::from_vars_with`, `kn migrate` (`run_with`), `kn outbox` (`outbox_with`) and
+  `kn streams` (`streams_with`) take it, so they run in the `kn` container and still refuse any
+  undeclared `KN_*` name; `kn` does not use kn-edge's `bootstrap::split_vars`. A unit test checks
+  `EDGE_VARS` lists exactly `NAMES` and `kn_config::check_declared` finds no clash.
+  kn-identity-admin's `kn bootstrap` and `kn identity-client-secret` declare only kn-identity's
+  names: they refuse the edge's (`78`), so they run without them (the `kn-bootstrap` service;
+  Follow-ups 4).
+- Fork check: `kn/tests/pingora_fork.rs` reads `kn/Cargo.lock` and fails unless every Pingora
+  crate comes from `kelta-io/pingora` (`[patch.crates-io]` as in kn-edge). It is a test, not a
+  separate CI job, so the one required check `ci / Quality Gate` enforces it.
+- tokio: `kn` drops its own `<1.54` hold, but kn-identity (`v0.2.0` to `v0.4.0`) still holds
+  `tokio <1.54`, so `kn`'s lockfile stays on tokio 1.53 and M1's `kn` guard runs the edge on 1.53
+  until kn-identity drops the hold (Follow-ups 12).
+- Stacks: the dev stack's issuer base moves to `http://localhost:${KN_DEV_HTTP_PORT}/auth` (an
+  issuer base without a path takes its whole host, Matching 1). The edge's dev signing key is the
+  file `compose/kn/edge-assertion-signing-key.test-only.pem`, a compose secret behind
+  `KN_EDGE_ASSERTION_SIGNING_KEY_FILE`; no stack file sets `KN_ASSERTION_PUBLIC_KEYS`.
+  `compose.test.yaml` is the dev stack plus `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the claim link;
+  spec 09a's test edge (`tools/test-edge`, its workflow) is retired, and `KN_TEST_EDGE_PORT` is
+  dropped: clients use the one published port, `KN_DEV_HTTP_PORT`.
+- The shell (spec 11, X1, X20): `kn-shell` leaves the compose profile `shell` and joins the
+  default stack, unpublished; the edge routes `/`, `/ui/shell/**` and every tenant `GET` page to
+  `KN_SHELL_URL` with the `shell` header profile (kn-core `v0.17.0`'s `kn-shell` routes). Spec 11
+  X4's setup step is `scripts/stack-origin.sh`: signed in as the platform admin with the CLI
+  client, it adds the stack origin to the SPA client's redirect URIs and to
+  `identity.cors.allowed-origins` through core's settings API (`NEW_PASSWORD` answers the dev
+  password's forced change); a rerun changes nothing. `kn/tests/compose.rs` checks the shell is
+  in the default stack, unpublished, on `kn`'s issuer base.
+- Tests: `kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user` (C7, M1: the
+  claim link, the code flow, then `GET /{slug}/api/me/identity` with the access token; a client's
+  `Kn-Assertion` is stripped); `kn/tests/process.rs › identity_markers_are_relayed` now also sees
+  the edge refuse the revoked token; `missing_revocations_bucket_is_not_ready` counts the edge's
+  revocation view with identity's check; `kn/tests/listeners.rs` checks the loopback, public and
+  health listeners. No `kn` test signs a `Kn-Assertion`.
+- kn-core `v0.19.0` vendors kn-edge's setting definitions with `edge.request.max-target-bytes`,
+  reserves the issuer base's first segment (`kn serve` and `kn migrate` pass
+  `CoreSegments::new(Some(issuer.path()))`, difference 6; kelta-io/kn-dev#82), and answers the
+  internal settings layers from the database, so a setting written once applies on every
+  service (the first test-stack run on kn-core `v0.17.0` needed a second write).
+
+- Test-stack run (2026-11-01, kn-edge `v0.1.3`, a fresh `compose.test.yaml` stack, real tokens
+  from kn-acceptance's `identity-first-access.sh` and `identity-token.sh`): kn-acceptance
+  `kn/edge` 51 passed, 1 failed, 1 skipped of 53. The failure is `limits.spec.ts › a chunked
+  body over the limit is 413`: core's own body limit (axum's 2 MiB default) answers first, with a
+  plain-text `413`; the fix is in kn-core and kn-sdk-rust. The skip is the revoked-token
+  placeholder (kn/identity's `edgeChecks()` cases cover it). `edge.cors.allowed-origin-patterns`,
+  `identity.clients` and `identity.cors.allowed-origins` each applied on their first write.
+
+Spec 10 is not ✅ Built until the wiring merges and the `kn/edge` suites pass on it.
 
 Where the build differs from the text above:
 
@@ -1818,22 +1888,26 @@ Design calls where the spec is silent (recorded; none changes a job):
 
 ### Follow-ups (build 2026-11-01)
 
-1. **`kn` wiring** (kn-dev#81): kn-edge (now `v0.1.3`, whose fork tag is `0.9.0-kn.3`: `kn`'s
-   `[patch.crates-io]` table moves with it) joins `kn` beside the kn-core and
+1. **`kn` wiring** (kelta-io/kn-dev#81; as built above): kn-edge `v0.1.3` (fork tag `0.9.0-kn.3`:
+   `kn`'s `[patch.crates-io]` table moves with it) joins `kn` beside the kn-core and
    kn-identity tags `kn` pins (all on kn-sdk-rust `v0.11.4`; kn-edge depends on no kn-core
    crate); kn-edge's `[patch.crates-io]` table (the Pingora fork) and the fork check in `kn`'s
    CI; `EdgeConfig` with `Topology::AllInOne` and the loopback upstreams;
    `edge.signer().public_key_pem()` handed to the in-process verifiers; a dev signing key in
    compose. kn-dev's `KN_DEPLOY_KEYS` needs a read-only deploy key of kn-edge. Then the `kn/edge`
    suites run, and spec 10 becomes ✅ Built.
-2. **kn-core `v0.18.0` in `kn`** (difference 6) needs kn-identity on the same kn-core tag, and
+2. ~~**kn-core `v0.18.0` in `kn`** (difference 6) needs kn-identity on the same kn-core tag, and
    kn-identity-admin's `bootstrap.rs` then passes `CoreSegments::new(Some(issuer.path()))` (a
    code change in a security repo). `kn` then passes the same segments, gives `kn-migrate`
-   `KELTA_AUTH_ISSUER_URI`, and the test stack drops its hand-listed reserved slug.
+   `KELTA_AUTH_ISSUER_URI`, and the test stack drops its hand-listed reserved slug.~~ Done:
+   kn-core `v0.19.0` and kn-identity `v0.4.0` in `kn` (kelta-io/kn-dev#82).
 3. **Spec 09a** `identity.authorize.max-request-bytes`: integer 2048–4096, default 4096, in the
    spec, kn-protocol's `kn-identity` package and kn-identity's compiled copy (difference 5).
-4. **Edge variables into `kn-config`** (security path) once kn-sdk-rust's mechanism for module
-   variables is adopted; `split_vars` then goes.
+4. **Edge variables into `kn-config`**: kn-sdk-rust `v0.11.4` has the mechanism (`ServiceVars`),
+   and `kn` declares kn-edge's names itself (`kn::EDGE_VARS`). kn-edge publishes its own
+   `ServiceVars` (a kn-edge security PR), `kn` uses it and drops `EDGE_VARS`, and the split
+   binary reads `Bootstrap::from_vars_with` too, so `split_vars` goes. kn-identity-admin's
+   commands take the caller's declarations, so `kn bootstrap` runs in the `kn` container.
 5. **API prefixes**: the edge and `migrate` read spec 08's `public-api/api-prefixes.yaml`
    (difference 9).
 6. **Q11's shared error renderer** does not exist in kn-sdk-rust; the edge renders its own
@@ -1846,3 +1920,8 @@ Design calls where the spec is silent (recorded; none changes a job):
 10. **Replicas** for `KN_REVOCATIONS` and the streams in production (difference 10).
 11. kn-sdk-rust: `kn_service`'s `TestProcess` is `pub(crate)` (the edge's startup tests drive
     `Process` directly); `kn_telemetry` has no `check_log_filter`.
+12. **tokio in `kn`** (build 2026-11-01, the `kn` wiring): kn-identity holds `tokio <1.54` in its
+    workspace (`v0.2.0` to `v0.4.0`); drop the hold there, then `cargo update -p tokio` in `kn`, so
+    M1's `kn` guard runs on current tokio.
+13. **The allocator** (Q13, finding 30): `kn` keeps musl's default until the bench's result is
+    recorded in kn-dev.
