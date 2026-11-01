@@ -1,7 +1,7 @@
 name: CI template self-test
 
 # Checks the org CI template (rust-ci.yml) itself: the gate logic, the tenant SQL guard, the
-# Postgres steps and the timeout rule.
+# Postgres steps, the NATS steps and the timeout rule.
 
 on:
   pull_request:
@@ -47,6 +47,16 @@ jobs:
       - name: Start, provision, log in through PgBouncer, stop
         timeout-minutes: 8
         run: .github/scripts/selftest-postgres.sh docker run -i --rm "$YQ_IMAGE"
+
+  nats:
+    name: NATS steps
+    runs-on: kn-runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start, use JetStream through NATS_URL, stop
+        timeout-minutes: 8
+        run: .github/scripts/selftest-nats.sh docker run -i --rm "$YQ_IMAGE"
 
   lint:
     name: Workflow lint
