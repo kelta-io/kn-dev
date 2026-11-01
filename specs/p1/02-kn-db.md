@@ -1,6 +1,7 @@
 # P1.02 — `kn-db`: `TenantTx`/`PlatformTx`, fail-closed platform role, per-tx timeouts, explicit tenant predicate, Kelta Next's own database and schema conventions, migrate job
 
-> **Status:** ⚪ Draft — rewritten 2026-11-01 on Craig's review of the first draft: Kelta Next
+> **Status:** 🟡 Spec reviewed — Craig accepted every recommendation in §5 on 2026-11-01. Rewritten
+> the same day on Craig's review of the first draft: Kelta Next
 > gets a **new database**, tenants arrive by per-tenant migration (ROADMAP Phase 7), the schema
 > is Kelta Next's own design with breaking changes allowed, and features nobody uses are not
 > built until a tenant needs them. The first draft copied today's schema into `0001`; it is in
@@ -290,6 +291,11 @@ built until a tenant needs them. This closes the first draft's Q3 (in-place owne
 (reference migrations after the SHA), Q10 (copy the seeds), Q11 (the malformed group id) and
 Q12 (`varchar(36)` ids). The first draft's Q2, Q5–Q7 and Q13 carry over below unchanged.
 
+**Accepted 2026-11-01:** Craig accepted every recommendation below (Q1–Q16) as written. The
+Q14 fix in today's Kelta runs in its own session; Q13's inventory edits landed with the review;
+Q15's rewrite of the acceptance drafts and Q16's revisions of specs 03–05 follow in their own
+PRs.
+
 - **Q1. Role split or marker policy?** Both passed spike a. *Recommendation:* role split (C2):
   one policy per table, so even an RLS-only read uses the index, and the empty binding reads
   nothing. Cost: a superuser provisioning step (C18) and grants (C17).
@@ -452,6 +458,7 @@ Totals: 20 rules, 22 changes.
   (`kn_platform` NOLOGIN BYPASSRLS, the app role NOINHERIT), the PreSync migrate Job with only
   the database secret.
 - `specs/p1/README.md`: slice 02 title and status.
-- `inventory/features.yaml`: `core.storage.rls` and `core.storage.migrate-job` (Q13).
+- `inventory/features.yaml`: `core.storage.rls` and `core.storage.migrate-job` (Q13; done at
+  review, except the row status, which turns green when this slice's tests pass).
 - `acceptance-drafts/p1-02/`: rewritten against this spec (Q15).
 - This status line.

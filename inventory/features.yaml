@@ -317,7 +317,7 @@
     `kelta_migrations` holds SchemaMigrationEngine's per-collection DDL history. Collection DDL runs in the migrate Job (SchemaBootstrapRunner, ArgoCD PreSync), not at pod start; runtime-created collections get their table via `collection.changed`.
 
 - id: core.storage.migrate-job
-  name: "Migrate job: Flyway baseline + schema bootstrap"
+  name: "Migrate job: one-shot schema writer + post-migrate steps"
   area: core.storage
   decision: port
   decisionSource: reviewed
@@ -327,11 +327,11 @@
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests:
-    - "ci-script:ci/upgrade-seed.sh"
-    - "ci-script:ci/upgrade-verify.sh"
+  tests: []
   notes: |
-    Baseline V1 (#1189 flatten); deployed history keeps pre-flatten numbering. kn-migrate-from-kelta (Phase 7) checks `flyway_schema_history` for a tagged source version.
+    Today: Flyway baseline V1 (#1189 flatten) + SchemaBootstrapRunner; deployed history keeps pre-flatten numbering. The upgrade scripts (`ci/upgrade-*.sh`) are on platform-ops.upgrade-check.
+    Kelta Next: `kn-core migrate` on its own new database, sqlx history `_kn_migrations_core`, no Flyway (spec p1/02 C8, C13). kn-migrate-from-kelta (Phase 7) checks the source's `flyway_schema_history` for a tagged version.
+    planned: slice p1/02
 
 - id: core.storage.schema-migrations
   name: "Schema migration planner: snapshot, plan, execute, rollback"
@@ -378,12 +378,13 @@
   usage: { requests30d: null, tenantsUsing: 12, rowCount: 13 }
   docs: []
   tests:
-    - "harness:TenantIsolationScenarioTest#*"
+    - "harness:TenantIsolationScenarioTest#databaseDeniesCrossTenantReads"
+    - "harness:TenantIsolationScenarioTest#applicationRoleRunsWithoutBypassRls"
     - "harness:ServiceDatabaseRoleScenarioTest#*"
-    - "harness:*#rlsIsolatesTenants"
-    - "harness:ChildResourceScopingScenarioTest#platformNonSystemCollectionIsNotVisibleToOtherTenants"
   notes: |
-    FORCE RLS, NOBYPASSRLS app role, pinned direct-login roles (V201), child tables via parent EXISTS.
+    Today: FORCE RLS, NOBYPASSRLS app role, pinned direct-login roles (V201), child tables via parent EXISTS, shared system rows.
+    Kelta Next (spec p1/02): new database; role split (`kn_platform`); one policy form with the pin kept; children carry `tenant_id` with composite keys; no shared rows. The slug and token cases of TenantIsolationScenarioTest are on edge.tenant-resolution / edge.jwt-auth; the module `rlsIsolatesTenants` tests on their module rows.
+    planned: slice p1/02
 
 - id: core.query.record-crud
   name: "Record CRUD over JSON:API"
