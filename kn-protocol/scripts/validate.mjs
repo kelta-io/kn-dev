@@ -179,10 +179,41 @@ if (existsSync(errorsFile)) {
   }
 }
 
+// 6. System-module packages (spec p1/10, spec p1/04 Q5): each `routes.json` validates against the
+// edge route schema's `routesFile`, with route ids unique across every file; each
+// `platform/setting-definitions.json` record against the setting definition schema, with its
+// key in the package's `settingNamespaces`.
+const packagesDir = join(root, 'packages/system-modules')
+const routeIds = new Set()
+counts.packageFiles = 0
+for (const file of walk(packagesDir, (p) => p.endsWith('/routes.json'))) {
+  counts.packageFiles++
+  const doc = readData(file)
+  const check = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json#/$defs/routesFile')
+  if (!check(doc)) fail(rel(file), formatErrors(check.errors))
+  for (const route of doc.routes ?? []) {
+    if (routeIds.has(route.id)) fail(rel(file), `route id ${route.id} is declared twice`)
+    routeIds.add(route.id)
+  }
+}
+for (const file of walk(packagesDir, (p) => p.endsWith('/platform/setting-definitions.json'))) {
+  counts.packageFiles++
+  const doc = readData(file)
+  const manifest = readData(join(dirname(dirname(file)), 'package.json'))
+  const namespaces = new Set(manifest.settingNamespaces ?? [])
+  const check = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/settings/setting-definition.v1.schema.json')
+  const checkSchema = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json')
+  for (const [i, record] of (doc.records ?? []).entries()) {
+    if (!check(record)) fail(`${rel(file)} records[${i}]`, formatErrors(check.errors))
+    if (!checkSchema(record.schema)) fail(`${rel(file)} records[${i}].schema`, formatErrors(checkSchema.errors))
+    if (!namespaces.has(String(record.key).split('.')[0])) fail(`${rel(file)} records[${i}]`, `${record.key} is outside the package's settingNamespaces`)
+  }
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL ${f}`)
   process.exit(1)
 }
 console.log(
-  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes`,
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files`,
 )

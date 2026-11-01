@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json",
+  "title": "Edge route registry v1",
+  "description": "The edge's route registry (spec p1/10 \u2192 Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, no ws in Phase 1, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "routes"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/route"
+      }
+    }
+  },
+  "$defs": {
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "base",
+        "tenant",
+        "path",
+        "target",
+        "auth",
+        "owner"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$",
+          "description": "Unique in the table; names the route in logs, traces and metrics."
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "description": "The package that declared it; kn migrate replaces a whole owner's set."
+        },
+        "base": {
+          "enum": [
+            "root",
+            "issuer"
+          ],
+          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a."
+        },
+        "tenant": {
+          "type": "boolean",
+          "description": "true: the first segment after the base is the tenant slug."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(/|(/([A-Za-z0-9._~!$&'()+,=:@-]+|\\*))*(/\\*\\*)?)$",
+          "description": "The pattern after the base and the slug: literal segments, `*` (one segment), and a final `**` (any rest, none included). `/` alone matches only the empty rest."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Absent: every method listed here."
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "service"
+              ],
+              "properties": {
+                "service": {
+                  "enum": [
+                    "kn-core",
+                    "kn-identity",
+                    "kn-shell"
+                  ],
+                  "description": "An upstream name. Its address is a deployment fact, never route data."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "handler"
+              ],
+              "properties": {
+                "handler": {
+                  "enum": [
+                    "robots",
+                    "not-found"
+                  ],
+                  "description": "An edge-local handler."
+                }
+              }
+            }
+          ]
+        },
+        "auth": {
+          "enum": [
+            "public",
+            "optional",
+            "required"
+          ]
+        },
+        "permission": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
+          "description": "The system permission a principal needs. Not allowed on a public route."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 16,
+          "description": "Inputs to the route policies (Phase 1: admin)."
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "sse",
+            "ws"
+          ],
+          "default": "http",
+          "description": "Timeout defaults and streaming. ws is refused in Phase 1."
+        },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connectMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "readMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "writeMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "idleMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            }
+          }
+        },
+        "maxBodyBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
+        "forwardCredentials": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: the client's Authorization and Cookie reach the upstream. Only on a public route."
+        },
+        "cors": {
+          "enum": [
+            "edge",
+            "upstream"
+          ],
+          "default": "edge"
+        },
+        "responseHeaders": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "default": "api",
+          "description": "The response-header profile (setting edge.response-headers)."
+        }
+      }
+    },
+    "declaredRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "base",
+        "tenant",
+        "path",
+        "target",
+        "auth"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$",
+          "description": "Unique in the table; names the route in logs, traces and metrics."
+        },
+        "base": {
+          "enum": [
+            "root",
+            "issuer"
+          ],
+          "description": "Where the path starts: the origin's root (any host) or the issuer base of spec p1/09a."
+        },
+        "tenant": {
+          "type": "boolean",
+          "description": "true: the first segment after the base is the tenant slug."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(/|(/([A-Za-z0-9._~!$&'()+,=:@-]+|\\*))*(/\\*\\*)?)$",
+          "description": "The pattern after the base and the slug: literal segments, `*` (one segment), and a final `**` (any rest, none included). `/` alone matches only the empty rest."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Absent: every method listed here."
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "service"
+              ],
+              "properties": {
+                "service": {
+                  "enum": [
+                    "kn-core",
+                    "kn-identity",
+                    "kn-shell"
+                  ],
+                  "description": "An upstream name. Its address is a deployment fact, never route data."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "handler"
+              ],
+              "properties": {
+                "handler": {
+                  "enum": [
+                    "robots",
+                    "not-found"
+                  ],
+                  "description": "An edge-local handler."
+                }
+              }
+            }
+          ]
+        },
+        "auth": {
+          "enum": [
+            "public",
+            "optional",
+            "required"
+          ]
+        },
+        "permission": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
+          "description": "The system permission a principal needs. Not allowed on a public route."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 16,
+          "description": "Inputs to the route policies (Phase 1: admin)."
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "sse",
+            "ws"
+          ],
+          "default": "http",
+          "description": "Timeout defaults and streaming. ws is refused in Phase 1."
+        },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connectMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "readMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "writeMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            "idleMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            }
+          }
+        },
+        "maxBodyBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
+        "forwardCredentials": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: the client's Authorization and Cookie reach the upstream. Only on a public route."
+        },
+        "cors": {
+          "enum": [
+            "edge",
+            "upstream"
+          ],
+          "default": "edge"
+        },
+        "responseHeaders": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "default": "api",
+          "description": "The response-header profile (setting edge.response-headers)."
+        }
+      }
+    },
+    "routesFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "formatVersion",
+        "owner",
+        "routes"
+      ],
+      "properties": {
+        "formatVersion": {
+          "const": 1
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredRoute"
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "version": 3,
+      "routes": [
+        {
+          "id": "core.api",
+          "owner": "core",
+          "base": "root",
+          "tenant": true,
+          "path": "/api/**",
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "required",
+          "permission": "API_ACCESS"
+        },
+        {
+          "id": "edge.robots",
+          "owner": "kn-edge",
+          "base": "root",
+          "tenant": false,
+          "path": "/robots.txt",
+          "methods": [
+            "GET",
+            "HEAD"
+          ],
+          "target": {
+            "handler": "robots"
+          },
+          "auth": "public"
+        },
+        {
+          "id": "identity.tenant",
+          "owner": "kn-identity",
+          "base": "issuer",
+          "tenant": true,
+          "path": "/**",
+          "target": {
+            "service": "kn-identity"
+          },
+          "auth": "public",
+          "forwardCredentials": true,
+          "cors": "upstream",
+          "responseHeaders": "identity"
+        }
+      ]
+    }
+  ]
+}

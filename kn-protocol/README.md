@@ -41,12 +41,21 @@ Built so far:
 | `openapi/core/platform-admin.yaml` | The platform tenant API (spec p1/06): `/api/admin/tenants` (list, provision, status and name changes) and `/api/admin/platform-admins` (grant, revoke) |
 | `openapi/core/collections.yaml` | `POST /api/collections/_define` and `GET /api/collections/{name}/schema` (spec p1/07): the one-call collection create and the schema read, their errors |
 | `openapi/internal/tenancy.yaml` | The internal tenancy API (spec p1/06): tenants, principals, user lookup and login recording, each route with its callers; `KN_INTERNAL_TOKEN` |
+| `schemas/internal/edge-route.v1.schema.json` | The edge route registry (spec p1/10): one route entry, a package's `routes.json` (`$defs.routesFile`) and the answer of core's `GET /internal/edge-routes` (`{version, routes}`). `target.service` and `target.handler` are enums. kn-sdk-rust's `kn-routes` holds the same types and the table validator |
+| `schemas/internal/edge-route-policies.v1.schema.json` | The answer of core's `GET /internal/edge-route-policies`: the platform Cedar policy set and its version (spec p1/10) |
+| `schemas/internal/revocation-marker.v1.schema.json` | The value of a `KN_REVOCATIONS` key, `{revokedAtMs, expiresAtMs}` (spec p1/10, p1/09b) |
+| `cedar/edge-route.cedarschema` | The Cedar schema of the edge's route check: `User`, `Route`, action `route` (spec p1/10) |
+| `openapi/internal/edge.yaml` | `GET /internal/edge-routes` and `GET /internal/edge-route-policies`, the edge's feeds on core; `KN_INTERNAL_TOKEN` |
+| `packages/system-modules/kn-edge/` | kn-edge's system-module package (spec p1/04 Q5, spec p1/10): `package.json` (namespace `edge`), `platform/setting-definitions.json` (every `edge.*` setting), `routes.json` (`/robots.txt` and the reserved `/internal/**`, `/actuator/**`, `/api/**`) and `route-policies.cedar` (the platform route policies). kn-core vendors it and `kn migrate` applies it |
+| `packages/system-modules/kn-identity/routes.json` | kn-identity's routes (spec p1/10 Sources, spec p1/09a): the issuer-based `/{slug}/**` and the claim-link mint route |
 | `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it |
 | `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees. None is public |
 
 `npm ci && npm run check` validates every schema, its embedded examples, the event catalog and its
-golden files, the file and local `$ref`s of every AsyncAPI and OpenAPI document, and the error
-catalog (`scripts/validate.mjs`); CI runs it on `kn-runner`.
+golden files, the file and local `$ref`s of every AsyncAPI and OpenAPI document, the error
+catalog, and the system-module packages (`routes.json` against `edge-route.v1`, setting definitions
+against `setting-definition.v1` and their namespaces) (`scripts/validate.mjs`); CI runs it on
+`kn-runner`.
 
 Planned:
 

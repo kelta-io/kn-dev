@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/revocation-marker.v1.schema.json",
+  "title": "Revocation marker v1",
+  "description": "The value of a `KN_REVOCATIONS` key (spec p1/10 \u2192 Revocation view; spec p1/09b X12). The edge drops the entry locally at `expiresAtMs`, or at `revokedAtMs` plus the bucket's `max_age` when that is earlier; a server delete marker that arrives before `expiresAtMs` keeps the entry until `expiresAtMs`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "revokedAtMs",
+    "expiresAtMs"
+  ],
+  "properties": {
+    "revokedAtMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "When the token was revoked, Unix milliseconds."
+    },
+    "expiresAtMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The token's exp plus 120 s, Unix milliseconds."
+    }
+  },
+  "examples": [
+    {
+      "revokedAtMs": 1793577600000,
+      "expiresAtMs": 1793581320000
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+# The edge's feeds on core (spec p1/10 → Route registry contract → Feed; Route check). Never
+# routed by the edge (it answers 404 for `/internal/**`). Caller: kn-edge, at startup and on every
+# `kn.config.edge-routes.>` / `kn.config.edge-route-policies.>` delivery and `reloaded`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal edge feeds
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Both answers are read from core's platform tables in one `PlatformTx`;
+    `kn migrate` is their only writer in Phase 1.
+paths:
+  /internal/edge-routes:
+    get:
+      operationId: getEdgeRoutes
+      description: The whole route table (`edge_route`) and its version (`edge_route_version`). An edge ignores a version lower than the one it holds.
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The route table.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/edge-route.v1.schema.json' }
+        '401':
+          description: A missing or wrong internal token.
+  /internal/edge-route-policies:
+    get:
+      operationId: getEdgeRoutePolicies
+      description: The platform Cedar policy set (`edge_route_policy`) and its version.
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The policy set.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/edge-route-policies.v1.schema.json' }
+        '401':
+          description: A missing or wrong internal token.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

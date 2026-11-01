@@ -69,7 +69,7 @@ channels:
     description: One per committed change to a platform resource (a platform table spec p1/03 declares). Stream `KN_CONFIG`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`.
     parameters:
       resource:
-        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed), `tiers` (`migrate` changed a `tier` row) and, from spec p1/06, `platform-admins` (a platform-admin grant was made or revoked); later slices add theirs.
+        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed), `tiers` (`migrate` changed a `tier` row) from spec p1/06, `platform-admins` (a platform-admin grant was made or revoked), and from spec p1/10 `edge-routes` (`migrate` replaced an owner's routes in `edge_route`; the edge reloads `GET /internal/edge-routes`) and `edge-route-policies` (`migrate` changed the platform Cedar set in `edge_route_policy`; the edge reloads `GET /internal/edge-route-policies`); later slices add theirs.
     messages:
       configChanged:
         $ref: '#/components/messages/configChanged'
@@ -84,6 +84,22 @@ channels:
     messages:
       cacheInvalidated:
         $ref: '#/components/messages/cacheInvalidated'
+  revocationMarker:
+    address: $KV.KN_REVOCATIONS.{key}
+    description: |
+      A revocation marker in the KV bucket `KN_REVOCATIONS` (spec p1/10 → Revocation view; spec
+      p1/09b). Declared by slice p1/10 in kn-sdk-rust `kn_nats::streams::KN_REVOCATIONS` and
+      provisioned by `kn migrate`: per-key TTL (`allow_msg_ttl`, NATS >= 2.11), delete markers on
+      expiry, history 1, file storage, `max_age` 86520 s (the longest access-token lifetime,
+      86400 s, plus a 120 s margin), duplicate window 2 min. Each marker's `Nats-TTL` is its
+      token's `exp` + 120 s − now. Written only by outbox relays (kn-identity's for `j.`, core's
+      for `pat.` with the PAT slice); kn-edge only watches it (`watch_with_history`).
+    parameters:
+      key:
+        description: '`j.<jti>` (an access token, slice p1/09b) or `pat.<sha256>` (a PAT, the PAT slice, Phase 2). Any other family is ignored by the edge.'
+    messages:
+      revocationMarker:
+        $ref: '#/components/messages/revocationMarker'
 operations:
   publishRecordChanged:
     action: send
@@ -161,3 +177,8 @@ components:
           - properties:
               payload:
                 $ref: '../schemas/events/cache-invalidated.v1.schema.json'
+    revocationMarker:
+      name: revocationMarker
+      title: KN_REVOCATIONS marker
+      payload:
+        $ref: '../schemas/internal/revocation-marker.v1.schema.json'

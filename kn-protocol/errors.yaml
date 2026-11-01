@@ -89,6 +89,72 @@ codes:
     detail: "Collection not found: <name>"
     since: p1/07
     description: "`GET /api/collections/{name}/schema` names no active collection (R23)."
+  - code: INVALID_PATH
+    status: 400
+    title: Bad Request
+    detail: "The request path is not in canonical form"
+    since: p1/10
+    description: "A request target that is not origin-form, or a path with a percent-encoded unreserved character, a dot or empty segment, `;`, `\\`, or a control character (spec p1/10 Matching 6, C21). Answered by the edge."
+  - code: BAD_REQUEST
+    status: 400
+    title: Bad Request
+    detail: "The request is malformed"
+    since: p1/10
+    description: "A framing rule the edge checks, or a `Connection` header that nominates a header the edge sets (spec p1/10 Limits → Framing, Stripped headers). The connection is closed after the answer."
+  - code: UNAUTHORIZED
+    status: 401
+    title: Unauthorized
+    detail: "Missing Authorization header"
+    since: p1/10
+    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`."
+  - code: FORBIDDEN
+    status: 403
+    title: Forbidden
+    detail: "Insufficient permissions: <permission> required"
+    since: p1/10
+    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS)."
+  - code: NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "No route for <METHOD> <path>"
+    since: p1/10
+    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23)."
+  - code: METHOD_NOT_ALLOWED
+    status: 405
+    title: Method Not Allowed
+    detail: "Method <METHOD> is not allowed"
+    since: p1/10
+    description: "A route matches the path but not the method (with `Allow`), or `TRACE` (spec p1/10 Matching 7, C21)."
+  - code: PAYLOAD_TOO_LARGE
+    status: 413
+    title: Payload Too Large
+    detail: "The request body is larger than <n> bytes"
+    since: p1/10
+    description: "The body passes the route's `maxBodyBytes` or `edge.request.max-body-bytes` (spec p1/10 Limits, C15)."
+  - code: REQUEST_HEADERS_TOO_LARGE
+    status: 431
+    title: Request Header Fields Too Large
+    detail: "The request headers are larger than <n> bytes"
+    since: p1/10
+    description: "The request head passes `edge.request.max-header-bytes` (spec p1/10 Limits)."
+  - code: UPSTREAM_UNAVAILABLE
+    status: 502
+    title: Bad Gateway
+    detail: "The service is unavailable"
+    since: p1/10
+    description: "The upstream refused or reset the connection before a response, or answered 101 on a route whose kind is not ws (spec p1/10 Forwarding → Upgrades, C16). Never names the upstream."
+  - code: SERVICE_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "The service is unavailable"
+    since: p1/10
+    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors)."
+  - code: UPSTREAM_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The service did not answer in time"
+    since: p1/10
+    description: "An upstream connect, read or write timeout before the response started (spec p1/10 Limits, C16)."
 constraints:
   - code: maxBytes
     since: p1/04
