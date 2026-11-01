@@ -2,39 +2,58 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-schema.v1.schema.json",
   "title": "Collection schema v1 (GET /api/collections/{name}/schema)",
-  "description": "Today's plain-JSON shape (spec p1/07 → Schema endpoint contract, R23): the active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them.",
+  "description": "Today's plain-JSON shape (spec p1/07 → Schema endpoint contract, R23): the active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them. Spec p1/11 adds what the shell's catalog blocks need in the same call: the collection's `readOnly` and `displayField`, and per field its label (`displayName`), `immutable`, `unique` and the client-side checks of its `constraints` (`minLength`, `maxLength`, `pattern`, `minimum`, `maximum`), each present only when the field sets it.",
   "type": "object",
-  "required": ["name", "displayName", "systemCollection", "fields"],
+  "required": ["name", "displayName", "systemCollection", "readOnly", "displayField", "fields"],
   "additionalProperties": false,
   "properties": {
     "name": { "type": "string" },
     "displayName": { "type": ["string", "null"] },
     "systemCollection": { "type": "boolean" },
+    "readOnly": {
+      "type": "boolean",
+      "description": "A system collection's readOnly; always false for a user collection. A write to a read-only collection answers 403 READ_ONLY_COLLECTION."
+    },
+    "displayField": {
+      "type": ["string", "null"],
+      "description": "The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id."
+    },
     "fields": {
       "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name", "type", "required", "isRelationship", "description", "systemMaintained"],
-        "additionalProperties": false,
-        "properties": {
-          "name": { "type": "string" },
-          "type": { "type": "string" },
-          "required": { "type": "boolean" },
-          "isRelationship": { "type": "boolean" },
-          "description": { "type": ["string", "null"] },
-          "systemMaintained": { "type": "boolean" },
-          "default": {},
-          "enum": { "type": "array" },
-          "reference": {
-            "type": "object",
-            "required": ["target", "targetField", "relationshipType", "relationshipName"],
-            "additionalProperties": false,
-            "properties": {
-              "target": { "type": "string" },
-              "targetField": { "const": "id" },
-              "relationshipType": { "enum": ["LOOKUP", "MASTER_DETAIL"] },
-              "relationshipName": { "type": ["string", "null"] }
-            }
+      "items": { "$ref": "#/$defs/field" }
+    }
+  },
+  "$defs": {
+    "field": {
+      "type": "object",
+      "required": ["name", "displayName", "type", "required", "unique", "immutable", "isRelationship", "description", "systemMaintained"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "displayName": { "type": ["string", "null"], "description": "The field's label." },
+        "type": { "type": "string" },
+        "required": { "type": "boolean" },
+        "unique": { "type": "boolean", "description": "The field's uniqueConstraint." },
+        "immutable": { "type": "boolean", "description": "Set on create only; an update that changes it is refused." },
+        "isRelationship": { "type": "boolean" },
+        "description": { "type": ["string", "null"] },
+        "systemMaintained": { "type": "boolean" },
+        "default": {},
+        "enum": { "type": "array" },
+        "minLength": { "type": "integer", "minimum": 0, "description": "Shortest string (constraints.minLength)." },
+        "maxLength": { "type": "integer", "minimum": 0, "description": "Longest string (constraints.maxLength)." },
+        "pattern": { "type": "string", "description": "A pattern the whole string must match (constraints.pattern; fancy-regex syntax on the server)." },
+        "minimum": { "type": "number", "description": "Smallest number (constraints.minValue)." },
+        "maximum": { "type": "number", "description": "Largest number (constraints.maxValue)." },
+        "reference": {
+          "type": "object",
+          "required": ["target", "targetField", "relationshipType", "relationshipName"],
+          "additionalProperties": false,
+          "properties": {
+            "target": { "type": "string" },
+            "targetField": { "const": "id" },
+            "relationshipType": { "enum": ["LOOKUP", "MASTER_DETAIL"] },
+            "relationshipName": { "type": ["string", "null"] }
           }
         }
       }
@@ -45,11 +64,25 @@
       "name": "projects",
       "displayName": "Projects",
       "systemCollection": false,
+      "readOnly": false,
+      "displayField": "title",
       "fields": [
-        { "name": "createdAt", "type": "DATETIME", "required": false, "isRelationship": false, "description": "When the record was created", "systemMaintained": true },
-        { "name": "createdBy", "type": "LOOKUP", "required": false, "isRelationship": true, "description": "Who created the record", "systemMaintained": true, "reference": { "target": "users", "targetField": "id", "relationshipType": "LOOKUP", "relationshipName": null } },
-        { "name": "title", "type": "STRING", "required": true, "isRelationship": false, "description": null, "systemMaintained": false },
-        { "name": "status", "type": "STRING", "required": false, "isRelationship": false, "description": null, "systemMaintained": false, "default": "open", "enum": ["open", "done"] }
+        { "name": "createdAt", "displayName": "Created At", "type": "DATETIME", "required": false, "unique": false, "immutable": false, "isRelationship": false, "description": "When the record was created", "systemMaintained": true },
+        { "name": "createdBy", "displayName": "Created By", "type": "LOOKUP", "required": false, "unique": false, "immutable": false, "isRelationship": true, "description": "Who created the record", "systemMaintained": true, "reference": { "target": "users", "targetField": "id", "relationshipType": "LOOKUP", "relationshipName": null } },
+        { "name": "title", "displayName": "Title", "type": "STRING", "required": true, "unique": true, "immutable": false, "isRelationship": false, "description": null, "systemMaintained": false, "maxLength": 120, "pattern": "^[A-Za-z0-9 ]+$" },
+        { "name": "budget", "displayName": "Budget", "type": "DOUBLE", "required": false, "unique": false, "immutable": false, "isRelationship": false, "description": null, "systemMaintained": false, "minimum": 0, "maximum": 1000000 },
+        { "name": "code", "displayName": null, "type": "STRING", "required": false, "unique": false, "immutable": true, "isRelationship": false, "description": null, "systemMaintained": false },
+        { "name": "status", "displayName": "Status", "type": "STRING", "required": false, "unique": false, "immutable": false, "isRelationship": false, "description": null, "systemMaintained": false, "default": "open", "enum": ["open", "done"] }
+      ]
+    },
+    {
+      "name": "ui-routes",
+      "displayName": "UI routes",
+      "systemCollection": true,
+      "readOnly": true,
+      "displayField": "name",
+      "fields": [
+        { "name": "name", "displayName": "Name", "type": "STRING", "required": true, "unique": true, "immutable": false, "isRelationship": false, "description": "The natural key that pages and redirects refer to.", "systemMaintained": false, "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" }
       ]
     }
   ]

@@ -27,6 +27,7 @@ const TYPES = [
   ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
   ['UiSetupCategory', 'schemas/ui/ui-setup-category.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
+  ['CollectionSchema', 'schemas/metadata/collection-schema.v1.schema.json', ''],
   ['ErrorDocument', 'schemas/jsonapi/error-document.schema.json', ''],
   ['MeIdentity', 'schemas/core/me-identity.v1.schema.json', ''],
   ['MePermissions', 'schemas/core/me-permissions.v1.schema.json', ''],

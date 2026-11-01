@@ -85,6 +85,24 @@ export type ShellConfig = {
 };
 
 /**
+ * Collection schema v1 (GET /api/collections/{name}/schema)
+ *
+ * Today's plain-JSON shape (spec p1/07 → Schema endpoint contract, R23): the active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them. Spec p1/11 adds what the shell's catalog blocks need in the same call: the collection's `readOnly` and `displayField`, and per field its label (`displayName`), `immutable`, `unique` and the client-side checks of its `constraints` (`minLength`, `maxLength`, `pattern`, `minimum`, `maximum`), each present only when the field sets it.
+ *
+ * Source: `schemas/metadata/collection-schema.v1.schema.json`.
+ */
+export type CollectionSchema = {
+  name: string;
+  displayName: string | null;
+  systemCollection: boolean;
+  /** A system collection's readOnly; always false for a user collection. A write to a read-only collection answers 403 READ_ONLY_COLLECTION. */
+  readOnly: boolean;
+  /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
+  displayField: string | null;
+  fields: CollectionSchemaField[];
+};
+
+/**
  * JSON:API error document
  *
  * The error envelope every Kelta Next route answers, kn-core's and the edge's (spec p1/08 → Error envelope contract; spec p1/10 C5): `{"errors": [E, …]}`. One renderer (`ApiError` in kn-core) builds it. Codes, titles and details are in `errors.yaml`. On the record routes it is part of the external contract (ROADMAP → Guiding rule 1): a change needs Craig.
@@ -295,6 +313,40 @@ export type UiRouteTargetBinding = {
  * Source: `schemas/ui/ui-route-target.v1.schema.json#/$defs/value`.
  */
 export type UiRouteTargetValue = (UiRouteTargetBinding | string | number | boolean | null | UiRouteTargetValue[] | { [key: string]: UiRouteTargetValue });
+
+/** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/field`. */
+export type CollectionSchemaField = {
+  name: string;
+  /** The field's label. */
+  displayName: string | null;
+  type: string;
+  required: boolean;
+  /** The field's uniqueConstraint. */
+  unique: boolean;
+  /** Set on create only; an update that changes it is refused. */
+  immutable: boolean;
+  isRelationship: boolean;
+  description: string | null;
+  systemMaintained: boolean;
+  default?: unknown;
+  enum?: unknown[];
+  /** Shortest string (constraints.minLength). */
+  minLength?: number;
+  /** Longest string (constraints.maxLength). */
+  maxLength?: number;
+  /** A pattern the whole string must match (constraints.pattern; fancy-regex syntax on the server). */
+  pattern?: string;
+  /** Smallest number (constraints.minValue). */
+  minimum?: number;
+  /** Largest number (constraints.maxValue). */
+  maximum?: number;
+  reference?: {
+    target: string;
+    targetField: "id";
+    relationshipType: "LOOKUP" | "MASTER_DETAIL";
+    relationshipName: string | null;
+  };
+};
 
 /** Source: `schemas/jsonapi/error-document.schema.json#/$defs/error`. */
 export type ErrorDocumentError = {
