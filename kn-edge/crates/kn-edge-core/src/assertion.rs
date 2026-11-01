@@ -304,6 +304,41 @@ mod tests {
         }
     }
 
+    /// The longest target `edge.request.max-target-bytes` allows (4096 bytes) signs an assertion
+    /// under kn-service's 8 KiB cap, with the longest audience, method and a subject, and
+    /// kn-service's verifier accepts it.
+    #[tokio::test]
+    async fn longest_target_fits_the_assertion_cap() {
+        const CAP: usize = 8 * 1024;
+        let prefix = "/acme/api/users?q=";
+        let target = format!("{prefix}{}", "a%2Fb&c=".repeat(600))[..4096].to_owned();
+        assert_eq!(target.len(), 4096);
+        let signer = signer();
+        let claims = Claims {
+            audience: "kn-identity",
+            tenant: Uuid::now_v7(),
+            subject: Some(Uuid::now_v7()),
+            method: "OPTIONS",
+            target: &target,
+            now: NOW,
+        };
+        let token = signer.sign(&claims).unwrap();
+        assert!(token.len() < CAP, "{} bytes", token.len());
+        assert!(verify(&signer, "kn-identity", &token, "OPTIONS", &target, NOW));
+        // Through the pipeline: the setting's maximum is the default.
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", &target, &[]);
+        let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        let token = plan.assertion().unwrap();
+        assert!(token.len() < CAP, "{} bytes", token.len());
+        let signer = Signer::from_pem(&builder.signing_key()).unwrap();
+        let now = jiff::Timestamp::now().as_second();
+        assert!(verify(&signer, "kn-core", token, "GET", &target, now));
+    }
+
     #[tokio::test]
     async fn htm_and_htu_match_the_forwarded_request() {
         let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");

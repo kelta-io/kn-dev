@@ -3,7 +3,11 @@
 //! The request target must be origin-form, and its path must pass path hygiene (Matching 6): no
 //! percent-encoded unreserved or control character, no raw dot segment, no empty segment (a
 //! single trailing `/` is not one), no `;`, `\`, space, control character, `#`, malformed `%`
-//! or byte above `0x7f`. Every failure answers `400 INVALID_PATH`. Literal segments are then
+//! or byte above `0x7f`. A raw `"` or `\` anywhere in the target, the query included, is refused
+//! too, so JSON escaping never makes the assertion's `htu` longer than the target. Every failure
+//! answers `400 INVALID_PATH`. Before any of these, a target longer than
+//! `edge.request.max-target-bytes` answers `414 URI_TOO_LONG`: the assertion carries the target,
+//! and the setting's maximum keeps it under kn-service's 8 KiB cap. Literal segments are then
 //! compared byte for byte, so `%2F` stays inside one segment. The target is forwarded as
 //! received, byte for byte; only the issuer base's path is removed (Forwarding → Path).
 
@@ -23,6 +27,8 @@ pub enum PathError {
     NotOriginForm,
     /// A path hygiene rule.
     Hygiene(&'static str),
+    /// Longer than `edge.request.max-target-bytes` (this many bytes): `414`.
+    TooLong(u64),
 }
 
 impl PathError {
@@ -31,6 +37,7 @@ impl PathError {
         match self {
             PathError::NotOriginForm => "not origin-form",
             PathError::Hygiene(reason) => reason,
+            PathError::TooLong(_) => "target too long",
         }
     }
 }
@@ -78,13 +85,29 @@ fn hex(b: u8) -> Option<u8> {
     }
 }
 
-/// Checks the target (step 5).
+/// Step 5: the target's length (`max_bytes`, `edge.request.max-target-bytes`), then
+/// [`parse_target`].
+pub fn check_target(target: &[u8], max_bytes: u64) -> Result<RequestPath, PathError> {
+    if u64::try_from(target.len()).unwrap_or(u64::MAX) > max_bytes {
+        return Err(PathError::TooLong(max_bytes));
+    }
+    parse_target(target)
+}
+
+/// Checks the target's form and path hygiene (step 5).
 pub fn parse_target(target: &[u8]) -> Result<RequestPath, PathError> {
     if target.first() != Some(&b'/') {
         return Err(PathError::NotOriginForm);
     }
     if target.contains(&b'#') {
         return Err(PathError::Hygiene("fragment"));
+    }
+    // JSON escapes `"` and `\\` in the assertion's `htu`: refused anywhere, the query included.
+    if target.contains(&b'"') {
+        return Err(PathError::Hygiene("quote"));
+    }
+    if target.contains(&b'\\') {
+        return Err(PathError::Hygiene("backslash"));
     }
     let path_end = target.iter().position(|b| *b == b'?').unwrap_or(target.len());
     let path = &target[..path_end];
@@ -384,6 +407,75 @@ mod tests {
         ] {
             assert!(invalid(target), "{target:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn target_over_the_limit_is_414() {
+        let at = |n: usize| format!("/acme/api/users?q={}", "a".repeat(n - "/acme/api/users?q=".len()));
+        assert!(check_target(at(4096).as_bytes(), 4096).is_ok());
+        assert_eq!(
+            check_target(at(4097).as_bytes(), 4096).unwrap_err(),
+            PathError::TooLong(4096)
+        );
+        // The length comes first: a long target that also fails hygiene is 414.
+        assert_eq!(
+            check_target(format!("{}\"", at(4096)).as_bytes(), 4096).unwrap_err(),
+            PathError::TooLong(4096)
+        );
+        // Through the pipeline, with the default (4096) and a lower platform value.
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let decide = |edge: crate::Edge, target: String| {
+            let head = testing::authorized(&builder, "GET", &target, &[]);
+            async move { edge.decide(&head, Phase::Ready).await }
+        };
+        assert!(matches!(decide(edge.clone(), at(4096)).await, Decision::Forward(_)));
+        let Decision::Reply(reply) = decide(edge.clone(), at(4097)).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, StatusCode::URI_TOO_LONG);
+        let body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body["errors"][0]["code"], "URI_TOO_LONG");
+        assert_eq!(body["errors"][0]["title"], "URI Too Long");
+        assert_eq!(
+            body["errors"][0]["detail"],
+            "The request target is longer than 4096 bytes"
+        );
+        builder
+            .layers
+            .set_platform_value(crate::settings::MAX_TARGET_BYTES, serde_json::json!(1024));
+        let edge = builder.build_loaded().await;
+        assert!(matches!(decide(edge.clone(), at(1024)).await, Decision::Forward(_)));
+        let Decision::Reply(reply) = decide(edge, at(1025)).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, StatusCode::URI_TOO_LONG);
+    }
+
+    #[tokio::test]
+    async fn quote_and_backslash_are_400() {
+        for target in [
+            "/acme/api/a\"b",
+            "/acme/api/users?q=\"x\"",
+            "/acme/api/users?q=a\\b",
+            "/acme/api/users?\\",
+        ] {
+            assert!(
+                matches!(parse_target(target.as_bytes()), Err(PathError::Hygiene(_))),
+                "{target}"
+            );
+        }
+        // The encoded forms are fine: the query is forwarded as sent.
+        assert!(!invalid("/acme/api/users?q=%22x%22&r=a%5Cb"));
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users?q=\"x\"", &[]);
+        let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        let body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body["errors"][0]["code"], "INVALID_PATH");
     }
 
     #[test]

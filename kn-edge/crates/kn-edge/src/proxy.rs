@@ -1,0 +1,629 @@
+//! The `ProxyHttp` implementation: every hook hands the decision to kn-edge-core's seam and carries
+//! out what it says (spec p1/10 → the seam in kn-edge's `CLAUDE.md`).
+//!
+//! - `request_filter`: builds the [`RequestHead`], calls [`Edge::decide`] and writes a
+//!   [`Decision::Reply`] or the health router's answer itself; a [`Decision::Forward`] continues.
+//! - `upstream_peer`: an HTTP/1 peer with the plan's timeouts, the upgrade denial and the pooled
+//!   connection idle timeout.
+//! - `upstream_request_filter`: the raw target byte for byte, the plan's header edits and the
+//!   edge span's `traceparent`.
+//! - `request_body_filter`: counts the body against the plan's limit (`413`, then both
+//!   connections close).
+//! - `upstream_response_filter` / `response_filter`: [`Edge::on_upstream_response`], then the
+//!   plan's [`ResponseEdits`](kn_edge_core::ResponseEdits).
+//! - `fail_to_connect`, `error_while_proxy`, `fail_to_proxy`: transport failures become
+//!   [`Edge::failure_reply`]; Pingora writes no answer of its own. Only an idempotent request on a
+//!   reused pooled connection that failed before any response byte is retried, once.
+//! - `suppress_error_log`: downstream errors are counted (`kn_edge_downstream_closed_total`, M5)
+//!   and the edge's own failures are logged here at `warn`, so Pingora logs neither at `error`.
+//! - `logging`: [`Edge::record_response`] for forwarded responses.
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use http::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
+use http::{HeaderMap, Method, StatusCode};
+use kn_edge_core::metrics::metrics;
+use kn_edge_core::{
+    Decision, Edge, Failure, ForwardPlan, Phase, Reply, RequestHead, UpstreamVerdict, audit, client_ip,
+};
+use kn_service::Readiness;
+use pingora_core::upstreams::peer::{HttpPeer, HttpUpstreamRequestPolicy};
+use pingora_error::{Error, ErrorSource, ErrorType, Result};
+use pingora_http::{RequestHeader, ResponseHeader};
+use pingora_proxy::{FailToProxy, ProxyHttp, Session};
+use tower::ServiceExt as _;
+use tracing::Span;
+
+use crate::trace;
+
+/// The largest health or info answer the adapter copies.
+const HEALTH_BODY_LIMIT: usize = 64 * 1024;
+/// How long a resolved upstream address is reused.
+const RESOLVE_TTL: Duration = Duration::from_secs(10);
+
+/// What a downstream connection tells each of its requests, through Pingora's connection user
+/// context ([`ProxyHttp::on_connection_reuse`] runs once the request head is read).
+pub(crate) struct Connection {
+    /// The socket peer.
+    pub(crate) peer: SocketAddr,
+    /// The PROXY header's source, when there was one.
+    pub(crate) proxy_source: Option<SocketAddr>,
+    /// Set when the head is read: the head deadline no longer applies.
+    pub(crate) head_read: Arc<AtomicBool>,
+    /// `edge.upstream.idle-timeout-ms`, read when the connection was accepted.
+    pub(crate) upstream_idle: Duration,
+}
+
+/// The per-request state.
+#[derive(Default)]
+pub(crate) struct RequestCtx {
+    peer: Option<SocketAddr>,
+    proxy_source: Option<SocketAddr>,
+    upstream_idle: Option<Duration>,
+    head_request: bool,
+    plan: Option<Box<ForwardPlan>>,
+    span: Option<Span>,
+    /// A failure a hook saw (a body over the limit, an unresolvable address).
+    failure: Option<Failure>,
+    /// The answer to an upstream response head the edge refused.
+    refusal: Option<Reply>,
+    body_bytes: u64,
+    retried: bool,
+    /// The answer is already counted in `kn_edge_requests_total`.
+    counted: bool,
+    /// The final error is handled (counted or logged by the edge).
+    handled: bool,
+}
+
+impl RequestCtx {
+    fn client(&self) -> Option<IpAddr> {
+        self.peer
+            .map(|peer| client_ip::connection_address(peer, self.proxy_source))
+    }
+}
+
+/// Upstream addresses, resolved off the request path's blocking pool and reused for
+/// [`RESOLVE_TTL`].
+#[derive(Default)]
+struct Resolver {
+    cache: Mutex<HashMap<String, (SocketAddr, Instant)>>,
+}
+
+impl Resolver {
+    async fn resolve(&self, authority: &str, timeout: Duration) -> Option<SocketAddr> {
+        if let Ok(address) = authority.parse::<SocketAddr>() {
+            return Some(address);
+        }
+        {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((address, at)) = cache.get(authority)
+                && at.elapsed() < RESOLVE_TTL
+            {
+                return Some(*address);
+            }
+        }
+        let address = tokio::time::timeout(timeout, tokio::net::lookup_host(authority))
+            .await
+            .ok()?
+            .ok()?
+            .next()?;
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(authority.to_owned(), (address, Instant::now()));
+        Some(address)
+    }
+}
+
+/// The edge as a Pingora `ProxyHttp`.
+pub(crate) struct EdgeProxy {
+    edge: Edge,
+    readiness: Readiness,
+    health: axum::Router,
+    resolver: Resolver,
+}
+
+impl EdgeProxy {
+    pub(crate) fn new(edge: Edge, readiness: Readiness, health: axum::Router) -> Self {
+        Self {
+            edge,
+            readiness,
+            health,
+            resolver: Resolver::default(),
+        }
+    }
+
+    fn phase(&self) -> Phase {
+        if self.readiness.is_draining() {
+            Phase::Draining
+        } else if self.readiness.is_ready() {
+            Phase::Ready
+        } else {
+            Phase::Starting
+        }
+    }
+
+    /// Spec 01's health and info routes, answered by kn-service's health router.
+    async fn serve_health(&self, session: &mut Session, head_request: bool) -> Result<()> {
+        let request_header = session.req_header();
+        let mut request = http::Request::new(axum::body::Body::empty());
+        request.method_mut().clone_from(&request_header.method);
+        request.uri_mut().clone_from(&request_header.uri);
+        request.headers_mut().clone_from(&request_header.headers);
+        let response = match self.health.clone().oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        let (parts, body) = response.into_parts();
+        let body = axum::body::to_bytes(body, HEALTH_BODY_LIMIT)
+            .await
+            .map_err(|e| Error::because(ErrorType::InternalError, "reading the health answer", e))?;
+        let reply = Reply {
+            status: parts.status,
+            headers: parts.headers,
+            body,
+            close: false,
+        };
+        write_reply(session, &reply, head_request).await
+    }
+}
+
+/// The request head the core decides on.
+fn request_head(header: &RequestHeader, peer: SocketAddr, proxy_source: Option<SocketAddr>) -> RequestHead {
+    RequestHead {
+        method: header.method.as_str().to_owned(),
+        target: header.raw_path().to_vec(),
+        version: header.version,
+        headers: header.headers.clone(),
+        peer,
+        proxy_source,
+        chunked: is_chunked(&header.headers),
+        content_length: content_length(&header.headers),
+    }
+}
+
+fn is_chunked(headers: &HeaderMap) -> bool {
+    headers.get_all(TRANSFER_ENCODING).iter().any(|value| {
+        value
+            .to_str()
+            .ok()
+            .and_then(|v| v.rsplit(',').next())
+            .is_some_and(|last| last.trim().eq_ignore_ascii_case("chunked"))
+    })
+}
+
+fn content_length(headers: &HeaderMap) -> Option<u64> {
+    let mut values = headers.get_all(CONTENT_LENGTH).iter();
+    let first = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    first.to_str().ok()?.trim().parse().ok()
+}
+
+/// Writes one answer the edge made: a [`Reply`] of the core, a failure reply or the health
+/// router's answer. The connection closes after it when the reply says so, and when the request's
+/// body was not read (the next request could not be framed).
+async fn write_reply(session: &mut Session, reply: &Reply, head_request: bool) -> Result<()> {
+    let mut response = ResponseHeader::build(reply.status, Some(reply.headers.len() + 3))?;
+    for (name, value) in &reply.headers {
+        response.append_header(name.clone(), value.clone())?;
+    }
+    let bodyless = reply.status.is_informational()
+        || reply.status == StatusCode::NO_CONTENT
+        || reply.status == StatusCode::NOT_MODIFIED;
+    if !bodyless && !reply.headers.contains_key(CONTENT_LENGTH) {
+        response.insert_header(CONTENT_LENGTH, reply.body.len())?;
+    }
+    if reply.close || !session.is_body_empty() {
+        session.set_keepalive(None);
+    }
+    let send_body = !head_request && !bodyless && !reply.body.is_empty();
+    session.write_response_header(Box::new(response), !send_body).await?;
+    if send_body {
+        session.write_response_body(Some(reply.body.clone()), true).await?;
+    }
+    Ok(())
+}
+
+/// The failure of an upstream-side error.
+fn upstream_failure(error: &Error) -> Option<Failure> {
+    if *error.esource() == ErrorSource::Downstream {
+        return None;
+    }
+    Some(match error.etype() {
+        ErrorType::ConnectTimedout => Failure::ConnectTimeout,
+        ErrorType::ConnectRefused
+        | ErrorType::ConnectNoRoute
+        | ErrorType::ConnectError
+        | ErrorType::ConnectProxyFailure
+        | ErrorType::SocketError
+        | ErrorType::BindError => Failure::ConnectRefused,
+        ErrorType::ReadTimedout => Failure::ReadTimeout,
+        ErrorType::WriteTimedout => Failure::WriteTimeout,
+        _ => Failure::Reset,
+    })
+}
+
+/// Counts a downstream error: a deadline (`body`, `write`) or a closed connection (M5).
+fn downstream_error(error: &Error, client: Option<IpAddr>) {
+    let deadline = match error.etype() {
+        ErrorType::ReadTimedout => Some(("body", "body-read-idle-timeout")),
+        ErrorType::WriteTimedout => Some(("write", "write-idle-timeout")),
+        _ => None,
+    };
+    match deadline {
+        Some((kind, reason)) => {
+            metrics().downstream_timeout(kind);
+            if let Some(client) = client {
+                audit::request_refused(client, reason);
+            }
+        }
+        None => metrics().downstream_closed(),
+    }
+}
+
+/// An error a hook raises to end the request; the answer is already in the context.
+fn ended(what: &'static str) -> Box<Error> {
+    Error::explain(ErrorType::Custom("kn-edge"), what)
+}
+
+#[async_trait]
+impl ProxyHttp for EdgeProxy {
+    type CTX = RequestCtx;
+
+    fn new_ctx(&self) -> RequestCtx {
+        RequestCtx::default()
+    }
+
+    fn on_connection_reuse(&self, _session: &mut Session, ctx: &mut RequestCtx, previous: Box<dyn Any + Send + Sync>) {
+        if let Ok(connection) = previous.downcast::<Connection>() {
+            connection.head_read.store(true, Ordering::Release);
+            ctx.peer = Some(connection.peer);
+            ctx.proxy_source = connection.proxy_source;
+            ctx.upstream_idle = Some(connection.upstream_idle);
+        }
+    }
+
+    async fn request_filter(&self, session: &mut Session, ctx: &mut RequestCtx) -> Result<bool> {
+        let Some(peer) = ctx.peer else {
+            return Err(Error::explain(ErrorType::InternalError, "no connection context"));
+        };
+        let phase = self.phase();
+        if phase == Phase::Draining {
+            session.set_keepalive(None);
+        }
+        let head = request_head(session.req_header(), peer, ctx.proxy_source);
+        ctx.head_request = session.req_header().method == Method::HEAD;
+        match self.edge.decide(&head, phase).await {
+            Decision::Health => {
+                ctx.counted = true;
+                self.serve_health(session, ctx.head_request).await?;
+                Ok(true)
+            }
+            Decision::Reply(reply) => {
+                ctx.counted = true;
+                let span = trace::request_span(&head.method);
+                span.record("http.response.status_code", reply.status.as_u16());
+                ctx.span = Some(span);
+                write_reply(session, &reply, ctx.head_request).await?;
+                Ok(true)
+            }
+            Decision::Forward(plan) => {
+                let span = trace::request_span(&head.method);
+                span.record("route", plan.route_id.as_str());
+                span.record("upstream", plan.service.as_str());
+                if let Some(tenant) = plan.tenant {
+                    span.record("tenant", tracing::field::display(tenant));
+                }
+                trace::join(&span, &plan.trace);
+                if plan.close {
+                    session.set_keepalive(None);
+                }
+                ctx.span = Some(span);
+                ctx.plan = Some(plan);
+                Ok(false)
+            }
+        }
+    }
+
+    async fn upstream_peer(&self, _session: &mut Session, ctx: &mut RequestCtx) -> Result<Box<HttpPeer>> {
+        let Some(plan) = ctx.plan.as_ref() else {
+            return Err(Error::explain(ErrorType::InternalError, "no forward plan"));
+        };
+        let Some(address) = self.resolver.resolve(&plan.upstream, plan.timeouts.connect).await else {
+            ctx.failure = Some(Failure::ConnectRefused);
+            return Err(Error::new_up(ErrorType::ConnectError));
+        };
+        let mut peer = HttpPeer::new(address, false, String::new());
+        peer.options.connection_timeout = Some(plan.timeouts.connect);
+        // `sse` routes bound the wait for each read by their idle timeout (spike i).
+        peer.options.read_timeout = Some(plan.timeouts.idle.unwrap_or(plan.timeouts.read));
+        peer.options.write_timeout = Some(plan.timeouts.write);
+        peer.options.idle_timeout = ctx.upstream_idle;
+        peer.options.http_upstream_request_policy = if plan.deny_upgrades {
+            HttpUpstreamRequestPolicy::deny_upgrades()
+        } else {
+            HttpUpstreamRequestPolicy::standard()
+        };
+        Ok(Box::new(peer))
+    }
+
+    async fn upstream_request_filter(
+        &self,
+        _session: &mut Session,
+        upstream_request: &mut RequestHeader,
+        ctx: &mut RequestCtx,
+    ) -> Result<()> {
+        let Some(plan) = ctx.plan.as_ref() else {
+            return Err(Error::explain(ErrorType::InternalError, "no forward plan"));
+        };
+        upstream_request.set_raw_path(&plan.target)?;
+        // `ForwardPlan::apply_request_headers`, through Pingora's header API (it keeps the
+        // header-name case map in step).
+        for name in &plan.remove {
+            upstream_request.remove_header(name);
+        }
+        for (name, value) in &plan.set {
+            upstream_request.insert_header(name.clone(), value.clone())?;
+        }
+        if let Some((traceparent, tracestate)) = ctx.span.as_ref().and_then(trace::headers) {
+            upstream_request.insert_header("traceparent", traceparent)?;
+            if let Some(tracestate) = tracestate {
+                upstream_request.insert_header("tracestate", tracestate)?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn request_body_filter(
+        &self,
+        _session: &mut Session,
+        body: &mut Option<Bytes>,
+        _end_of_stream: bool,
+        ctx: &mut RequestCtx,
+    ) -> Result<()> {
+        let (Some(plan), Some(chunk)) = (ctx.plan.as_ref(), body.as_ref()) else {
+            return Ok(());
+        };
+        ctx.body_bytes = ctx.body_bytes.saturating_add(chunk.len() as u64);
+        if ctx.body_bytes > plan.max_body_bytes {
+            ctx.failure = Some(Failure::BodyTooLarge);
+            return Err(ended("request body over the limit"));
+        }
+        Ok(())
+    }
+
+    async fn upstream_response_filter(
+        &self,
+        _session: &mut Session,
+        upstream_response: &mut ResponseHeader,
+        ctx: &mut RequestCtx,
+    ) -> Result<()> {
+        let Some(plan) = ctx.plan.as_ref() else {
+            return Ok(());
+        };
+        match self
+            .edge
+            .on_upstream_response(plan, upstream_response.status, &upstream_response.headers)
+        {
+            UpstreamVerdict::Pass => Ok(()),
+            UpstreamVerdict::Refuse(reply) => {
+                ctx.refusal = Some(reply);
+                Err(ended("upstream response refused").into_up())
+            }
+        }
+    }
+
+    async fn response_filter(
+        &self,
+        session: &mut Session,
+        response: &mut ResponseHeader,
+        ctx: &mut RequestCtx,
+    ) -> Result<()> {
+        if response.status.is_informational() {
+            return Ok(());
+        }
+        if let Some(plan) = ctx.plan.as_ref() {
+            for name in plan.response.set.keys() {
+                response.remove_header(name);
+            }
+            for (name, value) in &plan.response.set {
+                response.append_header(name.clone(), value.clone())?;
+            }
+            for (name, value) in &plan.response.append {
+                response.append_header(name.clone(), value.clone())?;
+            }
+            if plan.close {
+                session.set_keepalive(None);
+            }
+        }
+        // A response that started before the drain still closes its connection.
+        if self.readiness.is_draining() {
+            session.set_keepalive(None);
+        }
+        Ok(())
+    }
+
+    fn fail_to_connect(
+        &self,
+        _session: &mut Session,
+        _peer: &HttpPeer,
+        ctx: &mut RequestCtx,
+        mut e: Box<Error>,
+    ) -> Box<Error> {
+        // Only a stale pooled connection is retried (error_while_proxy), never a failed connect.
+        e.set_retry(false);
+        ctx.failure = Some(match e.etype() {
+            ErrorType::ConnectTimedout => Failure::ConnectTimeout,
+            _ => Failure::ConnectRefused,
+        });
+        e
+    }
+
+    fn error_while_proxy(
+        &self,
+        _peer: &HttpPeer,
+        session: &mut Session,
+        mut e: Box<Error>,
+        ctx: &mut RequestCtx,
+        client_reused: bool,
+    ) -> Box<Error> {
+        let eligible = !ctx.retried
+            && ctx.failure.is_none()
+            && ctx.refusal.is_none()
+            && ctx.plan.as_ref().is_some_and(|plan| plan.retry_idempotent)
+            && !session.as_ref().retry_buffer_truncated();
+        if eligible {
+            // Pingora marks a failure before any response byte on a reused connection
+            // `ReusedOnly`; this keeps it only when the connection was in fact reused.
+            e.retry.decide_reuse(client_reused);
+        } else {
+            e.set_retry(false);
+        }
+        if e.retry() {
+            ctx.retried = true;
+            // The retry replays the buffered body through `request_body_filter`.
+            ctx.body_bytes = 0;
+        }
+        e
+    }
+
+    async fn fail_to_proxy(&self, session: &mut Session, e: &Error, ctx: &mut RequestCtx) -> FailToProxy {
+        let closed = FailToProxy {
+            error_code: 0,
+            can_reuse_downstream: false,
+        };
+        // Never reuse a connection after a failure: the request body may be half read.
+        session.set_keepalive(None);
+        // No upstream was involved (the edge's own answer or the health router failed to write),
+        // or the response already started: nothing more can be answered; the connection closes.
+        if ctx.plan.is_none() || session.response_written().is_some() {
+            if *e.etype() == ErrorType::InternalError {
+                // A bug: Pingora logs it at `error`.
+                return closed;
+            }
+            ctx.handled = true;
+            if ctx.plan.is_none() || *e.esource() == ErrorSource::Downstream {
+                downstream_error(e, ctx.client());
+            } else if let Some(plan) = &ctx.plan {
+                tracing::warn!(route = %plan.route_id, error_type = e.etype().as_str(), "upstream failed mid-response");
+            }
+            return closed;
+        }
+        let reply = if let Some(reply) = ctx.refusal.take() {
+            Some(reply)
+        } else if let Some(plan) = ctx.plan.as_ref() {
+            ctx.failure.take().or_else(|| upstream_failure(e)).map(|failure| {
+                if failure == Failure::BodyTooLarge {
+                    tracing::debug!(route = %plan.route_id, "request body over the limit");
+                } else {
+                    tracing::warn!(route = %plan.route_id, ?failure, "upstream failure");
+                }
+                self.edge.failure_reply(plan, failure)
+            })
+        } else {
+            None
+        };
+        let Some(reply) = reply else {
+            // A downstream error before the response: the client went away or stalled.
+            ctx.handled = true;
+            downstream_error(e, ctx.client());
+            return closed;
+        };
+        // The failure reply is counted where it is made.
+        ctx.counted = true;
+        ctx.handled = true;
+        let error_code = match write_reply(session, &reply, ctx.head_request).await {
+            Ok(()) => reply.status.as_u16(),
+            Err(_) => 0,
+        };
+        if let Some(span) = &ctx.span {
+            span.record("http.response.status_code", reply.status.as_u16());
+        }
+        FailToProxy {
+            error_code,
+            can_reuse_downstream: false,
+        }
+    }
+
+    fn suppress_error_log(&self, _session: &Session, ctx: &RequestCtx, error: &Error) -> bool {
+        ctx.handled || *error.esource() == ErrorSource::Downstream
+    }
+
+    /// What Pingora's own error and retry logs say about a request: the method and the path,
+    /// never the query or a header (a token or a hint may sit in either).
+    fn request_summary(&self, session: &Session, _ctx: &RequestCtx) -> String {
+        let header = session.req_header();
+        format!("{} {}", header.method, audit::loggable_path(header.raw_path()))
+    }
+
+    async fn logging(&self, session: &mut Session, _e: Option<&Error>, ctx: &mut RequestCtx) {
+        let Some(status) = session.response_written().map(|r| r.status) else {
+            return;
+        };
+        if let Some(span) = &ctx.span {
+            span.record("http.response.status_code", status.as_u16());
+        }
+        if let Some(plan) = ctx.plan.as_ref()
+            && !ctx.counted
+        {
+            self.edge.record_response(plan, status);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use http::HeaderValue;
+
+    use super::*;
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.append(*name, HeaderValue::from_static(value));
+        }
+        map
+    }
+
+    #[test]
+    fn chunked_is_the_final_coding() {
+        assert!(is_chunked(&headers(&[("transfer-encoding", "chunked")])));
+        assert!(is_chunked(&headers(&[("transfer-encoding", "gzip, Chunked")])));
+        assert!(!is_chunked(&headers(&[("transfer-encoding", "chunked, gzip")])));
+        assert!(!is_chunked(&headers(&[])));
+    }
+
+    #[test]
+    fn one_content_length_or_none() {
+        assert_eq!(content_length(&headers(&[("content-length", "12")])), Some(12));
+        assert_eq!(
+            content_length(&headers(&[("content-length", "1"), ("content-length", "1")])),
+            None
+        );
+        assert_eq!(content_length(&headers(&[("content-length", "x")])), None);
+        assert_eq!(content_length(&headers(&[])), None);
+    }
+
+    #[test]
+    fn transport_errors_map_to_failures() {
+        let up = |t| upstream_failure(&Error::new_up(t));
+        assert_eq!(up(ErrorType::ConnectTimedout), Some(Failure::ConnectTimeout));
+        assert_eq!(up(ErrorType::ConnectRefused), Some(Failure::ConnectRefused));
+        assert_eq!(up(ErrorType::ReadTimedout), Some(Failure::ReadTimeout));
+        assert_eq!(up(ErrorType::WriteTimedout), Some(Failure::WriteTimeout));
+        assert_eq!(up(ErrorType::ConnectionClosed), Some(Failure::Reset));
+        assert_eq!(up(ErrorType::InvalidHTTPHeader), Some(Failure::Reset));
+        assert_eq!(upstream_failure(&Error::new_down(ErrorType::ReadTimedout)), None);
+    }
+}

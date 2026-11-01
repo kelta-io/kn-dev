@@ -84,6 +84,9 @@ pub const WRITE_IDLE_TIMEOUT: &str = "edge.downstream.write-idle-timeout-ms";
 pub const MAX_CONNECTIONS: &str = "edge.downstream.max-connections";
 /// `edge.request.max-body-bytes`.
 pub const MAX_BODY_BYTES: &str = "edge.request.max-body-bytes";
+/// `edge.request.max-target-bytes`: the longest request target (path and query), so the
+/// assertion that carries it as `htu` stays under kn-service's 8 KiB cap.
+pub const MAX_TARGET_BYTES: &str = "edge.request.max-target-bytes";
 /// `edge.request.max-header-bytes`.
 pub const MAX_HEADER_BYTES: &str = "edge.request.max-header-bytes";
 /// `edge.cors.allowed-origin-patterns`.
@@ -212,7 +215,7 @@ impl Values {
     }
 
     /// The values of `view` over the compiled defaults (tests).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn of_view(view: View) -> Self {
         Self {
             view,

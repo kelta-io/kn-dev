@@ -47,8 +47,8 @@ use crate::revocation::Revocations;
 use crate::routing::{self, Scope};
 use crate::settings::{
     self, BODY_READ_IDLE_TIMEOUT, CLOCK_SKEW, EdgeSettings, HEADER_READ_TIMEOUT, INTERNAL_CALL_TIMEOUT,
-    JWKS_MIN_REFRESH, KEEPALIVE_TIMEOUT, MAX_CONNECTIONS, MAX_HEADER_BYTES, PROXY_HEADER_TIMEOUT, REVOCATION_MAX_STALE,
-    UPSTREAM_IDLE_TIMEOUT, Values, WRITE_IDLE_TIMEOUT,
+    JWKS_MIN_REFRESH, KEEPALIVE_TIMEOUT, MAX_CONNECTIONS, MAX_HEADER_BYTES, MAX_TARGET_BYTES, PROXY_HEADER_TIMEOUT,
+    REVOCATION_MAX_STALE, UPSTREAM_IDLE_TIMEOUT, Values, WRITE_IDLE_TIMEOUT,
 };
 use crate::tenant::{TENANTS, TenantDoc, Tenants};
 use crate::trace::ClientTrace;
@@ -677,8 +677,9 @@ impl Edge {
                 },
             );
         };
-        let path = match routing::parse_target(&head.target) {
+        let path = match routing::check_target(&head.target, platform.u64(MAX_TARGET_BYTES)) {
             Ok(path) => path,
+            Err(routing::PathError::TooLong(limit)) => return self.refuse(&answer, &EdgeError::UriTooLong(limit)),
             Err(problem) => {
                 tracing::debug!(reason = problem.reason(), "request path refused");
                 return self.refuse(&answer, &EdgeError::InvalidPath);

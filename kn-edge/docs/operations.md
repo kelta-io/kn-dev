@@ -1,0 +1,133 @@
+# Operating kn-edge
+
+Spec p1/10 → Bootstrap config, Listeners and trust, Startup, readiness and shutdown, Credentials,
+Assertion. The values below are defaults; every `edge.*` and `service.*` setting is a platform
+setting served by core (spec p1/04), never an environment variable.
+
+## Bootstrap values
+
+| Variable | Default | Notes |
+|---|---|---|
+| `SERVER_PORT` | `8080` | the public listener |
+| `KN_EDGE_HEALTH_PORT` | unset | a health-only listener (below) |
+| `KN_EDGE_PROXY_PROTOCOL` | `off` | `off` (compose) or `required` (behind Traefik) |
+| `KN_EDGE_PUBLIC_SCHEME` | `http` | the scheme clients use: `X-Forwarded-Proto` and the CORS same-origin scheme. Must be `https` when PROXY is `required` |
+| `KN_EDGE_THREADS` | the cgroup's CPUs | tokio worker threads (1–256) |
+| `KN_EDGE_UPSTREAM_POOL_MAX` | `2000` | pooled upstream connections kept |
+| `KN_EDGE_ASSERTION_SIGNING_KEY_FILE` | — | a mounted file holding the PEM PKCS#8 P-256 key (preferred) |
+| `KN_EDGE_ASSERTION_SIGNING_KEY` | — | the PEM itself; exactly one of the two |
+| `KN_CORE_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` | — | required by `kn-edge serve`; `kn serve` sets them in `main()` |
+| `KN_SHELL_URL` | unset | optional in both topologies: unset, the `kn-shell` routes answer `503` and the edge is ready without it |
+| `KELTA_AUTH_ISSUER_URI` | — | the issuer base, the same value as kn-identity's |
+| `KN_INTERNAL_TOKEN`, `NATS_URL`, `NATS_CREDS_FILE` | — | spec p1/04, p1/05 |
+
+A problem exits `78` with one `config error:` line per variable and never prints a value. An
+unknown `KN_*` variable is a problem in `kn-edge serve`.
+
+## Listeners
+
+- **Public listener** (`SERVER_PORT`): HTTP/1.1 only, no h2c. The edge accepts on its own tokio
+  listener; Pingora runs no `Server`, installs no signal handler and reads no YAML file.
+- **Health and info** (`/actuator/health`, `…/liveness`, `…/readiness`, `/actuator/info`) answer
+  on the public listener ahead of the route table, before and after readiness.
+- **Health listener** (`KN_EDGE_HEALTH_PORT`, when set): only the health and info routes, no
+  PROXY. Point the kubelet probes at it when the public listener requires PROXY.
+
+### Settings applied per connection
+
+The listener reads these when it accepts a connection; a change applies to the next connection:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `edge.downstream.max-connections` | 10000 | open connections; past it a new connection is closed at accept (about 58 KiB each, plus at most a 64 KiB head) |
+| `edge.proxy-protocol.trusted-senders` | `[]` | who may send PROXY |
+| `edge.proxy-protocol.header-timeout-ms` | 3000 | how long a trusted sender has for its PROXY header |
+| `edge.downstream.header-read-timeout-ms` | 10000 | the whole request head, from accept (or from the next request's first byte); past it the connection closes without an answer |
+| `edge.downstream.keepalive-timeout-ms` | 120000 | idle time between requests (longer than Traefik's 90 s backend idle, so Traefik closes first) |
+| `edge.downstream.body-read-idle-timeout-ms` | 30000 | one body read; past it the connection closes and the upstream connection is discarded |
+| `edge.downstream.write-idle-timeout-ms` | 30000 | one response write; past it the connection closes and the upstream connection is discarded |
+| `edge.upstream.idle-timeout-ms` | 30000 | a pooled upstream connection's idle time |
+
+Per request, the route's `timeouts` or the `edge.upstream.*` defaults bound connect (`504`),
+the response (`504` before it starts) and the request write (`504`).
+
+### PROXY and the trust lists
+
+With `KN_EDGE_PROXY_PROTOCOL=required`:
+
+1. A peer outside `edge.proxy-protocol.trusted-senders` is closed at once, before any byte is
+   read (`proxy.refused`, reason `untrusted-sender`).
+2. A trusted sender must send one PROXY v1 or v2 header within the header timeout, else the
+   connection is closed (`missing-header`, `malformed-header`, `header-timeout`).
+3. The header's source address is the connection's client; v2 `LOCAL` keeps the socket peer.
+
+`required` with an empty sender list keeps the edge not ready and logs why.
+
+Two lists, both protected platform settings: `edge.proxy-protocol.trusted-senders` (who may send
+PROXY) and `edge.trusted-proxies` (whose `X-Forwarded-For` hops are believed, and whose
+`traceparent` the edge's span joins). The scheme is never taken from `X-Forwarded-Proto` behind
+PROXY: it is `KN_EDGE_PUBLIC_SCHEME`.
+
+### The issuer host
+
+When `KELTA_AUTH_ISSUER_URI` has an empty path (`https://auth.example.test`), its host belongs
+to kn-identity: on that host only kn-identity's routes and the tenantless `root` routes (health,
+`robots.txt`) answer, and no core route is reachable. Give that host nothing else. With a path
+(`https://app.example.test/auth`), requests under the path go to kn-identity on any host, the
+path is removed, and the slug stays. RFC 8414's path-inserted metadata URL
+(`/.well-known/oauth-authorization-server{issuer path}/{slug}`) reaches kn-identity's
+appended form.
+
+## Readiness
+
+Ready once every startup task finished: the `edge.*` settings, the NATS subscriptions, the
+tenant registry, the route table (every upstream addressed; `kn-shell` optional), the JWKS (at
+least one key), the revocation view (bucket `KN_REVOCATIONS`, created by `kn migrate`), the route
+policies, and the PROXY sender list when PROXY is `required`. Before that, every public request
+but health and info answers `503`. After ready, a failed reload keeps the current state.
+
+## Shutdown
+
+kn-service owns the timing (`service.shutdown.drain-delay-ms`, default 5000;
+`service.shutdown.deadline-ms`, default 30000):
+
+1. SIGTERM: readiness answers `503`; for the drain delay the listener keeps serving and every
+   response carries `Connection: close`.
+2. The listener stops accepting; idle keep-alive connections close; in-flight requests finish.
+3. NATS drains; the process exits `0`, or `1` when the deadline passes or a second signal comes.
+
+Pingora's own grace settings are inert: no Pingora `Server` runs. A long-lived `sse` stream holds
+the shutdown until the deadline; the slice that adds the first `sse` route raises the deadline
+and the pod's grace period together.
+
+## The assertion signing key
+
+A PEM PKCS#8 P-256 private key; prefer `KN_EDGE_ASSERTION_SIGNING_KEY_FILE` (a mounted secret
+stays out of `/proc/<pid>/environ`). Every service verifies with the public keys in
+`KN_ASSERTION_PUBLIC_KEYS`. Rotation, in this order:
+
+1. Add the new public key to every service's `KN_ASSERTION_PUBLIC_KEYS`; roll them out.
+2. Restart the edge with the new private key.
+3. After 30 s (the assertion's lifetime), remove the old public key everywhere.
+
+In `kn serve` (all-in-one) `KN_ASSERTION_PUBLIC_KEYS` may be unset: `main()` hands the signing
+key's public key to every in-process verifier.
+
+## kn-identity's keys (JWKS)
+
+The edge refreshes kn-identity's JWKS every `edge.jwks.refresh-interval-seconds` (300) and on an
+unknown `kid` (at most every `edge.jwks.min-refresh-interval-seconds`). A failed refresh keeps
+the old keys. So a key removed from the set (a compromised key) stays trusted until the next
+successful refresh: at most the refresh interval while fetches succeed, and indefinitely while
+they fail. **Emergency step:** restart the edge pods; their first JWKS load is a startup task
+and must succeed before they are ready.
+
+## Logs and metrics
+
+- Never a token, an assertion, a key, a header value or a query string. Pingora's own error
+  lines carry only the method and the path.
+- A client that goes away is counted in `kn_edge_downstream_closed_total`, a downstream deadline
+  in `kn_edge_downstream_timeout_total{kind=header|body|write}` (with a `request.refused`
+  event), not logged as an error. A client that closes in the middle of its request head is
+  still logged by Pingora at `ERROR` (docs/pingora.md → Residuals).
+- Upstream failures log one `warn` with the route id and the failure kind.

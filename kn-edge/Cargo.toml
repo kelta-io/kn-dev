@@ -43,6 +43,8 @@ pingora-http = { version = "0.9", default-features = false }
 pingora-proxy = { version = "0.9", default-features = false }
 
 arc-swap = "1"
+# Pingora's ProxyHttp is an async_trait.
+async-trait = "0.1.92"
 # Same version and features as kn-sdk-rust's (tests write revocation markers to the KV bucket).
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
 # ES256 assertion signing and RS256 access-token verification: one constant-time crypto library
@@ -51,12 +53,15 @@ aws-lc-rs = "1.19"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
 bytes = "1"
+clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # The route check (spike b): in-process Cedar, strict validation.
 cedar-policy = { version = "4.14", default-features = false }
 futures = "0.3"
 http = "1"
 jiff = { version = "0.2", features = ["serde"] }
 opentelemetry = "0.33"
+# PROXY protocol v1/v2 header parsing on the public listener (spike i, M3).
+ppp = "2.3"
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -64,7 +69,9 @@ thiserror = "2"
 # No cap: the Pingora fork carries the tokio 1.54 fix (spec p1/10 → Pingora M1, X9).
 tokio = { version = "1.48", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1.44"
+tracing-opentelemetry = "0.34"
 url = "2.5"
 uuid = { version = "1.18", features = ["serde", "v4", "v7"] }
 

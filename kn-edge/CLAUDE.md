@@ -26,10 +26,15 @@ minutes after creating it that auto-merge is still off.
 | `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint); step 14's response-header profiles; the error envelope | Forwarding; Responses |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
-| `crates/kn-edge` | the Pingora adapter and the split binary: listeners, PROXY, downstream deadlines, the upstream pool. Today a compiling skeleton | Pingora |
+| `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
+| `listener` | the public listener as a kn-service `Intake`: its own accept loop, the connection cap, PROXY, Pingora's HTTP/1 session loop, the head deadline and keep-alive wait, the drain; `ServerConf` built in code | Listeners and trust; Limits → Downstream deadlines |
+| `proxy` | `EdgeProxy`, the `ProxyHttp` impl: every hook calls the seam; the upstream peer and pool; `failure_reply` for every transport failure; M5's error-log suppression | the seam |
+| `proxy_protocol` | PROXY v1/v2 (`ppp`): trust before any read, the header timeout, exact reads | M3 |
+| `trace`, `cli` | the request span and the upstream `traceparent`; `kn-edge [serve]` | Observability; Bootstrap config |
 
 Deep dives: [`docs/routes.md`](docs/routes.md) (the route table), [`docs/pingora.md`](docs/pingora.md)
-(the fork and its patches).
+(the fork, its patches, the residuals and the fallback), [`docs/operations.md`](docs/operations.md)
+(bootstrap values, listeners, PROXY, readiness, shutdown, key rotation).
 
 ## The seam (kn-edge-core ↔ adapter)
 
@@ -76,6 +81,30 @@ It decides nothing itself.
   - `startup::register(Service::new(..), &edge, &nats)` before any listener serves.
   - The adapter's listeners run under `kn_service::Process`.
 
+## The adapter (`crates/kn-edge`)
+
+- `kn_edge::service(&edge, &nats, listener, &AdapterOptions)` is the whole edge as a kn-service
+  `Service`: no axum route, the public listener as an `Intake` (`kn_edge::intake`), then
+  `startup::register`. `kn_edge::bind(addr)` binds the public socket inside the runtime. The
+  split binary (`cli.rs`) and kn-dev's `kn` both build it; `kn` also hands
+  `edge.signer().public_key_pem()` to its in-process verifiers.
+- `kn-edge serve` (the default): `read_split()` (exit `78`), then `kn_service::serve_with`:
+  telemetry, the health listener on `KN_EDGE_HEALTH_PORT`, `KN_EDGE_THREADS` workers, SIGTERM.
+- The listener owns the accept loop (`listener.rs`). Per connection it reads
+  `Edge::listener_settings()`, applies the cap, PROXY, and builds a Pingora `ServerSession` per
+  request: header reads unbounded inside Pingora (`set_keepalive(Some(0))`) and bounded by the
+  head deadline outside it; body reads and writes by Pingora's per-I/O timeouts. On
+  `IntakeContext::stop` it stops accepting, closes idle connections and waits for in-flight
+  requests (`TaskTracker`).
+- `EdgeProxy` (`proxy.rs`) maps Pingora's hooks to the seam. The connection's peer and PROXY
+  source reach each request through Pingora's connection user context. `fail_to_proxy` writes
+  only edge replies (`Edge::failure_reply` or the refusal), never Pingora's; a downstream error
+  is counted, not answered; `suppress_error_log` keeps both out of Pingora's `ERROR` log;
+  `request_summary` prints the method and path only.
+- Pingora's `ServerConf` is built in code: `threads = 1` (the pool is
+  `upstream_keepalive_pool_size × threads`), `max_retries = 2` (one retry), the grace fields
+  inert.
+
 ## Rules of this repo
 
 - **Pingora only in `crates/kn-edge`.** No Pingora type in kn-edge-core's API or dependencies:
@@ -110,6 +139,23 @@ cargo test --doc --workspace
 cargo deny check
 ```
 
-The NATS tests (`revocation::tests::*`, `startup::tests::*`) start their own NATS 2.11 container
-through `kn_nats::testing::NatsServer` (Docker). Stub upstreams run on loopback. CI runs the org
-template with `nats: true`, plus the `Pingora fork` job (`.github/workflows/ci.yml`).
+The NATS tests (`revocation::tests::*`, `startup::tests::*`, kn-edge's `smoke` and
+`shutdown_it`) start their own NATS 2.11 container through `kn_nats::testing::NatsServer`
+(Docker). Stub upstreams run on loopback. CI runs the org template with `nats: true`, plus the
+`Pingora fork` job (`.github/workflows/ci.yml`).
+
+kn-edge's integration tests (`crates/kn-edge/tests/`, harness in `tests/common/mod.rs`):
+
+- `proxy_it`: the public listener in process (a loaded `EdgeBuilder` edge under
+  `kn_service::Process`), a raw HTTP/1.1 client and a raw upstream that records every request
+  byte for byte. Each test sets its own settings and upstream behaviour.
+- `assertion_e2e`: an upstream with kn-service's `Verifier` accepts the edge's assertion.
+- `smoke`, `shutdown_it`: the built binary (`CARGO_BIN_EXE_kn-edge`) over NATS, a stub core
+  (internal API and forwarded requests) and a stub kn-identity; SIGTERM through `kill`.
+- `kn-edge-core`'s `testing` feature exposes the fakes, the stub routers
+  (`EdgeBuilder::core_router`, `identity_router`) and the log capture to these tests.
+
+```bash
+cargo nextest run -p kn-edge --test proxy_it          # the adapter, in process
+cargo nextest run -p kn-edge --test smoke --test shutdown_it   # the binary (Docker for NATS)
+```

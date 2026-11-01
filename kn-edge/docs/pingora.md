@@ -28,7 +28,7 @@ cap: patch (a) carries the tokio 1.54 fix.
 | (c) | `pingora-core/src/protocols/http/v1/server.rs` | refuses `Content-Length` with `Transfer-Encoding`, any `Transfer-Encoding` other than one final `chunked`, and a bare LF in the head (`InvalidHTTPHeader` → `400`). Pingora's head rewrite otherwise hides them from the edge's framing check | — | `proxy_it::smuggling_corpus` |
 | (d) | `pingora-core/Cargo.toml` | `flate2` on its pure-Rust `rust_backend` instead of `zlib-ng`: no cmake and no C build at compile time, which suits the static musl build (fork PR kelta-io/pingora#1, second commit; tag `0.9.0-kn.2`) | — | CI's `ci / Rust` job builds without cmake |
 
-The adapter tests (`proxy_it::*`, `smoke::*`) come with the adapter.
+Every patch's test runs on every CI run (`crates/kn-edge/tests/`).
 
 ## Patch policy
 
@@ -50,14 +50,42 @@ The adapter tests (`proxy_it::*`, `smoke::*`) come with the adapter.
 |---|---|---|
 | M1 | tokio 1.54 panics in `pingora-core` 0.9.0 | patch (a); the real server runs on every CI run (`smoke::proxies_one_request`) |
 | M2 | WebSocket upgrade race | no `ws` route in Phase 1; the table refuses `kind` `ws`; every other route denies upgrades |
-| M3 | no PROXY on plaintext listeners | the PROXY wrapper in the adapter, trust decided before the peek, a header timeout |
-| M4 | kubelet probes cannot send PROXY | the health listener |
-| M5 | client disconnects logged at ERROR | suppressed and counted in `kn_edge_downstream_closed_total` |
-| M6 | fixed shutdown timing | `grace_period_seconds` = drain delay; `graceful_shutdown_timeout_seconds` = deadline − drain delay |
+| M3 | no PROXY on plaintext listeners | the adapter's own accept loop reads PROXY on the raw socket (`proxy_protocol.rs`, `ppp`): trust decided before any read, a header timeout (`proxy_protocol::tests::*`, `proxy_it::proxy_listener_forwards_the_public_scheme`) |
+| M4 | kubelet probes cannot send PROXY | the health listener (`smoke::proxies_one_request`) |
+| M5 | client disconnects logged at ERROR | `suppress_error_log` once the edge counted the error in `kn_edge_downstream_closed_total` or `kn_edge_downstream_timeout_total` (`proxy_it::client_disconnect_logs_no_error`); one residual below |
+| M6 | fixed shutdown timing | no Pingora `Server` runs: the adapter's accept loop is a kn-service `Intake`, so kn-service's drain delay and deadline drive it (`shutdown_it::*`). `ServerConf`'s grace fields are set to `0` and are inert |
 | M7 | h2 upstream needs `Host` before `set_raw_path` | `Host` set before the path; `ws` uses h1 upstream |
 | M8 | ~58 KiB per long-lived connection | the connection cap; the allocator is each binary's choice (Q13) |
 | M9 | CPU grows with threads | `KN_EDGE_THREADS` |
 | M10 | pre-1.0 API churn | Pingora only in the adapter |
+
+## How the adapter uses Pingora
+
+- `pingora_proxy::http_proxy(&Arc<ServerConf>, EdgeProxy)` builds the `HttpProxy`; the adapter
+  calls `HttpServerApp::process_new_http` itself for each request of a connection, and
+  `http_cleanup` when it stops. No `Server`, no `Service`, no listener of Pingora's.
+- `ServerConf` in code: `threads = 1` (the upstream pool size is
+  `upstream_keepalive_pool_size × threads`), `upstream_keepalive_pool_size =
+  KN_EDGE_UPSTREAM_POOL_MAX`, `max_retries = 2` (the first attempt and one retry).
+- Per request: `ServerSession::new_http1`, `set_keepalive(Some(0))` (Pingora's header read is
+  unbounded; the adapter's head deadline bounds it), `set_read_timeout` = body-read idle,
+  `set_write_timeout` = write idle, and the connection's peer and PROXY source as the connection
+  user context (`on_connection_reuse`).
+- Upstream: `HttpPeer` on a resolved address (async DNS, cached 10 s), the plan's timeouts,
+  `HttpUpstreamRequestPolicy::deny_upgrades()` on every non-`ws` route, the pooled connection's
+  idle timeout from `edge.upstream.idle-timeout-ms`.
+
+## Residuals
+
+Behaviours of Pingora 0.9 the adapter cannot change without a fork patch. None is a security
+gap; each is a candidate patch.
+
+| | Behaviour | Where | Effect | Candidate patch |
+|---|---|---|---|---|
+| R1 | A client that closes after sending part of its request head is logged at `ERROR` ("Fail to proxy … while reading request headers") before any hook runs | `pingora-proxy/src/lib.rs` `handle_new_request` | log noise only (M5 covers every disconnect after the head) | log at `debug`, or hand the error to a hook |
+| R2 | After an upstream body write fails (write timeout), Pingora still waits for an early upstream response ("send error, draining read buf") | `pingora-proxy/src/proxy_h1.rs` | the `504` comes when the response timeout passes too, not at the write timeout (`proxy_it::write_timeout_is_504`) | end the request on `WriteTimedout` before the response started |
+| R3 | `CONNECT` (`405`) and a head Pingora cannot parse or over 64 KiB (`400`) are Pingora's own bare answers, with `Server: Pingora` | `handle_new_request` | the two listed exceptions of spec C5 (`proxy_it::connect_is_a_bare_405_and_closes`) | route both through a hook |
+| R4 | Pingora percent-encodes a raw control byte in the request target before the edge sees it (`a\x01b` arrives as `a%01b`) | `pingora-http` | path hygiene still refuses it (`400` `INVALID_PATH`), but the error's `meta.path` shows the encoded form | refuse instead of encoding |
 
 ## Fallback (axum + hyper, 1–2 weeks)
 

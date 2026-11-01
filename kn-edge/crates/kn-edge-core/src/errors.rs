@@ -64,6 +64,8 @@ pub enum EdgeError {
     },
     /// `413`: the body is over this many bytes.
     PayloadTooLarge(u64),
+    /// `414`: the request target is longer than this many bytes.
+    UriTooLong(u64),
     /// `431`: the header bytes are over this many bytes.
     HeadersTooLarge(u64),
     /// `502`: the upstream refused or reset before a response, or answered `101` on a route that
@@ -98,6 +100,7 @@ impl EdgeError {
             EdgeError::TenantNotFound(_) | EdgeError::NotFound { .. } => StatusCode::NOT_FOUND,
             EdgeError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             EdgeError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            EdgeError::UriTooLong(_) => StatusCode::URI_TOO_LONG,
             EdgeError::HeadersTooLarge(_) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             EdgeError::UpstreamUnavailable => StatusCode::BAD_GATEWAY,
             EdgeError::ServiceUnavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
@@ -120,6 +123,7 @@ impl EdgeError {
             EdgeError::NotFound { .. } => "NOT_FOUND",
             EdgeError::MethodNotAllowed { .. } => "METHOD_NOT_ALLOWED",
             EdgeError::PayloadTooLarge(_) => "PAYLOAD_TOO_LARGE",
+            EdgeError::UriTooLong(_) => "URI_TOO_LONG",
             EdgeError::HeadersTooLarge(_) => "REQUEST_HEADERS_TOO_LARGE",
             EdgeError::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
             EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
@@ -148,6 +152,7 @@ impl EdgeError {
             EdgeError::NotFound { method, path } => format!("No route for {method} {path}"),
             EdgeError::MethodNotAllowed { method, .. } => format!("Method {method} is not allowed"),
             EdgeError::PayloadTooLarge(limit) => format!("The request body is larger than {limit} bytes"),
+            EdgeError::UriTooLong(limit) => format!("The request target is longer than {limit} bytes"),
             EdgeError::HeadersTooLarge(limit) => format!("The request headers are larger than {limit} bytes"),
             EdgeError::UpstreamUnavailable | EdgeError::ServiceUnavailable { .. } => {
                 "The service is unavailable".into()
@@ -308,6 +313,7 @@ mod tests {
                 "PAYLOAD_TOO_LARGE",
                 "Payload Too Large",
             ),
+            (EdgeError::UriTooLong(4096), 414, "URI_TOO_LONG", "URI Too Long"),
             (
                 EdgeError::UpstreamUnavailable,
                 502,

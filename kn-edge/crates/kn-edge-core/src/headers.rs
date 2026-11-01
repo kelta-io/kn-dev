@@ -219,6 +219,6 @@ mod tests {
     #[test]
     fn unknown_profile_falls_back_to_api() {
         let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
-        assert_eq!(profiles.headers("shell"), profiles.headers("api"));
+        assert_eq!(profiles.headers("unknown"), profiles.headers("api"));
     }
 }

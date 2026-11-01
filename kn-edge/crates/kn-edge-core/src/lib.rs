@@ -65,8 +65,12 @@ pub mod strip;
 pub mod tenant;
 pub mod trace;
 
-#[cfg(test)]
-pub(crate) mod testing;
+/// Test fixtures for this crate and the adapter's integration tests (feature `testing`): fakes of
+/// core, kn-identity's keys and the settings layers, an access-token issuer, the edge builder and
+/// HTTP stubs of core's and kn-identity's internal APIs. Every value is fake; every key is
+/// generated at run time.
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use pipeline::{
     Decision, Edge, EdgeOptions, Failure, ForwardPlan, ListenerSettings, Phase, Reply, RequestHead, ResponseEdits,

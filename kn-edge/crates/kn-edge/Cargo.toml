@@ -10,9 +10,38 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "kn-edge"
+path = "src/main.rs"
+
 [dependencies]
+async-trait.workspace = true
+axum.workspace = true
+bytes.workspace = true
+clap.workspace = true
+http.workspace = true
+kn-config.workspace = true
 kn-edge-core.workspace = true
+kn-nats.workspace = true
+kn-service.workspace = true
+opentelemetry.workspace = true
 pingora-core.workspace = true
 pingora-error.workspace = true
 pingora-http.workspace = true
 pingora-proxy.workspace = true
+ppp.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+tokio-util.workspace = true
+tower.workspace = true
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
+
+[dev-dependencies]
+kn-edge-core = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+opentelemetry_sdk = { workspace = true, features = ["trace"] }
+reqwest = { workspace = true, features = ["json"] }
+serde_json.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
