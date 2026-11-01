@@ -1,0 +1,135 @@
+//! The edge's metrics (spec p1/10 → Observability). Counters go through the global OpenTelemetry
+//! meter that kn-telemetry installs; with no meter provider they cost nothing. No tenant slug or
+//! user id is ever a label.
+
+use std::sync::OnceLock;
+
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Counter;
+
+/// `kn_edge_requests_total{route,status}`.
+pub const REQUESTS: &str = "kn_edge_requests_total";
+/// `kn_edge_auth_refused_total{reason}`.
+pub const AUTH_REFUSED: &str = "kn_edge_auth_refused_total";
+/// `kn_edge_route_table_rejected_total`.
+pub const ROUTE_TABLE_REJECTED: &str = "kn_edge_route_table_rejected_total";
+/// `kn_edge_route_policy_rejected_total`.
+pub const ROUTE_POLICY_REJECTED: &str = "kn_edge_route_policy_rejected_total";
+/// `kn_edge_jwks_refresh_failed_total`.
+pub const JWKS_REFRESH_FAILED: &str = "kn_edge_jwks_refresh_failed_total";
+/// `kn_edge_downstream_closed_total` (the adapter).
+pub const DOWNSTREAM_CLOSED: &str = "kn_edge_downstream_closed_total";
+/// `kn_edge_downstream_timeout_total{kind}` (the adapter).
+pub const DOWNSTREAM_TIMEOUT: &str = "kn_edge_downstream_timeout_total";
+/// `kn_edge_revocation_markers` (gauge).
+pub const REVOCATION_MARKERS: &str = "kn_edge_revocation_markers";
+/// `kn_edge_revocation_view_staleness_seconds` (gauge, spec 09b X19).
+pub const REVOCATION_STALENESS: &str = "kn_edge_revocation_view_staleness_seconds";
+/// `kn_edge_principal_cache_total{outcome}`: `hit` or `miss`.
+pub const PRINCIPAL_CACHE: &str = "kn_edge_principal_cache_total";
+
+/// The edge's counters.
+#[derive(Debug)]
+pub struct Metrics {
+    requests: Counter<u64>,
+    auth_refused: Counter<u64>,
+    route_table_rejected: Counter<u64>,
+    route_policy_rejected: Counter<u64>,
+    jwks_refresh_failed: Counter<u64>,
+    downstream_closed: Counter<u64>,
+    downstream_timeout: Counter<u64>,
+    principal_cache: Counter<u64>,
+}
+
+/// The process's counters on the global meter.
+pub fn metrics() -> &'static Metrics {
+    static METRICS: OnceLock<Metrics> = OnceLock::new();
+    METRICS.get_or_init(|| {
+        let meter = opentelemetry::global::meter("kn-edge");
+        Metrics {
+            requests: meter.u64_counter(REQUESTS).build(),
+            auth_refused: meter.u64_counter(AUTH_REFUSED).build(),
+            route_table_rejected: meter.u64_counter(ROUTE_TABLE_REJECTED).build(),
+            route_policy_rejected: meter.u64_counter(ROUTE_POLICY_REJECTED).build(),
+            jwks_refresh_failed: meter.u64_counter(JWKS_REFRESH_FAILED).build(),
+            downstream_closed: meter.u64_counter(DOWNSTREAM_CLOSED).build(),
+            downstream_timeout: meter.u64_counter(DOWNSTREAM_TIMEOUT).build(),
+            principal_cache: meter.u64_counter(PRINCIPAL_CACHE).build(),
+        }
+    })
+}
+
+impl Metrics {
+    /// One answered request.
+    pub fn request(&self, route: &str, status: u16) {
+        self.requests.add(
+            1,
+            &[
+                KeyValue::new("route", route.to_owned()),
+                KeyValue::new("status", i64::from(status)),
+            ],
+        );
+    }
+
+    /// One refused credential.
+    pub fn auth_refused(&self, reason: &'static str) {
+        self.auth_refused.add(1, &[KeyValue::new("reason", reason)]);
+    }
+
+    /// One refused route table.
+    pub fn route_table_rejected(&self) {
+        self.route_table_rejected.add(1, &[]);
+    }
+
+    /// One refused policy set.
+    pub fn route_policy_rejected(&self) {
+        self.route_policy_rejected.add(1, &[]);
+    }
+
+    /// One failed JWKS fetch.
+    pub fn jwks_refresh_failed(&self) {
+        self.jwks_refresh_failed.add(1, &[]);
+    }
+
+    /// One downstream connection the client closed (the adapter, M5).
+    pub fn downstream_closed(&self) {
+        self.downstream_closed.add(1, &[]);
+    }
+
+    /// One downstream deadline hit (`header`, `body`, `write`).
+    pub fn downstream_timeout(&self, kind: &'static str) {
+        self.downstream_timeout.add(1, &[KeyValue::new("kind", kind)]);
+    }
+
+    /// One principal-cache lookup.
+    pub fn principal_cache(&self, hit: bool) {
+        self.principal_cache
+            .add(1, &[KeyValue::new("outcome", if hit { "hit" } else { "miss" })]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_carry_the_edge_prefix() {
+        for name in [
+            REQUESTS,
+            AUTH_REFUSED,
+            ROUTE_TABLE_REJECTED,
+            ROUTE_POLICY_REJECTED,
+            JWKS_REFRESH_FAILED,
+            DOWNSTREAM_CLOSED,
+            DOWNSTREAM_TIMEOUT,
+            REVOCATION_MARKERS,
+            REVOCATION_STALENESS,
+            PRINCIPAL_CACHE,
+        ] {
+            assert!(name.starts_with("kn_edge_"), "{name}");
+        }
+        // Recording without a provider is a no-op, never a panic.
+        metrics().request("core.api", 200);
+        metrics().auth_refused("signature");
+    }
+}

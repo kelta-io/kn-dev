@@ -1,0 +1,839 @@
+//! Test helpers: fakes of core, kn-identity's keys and the settings layers, an access-token
+//! issuer with a key generated at test time, the edge builder, stub servers and log capture.
+//! Every value is obviously fake (`acme`, `*.example.test`); every key is generated per run.
+#![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::rsa::{KeyPair as RsaKeyPair, KeySize};
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, RSA_PKCS1_SHA256};
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use http::{HeaderMap, HeaderName, HeaderValue, Version};
+use jiff::Timestamp;
+use kn_config::Secret;
+use kn_db::TenantId;
+use kn_routes::Route;
+use kn_settings::{
+    LayerSource, Layers, PlatformValue, Registry, Scope, Settings, SettingsError, TenantLayer, TenantSnapshot,
+    TenantValue, View,
+};
+use serde_json::{Value, json};
+use tracing::instrument::WithSubscriber as _;
+use uuid::Uuid;
+
+use crate::authz::PolicyDoc;
+use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
+use crate::clients::{CallError, CoreApi, KeySource};
+use crate::pipeline::{Edge, EdgeOptions, RequestHead};
+use crate::principal::Principal;
+use crate::settings::{self, Values};
+use crate::tenant::TenantDoc;
+
+/// A fake `KN_INTERNAL_TOKEN`.
+pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
+
+/// The seeded platform route policies.
+pub(crate) const SEEDED_POLICIES: &str = include_str!("../package/route-policies.cedar");
+
+/// The default `Host` of [`head`].
+pub(crate) const APP_HOST: &str = "app.example.test";
+
+/// A PEM block of `der`.
+pub(crate) fn pem(label: &str, der: &[u8]) -> String {
+    let body = STANDARD.encode(der);
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect();
+    format!("-----BEGIN {label}-----\n{}\n-----END {label}-----", lines.join("\n"))
+}
+
+/// A fresh P-256 PKCS#8 PEM private key.
+pub(crate) fn signing_key_pem() -> String {
+    let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new()).unwrap();
+    pem("PRIVATE KEY", doc.as_ref())
+}
+
+/// What a log capture collected.
+#[derive(Clone, Default)]
+pub(crate) struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogBuffer {
+    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + 'static {
+        let writer = self.clone();
+        tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .finish()
+    }
+
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+/// Captures what this thread logs until the guard drops: on a `current_thread` runtime, that
+/// covers every spawned task.
+pub(crate) fn capture_logs_guard() -> (LogBuffer, tracing::subscriber::DefaultGuard) {
+    let buffer = LogBuffer::default();
+    let guard = tracing::subscriber::set_default(buffer.subscriber());
+    (buffer, guard)
+}
+
+/// Runs `f` and returns what it logged.
+pub(crate) fn capture_logs(f: impl FnOnce()) -> String {
+    let buffer = LogBuffer::default();
+    tracing::subscriber::with_default(buffer.subscriber(), f);
+    buffer.text()
+}
+
+/// Awaits `future` and returns its output and what it logged.
+pub(crate) async fn capture_logs_async<F: Future>(future: F) -> (F::Output, String) {
+    let buffer = LogBuffer::default();
+    let output = future.with_subscriber(buffer.subscriber()).await;
+    (output, buffer.text())
+}
+
+/// A stub HTTP server on loopback; stopped on drop.
+pub(crate) struct TestServer {
+    addr: SocketAddr,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl TestServer {
+    /// Its address as an upstream URL.
+    pub(crate) fn upstream(&self) -> UpstreamUrl {
+        UpstreamUrl::parse(&format!("http://{}", self.addr)).unwrap()
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Serves `app` on a loopback port.
+pub(crate) async fn serve(app: axum::Router) -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    TestServer { addr, task }
+}
+
+/// A loopback listener that accepts connections and never answers.
+pub(crate) async fn silent_listener() -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            held.push(socket);
+        }
+    });
+    TestServer { addr, task }
+}
+
+fn registry_with(values: &[(&str, Value)]) -> Registry {
+    Registry::from_layers(Layers {
+        definitions: settings::definitions(),
+        tiers: Vec::new(),
+        values: values
+            .iter()
+            .map(|(key, value)| PlatformValue {
+                scope: Scope::Platform,
+                tier_id: None,
+                key: (*key).to_owned(),
+                value: value.clone(),
+            })
+            .collect(),
+        tenant: None,
+    })
+}
+
+/// Platform values with `values` set over the compiled definitions.
+pub(crate) fn values_with(values: &[(&str, Value)]) -> Values {
+    Values::of_view(View::new(Arc::new(registry_with(values)), None))
+}
+
+/// A tenant's values: `platform` at the platform scope, `tenant` at the tenant scope.
+pub(crate) fn tenant_values_with(platform: &[(&str, Value)], tenant: &[(&str, Value)]) -> Values {
+    let id = Uuid::now_v7();
+    let snapshot = TenantSnapshot::new(
+        TenantId::from_uuid(id).unwrap(),
+        TenantLayer {
+            tenant_id: id,
+            edition: None,
+            values: tenant
+                .iter()
+                .map(|(key, value)| TenantValue {
+                    scope: Scope::Tenant,
+                    key: (*key).to_owned(),
+                    value: value.clone(),
+                })
+                .collect(),
+        },
+    );
+    Values::of_view(View::new(Arc::new(registry_with(platform)), Some(Arc::new(snapshot))))
+}
+
+/// A core-like route: tenant, root base, `required`, `API_ACCESS`.
+pub(crate) fn route(id: &str, path: &str) -> Route {
+    serde_json::from_value(json!({
+        "id": id, "owner": "kn-core", "base": "root", "tenant": true, "path": path,
+        "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"
+    }))
+    .unwrap()
+}
+
+/// Upstream addresses on loopback (never connected to by the core crate's tests).
+pub(crate) fn upstreams() -> Upstreams {
+    let url = |port: u16| Some(UpstreamUrl::parse(&format!("http://127.0.0.1:{port}")).unwrap());
+    Upstreams {
+        core: url(18080),
+        identity: url(18081),
+        identity_internal: url(18082),
+        shell: url(18083),
+    }
+}
+
+/// The route table of the Phase 1 services: the edge's own package routes, core's API routes,
+/// kn-identity's issuer routes and the shell's.
+pub(crate) fn route_feed(version: i64) -> Value {
+    let package: Value = serde_json::from_str(include_str!("../package/routes.json")).unwrap();
+    let mut routes: Vec<Value> = package["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            r["owner"] = json!("kn-edge");
+            r
+        })
+        .collect();
+    routes.extend([
+        json!({"id": "core.api", "owner": "kn-core", "base": "root", "tenant": true, "path": "/api/**",
+            "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"}),
+        json!({"id": "core.api.admin", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/admin/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "API_ACCESS", "tags": ["admin"]}),
+        json!({"id": "core.api.tenants", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/tenants", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "optional", "permission": "API_ACCESS"}),
+        json!({"id": "core.api.tenants.one", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/tenants/*", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "optional", "permission": "API_ACCESS"}),
+        json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
+            "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
+            "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
+        json!({"id": "identity.claim-links", "owner": "kn-identity", "base": "issuer", "tenant": true,
+            "path": "/claim-links", "methods": ["POST", "OPTIONS"], "target": {"service": "kn-identity"},
+            "auth": "required", "cors": "upstream", "responseHeaders": "identity"}),
+        json!({"id": "shell.root", "owner": "kn-shell", "base": "root", "tenant": false, "path": "/",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
+            "responseHeaders": "shell"}),
+        json!({"id": "shell.assets", "owner": "kn-shell", "base": "root", "tenant": false,
+            "path": "/ui/shell/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"},
+            "auth": "public", "responseHeaders": "shell"}),
+        json!({"id": "shell.pages", "owner": "kn-shell", "base": "root", "tenant": true, "path": "/**",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
+            "responseHeaders": "shell"}),
+    ]);
+    json!({"version": version, "routes": routes})
+}
+
+/// A request head from a loopback peer over HTTP/1.1; `Host` defaults to [`APP_HOST`].
+pub(crate) fn head(method: &str, target: &str, headers: &[(&str, &str)]) -> RequestHead {
+    let mut map = HeaderMap::new();
+    if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("host")) {
+        map.insert(http::header::HOST, HeaderValue::from_static(APP_HOST));
+    }
+    for (name, value) in headers {
+        map.append(
+            HeaderName::from_bytes(name.as_bytes()).unwrap(),
+            HeaderValue::from_str(value).unwrap(),
+        );
+    }
+    let content_length = map
+        .get(http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok());
+    RequestHead {
+        method: method.to_owned(),
+        target: target.as_bytes().to_vec(),
+        version: Version::HTTP_11,
+        headers: map,
+        peer: "127.0.0.1:40000".parse().unwrap(),
+        proxy_source: None,
+        chunked: false,
+        content_length,
+    }
+}
+
+/// [`head`] with the builder's user's access token.
+pub(crate) fn authorized(builder: &EdgeBuilder, method: &str, target: &str, extra: &[(&str, &str)]) -> RequestHead {
+    let authorization = format!("Bearer {}", builder.token());
+    let mut headers: Vec<(&str, &str)> = vec![("authorization", authorization.as_str())];
+    headers.extend_from_slice(extra);
+    head(method, target, &headers)
+}
+
+/// An access-token issuer with an RSA 2048 key generated at test time.
+pub(crate) struct TestIssuer {
+    key: RsaKeyPair,
+    kid: String,
+}
+
+impl TestIssuer {
+    pub(crate) fn new() -> Self {
+        let key = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
+        Self {
+            key,
+            kid: Uuid::now_v7().to_string(),
+        }
+    }
+
+    pub(crate) fn kid(&self) -> &str {
+        &self.kid
+    }
+
+    /// The public key as a JWKS.
+    pub(crate) fn jwks(&self) -> Value {
+        use aws_lc_rs::signature::KeyPair as _;
+        let public = self.key.public_key();
+        let n = public.modulus().big_endian_without_leading_zero();
+        let e = public.exponent().big_endian_without_leading_zero();
+        json!({"keys": [{
+            "kty": "RSA", "use": "sig", "alg": "RS256", "kid": self.kid,
+            "n": URL_SAFE_NO_PAD.encode(n), "e": URL_SAFE_NO_PAD.encode(e),
+        }]})
+    }
+
+    /// kn-identity's access-token header.
+    pub(crate) fn header(&self) -> Value {
+        json!({"typ": "at+jwt", "alg": "RS256", "kid": self.kid})
+    }
+
+    /// An RS256 signature of `message`.
+    pub(crate) fn sign_bytes(&self, message: &[u8]) -> Vec<u8> {
+        let mut signature = vec![0; self.key.public_modulus_len()];
+        self.key
+            .sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), message, &mut signature)
+            .unwrap();
+        signature
+    }
+
+    /// A compact JWS of `claims` under `header`, signed with this key whatever the header says.
+    pub(crate) fn sign(&self, header: &Value, claims: &Value) -> String {
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(header.to_string()),
+            URL_SAFE_NO_PAD.encode(claims.to_string())
+        );
+        let signature = self.sign_bytes(input.as_bytes());
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature))
+    }
+}
+
+struct CoreState {
+    tenants: HashMap<Uuid, TenantDoc>,
+    routes: Value,
+    policies: PolicyDoc,
+    /// User → (the tenant core serves it under, the principal).
+    principals: HashMap<Uuid, (Uuid, Principal)>,
+}
+
+/// A fake of core's internal API.
+pub(crate) struct FakeCore {
+    state: Mutex<CoreState>,
+    fail: AtomicBool,
+    failing: Mutex<HashSet<&'static str>>,
+    route_calls: AtomicUsize,
+    policy_calls: AtomicUsize,
+    principal_calls: AtomicUsize,
+    tenant_calls: AtomicUsize,
+}
+
+impl Default for FakeCore {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(CoreState {
+                tenants: HashMap::new(),
+                routes: route_feed(1),
+                policies: PolicyDoc {
+                    version: 1,
+                    policies: SEEDED_POLICIES.to_owned(),
+                },
+                principals: HashMap::new(),
+            }),
+            fail: AtomicBool::new(false),
+            failing: Mutex::new(HashSet::new()),
+            route_calls: AtomicUsize::new(0),
+            policy_calls: AtomicUsize::new(0),
+            principal_calls: AtomicUsize::new(0),
+            tenant_calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+fn at(seconds: i64) -> Timestamp {
+    Timestamp::from_second(seconds).unwrap()
+}
+
+impl FakeCore {
+    fn state(&self) -> std::sync::MutexGuard<'_, CoreState> {
+        self.state.lock().unwrap()
+    }
+
+    fn down(&self, endpoint: &'static str) -> Result<(), CallError> {
+        if self.fail.load(Ordering::SeqCst) || self.failing.lock().unwrap().contains(endpoint) {
+            Err(CallError::Unavailable("core is down (test)".into()))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Every call fails while `fail` is set.
+    pub(crate) fn fail_calls(&self, fail: bool) {
+        self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    /// Calls to `endpoint` (`tenants`, `routes`, `policies`, `principals`) fail while `fail` is set.
+    pub(crate) fn fail_endpoint(&self, endpoint: &'static str, fail: bool) {
+        let mut failing = self.failing.lock().unwrap();
+        if fail {
+            failing.insert(endpoint);
+        } else {
+            failing.remove(endpoint);
+        }
+    }
+
+    pub(crate) fn add_tenant(&self, slug: &str, status: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        self.state().tenants.insert(
+            id,
+            TenantDoc {
+                id,
+                slug: slug.to_owned(),
+                status: status.to_owned(),
+                status_changed_at: Timestamp::UNIX_EPOCH,
+            },
+        );
+        id
+    }
+
+    pub(crate) fn set_tenant_status(&self, id: Uuid, status: &str) {
+        if let Some(tenant) = self.state().tenants.get_mut(&id) {
+            tenant.status = status.to_owned();
+        }
+    }
+
+    pub(crate) fn set_tenant_status_changed(&self, id: Uuid, seconds: i64) {
+        if let Some(tenant) = self.state().tenants.get_mut(&id) {
+            tenant.status_changed_at = at(seconds);
+        }
+    }
+
+    pub(crate) fn remove_tenant(&self, id: Uuid) {
+        self.state().tenants.remove(&id);
+    }
+
+    pub(crate) fn set_routes(&self, feed: Value) {
+        self.state().routes = feed;
+    }
+
+    pub(crate) fn route_calls(&self) -> usize {
+        self.route_calls.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_policies(&self, version: i64, text: &str) {
+        self.state().policies = PolicyDoc {
+            version,
+            policies: text.to_owned(),
+        };
+    }
+
+    pub(crate) fn policy_calls(&self) -> usize {
+        self.policy_calls.load(Ordering::SeqCst)
+    }
+
+    /// A principal of `tenant` with `status` and `permissions`; its user id.
+    pub(crate) fn add_principal(&self, tenant: Uuid, status: &str, permissions: &[&str]) -> Uuid {
+        let user = Uuid::now_v7();
+        let principal = Principal {
+            user_id: user,
+            tenant_id: tenant,
+            user_type: "INTERNAL".to_owned(),
+            status: status.to_owned(),
+            status_changed_at: Timestamp::UNIX_EPOCH,
+            system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            platform_admin: false,
+        };
+        self.state().principals.insert(user, (tenant, principal));
+        user
+    }
+
+    /// Core now answers `user` under `tenant`, with the principal's own tenant unchanged.
+    pub(crate) fn move_principal(&self, user: Uuid, tenant: Uuid) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.0 = tenant;
+        }
+    }
+
+    pub(crate) fn set_principal_status_changed(&self, user: Uuid, seconds: i64) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.status_changed_at = at(seconds);
+        }
+    }
+
+    pub(crate) fn set_principal_type(&self, user: Uuid, user_type: &str) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.user_type = user_type.to_owned();
+        }
+    }
+
+    pub(crate) fn set_principal_permissions(&self, user: Uuid, permissions: &[&str]) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.system_permissions = permissions.iter().map(|p| (*p).to_owned()).collect();
+        }
+    }
+
+    pub(crate) fn principal_calls(&self) -> usize {
+        self.principal_calls.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn tenant_calls(&self) -> usize {
+        self.tenant_calls.load(Ordering::SeqCst)
+    }
+}
+
+impl CoreApi for FakeCore {
+    fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CallError>> {
+        self.tenant_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .down("tenants")
+            .map(|()| self.state().tenants.values().cloned().collect());
+        async move { answer }.boxed()
+    }
+
+    fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CallError>> {
+        self.tenant_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .down("tenants")
+            .and_then(|()| self.state().tenants.get(&id).cloned().ok_or(CallError::NotFound));
+        async move { answer }.boxed()
+    }
+
+    fn edge_routes(&self) -> BoxFuture<'_, Result<Value, CallError>> {
+        self.route_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("routes").map(|()| self.state().routes.clone());
+        async move { answer }.boxed()
+    }
+
+    fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>> {
+        self.policy_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("policies").map(|()| self.state().policies.clone());
+        async move { answer }.boxed()
+    }
+
+    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
+        self.principal_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .down("principals")
+            .and_then(|()| match self.state().principals.get(&user) {
+                Some((served, principal)) if *served == tenant => Ok(principal.clone()),
+                _ => Err(CallError::NotFound),
+            });
+        async move { answer }.boxed()
+    }
+}
+
+/// A fake of kn-identity's JWKS endpoint.
+pub(crate) struct FakeKeys {
+    body: Mutex<Value>,
+    calls: AtomicUsize,
+    fail: AtomicBool,
+    delay: Mutex<Duration>,
+}
+
+impl FakeKeys {
+    pub(crate) fn new(body: Value) -> Self {
+        Self {
+            body: Mutex::new(body),
+            calls: AtomicUsize::new(0),
+            fail: AtomicBool::new(false),
+            delay: Mutex::new(Duration::ZERO),
+        }
+    }
+
+    pub(crate) fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set(&self, body: Value) {
+        *self.body.lock().unwrap() = body;
+    }
+
+    pub(crate) fn fail(&self, fail: bool) {
+        self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    pub(crate) fn delay(&self, delay: Duration) {
+        *self.delay.lock().unwrap() = delay;
+    }
+}
+
+impl KeySource for FakeKeys {
+    fn jwks(&self) -> BoxFuture<'_, Result<Value, CallError>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let delay = *self.delay.lock().unwrap();
+        let answer = if self.fail.load(Ordering::SeqCst) {
+            Err(CallError::Unavailable("kn-identity is down (test)".into()))
+        } else {
+            Ok(self.body.lock().unwrap().clone())
+        };
+        async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            answer
+        }
+        .boxed()
+    }
+}
+
+/// A settings source of the edge's compiled definitions with values tests set.
+#[derive(Default)]
+pub(crate) struct FakeLayers {
+    platform: Mutex<Vec<(String, Value)>>,
+    tenants: Mutex<HashMap<Uuid, Vec<(String, Value)>>>,
+    fail: AtomicBool,
+}
+
+impl FakeLayers {
+    pub(crate) fn set_platform_value(&self, key: &str, value: Value) {
+        let mut platform = self.platform.lock().unwrap();
+        platform.retain(|(k, _)| k != key);
+        platform.push((key.to_owned(), value));
+    }
+
+    pub(crate) fn set_tenant_value(&self, tenant: Uuid, key: &str, value: Value) {
+        let mut tenants = self.tenants.lock().unwrap();
+        let values = tenants.entry(tenant).or_default();
+        values.retain(|(k, _)| k != key);
+        values.push((key.to_owned(), value));
+    }
+
+    pub(crate) fn fail(&self, fail: bool) {
+        self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    fn down(&self) -> Result<(), SettingsError> {
+        if self.fail.load(Ordering::SeqCst) {
+            Err(SettingsError::source("core is down (test)"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl LayerSource for FakeLayers {
+    fn platform(&self) -> BoxFuture<'_, Result<Layers, SettingsError>> {
+        let answer = self.down().map(|()| Layers {
+            definitions: settings::definitions(),
+            tiers: Vec::new(),
+            values: self
+                .platform
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, value)| PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: key.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
+            tenant: None,
+        });
+        async move { answer }.boxed()
+    }
+
+    fn tenant(&self, tenant: TenantId) -> BoxFuture<'_, Result<TenantLayer, SettingsError>> {
+        let answer = self.down().map(|()| TenantLayer {
+            tenant_id: tenant.as_uuid(),
+            edition: None,
+            values: self
+                .tenants
+                .lock()
+                .unwrap()
+                .get(&tenant.as_uuid())
+                .into_iter()
+                .flatten()
+                .map(|(key, value)| TenantValue {
+                    scope: Scope::Tenant,
+                    key: key.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
+        });
+        async move { answer }.boxed()
+    }
+}
+
+/// Builds an [`Edge`] over fakes: tenant `acme` (`ACTIVE`), one user with `API_ACCESS`, the
+/// Phase 1 route table, the seeded policies, an issuer at `https://auth.example.test` and every
+/// upstream address.
+pub(crate) struct EdgeBuilder {
+    pub(crate) core: Arc<FakeCore>,
+    pub(crate) keys: Arc<FakeKeys>,
+    pub(crate) layers: Arc<FakeLayers>,
+    pub(crate) issuer: TestIssuer,
+    pub(crate) tenant: Uuid,
+    pub(crate) user: Uuid,
+    issuer_base: String,
+    shell: bool,
+    proxy_protocol: ProxyProtocol,
+    signing_key: String,
+}
+
+impl EdgeBuilder {
+    pub(crate) fn new() -> Self {
+        let core = Arc::new(FakeCore::default());
+        let tenant = core.add_tenant("acme", "ACTIVE");
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let issuer = TestIssuer::new();
+        Self {
+            keys: Arc::new(FakeKeys::new(issuer.jwks())),
+            layers: Arc::new(FakeLayers::default()),
+            core,
+            issuer,
+            tenant,
+            user,
+            issuer_base: "https://auth.example.test".to_owned(),
+            shell: true,
+            proxy_protocol: ProxyProtocol::Off,
+            signing_key: signing_key_pem(),
+        }
+    }
+
+    /// The issuer base (`KELTA_AUTH_ISSUER_URI`).
+    pub(crate) fn issuer(mut self, base: &str) -> Self {
+        base.clone_into(&mut self.issuer_base);
+        self
+    }
+
+    /// No `KN_SHELL_URL`.
+    pub(crate) fn without_shell(mut self) -> Self {
+        self.shell = false;
+        self
+    }
+
+    /// `KN_EDGE_PROXY_PROTOCOL=required`.
+    pub(crate) fn proxy_required(mut self) -> Self {
+        self.proxy_protocol = ProxyProtocol::Required;
+        self
+    }
+
+    /// Marks a builder whose edge is used before any startup task ran ([`EdgeBuilder::build`]
+    /// never loads).
+    pub(crate) fn unloaded(self) -> Self {
+        self
+    }
+
+    pub(crate) fn signing_key(&self) -> Secret<String> {
+        Secret::new(self.signing_key.clone())
+    }
+
+    pub(crate) fn issuer_base(&self) -> &str {
+        &self.issuer_base
+    }
+
+    /// The options of the edge.
+    pub(crate) fn options(&self) -> EdgeOptions {
+        let mut upstreams = upstreams();
+        if !self.shell {
+            upstreams.shell = None;
+        }
+        EdgeOptions {
+            issuer: IssuerBase::parse(&self.issuer_base).unwrap(),
+            public_scheme: PublicScheme::Https,
+            proxy_protocol: self.proxy_protocol,
+            upstreams,
+            signing_key: self.signing_key(),
+            settings: Settings::new(self.layers.clone(), settings::fallback_registry()),
+            core: self.core.clone(),
+            keys: self.keys.clone(),
+        }
+    }
+
+    /// An edge before any startup task ran.
+    pub(crate) fn build(&self) -> Edge {
+        Edge::new(self.options()).unwrap()
+    }
+
+    /// An edge whose registries are loaded (startup tasks 1, 3, 4, 5 and 7; the revocation view
+    /// starts empty).
+    pub(crate) async fn build_loaded(&self) -> Edge {
+        let edge = self.build();
+        edge.settings().settings().load().await.unwrap();
+        edge.tenants().load().await.unwrap();
+        edge.routes().load().await.unwrap();
+        edge.policies().load().await.unwrap();
+        edge.jwks().refresh().await.unwrap();
+        edge
+    }
+
+    /// The claims of a valid access token of the builder's user in `acme`.
+    pub(crate) fn claims(&self) -> Value {
+        let now = Timestamp::now().as_second();
+        let issuer = format!("{}/acme", self.issuer_base);
+        json!({
+            "iss": issuer,
+            "aud": format!("{issuer}/api"),
+            "tenant_id": self.tenant.to_string(),
+            "sub": self.user.to_string(),
+            "iat": now - 10,
+            "exp": now + 600,
+            "jti": Uuid::now_v7().to_string(),
+            "auth_method": "internal",
+            "client_id": "spa",
+        })
+    }
+
+    /// A valid access token with `change` applied to its claims.
+    pub(crate) fn token_with(&self, change: impl FnOnce(&mut Value)) -> String {
+        let mut claims = self.claims();
+        change(&mut claims);
+        self.issuer.sign(&self.issuer.header(), &claims)
+    }
+
+    /// A valid access token.
+    pub(crate) fn token(&self) -> String {
+        self.token_with(|_| {})
+    }
+}

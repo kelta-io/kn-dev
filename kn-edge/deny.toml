@@ -1,0 +1,63 @@
+# cargo-deny policy. The org CI template (kn-dev .github/workflows/rust-ci.yml) runs
+# `cargo deny check` on every PR.
+
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "deny"
+# Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.2) and needs a fork tag to
+# clear; remove the entry with that bump. Nothing else may be ignored here.
+ignore = [
+    # zstd 0.13 / zstd-safe 7 in pingora-header-serde: pingora-proxy always depends on
+    # pingora-cache, which uses it to store cached headers. kn-edge never enables Pingora's cache,
+    # so no zstd context is ever created. Fix: the fork bumps zstd to 0.14.3 and zstd-safe to 8.2.
+    { id = "RUSTSEC-2026-0391", reason = "zstd via pingora-cache, which kn-edge never enables; fork bump pending" },
+    { id = "RUSTSEC-2026-0398", reason = "zstd-safe via pingora-cache, which kn-edge never enables; fork bump pending" },
+    { id = "RUSTSEC-2026-0403", reason = "zstd-safe via pingora-cache, which kn-edge never enables; fork bump pending" },
+    # Unmaintained, no fixed release: a derive macro (build time only) and the YAML parser behind
+    # Pingora's config file, which kn-edge never loads (the adapter builds ServerConf in code).
+    { id = "RUSTSEC-2024-0388", reason = "derivative: proc macro in pingora-core, build time only" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via pingora-core's serde_yaml; kn-edge loads no Pingora YAML" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# kn-edge has no license yet (open in the ROADMAP); its own unpublished crates are not checked.
+private = { ignore = true }
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "rsa", reason = "RUSTSEC-2023-0071, no fixed release; RS256 verifies through aws-lc-rs (spike e)" },
+    # Wiring is explicit in main(): nothing registers itself (spec p1/01, C5).
+    { crate = "inventory", reason = "self-registration; wire explicitly in main()" },
+    { crate = "linkme", reason = "self-registration; wire explicitly in main()" },
+    { crate = "ctor", reason = "code before main(); wire explicitly in main()" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[sources.allow-org]
+github = ["kelta-io"]

@@ -1,0 +1,341 @@
+//! The `Kn-Assertion` signer (spec p1/10 → Forwarding → Assertion; spec 06 Caller identity
+//! contract).
+//!
+//! Every forwarded request to a tenant carries a fresh ES256 compact JWS, signed with
+//! `aws-lc-rs`: header `{"alg": "ES256", "typ": "JWT", "kid"}` with `kid` the RFC 7638 thumbprint
+//! of the signing key's public key (the same `kid` as `kn_service::assertion::thumbprint`);
+//! claims `iss` `kn-edge`, `aud` the route's service, `iat` now, `exp` = `iat` + 30 s, `tid`,
+//! `sub` and `amr` when a credential was verified, `htm` the method and `htu` the path and query
+//! as forwarded. The key is a `Secret`; the assertion value is never logged.
+
+use std::sync::Arc;
+
+use aws_lc_rs::digest::{SHA256, digest};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use kn_config::Secret;
+use serde_json::json;
+use uuid::Uuid;
+
+/// The lifetime of every assertion: a protocol constant (the verifier refuses more than 60 s).
+pub const LIFETIME_SECS: i64 = 30;
+
+/// The `amr` of a kn-identity sign-in.
+pub const AMR_OIDC: &str = "oidc";
+
+/// The DER prefix of a P-256 SubjectPublicKeyInfo, before the 65-byte uncompressed point.
+const SPKI_P256_PREFIX: [u8; 26] = [
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
+    0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+
+/// The claims of one assertion.
+#[derive(Clone, Copy, Debug)]
+pub struct Claims<'a> {
+    /// `aud`: the route's service (`kn-core`, `kn-identity`, `kn-shell`).
+    pub audience: &'a str,
+    /// `tid`: the resolved tenant.
+    pub tenant: Uuid,
+    /// `sub`, with `amr` `oidc`: the verified user, `None` for an anonymous request.
+    pub subject: Option<Uuid>,
+    /// `htm`: the request method.
+    pub method: &'a str,
+    /// `htu`: the path and query exactly as forwarded.
+    pub target: &'a str,
+    /// `iat`, Unix seconds.
+    pub now: i64,
+}
+
+/// The edge's signer.
+#[derive(Clone)]
+pub struct Signer {
+    key: Arc<EcdsaKeyPair>,
+    kid: Arc<str>,
+    header: Arc<str>,
+    rng: SystemRandom,
+}
+
+impl std::fmt::Debug for Signer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Signer").field("kid", &self.kid).finish_non_exhaustive()
+    }
+}
+
+/// The RFC 7638 thumbprint of an uncompressed P-256 point.
+fn thumbprint(point: &[u8]) -> String {
+    let x = URL_SAFE_NO_PAD.encode(&point[1..33]);
+    let y = URL_SAFE_NO_PAD.encode(&point[33..65]);
+    let jwk = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#);
+    URL_SAFE_NO_PAD.encode(digest(&SHA256, jwk.as_bytes()).as_ref())
+}
+
+impl Signer {
+    /// The signer of a PEM PKCS#8 P-256 private key (the bootstrap value, already checked).
+    pub fn from_pem(pem: &Secret<String>) -> Result<Self, String> {
+        let der = crate::bootstrap::pem_der(pem.expose(), "PRIVATE KEY")
+            .ok_or_else(|| "the assertion signing key is not a PKCS#8 PEM block".to_owned())?;
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der)
+            .map_err(|_| "the assertion signing key is not a P-256 private key".to_owned())?;
+        let point = key.public_key().as_ref();
+        if point.len() != 65 || point[0] != 0x04 {
+            return Err("the assertion signing key has no uncompressed public point".into());
+        }
+        let kid = thumbprint(point);
+        let header = URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&json!({"alg": "ES256", "typ": "JWT", "kid": kid})).unwrap_or_default());
+        Ok(Self {
+            key: Arc::new(key),
+            kid: Arc::from(kid),
+            header: Arc::from(header),
+            rng: SystemRandom::new(),
+        })
+    }
+
+    /// The `kid`: the RFC 7638 thumbprint of the public key.
+    pub fn kid(&self) -> &str {
+        &self.kid
+    }
+
+    /// The public key as an SPKI `PUBLIC KEY` PEM block: what `KN_ASSERTION_PUBLIC_KEYS` lists,
+    /// and what `kn serve` hands to its in-process verifiers.
+    pub fn public_key_pem(&self) -> String {
+        let mut der = SPKI_P256_PREFIX.to_vec();
+        der.extend_from_slice(self.key.public_key().as_ref());
+        let body = STANDARD.encode(der);
+        let lines: Vec<&str> = body
+            .as_bytes()
+            .chunks(64)
+            .map(|c| std::str::from_utf8(c).unwrap_or_default())
+            .collect();
+        format!(
+            "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----\n",
+            lines.join("\n")
+        )
+    }
+
+    /// A fresh assertion. `None` only if the signing primitive fails, which the caller answers
+    /// with `503`.
+    pub fn sign(&self, claims: &Claims<'_>) -> Option<String> {
+        let mut body = json!({
+            "iss": kn_service::assertion::ISSUER,
+            "aud": claims.audience,
+            "iat": claims.now,
+            "exp": claims.now + LIFETIME_SECS,
+            "tid": claims.tenant.to_string(),
+            "htm": claims.method,
+            "htu": claims.target,
+        });
+        if let Some(subject) = claims.subject {
+            body["sub"] = json!(subject.to_string());
+            body["amr"] = json!(AMR_OIDC);
+        }
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&body).ok()?);
+        let signing_input = format!("{}.{payload}", self.header);
+        let signature = self.key.sign(&self.rng, signing_input.as_bytes()).ok()?;
+        Some(format!(
+            "{signing_input}.{}",
+            URL_SAFE_NO_PAD.encode(signature.as_ref())
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use http::{HeaderMap, HeaderValue, Method, Uri};
+    use kn_service::assertion::{AssertionKeys, HEADER, Verifier};
+    use serde_json::Value;
+
+    use super::*;
+    use crate::pipeline::{Decision, Phase};
+    use crate::testing;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn signer() -> Signer {
+        Signer::from_pem(&Secret::new(testing::signing_key_pem())).unwrap()
+    }
+
+    fn decode(token: &str) -> (Value, Value) {
+        let mut parts = token.split('.');
+        let header = URL_SAFE_NO_PAD.decode(parts.next().unwrap()).unwrap();
+        let claims = URL_SAFE_NO_PAD.decode(parts.next().unwrap()).unwrap();
+        (
+            serde_json::from_slice(&header).unwrap(),
+            serde_json::from_slice(&claims).unwrap(),
+        )
+    }
+
+    fn verify(signer: &Signer, audience: &str, token: &str, method: &str, target: &str, now: i64) -> bool {
+        let keys = AssertionKeys::from_pems([signer.public_key_pem()]).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, HeaderValue::from_str(token).unwrap());
+        Verifier::new(keys, audience)
+            .verify_at(
+                &headers,
+                &Method::from_bytes(method.as_bytes()).unwrap(),
+                &target.parse::<Uri>().unwrap(),
+                now,
+            )
+            .is_ok()
+    }
+
+    fn claims<'a>(tenant: Uuid, subject: Option<Uuid>) -> Claims<'a> {
+        Claims {
+            audience: "kn-core",
+            tenant,
+            subject,
+            method: "GET",
+            target: "/acme/api/users?sort=-id",
+            now: NOW,
+        }
+    }
+
+    #[test]
+    fn claims_and_lifetime() {
+        let signer = signer();
+        let (tenant, user) = (Uuid::now_v7(), Uuid::now_v7());
+        let token = signer.sign(&claims(tenant, Some(user))).unwrap();
+        let (header, body) = decode(&token);
+        assert_eq!(header["alg"], "ES256");
+        assert_eq!(header["kid"], signer.kid());
+        assert_eq!(body["iss"], "kn-edge");
+        assert_eq!(body["aud"], "kn-core");
+        assert_eq!(body["iat"], NOW);
+        assert_eq!(body["exp"], NOW + 30);
+        assert_eq!(body["tid"], tenant.to_string());
+        assert_eq!(body["sub"], user.to_string());
+        assert_eq!(body["amr"], "oidc");
+        // kn-service's verifier accepts it, within its lifetime only.
+        assert!(verify(
+            &signer,
+            "kn-core",
+            &token,
+            "GET",
+            "/acme/api/users?sort=-id",
+            NOW + 1
+        ));
+        assert!(!verify(
+            &signer,
+            "kn-core",
+            &token,
+            "GET",
+            "/acme/api/users?sort=-id",
+            NOW + 36
+        ));
+    }
+
+    #[test]
+    fn kid_is_rfc7638_thumbprint() {
+        let signer = signer();
+        let keys = AssertionKeys::from_pems([signer.public_key_pem()]).unwrap();
+        assert_eq!(keys.kids(), [signer.kid()]);
+        // RFC 7638 §3.1's member order and no whitespace, by hand.
+        let pem = signer.public_key_pem();
+        let der = crate::bootstrap::pem_der(&pem, "PUBLIC KEY").unwrap();
+        let point = &der[SPKI_P256_PREFIX.len()..];
+        let jwk = format!(
+            r#"{{"crv":"P-256","kty":"EC","x":"{}","y":"{}"}}"#,
+            URL_SAFE_NO_PAD.encode(&point[1..33]),
+            URL_SAFE_NO_PAD.encode(&point[33..65])
+        );
+        assert_eq!(
+            signer.kid(),
+            URL_SAFE_NO_PAD.encode(digest(&SHA256, jwk.as_bytes()).as_ref())
+        );
+    }
+
+    #[tokio::test]
+    async fn tid_only_on_public_routes() {
+        let signer = signer();
+        let token = signer.sign(&claims(Uuid::now_v7(), None)).unwrap();
+        let (_, body) = decode(&token);
+        assert!(body.get("sub").is_none() && body.get("amr").is_none(), "{body}");
+        assert!(verify(
+            &signer,
+            "kn-core",
+            &token,
+            "GET",
+            "/acme/api/users?sort=-id",
+            NOW
+        ));
+        // Through the pipeline: a public identity route and an anonymous optional route carry a
+        // tid-only assertion; an authenticated route carries sub and amr.
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        for (head, authenticated) in [
+            (
+                testing::head("GET", "/acme/authorize", &[("host", "auth.example.test")]),
+                false,
+            ),
+            (testing::head("GET", "/acme/api/tenants", &[]), false),
+            (testing::authorized(&builder, "GET", "/acme/api/users", &[]), true),
+        ] {
+            let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+                panic!("not forwarded");
+            };
+            let (_, body) = decode(plan.assertion().unwrap());
+            assert_eq!(body["tid"], builder.tenant.to_string());
+            assert_eq!(body.get("sub").is_some(), authenticated, "{body}");
+            assert_eq!(body.get("amr").is_some(), authenticated, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn aud_is_the_route_service() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        for (head, service) in [
+            (testing::authorized(&builder, "GET", "/acme/api/users", &[]), "kn-core"),
+            (
+                testing::head("GET", "/acme/authorize", &[("host", "auth.example.test")]),
+                "kn-identity",
+            ),
+            (testing::head("GET", "/acme/home", &[]), "kn-shell"),
+        ] {
+            let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+                panic!("not forwarded");
+            };
+            let (_, body) = decode(plan.assertion().unwrap());
+            assert_eq!(body["aud"], service);
+        }
+    }
+
+    #[tokio::test]
+    async fn htm_and_htu_match_the_forwarded_request() {
+        let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");
+        let edge = builder.build_loaded().await;
+        let signer = Signer::from_pem(&builder.signing_key()).unwrap();
+        let now = jiff::Timestamp::now().as_second();
+        for (head, method, target, audience) in [
+            (
+                testing::authorized(&builder, "DELETE", "/acme/api/users/u1?force=true", &[]),
+                "DELETE",
+                "/acme/api/users/u1?force=true",
+                "kn-core",
+            ),
+            (
+                testing::head("GET", "/auth/acme/authorize?client_id=spa", &[]),
+                "GET",
+                "/acme/authorize?client_id=spa",
+                "kn-identity",
+            ),
+        ] {
+            let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+                panic!("not forwarded");
+            };
+            assert_eq!(plan.target, target.as_bytes());
+            let token = plan.assertion().unwrap();
+            let (_, body) = decode(token);
+            assert_eq!(body["htm"], method);
+            assert_eq!(body["htu"], target);
+            assert!(verify(&signer, audience, token, method, target, now));
+            // Another method or target is refused by the verifier.
+            assert!(!verify(&signer, audience, token, "PUT", target, now));
+            assert!(!verify(&signer, audience, token, method, "/acme/api/other", now));
+        }
+    }
+}

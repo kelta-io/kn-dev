@@ -1,0 +1,595 @@
+//! Path hygiene, the base and the slug (spec p1/10 → Matching; pipeline steps 5 and 6).
+//!
+//! The request target must be origin-form, and its path must pass path hygiene (Matching 6): no
+//! percent-encoded unreserved or control character, no raw dot segment, no empty segment (a
+//! single trailing `/` is not one), no `;`, `\`, space, control character, `#`, malformed `%`
+//! or byte above `0x7f`. Every failure answers `400 INVALID_PATH`. Literal segments are then
+//! compared byte for byte, so `%2F` stays inside one segment. The target is forwarded as
+//! received, byte for byte; only the issuer base's path is removed (Forwarding → Path).
+
+use kn_routes::{Base, Method};
+
+use crate::bootstrap::{IssuerBase, PublicScheme};
+use crate::registry::CompiledTable;
+use crate::tenant::is_slug;
+
+/// The segments that never reach an upstream right after a slug (Matching 3a).
+pub const RESERVED_AFTER_SLUG: [&str; 2] = ["internal", "actuator"];
+
+/// Why a target was refused with `400 INVALID_PATH` (logged, never sent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathError {
+    /// Absolute-form, authority-form or asterisk-form.
+    NotOriginForm,
+    /// A path hygiene rule.
+    Hygiene(&'static str),
+}
+
+impl PathError {
+    /// The reason logged with `request.refused`.
+    pub fn reason(self) -> &'static str {
+        match self {
+            PathError::NotOriginForm => "not origin-form",
+            PathError::Hygiene(reason) => reason,
+        }
+    }
+}
+
+/// A request target that passed path hygiene.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestPath {
+    target: Vec<u8>,
+    path_end: usize,
+    segments: Vec<String>,
+}
+
+impl RequestPath {
+    /// The raw target, as received.
+    pub fn target(&self) -> &[u8] {
+        &self.target
+    }
+
+    /// The raw path (ASCII), without the query.
+    pub fn path(&self) -> &str {
+        std::str::from_utf8(&self.target[..self.path_end]).unwrap_or("/")
+    }
+
+    /// The raw query with its `?`, or an empty slice.
+    pub fn query(&self) -> &[u8] {
+        &self.target[self.path_end..]
+    }
+
+    /// The raw segments; a trailing `/` adds one empty last segment, `/` alone has none.
+    pub fn segments(&self) -> &[String] {
+        &self.segments
+    }
+}
+
+fn is_unreserved(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Checks the target (step 5).
+pub fn parse_target(target: &[u8]) -> Result<RequestPath, PathError> {
+    if target.first() != Some(&b'/') {
+        return Err(PathError::NotOriginForm);
+    }
+    if target.contains(&b'#') {
+        return Err(PathError::Hygiene("fragment"));
+    }
+    let path_end = target.iter().position(|b| *b == b'?').unwrap_or(target.len());
+    let path = &target[..path_end];
+    let mut i = 0;
+    while i < path.len() {
+        match path[i] {
+            b'%' => {
+                let value = match (
+                    path.get(i + 1).copied().and_then(hex),
+                    path.get(i + 2).copied().and_then(hex),
+                ) {
+                    (Some(high), Some(low)) => high * 16 + low,
+                    _ => return Err(PathError::Hygiene("malformed percent-encoding")),
+                };
+                if is_unreserved(value) {
+                    return Err(PathError::Hygiene("percent-encoded unreserved character"));
+                }
+                if value < 0x20 || value == 0x7f {
+                    return Err(PathError::Hygiene("percent-encoded control character"));
+                }
+                i += 3;
+                continue;
+            }
+            0x00..=0x20 | 0x7f => return Err(PathError::Hygiene("control character or space")),
+            b'\\' => return Err(PathError::Hygiene("backslash")),
+            b';' => return Err(PathError::Hygiene("semicolon")),
+            0x80..=0xff => return Err(PathError::Hygiene("byte outside ASCII")),
+            _ => {}
+        }
+        i += 1;
+    }
+    // Every byte is now visible ASCII.
+    let text = std::str::from_utf8(path).map_err(|_| PathError::Hygiene("byte outside ASCII"))?;
+    let body = &text[1..];
+    let mut segments = Vec::new();
+    if !body.is_empty() {
+        let parts: Vec<&str> = body.split('/').collect();
+        let last = parts.len() - 1;
+        for (index, part) in parts.iter().enumerate() {
+            if part.is_empty() && index != last {
+                return Err(PathError::Hygiene("empty segment"));
+            }
+            if *part == "." || *part == ".." {
+                return Err(PathError::Hygiene("dot segment"));
+            }
+            segments.push((*part).to_owned());
+        }
+    }
+    Ok(RequestPath {
+        target: target.to_vec(),
+        path_end,
+        segments,
+    })
+}
+
+/// `Host` as compared with the issuer's host (Matching 1): lowercased, without a trailing dot
+/// and without the public scheme's default port. `None` for an empty or unusable value.
+pub fn normalize_host(value: &str, scheme: PublicScheme) -> Option<String> {
+    let value = value.trim().to_ascii_lowercase();
+    if value.is_empty() {
+        return None;
+    }
+    let (host, port) = if value.starts_with('[') {
+        let end = value.find(']')?;
+        let after = &value[end + 1..];
+        let port = match after {
+            "" => None,
+            _ => Some(after.strip_prefix(':')?),
+        };
+        (&value[..=end], port)
+    } else {
+        match value.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (value.as_str(), None),
+        }
+    };
+    let host = host.trim_end_matches('.');
+    if host.is_empty() {
+        return None;
+    }
+    match port {
+        None | Some("") => Some(host.to_owned()),
+        Some(port) => {
+            let number: u16 = port.parse().ok()?;
+            if number == scheme.default_port() {
+                Some(host.to_owned())
+            } else {
+                Some(format!("{host}:{number}"))
+            }
+        }
+    }
+}
+
+/// Which routes may match after step 6.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Tenantless routes of `base`; `with_root` adds the tenantless `root` routes (the issuer's
+    /// own host, Matching 1).
+    Tenantless {
+        /// The base.
+        base: Base,
+        /// Also the tenantless `root` routes.
+        with_root: bool,
+    },
+    /// Tenant routes of `base`, for the tenant with `slug`.
+    Tenant {
+        /// The base.
+        base: Base,
+        /// The slug (shaped, not yet resolved).
+        slug: String,
+    },
+    /// No route can match (Matching 4): `404 NOT_FOUND`.
+    NotFound,
+}
+
+/// Where a request goes before route matching.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    /// The routes that may match.
+    pub scope: Scope,
+    /// The segments after the base and the slug.
+    pub rest: Vec<String>,
+    /// `meta.path`: the path after the base and the slug.
+    pub meta_path: String,
+    /// The target the upstream receives (and the assertion's `htu`).
+    pub forwarded_target: Vec<u8>,
+}
+
+fn joined(rest: &[&str]) -> String {
+    format!("/{}", rest.join("/"))
+}
+
+fn owned(rest: &[&str]) -> Vec<String> {
+    rest.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Picks the base and the slug (step 6, Matching 1–4). `host` is the normalized `Host`.
+pub fn locate(
+    table: &CompiledTable,
+    issuer: &IssuerBase,
+    host: Option<&str>,
+    method: Method,
+    path: &RequestPath,
+) -> Location {
+    let segments: Vec<&str> = path.segments().iter().map(String::as_str).collect();
+    let issuer_segments = issuer.path_segments();
+    let own_origin = issuer_segments.is_empty();
+    let on_issuer_host = own_origin && host == Some(issuer.normalized_host().as_str());
+
+    // 1a. RFC 8414's path-inserted metadata URL.
+    if matches!(method, Method::Get | Method::Head) && (!own_origin || on_issuer_host) {
+        let n = issuer_segments.len();
+        if segments.len() == n + 3
+            && segments[0] == ".well-known"
+            && segments[1] == "oauth-authorization-server"
+            && segments[2..2 + n] == issuer_segments[..]
+            && is_slug(segments[n + 2])
+        {
+            let slug = segments[n + 2];
+            let mut forwarded = format!("/{slug}/.well-known/oauth-authorization-server").into_bytes();
+            forwarded.extend_from_slice(path.query());
+            let rest = [".well-known", "oauth-authorization-server"];
+            return Location {
+                scope: Scope::Tenant {
+                    base: Base::Issuer,
+                    slug: slug.to_owned(),
+                },
+                rest: owned(&rest),
+                meta_path: joined(&rest),
+                forwarded_target: forwarded,
+            };
+        }
+    }
+
+    // 1. The base.
+    let (base, consumed, with_root) = if own_origin {
+        if on_issuer_host {
+            (Base::Issuer, 0, true)
+        } else {
+            (Base::Root, 0, false)
+        }
+    } else if segments.len() >= issuer_segments.len() && segments[..issuer_segments.len()] == issuer_segments[..] {
+        (Base::Issuer, issuer_segments.len(), false)
+    } else {
+        (Base::Root, 0, false)
+    };
+    let forwarded_target = if consumed > 0 {
+        let mut target = path.target()[issuer.path().len()..].to_vec();
+        if target.first() != Some(&b'/') {
+            target.insert(0, b'/');
+        }
+        target
+    } else {
+        path.target().to_vec()
+    };
+    let rest = &segments[consumed..];
+
+    // 2. Tenantless routes first.
+    if rest.is_empty() || table.is_tenantless_literal(base, with_root, rest[0]) {
+        return Location {
+            scope: Scope::Tenantless { base, with_root },
+            rest: owned(rest),
+            meta_path: joined(rest),
+            forwarded_target,
+        };
+    }
+    // 3. The tenant.
+    if is_slug(rest[0]) {
+        let after = &rest[1..];
+        return Location {
+            scope: Scope::Tenant {
+                base,
+                slug: rest[0].to_owned(),
+            },
+            rest: owned(after),
+            meta_path: joined(after),
+            forwarded_target,
+        };
+    }
+    // 4. Otherwise.
+    Location {
+        scope: Scope::NotFound,
+        rest: owned(rest),
+        meta_path: joined(rest),
+        forwarded_target,
+    }
+}
+
+/// `true` when the first segment after a slug is `internal` or `actuator` (Matching 3a).
+pub fn is_reserved_after_slug(rest: &[String]) -> bool {
+    rest.first().is_some_and(|s| RESERVED_AFTER_SLUG.contains(&s.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use http::StatusCode;
+
+    use super::*;
+    use crate::pipeline::{Decision, Phase};
+    use crate::testing;
+
+    fn invalid(target: &str) -> bool {
+        parse_target(target.as_bytes()).is_err()
+    }
+
+    #[test]
+    fn encoded_unreserved_is_400() {
+        for target in [
+            "/acme/%61pi/users",
+            "/acme/api/%2e%2e/admin",
+            "/%2E",
+            "/acme/%7e",
+            "/acme/a%5fb",
+            "/acme/%30",
+        ] {
+            assert!(invalid(target), "{target}");
+        }
+        // Reserved characters may be encoded.
+        assert!(!invalid("/acme/api/a%20b%2Fc%3F"));
+    }
+
+    #[test]
+    fn empty_segment_is_400() {
+        assert!(invalid("/acme//api"));
+        assert!(invalid("//acme"));
+        assert!(invalid("/acme/api//"));
+        // One trailing slash is not an empty segment.
+        let path = parse_target(b"/acme/api/").unwrap();
+        assert_eq!(path.segments(), ["acme", "api", ""]);
+        assert!(parse_target(b"/").unwrap().segments().is_empty());
+    }
+
+    #[test]
+    fn semicolon_is_400() {
+        assert!(invalid("/acme/api;jsessionid=1/users"));
+        assert!(invalid("/acme/api/users;"));
+    }
+
+    #[test]
+    fn backslash_and_control_characters_are_400() {
+        for target in [
+            "/acme\\api",
+            "/acme/%00",
+            "/acme/%1f",
+            "/acme/%7F",
+            "/acme/a b",
+            "/acme/a\tb",
+            "/acme/a\u{7f}",
+            "/acme/%zz",
+            "/acme/%4",
+            "/acme/./api",
+            "/acme/../api",
+            "/acme/a#b",
+            "/acmé",
+        ] {
+            assert!(invalid(target), "{target:?}");
+        }
+    }
+
+    #[test]
+    fn absolute_form_is_400() {
+        for target in ["http://evil.example.test/acme/api", "auth.example.test:443", "*", ""] {
+            assert_eq!(
+                parse_target(target.as_bytes()).unwrap_err(),
+                PathError::NotOriginForm,
+                "{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_is_normalized() {
+        let https = PublicScheme::Https;
+        assert_eq!(normalize_host("Auth.Example.Test", https).unwrap(), "auth.example.test");
+        assert_eq!(
+            normalize_host("auth.example.test.", https).unwrap(),
+            "auth.example.test"
+        );
+        assert_eq!(
+            normalize_host("auth.example.test:443", https).unwrap(),
+            "auth.example.test"
+        );
+        assert_eq!(
+            normalize_host("AUTH.example.test.:443", https).unwrap(),
+            "auth.example.test"
+        );
+        assert_eq!(
+            normalize_host("auth.example.test:8443", https).unwrap(),
+            "auth.example.test:8443"
+        );
+        assert_eq!(normalize_host("localhost:80", PublicScheme::Http).unwrap(), "localhost");
+        assert_eq!(normalize_host("[::1]:8080", PublicScheme::Http).unwrap(), "[::1]:8080");
+        assert_eq!(normalize_host("[::1]", PublicScheme::Http).unwrap(), "[::1]");
+        assert!(normalize_host("", https).is_none());
+        assert!(normalize_host("host:notaport", https).is_none());
+    }
+
+    #[test]
+    fn encoded_slash_is_one_segment() {
+        let path = parse_target(b"/acme/api%2Fadmin/x").unwrap();
+        assert_eq!(path.segments(), ["acme", "api%2Fadmin", "x"]);
+    }
+
+    #[tokio::test]
+    async fn raw_target_is_forwarded_unchanged() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let target = "/acme/api/users/a%2Fb%20c?filter[name]=x%20y&sort=-id";
+        let decision = edge
+            .decide(&testing::authorized(&builder, "GET", target, &[]), Phase::Ready)
+            .await;
+        let Decision::Forward(plan) = decision else {
+            panic!("not forwarded: {decision:?}");
+        };
+        assert_eq!(plan.target, target.as_bytes());
+        // Issuer base with a path: only that path is removed.
+        let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");
+        let edge = builder.build_loaded().await;
+        let decision = edge
+            .decide(
+                &testing::head("GET", "/auth/acme/authorize?client_id=spa&state=a%2Fb", &[]),
+                Phase::Ready,
+            )
+            .await;
+        let Decision::Forward(plan) = decision else {
+            panic!("not forwarded: {decision:?}");
+        };
+        assert_eq!(plan.route_id, "identity.tenant");
+        assert_eq!(plan.target, b"/acme/authorize?client_id=spa&state=a%2Fb");
+    }
+
+    async fn status(edge: &crate::Edge, method: &str, target: &str, headers: &[(&str, &str)]) -> StatusCode {
+        match edge.decide(&testing::head(method, target, headers), Phase::Ready).await {
+            Decision::Reply(reply) => reply.status,
+            Decision::Forward(_) => StatusCode::OK,
+            Decision::Health => StatusCode::NO_CONTENT,
+        }
+    }
+
+    #[tokio::test]
+    async fn api_is_a_tenantless_segment() {
+        let builder = testing::EdgeBuilder::new();
+        // Even a tenant whose slug is `api` is never reached through `/api/…`.
+        builder.core.add_tenant("api", "ACTIVE");
+        let edge = builder.build_loaded().await;
+        let decision = edge
+            .decide(&testing::head("GET", "/api/users", &[]), Phase::Ready)
+            .await;
+        let Decision::Reply(reply) = decision else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, StatusCode::NOT_FOUND);
+        let body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body["errors"][0]["code"], "NOT_FOUND");
+        assert_eq!(body["errors"][0]["meta"]["path"], "/api/users");
+    }
+
+    #[tokio::test]
+    async fn internal_after_slug_is_404_on_the_issuer_base() {
+        for issuer in ["https://auth.example.test", "https://app.example.test/auth"] {
+            let edge = testing::EdgeBuilder::new().issuer(issuer).build_loaded().await;
+            let (prefix, host) = if issuer.ends_with("/auth") {
+                ("/auth", "app.example.test")
+            } else {
+                ("", "auth.example.test")
+            };
+            for segment in ["internal", "actuator"] {
+                for path in [
+                    format!("{prefix}/acme/{segment}/jwks"),
+                    format!("{prefix}/acme/{segment}"),
+                ] {
+                    assert_eq!(
+                        status(&edge, "GET", &path, &[("host", host)]).await,
+                        StatusCode::NOT_FOUND,
+                        "{issuer} {path}"
+                    );
+                }
+            }
+            // The same request on the root base is 404 too (core's routes have no such path).
+            assert_eq!(
+                status(&edge, "GET", "/acme/internal/tenants", &[]).await,
+                StatusCode::NOT_FOUND
+            );
+            // Identity's other paths still reach it.
+            assert_eq!(
+                status(&edge, "GET", &format!("{prefix}/acme/authorize"), &[("host", host)]).await,
+                StatusCode::OK
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn rfc8414_path_inserted_metadata_reaches_identity() {
+        // Issuer base with a path: on any host.
+        let edge = testing::EdgeBuilder::new()
+            .issuer("https://app.example.test/auth")
+            .build_loaded()
+            .await;
+        let decision = edge
+            .decide(
+                &testing::head("GET", "/.well-known/oauth-authorization-server/auth/acme", &[]),
+                Phase::Ready,
+            )
+            .await;
+        let Decision::Forward(plan) = decision else {
+            panic!("not forwarded: {decision:?}");
+        };
+        assert_eq!(plan.route_id, "identity.tenant");
+        assert_eq!(plan.target, b"/acme/.well-known/oauth-authorization-server");
+        // Issuer with its own origin: only on the issuer's host.
+        let edge = testing::EdgeBuilder::new().build_loaded().await;
+        let on_host = testing::head(
+            "HEAD",
+            "/.well-known/oauth-authorization-server/acme",
+            &[("host", "auth.example.test")],
+        );
+        let Decision::Forward(plan) = edge.decide(&on_host, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        assert_eq!(plan.target, b"/acme/.well-known/oauth-authorization-server");
+        assert_eq!(
+            status(&edge, "GET", "/.well-known/oauth-authorization-server/acme", &[]).await,
+            StatusCode::NOT_FOUND
+        );
+        // An unknown tenant is TENANT_NOT_FOUND, like any slug.
+        assert_eq!(
+            status(
+                &edge,
+                "GET",
+                "/.well-known/oauth-authorization-server/nobody",
+                &[("host", "auth.example.test")]
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+        // POST is not rewritten.
+        assert_eq!(
+            status(
+                &edge,
+                "POST",
+                "/.well-known/oauth-authorization-server/acme",
+                &[("host", "auth.example.test")]
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn other_well_known_paths_are_404() {
+        let edge = testing::EdgeBuilder::new()
+            .issuer("https://app.example.test/auth")
+            .build_loaded()
+            .await;
+        for path in [
+            "/.well-known/openid-configuration",
+            "/.well-known/oauth-authorization-server",
+            "/.well-known/oauth-authorization-server/acme",
+            "/.well-known/oauth-authorization-server/auth/acme/extra",
+            "/.well-known/oauth-authorization-server/auth/Acme",
+            "/auth/.well-known/openid-configuration",
+        ] {
+            assert_eq!(status(&edge, "GET", path, &[]).await, StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+}

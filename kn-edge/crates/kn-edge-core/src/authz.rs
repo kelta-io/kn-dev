@@ -1,0 +1,509 @@
+//! The route check (spec p1/10 → Route check; pipeline step 12; startup task 7).
+//!
+//! An in-process Cedar decision for every request with a principal. The platform policy set is
+//! data: core serves it on `GET /internal/edge-route-policies`, the edge compiles it with
+//! kn-routes' `policies::compile` (strict validation against the route-check schema) at startup
+//! and again only in the `edge-route-policies` config handler (rule 3). A set that fails keeps
+//! the last good one. Entities and the request are built against the schema; a construction
+//! error, or a decision with any diagnostic error, answers `403 Access denied` and logs
+//! `authz.error`, whatever the decision says (finding 7: Cedar skips an erroring policy, so an
+//! erroring `forbid` would let a `permit` through).
+
+use std::collections::{HashMap, HashSet};
+use std::str::FromStr as _;
+use std::sync::Arc;
+
+use arc_swap::ArcSwapOption;
+use cedar_policy::{
+    Authorizer, Context, Decision, Effect, Entities, Entity, EntityId, EntityTypeName, EntityUid, PolicySet, Request,
+    RestrictedExpression,
+};
+use kn_nats::config::ConfigDelivery;
+use kn_routes::Route;
+use kn_routes::policies::{PolicyRefused, compile, schema};
+use serde::Deserialize;
+
+use crate::audit;
+use crate::clients::{CallError, CoreApi};
+use crate::errors::EdgeError;
+use crate::metrics::metrics;
+use crate::principal::Principal;
+
+/// The config resource of the route policies (`kn.config.edge-route-policies.changed`).
+pub const EDGE_ROUTE_POLICIES: &str = "edge-route-policies";
+
+/// The body of `GET /internal/edge-route-policies`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyDoc {
+    /// Grows with every change.
+    pub version: i64,
+    /// The Cedar text.
+    pub policies: String,
+}
+
+/// A compiled, validated set.
+#[derive(Clone, Debug)]
+pub struct CompiledPolicies {
+    version: i64,
+    set: PolicySet,
+}
+
+impl CompiledPolicies {
+    /// Compiles a fetched set.
+    pub fn compile(doc: &PolicyDoc) -> Result<Self, PolicyRefused> {
+        Ok(Self {
+            version: doc.version,
+            set: compile(&doc.policies)?,
+        })
+    }
+
+    /// The set's version.
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+}
+
+/// Why a load or a handler failed.
+#[derive(Debug, thiserror::Error)]
+pub enum PolicyError {
+    /// Core gave no usable answer.
+    #[error("route policy fetch failed: {0}")]
+    Fetch(#[from] CallError),
+    /// The set was refused; the last good set stays.
+    #[error("route policies refused: {0}")]
+    Refused(PolicyRefused),
+}
+
+/// The outcome of one evaluation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Allowed.
+    Allow,
+    /// Denied by default: no `permit` applied.
+    DefaultDeny,
+    /// A satisfied `forbid`.
+    Forbid,
+    /// Cedar refused to build the entities or the request, or reported an evaluation error.
+    Error(String),
+}
+
+fn uid(type_name: &str, id: &str) -> Result<EntityUid, String> {
+    let name = EntityTypeName::from_str(type_name).map_err(|e| e.to_string())?;
+    Ok(EntityUid::from_type_name_and_id(name, EntityId::new(id)))
+}
+
+fn string_set<'a>(items: impl IntoIterator<Item = &'a String>) -> RestrictedExpression {
+    RestrictedExpression::new_set(items.into_iter().map(|s| RestrictedExpression::new_string(s.clone())))
+}
+
+/// The attributes of the `User` entity.
+pub fn user_attributes(principal: &Principal) -> HashMap<String, RestrictedExpression> {
+    HashMap::from([
+        ("permissions".to_owned(), string_set(&principal.system_permissions)),
+        (
+            "userType".to_owned(),
+            RestrictedExpression::new_string(principal.user_type.clone()),
+        ),
+        (
+            "platformAdmin".to_owned(),
+            RestrictedExpression::new_bool(principal.platform_admin),
+        ),
+    ])
+}
+
+/// The attributes of the `Route` entity.
+pub fn route_attributes(route: &Route) -> HashMap<String, RestrictedExpression> {
+    let mut attributes = HashMap::from([
+        ("id".to_owned(), RestrictedExpression::new_string(route.id.clone())),
+        ("tags".to_owned(), string_set(&route.tags)),
+    ]);
+    if let Some(permission) = &route.permission {
+        attributes.insert(
+            "permission".to_owned(),
+            RestrictedExpression::new_string(permission.clone()),
+        );
+    }
+    attributes
+}
+
+/// Evaluates `set` for a principal of type `principal_type` with `user` attributes on a
+/// resource of type `resource_type` with `route` attributes, everything checked against the
+/// schema.
+pub fn evaluate(
+    set: &PolicySet,
+    principal: (&str, &str, HashMap<String, RestrictedExpression>),
+    resource: (&str, &str, HashMap<String, RestrictedExpression>),
+) -> Verdict {
+    let build = || -> Result<(Request, Entities), String> {
+        let principal_uid = uid(principal.0, principal.1)?;
+        let resource_uid = uid(resource.0, resource.1)?;
+        let user = Entity::new(principal_uid.clone(), principal.2, HashSet::new()).map_err(|e| e.to_string())?;
+        let route = Entity::new(resource_uid.clone(), resource.2, HashSet::new()).map_err(|e| e.to_string())?;
+        let entities = Entities::from_entities([user, route], Some(schema())).map_err(|e| e.to_string())?;
+        let request = Request::new(
+            principal_uid,
+            uid("Action", "route")?,
+            resource_uid,
+            Context::empty(),
+            Some(schema()),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok((request, entities))
+    };
+    let (request, entities) = match build() {
+        Ok(built) => built,
+        Err(problem) => return Verdict::Error(problem),
+    };
+    let response = Authorizer::new().is_authorized(&request, set, &entities);
+    let errors: Vec<String> = response.diagnostics().errors().map(ToString::to_string).collect();
+    if !errors.is_empty() {
+        return Verdict::Error(errors.join("; "));
+    }
+    match response.decision() {
+        Decision::Allow => Verdict::Allow,
+        Decision::Deny => {
+            let forbid = response
+                .diagnostics()
+                .reason()
+                .any(|id| set.policy(id).is_some_and(|p| p.effect() == Effect::Forbid));
+            if forbid { Verdict::Forbid } else { Verdict::DefaultDeny }
+        }
+    }
+}
+
+/// The route-policy registry and the route check.
+#[derive(Clone)]
+pub struct Policies {
+    core: Arc<dyn CoreApi>,
+    current: Arc<ArcSwapOption<CompiledPolicies>>,
+    apply: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl std::fmt::Debug for Policies {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Policies")
+            .field("version", &self.current.load().as_ref().map(|p| p.version()))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Policies {
+    /// An empty registry over `core`.
+    pub fn new(core: Arc<dyn CoreApi>) -> Self {
+        Self {
+            core,
+            current: Arc::new(ArcSwapOption::empty()),
+            apply: Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+
+    /// Whether the first load succeeded.
+    pub fn is_loaded(&self) -> bool {
+        self.current.load().is_some()
+    }
+
+    /// The current set.
+    pub fn current(&self) -> Option<Arc<CompiledPolicies>> {
+        self.current.load_full()
+    }
+
+    async fn fetch(&self) -> Result<CompiledPolicies, PolicyError> {
+        let doc = self.core.edge_route_policies().await?;
+        CompiledPolicies::compile(&doc).map_err(|refused| {
+            tracing::error!(
+                version = doc.version,
+                diagnostics = %refused,
+                "route policies refused; the last good set is kept"
+            );
+            metrics().route_policy_rejected();
+            PolicyError::Refused(refused)
+        })
+    }
+
+    /// The startup load (startup task 7). It builds the set once; afterwards only
+    /// [`Policies::apply`] changes it.
+    pub async fn load(&self) -> Result<(), PolicyError> {
+        let _apply = self.apply.lock().await;
+        if self.current.load().is_some() {
+            return Ok(());
+        }
+        let compiled = self.fetch().await?;
+        tracing::info!(version = compiled.version(), "route policies loaded");
+        self.current.store(Some(Arc::new(compiled)));
+        Ok(())
+    }
+
+    /// The `edge-route-policies` handler (rule 3).
+    pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), PolicyError> {
+        if !delivery.is_reloaded() && delivery.collection() != Some(EDGE_ROUTE_POLICIES) {
+            return Ok(());
+        }
+        let _apply = self.apply.lock().await;
+        let Some(current) = self.current.load_full() else {
+            return Ok(());
+        };
+        let compiled = self.fetch().await?;
+        if compiled.version() < current.version() {
+            tracing::info!(
+                fetched = compiled.version(),
+                held = current.version(),
+                "older route policies ignored"
+            );
+            return Ok(());
+        }
+        self.current.store(Some(Arc::new(compiled)));
+        Ok(())
+    }
+
+    /// The route check of `principal` on `route` (step 12).
+    pub fn check(&self, route: &Route, principal: &Principal) -> Result<(), EdgeError> {
+        let Some(policies) = self.current.load_full() else {
+            // Not reachable after readiness; deny.
+            audit::authz_error(&route.id, "no route policies loaded");
+            return Err(EdgeError::AccessDenied);
+        };
+        let user_id = principal.user_id.to_string();
+        let verdict = evaluate(
+            &policies.set,
+            ("User", &user_id, user_attributes(principal)),
+            ("Route", &route.id, route_attributes(route)),
+        );
+        match verdict {
+            Verdict::Allow => Ok(()),
+            Verdict::Forbid => {
+                audit::authz_denied(&route.id, route.permission.as_deref(), true);
+                Err(EdgeError::AccessDenied)
+            }
+            Verdict::DefaultDeny => {
+                audit::authz_denied(&route.id, route.permission.as_deref(), false);
+                Err(match &route.permission {
+                    Some(permission) => EdgeError::InsufficientPermissions(permission.clone()),
+                    None => EdgeError::AccessDenied,
+                })
+            }
+            Verdict::Error(diagnostics) => {
+                audit::authz_error(&route.id, &diagnostics);
+                Err(EdgeError::AccessDenied)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use jiff::Timestamp;
+    use kn_nats::config::ConfigChange;
+    use kn_nats::testing::{config_delivery, reloaded_delivery};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::pipeline::{Decision, Phase};
+    use crate::testing::{self, FakeCore, SEEDED_POLICIES};
+
+    fn principal(permissions: &[&str], user_type: &str) -> Principal {
+        Principal {
+            user_id: Uuid::now_v7(),
+            tenant_id: Uuid::now_v7(),
+            user_type: user_type.to_owned(),
+            status: "ACTIVE".to_owned(),
+            status_changed_at: Timestamp::UNIX_EPOCH,
+            system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            platform_admin: false,
+        }
+    }
+
+    async fn loaded(text: &str) -> Policies {
+        let core = Arc::new(FakeCore::default());
+        core.set_policies(1, text);
+        let policies = Policies::new(core);
+        policies.load().await.unwrap();
+        policies
+    }
+
+    fn admin_route() -> Route {
+        let mut route = testing::route("core.api.admin", "/api/admin/**");
+        route.tags = vec!["admin".to_owned()];
+        route
+    }
+
+    #[tokio::test]
+    async fn permission_granted_allows() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let route = testing::route("core.api", "/api/**");
+        assert_eq!(policies.check(&route, &principal(&["API_ACCESS"], "INTERNAL")), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn permission_missing_is_403_naming_it() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let route = testing::route("core.api", "/api/**");
+        let denied = policies
+            .check(&route, &principal(&["VIEW_SETUP"], "INTERNAL"))
+            .unwrap_err();
+        assert_eq!(denied, EdgeError::InsufficientPermissions("API_ACCESS".into()));
+        assert_eq!(denied.detail(), "Insufficient permissions: API_ACCESS required");
+    }
+
+    #[tokio::test]
+    async fn route_without_permission_allows() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let mut route = testing::route("identity.claim-links", "/claim-links");
+        route.permission = None;
+        assert_eq!(policies.check(&route, &principal(&[], "INTERNAL")), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn anonymous_on_optional_route_has_no_check() {
+        let builder = testing::EdgeBuilder::new();
+        // A policy set that would deny everyone: an anonymous call never reaches it.
+        builder
+            .core
+            .set_policies(1, "forbid (principal, action == Action::\"route\", resource);");
+        let edge = builder.build_loaded().await;
+        let Decision::Forward(plan) = edge
+            .decide(&testing::head("GET", "/acme/api/tenants", &[]), Phase::Ready)
+            .await
+        else {
+            panic!("anonymous tenant view not forwarded");
+        };
+        assert_eq!(plan.route_id, "core.api.tenants");
+        assert_eq!(builder.core.principal_calls(), 0);
+        // With a credential the same route is checked (and here denied).
+        let head = testing::authorized(&builder, "GET", "/acme/api/tenants", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Reply(ref r) if r.status == 403));
+    }
+
+    #[tokio::test]
+    async fn portal_user_on_admin_route_is_403() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let denied = policies
+            .check(&admin_route(), &principal(&["API_ACCESS"], "PORTAL"))
+            .unwrap_err();
+        assert_eq!(denied, EdgeError::AccessDenied);
+        // An internal user with the permission passes.
+        assert_eq!(
+            policies.check(&admin_route(), &principal(&["API_ACCESS"], "INTERNAL")),
+            Ok(())
+        );
+    }
+
+    #[tokio::test]
+    async fn portal_user_elsewhere_allowed() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let route = testing::route("core.api", "/api/**");
+        assert_eq!(policies.check(&route, &principal(&["API_ACCESS"], "PORTAL")), Ok(()));
+    }
+
+    #[test]
+    fn policies_validate_strictly_against_the_schema() {
+        assert!(compile(SEEDED_POLICIES).is_ok());
+        for bad in [
+            // An attribute the schema does not declare.
+            "permit (principal, action == Action::\"route\", resource) when { principal.role == \"admin\" };",
+            // An optional attribute read without `has`.
+            "permit (principal, action == Action::\"route\", resource) when { principal.permissions.contains(resource.permission) };",
+            // A type error.
+            "permit (principal, action == Action::\"route\", resource) when { principal.platformAdmin == \"yes\" };",
+            // An action the schema does not declare.
+            "permit (principal, action == Action::\"read\", resource);",
+            "",
+        ] {
+            assert!(compile(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn evaluation_error_denies() {
+        // The forbid overflows on evaluation; Cedar skips it, so the permit alone would allow.
+        let text = format!(
+            "{SEEDED_POLICIES}\nforbid (principal, action == Action::\"route\", resource) when {{ 9223372036854775807 + 1 > 0 }};"
+        );
+        let policies = loaded(&text).await;
+        let route = testing::route("core.api", "/api/**");
+        let logs = testing::capture_logs(|| {
+            assert_eq!(
+                policies.check(&route, &principal(&["API_ACCESS"], "INTERNAL")),
+                Err(EdgeError::AccessDenied)
+            );
+        });
+        assert!(logs.contains("authz.error"), "{logs}");
+    }
+
+    #[tokio::test]
+    async fn entity_missing_attribute_denies() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let set = &policies.current().unwrap().set;
+        let mut user = user_attributes(&principal(&["API_ACCESS"], "INTERNAL"));
+        user.remove("platformAdmin");
+        let route = testing::route("core.api", "/api/**");
+        let verdict = evaluate(
+            set,
+            ("User", "u1", user),
+            ("Route", "core.api", route_attributes(&route)),
+        );
+        assert!(matches!(verdict, Verdict::Error(_)), "{verdict:?}");
+    }
+
+    #[tokio::test]
+    async fn request_construction_error_denies() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let set = &policies.current().unwrap().set;
+        let route = testing::route("core.api", "/api/**");
+        // A principal of the wrong entity type: the schema refuses the request.
+        let verdict = evaluate(
+            set,
+            ("Route", "core.api", route_attributes(&route)),
+            ("Route", "core.api.admin", route_attributes(&admin_route())),
+        );
+        assert!(matches!(verdict, Verdict::Error(_)), "{verdict:?}");
+    }
+
+    #[tokio::test]
+    async fn policy_set_from_feed_replaces_on_config_changed() {
+        let core = Arc::new(FakeCore::default());
+        core.set_policies(1, SEEDED_POLICIES);
+        let policies = Policies::new(core.clone());
+        policies.load().await.unwrap();
+        let route = testing::route("core.api", "/api/**");
+        let user = principal(&["API_ACCESS"], "INTERNAL");
+        assert_eq!(policies.check(&route, &user), Ok(()));
+        core.set_policies(2, "forbid (principal, action == Action::\"route\", resource);");
+        // Not before the handler runs (rule 3).
+        assert_eq!(policies.check(&route, &user), Ok(()));
+        policies
+            .apply(&config_delivery(
+                EDGE_ROUTE_POLICIES,
+                None,
+                Uuid::now_v7(),
+                ConfigChange::Updated,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(policies.check(&route, &user), Err(EdgeError::AccessDenied));
+        assert_eq!(policies.current().unwrap().version(), 2);
+        // `reloaded` refetches too; an older version is ignored.
+        core.set_policies(1, SEEDED_POLICIES);
+        policies.apply(&reloaded_delivery()).await.unwrap();
+        assert_eq!(policies.current().unwrap().version(), 2);
+    }
+
+    #[tokio::test]
+    async fn invalid_policy_set_keeps_the_last_good_set() {
+        let core = Arc::new(FakeCore::default());
+        core.set_policies(1, SEEDED_POLICIES);
+        let policies = Policies::new(core.clone());
+        policies.load().await.unwrap();
+        core.set_policies(
+            2,
+            "permit (principal, action == Action::\"route\", resource) when { principal.role == \"x\" };",
+        );
+        let result = policies.apply(&reloaded_delivery()).await;
+        assert!(matches!(result, Err(PolicyError::Refused(_))));
+        assert_eq!(policies.current().unwrap().version(), 1);
+        let route = testing::route("core.api", "/api/**");
+        assert_eq!(policies.check(&route, &principal(&["API_ACCESS"], "INTERNAL")), Ok(()));
+    }
+}

@@ -1,0 +1,90 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+repository = "https://github.com/kelta-io/kn-edge"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[workspace.dependencies]
+# kn-sdk-rust v0.11.1: kn-routes (the route types and the shared validator), kn-revocation (the
+# revocation view) and the Kn-Assertion verifier with htm/htu.
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+
+kn-edge-core = { path = "crates/kn-edge-core" }
+
+# Pingora, the adapter's only (spec p1/10 → Pingora, M10): no default features, no TLS (Traefik
+# terminates TLS, Q9). The fork's tag is applied by [patch.crates-io] below.
+pingora-core = { version = "0.9", default-features = false }
+pingora-error = { version = "0.9", default-features = false }
+pingora-http = { version = "0.9", default-features = false }
+pingora-proxy = { version = "0.9", default-features = false }
+
+arc-swap = "1"
+# Same version and features as kn-sdk-rust's (tests write revocation markers to the KV bucket).
+async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
+# ES256 assertion signing and RS256 access-token verification: one constant-time crypto library
+# (spike e). `rsa` is banned in deny.toml.
+aws-lc-rs = "1.19"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+base64 = "0.22"
+bytes = "1"
+# The route check (spike b): in-process Cedar, strict validation.
+cedar-policy = { version = "4.14", default-features = false }
+futures = "0.3"
+http = "1"
+jiff = { version = "0.2", features = ["serde"] }
+opentelemetry = "0.33"
+reqwest = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# No cap: the Pingora fork carries the tokio 1.54 fix (spec p1/10 → Pingora M1, X9).
+tokio = { version = "1.48", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1.44"
+url = "2.5"
+uuid = { version = "1.18", features = ["serde", "v4", "v7"] }
+
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt", "std"] }
+
+# Tests only.
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics", "testing"] }
+regex = "1"
+
+# Every Pingora crate in the tree comes from the fork (spec p1/10 → Pingora: the fork). [patch]
+# applies only in a workspace root, so kn-dev's `kn` carries the same table. CI's fork check fails
+# unless `cargo tree -i pingora-core` shows this source.
+[patch.crates-io]
+pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
