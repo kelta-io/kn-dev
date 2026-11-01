@@ -378,6 +378,7 @@
     planned: slice p1/04
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
     finding: `/map-settings` has no setup-hub entry; it is reachable only by URL or the search modal.
+    Slice p1/04 built 2026-11-01 (kn-core v0.6.0, kn-sdk-rust v0.6.0): `setting_definition`, `tier`, `setting_platform_value` and `setting_value` (collection `setting-values`), the seeded definitions in `kn-core/metadata/system/platform/`, `core_settings::SettingsService` and its write checks, the `tenants` edition hooks, and kn-sdk-rust `kn_settings` (resolver, cache, `HttpLayers`). kn-core `settings::it` covers the internal rules of spec p1/04 §6. kn-acceptance `kn/platform/tests/tenant-settings.spec.ts` and `tier-precedence.spec.ts` run when slices p1/06, 08, 09a and 10 land (the settings API is mounted by slice p1/06), so the row stays open until they pass.
 
 - id: core.settings.platform-properties
   name: "Platform configuration properties (application.yml, env)"
@@ -397,6 +398,7 @@
     planned: slice p1/04
     Precedence, validation and propagation are black-box testable: spec p1/04 §6 tests them as Kelta Next tests in kn-acceptance `kn/platform/`, none `@contract` (spec p1/04 Q15).
     finding: 75 `kelta.*` keys are read by Java but declared in no config file (java-only defaults); 205 distinct env vars bind properties.
+    Slice p1/04 built 2026-11-01 (kn-core v0.6.0, kn-sdk-rust v0.6.0): the Phase 1 platform knobs of spec p1/04 Appendix A are 38 seeded definitions read live (`db.*`, `service.*`, `events.*`, `query.*`, `telemetry.*`, `cache.*`, `settings.*`, `metadata.*`, `tenancy.*`, `users.*`); only bootstrap values stay in env. kn-core `settings::it` covers the internal rules (C16 two-instance propagation, the TTL backstop, live knobs). kn-acceptance `kn/platform/tests/settings-api.spec.ts` and `settings-propagation.sh` run when slices p1/06, 08, 09a and 10 land, so the row stays open until they pass.
 
 - id: core.storage.physical-ddl
   name: "Dynamic table DDL and schema reconcile"

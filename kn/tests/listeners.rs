@@ -46,6 +46,7 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
         ("DATABASE_URL", url.as_str()),
         ("NATS_URL", nats_url.as_str()),
         ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
+        ("KN_INTERNAL_TOKEN", "dev-internal-token-0123456789abcdef"),
     ])
     .unwrap();
     let mut process = Process::new(kn::BUILD).timings(Timings {

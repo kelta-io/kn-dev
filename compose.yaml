@@ -9,9 +9,9 @@
 # healthy once ready.
 # Later slices add their services here (Garage, Mailpit, Keycloak, …; ROADMAP → Repos).
 #
-# Dev only: the passwords and the encryption key are well-known dev values. Never put real data
-# in this stack. Ports bind to 127.0.0.1; KN_DEV_HTTP_PORT, KN_DEV_POSTGRES_PORT and
-# KN_DEV_NATS_PORT move them.
+# Dev only: the passwords, the encryption key and the internal token are well-known dev values.
+# Never put real data in this stack. Ports bind to 127.0.0.1; KN_DEV_HTTP_PORT,
+# KN_DEV_POSTGRES_PORT and KN_DEV_NATS_PORT move them.
 
 name: kelta-next
 
@@ -80,6 +80,8 @@ services:
     environment:
       <<: *database
       KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      # What kn-edge and kn-identity present to core's /internal/settings/layers (spec p1/04).
+      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
     ports:
       - 127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080
     depends_on:

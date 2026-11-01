@@ -17,6 +17,7 @@ use kn_nats::testing::NatsServer;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+const INTERNAL_TOKEN: &str = "dev-internal-token-0123456789abcdef";
 
 fn kn() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_kn"));
@@ -99,6 +100,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         .env("DATABASE_URL", &url)
         .env("NATS_URL", nats.url())
         .env("KELTA_ENCRYPTION_KEY", KEY)
+        .env("KN_INTERNAL_TOKEN", INTERNAL_TOKEN)
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
         .stdout(Stdio::piped())
@@ -114,7 +116,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         }
     });
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004)";
     let started = Instant::now();
     loop {
         let line = logged

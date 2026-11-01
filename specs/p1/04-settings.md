@@ -1,10 +1,15 @@
 # P1.04 — Settings service: definitions, values, precedence, cache + NATS invalidation
 
-> **Status:** 🟡 Spec reviewed — decided 2026-11-01 by the main Claude session under Craig's delegation ("use your best judgement"): every §5 recommendation accepted, amended by "Review decisions" below.
+> **Status:** ✅ Built (kelta-io/kn-protocol#5, kelta-io/kn-sdk-rust#7 `v0.6.0`,
+> kelta-io/kn-core#7 `v0.6.0`, kelta-io/kn-acceptance#11, kelta-io/kn-dev#47) on
+> 2026-11-01. Where the build departs from the text, §9 "As built" says so and the text is marked
+> "(build 2026-11-01)". The HTTP black-box cases wait for slices 06, 08, 09a and 10 (slice 06
+> mounts the settings routes); their inventory rows stay open until they pass.
+> Spec reviewed 2026-11-01 by the main Claude session under Craig's delegation ("use your best judgement"): every §5 recommendation accepted, amended by "Review decisions" below.
 > Revised 2026-11-01 for spec 02's new database and schema conventions
 > (no system tenant, no shared rows, platform tables, `uuid` ids; spec 02 Q16). Text changed by
 > the review is marked "(review 2026-11-01)".
-> **Repos:** kn-core, kn-sdk-rust, kn-protocol · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
+> **Repos:** kn-core, kn-sdk-rust, kn-protocol · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** subagent of the "Kelta Rust rewrite plan" session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Short forms:
@@ -145,7 +150,14 @@ Allowed JSON Schema keywords: `type` (a single type or a type array, where `null
 `minLength`, `maxLength`, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the
 kn format `cidr`), `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`,
 `additionalProperties`, `title`, `description`, `examples`, and `x-kn-` annotations for the
-editor. Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`,
+editor. (build 2026-11-01) One annotation is a check: `x-kn-check` names a value check beyond
+JSON Schema that the server runs after the schema passes, so a rule like "names a tier" is data
+in the definition, not code per key. The checks are `tier-code` (a `tier` code, any case;
+constraint `enum`), `time-zone` (an IANA name; `format`), `log-filter` (a `tracing` filter;
+`format`) and `{"name": "window-of", "sibling": "<last key segment>", "atLeast": <n>}` (at most
+the sibling key's effective value, at least `atLeast` or the sibling's value when smaller;
+`maxValue`, `minValue`). Definition check 2 refuses any other name (kn-protocol
+`definition-schema.v1`). Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`,
 `patternProperties`, …) is refused, so the generic editor can render every setting (Q11).
 Durations and sizes are integers whose key ends in the unit: `-ms`, `-seconds`, `-minutes`,
 `-hours`, `-days` or `-bytes` (C15).
@@ -162,7 +174,9 @@ step does):
 4. `secret` and `restartRequired` are false.
 5. `allowedScopes` is non-empty and holds only the five scopes.
 6. A key that already exists with a different owner is refused (a module cannot take over a core
-   key, or another module's key).
+   key, or another module's key). (build 2026-11-01) As built this is spec 03's platform-content
+   rule, which never adopts a row another owner holds; the cross-package namespace check of
+   check 1 runs when module packages arrive (Phase 4), since core's is the only package now.
 
 A definition its package no longer has is reported `ORPHANED` and stays (slice 03
 platform-content apply rule: nothing is deleted on upgrade). It keeps resolving, so a process
@@ -222,7 +236,8 @@ table below), except that step 6 reports every failing schema keyword in one res
    stored upper case; a code in the path or body is upper-cased before the lookup, so
    `/tiers/professional` names `PROFESSIONAL`, follow-up 2026-11-01); the profile or user belongs to the caller's tenant (the composite
    foreign key backs this check, Q26).
-6. The value is at most `settings.value-max-bytes` bytes, then passes the schema.
+6. The value is at most `settings.value-max-bytes` bytes, then passes the schema, then (build
+   2026-11-01) the check its schema names in `x-kn-check` (Definition contract).
 7. (revised 2026-11-01) The write and its `ConfigChanged` outbox row commit in one
    transaction: a `TenantTx` through slice 03 stages 10–13 for tenant, profile and user values,
    with their version; (review 2026-11-01) a `PlatformTx` for platform-level values, which
@@ -381,11 +396,13 @@ events, idempotency, local echo); this section adds what is specific to settings
   process is not ready until it has loaded once. Before that, a lookup of a
   core key returns the default compiled into the binary (core's metadata package is embedded,
   slice 03) with source `default`.
-- **Tenant snapshot.** One tenant's tier, tenant values and profile values, in a `moka` cache
-  keyed by tenant id: capacity `settings.cache.max-tenants`, time to live
+- **Tenant snapshot.** One tenant's tier, tenant values and profile values, in a (build
+  2026-11-01: small purpose-built TTL map, not `moka`; §9) cache keyed by tenant id: capacity `settings.cache.max-tenants`, time to live
   `cache.backstop-ttl-seconds`. The first lookup for a tenant loads it (core: in that tenant's
   `TenantTx`, from `setting_value` only) with single flight (one query; concurrent lookups wait
-  for the same load).
+  for the same load). (build 2026-11-01) The tenant's `TenantScope` (its data schema) comes from
+  a `TenantScopes` port: slice 06's tenant registry implements it; until then
+  `core_settings::TenantTable` reads the `tenant` row in a `PlatformTx`.
 - **User values** (not in Phase 1, Q29). A `moka` cache keyed by (tenant id, user id): capacity
   `settings.cache.max-users`, same time to live. A user with no values caches an empty map.
 - **Lookups are memory only.** A hit does no I/O and does not await (latency budget).
@@ -572,7 +589,7 @@ namespace. Spec 05's `events.consumer.*` keys come with the first work consumer 
 | `service.health.check-timeout-ms` | integer 100–30000 | 2000 | P | platform | kn-service | slice 01 Q4 |
 | `service.startup.backoff-initial-ms` | integer 100–60000 | 1000 | P | platform | kn-service | slice 01 Q4 (today 2000, Q13) |
 | `service.startup.backoff-max-ms` | integer 1000–300000 | 30000 | P | platform | kn-service | slice 01 Q4; `kelta.gateway.bootstrap-retry.max-delay-ms` |
-| `service.log-filter` | string, `tracing` EnvFilter syntax, at most 1024 characters | `info` | P | platform | kn-telemetry (reloadable filter) | slice 01 Q8; `KN_LOG` stays a startup override |
+| `service.log-filter` | string, `tracing` EnvFilter syntax, at most 1024 characters (build 2026-11-01: `x-kn-check` `log-filter`) | `info` | P | platform | kn-telemetry (reloadable filter) | slice 01 Q8; `KN_LOG` stays a startup override |
 | `telemetry.traces.sample-ratio` | number 0–1 | 1.0 | P | platform | kn-telemetry | `management.tracing.sampling.probability` |
 | `cache.backstop-ttl-seconds` | integer 10–86400 | 600 | P | platform | every NATS-invalidated cache | `W/cache/WorkerCacheManager.java:50` (10 min); spike h |
 | `query.page-size.default` | integer 1–1000 | 20 | P T N (review 2026-11-01, Q29: R U and `userEditable` when profile and user values land) | client | slice 08 (clamped to `query.page-size.max-http`) | `RC/query/Pagination.java:38` |
@@ -581,9 +598,9 @@ namespace. Spec 05's `events.consumer.*` keys come with the first work consumer 
 | `settings.value-max-bytes` | integer 1024–1048576 | 65536 | P | platform | this slice | new (C19) |
 | `settings.cache.max-tenants` | integer 100–1000000 | 10000 | P | platform | this slice | new |
 | `settings.cache.max-users` | integer 100–10000000 | 100000 | P | platform | the user cache (not in Phase 1, Q29: seeded when user values land) | new |
-| `tenancy.default-tier` | string, a `tier` code (validator hook: the code names a `tier` row) | `PROFESSIONAL` | P | platform | slice 03's defaults stage for a new tenant's `edition`, wired by this slice (spec 03 Q24, C32); `TenantTierSource` for a tenant whose edition is blank or unknown | `RC/model/system/CoreSystemCollections.java:34-37`; `W/service/TenantTierQuotas.java:18-32` (today constants); new key, Q28 |
+| `tenancy.default-tier` | string, a `tier` code (build 2026-11-01: `x-kn-check` `tier-code`, the code names a `tier` row) | `PROFESSIONAL` | P | platform | slice 03's defaults stage for a new tenant's `edition`, wired by this slice (spec 03 Q24, C32); `TenantTierSource` for a tenant whose edition is blank or unknown | `RC/model/system/CoreSystemCollections.java:34-37`; `W/service/TenantTierQuotas.java:18-32` (today constants); new key, Q28 |
 | `users.locale.default` | string, at most 35 characters, pattern `^[a-z]{2,3}(_[A-Z]{2})?$` | `en_US` | P N | admin | slice 03's defaults stage for a new user's `locale`, wired by this slice (spec 03 Q24, C32, R14) | `users.locale` default today; new key (revised 2026-11-01) |
-| `users.timezone.default` | string, at most 64 characters (validator hook: an IANA time zone name) | `UTC` | P N | admin | slice 03's defaults stage for a new user's `timezone`, wired by this slice (spec 03 Q24, C32, R14) | `users.timezone` default today; new key (revised 2026-11-01) |
+| `users.timezone.default` | string, at most 64 characters (build 2026-11-01: `x-kn-check` `time-zone`, an IANA time zone name) | `UTC` | P N | admin | slice 03's defaults stage for a new user's `timezone`, wired by this slice (spec 03 Q24, C32, R14) | `users.timezone` default today; new key (revised 2026-11-01) |
 | `metadata.validation.regex-backtrack-limit` | integer 1000–100000000 | 1000000 | P | platform | slice 03's `pattern` check (`fancy-regex` backtrack limit) | new (review 2026-11-01, spec 03 Q16); `fancy-regex`'s own default |
 | `events.max-payload-bytes` | integer 0–67108864 | 0 | P | platform | slice 05 slim rule; 0 = the server's `max_payload` minus 65 536 bytes | `kelta.nats.max-event-payload-bytes` (spec 05 Q23; review 2026-11-01) |
 | `events.outbox.relay.tasks` | integer 1–64 | 4 | P | platform | slice 05 relay: drain tasks per process | spec 05 Q4 (review 2026-11-01) |
@@ -591,11 +608,12 @@ namespace. Spec 05's `events.consumer.*` keys come with the first work consumer 
 | `events.outbox.relay.poll-ms` | integer 10–60000 | 100 | P | platform | slice 05 relay: poll fallback | spec 05 Q8 (review 2026-11-01) |
 | `events.outbox.relay.ack-timeout-ms` | integer 100–60000 | 5000 | P | platform | slice 05 relay: per publish ack | spec 05 C14 (review 2026-11-01) |
 | `events.outbox.relay.idle-in-transaction-timeout-ms` | integer 1000–600000 | 15000 | P | platform | slice 05 relay transaction guard | spec 05 C14 (review 2026-11-01) |
+| `events.outbox.stats-interval-ms` | integer 1000–600000 | 15000 | P | platform | slice 05 relay: queue-depth gauges | (build 2026-11-01) slice 05 built it as a compiled default; A.8 missed it |
 | `events.broadcast.idle-heartbeat-ms` | integer 1000–60000 | 5000 | P | platform | slice 05 broadcast consumer | spec 05 C17 (review 2026-11-01) |
 | `events.subscribe.retry-ms` | integer 100–60000 | 5000 | P | platform | slice 05: retry of a failed subscribe at startup | today 5 s (spec 05 R18; review 2026-11-01) |
 | `events.stale-filter.max-records` | integer 1000–10000000 | 100000 | P | platform | slice 05 `StaleFilter` | spec 05 Q33 (review 2026-11-01) |
 | `events.stream.kelta-records.max-age-ms` | integer 60000–31536000000 | 86400000 | P | platform | slice 05 `provision-streams` | today 24 h (spec 05 R13; review 2026-11-01) |
-| `events.stream.kelta-records.duplicate-window-ms` | integer 1000–31536000000 (validator hook: at least 2 min, or the max age when that is shorter) | 120000 | P | platform | slice 05 `provision-streams` | today 2 min (spec 05 R13; review 2026-11-01) |
+| `events.stream.kelta-records.duplicate-window-ms` | integer 1000–31536000000 (build 2026-11-01: `x-kn-check` `window-of` `max-age-ms`, at least 2 min, or the max age when that is shorter) | 120000 | P | platform | slice 05 `provision-streams` | today 2 min (spec 05 R13; review 2026-11-01) |
 | `events.stream.kn-config.max-age-ms` | integer 60000–31536000000 | 86400000 | P | platform | slice 05 `provision-streams` | spec 05 Q9 (review 2026-11-01) |
 | `events.stream.kn-config.duplicate-window-ms` | integer 1000–31536000000 (as above) | 120000 | P | platform | slice 05 `provision-streams` | spec 05 (review 2026-11-01) |
 | `events.stream.kn-inval.max-age-ms` | integer 60000–31536000000 | 300000 | P | platform | slice 05 `provision-streams` | spec 05 Q9 (review 2026-11-01) |
@@ -609,8 +627,8 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
 | Path | Budget (p99) | Checked by |
 |---|---|---|
 | Warm lookup (registry or snapshot hit) | ≤ 2 µs, no I/O, no await | `kn_settings::bench::resolve_warm` (criterion, CI gate) |
-| Cold tenant snapshot load, 1,000 values in the tenant | ≤ 20 ms | `core_settings::it::cold_load_p99` |
-| Write commit → new value visible in every subscribed process | ≤ 1 s | `settings-propagation.sh`; `core_settings::it::two_instances_see_write_within_budget`. Spike h measured 3 ms p99 staleness with invalidation (`kn-dev/spikes/h-no-redis/RESULT.md:243-245`); spike j's relay target is p99 < 100 ms (ROADMAP → Phase 0, spike j). |
+| Cold tenant snapshot load, 1,000 values in the tenant | ≤ 20 ms | (build 2026-11-01) `kn_core::settings::it::cold_load_p99` |
+| Write commit → new value visible in every subscribed process | ≤ 1 s | `settings-propagation.sh`; (build 2026-11-01) `kn_core::settings::it::two_instances_see_write_within_budget`. Spike h measured 3 ms p99 staleness with invalidation (`kn-dev/spikes/h-no-redis/RESULT.md:243-245`); spike j's relay target is p99 < 100 ms (ROADMAP → Phase 0, spike j). |
 | `GET /api/me/settings/{key}` inside core | ≤ 5 ms | Phase 7 replay |
 | Settings reads on any request | ≤ 1 % of that endpoint's p50 | Phase 7 compare (ROADMAP → Risks, "Settings / catalog resolution") |
 
@@ -920,7 +938,11 @@ Kelta Next from Phase 2, carried by the governor-limits spec (the first draft ma
 "today; kn from Phase 2"). The first draft's "today" and "both" labels are gone, and its one
 today-only case (the map settings round trip through the tenant row, retired by C7) is dropped:
 no new reference test is written (ROADMAP → Acceptance). Black-box tests live in
-`acceptance-drafts/p1-04/` until kn-acceptance adopts them; none has run yet. (follow-up
+`acceptance-drafts/p1-04/` until kn-acceptance adopts them; none has run yet. (build 2026-11-01)
+kn-acceptance adopted them in `kn/platform/` (`tests/settings-api.spec.ts`,
+`tests/tenant-settings.spec.ts`, `tests/tier-precedence.spec.ts`, `settings-propagation.sh`,
+`support/settings.ts`); every case skips with "runs when 04 / 06 / 08 / 09a / 10 land" until
+`KN_SLICES` lists them. (follow-up
 2026-11-01) They were rewritten against the reviewed spec in kn-dev#24, and the open points of
 that rewrite were settled in kn-dev#25. Unit and integration tests live in the named crate. Rows
 changed in this revision carry the date. (review 2026-11-01) Kelta Next tests live in
@@ -943,15 +965,15 @@ unauthenticated back door. It takes a list of replica base URLs (`POD_URLS`) and
 | R2 | `settings-api.spec.ts › member cannot write a tenant value`, `› permission is checked before the body` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R3 | `tenant-settings.spec.ts › anonymous tenant view has only name and slug` (kn; not contract, review 2026-11-01, Q15); `settings-api.spec.ts › anonymous settings read is 401` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R4 | `tenant-settings.spec.ts › another tenant's row is 404` (kn); `settings-api.spec.ts › a value in one tenant is invisible in another` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
-| R4 | `core_settings::it::snapshot_never_crosses_tenants` | kn-core integration (Postgres) |
+| R4 | (build 2026-11-01) `kn_core::settings::it::snapshot_never_crosses_tenants` (also under `predicate_only_tx`) | kn-core integration (Postgres) |
 | R5 | `tier-precedence.spec.ts › governor limits report one of the four tiers` (kn P2) | `kn-acceptance` `kn/platform/` (not yet run) |
-| R5 | (revised 2026-11-01, Q28) `core_settings::tier::blank_or_unknown_edition_uses_default_tier`, `::missing_tenant_uses_default_tier`, `::default_tier_follows_setting`, `core_settings::seed::four_tiers_seeded_as_rows` | kn-core unit; kn-core integration |
+| R5 | (revised 2026-11-01, Q28) `core_settings::tier::blank_or_unknown_edition_uses_default_tier`, `::missing_tenant_uses_default_tier`, `::default_tier_follows_setting`, (build 2026-11-01) `kn_core::settings::it::four_tiers_seeded_as_rows` | kn-core unit; kn-core integration |
 | R6 | `tier-precedence.spec.ts › member gets 403 before body validation`, `› missing tier is 400 MISSING_TIER`, `› unknown tier is 400 INVALID_TIER`, `› tier write is trimmed, case-insensitive and answers with the new state` (kn P2) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R6 | `settings-api.spec.ts › unknown tier code is 400` (kn; revised 2026-11-01: the code names no `tier` row) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R7 | `tier-precedence.spec.ts › a tenant override wins over the tier default key by key` (kn P2); `settings-api.spec.ts › precedence chain user to default` (kn; `ALLOW_MUTATION=1`; Phase 1 runs its tenant-to-default steps, Q29) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R7 | `kn_settings::resolve::lower_scope_wins`, `::missing_scope_id_is_skipped`, `::disallowed_scope_is_skipped` | kn-sdk-rust unit |
 | R8 | `settings-propagation.sh › every replica sees the write within the budget` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
-| R8 | `core_settings::it::two_instances_see_write_within_budget` | kn-core integration (Postgres + NATS) |
+| R8 | (build 2026-11-01) `kn_core::settings::it::two_instances_see_write_within_budget` (two core processes, tenant and platform writes and a delete, 1 s each) | kn-core integration (Postgres + NATS) |
 | R9 | `tier-precedence.spec.ts › tier write is trimmed, case-insensitive and answers with the new state` (kn P2); `settings-api.spec.ts › PUT answers with the effective value` (kn); `settings-propagation.sh › writes are visible on the writing replica at once` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | R10 | `core_settings::seed::defaults_match_appendix_a` (table-driven from Appendix A) | kn-core unit |
 | R10 | `settings-api.spec.ts › seeded defaults` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
@@ -962,7 +984,7 @@ unauthenticated back door. It takes a list of replica base URLs (`POD_URLS`) and
 | C2 | `settings-api.spec.ts › precedence chain user to default` (kn; Phase 1 runs its tenant-to-default steps, Q29) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C2 | `kn_settings::resolve::object_value_replaces_whole` | kn-sdk-rust unit |
 | C3 | `settings-api.spec.ts › unknown key is 404`, `› schema violation is 400 with pointer and constraint` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
-| C3 | `core_settings::validate::keyword_to_constraint_map`, `::reports_every_failing_keyword` | kn-core unit |
+| C3 | (build 2026-11-01) `core_settings::schema::tests::keyword_to_constraint_map`, `::reports_every_failing_keyword`, `::formats`, `::schema_subset_is_enforced`; `core_settings::value::tests::*` (size first and alone, the `x-kn-check` checks) | kn-core unit |
 | C4 | `settings-api.spec.ts › scope not allowed is 400 SCOPE_NOT_ALLOWED` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C5 | `settings-api.spec.ts › member cannot write a tenant value`, `› tenant admin cannot write a protected value`, `› tenant admin cannot write the platform value`, `› member edits own user value` (kn; the last when user values land, Q29) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C5 | `core_settings::authz::write_permission_matrix` (revised 2026-11-01: the platform-admin grant comes only from `PrincipalScopes`, never from a tenant profile's permissions) | kn-core unit |
@@ -971,26 +993,31 @@ unauthenticated back door. It takes a list of replica base URLs (`POD_URLS`) and
 | C7 | `migration/settings-json.spec.ts › every Appendix B key lands as a value or credential`, `› unknown keys are reported` | Phase 7, `kn-migrate-from-kelta` |
 | C8 | `core_settings::definitions::refuses_secret`, `::refuses_restart_required` | kn-core unit |
 | C8 | `settings-api.spec.ts › no definition is secret or restart-required` (kn); Phase 7 `migration/settings-json.spec.ts › secret paths become credentials` | `kn-acceptance` `kn/platform/` (not yet run); Phase 7 |
-| C9 | `kn_settings::cache::request_code_cannot_mutate` (trybuild compile-fail), `core_settings::it::write_version_and_outbox_row_commit_together`, (review 2026-11-01) `core_settings::it::platform_value_and_platform_event_commit_together` (one `PlatformTx`, a platform event, no version; Q24, Q25) | kn-sdk-rust compile-fail; kn-core integration |
+| C9 | `kn_settings::cache::request_code_cannot_mutate` (trybuild compile-fail), (build 2026-11-01) `kn_core::settings::it::write_version_and_outbox_row_commit_together`, (review 2026-11-01) `kn_core::settings::it::platform_value_and_platform_event_commit_together` (one `PlatformTx`, a platform event, no version; Q24, Q25) | kn-sdk-rust compile-fail; kn-core integration |
 | C10 | `settings-propagation.sh › every replica sees the write within the budget`, `› every replica sees the delete within the budget` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
-| C10 | `kn_settings::client::applies_config_changed`, (new 2026-11-01) `kn_settings::client::platform_event_reloads_registry`, `core_settings::it::edition_change_drops_snapshot` | kn-sdk-rust integration; kn-core integration |
-| C11 | `kn_settings::cache::reloaded_delivery_flushes_tenants_and_reloads_registry`, `core_settings::it::ttl_backstop_reloads_after_lost_event` | kn-sdk-rust unit; kn-core integration |
+| C10 | `kn_settings::client::applies_config_changed`, (new 2026-11-01) `kn_settings::client::platform_event_reloads_registry`, (build 2026-11-01) `kn_core::settings::it::edition_change_drops_snapshot` | kn-sdk-rust integration; kn-core integration |
+| C11 | `kn_settings::cache::reloaded_delivery_flushes_tenants_and_reloads_registry`, (build 2026-11-01) `kn_core::settings::it::ttl_backstop_reloads_after_lost_event` | kn-sdk-rust unit; kn-core integration |
 | C12 | `kn_settings::cache::load_racing_invalidation_never_sticks` | kn-sdk-rust unit |
 | C13 | `settings-api.spec.ts › delete inherits and is idempotent`, `› null is refused when the schema forbids it` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C14 | `settings-api.spec.ts › concurrent writes to different rows both stick` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C15 | `core_settings::definitions::duration_and_size_keys_end_in_a_unit` (lint over every loaded definition) | kn-core unit |
-| C16 | `kn_settings::bench::resolve_warm` (CI gate, ≤ 2 µs p99), `core_settings::it::cold_load_p99` | kn-sdk-rust bench; kn-core integration |
+| C16 | `kn_settings::bench::resolve_warm` (CI gate, ≤ 2 µs p99; build 2026-11-01: a unit test timing 100 000 warm lookups, not a criterion bench), (build 2026-11-01) `kn_core::settings::it::cold_load_p99` | kn-sdk-rust unit; kn-core integration |
 | C16 | `settings-propagation.sh › every replica sees the write within the budget` (kn, `BUDGET_MS=1000`); Phase 7 replay | `kn-acceptance` `kn/platform/` (not yet run); Phase 7 |
-| C17 | `kn_db::tests::statement_timeout_follows_setting`, `kn_service::tests::drain_delay_follows_setting`, `kn_telemetry::tests::log_filter_reloads_on_change` | kn-sdk-rust integration |
+| C17 | (build 2026-11-01) `kn_db::tests::timeouts_are_read_at_every_begin`, `kn_service::tests::drain_delay_follows_setting`, `kn_telemetry::tests::log_filter_reloads_on_change`, `::kn_log_overrides_the_setting` | kn-sdk-rust integration |
+| C17 | (build 2026-11-01) `kn_core::settings::it::statement_timeout_follows_setting` (a tenant's own value, else the platform's), `::live_knobs_follow_platform_values` | kn-core integration |
 | C18 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`); the Phase 2 shell e2e for the map component | `kn-acceptance` `kn/platform/` (not yet run); Phase 2 |
 | C19 | `settings-api.spec.ts › oversized value is 400 maxBytes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C20 | (revised 2026-11-01) `settings-api.spec.ts › no setting-definitions route`, `› admin read carries the definition`, `› generic CRUD refuses platform and tier scopes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
-| C21 | `core_settings::it::internal_layers_requires_internal_auth`, `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver) | kn-core integration; kn-sdk-rust integration |
-| C22 | (new 2026-11-01) spec 02's `check_catalog` on kn-core's schema (`kn_core::schema::tests::catalog_follows_conventions` covers the four tables); `core_settings::it::tenant_tx_reads_no_platform_setting_rows`, `::registry_loads_through_platform_tx`, `::profile_value_of_other_tenants_profile_fails_23503` (when profile values land, Q29) | kn-core integration |
+| C21 | (build 2026-11-01) `kn_core::settings::it::internal_layers_requires_internal_auth` (the `kn-settings` client over a running core resolves the same chain), `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver) | kn-core integration; kn-sdk-rust integration |
+| C22 | (new 2026-11-01) spec 02's `check_catalog` on kn-core's schema (`kn_core::schema::tests::catalog_follows_conventions` covers the four tables); (build 2026-11-01) `kn_core::settings::it::tenant_tx_reads_no_platform_setting_rows`, `::registry_loads_through_platform_tx`, `::profile_value_of_other_tenants_profile_fails_23503` (when profile values land, Q29) | kn-core integration |
 | C3 | (review 2026-11-01) metadata contract item 1 on `setting-values`: spec 03's generic validator cases (a violation is 400, `code` = the constraint, with `source.pointer`; spec 03 R10) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C20 | (review 2026-11-01) metadata contract item 2 on `setting-values`: spec 03's generic CRUD cases (list, read, create, update, delete as JSON:API) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C9 | (review 2026-11-01) metadata contract item 5 on `setting-values`: spec 03's history cases (`_history`, `_diff`, `_revert`; a write names its caller) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C10 | (review 2026-11-01) metadata contract item 6 on `setting-values`: spec 03's broadcast case (a write reaches every replica as one `ConfigChanged`) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
+| R1, R2, R4, R6, R9, C3–C6, C8, C13, C19 | (build 2026-11-01) The settings routes in-process until slice 06 mounts them: `kn_core::settings::it::api_tenant_value_round_trips`, `::api_write_checks_run_in_order`, `::api_reads_follow_exposure`, `::api_delete_inherits_and_is_idempotent` (a test `PrincipalSource`, HTTP on a loopback port) | kn-core integration |
+| C3, C4, C20 | (build 2026-11-01) `kn_core::settings::it::generic_setting_values_writes_are_checked` (the `setting-values` validator on the write pipeline: unknown key, platform and tier scopes `enum`, a disallowed scope `SCOPE_NOT_ALLOWED`, a schema violation) | kn-core integration |
+| R5, spec 03 C32 | (build 2026-11-01) `kn_core::settings::it::tenant_and_user_defaults_follow_settings` (the `tenants` and `users` defaults hooks, the `tenancy.default-tier` check), `::edition_change_drops_snapshot` (the `tenants` edition validator) | kn-core integration |
+| C1 | (build 2026-11-01) `kn_core::schema::tests::fresh_install_has_no_seed_rows` (a fresh `migrate` writes only the core package's state and platform content: the four tiers and every definition, each with provenance and one platform event) | kn-core integration |
 
 Totals (revised 2026-11-01; review 2026-11-01): 13 rules, 22 changes, 53 test-map rows. They
 name 42 black-box cases in `acceptance-drafts/p1-04/` (39 Playwright cases, 3 shell cases), all
@@ -1029,6 +1056,8 @@ kn-protocol:
 - (revised 2026-11-01) The package manifest format gains `settingNamespaces` (definition
   contract, check 1); (review 2026-11-01) spec 03's package schema carries it, with the
   `platform/<resource>.json` files (spec 03 C33).
+- (build 2026-11-01) As built, the schemas are `schemas/settings/*.v1.schema.json` (kn-protocol#4)
+  and `definition-schema.v1` names the `x-kn-check` value checks (kn-protocol#5).
 
 kn-core (revised 2026-11-01): migration `NNNN_settings.sql` (the four tables of Storage);
 `metadata/system/collections/setting-values.json` (the package collection file);
@@ -1069,6 +1098,94 @@ resolver, the client for `/internal/settings/layers`); (review 2026-11-01) `Conf
   `core.settings.platform-properties` list this spec's Kelta Next tests and drop the
   "untestable" note (Q15).
 - This spec's status line.
+- (build 2026-11-01) Done in the build PRs: kn-core `CLAUDE.md` (Settings), kn-core
+  `.claude/docs/settings.md`, kn-core `docs/schema.md` (the four tables, the timeouts),
+  kn-sdk-rust `CLAUDE.md` (`kn-settings`), the inventory rows and this status line. kn-dev
+  `CLAUDE.md` rule 6 already carries Q14, and ROADMAP → Unified settings already has the
+  `setting-values` sketch.
+
+## 9. As built (build 2026-11-01)
+
+Built in kn-protocol (#4: the settings contracts; #5: `x-kn-check` and the regenerated package
+schema), kn-sdk-rust v0.6.0 (the `kn-settings` crate; `Live<T>`; live knobs in kn-db,
+kn-service, kn-telemetry, kn-outbox and kn-nats), kn-core v0.6.0 (crate `core-settings`; the
+`kn_core::settings` wiring; migration `0004_settings.sql`; `setting-values`, the tiers and the 38
+seeded definitions as package content), kn-acceptance (`kn/platform/` settings specs, gated) and
+kn-dev (`kn` pinned to both). Where the build differs from the text above:
+
+1. **Rust names** (§7). `kn_settings::Settings` is the settings `ConfigRegistry`: `load()` at
+   startup and `apply(&ConfigDelivery)` are its only mutating methods. A lookup is
+   `settings.platform()` or `settings.tenant(id).await` (a cached snapshot after the first read),
+   then `View::get::<T>(key)`, `effective`, `chain` or `tier`; that replaces
+   `Settings::get::<T>(key, &context)`. Writes are `core_settings::SettingsService::put` and
+   `delete` with a `Target` (`Tenant(scope)`, `Tier(code)`, `Platform`) and an `Actor`.
+2. **Every knob is live** (C17). `kn_config::Live<T>` is a value read at every use. kn-db asks
+   its `TxTimeouts` at every `BEGIN`, the pool acquire timeout included (capped at 120 s); core's
+   is `core_settings::SettingsTimeouts`. A transaction never does I/O to find its timeout: it
+   reads the tenant's cached snapshot, else the platform value, so a request path reads
+   `settings.tenant(id)` before it begins. kn-service takes `Live<Timings>`, the relay
+   `Live<RelaySettings>` (it resizes its drain tasks), the broadcast `Live<BroadcastSettings>`.
+   kn-telemetry has global controls for the log filter and the sample ratio; `KN_LOG`, when set,
+   still wins over `service.log-filter`.
+3. **Backstop and cache.** The registry reload and the snapshot flush on
+   `cache.backstop-ttl-seconds` are one periodic `reloaded` delivery
+   (`ConfigSubscription::with_backstop`), so the backstop goes through the same handler as every
+   event. The tenant cache is a small purpose-built map (capacity, time to live, single flight,
+   the epoch guard), not `moka`: the warm-lookup bench missed its 2 µs p99 with `moka`.
+4. **Value checks beyond JSON Schema are data** (Definition contract, kn-protocol#5): a
+   definition's schema names one in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`,
+   `window-of`), instead of a validator hook per key. A module's definitions can use them too.
+5. **Tenant scope port.** The tenant layer loads in the tenant's own `TenantTx`, which needs its
+   data schema. `core_settings::TenantScopes` supplies it; slice 06's tenant registry implements
+   it, and until then `TenantTable` reads the `tenant` row in a `PlatformTx`
+   (`settings.tenant-scope`). The layer read carries the explicit tenant predicate as well as RLS.
+6. **The public API is built, not mounted.** `core_settings::api::routes(ApiState)` serves
+   `/api/me/settings` and `/api/admin/settings` with write checks 1–5 in order, and takes the
+   caller from a `PrincipalSource` port (tenant scope, user id, permissions, the platform-admin
+   flag, portal). Slice 06 implements the port and mounts the routes on core's router; until
+   then kn-core's `settings::it::api_*` tests serve them on a loopback port with a test caller
+   source, and the kn-acceptance cases wait for 06. `/internal/settings/layers` is mounted and
+   checks bootstrap `KN_INTERNAL_TOKEN` (`Authorization: Bearer`, constant-time compare,
+   `kn_service::is_internal_caller`); `HttpLayers::new` takes core's URL from its caller, so the
+   `KN_CORE_URL` bootstrap value comes with the first client (slices 09a and 10).
+7. **Generic CRUD checks.** The `setting-values` validator hook runs write checks 2, 3 and 6
+   (key, scope, value); the collection's `scope` field refuses `platform` and `tier` with `enum`
+   (C20). Check 4 on generic CRUD (`writePermission`, `protected`) needs the caller in the
+   pipeline: slice 08 runs it there.
+8. **Jobs read settings too.** `migrate` (its lock timeout, through
+   `kn_db::migrate::main_with`) and `streams sync` read `core_settings::layers::job_registry`:
+   the settings tables when they exist, plus every embedded definition the database lacks, so a
+   first `migrate` works. `kn-core streams sync` therefore reads `DATABASE_*` as well as
+   `NATS_*`. `provision-streams` clamps a duplicate window above the stream's max age to it.
+9. **Definitions as platform content.** `owner` is a declared field of the
+   `setting-definitions` platform resource that the loader fills from the package (a generic
+   `owner_field` on `PlatformResource`); a file that sets it is refused (spec 03 check 9).
+   Definition check 6 is spec 03's never-adopt rule; the cross-package namespace check of check 1
+   runs once module packages exist (Phase 4).
+10. **Seeded rows.** 38 definitions: §1's table plus `events.outbox.stats-interval-ms`, which
+    slice 05 built as a compiled default and A.8 missed. `seed::defaults_match_appendix_a`
+    pins every default. `DEFAULT_REGEX_BACKTRACK_LIMIT` stays as the limit of build-time package
+    checks and equals the seeded default; a compiled `pattern` recompiles when the live limit
+    changes.
+11. **Phase 1 scope.** Tenant values only (Q29): no profile or user values, no
+    `/internal/settings/users/{userId}`, no preview by `profileId` or `userId`. Q23 stays
+    deferred: nobody holds the platform-admin grant until slice 06, so platform and tier writes
+    have no HTTP caller yet. No `/_history` for platform values (Q25). The system-module
+    settings packages `kn-edge.settings.json` and `kn-identity.settings.json` (Q5) come with
+    slices 10 and 09a.
+12. **Tests.** The integration tests are `kn_core::settings::it::*`, not `core_settings::it::*`:
+    they need kn-core's migrations, wiring and process. §6 names the built tests. kn-core's
+    `fresh_install_has_no_seed_rows` now expects the core package's platform content (tiers,
+    definitions, their provenance and one platform event each). Black-box: every case waits for
+    slices 06, 08, 09a and 10. The timing tests (`cold_load_p99`,
+    `two_instances_see_write_within_budget`) run with no other test beside them, as slice 05's
+    do. The cold load reads a tenant's values unsorted: sorting 1,000 keys by the database
+    collation cost most of the 20 ms budget (debug build p99 13 ms before, 7 ms after).
+13. **Dev stack.** kn-dev's `kn` binary pins kn-core and kn-sdk-rust `v0.6.0`; compose gives
+    `kn` a dev `KN_INTERNAL_TOKEN` (a required bootstrap secret; `kn-migrate` does not read it).
+    On a stack migrated up from `v0.5.0`, `kn migrate` applies `0004` and the core package's 38
+    definitions and four tiers. `kn` is then ready, and `/internal/settings/layers` answers 401
+    without the token and 200 with it.
 
 ## Appendix A — every `property:*` item
 
@@ -1819,6 +1936,7 @@ first work consumer, the Phase 2 search slice (spec 05 Q11).
 | `events.broadcast.idle-heartbeat-ms` | P | 5000 | core · P1·04 (read by slice 05) | |
 | `events.subscribe.retry-ms` | P | 5000 | core · P1·04 (read by slice 05) | today 5 s |
 | `events.stale-filter.max-records` | P | 100000 | core · P1·04 (read by slice 05) | |
+| `events.outbox.stats-interval-ms` | P | 15000 | core · P1·04 (read by slice 05) | (build 2026-11-01) slice 05's relay gauges; a compiled default until this slice |
 | `events.stream.<slug>.max-age-ms`, `.duplicate-window-ms` | P | the stream's declared values (spec 05 Streams) | core · P1·04 for `kelta-records`, `kn-config`, `kn-inval`; each later stream with its slice | `<slug>` is the stream name in lower case with `-` for `_`; a module's streams use keys in the module's own namespace |
 | `events.consumer.ack-wait-ms`, `.handler-timeout-ms`, `.max-deliver`, `.nak-delay-ms` | P | 30000, 25000, 5, 2000 | core · P2 (first work consumer) | `handler-timeout-ms` must stay below `ack-wait-ms` |
 | `events.publish.max-in-flight` | — | — | — | dropped: the relay has no in-flight cap (spec 05 C11) |
