@@ -17,8 +17,10 @@ Everything else auto-merges. Adding or bumping a dependency touches a manifest: 
 |---|---|
 | `index.html` | The page: one module script, the static stylesheet, the start-up notice. No inline script or style |
 | `src/main.tsx` | The entry module: imports `boot/policy.ts` first, then mounts the app |
-| `src/boot/` | `trustedTypes.ts` (the `default` policy and its list of known style strings, equal to kn-sdk-web's `harness/trustedTypes.ts`), the boot steps (config, workspace, session, signed-in loads, Ready) |
-| `src/auth/` | oauth4webapi sign-in and callback, token storage, refresh (Web Lock, `refreshTokenCookie`), the loop guard, sign-out (POST form), the issuer client |
+| `src/boot/` | `trustedTypes.ts` (the `default` policy and its list of known style strings, equal to kn-sdk-web's `harness/trustedTypes.ts`); `machine.ts` (`runBoot`, the `BootState` of steps 1–7) and `useBoot.ts`; `config.ts` (`/ui/shell/config.json`, the secure-context check); `tenant.ts` (`parseLocation`, `isSlug`, `shellPaths`: the only fixed shell paths); `workspace.ts` (the anonymous tenant view); `loads.ts` (the signed-in loads, `links.next` followed); `ports.ts` (the API client port boot takes instead of `@kn/sdk`); `chunk.ts` (`lazyWithReload`); `messages.ts` |
+| `src/auth/` | oauth4webapi sign-in (`login.ts`, `useLoginPage.ts`) and callback (`callback.ts`), token storage (`storage.ts`, `kelta_auth_tokens:<slug>`), refresh (`refresh.ts`, Web Lock `kelta-auth-token-refresh:<slug>`, `refreshTokenCookie`), the `ApiSession` port (`session.ts`), the loop guard (`loopGuard.ts`), the return-path rule (`returnPath.ts`), sign-out (`logout.ts`, POST form), cross-tab sign-out (`watch.ts`), both started at Ready by `useSignedInSession.ts`, the issuer client (`issuerClient.ts`); every storage key in `keys.ts`; `messages.ts` |
+| `src/workspaces/` | Remembered workspaces (`recent.ts`, `kelta_recent_tenants`, no token) and the chooser's slug check (`slugCheck.ts`). Not a security path: it stores no credential |
+| `src/testing/` | Test fakes (storage, fetch, ID tokens, navigation); excluded from coverage |
 | `src/static.css` | First paint in the system theme; reveals the start-up notice after 15 s |
 | `docker/entrypoint.sh` | Validates `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, writes `/tmp/kn-shell/config.json`, starts nginx; `docker/entrypoint.test.sh` checks it |
 | `nginx.conf` | `/ui/shell/assets/` immutable (missing: 404), `/ui/shell/config.json` and every page `no-cache`, nothing else under `/ui/` |
