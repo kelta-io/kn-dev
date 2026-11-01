@@ -2,51 +2,61 @@
  * P1.04 — shared environment and helpers for the HTTP drafts in this folder
  * (spec: kn-dev/specs/p1/04-settings.md). Not a test file.
  *
- * Status: not yet run.
+ * Kelta Next only. No case in this folder is `@contract` (spec Q15, §6): settings, governor
+ * limits and the tenants admin API are outside the external contract, so none runs on today's
+ * Kelta. Destination: kn-acceptance `kn/platform/`. Status: not yet run.
  *
  * Environment:
- *   API_BASE_URL        required. Base URL up to, not including, "/api", for tenant A. Through
- *                       the gateway that is "<gateway>/<tenant A slug>". Tenant A must not be
- *                       the system tenant.
- *   ADMIN_TOKEN         required. Bearer token of a tenant A user with the System Administrator
- *                       profile (VIEW_SETUP, CUSTOMIZE_APPLICATION, MANAGE_USERS; not
- *                       MANAGE_TENANTS).
- *   MEMBER_TOKEN        required. Bearer token of a tenant A user with the Standard User
- *                       profile (none of VIEW_SETUP, CUSTOMIZE_APPLICATION, MANAGE_USERS,
- *                       MANAGE_TENANTS).
- *   MEMBER_USER_ID      optional. That member's user id. The user-scope cases skip without it.
- *   MEMBER_PROFILE_ID   optional. That member's profile id. The profile-scope cases skip
- *                       without it.
- *   PLATFORM_BASE_URL   optional. Base URL for the system tenant ("<gateway>/<system slug>").
- *   PLATFORM_TOKEN      optional. Bearer token of a platform admin: a system-tenant user whose
- *                       profile grants MANAGE_TENANTS. The platform cases skip without both.
- *   PORTAL_TOKEN        optional. Bearer token of a tenant A portal user (user type PORTAL).
- *   TENANT_B_BASE_URL   optional. Same as API_BASE_URL for a second tenant B; the
- *   TENANT_B_TOKEN      cross-tenant cases skip without both. TENANT_B_TOKEN is a tenant B admin.
- *   STACK               "today" (default) or "kn". "kn" runs the new-stack-only cases.
- *   SHOW_TODAY          optional. "1" runs the new-stack-only cases on today's stack as well,
- *                       so their expected failures show. Never set it in CI.
- *   ALLOW_MUTATION      optional. "1" runs the cases that change a tenant's tier, governor
- *                       limits or settings bag, or a platform or tier setting value. Each such
- *                       case restores what it changed, but other suites running at the same
- *                       time can see the change. Use a throwaway stack.
- *   KN_PHASE            optional. The highest kn phase the stack under test has built
- *                       (default 1). Cases for Phase 2 settings and endpoints need 2.
+ *   API_BASE_URL         required. Base URL up to, not including, "/api", for tenant A. Through
+ *                        the edge that is "<edge>/<tenant A slug>".
+ *   ADMIN_TOKEN          required. Bearer token of a tenant A user with the System Administrator
+ *                        profile (VIEW_SETUP, CUSTOMIZE_APPLICATION, MANAGE_USERS). It must not
+ *                        hold the platform-admin grant; the settings suite checks this first.
+ *   MEMBER_TOKEN         required. Bearer token of a tenant A user with the Standard User profile
+ *                        (none of VIEW_SETUP, CUSTOMIZE_APPLICATION, MANAGE_USERS).
+ *   PLATFORM_TOKEN       optional. Bearer token of a principal that holds the platform-admin
+ *                        grant (spec Terms). Slice 06 decides what confers it (spec Q23); until
+ *                        then nobody holds it (spec Q16), and the cases that need it skip.
+ *   PLATFORM_BASE_URL    optional. The base URL the platform admin signs in through
+ *                        (default API_BASE_URL).
+ *   PORTAL_TOKEN         optional. Bearer token of a tenant A portal user (R13).
+ *   TENANT_B_BASE_URL    optional. Same as API_BASE_URL for a second tenant B; the
+ *   TENANT_B_TOKEN       cross-tenant cases skip without both. TENANT_B_TOKEN is a tenant B admin.
+ *   ALLOW_MUTATION       optional. "1" runs the cases that write a platform or tier value, or a
+ *                        governor-limits value. Platform and tier values apply to every tenant
+ *                        on the stack. Each case restores what it changed, but other suites
+ *                        running at the same time can see the change: use a stack nothing else
+ *                        uses.
+ *   KN_PHASE             optional. The highest phase the stack under test has built (default 1).
+ *                        The governor-limits cases and the `ui.map.*` case need 2.
+ *   KN_PROFILE_USER_VALUES
+ *                        optional. "1" once profile and user values are built. They are not in
+ *                        Phase 1 (spec Q29), so the cases and steps that write them skip
+ *                        without it. Needs MEMBER_USER_ID and MEMBER_PROFILE_ID.
+ *   MEMBER_USER_ID       the member's user id, with KN_PROFILE_USER_VALUES.
+ *   MEMBER_PROFILE_ID    the member's profile id, with KN_PROFILE_USER_VALUES.
+ *   SETTLE_MS            optional. How long a read after a write may wait for the value
+ *                        (default 2000). The edge can route the read to a replica that did not
+ *                        take the write; every replica sees it within 1 s (spec C16).
  */
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
-export const STACK: 'today' | 'kn' = process.env.STACK === 'kn' ? 'kn' : 'today';
-export const SHOW_TODAY = process.env.SHOW_TODAY === '1';
 export const ALLOW_MUTATION = process.env.ALLOW_MUTATION === '1';
 export const KN_PHASE = Number(process.env.KN_PHASE ?? '1');
+export const PROFILE_USER_VALUES = process.env.KN_PROFILE_USER_VALUES === '1';
+export const SETTLE_MS = Number(process.env.SETTLE_MS ?? '2000');
 
-/** True when a new-stack-only case should run. */
-export const RUN_KN_ONLY = STACK === 'kn' || SHOW_TODAY;
+/** Skip reasons, so every case that waits on the same thing says it the same way. */
+export const WAITS = {
+  platformAdmin:
+    "needs PLATFORM_TOKEN: a platform admin. The grant is slice 06's (spec Q23); until it lands nobody holds it (spec Q16)",
+  profileUser:
+    'waits for profile and user values (not in Phase 1, spec Q29); set KN_PROFILE_USER_VALUES=1 once they land',
+  mutation: 'writes a platform or tier value, which every tenant sees; set ALLOW_MUTATION=1 on a throwaway stack',
+  phase2: 'lands in Phase 2; set KN_PHASE=2',
+} as const;
 
-/** The system tenant (spec 02 Terms, spec 03 R33). */
-export const SYSTEM_TENANT_ID = '00000000-0000-0000-0000-000000000001';
-
-/** Today's four tiers, in order (spec R5). */
+/** The four tiers `migrate` seeds as `tier` rows (spec R5, Q28). */
 export const TIERS = ['FREE', 'PROFESSIONAL', 'ENTERPRISE', 'UNLIMITED'] as const;
 export type Tier = (typeof TIERS)[number];
 
@@ -79,14 +89,10 @@ export const admin: Client = { label: 'tenant admin', base: apiBase, token: requ
 export const member: Client = { label: 'member', base: apiBase, token: required('MEMBER_TOKEN') };
 export const anonymous: Client = { label: 'anonymous', base: apiBase, token: null };
 
-export const MEMBER_USER_ID = optional('MEMBER_USER_ID');
-export const MEMBER_PROFILE_ID = optional('MEMBER_PROFILE_ID');
-
-const platformBase = optional('PLATFORM_BASE_URL');
 const platformToken = optional('PLATFORM_TOKEN');
 export const platform: Client | null =
-  platformBase !== null && platformToken !== null
-    ? { label: 'platform admin', base: trimBase(platformBase), token: platformToken }
+  platformToken !== null
+    ? { label: 'platform admin', base: trimBase(optional('PLATFORM_BASE_URL') ?? apiBase), token: platformToken }
     : null;
 
 const portalToken = optional('PORTAL_TOKEN');
@@ -99,6 +105,60 @@ export const tenantB: Client | null =
   tenantBBase !== null && tenantBToken !== null
     ? { label: 'tenant B admin', base: trimBase(tenantBBase), token: tenantBToken }
     : null;
+
+const memberUserId = optional('MEMBER_USER_ID');
+const memberProfileId = optional('MEMBER_PROFILE_ID');
+
+/** The member's user and profile ids, when profile and user values are under test (spec Q29). */
+export const PROFILE_USER_IDS: { readonly userId: string; readonly profileId: string } | null =
+  PROFILE_USER_VALUES && memberUserId !== null && memberProfileId !== null
+    ? { userId: memberUserId, profileId: memberProfileId }
+    : null;
+
+// ---------------------------------------------------------------------------------------------
+// Preconditions inside a case: each skips the case with its reason, or returns what it needs.
+// ---------------------------------------------------------------------------------------------
+
+export function needPlatform(): Client {
+  if (platform === null) {
+    test.skip(true, WAITS.platformAdmin);
+    throw new Error('unreachable: test.skip ends the case');
+  }
+  return platform;
+}
+
+export function needTenantB(): Client {
+  if (tenantB === null) {
+    test.skip(true, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
+    throw new Error('unreachable: test.skip ends the case');
+  }
+  return tenantB;
+}
+
+export function needPortal(): Client {
+  if (portal === null) {
+    test.skip(true, 'needs PORTAL_TOKEN');
+    throw new Error('unreachable: test.skip ends the case');
+  }
+  return portal;
+}
+
+export function needMutation(): void {
+  test.skip(!ALLOW_MUTATION, WAITS.mutation);
+}
+
+/** The member's user and profile ids, once profile and user values exist (spec Q29). */
+export function needProfileUser(): { readonly userId: string; readonly profileId: string } {
+  test.skip(!PROFILE_USER_VALUES, WAITS.profileUser);
+  if (PROFILE_USER_IDS === null) {
+    throw new Error('KN_PROFILE_USER_VALUES=1 needs MEMBER_USER_ID and MEMBER_PROFILE_ID (see README.md)');
+  }
+  return PROFILE_USER_IDS;
+}
+
+// ---------------------------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------------------------
 
 export interface ApiResult {
   readonly status: number;
@@ -128,7 +188,8 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
  * One HTTP call. `media` picks the request body type: JSON:API for collection and settings
- * endpoints, plain JSON for today's governor-limits controller (a `@RequestBody Map`).
+ * endpoints; plain JSON for the governor-limits endpoint, as today (its Phase 2 spec may change
+ * that).
  */
 export async function call(
   request: APIRequestContext,
@@ -197,12 +258,12 @@ export function expectError(result: ApiResult, status: number, code: string): Ap
   return match as ApiError;
 }
 
-/** Tenant A's id: the one row an admin's tenant list is narrowed to (spec R4). */
+/** Tenant A's id: the one row a tenant caller's tenant list is narrowed to (spec R4). */
 export async function ownTenantId(request: APIRequestContext, client: Client): Promise<string> {
   const result = await call(request, client, 'GET', '/api/tenants');
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   const rows = resourcesOf(result);
-  expect(rows.length, 'a non-platform caller sees exactly its own tenant').toBe(1);
+  expect(rows.length, 'a tenant caller sees exactly its own tenant').toBe(1);
   return rows[0].id;
 }
 
@@ -214,16 +275,23 @@ export async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Today's tier defaults that the drafts check (spec R11, `TenantTierQuotas.java:62-141`). */
-export const TIER_DEFAULTS: Record<Tier, { maxReports: number; maxWorkflows: number; aiEnabled: boolean }> = {
-  FREE: { maxReports: 10, maxWorkflows: 5, aiEnabled: false },
-  PROFESSIONAL: { maxReports: 200, maxWorkflows: 50, aiEnabled: true },
-  ENTERPRISE: { maxReports: 2000, maxWorkflows: 500, aiEnabled: true },
-  UNLIMITED: { maxReports: 2147483647, maxWorkflows: 2147483647, aiEnabled: true },
-};
+/**
+ * Reads until `accept` holds or SETTLE_MS passes, and returns the last read. The caller asserts
+ * on it. Use it for a read that follows a write: the edge may send the read to a replica that
+ * did not take the write.
+ */
+export async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean): Promise<T> {
+  const deadline = Date.now() + SETTLE_MS;
+  let last = await read();
+  while (!accept(last) && Date.now() < deadline) {
+    await sleep(50);
+    last = await read();
+  }
+  return last;
+}
 
 // ---------------------------------------------------------------------------------------------
-// New-stack settings API (spec §1 "Read and write API contract").
+// Settings API (spec §1 "Read and write API contract").
 // ---------------------------------------------------------------------------------------------
 
 export type Scope = 'platform' | 'tier' | 'tenant' | 'profile' | 'user';
@@ -249,6 +317,17 @@ export function effectiveOf(result: ApiResult): EffectiveSetting {
   return resource.attributes as unknown as EffectiveSetting;
 }
 
+export function effectivesOf(result: ApiResult): EffectiveSetting[] {
+  return resourcesOf(result).map((row) => {
+    expect(row.type).toBe('effective-settings');
+    return row.attributes as unknown as EffectiveSetting;
+  });
+}
+
+export function chainEntry(setting: EffectiveSetting, scope: ChainEntry['scope']): ChainEntry | undefined {
+  return setting.chain?.find((entry) => entry.scope === scope);
+}
+
 export function valueBody(value: unknown): unknown {
   return { data: { type: 'setting-values', attributes: { value } } };
 }
@@ -270,7 +349,7 @@ export function scopePath(key: string, scope: Scope, scopeId?: string): string {
   }
 }
 
-/** Writes one scope's value and expects 200. */
+/** Writes one scope's value and expects 200 with the effective setting (spec R9). */
 export async function putValue(
   request: APIRequestContext,
   client: Client,
@@ -296,7 +375,7 @@ export async function deleteValue(
   expect(result.status, `${client.label} DELETE ${scope} ${key}: ${JSON.stringify(result.body)}`).toBe(204);
 }
 
-/** The effective value an admin sees at tenant level, with its chain. */
+/** The effective value an admin sees at tenant level, with its chain and definition. */
 export async function adminRead(
   request: APIRequestContext,
   client: Client,
@@ -304,36 +383,136 @@ export async function adminRead(
   query = '',
 ): Promise<EffectiveSetting> {
   const result = await call(request, client, 'GET', `/api/admin/settings/${encodeURIComponent(key)}${query}`);
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  expect(result.status, `${client.label} GET ${key}: ${JSON.stringify(result.body)}`).toBe(200);
   return effectiveOf(result);
 }
 
 /** The effective value the caller sees through `/api/me/settings/{key}`. */
 export async function meRead(request: APIRequestContext, client: Client, key: string): Promise<EffectiveSetting> {
   const result = await call(request, client, 'GET', `/api/me/settings/${encodeURIComponent(key)}`);
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  expect(result.status, `${client.label} GET me ${key}: ${JSON.stringify(result.body)}`).toBe(200);
   return effectiveOf(result);
 }
 
-/** The core definitions slice 04 seeds (spec §1 "Seeded definitions"): key → default, exposure. */
-export const SEEDED: ReadonlyArray<{ key: string; value: unknown; exposure: 'client' | 'admin' | 'platform' }> = [
-  { key: 'db.tenant-tx.statement-timeout-ms', value: 30000, exposure: 'admin' },
-  { key: 'db.platform-tx.statement-timeout-ms', value: 120000, exposure: 'platform' },
-  { key: 'db.idle-in-transaction-timeout-ms', value: 60000, exposure: 'platform' },
-  { key: 'db.migrate.lock-timeout-ms', value: 10000, exposure: 'platform' },
-  { key: 'db.pool.acquire-timeout-ms', value: 20000, exposure: 'platform' },
-  { key: 'service.shutdown.drain-delay-ms', value: 5000, exposure: 'platform' },
-  { key: 'service.shutdown.deadline-ms', value: 30000, exposure: 'platform' },
-  { key: 'service.health.check-timeout-ms', value: 2000, exposure: 'platform' },
-  { key: 'service.startup.backoff-initial-ms', value: 1000, exposure: 'platform' },
-  { key: 'service.startup.backoff-max-ms', value: 30000, exposure: 'platform' },
-  { key: 'service.log-filter', value: 'info', exposure: 'platform' },
-  { key: 'telemetry.traces.sample-ratio', value: 1.0, exposure: 'platform' },
-  { key: 'cache.backstop-ttl-seconds', value: 600, exposure: 'platform' },
-  { key: 'query.page-size.default', value: 20, exposure: 'client' },
-  { key: 'query.page-size.max-http', value: 200, exposure: 'client' },
-  { key: 'query.page-size.max-internal', value: 1000, exposure: 'platform' },
-  { key: 'settings.value-max-bytes', value: 65536, exposure: 'platform' },
-  { key: 'settings.cache.max-tenants', value: 10000, exposure: 'platform' },
-  { key: 'settings.cache.max-users', value: 100000, exposure: 'platform' },
+/**
+ * A scope's stored value, read from the chain, so a case that overwrites it can put it back.
+ * Restore with `restoreValue`.
+ */
+export interface Saved {
+  readonly key: string;
+  readonly scope: Scope;
+  readonly scopeId?: string;
+  readonly set: boolean;
+  readonly value?: unknown;
+}
+
+export async function saveValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: Scope,
+  scopeId?: string,
+): Promise<Saved> {
+  const entry = chainEntry(await adminRead(request, client, key), scope);
+  return { key, scope, scopeId, set: entry?.set === true, value: entry?.value };
+}
+
+export async function restoreValue(request: APIRequestContext, client: Client, saved: Saved): Promise<void> {
+  if (saved.set) {
+    await putValue(request, client, saved.key, saved.scope, saved.value, saved.scopeId);
+  } else {
+    await deleteValue(request, client, saved.key, saved.scope, saved.scopeId);
+  }
+}
+
+/**
+ * The caller split the suite relies on: the tenant admin does not hold the platform-admin grant,
+ * and PLATFORM_TOKEN, when set, does. A platform-exposure setting answers 404 to anyone but a
+ * platform admin (spec error table).
+ */
+export async function checkCallers(request: APIRequestContext): Promise<void> {
+  const probe = '/api/admin/settings/settings.value-max-bytes';
+  const asAdmin = await call(request, admin, 'GET', probe);
+  if (asAdmin.status !== 404) {
+    throw new Error(`ADMIN_TOKEN must not be a platform admin: ${probe} answered ${asAdmin.status}, want 404`);
+  }
+  if (platform !== null) {
+    const asPlatform = await call(request, platform, 'GET', probe);
+    if (asPlatform.status !== 200) {
+      throw new Error(`PLATFORM_TOKEN must be a platform admin: ${probe} answered ${asPlatform.status}, want 200`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Seeded definitions (spec §1 "Seeded definitions").
+// ---------------------------------------------------------------------------------------------
+
+export type Exposure = 'client' | 'admin' | 'platform';
+
+export interface SeededSetting {
+  readonly key: string;
+  readonly value: unknown;
+  readonly scopes: readonly Scope[];
+  readonly exposure: Exposure;
+  readonly protected?: boolean;
+}
+
+const P: readonly Scope[] = ['platform'];
+const PT: readonly Scope[] = ['platform', 'tier'];
+const PN: readonly Scope[] = ['platform', 'tenant'];
+const PTN: readonly Scope[] = ['platform', 'tier', 'tenant'];
+
+/**
+ * `query.page-size.default` has scopes P T N in Phase 1, and P T N R U once profile and user
+ * values land (spec Q29).
+ */
+export const PAGE_SIZE_SCOPES: readonly Scope[] = PROFILE_USER_VALUES ? [...PTN, 'profile', 'user'] : PTN;
+
+/**
+ * Every core definition slice 04 seeds: key, default, allowed scopes, exposure. Keys that later
+ * slices seed (`edge.*`, `history.retention.*`, `events.consumer.*`, `ui.map.*`, `quota.*`) are
+ * tested with them; `ui.map.*` has its own case here.
+ */
+export const SEEDED: readonly SeededSetting[] = [
+  { key: 'db.tenant-tx.statement-timeout-ms', value: 30000, scopes: PTN, exposure: 'admin', protected: true },
+  { key: 'db.platform-tx.statement-timeout-ms', value: 120000, scopes: P, exposure: 'platform' },
+  { key: 'db.idle-in-transaction-timeout-ms', value: 60000, scopes: P, exposure: 'platform' },
+  { key: 'db.migrate.lock-timeout-ms', value: 10000, scopes: P, exposure: 'platform' },
+  { key: 'db.pool.acquire-timeout-ms', value: 20000, scopes: P, exposure: 'platform' },
+  { key: 'service.shutdown.drain-delay-ms', value: 5000, scopes: P, exposure: 'platform' },
+  { key: 'service.shutdown.deadline-ms', value: 30000, scopes: P, exposure: 'platform' },
+  { key: 'service.health.check-timeout-ms', value: 2000, scopes: P, exposure: 'platform' },
+  { key: 'service.startup.backoff-initial-ms', value: 1000, scopes: P, exposure: 'platform' },
+  { key: 'service.startup.backoff-max-ms', value: 30000, scopes: P, exposure: 'platform' },
+  { key: 'service.log-filter', value: 'info', scopes: P, exposure: 'platform' },
+  { key: 'telemetry.traces.sample-ratio', value: 1.0, scopes: P, exposure: 'platform' },
+  { key: 'cache.backstop-ttl-seconds', value: 600, scopes: P, exposure: 'platform' },
+  { key: 'query.page-size.default', value: 20, scopes: PAGE_SIZE_SCOPES, exposure: 'client' },
+  { key: 'query.page-size.max-http', value: 200, scopes: PT, exposure: 'client' },
+  { key: 'query.page-size.max-internal', value: 1000, scopes: P, exposure: 'platform' },
+  { key: 'settings.value-max-bytes', value: 65536, scopes: P, exposure: 'platform' },
+  { key: 'settings.cache.max-tenants', value: 10000, scopes: P, exposure: 'platform' },
+  ...(PROFILE_USER_VALUES
+    ? [{ key: 'settings.cache.max-users', value: 100000, scopes: P, exposure: 'platform' as const }]
+    : []),
+  { key: 'tenancy.default-tier', value: 'PROFESSIONAL', scopes: P, exposure: 'platform' },
+  { key: 'users.locale.default', value: 'en_US', scopes: PN, exposure: 'admin' },
+  { key: 'users.timezone.default', value: 'UTC', scopes: PN, exposure: 'admin' },
+  { key: 'metadata.validation.regex-backtrack-limit', value: 1000000, scopes: P, exposure: 'platform' },
+  { key: 'events.max-payload-bytes', value: 0, scopes: P, exposure: 'platform' },
+  { key: 'events.outbox.relay.tasks', value: 4, scopes: P, exposure: 'platform' },
+  { key: 'events.outbox.relay.batch-size', value: 500, scopes: P, exposure: 'platform' },
+  { key: 'events.outbox.relay.poll-ms', value: 100, scopes: P, exposure: 'platform' },
+  { key: 'events.outbox.relay.ack-timeout-ms', value: 5000, scopes: P, exposure: 'platform' },
+  { key: 'events.outbox.relay.idle-in-transaction-timeout-ms', value: 15000, scopes: P, exposure: 'platform' },
+  { key: 'events.broadcast.idle-heartbeat-ms', value: 5000, scopes: P, exposure: 'platform' },
+  { key: 'events.subscribe.retry-ms', value: 5000, scopes: P, exposure: 'platform' },
+  { key: 'events.stale-filter.max-records', value: 100000, scopes: P, exposure: 'platform' },
+  { key: 'events.stream.kelta-records.max-age-ms', value: 86400000, scopes: P, exposure: 'platform' },
+  { key: 'events.stream.kelta-records.duplicate-window-ms', value: 120000, scopes: P, exposure: 'platform' },
+  { key: 'events.stream.kn-config.max-age-ms', value: 86400000, scopes: P, exposure: 'platform' },
+  { key: 'events.stream.kn-config.duplicate-window-ms', value: 120000, scopes: P, exposure: 'platform' },
+  { key: 'events.stream.kn-inval.max-age-ms', value: 300000, scopes: P, exposure: 'platform' },
+  { key: 'events.stream.kn-inval.duplicate-window-ms', value: 120000, scopes: P, exposure: 'platform' },
 ];

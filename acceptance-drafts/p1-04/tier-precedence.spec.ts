@@ -1,33 +1,39 @@
 /**
- * P1.04 — tier defaults and tenant overrides through today's governor limits
- * (spec: kn-dev/specs/p1/04-settings.md).
+ * P1.04 — tier defaults and tenant overrides through governor limits
+ * (spec: kn-dev/specs/p1/04-settings.md, R2, R5–R7, R9, R11).
  *
- * Draft for kn-acceptance `platform/`. Black-box: HTTP only. Status: not yet run.
- * Covers R5, R6, R7, R9 and R11 on today's stack. The new stack serves `/api/governor-limits`
- * from Phase 2 (quotas catalog, spec Q8), so with STACK=kn these cases run only when KN_PHASE
- * is 2 or more. Environment: see support.ts.
+ * Kelta Next suite for kn-acceptance `kn/platform/`; no case is `@contract` (spec Q15).
+ * Black-box: HTTP only. Status: not yet run. Environment: see support.ts.
  *
- * Writes need MANAGE_TENANTS, which only a platform admin has, so the write cases act on the
- * platform admin's own tenant (the system tenant). The cases that only send refused requests,
- * or write the tier the tenant already has, run without ALLOW_MUTATION. The override case
- * changes the governor limits and restores them; it needs ALLOW_MUTATION=1.
+ * Phase 2: Kelta Next serves `/api/governor-limits` from the Phase 2 governor-limits spec (spec
+ * Q8), so every case skips unless KN_PHASE is 2 or more. That spec decides the endpoint's request
+ * and answer shapes; these cases assume today's: a plain JSON body, and an answer with `tier`,
+ * `limits` and `aiEnabled` attributes. Per spec Q8 a limit is a setting `quota.<key>` with scopes
+ * tier and tenant, so a tenant override is a tenant value written through the settings API.
+ *
+ * Writes need the platform-admin grant (spec C5, Q23) and act on the platform admin's own tenant.
+ * Refused writes, and a tier write of the tier the tenant already has, run without
+ * ALLOW_MUTATION. The override case changes tenant values and puts them back; it needs
+ * ALLOW_MUTATION=1.
  */
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
-  ALLOW_MUTATION,
   KN_PHASE,
-  STACK,
-  SYSTEM_TENANT_ID,
   TIERS,
-  TIER_DEFAULTS,
+  WAITS,
   admin,
+  adminRead,
   call,
+  deleteValue,
   expectError,
-  isRecord,
   member,
-  ownTenantId,
-  platform,
+  needMutation,
+  needPlatform,
+  putValue,
   resourceOf,
+  restoreValue,
+  saveValue,
+  until,
   type Client,
   type Tier,
 } from './support';
@@ -38,29 +44,30 @@ interface LimitsStatus {
   readonly aiEnabled: boolean;
 }
 
+/** The tier values the cases check: today's defaults, which the `tiers` catalog seeds (spec Appendix B.3, R11). */
+const TIER_DEFAULTS: Record<Tier, { maxReports: number; maxWorkflows: number; aiEnabled: boolean }> = {
+  FREE: { maxReports: 10, maxWorkflows: 5, aiEnabled: false },
+  PROFESSIONAL: { maxReports: 200, maxWorkflows: 50, aiEnabled: true },
+  ENTERPRISE: { maxReports: 2000, maxWorkflows: 500, aiEnabled: true },
+  UNLIMITED: { maxReports: 2147483647, maxWorkflows: 2147483647, aiEnabled: true },
+};
+
 async function status(request: APIRequestContext, client: Client): Promise<LimitsStatus> {
   const result = await call(request, client, 'GET', '/api/governor-limits', undefined, 'json');
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   return resourceOf(result).attributes as unknown as LimitsStatus;
 }
 
-/** The raw override bag on the tenant row (`tenants.limits`), not the merged view. */
-async function rawOverrides(request: APIRequestContext, client: Client, tenantId: string): Promise<Record<string, unknown> | null> {
-  const row = resourceOf(await call(request, client, 'GET', `/api/tenants/${tenantId}`));
-  return isRecord(row.attributes.limits) ? row.attributes.limits : null;
-}
-
 test.describe('tier precedence', () => {
-  test.skip(STACK === 'kn' && KN_PHASE < 2, 'new stack serves governor limits from Phase 2; set KN_PHASE=2');
+  test.skip(KN_PHASE < 2, `governor limits ${WAITS.phase2}`);
 
   test('governor limits report one of the four tiers', async ({ request }) => {
-    // spec R5 — TenantTierQuotas.java:18-32; GovernorLimitsController.java:290-296
-    const current = await status(request, admin);
-    expect(TIERS).toContain(current.tier);
+    // spec R5: the four seeded `tier` rows (Q28)
+    expect(TIERS).toContain((await status(request, admin)).tier);
   });
 
   test('member gets 403 before body validation', async ({ request }) => {
-    // spec R2, R6 — GovernorLimitsController.java:94-113, :195
+    // spec R2, R6
     const empty = await call(request, member, 'PUT', '/api/governor-limits/tier', {}, 'json');
     expect(empty.status, 'no tier in the body, but the permission check comes first').toBe(403);
     const invalid = await call(request, member, 'PUT', '/api/governor-limits/tier', { tier: 'GOLD' }, 'json');
@@ -70,38 +77,32 @@ test.describe('tier precedence', () => {
   });
 
   test('missing tier is 400 MISSING_TIER', async ({ request }) => {
-    // spec R6 — GovernorLimitsController.java:196-201
-    test.skip(platform === null, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN (MANAGE_TENANTS)');
-    if (platform === null) return;
+    // spec R6
+    const operator = needPlatform();
     for (const body of [{}, { tier: '' }, { tier: '   ' }, { tier: 3 }]) {
-      const result = await call(request, platform, 'PUT', '/api/governor-limits/tier', body, 'json');
-      const error = expectError(result, 400, 'MISSING_TIER');
-      expect(error.title).toBe('Missing tier');
+      const result = await call(request, operator, 'PUT', '/api/governor-limits/tier', body, 'json');
+      expect(expectError(result, 400, 'MISSING_TIER').title, JSON.stringify(body)).toBe('Missing tier');
     }
   });
 
   test('unknown tier is 400 INVALID_TIER', async ({ request }) => {
-    // spec R6 — GovernorLimitsController.java:202-210
-    test.skip(platform === null, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN (MANAGE_TENANTS)');
-    if (platform === null) return;
-    const before = await status(request, platform);
+    // spec R6: a tier is a seeded `tier` row (Q28)
+    const operator = needPlatform();
+    const before = await status(request, operator);
     for (const tier of ['GOLD', 'PRO', 'FREEE', 'UNLIMITED!']) {
-      const result = await call(request, platform, 'PUT', '/api/governor-limits/tier', { tier }, 'json');
-      const error = expectError(result, 400, 'INVALID_TIER');
-      expect(error.title).toBe('Invalid tier');
+      const result = await call(request, operator, 'PUT', '/api/governor-limits/tier', { tier }, 'json');
+      expect(expectError(result, 400, 'INVALID_TIER').title, tier).toBe('Invalid tier');
     }
-    expect((await status(request, platform)).tier, 'a refused write changes nothing').toBe(before.tier);
+    expect((await status(request, operator)).tier, 'a refused write changes nothing').toBe(before.tier);
   });
 
   test('tier write is trimmed, case-insensitive and answers with the new state', async ({ request }) => {
-    // spec R6, R9 — GovernorLimitsController.java:202, :216-220. Writes the tier the tenant
-    // already has, so nothing changes.
-    test.skip(platform === null, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN (MANAGE_TENANTS)');
-    if (platform === null) return;
-    const before = await status(request, platform);
+    // spec R6, R9. Writes the tier the tenant already has, so nothing changes.
+    const operator = needPlatform();
+    const before = await status(request, operator);
     const result = await call(
       request,
-      platform,
+      operator,
       'PUT',
       '/api/governor-limits/tier',
       { tier: `  ${before.tier.toLowerCase()} ` },
@@ -114,47 +115,50 @@ test.describe('tier precedence', () => {
   });
 
   test('a tenant override wins over the tier default key by key', async ({ request }) => {
-    // spec R7, R9 — TenantTierQuotas.java:144-158; GovernorLimitsController.java:230-251
-    test.skip(!ALLOW_MUTATION, 'changes governor limits; set ALLOW_MUTATION=1');
-    test.skip(platform === null, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN (MANAGE_TENANTS)');
-    if (platform === null) return;
-
-    const original = await rawOverrides(request, platform, SYSTEM_TENANT_ID);
-    const before = await status(request, platform);
-    const tierDefaults = TIER_DEFAULTS[before.tier];
-    // A value no tier uses, on a limit no Phase 1 journey creates many of.
+    // spec R7, R9: a tenant value of `quota.max-reports` wins; `quota.max-workflows`, with no
+    // tenant value, keeps the tier value.
+    const operator = needPlatform();
+    needMutation();
+    const before = await status(request, operator);
+    const defaults = TIER_DEFAULTS[before.tier];
+    // A value no tier uses.
     const probe = 7;
-    const overrides = { ...(original ?? {}), maxReports: probe };
-    delete (overrides as Record<string, unknown>).maxWorkflows;
+    const savedReports = await saveValue(request, operator, 'quota.max-reports', 'tenant');
+    const savedWorkflows = await saveValue(request, operator, 'quota.max-workflows', 'tenant');
     try {
-      const write = await call(request, platform, 'PUT', '/api/governor-limits', overrides, 'json');
-      expect(write.status, JSON.stringify(write.body)).toBe(200);
-      const answered = resourceOf(write).attributes as unknown as LimitsStatus;
-      expect(answered.limits.maxReports, 'the override wins').toBe(probe);
-      expect(answered.limits.maxWorkflows, 'a key without an override keeps the tier default').toBe(
-        tierDefaults.maxWorkflows,
-      );
+      const answered = await putValue(request, operator, 'quota.max-reports', 'tenant', probe);
+      expect(answered).toMatchObject({ value: probe, source: { scope: 'tenant' } });
+      await deleteValue(request, operator, 'quota.max-workflows', 'tenant');
 
-      // A null override is ignored today (spec C13 changes this on the new stack).
-      const withNull = await call(request, platform, 'PUT', '/api/governor-limits', { ...overrides, maxReports: null }, 'json');
-      expect(withNull.status).toBe(200);
-      expect((resourceOf(withNull).attributes as unknown as LimitsStatus).limits.maxReports).toBe(tierDefaults.maxReports);
+      const after = await until(
+        () => status(request, operator),
+        (seen) => seen.limits.maxReports === probe && seen.limits.maxWorkflows === defaults.maxWorkflows,
+      );
+      expect(after.limits.maxReports, 'the override wins').toBe(probe);
+      expect(after.limits.maxWorkflows, 'a key without an override keeps the tier value').toBe(defaults.maxWorkflows);
+      const workflows = await adminRead(request, operator, 'quota.max-workflows');
+      expect(workflows.source).toEqual({ scope: 'tier', scopeId: before.tier });
     } finally {
-      // PUT replaces the whole bag (GovernorLimitsRepository.java:46-47). A tenant that had no
-      // bag gets `{}`, which reads the same.
-      const restore = await call(request, platform, 'PUT', '/api/governor-limits', original ?? {}, 'json');
-      expect(restore.status, `restore failed: ${JSON.stringify(restore.body)}`).toBe(200);
+      await restoreValue(request, operator, savedReports);
+      await restoreValue(request, operator, savedWorkflows);
     }
   });
 
   test('aiEnabled follows the tier unless overridden', async ({ request }) => {
-    // spec R11 — TenantTierQuotas.java:62-141; GovernorLimitsController.java:170
-    const tenantId = await ownTenantId(request, admin);
+    // spec R11. `ai.enabled` is kn-ai's setting (Phase 5, Appendix B.3). Before it exists, the
+    // governor limits report the tier default.
     const current = await status(request, admin);
-    const raw = await rawOverrides(request, admin, tenantId);
-    const override = raw?.aiEnabled;
-    const expected = typeof override === 'boolean' ? override : TIER_DEFAULTS[current.tier].aiEnabled;
-    expect(current.aiEnabled).toBe(expected);
-    expect(current.limits.aiEnabled).toBe(expected);
+    expect(current.limits.aiEnabled, 'limits and the top-level flag agree').toBe(current.aiEnabled);
+    const setting = await call(request, admin, 'GET', '/api/admin/settings/ai.enabled');
+    if (setting.status === 404) {
+      expect(current.aiEnabled).toBe(TIER_DEFAULTS[current.tier].aiEnabled);
+      return;
+    }
+    expect(setting.status, JSON.stringify(setting.body)).toBe(200);
+    const read = await adminRead(request, admin, 'ai.enabled');
+    expect(current.aiEnabled, 'governor limits report the effective setting').toBe(read.value);
+    if (read.source.scope === 'tier') {
+      expect(read.value, 'the tier value is the tier default').toBe(TIER_DEFAULTS[current.tier].aiEnabled);
+    }
   });
 });

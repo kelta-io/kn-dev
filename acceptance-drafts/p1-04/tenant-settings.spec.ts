@@ -1,26 +1,22 @@
 /**
- * P1.04 — tenant settings on the tenant row (spec: kn-dev/specs/p1/04-settings.md).
+ * P1.04 — the tenant row and who can read or change it (spec: kn-dev/specs/p1/04-settings.md).
  *
- * Draft for kn-acceptance `platform/`. Black-box: HTTP only. Status: not yet run.
- * Covers R1 (today only), R2, R3, R4 and C7 (new-stack only). Environment: see support.ts.
+ * Kelta Next suite for kn-acceptance `kn/platform/`; no case is `@contract` (spec Q15: the
+ * anonymous tenant view of R3 is not contract either). Black-box: HTTP only. Status: not yet run.
+ * Covers R2, R3, R4 and C7. Environment: see support.ts.
  *
- * Today a tenant's settings are the free-form `settings` JSON attribute of its `tenants` row.
- * On the new stack that attribute is gone (spec C7); the rules about who can read and write the
- * tenant row stay.
+ * Today a tenant's settings are the free-form `settings` attribute of its `tenants` row. Kelta
+ * Next has no such attribute (spec C7): settings are `setting-values` (settings-api.spec.ts).
+ * The rules about who can read and write the tenant row stay.
  */
 import { test, expect } from '@playwright/test';
 import {
-  ALLOW_MUTATION,
-  RUN_KN_ONLY,
-  STACK,
-  SYSTEM_TENANT_ID,
   admin,
   anonymous,
   call,
-  isRecord,
   member,
+  needTenantB,
   ownTenantId,
-  platform,
   randomUuid,
   resourceOf,
   resourcesOf,
@@ -29,109 +25,84 @@ import {
 
 const ANONYMOUS_FIELDS = new Set(['name', 'slug']);
 
+function onlyAnonymousFields(attributes: Record<string, unknown>): boolean {
+  return Object.keys(attributes).every((key) => ANONYMOUS_FIELDS.has(key));
+}
+
 test.describe('tenant settings', () => {
   test('anonymous tenant view has only name and slug', async ({ request }) => {
-    // spec R3 — RouteAuthorizationFilter.java:505-528, :551-555
+    // spec R3: never settings, limits, edition or the IP allowlist
     const list = await call(request, anonymous, 'GET', '/api/tenants');
     expect(list.status, JSON.stringify(list.body)).toBe(200);
     const rows = resourcesOf(list);
     expect(rows.length, 'narrowed to the tenant the URL names').toBeLessThanOrEqual(1);
     for (const row of rows) {
-      for (const key of Object.keys(row.attributes)) {
-        expect(ANONYMOUS_FIELDS.has(key), `anonymous view leaks "${key}"`).toBe(true);
-      }
+      expect(onlyAnonymousFields(row.attributes), `anonymous view: ${JSON.stringify(row.attributes)}`).toBe(true);
     }
 
-    // Asking for more fields or includes changes nothing.
-    const wider = await call(request, anonymous, 'GET', '/api/tenants?fields[tenants]=name,slug,settings,limits,edition');
-    expect(wider.status).toBe(200);
-    for (const row of resourcesOf(wider)) {
-      expect(Object.keys(row.attributes).every((key) => ANONYMOUS_FIELDS.has(key)), JSON.stringify(row)).toBe(true);
+    // Asking for a field it may not read widens nothing: either the view stays name and slug,
+    // or the request is refused.
+    const wider = await call(request, anonymous, 'GET', '/api/tenants?fields[tenants]=name,slug,edition,status');
+    if (wider.status === 200) {
+      for (const row of resourcesOf(wider)) {
+        expect(onlyAnonymousFields(row.attributes), JSON.stringify(row)).toBe(true);
+      }
+    } else {
+      expect(wider.status, JSON.stringify(wider.body)).toBeGreaterThanOrEqual(400);
+      expect(wider.status).toBeLessThan(500);
     }
 
     if (rows.length === 1) {
       const one = await call(request, anonymous, 'GET', `/api/tenants/${rows[0].id}`);
-      expect(one.status).toBe(200);
-      expect(Object.keys(resourceOf(one).attributes).every((key) => ANONYMOUS_FIELDS.has(key))).toBe(true);
+      expect(one.status, JSON.stringify(one.body)).toBe(200);
+      expect(onlyAnonymousFields(resourceOf(one).attributes), JSON.stringify(one.body)).toBe(true);
     }
   });
 
   test("another tenant's row is 404", async ({ request }) => {
-    // spec R4 — RouteAuthorizationFilter.java:341-351, :486-503
+    // spec R4: 404, not 403, so the answer does not confirm the id exists
     const own = await ownTenantId(request, admin);
     const random = await call(request, admin, 'GET', `/api/tenants/${randomUuid()}`);
     expect(random.status, JSON.stringify(random.body)).toBe(404);
 
     if (tenantB === null) {
-      test.info().annotations.push({ type: 'skip-part', description: 'TENANT_B_* not set: real-id case skipped' });
+      test.info().annotations.push({ type: 'partial', description: 'TENANT_B_* not set: the real-id part is skipped' });
       return;
     }
-    const otherId = await ownTenantId(request, tenantB);
+    const otherId = await ownTenantId(request, needTenantB());
     expect(otherId).not.toBe(own);
     const other = await call(request, admin, 'GET', `/api/tenants/${otherId}`);
     expect(other.status, 'another tenant is 404, not 403').toBe(404);
 
     // A filter on another tenant's id never widens the list beyond the caller's own row.
     const filtered = await call(request, admin, 'GET', `/api/tenants?filter[id][eq]=${otherId}`);
-    expect(filtered.status).toBe(200);
+    expect(filtered.status, JSON.stringify(filtered.body)).toBe(200);
     expect(resourcesOf(filtered).every((row) => row.id === own)).toBe(true);
   });
 
   test('member cannot write tenant settings', async ({ request }) => {
-    // spec R2 — RouteAuthorizationFilter.java:328-339
+    // spec R2: 403 and nothing stored; the permission is checked before the body
     const id = await ownTenantId(request, admin);
     const before = resourceOf(await call(request, admin, 'GET', `/api/tenants/${id}`)).attributes;
 
-    const write = await call(request, member, 'PUT', `/api/tenants/${id}`, {
-      data: { type: 'tenants', id, attributes: { settings: { accP104: { probe: true } } } },
+    const write = await call(request, member, 'PATCH', `/api/tenants/${id}`, {
+      data: { type: 'tenants', id, attributes: { name: `acc-p104-${randomUuid()}` } },
     });
     expect(write.status, JSON.stringify(write.body)).toBe(403);
 
-    // Permission comes before validation: a malformed body is refused the same way.
-    const malformed = await call(request, member, 'PUT', `/api/tenants/${id}`, '{"data":');
-    expect(malformed.status, JSON.stringify(malformed.body)).toBe(403);
+    const malformed = await call(request, member, 'PATCH', `/api/tenants/${id}`, '{"data":');
+    expect(malformed.status, `a malformed body is refused the same way: ${JSON.stringify(malformed.body)}`).toBe(403);
 
     const after = resourceOf(await call(request, admin, 'GET', `/api/tenants/${id}`)).attributes;
-    expect(after.settings, 'nothing was stored').toEqual(before.settings);
-  });
-
-  test('map settings round-trip through the tenant row', async ({ request }) => {
-    // spec R1 — useTenantSettings.ts:50-73 (today only; spec C7 removes the attribute)
-    test.skip(STACK === 'kn', 'today only: the new stack has no tenants.settings attribute (spec C7)');
-    test.skip(!ALLOW_MUTATION, 'changes the system tenant settings bag; set ALLOW_MUTATION=1');
-    test.skip(platform === null, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN (MANAGE_TENANTS)');
-    if (platform === null) return;
-
-    const path = `/api/tenants/${SYSTEM_TENANT_ID}`;
-    const before = resourceOf(await call(request, platform, 'GET', path));
-    const original = isRecord(before.attributes.settings) ? before.attributes.settings : {};
-    const probe = {
-      ...original,
-      map: { token: 'acc-p104-not-a-token', style: 'mapbox/light-v11' },
-      accP104: { count: 3, ratio: 0.5, enabled: false, tags: ['a', 1, null], nested: { empty: {} } },
-    };
-    // Same request the map settings page sends (useTenantSettings.ts:64-68).
-    const attributes = { slug: before.attributes.slug, name: before.attributes.name };
-    try {
-      const write = await call(request, platform, 'PUT', path, {
-        data: { type: 'tenants', id: SYSTEM_TENANT_ID, attributes: { ...attributes, settings: probe } },
-      });
-      expect(write.status, JSON.stringify(write.body)).toBe(200);
-      const read = resourceOf(await call(request, platform, 'GET', path));
-      expect(read.attributes.settings, 'JSON types survive the round trip').toEqual(probe);
-    } finally {
-      const restore = await call(request, platform, 'PUT', path, {
-        data: { type: 'tenants', id: SYSTEM_TENANT_ID, attributes: { ...attributes, settings: original } },
-      });
-      expect(restore.status, `restore failed: ${JSON.stringify(restore.body)}`).toBe(200);
-    }
+    expect(after, 'nothing was stored').toEqual(before);
   });
 
   test('tenants have no settings attribute', async ({ request }) => {
-    // spec C7 (new-stack only)
-    test.skip(!RUN_KN_ONLY, 'new-stack only (spec C7); SHOW_TODAY=1 shows today');
+    // spec C7: settings are setting values; secrets are credentials (C8)
     const id = await ownTenantId(request, admin);
     const row = resourceOf(await call(request, admin, 'GET', `/api/tenants/${id}`));
     expect(Object.keys(row.attributes)).not.toContain('settings');
+    const list = await call(request, admin, 'GET', '/api/tenants');
+    for (const item of resourcesOf(list)) expect(Object.keys(item.attributes)).not.toContain('settings');
   });
 });
