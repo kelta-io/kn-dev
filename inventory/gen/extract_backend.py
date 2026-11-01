@@ -387,8 +387,9 @@ _THROWS = re.compile(r"throws\s+[\w.,\s<>]+?(?=\{)")
 _NOT_METHODS = {"if", "for", "while", "switch", "catch", "synchronized", "try", "return", "new", "super", "this"}
 
 
-def enclosing_method(src: JavaSource, offset: int) -> str | None:
-    """Name of the innermost method or constructor whose body contains ``offset``."""
+def enclosing_method_span(src: JavaSource, offset: int) -> tuple[str, int, int] | None:
+    """(name, body ``{`` offset, body ``}`` offset) of the innermost method or constructor whose
+    body contains ``offset``."""
     best = None
     masked = src.masked
     for m in _CALL_NAME.finditer(masked, 0, offset):
@@ -400,9 +401,17 @@ def enclosing_method(src: JavaSource, offset: int) -> str | None:
         mt = _THROWS.match(masked, j)
         if mt:
             j = mt.end()
-        if j < len(masked) and masked[j] == "{" and j < offset < match_bracket(masked, j):
-            best = name
+        if j < len(masked) and masked[j] == "{" and j < offset:
+            close_b = match_bracket(masked, j)
+            if offset < close_b:
+                best = (name, j, close_b)
     return best
+
+
+def enclosing_method(src: JavaSource, offset: int) -> str | None:
+    """Name of the innermost method or constructor whose body contains ``offset``."""
+    span = enclosing_method_span(src, offset)
+    return span[0] if span else None
 
 
 def returned_string(repo: Repo, src: JavaSource, body: str) -> tuple[str | None, str | None]:
@@ -1197,6 +1206,84 @@ def subject_family(s: str) -> str:
     return s.rstrip(".")
 
 
+_PUBLISH_CALL = re.compile(r"\bpublish\w*\s*\(")
+_LOCAL_NAME = re.compile(r"[a-z]\w*")
+_ASSIGNED_TO = re.compile(r"\b([a-z]\w*)\s*=\s*(?:[\w.]+\.)?$")
+
+
+def subject_prefix(repo: Repo, src: JavaSource, code_e: str, masked_e: str, scope: tuple[int, int],
+                   depth: int = 0) -> tuple[str, bool]:
+    """Leading constant text of a subject expression and whether that is the whole subject:
+    ``PREFIX + tenantId + "."`` -> (``kelta.x.``, False). A local variable in first position is
+    followed to its last assignment inside ``scope`` (start, end offsets)."""
+    out = ""
+    for i, (c, m) in enumerate(split_top_level(code_e, masked_e, "+")):
+        while c.startswith("(") and c.endswith(")"):
+            c, m = c[1:-1].strip(), m[1:-1].strip()
+        if _LOCAL_NAME.fullmatch(c):
+            if i > 0 or depth > 2:
+                return out, False
+            last = None
+            for a in re.finditer(r"\b" + re.escape(c) + r"\s*=(?!=)", src.masked[scope[0]:scope[1]]):
+                last = a
+            if last is None:
+                return out, False
+            start = scope[0] + last.end()
+            end = src.masked.find(";", start)
+            v, whole = subject_prefix(repo, src, src.code[start:end], src.masked[start:end],
+                                      (scope[0], start), depth + 1)
+            out += v
+            if not whole:
+                return out, False
+            continue
+        v = repo.resolve_expr(src, c, m)
+        if v is None:
+            return out, False
+        out += v
+    return out, True
+
+
+def event_carriers(repo: Repo, src: JavaSource, create_at: int) -> list[str]:
+    """Subject families an event built by the ``createEvent(`` call at ``create_at`` is published
+    on: ``publish…(subject, createEvent(…))``, or ``var = createEvent(…)`` then
+    ``publish…(subject, var)`` in the same method. Empty when no publish is found or the
+    subject has no constant ``kelta.`` prefix."""
+    span = enclosing_method_span(src, create_at)
+    if span is None:
+        return []
+    _name, b0, b1 = span
+    masked, code = src.masked, src.code
+    create_open = masked.find("(", create_at)
+    create_close = match_bracket(masked, create_open)
+    subjects: list[tuple[str, str, int]] = []  # (code, masked, offset) of each subject argument
+    enclosing = None
+    for p in _PUBLISH_CALL.finditer(masked, b0, create_at):
+        po = p.end() - 1
+        if match_bracket(masked, po) > create_at:
+            enclosing = (po, match_bracket(masked, po))
+    if enclosing is not None:
+        args = split_top_level(code[enclosing[0] + 1:enclosing[1]], masked[enclosing[0] + 1:enclosing[1]])
+        if len(args) >= 2 and "createEvent" not in args[0][1]:
+            subjects.append((args[0][0], args[0][1], enclosing[0]))
+    else:
+        var = _ASSIGNED_TO.search(masked, b0, create_at)
+        if var is not None:
+            for p in _PUBLISH_CALL.finditer(masked, create_close, b1):
+                po = p.end() - 1
+                pc = match_bracket(masked, po)
+                args = split_top_level(code[po + 1:pc], masked[po + 1:pc])
+                if len(args) >= 2 and any(a[0] == var.group(1) for a in args[1:]):
+                    subjects.append((args[0][0], args[0][1], po))
+    families = set()
+    for code_e, masked_e, at in subjects:
+        prefix, whole = subject_prefix(repo, src, code_e, masked_e, (b0, at))
+        if not whole:
+            prefix = prefix[:prefix.rfind(".") + 1]
+        if prefix.startswith("kelta."):
+            families.add(subject_family(prefix))
+    return sorted(families)
+
+
 def extract_nats(repo: Repo) -> tuple[list[dict], dict]:
     streams = []
     ji = "kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java"
@@ -1220,7 +1307,7 @@ def extract_nats(repo: Repo) -> tuple[list[dict], dict]:
 
     def fam(name: str) -> dict:
         return fams.setdefault(name, {"patterns": set(), "roles": set(), "publishers": set(), "subscribers": [],
-                                      "eventTypeSites": set(), "first": None})
+                                      "eventTypeSites": set(), "carriedOn": set(), "first": None})
 
     for rel in repo.main_java():
         if rel == ji:
@@ -1256,6 +1343,11 @@ def extract_nats(repo: Repo) -> tuple[list[dict], dict]:
             if is_event_type:
                 f["roles"].add("event-type")
                 f["eventTypeSites"].add(f"{rel}:{src.line(m.start())}")
+                # An event type is not a subject: record the subjects the event is published on.
+                carriers = event_carriers(repo, src, src.masked.rfind("createEvent", 0, m.start()))
+                if not carriers:
+                    warn(f"{rel}:{src.line(m.start())}: no publish subject found for event type {lit!r}")
+                f["carriedOn"].update(carriers)
             elif lit.endswith(".*") or lit.endswith(".>"):
                 f["roles"].add("subscribe-pattern")
                 f["publishers"].add(f"{rel}:{src.line(m.start())}")
@@ -1274,19 +1366,24 @@ def extract_nats(repo: Repo) -> tuple[list[dict], dict]:
 
     items = []
     for name, f in fams.items():
-        covering = sorted(st["name"] for st in streams if any(nats_match(p, name + ".x") or nats_match(p, name)
-                                                               for p in st["subjects"]))
         roles = sorted(f["roles"])
+        subject_evidence = roles != ["event-type"]
+        # Streams come from subjects. A family known only as an event type takes the streams of
+        # the subjects its events are published on (carriedOn), never a match of the type string.
+        subjects = [name] if subject_evidence else sorted(f["carriedOn"])
+        covering = sorted(st["name"] for st in streams
+                          if any(nats_match(p, s + ".x") or nats_match(p, s) for p in st["subjects"] for s in subjects))
         items.append({
             "id": f"nats-subject:{name}",
             "type": "subject-family",
             "family": name,
             "patterns": sorted(f["patterns"]),
             "roles": roles,
-            "subjectEvidence": roles != ["event-type"],
+            "subjectEvidence": subject_evidence,
             "publishSites": sorted(f["publishers"]),
             "subscribers": sorted(f["subscribers"], key=lambda s: (s["service"], s["consumer"], s["file"], s["line"])),
             "eventTypeSites": sorted(f["eventTypeSites"]),
+            "carriedOn": sorted(f["carriedOn"]),
             "streams": covering,
             "noStream": not covering,
             "inClaudeMdTable": name in table,
@@ -1333,6 +1430,35 @@ def config_files(repo: Repo) -> list[str]:
     return sorted(out)
 
 
+def getenv_reads(repo: Repo, src: JavaSource) -> list[tuple[str, str | None, int]]:
+    """``System.getenv("X")``, ``System.getenv().get("X")`` and
+    ``System.getenv().getOrDefault("X", d)`` -> (X, default, offset). A name that does not
+    resolve to a constant, or a read of the whole environment, is a warning."""
+    out = []
+    masked, code = src.masked, src.code
+    for m in re.finditer(r"\bSystem\.getenv\s*\(", masked):
+        open_ = m.end() - 1
+        close = match_bracket(masked, open_)
+        args = split_top_level(code[open_ + 1:close], masked[open_ + 1:close])
+        dflt = None
+        if not args:
+            g = re.match(r"\s*\.\s*(get|getOrDefault)\s*\(", masked[close + 1:])
+            if not g:
+                warn(f"{src.rel}:{src.line(m.start())}: System.getenv() read of the whole environment")
+                continue
+            o2 = close + 1 + g.end() - 1
+            c2 = match_bracket(masked, o2)
+            args = split_top_level(code[o2 + 1:c2], masked[o2 + 1:c2])
+            if g.group(1) == "getOrDefault" and len(args) > 1:
+                dflt = repo.resolve_expr(src, args[1][0], args[1][1])
+        name = repo.resolve_expr(src, args[0][0], args[0][1]) if args else None
+        if name is None or not _ENV_NAME.fullmatch(name):
+            warn(f"{src.rel}:{src.line(m.start())}: unresolved System.getenv name")
+            continue
+        out.append((name, dflt, m.start()))
+    return out
+
+
 def extract_properties(repo: Repo) -> tuple[list[dict], dict]:
     items: dict[str, dict] = {}
     by_service_key: dict[tuple[str, str], list[str]] = {}
@@ -1347,8 +1473,6 @@ def extract_properties(repo: Repo) -> tuple[list[dict], dict]:
             root = key.split(".", 1)[0].split("[", 1)[0]
             ph = parse_placeholder_value(val if not isinstance(val, list) else ",".join(val))
             standard = root in SPRING_STANDARD_ROOTS
-            if standard and not ph["envVars"]:
-                continue
             pid = f"property:{svc}{'@' + profile if profile else ''}:{key}"
             items[pid] = {
                 "id": pid,
@@ -1368,13 +1492,18 @@ def extract_properties(repo: Repo) -> tuple[list[dict], dict]:
             by_service_key.setdefault((svc, key), []).append(pid)
 
     # Java references to kelta.* keys: ${kelta...} placeholders, getProperty("kelta..."),
-    # @ConditionalOnProperty and @ConfigurationProperties prefixes.
+    # @ConditionalOnProperty and @ConfigurationProperties prefixes. Java reads of a bare
+    # environment variable (@Value("${ENV:…}"), System.getenv) are collected as env_refs.
     refs: list[tuple[str, str, str | None, str, int, str]] = []  # (svc, key, default, rel, line, how)
+    # (svc, ENV, envVars of the chain, default, rel, line, how)
+    env_refs: list[tuple[str, str, list[str], str | None, str, int, str]] = []
     for rel in repo.main_java():
         src = repo.java(rel)
+        svc = service_of(rel)
+        env_refs.extend((svc, name, [name], dflt, rel, src.line(at), "System.getenv")
+                        for name, dflt, at in getenv_reads(repo, src))
         if "kelta." not in src.code:
             continue
-        svc = service_of(rel)
         code = src.code
         # @Value("...") resolved as a string expression first ("${k:" + DEFAULT + "}" is common).
         value_spans = []
@@ -1384,6 +1513,14 @@ def extract_properties(repo: Repo) -> tuple[list[dict], dict]:
                 continue
             value_spans.append((m.start(), ann[2]))
             for v in repo.resolve_strings(src, ann[0], ann[1]):
+                i = v.find("${")
+                while i != -1:
+                    j = find_placeholder_end(v, i)
+                    ph = parse_placeholder_value(v[i:j + 1])
+                    if ph["envVars"] and _ENV_NAME.fullmatch(v[i + 2:j].split(":", 1)[0]):
+                        env_refs.append((svc, ph["envVars"][0], ph["envVars"], ph["default"], rel,
+                                         src.line(m.start()), "@Value"))
+                    i = v.find("${", j + 1)
                 i = v.find("${kelta.")
                 while i != -1:
                     j = find_placeholder_end(v, i)
@@ -1446,6 +1583,20 @@ def extract_properties(repo: Repo) -> tuple[list[dict], dict]:
         if it["default"] is None and dflt is not None:
             it["default"] = dflt
         it["javaRefs"].append(f"{site} ({how})")
+    # A bare environment variable read in Java is its own item, keyed by the variable name.
+    for svc, name, env_vars, dflt, rel, line, how in env_refs:
+        pid = f"property:{svc}:{name}"
+        it = items.get(pid)
+        if it is None:
+            it = items[pid] = {
+                "id": pid, "service": svc, "profile": None, "key": name, "namespace": "env",
+                "rawValue": None, "default": dflt, "envVars": [], "propertyRefs": [],
+                "declaredIn": "java-only", "javaRefs": [], "file": rel, "line": line,
+            }
+        if it["default"] is None and dflt is not None:
+            it["default"] = dflt
+        it["envVars"] = sorted(set(it["envVars"]) | set(env_vars), key=lambda e: (e != name, e))
+        it["javaRefs"].append(f"{rel}:{line} ({how})")
     for it in items.values():
         it["javaRefs"] = sorted(set(it["javaRefs"]))
     out = list(items.values())
