@@ -1,7 +1,8 @@
 name: CI template self-test
 
-# Checks the org CI template (rust-ci.yml) itself: the gate logic, the tenant SQL guard, the
-# Postgres steps, the NATS steps and the timeout rule.
+# Checks the org CI templates (rust-ci.yml, ts-ci.yml) themselves: the gate logic of both, the
+# tenant SQL guard, the Postgres steps, the NATS steps, the route-literal check, actionlint and
+# the timeout rule.
 
 on:
   pull_request:
@@ -24,9 +25,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Gate fails on a failed, cancelled or change-detection job; passes on skips
+      - name: Gate fails on a failed, cancelled or change-detection job; passes on skips (both templates)
         timeout-minutes: 3
         run: .github/scripts/selftest-gate.sh docker run -i --rm "$YQ_IMAGE"
+
+  route-literals:
+    name: Route-literal check
+    runs-on: kn-runner
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: A path literal in page code fails; route names pass (ts-ci.yml)
+        timeout-minutes: 3
+        run: .github/scripts/selftest-route-literals.sh docker run -i --rm "$YQ_IMAGE"
 
   sql-guard:
     name: Tenant SQL guard

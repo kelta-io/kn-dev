@@ -177,8 +177,33 @@ jobs:
   repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
   each key to its repo with `url.insteadOf`. New dependency: add a read-only deploy key to the
   dependency's repo and append the pair to the consumer's secret.
-- `ci-template-selftest.yml` checks the gate logic, the SQL guard, the Postgres steps, the NATS
-  steps, actionlint and the timeout rule on every change under `.github/`.
+- `ci-template-selftest.yml` checks the gate logic of both templates, the SQL guard, the Postgres
+  steps, the NATS steps, the route-literal check, actionlint and the timeout rule on every change
+  under `.github/`.
+
+Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml`](.github/workflows/ts-ci.yml)
+(spec p1/11 Q15) the same way, `uses: kelta-io/kn-dev/.github/workflows/ts-ci.yml@main` with
+`secrets: inherit`, and has the same one required check, `ci / Quality Gate`:
+
+- **The repo has** (in `working-directory`): `.node-version` (Node 24), `package.json` with
+  `packageManager` (pnpm 10, enabled through corepack) and the root scripts `typecheck`, `test`
+  (`vitest run --coverage`), `build`, and `test:browser` with `browser: true`; `pnpm-lock.yaml`;
+  `biome.json`.
+- **Inputs:** `working-directory` (pnpm workspace root, default `.`), `paths` (regex of changed
+  paths that run the jobs), `browser` (run `test:browser` in `browser-image`, the pinned Playwright
+  image), `image` (build `Dockerfile` on every run; on a `v*` tag push
+  `ghcr.io/kelta-io/<repo>:<version>` and `:<sha>`: the caller grants `packages: write`),
+  `route-literal-dirs` (page-code directories where a path literal passed to `navigate(`, `to=` or
+  `href=` fails the build: pages link by route name).
+- **Jobs:** `Changes`; `TypeScript` (`pnpm install --frozen-lockfile`, `biome ci`, `typecheck`,
+  `test`, `build`, the route-literal check, `pnpm audit --prod --audit-level high`); `Browser`
+  (the checkout streamed into the Playwright container on the node's Docker; results uploaded on
+  failure); `Image`; `Quality Gate`. Every job and run step has a timeout.
+- **Private packages:** pnpm git dependencies on `kn-*` repos come through `KN_DEPLOY_KEYS`, as
+  for Rust: each key is mapped for the `https://github.com/`, `ssh://git@github.com/` and
+  `git@github.com:` forms of its repo. `Image` loads the keys into an ssh-agent and builds with
+  `--ssh default` and `--ssh <repo>=<key>`, so the `Dockerfile` fetches with
+  `RUN --mount=type=ssh`.
 
 ## All-in-one binary (`kn/`)
 
