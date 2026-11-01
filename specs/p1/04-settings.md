@@ -1317,11 +1317,11 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
-| `kelta.auth.session.authenticated-timeout`<br>env `KELTA_AUTH_SESSION_AUTHENTICATED_TIMEOUT`<br>`kelta-auth/src/main/resources/application.yml:110` | setting | `identity.session.max-age-seconds` | P T N | 28800 (8h) | kn-identity · P1·09b |  |
+| `kelta.auth.session.authenticated-timeout`<br>env `KELTA_AUTH_SESSION_AUTHENTICATED_TIMEOUT`<br>`kelta-auth/src/main/resources/application.yml:110` | setting | `identity.session.max-age-seconds` | P T N | 28800 (8h) | kn-identity · P1·09b | (spec 09b build 2026-11-01, its X1) Today's 8 h is the idle limit of a signed-in session; it becomes the absolute limit, and the idle limit is the row below (spec 09b C14, Q8). |
 | `kelta.auth.session.cookie-name`<br>env `KELTA_AUTH_SESSION_COOKIE_NAME`<br>`kelta-auth/src/main/resources/application.yml:111` | setting | `identity.session.cookie-name` | P | `kelta_auth_session` | kn-identity · P1·09b |  |
 | `kelta.auth.session.cookie-same-site`<br>env `KELTA_AUTH_SESSION_COOKIE_SAME_SITE`<br>`kelta-auth/src/main/resources/application.yml:116` | setting | `identity.session.cookie-same-site` | P | `None` (enum `Strict`, `Lax`, `None`) | kn-identity · P1·09b |  |
 | `kelta.auth.session.cookie-secure`<br>env `KELTA_AUTH_SESSION_COOKIE_SECURE`<br>`kelta-auth/src/main/resources/application.yml:123` | setting | `identity.session.cookie-secure` | P | `auto` (enum `auto`, `always`, `never`) | kn-identity · P1·09b |  |
-| `spring.session.timeout`<br>env `KELTA_AUTH_SESSION_TIMEOUT`<br>`kelta-auth/src/main/resources/application.yml:50` | setting | `identity.session.idle-timeout-seconds` | P T N | 1800 (30m) | kn-identity · P1·09b |  |
+| `spring.session.timeout`<br>env `KELTA_AUTH_SESSION_TIMEOUT`<br>`kelta-auth/src/main/resources/application.yml:50` | setting | `identity.session.idle-timeout-seconds` | P T N | 1800 (30m) | kn-identity · P1·09b | (spec 09b build 2026-11-01, its X1) Today's 30 min is the idle limit before sign-in (spec 09a's `identity.authorize.pending-ttl-seconds`); here it is a new default for the signed-in idle limit (spec 09b C14). |
 
 #### Security
 
@@ -1662,7 +1662,7 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 | `kelta.gateway.security.permissions-enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/controller/CsvImportController.java:63` | dropped | — | — | — | — | switches field security and CSV import checks off; authorization is not optional |
 | `kelta.internal.token`<br>env `KELTA_INTERNAL_TOKEN`<br>`kelta-worker/src/main/resources/application.yml:276` | bootstrap | internal-call secret, proposed `KN_INTERNAL_TOKEN` | — | none | slice 01 struct · P1·09a | secret; Q6 |
 | `kelta.outbound.allowed-private-cidrs`<br>env `KELTA_OUTBOUND_ALLOWED_PRIVATE_CIDRS`<br>`kelta-worker/src/main/resources/application.yml:121` | setting | `security.outbound.allowed-private-cidrs` (protected) | P | `[]` | core · P3 |  |
-| `kelta.security.user-revocation-ttl`<br>env `KELTA_SECURITY_USER_REVOCATION_TTL`<br>`kelta-worker/src/main/resources/application.yml:134` | setting | `identity.revocation.retention-seconds` | P | 7200 (PT2H) | kn-identity · P1·09b | must exceed the longest access-token lifetime |
+| `kelta.security.user-revocation-ttl`<br>env `KELTA_SECURITY_USER_REVOCATION_TTL`<br>`kelta-worker/src/main/resources/application.yml:134` | dropped | — | — | — | — | (spec 09b build 2026-11-01, its X2) Each `KN_REVOCATIONS` marker carries its own TTL, the token's expiry plus 120 s (spec 09b Q16), so no retention setting is needed. |
 
 #### Platform URLs
 

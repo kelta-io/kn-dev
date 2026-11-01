@@ -460,6 +460,9 @@ per-caller credentials are the Phase 4 follow-up of spec 04 Q6.
     reactivation. Today's marker refuses it until it expires
     (`W/listener/UserSessionRevocationHook.java:34-36`). Spike h's revocation watch is the
     expected home.
+    (spec 09b build 2026-11-01, its X11) Answered by spec 09b C12: a grant or session created
+    before the user's or the tenant's `statusChangedAt` is dead, so a reactivation revives
+    nothing; the edge refuses an access token whose `iat` is earlier (spec 10 X19).
   - (review 2026-11-01, finding 23) kn-identity refuses refresh for a tenant that is not
     routable, and ends every session of a tenant when the tenant leaves `ACTIVE` (from
     `kn.config.tenants.>`).

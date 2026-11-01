@@ -1,6 +1,6 @@
 # P1.09b — Identity sessions: refresh rotation, sign-out and revocation, password change
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** 🔵 Building (2026-11-01). The service is in the open security PR kelta-io/kn-identity#7 (Craig's review); everything it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`). Then `kn` moves to kn-identity `v0.2.0` (§9 → Follow-ups). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It builds on spec 09a as reviewed (#42, 🟡 Spec reviewed) and carries spec 06's
 > review decisions that bind 09b (R17, findings 1 and 23). Where this spec changes 09a or another
@@ -11,7 +11,7 @@
 > what this slice deletes; and spec 10 gets one X item with this slice's handoffs (X20, spec 10's
 > X19).
 > **Repos:** kn-identity; kn-sdk-rust (`kn-revocation`); kn-protocol; kn-dev (the test and dev
-> stacks' first access, X10) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> stacks' first access, X10) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of kn-dev orchestrator session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations
@@ -1375,3 +1375,97 @@ public test client that keeps refresh tokens in the body (the drafts' README, Fi
   findings 1, 2, 5, 10 and 19), spec 10's X item (X20, spec 10 X19), and `specs/p1/README.md`
   (X16).
 - This status line.
+
+## 9. As built (build 2026-11-01)
+
+What was built:
+
+- kelta-io/kn-sdk-rust#14 (merged, tagged `v0.11.0`): `kn-outbox`'s queue schema parameter
+  (X3): `QueueSchema::core()` / `named(..)` on `Outbox` (`in_schema`, `connect_in`), the relay,
+  `dead::{list_in, replay_in, discard_in}`, the metrics attribute `outbox`, and
+  `testing::{tables_sql_in, check_queue_tables_in, catalog_exceptions_in, depth_in}`. The SQL of
+  each schema is rendered once from static text, so no statement is built at run time.
+- kelta-io/kn-sdk-rust#15 (merged after Craig's review, tagged `v0.11.1`): `kn-revocation`'s
+  writer, `enqueue_access_revoked` (subject `$KV.KN_REVOCATIONS.j.<jti>`, partition key
+  `(KN_REVOCATIONS, j.<jti>)`, `Nats-TTL` max(1, ceil(exp + 120 s − now)) s), on the caller's
+  outbox in the caller's `TenantTx`; `/crates/kn-revocation/` in CODEOWNERS.
+- kelta-io/kn-protocol#13 (merged): `oidc.yaml` (the refresh grant, `/oauth2/revoke`,
+  `/connect/logout`, `/change-password`, the discovery additions, the refresh cookie),
+  `openapi/identity/account.yaml` (`password-changes`), the error codes
+  `CURRENT_PASSWORD_INVALID` and `CONFLICT`, the marker schema and AsyncAPI operation, and the
+  ten setting definitions.
+- kelta-io/kn-core#16 (merged; `kn-core` `v0.14.1` on kn-sdk-rust `v0.11.3`, pin-only) and #23
+  (merged): `docs/schema.md` lists kn-identity's outbox tables. kn-core#20 (another session)
+  installs kn-identity's definitions with the `at-most-inherited` check, which is this spec's
+  "a tenant may only shorten" (finding 19).
+- kelta-io/kn-identity#5 (merged after Craig's review: the conformance seed test holds on both
+  cores) and #6 (merged, pin-only; tagged `v0.1.2`: kn-sdk-rust `v0.11.3`, kn-core `v0.14.1`).
+- kelta-io/kn-identity#7 (**open, security; Craig's review**): the slice. Refresh grant and
+  cookie, revocation endpoint, the revoke procedure, kn-identity's outbox (`0002`) and relay,
+  browser-session idle and touch, end-session, the status sweeps and the consumer
+  `kn-identity-tenant-sweep`, self-service and forced password change with
+  `KN_IDENTITY_TICKETS`, direct login's `credentials_expired`, the counters, the docs, the ASVS
+  rows and the two conformance plans. Version `0.2.0`; tag `v0.2.0` after merge.
+- kelta-io/kn-acceptance#18: the drafts of `acceptance-drafts/p1-09b/` ported and gated on `KN_SLICES`
+  listing `09b`; the `@contract` cases pass on today's Kelta (two fresh runs, 99/99 each). The
+  Kelta Next suites run once `kn` serves kn-identity `v0.2.0`.
+
+Where the build differs from the text above:
+
+1. **The marker schema keeps kn-protocol's internal path**
+   `schemas/internal/revocation-marker.v1.schema.json` (with the key grammar in `$defs/key`),
+   not `schemas/revocation/marker.schema.json` (§7).
+2. **`kn-identity migrate` also provisions `KN_REVOCATIONS`** from kn-nats' declaration
+   (idempotent), so kn-identity runs on its own; `serve` stays not ready without the bucket.
+3. **Code reuse revokes by the code's hash** (`Selector::Code`): "the code's grant" of the
+   revoke procedure.
+4. **The self-service change authenticates before it reads the body**, the order of
+   `account.yaml`; the table in Password change lists the body second.
+5. **The forced change takes its ticket inside the change transaction, after the guarded
+   write**, so a rehash-guard miss keeps the ticket for the retry (the text takes it first).
+6. **Sign-in re-checks the credential hash under the user lock and writes the session before
+   that transaction commits**; a changed hash fails like a wrong password and counts nothing.
+   This closes a race the text left open: a sign-in that verified the old password could write
+   its session after a password change had listed the user's sessions, and the session would
+   survive the change. Direct login writes its grant in the same transaction.
+7. **A session value without `touchedAt` is no session**: every live browser session ends once
+   when 09b is deployed (sign-in only; tokens are untouched).
+8. **Sweeps**: the tenant-wide session listing has its own bound (20 s, or
+   `identity.kv.timeout-ms` when longer: a code constant, below the consumer's 30 s
+   `ack_wait`); the tenant consumer sends progress acks per user; finding 21's listing skip
+   also applies to the tenant rule's `ACTIVE` branch; a failed user or tenant is logged, counted
+   (`identity_sweep_runs_total{outcome="failed"}`) and left for the next run, and the
+   invalidation consumer runs beside the gap sweep, never after it.
+9. **End-session**: an absent or unreadable session cookie gets no `Set-Cookie`; an unknown
+   `client_id` refuses only when a post-logout URI is sent; any repeated parameter is refused.
+10. **Session removal without the lock** is refused at run time (`KvStore::remove` and `take`
+    refuse the sessions bucket); the compile-time guarantee is that `purge_session` and the
+    revoke procedure need a `&UserLock`. The `trybuild` row of §6 is two `compile_fail` doc
+    tests on `UserLock`.
+11. **Test names**: a §6 row `identity_X::tests::name` is `<module>::tests::name`, or
+    `it::<area>::name` when it needs the database (`it::refresh`, `it::revoke`, `it::logout`,
+    `it::sessions`, `it::sweeps`, `it::password`, `it::secrets`, `it::store`, `it::outbox`).
+12. **No CORS preflight yet** on `/oauth2/revoke` and `/auth/password/change` (nor on
+    userinfo, spec 09a §9 item 4); kn-identity's preflight routes are one follow-up for all
+    three.
+13. **Conformance**: `conformance/first_sign_in.py` replaces the flagged bootstrap password once
+    before the plans. The basic plan passes `oidcc-refresh-token`; its gate still fails only on
+    the four 09a claim warnings it had before (`scope-profile`, `scope-email`,
+    `alternate-happy-flow`, `claims-essential`). The RP-Initiated Logout plan has 0 FAILURE and
+    0 WARNING.
+
+Follow-ups:
+
+- Craig reviews kelta-io/kn-identity#7; tag `v0.2.0` after merge.
+- kn-dev: `kn` on kn-identity `v0.2.0` with `kn::tests::missing_revocations_bucket_is_not_ready`
+  and `kn::tests::identity_markers_are_relayed` (C10, C18); the dev and test stacks give first
+  access by claim link instead of a bootstrap password (X10), and `CLAUDE.md` → Dev stack names
+  `KN_REVOCATIONS` and `KN_IDENTITY_TICKETS`. `kn outbox dead` names no schema yet: kn-identity's
+  dead rows are reached through `kn_outbox::dead::*_in` until it gains a `--schema`.
+- kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
+  password change.
+- **Product question for Craig**: OIDF's `oidcc-rp-initiated-logout-no-params` and
+  `-only-state` end on REVIEW, because end-session without `id_token_hint` answers the "Sign-out
+  error" page (R10, today's behavior). RP-Initiated Logout §2 asks the server to confirm with
+  the user when no hint is sent. The conformance gate passes either way; a certification
+  submission would need the two explained, or a confirmation page added.
