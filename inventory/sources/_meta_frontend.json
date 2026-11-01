@@ -5,9 +5,9 @@
     "docs": 112,
     "e2e-specs": 96,
     "e2e-tests": 353,
-    "harness-tests": 118,
+    "harness-tests": 127,
     "i18n": 6,
-    "router-goldens": 114,
+    "router-goldens": 120,
     "sdk-exports": 380,
     "status-rows": 87,
     "testids": 568,
@@ -16,5 +16,5 @@
     "ui-routes": 108,
     "ui-setup-entries": 43
   },
-  "refSha": "ef88109646df22b979fea913a0791732a4f6e0df"
+  "refSha": "2b75fbd47d12b0c1af6034276c5d2af3f2c1f505"
 }

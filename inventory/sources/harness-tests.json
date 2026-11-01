@@ -347,6 +347,36 @@
     "suite": "failsafe"
   },
   {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "BillingModuleScenarioTest",
+    "classDisplayName": "Billing module (Rust) scenario",
+    "displayName": "plan → install → action → routes + checkout → hook → event → entitlements → signed webhook → uninstall",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/BillingModuleScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:BillingModuleScenarioTest#billingEndToEnd",
+    "line": 151,
+    "method": "billingEndToEnd",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
     "access": "http",
     "annotations": [
       "DisplayName",
@@ -385,7 +415,7 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#adminHasFullCrudEverywhere",
-    "line": 136,
+    "line": 144,
     "method": "adminHasFullCrudEverywhere",
     "methodAccess": "none",
     "nested": false,
@@ -408,7 +438,7 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#customAbacDenyApplies",
-    "line": 186,
+    "line": 194,
     "method": "customAbacDenyApplies",
     "methodAccess": "none",
     "nested": false,
@@ -431,7 +461,7 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#denyPaths",
-    "line": 157,
+    "line": 165,
     "method": "denyPaths",
     "methodAccess": "none",
     "nested": false,
@@ -454,8 +484,31 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#editorGetsExactlyItsObjectPermissions",
-    "line": 143,
+    "line": 151,
     "method": "editorGetsExactlyItsObjectPermissions",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "a visual value holding a quote and a backslash compiles and matches exactly that text",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#escapedValueMatchesExactly",
+    "line": 249,
+    "method": "escapedValueMatchesExactly",
     "methodAccess": "none",
     "nested": false,
     "sqlText": false,
@@ -477,8 +530,31 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#moduleServicePrincipalReadsOnlyItsGrant",
-    "line": 166,
+    "line": 174,
     "method": "moduleServicePrincipalReadsOnlyItsGrant",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "a custom rule with a top-level || applies only inside its own collection",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#orRuleDoesNotLeakToAnotherCollection",
+    "line": 234,
+    "method": "orRuleDoesNotLeakToAnotherCollection",
     "methodAccess": "none",
     "nested": false,
     "sqlText": false,
@@ -500,7 +576,7 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#ownRecordRuleMatchesCallerUuid",
-    "line": 197,
+    "line": 205,
     "method": "ownRecordRuleMatchesCallerUuid",
     "methodAccess": "none",
     "nested": false,
@@ -523,8 +599,31 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#recordPolicyIsNameKeyed",
-    "line": 179,
+    "line": 187,
     "method": "recordPolicyIsNameKeyed",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "a stored deny rule with an in list denies the action the profile otherwise allows",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#storedDenyInListBeatsObjectPermission",
+    "line": 219,
+    "method": "storedDenyInListBeatsObjectPermission",
     "methodAccess": "none",
     "nested": false,
     "sqlText": false,
@@ -546,7 +645,7 @@
       "RestClient"
     ],
     "id": "harness:CerbosGeneratedPolicyIT#viewerReadsEverywhereOnly",
-    "line": 151,
+    "line": 159,
     "method": "viewerReadsEverywhereOnly",
     "methodAccess": "none",
     "nested": false,
@@ -939,6 +1038,36 @@
     ],
     "class": "ExternalModuleInstallScenarioTest",
     "classDisplayName": "External module install scenario",
+    "displayName": "a long-running action parks its step until the module completes the task; refusals; heartbeat; expiry",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalModuleInstallScenarioTest#completesALongRunningAction",
+    "line": 499,
+    "method": "completesALongRunningAction",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalModuleInstallScenarioTest",
+    "classDisplayName": "External module install scenario",
     "displayName": "record events delivered, retried and dead-lettered; UI bundle pinned at install and re-pinned on upgrade",
     "extends": "ScenarioBase",
     "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
@@ -948,7 +1077,7 @@
       "gatewayClientWithToken"
     ],
     "id": "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle",
-    "line": 318,
+    "line": 334,
     "method": "deliversEventsAndPinsTheUiBundle",
     "methodAccess": "http",
     "nested": false,
@@ -978,7 +1107,7 @@
       "gatewayClientWithToken"
     ],
     "id": "harness:ExternalModuleInstallScenarioTest#installUseAndUninstall",
-    "line": 115,
+    "line": 131,
     "method": "installUseAndUninstall",
     "methodAccess": "http",
     "nested": false,
@@ -1008,8 +1137,38 @@
       "gatewayClientWithToken"
     ],
     "id": "harness:ExternalModuleInstallScenarioTest#invokesTheModule",
-    "line": 209,
+    "line": 225,
     "method": "invokesTheModule",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalModuleInstallScenarioTest",
+    "classDisplayName": "External module install scenario",
+    "displayName": "a module's principal reads a declared credential; undeclared, user, other-install and disabled reads are refused",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalModuleInstallScenarioTest#readsOnlyDeclaredCredentials",
+    "line": 428,
+    "method": "readsOnlyDeclaredCredentials",
     "methodAccess": "http",
     "nested": false,
     "sqlText": true,
@@ -1038,7 +1197,7 @@
       "gatewayClientWithToken"
     ],
     "id": "harness:ExternalModuleInstallScenarioTest#staleHashIsRefused",
-    "line": 187,
+    "line": 203,
     "method": "staleHashIsRefused",
     "methodAccess": "none",
     "nested": false,
@@ -1885,6 +2044,36 @@
     "nested": false,
     "sqlText": false,
     "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "RecordEventActorScenarioTest",
+    "classDisplayName": "Record event actor scenario",
+    "displayName": "an update or delete by a second user starts the record-triggered run as that user",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/RecordEventActorScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:RecordEventActorScenarioTest#runStartsAsTheUserWhoWrote",
+    "line": 42,
+    "method": "runStartsAsTheUserWhoWrote",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
     "suite": "failsafe"
   },
   {
@@ -3181,6 +3370,63 @@
       "PreparedStatement",
       "ResultSet",
       "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "WriteTenantScopeScenarioTest",
+    "classDisplayName": "Write Tenant Scope Scenario",
+    "displayName": "a body tenantId naming another tenant is refused and nothing is written",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/WriteTenantScopeScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:WriteTenantScopeScenarioTest#foreignBodyTenantIdIsRefused",
+    "line": 31,
+    "method": "foreignBodyTenantIdIsRefused",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "WriteTenantScopeScenarioTest",
+    "classDisplayName": "Write Tenant Scope Scenario",
+    "displayName": "a collection create cannot set systemCollection: true",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/WriteTenantScopeScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:WriteTenantScopeScenarioTest#systemCollectionFlagIsRefused",
+    "line": 78,
+    "method": "systemCollectionFlagIsRefused",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
       "openDbConnection"
     ],
     "suite": "failsafe"

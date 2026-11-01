@@ -19,6 +19,7 @@ import argparse
 import bisect
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -2007,6 +2008,40 @@ def extract_modules(repo: Repo) -> list[dict]:
                 "file": rel,
                 "line": 1,
             })
+        # External (out-of-process) modules built on the Rust module SDK: the manifest is code,
+        # assembled with the `kelta_module::manifest` builder in `src/manifest.rs`.
+        for manifest in sorted(base.glob("*/src/manifest.rs")):
+            rel = repo.rel(manifest)
+            code = repo.text(rel)
+            mid = re.search(r'\bMODULE_ID\s*:\s*&str\s*=\s*"([^"]+)"', code)
+            if not mid:
+                continue  # the SDK's own builder (`sdk-rust`), not a module
+            name = re.search(r'Manifest::new\(\s*\w+\s*,\s*"([^"]+)"', code)
+            ui = re.search(r'\bUI_BUNDLE_PATH\s*:\s*&str\s*=\s*"([^"]+)"', code)
+            hooks = re.findall(r'Hook::new\(\s*"([^"]+)"\s*,\s*\[([^\]]*)\]', code)
+            items.append({
+                "id": f"module:{mid.group(1)}",
+                "type": "external-module",
+                "moduleId": mid.group(1),
+                "name": name.group(1) if name else None,
+                "version": None,
+                "moduleClass": None,
+                "minPlatformVersion": None,
+                "permissions": sorted(set(re.findall(r'\.(?:credential|system)\(\s*"([^"]+)"', code))),
+                "webhookHandlerKey": "webhook" if re.search(r"\.webhook\(\)", code) else None,
+                "uiBundlePath": ui.group(1) if ui else None,
+                "actionHandlers": sorted(set(re.findall(r'Action::new\(\s*"([^"]+)"', code))),
+                "collections": sorted(({"name": c, "fieldCount": None} for c in
+                                       set(re.findall(r'CollectionSpec::new\(\s*(\w+)\s*,', code))),
+                                      key=lambda c: c["name"]),
+                "beforeSaveHooks": sorted(f"{target} {' '.join(e.strip().removeprefix('HookEvent::') for e in events.split(','))}"
+                                          for target, events in hooks),
+                "services": sorted(set(re.findall(r"\.(\w+)_service\(", code))),
+                "routes": sorted(set(re.findall(r'Route::new\(\s*"([^"]+)"', code))),
+                "schedules": sorted(set(re.findall(r'\.schedule\(\s*"([^"]+)"', code))),
+                "file": rel,
+                "line": 1,
+            })
     # Compile-time KeltaModule implementations (platform modules and module classes).
     for rel in repo.main_java():
         src = repo.java(rel)
@@ -2070,6 +2105,16 @@ def extract_modules(repo: Repo) -> list[dict]:
 # ---------------------------------------------------------------------------------------------
 # Driver
 # ---------------------------------------------------------------------------------------------
+
+def git_head(root: Path) -> str | None:
+    """HEAD of a git checkout or worktree (`.git` may be a file); None when `root` is not one."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                             capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
+
 
 def normalise(obj):
     if isinstance(obj, dict):
@@ -2138,7 +2183,7 @@ def main(argv: list[str] | None = None) -> int:
             counts_by_type[kind] = count_by(items, "type")
 
     sha_file = root / ".ref-sha"
-    ref_sha = sha_file.read_text().strip() if sha_file.exists() else None
+    ref_sha = sha_file.read_text().strip() if sha_file.exists() else git_head(root)
     meta = {
         "refSha": ref_sha,
         "generator": "gen/extract_backend.py",

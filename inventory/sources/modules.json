@@ -2,7 +2,7 @@
   {
     "id": "module-protocol:beforeSave",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 126,
+    "line": 172,
     "type": "protocol-operation",
     "operationId": "beforeSave",
     "method": "POST",
@@ -14,9 +14,23 @@
     "protocolVersion": "1.0.0-draft"
   },
   {
+    "id": "module-protocol:completeModuleTask",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 459,
+    "type": "protocol-operation",
+    "operationId": "completeModuleTask",
+    "method": "POST",
+    "path": "/api/modules/self/tasks/complete",
+    "tags": [
+      "platform"
+    ],
+    "summary": "Complete a long-running action's task",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
     "id": "module-protocol:executeAction",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 88,
+    "line": 119,
     "type": "protocol-operation",
     "operationId": "executeAction",
     "method": "POST",
@@ -30,7 +44,7 @@
   {
     "id": "module-protocol:getManifest",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 74,
+    "line": 105,
     "type": "protocol-operation",
     "operationId": "getManifest",
     "method": "GET",
@@ -44,7 +58,7 @@
   {
     "id": "module-protocol:health",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 301,
+    "line": 347,
     "type": "protocol-operation",
     "operationId": "health",
     "method": "GET",
@@ -56,9 +70,23 @@
     "protocolVersion": "1.0.0-draft"
   },
   {
+    "id": "module-protocol:heartbeatModuleTask",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 525,
+    "type": "protocol-operation",
+    "operationId": "heartbeatModuleTask",
+    "method": "POST",
+    "path": "/api/modules/self/tasks/heartbeat",
+    "tags": [
+      "platform"
+    ],
+    "summary": "Renew the access token while a task runs",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
     "id": "module-protocol:lifecycle",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 278,
+    "line": 324,
     "type": "protocol-operation",
     "operationId": "lifecycle",
     "method": "POST",
@@ -70,9 +98,23 @@
     "protocolVersion": "1.0.0-draft"
   },
   {
+    "id": "module-protocol:readModuleCredential",
+    "file": "docs/module-protocol/openapi.yaml",
+    "line": 370,
+    "type": "protocol-operation",
+    "operationId": "readModuleCredential",
+    "method": "GET",
+    "path": "/api/modules/self/credentials/{name}",
+    "tags": [
+      "platform"
+    ],
+    "summary": "Read a declared tenant credential",
+    "protocolVersion": "1.0.0-draft"
+  },
+  {
     "id": "module-protocol:receiveEvent",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 154,
+    "line": 200,
     "type": "protocol-operation",
     "operationId": "receiveEvent",
     "method": "POST",
@@ -86,7 +128,7 @@
   {
     "id": "module-protocol:receiveWebhook",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 253,
+    "line": 299,
     "type": "protocol-operation",
     "operationId": "receiveWebhook",
     "method": "POST",
@@ -100,7 +142,7 @@
   {
     "id": "module-protocol:resolveEntitlements",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 177,
+    "line": 223,
     "type": "protocol-operation",
     "operationId": "resolveEntitlements",
     "method": "POST",
@@ -114,7 +156,7 @@
   {
     "id": "module-protocol:routeGet",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 220,
+    "line": 266,
     "type": "protocol-operation",
     "operationId": "routeGet",
     "method": "GET",
@@ -128,7 +170,7 @@
   {
     "id": "module-protocol:routePost",
     "file": "docs/module-protocol/openapi.yaml",
-    "line": 237,
+    "line": 283,
     "type": "protocol-operation",
     "operationId": "routePost",
     "method": "POST",
@@ -221,57 +263,64 @@
   },
   {
     "id": "module:kelta-billing",
-    "file": "kelta-modules/billing/src/main/resources/kelta-module.json",
+    "file": "kelta-modules/billing/src/manifest.rs",
     "line": 1,
-    "type": "runtime-module",
+    "type": "external-module",
     "moduleId": "kelta-billing",
     "name": "Kelta Billing",
-    "version": "1.0.0",
-    "moduleClass": "io.kelta.modules.billing.BillingModule",
-    "minPlatformVersion": "1.0.0",
+    "version": null,
+    "moduleClass": null,
+    "minPlatformVersion": null,
     "permissions": [
-      "MANAGE_BILLING"
+      "VIEW_ALL_DATA",
+      "stripe"
     ],
-    "webhookHandlerKey": "billing:stripe-webhook",
-    "uiBundlePath": "static/ui-bundle.js",
+    "webhookHandlerKey": "webhook",
+    "uiBundlePath": "/ui/kelta-billing.js",
     "actionHandlers": [
-      "billing:create-checkout-session",
-      "billing:create-portal-session",
-      "billing:expire-passes",
-      "billing:list-plans",
-      "billing:me",
-      "billing:resolve-entitlements",
-      "billing:stripe-webhook"
+      "create-checkout-session",
+      "create-portal-session",
+      "expire-passes",
+      "list-plans",
+      "me",
+      "resolve-entitlements"
     ],
     "collections": [
       {
-        "name": "billing_customers",
-        "fieldCount": 3
+        "name": "CUSTOMERS",
+        "fieldCount": null
       },
       {
-        "name": "billing_entitlement_rules",
-        "fieldCount": 6
+        "name": "ENTITLEMENT_RULES",
+        "fieldCount": null
       },
       {
-        "name": "billing_passes",
-        "fieldCount": 7
+        "name": "PASSES",
+        "fieldCount": null
       },
       {
-        "name": "billing_plans",
-        "fieldCount": 10
+        "name": "PLANS",
+        "fieldCount": null
       },
       {
-        "name": "billing_subscriptions",
-        "fieldCount": 8
+        "name": "SUBSCRIPTIONS",
+        "fieldCount": null
       }
     ],
     "beforeSaveHooks": [
-      "MemberEntitlementQuotaHook"
+      "* BeforeCreate"
     ],
     "services": [
-      "BillingModule",
-      "CredentialResolverPort",
-      "EntitlementProvider"
+      "entitlements"
+    ],
+    "routes": [
+      "checkout-sessions",
+      "me",
+      "plans",
+      "portal-sessions"
+    ],
+    "schedules": [
+      "expire-passes"
     ]
   }
 ]

@@ -8,7 +8,7 @@ Python 3.12, stdlib + PyYAML. Reads only; writes `sources/<kind>.json` (sorted b
 sorted, no timestamps) and `sources/_meta_frontend.json` (`refSha` from `<ref>/.ref-sha`, falling
 back to `.git/HEAD` without running git). Two runs on the same ref produce byte-identical files.
 
-Counts below are for the reference snapshot `ef88109646df22b979fea913a0791732a4f6e0df`.
+Counts below are for the reference snapshot `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 
 ## How the extraction works
 
@@ -36,8 +36,8 @@ Every item has `id`, `file` (repo-relative) and `line` (an int, or null for whol
 | i18n | `i18n:` | — | 6 locales |
 | e2e-tests | `e2e:` | ~352 (brief) | 353 declarations, 368 at run time |
 | e2e-specs | `e2e-spec:` | 96 (brief) | 96 |
-| harness-tests | `harness:` | ~59 classes / ~102 tests (brief); "40 scenario classes" (`testing.md`, stale) | 62 classes / 118 tests |
-| router-goldens | `router-golden:` | ~114 (brief) | 114 |
+| harness-tests | `harness:` | ~59 classes / ~102 tests (brief); "40 scenario classes" (`testing.md`, stale) | 66 classes / 127 tests |
+| router-goldens | `router-golden:` | ~114 (brief) | 120 |
 | ci-scripts | `ci-script:` | — | 34 |
 | cli-commands | `cli-command:` | "86 commands" (`_archive/status-history`, stale) | 127 |
 | sdk-exports | `sdk-export:<entry>:` | — | 380 |
@@ -262,7 +262,7 @@ The 8 `none` ids are likely stale selectors or ids built entirely from variables
 - A UI id built only from expressions, such as `` `${prefix}-row` ``, cannot be matched.
 - `template` matches are pattern matches. They prove the UI *can* render the id, not that it does.
 
-### harness-tests (118)
+### harness-tests (127)
 
 **Source:** every `@Test` in `kelta-test-harness/src/test/java`. That is 62 classes: 60 scenario
 classes, `CerbosGeneratedPolicyIT`, and `KeltaStackDbConfigTest`.
@@ -292,11 +292,11 @@ classes, `CerbosGeneratedPolicyIT`, and `KeltaStackDbConfigTest`.
 - `methodAccess` does not follow helper methods. Its `none` means "only calls helpers".
 - Fixtures (`AuthFixture`, `TenantFixture`) do HTTP internally. Their calls are counted as HTTP,
   but SQL inside fixtures is not attributed.
-- The brief's ~102 tests / ~59 classes is below the snapshot's 118 / 62.
+- The brief's ~102 tests / ~59 classes is below the snapshot's 127 / 66.
 
-### router-goldens (114)
+### router-goldens (120)
 
-**Source:** `runtime-core/src/test/resources/router-golden/*.json` (114 files). Each file holds
+**Source:** `runtime-core/src/test/resources/router-golden/*.json` (120 files). Each file holds
 `status`, `headers`, `body` and `calls`.
 
 The files do not record the request, so each one is joined to its
@@ -307,7 +307,7 @@ The files do not record the request, so each one is joined to its
 - `tenantWrapper` (`tenantA`, …);
 - `testLine`.
 
-All 114 map. The item also carries `storageOps` (the `calls[].op` names) and `errorCodes`
+All 120 map. The item also carries `storageOps` (the `calls[].op` names) and `errorCodes`
 (`body.errors[].code`).
 
 **Gap:** a request built in a variable outside the `golden(…)` call would map to null. None does.

@@ -1537,7 +1537,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/metadata.ts",
-    "sourceLine": 255,
+    "sourceLine": 256,
     "summary": "Apply a package file to this tenant (metadata items, then its seed records section)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1558,7 +1558,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/metadata.ts",
-    "sourceLine": 240,
+    "sourceLine": 241,
     "summary": "Preview a package file against this tenant (dry run, no writes): creates, updates with their changed attributes, unchanged counts, conflicts",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1583,7 +1583,7 @@
     "positionals": [],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/metadata.ts",
-    "sourceLine": 191,
+    "sourceLine": 192,
     "summary": "Export this tenant's metadata as a package file",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1789,7 +1789,7 @@
     "positionals": [],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 79,
+    "sourceLine": 80,
     "summary": "Create a global picklist (optionally with initial values)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1810,7 +1810,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 137,
+    "sourceLine": 138,
     "summary": "Delete a global picklist",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1831,7 +1831,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 41,
+    "sourceLine": 42,
     "summary": "Show a global picklist with its values",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1852,7 +1852,7 @@
     "positionals": [],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 13,
+    "sourceLine": 14,
     "summary": "List global picklists",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1878,7 +1878,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 157,
+    "sourceLine": 158,
     "summary": "Add a value to a global picklist",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1899,7 +1899,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 241,
+    "sourceLine": 242,
     "summary": "Deactivate a picklist value (records keep it; new picks cannot use it)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -1926,7 +1926,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/picklists.ts",
-    "sourceLine": 204,
+    "sourceLine": 205,
     "summary": "Update a picklist value by id",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2051,7 +2051,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 529,
+    "sourceLine": 530,
     "summary": "Approve a promotion (a promotion cannot be approved by its creator)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2076,7 +2076,7 @@
     "positionals": [],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 455,
+    "sourceLine": 456,
     "summary": "Create a promotion from a source to a target environment",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2099,7 +2099,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 546,
+    "sourceLine": 547,
     "summary": "Execute a promotion (with --wait, poll until COMPLETED or FAILED)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2120,7 +2120,7 @@
     "positionals": [],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 503,
+    "sourceLine": 504,
     "summary": "Preview the changes a promotion from a source environment would make",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2141,7 +2141,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 592,
+    "sourceLine": 593,
     "summary": "Roll back an executed promotion",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2162,7 +2162,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 579,
+    "sourceLine": 580,
     "summary": "Show a promotion and its item counts",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2437,7 +2437,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 441,
+    "sourceLine": 442,
     "summary": "Delete a sandbox environment (archives it; decommissions the backing tenant)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2456,7 +2456,7 @@
     "positionals": [],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 388,
+    "sourceLine": 389,
     "summary": "List environments",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2477,7 +2477,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 427,
+    "sourceLine": 428,
     "summary": "Refresh a sandbox environment from its source (an --empty sandbox is refused with 409)",
     "summaryMismatch": false,
     "viaFactory": false
@@ -2500,7 +2500,7 @@
     ],
     "requiresAuth": true,
     "sourceFile": "kelta-web/packages/cli/src/commands/environments.ts",
-    "sourceLine": 409,
+    "sourceLine": 410,
     "summary": "Show environment status (with --wait, poll until ACTIVE or FAILED)",
     "summaryMismatch": false,
     "viaFactory": false

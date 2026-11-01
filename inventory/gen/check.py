@@ -3,8 +3,9 @@
 
 Usage (from the kn-dev root):
 
-    python3 inventory/gen/check.py            # draft mode: rule-3 gaps are warnings
-    python3 inventory/gen/check.py --strict   # Phase 0 gate: rule-3 gaps are errors
+    python3 inventory/gen/check.py              # draft mode: rule-3 gaps are warnings
+    python3 inventory/gen/check.py --reviewed   # inventory decided: every row reviewed, rule 3 met
+    python3 inventory/gen/check.py --strict     # Phase 0 gate: reviewed, and a planned suite no longer counts
     python3 inventory/gen/check.py --no-report
 
 Joins `inventory/features.yaml` with `inventory/sources/*.json` and applies the check rules
@@ -14,8 +15,15 @@ in `inventory/README.md`:
    warning).
 2. Every row has a decision; `drop`, `later` and `change` rows have a `why`.
 3. Every `port` / `change` row has at least one test, or a notes line starting with
-   `untestable:` saying why it cannot be tested black-box (warning; error with --strict).
+   `untestable:` saying why it cannot be tested black-box, or a notes line starting with
+   `planned: <suite>/` naming the kn-acceptance suite that will cover it (warning; error with
+   --reviewed; with --strict a planned suite no longer counts).
 4. `usage` holds aggregate counts only (null or a non-negative integer per allowed key).
+5. With --reviewed or --strict, every row has `decisionSource: reviewed`.
+
+Tests may name kn-acceptance tests (`kn-acc:<suite>/<path>`), read from each suite README's
+"Inventory rows" table by `extract_acceptance.py`. A table that names an unknown row is an
+error; a table row the named feature row does not list under `tests` is a warning.
 
 It also rejects malformed rows, `owns` / `tests` patterns that match nothing, test ids of a
 non-test kind, and identifiers (emails, UUIDs) anywhere in the file.
@@ -25,7 +33,8 @@ characters (including `/`, spaces and `:`). No other character is special, so id
 `ui-route:/:tenantSlug/app [index]` are written as-is.
 
 Notes conventions: a line starting with `finding:` is collected into the "Findings in today's
-Kelta" section of the report; a line starting with `untestable:` satisfies rule 3.
+Kelta" section of the report; a line starting with `untestable:` satisfies rule 3; a line
+`planned: <suite>/ — <what the test checks>` satisfies rule 3 until the Phase 0 gate.
 
 Python 3.12 + PyYAML. Exit status 1 when there is at least one error, else 0.
 """
@@ -59,7 +68,11 @@ OWNED_KINDS = [
     "mcp-tools",
     "cli-commands",
 ]
-TEST_KINDS = ["e2e-tests", "e2e-specs", "harness-tests", "router-goldens", "ci-scripts"]
+TEST_KINDS = ["e2e-tests", "e2e-specs", "harness-tests", "router-goldens", "ci-scripts", "acceptance-tests"]
+OPTIONAL_KINDS = {"acceptance-tests"}  # absent until kn-acceptance suites record their rows
+SUITES = ["api", "authz", "identity", "platform", "modules", "ui", "scripts", "migration",
+          "metadata-contract", "ui-runtime"]  # kn-acceptance suites (ROADMAP → Acceptance oracle)
+PLANNED_RE = re.compile(r"^planned:\s*([a-z-]+)/(?:\s|$)")
 
 AREAS = [
     "core.metadata", "core.settings", "core.storage", "core.query", "core.formula",
@@ -129,7 +142,7 @@ def load_sources() -> Sources:
     src.all_ids = sorted(src.kind_of)
     src.doc_files = {src.items[i]["file"] for i in src.by_kind.get("docs", [])}
     for kind in OWNED_KINDS + TEST_KINDS:
-        if kind not in src.by_kind:
+        if kind not in src.by_kind and kind not in OPTIONAL_KINDS:
             src.errors.append(f"source kind `{kind}` is missing from {SOURCES}")
     return src
 
@@ -177,6 +190,7 @@ class Row:
     test_ids: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))  # kind -> ids
     findings: list[str] = field(default_factory=list)
     untestable: str | None = None
+    planned: list[str] = field(default_factory=list)  # kn-acceptance suites named by `planned:`
 
     @property
     def id(self) -> str:
@@ -221,6 +235,7 @@ class Result:
     doubly: dict[str, list[tuple[str, list[str]]]] = field(default_factory=dict)
     untested: list[Row] = field(default_factory=list)
     untestable: list[Row] = field(default_factory=list)
+    planned: list[Row] = field(default_factory=list)
 
 
 def notes_lines(notes) -> list[str]:
@@ -229,7 +244,8 @@ def notes_lines(notes) -> list[str]:
     return [line.strip() for line in str(notes).splitlines() if line.strip()]
 
 
-def check(rows_raw, src: Sources, strict: bool, text: str) -> tuple[list[Row], Result]:
+def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = False) -> tuple[list[Row], Result]:
+    reviewed = reviewed or strict
     res = Result()
     res.errors.extend(src.errors)
     matcher = Matcher(src.all_ids)
@@ -281,6 +297,8 @@ def check(rows_raw, src: Sources, strict: bool, text: str) -> tuple[list[Row], R
             res.errors.append(f"{where}: decision must be one of {DECISIONS} (got {decision!r})")
         if raw.get("decisionSource") not in DECISION_SOURCES:
             res.errors.append(f"{where}: decisionSource must be one of {sorted(DECISION_SOURCES)}")
+        elif reviewed and raw.get("decisionSource") != "reviewed":
+            res.errors.append(f"{where}: decision not reviewed yet (decisionSource: {raw.get('decisionSource')})")
         if decision in ("drop", "later", "change") and not str(raw.get("why") or "").strip():
             res.errors.append(f"{where}: `{decision}` needs a why")
         if raw.get("status") not in STATUSES:
@@ -375,6 +393,12 @@ def check(rows_raw, src: Sources, strict: bool, text: str) -> tuple[list[Row], R
                 row.findings.append(line.split(":", 1)[1].strip())
             elif low.startswith("untestable:"):
                 row.untestable = line.split(":", 1)[1].strip()
+            elif low.startswith("planned:"):
+                m = PLANNED_RE.match(low)
+                if not m or m.group(1) not in SUITES:
+                    res.errors.append(f"{where}: `{line}` must start `planned: <suite>/`, suite one of {SUITES}")
+                else:
+                    row.planned.append(m.group(1))
 
         # --- status vs owned status rows
         status_rows = row.owned.get("status-rows", [])
@@ -389,6 +413,8 @@ def check(rows_raw, src: Sources, strict: bool, text: str) -> tuple[list[Row], R
         if row.needs_test and not row.tested:
             if row.untestable:
                 res.untestable.append(row)
+            elif row.planned and not strict:
+                res.planned.append(row)
             else:
                 res.untested.append(row)
 
@@ -408,9 +434,21 @@ def check(rows_raw, src: Sources, strict: bool, text: str) -> tuple[list[Row], R
         if status_id not in referenced_status:
             res.warnings.append(f"status.md row `{status_id}` is referenced by no feature row")
 
+    # kn-acceptance tables: every named row exists and lists the test
+    by_row = {r.id: r for r in rows}
+    for test_id in src.by_kind.get("acceptance-tests", []):
+        for rid in src.items[test_id].get("rows") or []:
+            row = by_row.get(rid)
+            if row is None:
+                res.errors.append(f"acceptance test `{test_id}` names unknown row `{rid}`")
+            elif test_id not in row.test_ids.get("acceptance-tests", []):
+                res.warnings.append(f"acceptance test `{test_id}` names row `{rid}`, whose tests do not list it "
+                                    "(extract_acceptance.py --sync-features)")
+
     for row in res.untested:
-        message = f"row `{row.id}` ({row.decision}) has no test and no `untestable:` reason"
-        (res.errors if strict else res.warnings).append(message)
+        message = (f"row `{row.id}` ({row.decision}) has no test and no `untestable:` reason"
+                   + ("" if strict or row.planned else " or `planned:` suite"))
+        (res.errors if reviewed else res.warnings).append(message)
 
     return rows, res
 
@@ -431,7 +469,7 @@ def short(text: str, limit: int = 140) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def write_report(rows: list[Row], res: Result, src: Sources, strict: bool) -> str:
+def write_report(rows: list[Row], res: Result, src: Sources, strict: bool, reviewed: bool = False) -> str:
     out: list[str] = []
     w = out.append
     ref = {k: v.get("refSha") for k, v in src.meta.items()}
@@ -444,8 +482,9 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool) -> st
     w("Generated by `inventory/gen/check.py` from `inventory/features.yaml` and "
       "`inventory/sources/`. Do not edit by hand; rerun the checker.")
     w("")
-    w(f"- Reference SHA: backend `{ref.get('_meta_backend')}`, frontend `{ref.get('_meta_frontend')}`")
-    w(f"- Mode: {'strict (Phase 0 gate)' if strict else 'draft'} · "
+    w(f"- Reference SHA: backend `{ref.get('_meta_backend')}`, frontend `{ref.get('_meta_frontend')}`"
+      + (f" · kn-acceptance `{ref.get('_meta_acceptance')}`" if "_meta_acceptance" in ref else ""))
+    w(f"- Mode: {'strict (Phase 0 gate)' if strict else 'reviewed' if reviewed else 'draft'} · "
       f"result: **{'FAIL' if res.errors else 'PASS'}** — {len(res.errors)} errors, {len(res.warnings)} warnings")
     w("")
 
@@ -457,7 +496,8 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool) -> st
           str(r.raw.get('decisionSource')) for r in rows).items())))
     w("- Status: " + ", ".join(f"{s} {Counter(r.status for r in rows).get(s, 0)}" for s in STATUSES))
     w(f"- Test coverage: **{len(tested)} / {len(needs)} port/change rows ({pct(len(tested), len(needs))})** "
-      f"have at least one test; {len(res.untestable)} more state why they cannot be tested black-box")
+      f"have at least one test; {len(res.untestable)} more state why they cannot be tested black-box; "
+      f"{len(res.planned)} name the kn-acceptance suite that will cover them; {len(res.untested)} have none of these")
     w("")
     w("| Owned kind | Items | Owned | Unowned | Doubly owned |")
     w("|---|---:|---:|---:|---:|")
@@ -550,14 +590,24 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool) -> st
 
     w("## Oracle-hardening backlog")
     w("")
-    w(f"`port` / `change` rows with no linked test ({len(res.untested)}). Each needs a `kn-acceptance` "
-      "test that passes on today's Kelta, or an `untestable:` reason, before the Phase 0 gate "
-      "(`check.py --strict`).")
+    backlog = res.untested + res.planned
+    w(f"`port` / `change` rows with no linked test ({len(backlog)}: {len(res.planned)} with a planned "
+      f"suite, {len(res.untested)} with none). Each needs a `kn-acceptance` test that passes on today's "
+      "Kelta, or an `untestable:` reason, before the Phase 0 gate (`check.py --strict`).")
     w("")
-    w("| Row | Area | Phase | Status | Owned endpoints | Owned UI routes |")
-    w("|---|---|---:|---|---:|---:|")
-    for r in sorted(res.untested, key=lambda r: (str(r.phase), r.area, r.id)):
-        w(f"| `{r.id}` | {r.area} | {r.phase} | {r.status} | {len(r.owned.get('endpoints', []))} | "
+    suites = Counter(s for r in res.planned for s in r.planned)
+    if suites:
+        w("| Planned suite | Rows |")
+        w("|---|---:|")
+        for suite in SUITES:
+            if suites.get(suite):
+                w(f"| `{suite}/` | {suites[suite]} |")
+        w("")
+    w("| Row | Area | Phase | Status | Planned suite | Owned endpoints | Owned UI routes |")
+    w("|---|---|---:|---|---|---:|---:|")
+    for r in sorted(backlog, key=lambda r: (str(r.phase), r.area, r.id)):
+        planned = ", ".join(f"`{p}/`" for p in r.planned) or "—"
+        w(f"| `{r.id}` | {r.area} | {r.phase} | {r.status} | {planned} | {len(r.owned.get('endpoints', []))} | "
           f"{len(r.owned.get('ui-routes', []))} |")
     w("")
     w(f"Rows that state why they cannot be tested black-box ({len(res.untestable)}):")
@@ -639,7 +689,10 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool) -> st
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--strict", action="store_true", help="treat rule-3 gaps (untested rows) as errors")
+    parser.add_argument("--reviewed", action="store_true",
+                        help="inventory decided: every row reviewed; rule-3 gaps (no test, reason or planned suite) are errors")
+    parser.add_argument("--strict", action="store_true",
+                        help="Phase 0 gate: --reviewed, and a planned suite no longer satisfies rule 3")
     parser.add_argument("--no-report", action="store_true", help="do not write REPORT.md")
     parser.add_argument("--quiet", action="store_true", help="print only the summary line")
     args = parser.parse_args()
@@ -655,9 +708,9 @@ def main() -> int:
         print(f"error: features.yaml does not parse: {exc}", file=sys.stderr)
         return 1
 
-    rows, res = check(rows_raw, src, args.strict, text)
+    rows, res = check(rows_raw, src, args.strict, text, args.reviewed)
     if not args.no_report:
-        REPORT.write_text(write_report(rows, res, src, args.strict))
+        REPORT.write_text(write_report(rows, res, src, args.strict, args.reviewed))
 
     if not args.quiet:
         for message in res.errors:

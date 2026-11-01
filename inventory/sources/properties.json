@@ -2660,7 +2660,7 @@
   {
     "id": "property:worker:kelta.alerts.webhook-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 149,
+    "line": 141,
     "service": "worker",
     "profile": null,
     "key": "kelta.alerts.webhook-url",
@@ -2815,7 +2815,7 @@
   {
     "id": "property:worker:kelta.auth.internal-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 128,
+    "line": 120,
     "service": "worker",
     "profile": null,
     "key": "kelta.auth.internal-url",
@@ -2828,14 +2828,14 @@
     "propertyRefs": [],
     "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleAccessTokenService.java:55 (@Value)",
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleAccessTokenService.java:69 (@Value)",
       "kelta-worker/src/main/java/io/kelta/worker/service/AuthSessionRevocationClient.java:49 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.auth.issuer-uri",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 123,
+    "line": 115,
     "service": "worker",
     "profile": null,
     "key": "kelta.auth.issuer-uri",
@@ -2928,7 +2928,7 @@
   {
     "id": "property:worker:kelta.campaigns.batch-size",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 266,
+    "line": 272,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.batch-size",
@@ -2945,7 +2945,7 @@
   {
     "id": "property:worker:kelta.campaigns.daily-send-limit",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 270,
+    "line": 276,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.daily-send-limit",
@@ -2962,7 +2962,7 @@
   {
     "id": "property:worker:kelta.campaigns.poll-interval-ms",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 265,
+    "line": 271,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.poll-interval-ms",
@@ -2981,7 +2981,7 @@
   {
     "id": "property:worker:kelta.campaigns.runner-enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 264,
+    "line": 270,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.runner-enabled",
@@ -3000,7 +3000,7 @@
   {
     "id": "property:worker:kelta.campaigns.send-rate-per-second",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 268,
+    "line": 274,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.send-rate-per-second",
@@ -3017,7 +3017,7 @@
   {
     "id": "property:worker:kelta.campaigns.tracking-base-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 272,
+    "line": 278,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.tracking-base-url",
@@ -3035,7 +3035,7 @@
   {
     "id": "property:worker:kelta.campaigns.tracking-secret",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 274,
+    "line": 280,
     "service": "worker",
     "profile": null,
     "key": "kelta.campaigns.tracking-secret",
@@ -3120,7 +3120,7 @@
   {
     "id": "property:worker:kelta.email.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 262,
+    "line": 268,
     "service": "worker",
     "profile": null,
     "key": "kelta.email.enabled",
@@ -3144,7 +3144,7 @@
   {
     "id": "property:worker:kelta.email.from-address",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 260,
+    "line": 266,
     "service": "worker",
     "profile": null,
     "key": "kelta.email.from-address",
@@ -3164,7 +3164,7 @@
   {
     "id": "property:worker:kelta.email.from-name",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 261,
+    "line": 267,
     "service": "worker",
     "profile": null,
     "key": "kelta.email.from-name",
@@ -3184,7 +3184,7 @@
   {
     "id": "property:worker:kelta.encryption.key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 110,
+    "line": 102,
     "service": "worker",
     "profile": null,
     "key": "kelta.encryption.key",
@@ -3214,7 +3214,7 @@
   {
     "id": "property:worker:kelta.encryption.required",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 113,
+    "line": 105,
     "service": "worker",
     "profile": null,
     "key": "kelta.encryption.required",
@@ -3231,7 +3231,7 @@
   {
     "id": "property:worker:kelta.external-base-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 135,
+    "line": 127,
     "service": "worker",
     "profile": null,
     "key": "kelta.external-base-url",
@@ -3270,7 +3270,7 @@
   {
     "id": "property:worker:kelta.flow.executor.pool-size",
     "file": "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java",
-    "line": 106,
+    "line": 112,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.executor.pool-size",
@@ -3281,13 +3281,32 @@
     "propertyRefs": [],
     "declaredIn": "java-only",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:106 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:112 (@Value)"
+    ]
+  },
+  {
+    "id": "property:worker:kelta.flow.resume.claim-lease-seconds",
+    "file": "kelta-worker/src/main/resources/application.yml",
+    "line": 200,
+    "service": "worker",
+    "profile": null,
+    "key": "kelta.flow.resume.claim-lease-seconds",
+    "namespace": "kelta",
+    "rawValue": "${KELTA_FLOW_RESUME_CLAIM_LEASE_SECONDS:300}",
+    "default": "300",
+    "envVars": [
+      "KELTA_FLOW_RESUME_CLAIM_LEASE_SECONDS"
+    ],
+    "propertyRefs": [],
+    "declaredIn": "config-file",
+    "javaRefs": [
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:54 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.flow.resume.enabled",
     "file": "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java",
-    "line": 32,
+    "line": 41,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.resume.enabled",
@@ -3298,13 +3317,13 @@
     "propertyRefs": [],
     "declaredIn": "java-only",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:32 (@ConditionalOnProperty)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:41 (@ConditionalOnProperty)"
     ]
   },
   {
     "id": "property:worker:kelta.flow.resume.poll-interval-ms",
     "file": "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java",
-    "line": 49,
+    "line": 65,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.resume.poll-interval-ms",
@@ -3315,13 +3334,13 @@
     "propertyRefs": [],
     "declaredIn": "java-only",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:49 (placeholder)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:65 (placeholder)"
     ]
   },
   {
     "id": "property:worker:kelta.flow.retention.batch-size",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 209,
+    "line": 215,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.retention.batch-size",
@@ -3340,7 +3359,7 @@
   {
     "id": "property:worker:kelta.flow.retention.dry-run",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 207,
+    "line": 213,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.retention.dry-run",
@@ -3359,7 +3378,7 @@
   {
     "id": "property:worker:kelta.flow.retention.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 206,
+    "line": 212,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.retention.enabled",
@@ -3378,7 +3397,7 @@
   {
     "id": "property:worker:kelta.flow.retention.max-age-days",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 208,
+    "line": 214,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.retention.max-age-days",
@@ -3397,7 +3416,7 @@
   {
     "id": "property:worker:kelta.flow.retention.max-batches",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 213,
+    "line": 219,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.retention.max-batches",
@@ -3416,7 +3435,7 @@
   {
     "id": "property:worker:kelta.flow.retention.poll-interval-ms",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 214,
+    "line": 220,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.retention.poll-interval-ms",
@@ -3435,7 +3454,7 @@
   {
     "id": "property:worker:kelta.flow.stale-running-hours",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 225,
+    "line": 231,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.stale-running-hours",
@@ -3454,7 +3473,7 @@
   {
     "id": "property:worker:kelta.flow.step-log.max-snapshot-bytes",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 233,
+    "line": 239,
     "service": "worker",
     "profile": null,
     "key": "kelta.flow.step-log.max-snapshot-bytes",
@@ -3497,7 +3516,7 @@
   {
     "id": "property:worker:kelta.internal.token",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 276,
+    "line": 282,
     "service": "worker",
     "profile": null,
     "key": "kelta.internal.token",
@@ -3518,7 +3537,7 @@
   {
     "id": "property:worker:kelta.loki.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 296,
+    "line": 302,
     "service": "worker",
     "profile": null,
     "key": "kelta.loki.url",
@@ -3537,7 +3556,7 @@
   {
     "id": "property:worker:kelta.mailbox.app-base-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 351,
+    "line": 357,
     "service": "worker",
     "profile": null,
     "key": "kelta.mailbox.app-base-url",
@@ -3745,7 +3764,7 @@
   {
     "id": "property:worker:kelta.mailbox.verp-secret",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 347,
+    "line": 353,
     "service": "worker",
     "profile": null,
     "key": "kelta.mailbox.verp-secret",
@@ -3764,7 +3783,7 @@
   {
     "id": "property:worker:kelta.mimir.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 298,
+    "line": 304,
     "service": "worker",
     "profile": null,
     "key": "kelta.mimir.url",
@@ -3783,7 +3802,7 @@
   {
     "id": "property:worker:kelta.modules.allowed-hosts",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 92,
+    "line": 80,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.allowed-hosts",
@@ -3796,13 +3815,32 @@
     "propertyRefs": [],
     "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:194 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:93 (@Value)"
+    ]
+  },
+  {
+    "id": "property:worker:kelta.modules.external.async-action-max-duration-seconds",
+    "file": "kelta-worker/src/main/resources/application.yml",
+    "line": 94,
+    "service": "worker",
+    "profile": null,
+    "key": "kelta.modules.external.async-action-max-duration-seconds",
+    "namespace": "kelta",
+    "rawValue": "${KELTA_MODULES_EXTERNAL_ASYNC_ACTION_MAX_DURATION_SECONDS:86400}",
+    "default": "86400",
+    "envVars": [
+      "KELTA_MODULES_EXTERNAL_ASYNC_ACTION_MAX_DURATION_SECONDS"
+    ],
+    "propertyRefs": [],
+    "declaredIn": "config-file",
+    "javaRefs": [
+      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:197 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.modules.external.event-backoff",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 102,
+    "line": 90,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.external.event-backoff",
@@ -3815,13 +3853,13 @@
     "propertyRefs": [],
     "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:315 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:254 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.modules.external.reconcile-enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 97,
+    "line": 85,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.external.reconcile-enabled",
@@ -3840,7 +3878,7 @@
   {
     "id": "property:worker:kelta.modules.external.reconcile-interval-ms",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 98,
+    "line": 86,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.external.reconcile-interval-ms",
@@ -3860,7 +3898,7 @@
   {
     "id": "property:worker:kelta.modules.issuer",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 87,
+    "line": 75,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.issuer",
@@ -3874,109 +3912,13 @@
     "propertyRefs": [],
     "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleAssertionSigner.java:109 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.load-retry.enabled",
-    "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 74,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.load-retry.enabled",
-    "namespace": "kelta",
-    "rawValue": "${KELTA_MODULES_LOAD_RETRY_ENABLED:true}",
-    "default": "true",
-    "envVars": [
-      "KELTA_MODULES_LOAD_RETRY_ENABLED"
-    ],
-    "propertyRefs": [],
-    "declaredIn": "config-file",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleLoadRetryScheduler.java:34 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.load-retry.escalate-after-attempts",
-    "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 78,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.load-retry.escalate-after-attempts",
-    "namespace": "kelta",
-    "rawValue": "${KELTA_MODULES_LOAD_RETRY_ESCALATE_AFTER_ATTEMPTS:8}",
-    "default": "8",
-    "envVars": [
-      "KELTA_MODULES_LOAD_RETRY_ESCALATE_AFTER_ATTEMPTS"
-    ],
-    "propertyRefs": [],
-    "declaredIn": "config-file",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:150 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.load-retry.initial-backoff-ms",
-    "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 76,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.load-retry.initial-backoff-ms",
-    "namespace": "kelta",
-    "rawValue": "${KELTA_MODULES_LOAD_RETRY_INITIAL_BACKOFF_MS:30000}",
-    "default": "30000",
-    "envVars": [
-      "KELTA_MODULES_LOAD_RETRY_INITIAL_BACKOFF_MS"
-    ],
-    "propertyRefs": [],
-    "declaredIn": "config-file",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:146 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.load-retry.max-backoff-ms",
-    "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 77,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.load-retry.max-backoff-ms",
-    "namespace": "kelta",
-    "rawValue": "${KELTA_MODULES_LOAD_RETRY_MAX_BACKOFF_MS:600000}",
-    "default": "600000",
-    "envVars": [
-      "KELTA_MODULES_LOAD_RETRY_MAX_BACKOFF_MS"
-    ],
-    "propertyRefs": [],
-    "declaredIn": "config-file",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:148 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.load-retry.poll-interval-ms",
-    "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 75,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.load-retry.poll-interval-ms",
-    "namespace": "kelta",
-    "rawValue": "${KELTA_MODULES_LOAD_RETRY_POLL_INTERVAL_MS:15000}",
-    "default": "15000",
-    "envVars": [
-      "KELTA_MODULES_LOAD_RETRY_POLL_INTERVAL_MS"
-    ],
-    "propertyRefs": [],
-    "declaredIn": "config-file",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleLoadRetryScheduler.java:44 (placeholder)",
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleLoadRetryScheduler.java:45 (placeholder)"
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleAssertionSigner.java:123 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.modules.platform-signing-key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 84,
+    "line": 72,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.platform-signing-key",
@@ -3989,13 +3931,13 @@
     "propertyRefs": [],
     "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleAssertionSigner.java:108 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleAssertionSigner.java:122 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.modules.runtime.enabled",
     "file": "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java",
-    "line": 81,
+    "line": 66,
     "service": "worker",
     "profile": null,
     "key": "kelta.modules.runtime.enabled",
@@ -4006,83 +3948,14 @@
     "propertyRefs": [],
     "declaredIn": "java-only",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:81 (@ConditionalOnProperty)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.signing.algorithm",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java",
-    "line": 72,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.signing.algorithm",
-    "namespace": "kelta",
-    "rawValue": null,
-    "default": "Ed25519",
-    "envVars": [],
-    "propertyRefs": [],
-    "declaredIn": "java-only",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java:72 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.signing.public-key",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java",
-    "line": 71,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.signing.public-key",
-    "namespace": "kelta",
-    "rawValue": null,
-    "default": "",
-    "envVars": [],
-    "propertyRefs": [],
-    "declaredIn": "java-only",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java:71 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.signing.required",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java",
-    "line": 73,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.signing.required",
-    "namespace": "kelta",
-    "rawValue": null,
-    "default": "false",
-    "envVars": [],
-    "propertyRefs": [],
-    "declaredIn": "java-only",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleSignatureVerifier.java:73 (@Value)"
-    ]
-  },
-  {
-    "id": "property:worker:kelta.modules.stub-mode",
-    "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 66,
-    "service": "worker",
-    "profile": null,
-    "key": "kelta.modules.stub-mode",
-    "namespace": "kelta",
-    "rawValue": "${KELTA_MODULES_STUB_MODE:false}",
-    "default": "false",
-    "envVars": [
-      "KELTA_MODULES_STUB_MODE"
-    ],
-    "propertyRefs": [],
-    "declaredIn": "config-file",
-    "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:144 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/ModuleConfig.java:66 (@ConditionalOnProperty)",
+      "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java:56 (@ConditionalOnProperty)"
     ]
   },
   {
     "id": "property:worker:kelta.nats.connection-name",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 342,
+    "line": 348,
     "service": "worker",
     "profile": null,
     "key": "kelta.nats.connection-name",
@@ -4097,7 +3970,7 @@
   {
     "id": "property:worker:kelta.nats.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 341,
+    "line": 347,
     "service": "worker",
     "profile": null,
     "key": "kelta.nats.url",
@@ -4114,7 +3987,7 @@
   {
     "id": "property:worker:kelta.observability.request-logging.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 301,
+    "line": 307,
     "service": "worker",
     "profile": null,
     "key": "kelta.observability.request-logging.enabled",
@@ -4133,7 +4006,7 @@
   {
     "id": "property:worker:kelta.observability.request-logging.exclude-paths",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 305,
+    "line": 311,
     "service": "worker",
     "profile": null,
     "key": "kelta.observability.request-logging.exclude-paths",
@@ -4148,7 +4021,7 @@
   {
     "id": "property:worker:kelta.observability.request-logging.max-body-size",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 302,
+    "line": 308,
     "service": "worker",
     "profile": null,
     "key": "kelta.observability.request-logging.max-body-size",
@@ -4165,7 +4038,7 @@
   {
     "id": "property:worker:kelta.observability.request-logging.sensitive-body-fields",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 304,
+    "line": 310,
     "service": "worker",
     "profile": null,
     "key": "kelta.observability.request-logging.sensitive-body-fields",
@@ -4180,7 +4053,7 @@
   {
     "id": "property:worker:kelta.observability.request-logging.sensitive-headers",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 303,
+    "line": 309,
     "service": "worker",
     "profile": null,
     "key": "kelta.observability.request-logging.sensitive-headers",
@@ -4212,7 +4085,7 @@
   {
     "id": "property:worker:kelta.outbound.allowed-private-cidrs",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 121,
+    "line": 113,
     "service": "worker",
     "profile": null,
     "key": "kelta.outbound.allowed-private-cidrs",
@@ -4231,7 +4104,7 @@
   {
     "id": "property:worker:kelta.platform.version",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 106,
+    "line": 98,
     "service": "worker",
     "profile": null,
     "key": "kelta.platform.version",
@@ -4439,7 +4312,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.batch-size",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 254,
+    "line": 260,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.batch-size",
@@ -4458,7 +4331,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.dry-run",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 244,
+    "line": 250,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.dry-run",
@@ -4477,7 +4350,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 243,
+    "line": 249,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.enabled",
@@ -4496,7 +4369,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.max-age-days",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 249,
+    "line": 255,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.max-age-days",
@@ -4515,7 +4388,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.max-batches",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 257,
+    "line": 263,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.max-batches",
@@ -4534,7 +4407,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.max-versions-per-record",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 253,
+    "line": 259,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.max-versions-per-record",
@@ -4553,7 +4426,7 @@
   {
     "id": "property:worker:kelta.record-version.retention.poll-interval-ms",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 258,
+    "line": 264,
     "service": "worker",
     "profile": null,
     "key": "kelta.record-version.retention.poll-interval-ms",
@@ -4572,7 +4445,7 @@
   {
     "id": "property:worker:kelta.scheduler.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 291,
+    "line": 297,
     "service": "worker",
     "profile": null,
     "key": "kelta.scheduler.enabled",
@@ -4591,7 +4464,7 @@
   {
     "id": "property:worker:kelta.scheduler.poll-interval-ms",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 292,
+    "line": 298,
     "service": "worker",
     "profile": null,
     "key": "kelta.scheduler.poll-interval-ms",
@@ -4610,7 +4483,7 @@
   {
     "id": "property:worker:kelta.scim.public-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 144,
+    "line": 136,
     "service": "worker",
     "profile": null,
     "key": "kelta.scim.public-url",
@@ -4630,7 +4503,7 @@
   {
     "id": "property:worker:kelta.script.timeout-seconds",
     "file": "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java",
-    "line": 177,
+    "line": 185,
     "service": "worker",
     "profile": null,
     "key": "kelta.script.timeout-seconds",
@@ -4641,13 +4514,13 @@
     "propertyRefs": [],
     "declaredIn": "java-only",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:177 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:185 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.security.user-revocation-ttl",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 134,
+    "line": 126,
     "service": "worker",
     "profile": null,
     "key": "kelta.security.user-revocation-ttl",
@@ -4717,7 +4590,7 @@
   {
     "id": "property:worker:kelta.sms.provider",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 154,
+    "line": 146,
     "service": "worker",
     "profile": null,
     "key": "kelta.sms.provider",
@@ -4737,7 +4610,7 @@
   {
     "id": "property:worker:kelta.sms.twilio.account-sid",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 156,
+    "line": 148,
     "service": "worker",
     "profile": null,
     "key": "kelta.sms.twilio.account-sid",
@@ -4756,7 +4629,7 @@
   {
     "id": "property:worker:kelta.sms.twilio.auth-token",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 160,
+    "line": 152,
     "service": "worker",
     "profile": null,
     "key": "kelta.sms.twilio.auth-token",
@@ -4775,7 +4648,7 @@
   {
     "id": "property:worker:kelta.sms.twilio.from-number",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 161,
+    "line": 153,
     "service": "worker",
     "profile": null,
     "key": "kelta.sms.twilio.from-number",
@@ -4794,7 +4667,7 @@
   {
     "id": "property:worker:kelta.sms.twilio.key-sid",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 159,
+    "line": 151,
     "service": "worker",
     "profile": null,
     "key": "kelta.sms.twilio.key-sid",
@@ -4813,7 +4686,7 @@
   {
     "id": "property:worker:kelta.storage.media.access-key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 335,
+    "line": 341,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.access-key",
@@ -4834,7 +4707,7 @@
   {
     "id": "property:worker:kelta.storage.media.bucket",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 334,
+    "line": 340,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.bucket",
@@ -4853,7 +4726,7 @@
   {
     "id": "property:worker:kelta.storage.media.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 330,
+    "line": 336,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.enabled",
@@ -4872,7 +4745,7 @@
   {
     "id": "property:worker:kelta.storage.media.endpoint",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 331,
+    "line": 337,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.endpoint",
@@ -4893,7 +4766,7 @@
   {
     "id": "property:worker:kelta.storage.media.max-file-size",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 338,
+    "line": 344,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.max-file-size",
@@ -4912,7 +4785,7 @@
   {
     "id": "property:worker:kelta.storage.media.presigned-url-expiry-minutes",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 339,
+    "line": 345,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.presigned-url-expiry-minutes",
@@ -4931,7 +4804,7 @@
   {
     "id": "property:worker:kelta.storage.media.public-endpoint",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 332,
+    "line": 338,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.public-endpoint",
@@ -4952,7 +4825,7 @@
   {
     "id": "property:worker:kelta.storage.media.region",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 333,
+    "line": 339,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.region",
@@ -4973,7 +4846,7 @@
   {
     "id": "property:worker:kelta.storage.media.secret-key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 336,
+    "line": 342,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.media.secret-key",
@@ -4994,7 +4867,7 @@
   {
     "id": "property:worker:kelta.storage.mode",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 307,
+    "line": 313,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.mode",
@@ -5026,7 +4899,7 @@
   {
     "id": "property:worker:kelta.storage.s3.access-key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 320,
+    "line": 326,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.access-key",
@@ -5043,7 +4916,7 @@
   {
     "id": "property:worker:kelta.storage.s3.bucket",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 319,
+    "line": 325,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.bucket",
@@ -5060,7 +4933,7 @@
   {
     "id": "property:worker:kelta.storage.s3.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 315,
+    "line": 321,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.enabled",
@@ -5077,7 +4950,7 @@
   {
     "id": "property:worker:kelta.storage.s3.endpoint",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 316,
+    "line": 322,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.endpoint",
@@ -5094,7 +4967,7 @@
   {
     "id": "property:worker:kelta.storage.s3.presigned-url-expiry-minutes",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 322,
+    "line": 328,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.presigned-url-expiry-minutes",
@@ -5111,7 +4984,7 @@
   {
     "id": "property:worker:kelta.storage.s3.public-endpoint",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 317,
+    "line": 323,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.public-endpoint",
@@ -5128,7 +5001,7 @@
   {
     "id": "property:worker:kelta.storage.s3.region",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 318,
+    "line": 324,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.region",
@@ -5145,7 +5018,7 @@
   {
     "id": "property:worker:kelta.storage.s3.secret-key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 321,
+    "line": 327,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.s3.secret-key",
@@ -5162,7 +5035,7 @@
   {
     "id": "property:worker:kelta.storage.schema-bootstrap.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 313,
+    "line": 319,
     "service": "worker",
     "profile": null,
     "key": "kelta.storage.schema-bootstrap.enabled",
@@ -5181,7 +5054,7 @@
   {
     "id": "property:worker:kelta.superset.admin-password",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 193,
+    "line": 192,
     "service": "worker",
     "profile": null,
     "key": "kelta.superset.admin-password",
@@ -5200,7 +5073,7 @@
   {
     "id": "property:worker:kelta.superset.admin-username",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 192,
+    "line": 191,
     "service": "worker",
     "profile": null,
     "key": "kelta.superset.admin-username",
@@ -5219,7 +5092,7 @@
   {
     "id": "property:worker:kelta.superset.public-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 191,
+    "line": 190,
     "service": "worker",
     "profile": null,
     "key": "kelta.superset.public-url",
@@ -5239,7 +5112,7 @@
   {
     "id": "property:worker:kelta.superset.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 190,
+    "line": 189,
     "service": "worker",
     "profile": null,
     "key": "kelta.superset.url",
@@ -5327,7 +5200,7 @@
   {
     "id": "property:worker:kelta.svix.auth-token",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 188,
+    "line": 187,
     "service": "worker",
     "profile": null,
     "key": "kelta.svix.auth-token",
@@ -5347,7 +5220,7 @@
   {
     "id": "property:worker:kelta.svix.public-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 187,
+    "line": 186,
     "service": "worker",
     "profile": null,
     "key": "kelta.svix.public-url",
@@ -5367,7 +5240,7 @@
   {
     "id": "property:worker:kelta.svix.server-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 186,
+    "line": 185,
     "service": "worker",
     "profile": null,
     "key": "kelta.svix.server-url",
@@ -5420,7 +5293,7 @@
   {
     "id": "property:worker:kelta.telehealth.livekit.api-key",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 288,
+    "line": 294,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.livekit.api-key",
@@ -5439,7 +5312,7 @@
   {
     "id": "property:worker:kelta.telehealth.livekit.api-secret",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 289,
+    "line": 295,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.livekit.api-secret",
@@ -5458,7 +5331,7 @@
   {
     "id": "property:worker:kelta.telehealth.livekit.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 287,
+    "line": 293,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.livekit.url",
@@ -5477,7 +5350,7 @@
   {
     "id": "property:worker:kelta.telehealth.reminders.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 281,
+    "line": 287,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.reminders.enabled",
@@ -5496,7 +5369,7 @@
   {
     "id": "property:worker:kelta.telehealth.reminders.offset-minutes",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 282,
+    "line": 288,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.reminders.offset-minutes",
@@ -5515,7 +5388,7 @@
   {
     "id": "property:worker:kelta.telehealth.reminders.poll-interval-ms",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 283,
+    "line": 289,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.reminders.poll-interval-ms",
@@ -5585,7 +5458,7 @@
   {
     "id": "property:worker:kelta.telehealth.visit-secret",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 279,
+    "line": 285,
     "service": "worker",
     "profile": null,
     "key": "kelta.telehealth.visit-secret",
@@ -5604,7 +5477,7 @@
   {
     "id": "property:worker:kelta.tempo.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 294,
+    "line": 300,
     "service": "worker",
     "profile": null,
     "key": "kelta.tempo.url",
@@ -5623,7 +5496,7 @@
   {
     "id": "property:worker:kelta.ui-base-url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 139,
+    "line": 131,
     "service": "worker",
     "profile": null,
     "key": "kelta.ui-base-url",
@@ -5677,7 +5550,7 @@
   {
     "id": "property:worker:kelta.worker.cerbos-cb-cooldown-seconds",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 170,
+    "line": 162,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos-cb-cooldown-seconds",
@@ -5694,7 +5567,7 @@
   {
     "id": "property:worker:kelta.worker.cerbos-cb-threshold",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 169,
+    "line": 161,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos-cb-threshold",
@@ -5710,42 +5583,46 @@
   },
   {
     "id": "property:worker:kelta.worker.cerbos.admin-password",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java",
-    "line": 74,
+    "file": "kelta-worker/src/main/resources/application.yml",
+    "line": 172,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos.admin-password",
     "namespace": "kelta",
-    "rawValue": null,
-    "default": "cerbosAdmin2026",
-    "envVars": [],
+    "rawValue": "${KELTA_WORKER_CERBOS_ADMIN_PASSWORD:}",
+    "default": "",
+    "envVars": [
+      "KELTA_WORKER_CERBOS_ADMIN_PASSWORD"
+    ],
     "propertyRefs": [],
-    "declaredIn": "java-only",
+    "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:74 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:88 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.worker.cerbos.admin-username",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java",
-    "line": 73,
+    "file": "kelta-worker/src/main/resources/application.yml",
+    "line": 171,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos.admin-username",
     "namespace": "kelta",
-    "rawValue": null,
+    "rawValue": "${KELTA_WORKER_CERBOS_ADMIN_USERNAME:cerbos}",
     "default": "cerbos",
-    "envVars": [],
+    "envVars": [
+      "KELTA_WORKER_CERBOS_ADMIN_USERNAME"
+    ],
     "propertyRefs": [],
-    "declaredIn": "java-only",
+    "declaredIn": "config-file",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:73 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:87 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.worker.cerbos.grpc-port",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 173,
+    "line": 165,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos.grpc-port",
@@ -5764,7 +5641,7 @@
   {
     "id": "property:worker:kelta.worker.cerbos.host",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 172,
+    "line": 164,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos.host",
@@ -5778,13 +5655,13 @@
     "declaredIn": "config-file",
     "javaRefs": [
       "kelta-worker/src/main/java/io/kelta/worker/config/CerbosConfig.java:26 (@Value)",
-      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:71 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:85 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.worker.cerbos.http-port",
     "file": "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java",
-    "line": 72,
+    "line": 86,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos.http-port",
@@ -5795,13 +5672,13 @@
     "propertyRefs": [],
     "declaredIn": "java-only",
     "javaRefs": [
-      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:72 (@Value)"
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:86 (@Value)"
     ]
   },
   {
     "id": "property:worker:kelta.worker.cerbos.seed.force",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 177,
+    "line": 176,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.cerbos.seed.force",
@@ -5837,7 +5714,7 @@
   {
     "id": "property:worker:kelta.worker.id",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 163,
+    "line": 155,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.id",
@@ -5871,7 +5748,7 @@
   {
     "id": "property:worker:kelta.worker.internal-auth.enabled",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 168,
+    "line": 160,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.internal-auth.enabled",
@@ -5888,7 +5765,7 @@
   {
     "id": "property:worker:kelta.worker.superset.database-host",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 182,
+    "line": 181,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.superset.database-host",
@@ -5907,7 +5784,7 @@
   {
     "id": "property:worker:kelta.worker.superset.database-name",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 184,
+    "line": 183,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.superset.database-name",
@@ -5926,7 +5803,7 @@
   {
     "id": "property:worker:kelta.worker.superset.database-port",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 183,
+    "line": 182,
     "service": "worker",
     "profile": null,
     "key": "kelta.worker.superset.database-port",
@@ -5962,7 +5839,7 @@
   {
     "id": "property:worker:management.opentelemetry.resource-attributes.service.instance.id",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 379,
+    "line": 385,
     "service": "worker",
     "profile": null,
     "key": "management.opentelemetry.resource-attributes.service.instance.id",
@@ -5979,7 +5856,7 @@
   {
     "id": "property:worker:management.opentelemetry.tracing.export.otlp.endpoint",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 392,
+    "line": 398,
     "service": "worker",
     "profile": null,
     "key": "management.opentelemetry.tracing.export.otlp.endpoint",
@@ -5996,7 +5873,7 @@
   {
     "id": "property:worker:management.otlp.metrics.export.url",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 403,
+    "line": 409,
     "service": "worker",
     "profile": null,
     "key": "management.otlp.metrics.export.url",
@@ -6013,7 +5890,7 @@
   {
     "id": "property:worker:management.tracing.sampling.probability",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 397,
+    "line": 403,
     "service": "worker",
     "profile": null,
     "key": "management.tracing.sampling.probability",
@@ -6047,7 +5924,7 @@
   {
     "id": "property:worker:spring.data.redis.host",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 43,
+    "line": 48,
     "service": "worker",
     "profile": null,
     "key": "spring.data.redis.host",
@@ -6064,7 +5941,7 @@
   {
     "id": "property:worker:spring.data.redis.port",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 44,
+    "line": 49,
     "service": "worker",
     "profile": null,
     "key": "spring.data.redis.port",
@@ -6234,7 +6111,7 @@
   {
     "id": "property:worker:spring.mail.host",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 50,
+    "line": 55,
     "service": "worker",
     "profile": null,
     "key": "spring.mail.host",
@@ -6251,7 +6128,7 @@
   {
     "id": "property:worker:spring.mail.password",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 53,
+    "line": 58,
     "service": "worker",
     "profile": null,
     "key": "spring.mail.password",
@@ -6268,7 +6145,7 @@
   {
     "id": "property:worker:spring.mail.port",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 51,
+    "line": 56,
     "service": "worker",
     "profile": null,
     "key": "spring.mail.port",
@@ -6285,7 +6162,7 @@
   {
     "id": "property:worker:spring.mail.properties.mail.smtp.auth",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 55,
+    "line": 60,
     "service": "worker",
     "profile": null,
     "key": "spring.mail.properties.mail.smtp.auth",
@@ -6302,7 +6179,7 @@
   {
     "id": "property:worker:spring.mail.properties.mail.smtp.starttls.enable",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 56,
+    "line": 61,
     "service": "worker",
     "profile": null,
     "key": "spring.mail.properties.mail.smtp.starttls.enable",
@@ -6319,7 +6196,7 @@
   {
     "id": "property:worker:spring.mail.username",
     "file": "kelta-worker/src/main/resources/application.yml",
-    "line": 52,
+    "line": 57,
     "service": "worker",
     "profile": null,
     "key": "spring.mail.username",

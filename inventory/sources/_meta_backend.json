@@ -1,22 +1,22 @@
 {
-  "refSha": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "refSha": "2b75fbd47d12b0c1af6034276c5d2af3f2c1f505",
   "generator": "gen/extract_backend.py",
   "counts": {
     "audit-events": 92,
     "credential-types": 8,
-    "endpoints": 515,
-    "error-codes": 95,
+    "endpoints": 512,
+    "error-codes": 102,
     "field-types": 28,
-    "flow-handlers": 44,
+    "flow-handlers": 35,
     "mcp-tools": 87,
-    "modules": 14,
+    "modules": 17,
     "nats-subjects": 35,
     "permissions": 36,
-    "properties": 357,
+    "properties": 350,
     "quotas": 16,
-    "scheduled-jobs": 26,
+    "scheduled-jobs": 25,
     "system-collections": 95,
-    "tables": 156
+    "tables": 157
   },
   "countsByType": {
     "audit-events": {
@@ -27,11 +27,11 @@
       "setup-audit-action": 7
     },
     "endpoints": {
-      "endpoint": 451,
+      "endpoint": 448,
       "route": 64
     },
     "flow-handlers": {
-      "action-handler": 30,
+      "action-handler": 21,
       "state-type": 9,
       "trigger-type": 5
     },
@@ -42,8 +42,8 @@
     },
     "modules": {
       "compiled-module": 3,
-      "protocol-operation": 10,
-      "runtime-module": 1
+      "external-module": 1,
+      "protocol-operation": 13
     },
     "nats-subjects": {
       "jetstream-stream": 8,
@@ -56,7 +56,7 @@
     "scheduled-jobs": {
       "delayed-task": 4,
       "periodic-executor": 3,
-      "spring-scheduled": 19
+      "spring-scheduled": 18
     }
   },
   "crossChecks": {
@@ -71,18 +71,18 @@
         "kelta-worker/src/main/resources/application.yml"
       ],
       "byDeclaredIn": {
-        "config-file": 271,
+        "config-file": 269,
         "configuration-properties-prefix": 11,
-        "java-only": 75
+        "java-only": 70
       },
       "byNamespace": {
-        "kelta": 282,
+        "kelta": 275,
         "spring-standard": 75
       }
     },
     "endpoints": {
-      "endpointIndexRows": 409,
-      "endpointIndexRowsMatched": 409,
+      "endpointIndexRows": 406,
+      "endpointIndexRowsMatched": 406,
       "endpointIndexRowsUnmatched": []
     },
     "system-collections": {
@@ -117,13 +117,12 @@
       "inFlowsDocNotFoundInCode": []
     },
     "nats-subjects": {
-      "claudeMdTableRows": 23,
+      "claudeMdTableRows": 24,
       "claudeMdOnly": [
         "kelta.config.field.changed.<tenantId>"
       ],
       "codeFamiliesNotInClaudeMd": [
         "kelta.cerbos.policies.changed",
-        "kelta.config.module.changed",
         "kelta.data.export.completed",
         "kelta.worker.assignment.changed"
       ],
@@ -132,8 +131,8 @@
       ]
     },
     "tables": {
-      "migrationFiles": 62,
-      "migrationHead": "V222__module_event_dead_letter.sql",
+      "migrationFiles": 67,
+      "migrationHead": "V227__flow_execution_started_by_source.sql",
       "systemCollectionTablesNotCreatedByMigrations": [],
       "excluded": "db/migration-archive (off the classpath, superseded by V1__baseline)",
       "ai": {
@@ -142,8 +141,8 @@
       }
     },
     "error-codes": {
-      "docRows": 54,
-      "documentedCodes": 93,
+      "docRows": 60,
+      "documentedCodes": 100,
       "skippedCodes": [
         "MISSING_TENANT",
         "invalid_input"

@@ -13,7 +13,7 @@
       "FlowConfig"
     ],
     "constructedAt": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:335"
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:343"
     ],
     "inFlowsDoc": false,
     "retiredPerFlowsDoc": false,
@@ -302,7 +302,7 @@
   {
     "id": "flow-handler:RemoteActionHandler",
     "file": "kelta-worker/src/main/java/io/kelta/worker/module/RemoteActionHandler.java",
-    "line": 43,
+    "line": 61,
     "type": "action-handler",
     "actionKey": null,
     "actionKeyExpression": "action.actionKey()",
@@ -313,7 +313,7 @@
       "ExternalModuleRegistry"
     ],
     "constructedAt": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModuleRegistry.java:400"
+      "kelta-worker/src/main/java/io/kelta/worker/module/ExternalModuleRegistry.java:445"
     ],
     "inFlowsDoc": false,
     "retiredPerFlowsDoc": false,
@@ -373,7 +373,7 @@
       "FlowConfig"
     ],
     "constructedAt": [
-      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:319"
+      "kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:327"
     ],
     "inFlowsDoc": false,
     "retiredPerFlowsDoc": false,
@@ -382,7 +382,7 @@
   {
     "id": "flow-handler:TRIGGER_FLOW",
     "file": "kelta-platform/runtime/runtime-module-core/src/main/java/io/kelta/runtime/module/core/handlers/TriggerFlowActionHandler.java",
-    "line": 40,
+    "line": 46,
     "type": "action-handler",
     "actionKey": "TRIGGER_FLOW",
     "actionKeyExpression": null,
@@ -416,186 +416,6 @@
       "kelta-platform/runtime/runtime-module-core/src/main/java/io/kelta/runtime/module/core/CoreActionsModule.java:68"
     ],
     "inFlowsDoc": true,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:anonymous:ModuleRegistrar#1",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleRegistrar.java",
-    "line": 145,
-    "type": "action-handler",
-    "actionKey": null,
-    "actionKeyExpression": "action.actionKey()",
-    "dynamicKey": true,
-    "class": "ModuleRegistrar$anonymous",
-    "module": "worker",
-    "registeredBy": [
-      "ModuleRegistrar"
-    ],
-    "constructedAt": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleRegistrar.java:145"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:anonymous:ModuleRegistrar#2",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleRegistrar.java",
-    "line": 182,
-    "type": "action-handler",
-    "actionKey": null,
-    "actionKeyExpression": "action.actionKey()",
-    "dynamicKey": true,
-    "class": "ModuleRegistrar$anonymous",
-    "module": "worker",
-    "registeredBy": [
-      "ModuleRegistrar"
-    ],
-    "constructedAt": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleRegistrar.java:182"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:create-checkout-session",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/CreateCheckoutSessionActionHandler.java",
-    "line": 29,
-    "type": "action-handler",
-    "actionKey": "billing:create-checkout-session",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "CreateCheckoutSessionActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:70"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:create-portal-session",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/CreatePortalSessionActionHandler.java",
-    "line": 25,
-    "type": "action-handler",
-    "actionKey": "billing:create-portal-session",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "CreatePortalSessionActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:72"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:expire-passes",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/ExpirePassesActionHandler.java",
-    "line": 29,
-    "type": "action-handler",
-    "actionKey": "billing:expire-passes",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "ExpirePassesActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:77"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:list-plans",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/ListPlansActionHandler.java",
-    "line": 23,
-    "type": "action-handler",
-    "actionKey": "billing:list-plans",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "ListPlansActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:79"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:me",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/MyBillingActionHandler.java",
-    "line": 29,
-    "type": "action-handler",
-    "actionKey": "billing:me",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "MyBillingActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:80"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:resolve-entitlements",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/ResolveEntitlementsActionHandler.java",
-    "line": 25,
-    "type": "action-handler",
-    "actionKey": "billing:resolve-entitlements",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "ResolveEntitlementsActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:78"
-    ],
-    "inFlowsDoc": false,
-    "retiredPerFlowsDoc": false,
-    "hasDescriptor": false
-  },
-  {
-    "id": "flow-handler:billing:stripe-webhook",
-    "file": "kelta-modules/billing/src/main/java/io/kelta/modules/billing/ProcessStripeWebhookActionHandler.java",
-    "line": 37,
-    "type": "action-handler",
-    "actionKey": "billing:stripe-webhook",
-    "actionKeyExpression": null,
-    "dynamicKey": false,
-    "class": "ProcessStripeWebhookActionHandler",
-    "module": "module:billing",
-    "registeredBy": [
-      "BillingModule"
-    ],
-    "constructedAt": [
-      "kelta-modules/billing/src/main/java/io/kelta/modules/billing/BillingModule.java:74"
-    ],
-    "inFlowsDoc": false,
     "retiredPerFlowsDoc": false,
     "hasDescriptor": false
   },

@@ -18,6 +18,7 @@ import bisect
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -2214,7 +2215,12 @@ def ref_sha(ref: Path) -> str | None:
                         return ln.split(" ")[0]
             return None
         return h
-    return None
+    try:  # a worktree's `.git` is a file, so ask git
+        out = subprocess.run(["git", "-C", str(ref), "rev-parse", "HEAD"],
+                             capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
 
 
 def write_kind(out: Path, kind: str, items: list) -> None:

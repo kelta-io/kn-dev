@@ -1,8 +1,10 @@
 # Kelta Next feature inventory — one row per feature of today's Kelta.
 # Schema and check rules: inventory/README.md. Check: python3 inventory/gen/check.py
-# All decisions are drafts (decisionSource: draft) until Craig reviews them; usage is filled
-# from prod aggregates in a later pass (aggregate counts only, never identifiers).
-# Notes: lines starting `finding:` feed REPORT.md → Findings; `untestable:` satisfies rule 3.
+# A decision is a draft (decisionSource: draft) until Craig reviews it (reviewed). Usage holds
+# prod aggregates only, never identifiers: gen/usage.py (requests30d), gen/rowcounts.py
+# (rowCount, tenantsUsing).
+# Notes: lines starting `finding:` feed REPORT.md → Findings; `untestable:` satisfies rule 3;
+# `planned: <suite>/ — …` satisfies it until the Phase 0 gate (check.py --strict).
 
 - id: core.metadata.collections
   name: "Collections: define, edit, delete"
@@ -21,7 +23,7 @@
     - "ui-route:/:tenantSlug/collections/:id"
     - "ui-route:/:tenantSlug/collections/:id/edit"
     - "status-row:dynamic-schema-engine"
-  usage: { requests30d: 33, tenantsUsing: null }
+  usage: { requests30d: 33, tenantsUsing: 27, rowCount: 379 }
   docs:
     - "docs/authoring/system-collections.md"
   tests:
@@ -45,7 +47,7 @@
   status: complete
   owns:
     - "ui-route:/:tenantSlug/collections/new"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/collections/collection-wizard.spec.ts › *"
@@ -62,7 +64,7 @@
   owns:
     - "system-collection:fields"
     - "table:field"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 27, rowCount: 3621 }
   docs: []
   tests:
     - "e2e:admin/collections/collection-fields.spec.ts › *"
@@ -85,7 +87,7 @@
   owns:
     - "field-type:*"
     - "ui-registry:field-controls:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:journeys/field-types-journey.spec.ts › *"
@@ -103,7 +105,7 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "router-golden:create_null_relationship"
@@ -132,7 +134,7 @@
     - "endpoint:worker:POST /api/picklist-values"
     - "route:gateway:global-picklists"
     - "ui-route:/:tenantSlug/picklists"
-  usage: { requests30d: 35, tenantsUsing: null }
+  usage: { requests30d: 35, tenantsUsing: 25, rowCount: 1489 }
   docs: []
   tests:
     - "e2e:admin/customization/picklists.spec.ts › *"
@@ -152,7 +154,7 @@
     - "table:record_type"
     - "table:record_type_picklist"
     - "status-row:record-types"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 5 }
   docs: []
   tests:
     - "e2e:admin/collections/record-type-picklists.spec.ts › *"
@@ -170,7 +172,7 @@
   owns:
     - "system-collection:validation-rules"
     - "table:validation_rule"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 21, rowCount: 62 }
   docs: []
   tests:
     - "e2e:journeys/validation-rules-journey.spec.ts › *"
@@ -191,7 +193,7 @@
     - "endpoint:worker:GET /api/admin/collections/{name}/unique-constraints"
     - "endpoint:worker:POST /api/admin/collections/{name}/unique-constraints"
     - "endpoint:worker:DELETE /api/admin/collections/{name}/unique-constraints/{indexName}"
-  usage: { requests30d: 161, tenantsUsing: null }
+  usage: { requests30d: 161, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "router-golden:create_duplicate"
@@ -211,10 +213,11 @@
     - "table:collection_version"
     - "table:field_version"
     - "route:gateway:collection-versions"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: 0 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — collection and field version history after a schema change
 
 - id: core.metadata.dependency-graph
   name: "Metadata dependency graph, impact analysis, deployment plan"
@@ -230,11 +233,12 @@
     - "endpoint:worker:POST /api/metadata/deployment-plan"
     - "route:gateway:metadata"
     - "status-row:metadata-dependency-impact"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: no e2e or harness test covers `/api/metadata/{graph,impact,deployment-plan}`.
+    planned: api/ — dependency graph, impact analysis and deployment plan status and shape
 
 - id: core.metadata.system-collections-package
   name: "System collections as core's metadata package"
@@ -245,7 +249,7 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/system-collections.md"
   tests:
@@ -264,12 +268,13 @@
   status: complete
   owns:
     - "ui-route:/:tenantSlug/map-settings"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
     finding: `/map-settings` has no setup-hub entry; it is reachable only by URL or the search modal.
+    planned: api/ — tenant settings and feature toggles read/write
 
 - id: core.settings.platform-properties
   name: "Platform configuration properties (application.yml, env)"
@@ -281,7 +286,7 @@
   status: complete
   owns:
     - "property:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -298,7 +303,7 @@
   status: complete
   owns:
     - "table:kelta_migrations"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 27, rowCount: 275979 }
   docs: []
   tests:
     - "harness:CollectionLifecycleScenarioTest#gatewayRoutesSeededCollection"
@@ -315,7 +320,7 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/upgrade-seed.sh"
@@ -346,7 +351,7 @@
     - "route:gateway:migration-runs"
     - "ui-route:/:tenantSlug/migrations"
     - "status-row:schema-migration-planner"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "e2e:admin/building/migrations.spec.ts › *"
@@ -365,7 +370,7 @@
   owns:
     - "table:tenant_db_role"
     - "status-row:data-security"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 12, rowCount: 13 }
   docs: []
   tests:
     - "harness:TenantIsolationScenarioTest#*"
@@ -391,7 +396,7 @@
     - "endpoint:worker:PUT /api/{collectionName}/{id}"
     - "endpoint:worker:DELETE /api/{collectionName}/{id}"
     - "status-row:auto-generated-json-api"
-  usage: { requests30d: 932402, tenantsUsing: null }
+  usage: { requests30d: 989365, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/jsonapi.md"
   tests:
@@ -404,6 +409,7 @@
     - "e2e:end-user/record-crud.spec.ts › *"
     - "e2e:journeys/end-user-record-lifecycle.spec.ts › *"
     - "e2e:admin/building/resource-browser-crud.spec.ts › *"
+    - "harness:WriteTenantScopeScenarioTest#*"
   notes: |
     Records resolve by id or display field (golden get_by_display_field). Never map `/**` under `/api`: the 4-segment catch-all shadows it (concerns.md).
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
@@ -417,7 +423,7 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/jsonapi.md"
   tests:
@@ -435,7 +441,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "router-golden:*include*"
@@ -457,7 +463,7 @@
     - "endpoint:worker:PATCH /api/{parentName}/{parentId}/{childName}/{childId}"
     - "endpoint:worker:PUT /api/{parentName}/{parentId}/{childName}/{childId}"
     - "endpoint:worker:DELETE /api/{parentName}/{parentId}/{childName}/{childId}"
-  usage: { requests30d: 4524, tenantsUsing: null }
+  usage: { requests30d: 4922, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "router-golden:child_*"
@@ -475,11 +481,12 @@
   owns:
     - "endpoint:worker:POST /api/operations"
     - "route:gateway:operations"
-  usage: { requests30d: 19, tenantsUsing: null }
+  usage: { requests30d: 19, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Per-collection Cerbos check, stamps createdBy/updatedBy, no geo stamping; max 100 ops (TOO_MANY_OPERATIONS). Reached by `kelta records bulk` and MCP `bulk_apply`, neither of which has a test.
+    planned: api/ — atomic operations commit all or nothing
 
 - id: core.query.changes-feed
   name: "Change feed (`_changes` cursor + tombstones)"
@@ -492,11 +499,12 @@
   owns:
     - "endpoint:worker:GET /api/{collection}/_changes"
     - "table:record_tombstone"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 11, rowCount: 4936 }
   docs: []
   tests: []
   notes: |
     Feeds the offline replica (shell.offline-sync). INVALID_SINCE on a bad cursor.
+    planned: api/ — `_changes` cursor returns writes and tombstones in order
 
 - id: core.query.aggregate
   name: "Aggregate and latest-value queries"
@@ -509,11 +517,12 @@
   owns:
     - "endpoint:worker:GET /api/{collectionName}/aggregate"
     - "endpoint:worker:GET /api/{collectionName}/latest"
-  usage: { requests30d: 1087, tenantsUsing: null }
+  usage: { requests30d: 2615, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Both return field-scoped shapes that CerbosRecordAuthorizationAdvice never sees; they gate on canViewAll instead.
+    planned: api/ — aggregate and latest-value queries status and shape
 
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
@@ -524,7 +533,7 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/unified-record/5-optimistic-locking.md"
   tests:
@@ -546,11 +555,12 @@
     - "endpoint:worker:GET /api/docs/openapi.json"
     - "route:gateway:docs"
     - "status-row:developer-experience"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Covers system collections; consumed by `kelta sdk types` and the MCP `kelta://openapi.json` resource.
+    planned: api/ — per-tenant OpenAPI document lists the tenant's collections
 
 - id: core.query.error-envelope
   name: "JSON:API error envelope and stable error codes"
@@ -562,7 +572,7 @@
   status: complete
   owns:
     - "error-code:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/jsonapi.md"
   tests:
@@ -583,7 +593,7 @@
   target: { repo: kn-core, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "router-golden:*system_first_miss"
@@ -604,11 +614,12 @@
   status: complete
   owns:
     - "sdk-export:@kelta/formula:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of formula fields (ROADMAP acceptance-oracle gap list).
+    planned: platform/ — formula field values against the `@kelta/formula` vectors
 
 - id: core.formula.rollup-summary
   name: "Rollup summary fields"
@@ -619,7 +630,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:journeys/rollup-summary-journey.spec.ts › *"
@@ -634,11 +645,12 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of auto-number (ROADMAP acceptance-oracle gap list).
+    planned: platform/ — auto-number sequence on create, per tenant
 
 - id: core.authz.profiles
   name: "Profiles with object, field and system permissions"
@@ -661,7 +673,7 @@
     - "ui-route:/:tenantSlug/profiles"
     - "ui-route:/:tenantSlug/profiles/:id"
     - "status-row:rbac"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 29, rowCount: 7607 }
   docs: []
   tests:
     - "e2e:admin/security/profiles.spec.ts › *"
@@ -683,7 +695,7 @@
   owns:
     - "permission:*"
     - "profile:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:CerbosGeneratedPolicyIT#adminHasFullCrudEverywhere"
@@ -705,11 +717,12 @@
     - "system-collection:group-memberships"
     - "table:user_group"
     - "table:group_membership"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 2, rowCount: 2 }
   docs: []
   tests: []
   notes: |
     finding: no e2e or harness test covers groups directly (record-share widening by group is the only one).
+    planned: authz/ — group membership grants a permission set's access
 
 - id: core.authz.policy-sync
   name: "Per-tenant authorization policy generation and sync"
@@ -724,7 +737,7 @@
     - "scheduled-job:worker:CerbosPolicySeeder.startHeartbeat#scheduleAtFixedRate"
     - "scheduled-job:worker:CerbosPolicySyncCoalescer.requestSync#schedule"
     - "status-row:cerbos-authz"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:CerbosGeneratedPolicyIT#*"
@@ -745,7 +758,7 @@
     - "endpoint:worker:PUT /api/admin/profiles/{profileId}/custom-rules/{ruleId}"
     - "endpoint:worker:DELETE /api/admin/profiles/{profileId}/custom-rules/{ruleId}"
     - "table:profile_custom_rules"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "harness:CerbosGeneratedPolicyIT#customAbacDenyApplies"
@@ -763,10 +776,11 @@
   status: complete
   owns:
     - "endpoint:worker:POST /api/admin/authorization/test"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: authz/ — authorization test endpoint returns the same decision the request path enforces
 
 - id: core.authz.record-authz
   name: "Record-level authorization (reads, writes, included resources)"
@@ -777,7 +791,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:IncludedResourceAuthorizationScenarioTest#*"
@@ -794,7 +808,7 @@
   status: complete
   owns:
     - "status-row:field-level-security"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:FieldMaskingPermissionScenarioTest#*"
@@ -811,12 +825,13 @@
   status: partial
   owns:
     - "status-row:data-masking"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: masking v2 gaps — flows, scripts, webhooks, NATS consumers and null-principal jobs see plaintext; bulk/merge write side unmasked; no per-subscriber realtime masking.
     Security — not auto-merged.
+    planned: authz/ — MASKED field reads masked, unmask permission reveals, write refused
 
 - id: core.authz.field-encryption
   name: "Encrypted fields (AES-256-GCM)"
@@ -827,7 +842,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:OidcProviderSecretScenarioTest#clientSecretRoundTrip"
@@ -843,7 +858,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:ServerOnlyFieldScenarioTest#*"
@@ -860,7 +875,7 @@
   status: partial
   owns:
     - "status-row:owner-scoped-collections"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/member-data-ownership/2-owner-scoped-collections.md"
     - ".claude/docs/specs/_archive/member-data-ownership/4-retire-guard-hooks.md"
@@ -881,7 +896,7 @@
   owns:
     - "system-collection:record-shares"
     - "table:record_share"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 9 }
   docs: []
   tests:
     - "harness:RecordShareScenarioTest#*"
@@ -912,7 +927,7 @@
     - "endpoint:worker:POST /api/admin/delegated/users/{id}/reset-password"
     - "ui-route:/:tenantSlug/delegated-admins"
     - "status-row:delegated-administration"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "harness:DelegatedAdminScenarioTest#*"
@@ -928,7 +943,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:SystemMaintainedFieldScenarioTest#*"
@@ -944,11 +959,12 @@
   status: complete
   owns:
     - "endpoint:worker:GET /internal/tenants/{tenantId}/guest-profile"
-  usage: { requests30d: 509, tenantsUsing: null }
+  usage: { requests30d: 677, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Guest read is how public media and public pages work; gateway resolves the guest profile per tenant.
+    planned: authz/ — anonymous request gets only the guest profile's grants
 
 - id: core.authz.caller-context
   name: "Caller identity plumbing (INTERNAL / PORTAL / SERVICE)"
@@ -959,7 +975,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/member-data-ownership/1-caller-identity.md"
   tests:
@@ -981,7 +997,7 @@
     - "route:gateway:users"
     - "ui-route:/:tenantSlug/users"
     - "ui-route:/:tenantSlug/users/:id"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 29, rowCount: 171 }
   docs: []
   tests:
     - "e2e:admin/security/users.spec.ts › *"
@@ -1000,7 +1016,7 @@
   owns:
     - "endpoint:worker:POST /api/admin/users/{userId}/invite"
     - "endpoint:worker:POST /api/admin/users/{userId}/reset-password"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:AdminSignOutScenarioTest#*"
@@ -1025,7 +1041,7 @@
     - "table:user_api_token"
     - "ui-route:/:tenantSlug/app/api-tokens"
     - "status-row:personal-access-tokens"
-  usage: { requests30d: 31, tenantsUsing: null }
+  usage: { requests30d: 31, tenantsUsing: 15, rowCount: 174 }
   docs: []
   tests:
     - "e2e:end-user/api-tokens.spec.ts › *"
@@ -1046,11 +1062,12 @@
     - "endpoint:worker:GET /api/me/permissions"
     - "endpoint:worker:GET /api/whoami"
     - "route:gateway:me"
-  usage: { requests30d: 35670, tenantsUsing: null }
+  usage: { requests30d: 39117, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     `/api/whoami` is not routed through the gateway (internal). The SPA must never call an authenticated API during bootstrap (401 loops login).
+    planned: authz/ — `/api/me` effective permissions match what the request path enforces
 
 - id: core.identity-data.self-profile
   name: "Member self-profile (own name, locale, timezone)"
@@ -1064,7 +1081,7 @@
     - "endpoint:worker:GET /api/me/profile"
     - "endpoint:worker:PATCH /api/me/profile"
     - "status-row:member-self-profile"
-  usage: { requests30d: 1, tenantsUsing: null }
+  usage: { requests30d: 1, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/member-data-ownership/3-member-self-profile.md"
   tests:
@@ -1085,11 +1102,12 @@
     - "endpoint:worker:POST /api/admin/users/{id}/anonymize"
     - "flow-handler:ANONYMIZE_USER"
     - "status-row:user-anonymization"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: `ANONYMIZE_USER` and `SUBMIT_FOR_APPROVAL` are registered flow actions but are not listed in docs/authoring/flows.md.
+    planned: api/ — user anonymization endpoint erases the user and keeps the audit trail
 
 - id: core.identity-data.portal-users
   name: "Portal (external) users and invites"
@@ -1101,7 +1119,7 @@
   status: partial
   owns:
     - "endpoint:worker:POST /api/admin/users/portal-invite"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/telehealth/1-portal-identity.md"
   tests:
@@ -1129,7 +1147,7 @@
     - "route:gateway:connected-apps"
     - "ui-route:/:tenantSlug/connected-apps"
     - "status-row:connected-apps-oauth"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 4, rowCount: 325 }
   docs: []
   tests:
     - "e2e:admin/integrations/connected-apps.spec.ts › *"
@@ -1146,7 +1164,7 @@
   status: stub
   owns:
     - "endpoint:worker:POST /api/connected-apps/{appId}/tokens"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -1168,7 +1186,7 @@
     - "table:password_history"
     - "ui-route:/:tenantSlug/password-policy"
     - "status-row:password-policies"
-  usage: { requests30d: 7, tenantsUsing: null }
+  usage: { requests30d: 8, tenantsUsing: 1, rowCount: 2 }
   docs: []
   tests:
     - "e2e:admin/security/password-policy.spec.ts › *"
@@ -1193,7 +1211,7 @@
     - "endpoint:worker:GET /api/flows/{flowId}/versions"
     - "endpoint:worker:GET /api/flows/{flowId}/versions/{versionNumber}"
     - "status-row:visual-flow-builder"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 25, rowCount: 173 }
   docs:
     - "docs/authoring/flows.md"
   tests:
@@ -1210,7 +1228,7 @@
   status: complete
   owns:
     - "flow-state:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/flows.md"
   tests:
@@ -1234,7 +1252,7 @@
     - "ui-registry:flow-state-properties:*"
     - "ui-registry:flow-task-params:*"
     - "ui-registry:flow-task-resources:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/automation/flows.spec.ts › *"
@@ -1253,10 +1271,11 @@
   owns:
     - "endpoint:worker:GET /api/flows/resources"
     - "module:compiled:*"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — flow step resource list status and shape
 
 - id: core.flows.executions
   name: "Flow runs: start, monitor, cancel, retry, step logs"
@@ -1278,7 +1297,7 @@
     - "endpoint:worker:POST /api/flows/executions/{executionId}/retry"
     - "endpoint:worker:GET /api/flows/record-executions"
     - "endpoint:worker:GET /api/flows/{flowId}/flow-executions"
-  usage: { requests30d: 544, tenantsUsing: null }
+  usage: { requests30d: 668, tenantsUsing: 6, rowCount: 628136 }
   docs: []
   tests:
     - "e2e:admin/automation/flow-step-logging.spec.ts › *"
@@ -1295,11 +1314,13 @@
   status: complete
   owns:
     - "flow-trigger:RECORD_TRIGGERED"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:SystemMaintainedFieldScenarioTest#flowWritesAndApiCannotChangeSystemMaintainedField"
-  notes: ""
+    - "harness:RecordEventActorScenarioTest#*"
+  notes: |
+    A record-triggered run starts as the user who wrote the record, not the record's creator (kelta#2137).
 
 - id: core.flows.schedule-triggers
   name: "Scheduled (cron) flows"
@@ -1313,10 +1334,11 @@
     - "flow-trigger:SCHEDULED"
     - "endpoint:worker:GET /api/flows/{flowId}/schedule"
     - "endpoint:worker:GET /api/flows/{flowId}/runs"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — end-to-end flow run on a cron schedule
 
 - id: core.flows.webhook-triggers
   name: "Inbound webhook flows"
@@ -1332,7 +1354,7 @@
     - "endpoint:worker:POST /api/webhooks/{flowId}"
     - "endpoint:worker:GET /api/flows/{flowId}/webhook-url"
     - "route:gateway:webhooks"
-  usage: { requests30d: 14, tenantsUsing: null }
+  usage: { requests30d: 14, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/automation/webhook-flows.spec.ts › *"
@@ -1351,11 +1373,12 @@
     - "flow-trigger:NATS_TRIGGERED"
     - "nats-subject:kelta.trigger"
     - "nats-stream:KELTA_TRIGGERS"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     External publishers use `kelta.trigger.<tenantId>.<topic>`; keep the subject (black-box rule 2).
+    planned: platform/ — end-to-end flow run started by an event-topic trigger
 
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
@@ -1367,11 +1390,12 @@
   status: complete
   owns:
     - "flow-trigger:SCREEN"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     SCREEN flows (or `trigger_config.memberLaunchable`) may be started by members without MANAGE_WORKFLOWS.
+    planned: platform/ — end-to-end flow run launched by a portal member
 
 - id: core.flows.wait-resume
   name: "Wait states and durable resume"
@@ -1384,7 +1408,7 @@
   owns:
     - "table:flow_pending_resume"
     - "scheduled-job:worker:FlowResumePollerConfig.pollAndResume"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 2 }
   docs: []
   tests:
     - "harness:FlowWaitResumeScenarioTest#*"
@@ -1402,7 +1426,7 @@
   owns:
     - "scheduled-job:worker:FlowLogRetentionSweep.sweep"
     - "status-row:flow-job-log-retention"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/2-flow-log-retention.md"
   tests:
@@ -1425,7 +1449,7 @@
     - "flow-handler:DELETE_RECORD"
     - "flow-handler:QUERY_RECORDS"
     - "flow-handler:FIELD_UPDATE"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:SystemMaintainedFieldScenarioTest#flowWritesAndApiCannotChangeSystemMaintainedField"
@@ -1443,10 +1467,11 @@
     - "flow-handler:DECISION"
     - "flow-handler:LOG_MESSAGE"
     - "flow-handler:TRIGGER_FLOW"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — end-to-end flow run: decision branches, log message, trigger flow
 
 - id: core.flows.http-callout
   name: "HTTP callout and outbound message actions"
@@ -1459,11 +1484,12 @@
   owns:
     - "flow-handler:HTTP_CALLOUT"
     - "flow-handler:OUTBOUND_MESSAGE"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of HTTP callout (ROADMAP gap list); every remote call needs an enforced timeout in Kelta Next.
+    planned: platform/ — HTTP callout and outbound message against WireMock
 
 - id: core.flows.publish-event
   name: "Publish-event action (external event topics)"
@@ -1477,11 +1503,12 @@
     - "flow-handler:PUBLISH_EVENT"
     - "nats-subject:kelta.event"
     - "nats-stream:KELTA_EVENTS"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Publishes `kelta.event.<tenantId>.<topic>` outside `kelta.trigger.>` so flows cannot loop; custom topics join the `event-types` catalog.
+    planned: platform/ — end-to-end flow run publishes to an external event topic
 
 - id: core.flows.sql-query
   name: "SQL query action"
@@ -1493,11 +1520,12 @@
   status: complete
   owns:
     - "flow-handler:SQL_QUERY"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Registered only conditionally in IntegrationModule (the extractor does not capture the condition).
+    planned: platform/ — end-to-end flow run with the SQL query action, tenant-scoped
 
 - id: core.flows.retired-actions
   name: "Retired flow actions DELAY and CREATE_TASK"
@@ -1510,7 +1538,7 @@
   owns:
     - "flow-handler:DELAY"
     - "flow-handler:CREATE_TASK"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: ""
@@ -1525,7 +1553,7 @@
   status: stub
   owns:
     - "ui-registry:flow-task-resources:TRANSFORM_DATA"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -1552,7 +1580,7 @@
     - "ui-route:/:tenantSlug/scheduled-jobs"
     - "scheduled-job:worker:SchedulerConfig.pollAndExecute"
     - "status-row:scheduled-jobs"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 8, rowCount: 16337 }
   docs: []
   tests:
     - "e2e:admin/automation/scheduled-jobs.spec.ts › *"
@@ -1574,7 +1602,7 @@
     - "table:approval_step"
     - "route:gateway:approval-processes"
     - "ui-route:/:tenantSlug/approvals"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 2 }
   docs: []
   tests:
     - "e2e:admin/automation/approvals.spec.ts › *"
@@ -1603,7 +1631,7 @@
     - "route:gateway:approvals"
     - "flow-handler:SUBMIT_FOR_APPROVAL"
     - "status-row:approval-processes"
-  usage: { requests30d: 1103, tenantsUsing: null }
+  usage: { requests30d: 1225, tenantsUsing: 1, rowCount: 88 }
   docs: []
   tests:
     - "harness:ApprovalActorScenarioTest#*"
@@ -1620,7 +1648,7 @@
   status: partial
   owns:
     - "ui-route:/:tenantSlug/app/approvals"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-surfacing/2-approvals-inbox.md"
   tests:
@@ -1644,7 +1672,7 @@
     - "route:gateway:scripts"
     - "ui-route:/:tenantSlug/scripts"
     - "status-row:script-execution"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "e2e:admin/integrations/scripts.spec.ts › *"
@@ -1662,10 +1690,11 @@
   owns:
     - "system-collection:script-triggers"
     - "table:script_trigger"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: 0 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — script trigger fires on its event
 
 - id: core.scripts.record-scripts
   name: "Record-event scripts and client layout rules"
@@ -1678,13 +1707,14 @@
   owns:
     - "system-collection:record-scripts"
     - "table:record_script"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 0, rowCount: 0 }
   docs:
     - ".claude/docs/specs/_archive/unified-record/6-client-event-rules.md"
     - ".claude/docs/specs/_archive/unified-record/7-server-event-scripts.md"
   tests: []
   notes: |
     Security — RecordScriptHook is the enforced server gate.
+    planned: platform/ — record-event script runs on save
 
 - id: core.scripts.invoke-script-action
   name: "Invoke-script flow action"
@@ -1696,10 +1726,11 @@
   status: complete
   owns:
     - "flow-handler:INVOKE_SCRIPT"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — end-to-end flow run with the invoke-script action
 
 - id: core.events.record-change-events
   name: "Record change events"
@@ -1712,12 +1743,13 @@
   owns:
     - "nats-subject:kelta.record.changed"
     - "nats-stream:KELTA_RECORDS"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Feeds flows, search index, webhooks, realtime and cross-pod cache eviction. `containsMaskedFields` ⇒ realtime omits data; `payloadOmitted` ⇒ re-read by id.
     finding: zero black-box test of event delivery; the planned `platform/` lost-event check (kill mid-write) has no equivalent today.
+    planned: platform/ — lost-event check: kill the core mid-write; the flow and search index still see the change
 
 - id: core.events.config-broadcast
   name: "Configuration change broadcast"
@@ -1730,7 +1762,7 @@
   owns:
     - "nats-subject:kelta.config.*"
     - "nats-stream:KELTA_CONFIG"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -1748,7 +1780,7 @@
   status: complete
   owns:
     - "scheduled-job:runtime:runtime-messaging-nats:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -1764,7 +1796,7 @@
   status: stub
   owns:
     - "nats-subject:kelta.worker.assignment.changed"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -1783,7 +1815,7 @@
     - "table:field_history"
     - "route:gateway:field-history"
     - "status-row:field-history"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 108 }
   docs: []
   tests:
     - "harness:FieldHistoryScenarioTest#*"
@@ -1803,7 +1835,7 @@
     - "route:gateway:record-versions"
     - "scheduled-job:worker:RecordVersionRetentionSweep.sweep"
     - "status-row:record-versioning"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 4, rowCount: 46812 }
   docs: []
   tests:
     - "e2e:end-user/record-history.spec.ts › *"
@@ -1825,7 +1857,7 @@
     - "route:gateway:setup-audit-entries"
     - "ui-route:/:tenantSlug/audit-trail"
     - "audit-event:setup-audit:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 27, rowCount: 172597 }
   docs: []
   tests:
     - "e2e:admin/monitoring/audit-trail.spec.ts › *"
@@ -1849,7 +1881,7 @@
     - "audit-event:security-audit-log:*"
     - "audit-event:gateway:*"
     - "audit-event:*-log-line:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 23, rowCount: 54616 }
   docs: []
   tests:
     - "e2e:admin/security/security-audit.spec.ts › *"
@@ -1869,7 +1901,7 @@
     - "table:login_history"
     - "route:gateway:login-history"
     - "ui-route:/:tenantSlug/login-history"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 23, rowCount: 54738 }
   docs: []
   tests:
     - "e2e:admin/security/login-history.spec.ts › *"
@@ -1890,7 +1922,7 @@
     - "ui-route:/:tenantSlug/tenants"
     - "endpoint:worker:POST /api/tenants/{id}/admin-invite"
     - "status-row:multi-tenancy-governors"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: 31 }
   docs: []
   tests:
     - "e2e:admin/tenants/tenants.spec.ts › *"
@@ -1908,7 +1940,7 @@
   status: complete
   owns:
     - "endpoint:worker:POST /api/tenants/{id}/bootstrap-token"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:TenantBootstrapTokenScenarioTest#*"
@@ -1930,7 +1962,7 @@
     - "route:gateway:governor-limits"
     - "ui-route:/:tenantSlug/governor-limits"
     - "quota:*"
-  usage: { requests30d: 20, tenantsUsing: null }
+  usage: { requests30d: 22, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/governor-limits.spec.ts › *"
@@ -1952,11 +1984,12 @@
     - "endpoint:worker:POST /api/admin/domains/{domainId}/verify"
     - "endpoint:worker:DELETE /api/admin/domains/{domainId}"
     - "table:tenant_custom_domain"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests: []
   notes: |
     Resolution happens at the edge (edge.custom-domain-routing).
+    planned: platform/ — custom domain add, verify (stub DNS) and remove
 
 - id: core.tenancy.credentials-vault
   name: "Credentials vault (typed, encrypted, OAuth-capable)"
@@ -1979,11 +2012,12 @@
     - "endpoint:worker:POST /api/credentials/{id}/oauth/authorize-url"
     - "ui-route:/:tenantSlug/credentials"
     - "credential-type:*"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 7, rowCount: 14 }
   docs: []
   tests: []
   notes: |
     Secrets are credentials in the vault, never settings (ROADMAP Unified settings).
+    planned: api/ — credential CRUD never returns the secret; typed validation
 
 - id: core.tenancy.config-health
   name: "Config-health governance score"
@@ -1998,11 +2032,12 @@
     - "route:gateway:config-health"
     - "ui-route:/:tenantSlug/monitoring/health"
     - "status-row:config-health-governance"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     One-click AI remediation not built.
+    planned: api/ — config-health score status and shape
 
 - id: core.tenancy.packages
   name: "Configuration packages: export, preview, import, history"
@@ -2026,7 +2061,7 @@
     - "route:gateway:packages"
     - "ui-route:/:tenantSlug/packages"
     - "status-row:configuration-packages"
-  usage: { requests30d: 83, tenantsUsing: null }
+  usage: { requests30d: 83, tenantsUsing: 17, rowCount: 350 }
   docs:
     - "docs/authoring/packages.md"
   tests:
@@ -2044,7 +2079,7 @@
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:examples/templates/applicant-tracking/install.sh"
@@ -2063,7 +2098,7 @@
   status: planned
   owns:
     - "status-row:cell-based-tenant-routing-the-runtime-does-not-route-by-cellid"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: ""
@@ -2082,7 +2117,7 @@
     - "table:search_index"
     - "ui-route:/:tenantSlug/app/search"
     - "status-row:global-full-text-search"
-  usage: { requests30d: 190, tenantsUsing: null }
+  usage: { requests30d: 191, tenantsUsing: 9, rowCount: 58379 }
   docs: []
   tests:
     - "e2e:end-user/global-search.spec.ts › *"
@@ -2101,7 +2136,7 @@
     - "endpoint:worker:GET /api/admin/search-reindex"
     - "endpoint:worker:POST /api/admin/search-reindex"
     - "ui-route:/:tenantSlug/search-settings"
-  usage: { requests30d: 2, tenantsUsing: null }
+  usage: { requests30d: 2, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/setup/search-settings.spec.ts › *"
@@ -2126,7 +2161,7 @@
     - "table:layout_related_list"
     - "route:gateway:page-layouts"
     - "ui-route:/:tenantSlug/layouts"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 22, rowCount: 2334 }
   docs:
     - "docs/authoring/page-layouts.md"
   tests:
@@ -2147,11 +2182,12 @@
     - "endpoint:worker:PUT /api/page-layouts/{layoutId}/tree"
     - "endpoint:worker:PUT /api/collections/{collectionName}/layouts/{layoutName}/tree"
     - "status-row:layout-tree-endpoint"
-  usage: { requests30d: 276, tenantsUsing: null }
+  usage: { requests30d: 289, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Upsert by natural key, returns {created,updated,deleted,unchanged}, 400 with `source.pointer`.
+    planned: api/ — layout tree apply is idempotent
 
 - id: core.ui-meta.layout-assignments
   name: "Layout assignments (per profile / record type)"
@@ -2164,10 +2200,11 @@
   owns:
     - "system-collection:layout-assignments"
     - "table:layout_assignment"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 9 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — layout resolves per profile and record type
 
 - id: core.ui-meta.layout-rules
   name: "Conditional layout rules"
@@ -2180,12 +2217,13 @@
   owns:
     - "system-collection:layout-rules"
     - "table:layout_rule"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 1 }
   docs:
     - ".claude/docs/specs/_archive/app-platform/1-conditional-visibility.md"
     - ".claude/docs/specs/_archive/unified-record/6-client-event-rules.md"
   tests: []
-  notes: ""
+  notes: |
+    planned: ui/ — conditional layout rule hides and shows a section
 
 - id: core.ui-meta.list-views
   name: "Saved list views (shared)"
@@ -2201,7 +2239,7 @@
     - "route:gateway:list-views"
     - "ui-route:/:tenantSlug/listviews"
     - "status-row:end-user-list-views"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 14, rowCount: 205 }
   docs:
     - "docs/authoring/list-views.md"
   tests:
@@ -2219,7 +2257,7 @@
   owns:
     - "system-collection:user-ui-preferences"
     - "table:user_ui_preference"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 3 }
   docs:
     - ".claude/docs/specs/_archive/app-data-entry/1-user-preferences.md"
     - ".claude/docs/specs/_archive/app-surfacing/5-saved-views.md"
@@ -2247,7 +2285,7 @@
     - "route:gateway:ui-menus"
     - "ui-route:/:tenantSlug/menus"
     - "ui-nav-grammar:*"
-  usage: { requests30d: 1, tenantsUsing: null }
+  usage: { requests30d: 1, tenantsUsing: 25, rowCount: 273 }
   docs:
     - "docs/authoring/ui-menus.md"
     - ".claude/docs/specs/_archive/app-platform/3-apps-nav.md"
@@ -2275,7 +2313,7 @@
     - "ui-route:/:tenantSlug/pages"
     - "ui-registry:page-widgets:*"
     - "status-row:page-builder"
-  usage: { requests30d: 93, tenantsUsing: null }
+  usage: { requests30d: 103, tenantsUsing: 23, rowCount: 23 }
   docs:
     - ".claude/docs/specs/page-builder-parity.md"
     - "docs/authoring/ui-pages.md"
@@ -2306,7 +2344,7 @@
   owns:
     - "endpoint:worker:GET /api/pages/{slug}/render"
     - "route:gateway:pages"
-  usage: { requests30d: 284, tenantsUsing: null }
+  usage: { requests30d: 291, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/page-builder/1g-render-contract-v2.md"
     - ".claude/docs/specs/_archive/page-builder/1h-per-page-authz.md"
@@ -2325,7 +2363,7 @@
   status: partial
   owns:
     - "ui-route:/:tenantSlug/app/p/:pageSlug"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:end-user/custom-page.spec.ts › *"
@@ -2345,7 +2383,7 @@
     - "table:ui_translation"
     - "ui-route:/:tenantSlug/translations"
     - "status-row:tenant-i18n-authoring"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 0, rowCount: 0 }
   docs:
     - ".claude/docs/specs/_archive/app-intelligence/4-tenant-i18n.md"
   tests:
@@ -2365,7 +2403,7 @@
     - "system-collection:quick-actions"
     - "table:quick_action"
     - "status-row:quick-actions"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "harness:QuickActionScenarioTest#*"
@@ -2393,7 +2431,7 @@
     - "route:gateway:modules"
     - "ui-route:/:tenantSlug/modules"
     - "status-row:extensibility-modules"
-  usage: { requests30d: 21312, tenantsUsing: null }
+  usage: { requests30d: 23125, tenantsUsing: 3, rowCount: 75 }
   docs:
     - ".claude/docs/specs/module-platform/README.md"
     - ".claude/docs/specs/_archive/module-platform/2-provenance-provisioning.md"
@@ -2414,7 +2452,7 @@
     - "endpoint:worker:POST /api/modules/install"
     - "endpoint:worker:POST /api/modules/{moduleId}/upgrade"
     - "endpoint:worker:GET /api/modules/{moduleId}/uninstall-plan"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 3, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/module-platform/9-external-modules.md"
     - ".claude/docs/specs/module-platform/3-lifecycle.md"
@@ -2426,7 +2464,7 @@
   notes: ""
 
 - id: core.modules.signing-jwks
-  name: "Module signing keys and JWKS"
+  name: "Module assertion signing and JWKS"
   area: core.modules
   decision: port
   decisionSource: draft
@@ -2434,25 +2472,22 @@
   target: { repo: kn-core, phase: 4 }
   status: complete
   owns:
-    - "endpoint:worker:GET /api/modules/signing-keys"
-    - "endpoint:worker:POST /api/modules/signing-keys"
-    - "endpoint:worker:POST /api/modules/signing-keys/{id}/activate"
-    - "endpoint:worker:POST /api/modules/signing-keys/{id}/retire"
-    - "endpoint:worker:DELETE /api/modules/signing-keys/{id}"
     - "endpoint:worker:GET /api/modules/.well-known/jwks.json"
-    - "table:tenant_module_signing_key"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 59, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     ES256 assertions with body_sha256 + htm/htu; security path (never auto-merge).
+    A flow step's actor carries `act.source` (initiator, run-as, owner fallback; kelta#2135).
+    The JAR signing-key endpoints and `tenant_module_signing_key` went with the JAR path (slice 9g, kelta#2128/#2134); see `core.modules.jar-runtime`.
+    planned: modules/ — a stub external module verifies the platform's ES256 assertion against the JWKS
 
 - id: core.modules.invocation
-  name: "Module invocation: remote actions, hooks, routes, webhooks"
+  name: "Module invocation: remote actions, hooks, routes, webhooks, async tasks, credential reads"
   area: core.modules
   decision: change
   decisionSource: draft
-  why: "protocol v1 → v2: async actions with task tokens, module triggers, service ports brokered by core, streaming routes through edge, wasm runtime mode for sync hooks"
+  why: "protocol v1 → v2: module triggers, service ports brokered by core, streaming routes through edge, wasm runtime mode for sync hooks (async actions with task tokens and declared-credential reads already exist today: kelta#2119, kelta#2103)"
   target: { repo: kn-core, phase: 4 }
   status: partial
   owns:
@@ -2463,12 +2498,18 @@
     - "endpoint:worker:PATCH /api/modules/{moduleId}/x/**"
     - "endpoint:worker:DELETE /api/modules/{moduleId}/x/**"
     - "endpoint:worker:POST /api/modules/webhooks/{tenantId}/{moduleId}"
+    - "endpoint:worker:POST /api/modules/self/tasks/complete"
+    - "endpoint:worker:POST /api/modules/self/tasks/heartbeat"
+    - "endpoint:worker:GET /api/modules/self/credentials/{name}"
+    - "table:module_async_task"
     - "scheduled-job:worker:ExternalModuleReconcileScheduler.reconcile"
     - "module-protocol:*"
-  usage: { requests30d: 3, tenantsUsing: null }
+  usage: { requests30d: 23, tenantsUsing: 1, rowCount: 2 }
   docs: []
   tests:
     - "harness:ExternalModuleInstallScenarioTest#invokesTheModule"
+    - "harness:ExternalModuleInstallScenarioTest#completesALongRunningAction"
+    - "harness:ExternalModuleInstallScenarioTest#readsOnlyDeclaredCredentials"
   notes: |
     finding: module routes declare no permission; the circuit breaker is per pod.
 
@@ -2482,7 +2523,7 @@
   status: partial
   owns:
     - "table:module_event_dead_letter"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
@@ -2501,7 +2542,7 @@
     - "endpoint:worker:GET /api/modules/{moduleId}/ui-bundle.js"
     - "ui-route:/:tenantSlug/plugins"
     - "ui-registry:plugin-extension-points:*"
-  usage: { requests30d: 14, tenantsUsing: null }
+  usage: { requests30d: 14, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/plugins/plugins.spec.ts › *"
@@ -2518,14 +2559,13 @@
   target: { repo: kn-core, phase: 4 }
   status: partial
   owns:
-    - "endpoint:worker:POST /api/modules/install-jar"
-    - "scheduled-job:worker:ModuleLoadRetryScheduler.retryPendingLoads"
-    - "flow-handler:anonymous:ModuleRegistrar#1"
-  usage: { requests30d: 0, tenantsUsing: null }
+    - "table:tenant_module_signing_key"
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
-    finding: native images cannot run uploaded JARs; JAR reinstall/upgrade returns 409 and `manifest.permissions` is unread.
+    Removed from today's Kelta in slice 9g: `POST /api/modules/install-jar`, the load-retry scheduler, the `ModuleRegistrar` handlers and the signing-key endpoints are gone (kelta#2128), and V226 drops `tenant_module_signing_key` and the JAR columns (kelta#2134). Every billing tenant runs the Rust external module since 2026-10-31.
+    untestable: removed from today's Kelta in slice 9g; nothing left to run
 
 - id: core.modules.stub-mode
   name: "Module stub mode"
@@ -2535,12 +2575,12 @@
   why: "opt-in `kelta.modules.stub-mode` handler returns a canned success for any module action — a dev/test stub, not a tenant feature"
   target: { repo: null, phase: null }
   status: stub
-  owns:
-    - "flow-handler:anonymous:ModuleRegistrar#2"
-  usage: { requests30d: null, tenantsUsing: null }
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    The stub handler and `kelta.modules.stub-mode` were removed with the JAR path (slice 9g, kelta#2128).
 
 - id: core.modules.service-principals
   name: "Module service principals"
@@ -2551,7 +2591,7 @@
   target: { repo: kn-core, phase: 4 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:ModuleServicePrincipalScenarioTest#*"
@@ -2568,7 +2608,7 @@
   status: planned
   owns:
     - "status-row:kelta-exchange-module-marketplace"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: ""
@@ -2584,7 +2624,7 @@
   owns:
     - "endpoint:worker:GET /internal/tenants/slug-map"
     - "scheduled-job:gateway:GatewayCacheManager.refreshTenantSlugsFromWorker"
-  usage: { requests30d: 43839, tenantsUsing: null }
+  usage: { requests30d: 43942, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:TenantIsolationScenarioTest#unknownSlugReturns404"
@@ -2603,10 +2643,11 @@
   status: complete
   owns:
     - "endpoint:worker:GET /internal/domains/resolve"
-  usage: { requests30d: 4214, tenantsUsing: null }
+  usage: { requests30d: 4277, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — a request on a custom domain resolves its tenant
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"
@@ -2620,7 +2661,7 @@
     - "route:gateway:path-list:anonymous-only-public-paths"
     - "route:gateway:path-list:public-paths"
     - "route:gateway:path-list:unauthenticated-paths"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:AuthFlowScenarioTest#gatewayAcceptsValidToken"
@@ -2641,7 +2682,7 @@
   owns:
     - "endpoint:worker:GET /api/me/tokens/validate/{tokenHash}"
     - "endpoint:worker:POST /internal/tokens/{tokenHash}/last-used"
-  usage: { requests30d: 12376, tenantsUsing: null }
+  usage: { requests30d: 13378, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:PortalPatCallerTypeScenarioTest#*"
@@ -2660,7 +2701,7 @@
     - "route:gateway:admin"
     - "endpoint:worker:GET /internal/bootstrap"
     - "scheduled-job:gateway:RouteInitializer.scheduleBootstrapRetry#schedule"
-  usage: { requests30d: 9, tenantsUsing: null }
+  usage: { requests30d: 9, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:AuthFlowScenarioTest#gatewayForwardsToWorker"
@@ -2678,11 +2719,12 @@
   target: { repo: kn-edge, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: harness and e2e Cerbos is allow-all, so no route-level deny is tested.
+    planned: authz/ — route-level deny for a profile without the route's permission; portal user denied admin routes
 
 - id: edge.rate-limiting
   name: "Rate limits, daily API quota, public-traffic hardening"
@@ -2696,13 +2738,14 @@
     - "endpoint:worker:GET /internal/governor-limits"
     - "status-row:rate-limiting"
     - "status-row:public-traffic-hardening"
-  usage: { requests30d: 7, tenantsUsing: null }
+  usage: { requests30d: 7, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/7-public-traffic-hardening.md"
   tests: []
   notes: |
     finding: no test proves two replicas share a counter, and e2e no longer exercises the limiters (ROADMAP: rate limits have zero e2e coverage).
     Portal public paths are limited in kelta-auth, not the gateway.
+    planned: platform/ — 429 past the per-tenant budget; daily API quota
 
 - id: edge.ip-allowlist
   name: "Tenant IP allowlist"
@@ -2716,7 +2759,7 @@
     - "endpoint:worker:GET /internal/ip-allowlists"
     - "ui-route:/:tenantSlug/network-access"
     - "status-row:tenant-ip-allowlist"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/security/network-access.spec.ts › *"
@@ -2735,7 +2778,7 @@
   owns:
     - "scheduled-job:gateway:GeoIpDatabaseManager.refresh"
     - "status-row:ip-geolocation"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:GeoCaptureScenarioTest#*"
@@ -2751,10 +2794,11 @@
   target: { repo: kn-edge, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — security headers and CSP on API and UI responses
 
 - id: edge.realtime
   name: "WebSocket realtime invalidation"
@@ -2767,7 +2811,7 @@
   owns:
     - "endpoint:gateway:GET /ws/realtime"
     - "status-row:websocket-realtime-presence"
-  usage: { requests30d: 5516, tenantsUsing: null }
+  usage: { requests30d: 5969, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-surfacing/4-realtime-client.md"
   tests:
@@ -2787,12 +2831,13 @@
     - "scheduled-job:gateway:PresenceService.PresenceService#scheduleAtFixedRate"
     - "nats-subject:kelta.presence"
     - "nats-stream:KELTA_PRESENCE"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-intelligence/3-presence.md"
   tests: []
   notes: |
     finding: zero e2e coverage of presence (ROADMAP gap list).
+    planned: platform/ — two sessions on one record see each other's presence
 
 - id: identity.oidc-provider
   name: "OIDC / OAuth 2.1 provider (authorize, token, JWKS, userinfo)"
@@ -2816,7 +2861,7 @@
     - "table:oauth2_authorization"
     - "table:oauth2_registered_client"
     - "status-row:auth-identity"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: 175 }
   docs: []
   tests:
     - "harness:AuthFlowScenarioTest#accessTokenHasRequiredClaims"
@@ -2834,10 +2879,11 @@
   owns:
     - "endpoint:auth:GET /oauth2/consent"
     - "table:oauth2_authorization_consent"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: 0 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: identity/ — OAuth consent screen for a connected app grant
 
 - id: identity.refresh-rotation
   name: "Refresh-token rotation for the SPA client"
@@ -2848,11 +2894,12 @@
   target: { repo: kn-identity, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Public SPA client gets rotating refresh tokens (30-day idle). finding: zero black-box test of refresh rotation; idle logout was a real prod bug (2026-10).
+    planned: identity/ — refresh-token rotation; reuse of a rotated token is refused
 
 - id: identity.authorization-retention
   name: "Expired authorization sweep"
@@ -2864,7 +2911,7 @@
   status: complete
   owns:
     - "scheduled-job:auth:AuthorizationRetentionSweep.sweep"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -2883,7 +2930,7 @@
     - "endpoint:auth:POST /login"
     - "endpoint:auth:ANY /error"
     - "table:user_credential"
-  usage: { requests30d: 348, tenantsUsing: null }
+  usage: { requests30d: 293, tenantsUsing: null, rowCount: 38 }
   docs: []
   tests:
     - "e2e:auth/login.spec.ts › *"
@@ -2901,7 +2948,7 @@
   status: complete
   owns:
     - "endpoint:auth:POST /auth/direct-login"
-  usage: { requests30d: 10, tenantsUsing: null }
+  usage: { requests30d: 10, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:AuthFlowScenarioTest#directLoginReturnsAccessToken"
@@ -2922,7 +2969,7 @@
     - "endpoint:auth:GET /connect/logout"
     - "endpoint:auth:POST /connect/logout"
     - "endpoint:auth:POST /internal/tenants/{tenantId}/users/{userId}/revoke-sessions"
-  usage: { requests30d: 27, tenantsUsing: null }
+  usage: { requests30d: 27, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:AdminSignOutScenarioTest#*"
@@ -2944,7 +2991,7 @@
     - "endpoint:auth:POST /reset-password"
     - "endpoint:auth:POST /auth/password/reset-request"
     - "endpoint:auth:POST /auth/password/reset"
-  usage: { requests30d: 1, tenantsUsing: null }
+  usage: { requests30d: 1, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:auth/forgot-password.spec.ts › *"
@@ -2963,7 +3010,7 @@
     - "endpoint:auth:GET /change-password"
     - "endpoint:auth:POST /change-password"
     - "endpoint:auth:POST /auth/password/change"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:BaselineAdminPasswordScenarioTest#forcedChangeCompletes"
@@ -2979,7 +3026,7 @@
   target: { repo: kn-identity, phase: 1 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:BaselineAdminPasswordScenarioTest#baselinePasswordIsRejected"
@@ -2997,10 +3044,11 @@
   owns:
     - "endpoint:auth:GET /auth/email/verify"
     - "endpoint:auth:POST /auth/email/send-verification"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: identity/ — email verification link via Mailpit
 
 - id: identity.mfa
   name: "Multi-factor auth: TOTP and recovery codes"
@@ -3020,12 +3068,13 @@
     - "table:user_totp_secret"
     - "table:user_recovery_code"
     - "status-row:mfa"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: 0 }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of MFA (ROADMAP gap list).
     finding: status.md cites `MfaController (/api/auth/mfa/*)`; the mappings are `/mfa-challenge` and `/mfa-setup` in kelta-auth.
+    planned: identity/ — TOTP enrolment, sign-in and recovery codes
 
 - id: identity.mfa-admin
   name: "MFA policy and per-user reset (admin)"
@@ -3041,10 +3090,11 @@
     - "endpoint:worker:GET /api/admin/mfa/users/{userId}/status"
     - "endpoint:worker:POST /api/admin/mfa/users/{userId}/reset"
     - "ui-route:/:tenantSlug/mfa-policy"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: identity/ — MFA policy enforcement and per-user reset
 
 - id: identity.sms-otp
   name: "SMS one-time codes"
@@ -3060,11 +3110,12 @@
     - "endpoint:worker:POST /internal/sms/send"
     - "endpoint:worker:POST /internal/sms/verify"
     - "table:sms_verification"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests: []
   notes: |
     `SmsProvider` SPI (Twilio) becomes a `providers` entry.
+    planned: identity/ — SMS one-time code with a stub SMS provider
 
 - id: identity.oidc-federation
   name: "OIDC federation (per-tenant external IdPs)"
@@ -3083,7 +3134,7 @@
     - "table:oidc_provider"
     - "route:gateway:oidc-providers"
     - "ui-route:/:tenantSlug/oidc-providers"
-  usage: { requests30d: 36, tenantsUsing: null }
+  usage: { requests30d: 36, tenantsUsing: 28, rowCount: 29 }
   docs: []
   tests:
     - "e2e:admin/customization/oidc-providers.spec.ts › *"
@@ -3108,7 +3159,7 @@
     - "system-collection:saml-providers"
     - "table:saml_provider"
     - "status-row:saml-2-0-sso"
-  usage: { requests30d: 36, tenantsUsing: null }
+  usage: { requests30d: 36, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "harness:SamlProviderScenarioTest#*"
@@ -3126,10 +3177,11 @@
   owns:
     - "endpoint:auth:GET /logout/saml2/initiate"
     - "endpoint:auth:POST /logout/saml2/slo"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: identity/ — SAML single logout against Keycloak
 
 - id: identity.jit-provisioning
   name: "Just-in-time user provisioning from federation"
@@ -3143,11 +3195,12 @@
     - "endpoint:worker:GET /internal/user-identity"
     - "endpoint:worker:POST /internal/user-identity/jit"
     - "endpoint:worker:GET /internal/profile/by-name"
-  usage: { requests30d: 36128, tenantsUsing: null }
+  usage: { requests30d: 36303, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Internal contract between identity and core (kn-protocol/internal/).
+    planned: identity/ — OIDC brokering against Keycloak provisions the user on first sign-in
 
 - id: identity.magic-link-login
   name: "Magic-link portal login"
@@ -3163,7 +3216,7 @@
     - "endpoint:auth:POST /portal/login/request"
     - "table:portal_login_token"
     - "status-row:telehealth-portal-identity-headless-auth"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 5, rowCount: 183 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/1-portal-identity.md"
   tests:
@@ -3183,12 +3236,13 @@
     - "endpoint:auth:POST /portal/api/login/verify"
     - "endpoint:worker:GET /api/admin/tenant/portal-auth-settings"
     - "endpoint:worker:PUT /api/admin/tenant/portal-auth-settings"
-  usage: { requests30d: 79, tenantsUsing: null }
+  usage: { requests30d: 80, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/telehealth/8-portal-auth-headless.md"
   tests: []
   notes: |
     Missing: portal refresh tokens, revocation of issued portal JWTs, allowlist authoring UI. Security — not auto-merged.
+    planned: identity/ — headless portal magic-link login for an external frontend
 
 - id: identity.portal-signup
   name: "Portal self-signup"
@@ -3201,12 +3255,13 @@
   owns:
     - "endpoint:auth:POST /portal/api/signup"
     - "endpoint:worker:POST /api/internal/portal/signup"
-  usage: { requests30d: 4, tenantsUsing: null }
+  usage: { requests30d: 4, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/5-portal-member-surface.md"
   tests: []
   notes: |
     Always 202, off by default, seat-capped.
+    planned: identity/ — portal self-signup and verification
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
@@ -3218,11 +3273,12 @@
   status: partial
   owns:
     - "endpoint:auth:GET /portal/api/challenge"
-  usage: { requests30d: 9, tenantsUsing: null }
+  usage: { requests30d: 9, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/7-public-traffic-hardening.md"
   tests: []
-  notes: ""
+  notes: |
+    planned: identity/ — proof-of-work challenge required on public sign-up
 
 - id: identity.connected-app-oauth
   name: "Connected-app OAuth grants (client credentials, auth code)"
@@ -3233,7 +3289,7 @@
   target: { repo: kn-identity, phase: 5 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:ModuleServicePrincipalScenarioTest#plainConnectedAppKeepsThePlainToken"
@@ -3255,11 +3311,12 @@
     - "table:email_log"
     - "route:gateway:email"
     - "status-row:integration"
-  usage: { requests30d: 420, tenantsUsing: null }
+  usage: { requests30d: 470, tenantsUsing: 21, rowCount: 1890 }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of SMTP send (ROADMAP gap list); Mailpit is only exercised through forgot-password and portal login.
+    planned: platform/ — email send API delivers to Mailpit and logs
 
 - id: notify.internal-email
   name: "Internal email service (invites, templated sends)"
@@ -3273,7 +3330,7 @@
     - "endpoint:worker:POST /api/internal/email/invite"
     - "endpoint:worker:POST /api/internal/email/send"
     - "endpoint:worker:POST /api/internal/email/send-template"
-  usage: { requests30d: 26, tenantsUsing: null }
+  usage: { requests30d: 26, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:auth/forgot-password.spec.ts › *"
@@ -3293,7 +3350,7 @@
     - "endpoint:worker:PUT /api/admin/tenant/email-settings"
     - "endpoint:worker:POST /api/admin/tenant/email-settings/test"
     - "ui-route:/:tenantSlug/email-settings"
-  usage: { requests30d: 10, tenantsUsing: null }
+  usage: { requests30d: 10, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/setup/email-settings.spec.ts › *"
@@ -3316,7 +3373,7 @@
     - "endpoint:worker:DELETE /api/admin/email-templates/{templateKey}/override"
     - "route:gateway:email-templates"
     - "ui-route:/:tenantSlug/email-templates"
-  usage: { requests30d: 4, tenantsUsing: null }
+  usage: { requests30d: 4, tenantsUsing: 6, rowCount: 29 }
   docs: []
   tests:
     - "e2e:admin/automation/email-templates.spec.ts › *"
@@ -3335,11 +3392,12 @@
     - "table:email_suppression"
     - "endpoint:worker:GET /api/track/email-unsubscribe"
     - "endpoint:worker:POST /api/track/email-unsubscribe"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 3 }
   docs: []
   tests: []
   notes: |
     `EMAIL_ALERT transactional:false` checks suppression and sends List-Unsubscribe; plain `queueEmail` does not.
+    planned: platform/ — suppression list and one-click unsubscribe
 
 - id: notify.ses-feedback
   name: "SES bounce and complaint webhook"
@@ -3351,10 +3409,11 @@
   status: complete
   owns:
     - "endpoint:worker:POST /api/webhooks/ses"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — SES bounce and complaint webhook suppresses the address (stub SNS signer)
 
 - id: notify.email-alert-action
   name: "Email-alert flow action"
@@ -3366,10 +3425,11 @@
   status: complete
   owns:
     - "flow-handler:EMAIL_ALERT"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — email-alert flow action delivers to Mailpit
 
 - id: notify.in-app-notifications
   name: "In-app notifications and bell"
@@ -3385,7 +3445,7 @@
     - "endpoint:worker:POST /api/me/notifications/read-all"
     - "endpoint:worker:POST /api/me/notifications/{id}/read"
     - "flow-handler:SEND_NOTIFICATION"
-  usage: { requests30d: 1561, tenantsUsing: null }
+  usage: { requests30d: 1937, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "e2e:end-user/notification-bell.spec.ts › *"
@@ -3408,7 +3468,7 @@
     - "table:push_device"
     - "route:gateway:devices"
     - "status-row:browser-web-push"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 2 }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/6-web-push.md"
   tests:
@@ -3431,11 +3491,12 @@
     - "endpoint:worker:POST /api/attachments/{id}/finalize"
     - "endpoint:worker:DELETE /api/attachments/{id}"
     - "status-row:notes-attachments"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 2, rowCount: 22 }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of files — the e2e stack has no object store (ROADMAP gap list).
+    planned: platform/ — files on Garage: presigned upload, finalize, delete
 
 - id: files.notes
   name: "Record notes"
@@ -3448,10 +3509,11 @@
   owns:
     - "system-collection:notes"
     - "table:note"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 2, rowCount: 3 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — record notes CRUD
 
 - id: files.file-serving
   name: "Direct file serving (range requests)"
@@ -3465,10 +3527,11 @@
     - "endpoint:worker:GET /api/files/**"
     - "route:gateway:files"
     - "status-row:direct-file-serving"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — files on Garage: direct serving with range requests
 
 - id: files.image-transforms
   name: "Image transforms"
@@ -3482,10 +3545,11 @@
     - "endpoint:worker:GET /api/images/**"
     - "route:gateway:images"
     - "status-row:image-transforms"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — files on Garage: image transform output
 
 - id: files.media-fields
   name: "Media fields (public-capable uploads)"
@@ -3499,7 +3563,7 @@
     - "endpoint:worker:POST /api/{collectionName}/upload-url"
     - "endpoint:worker:GET /api/{collectionName}/download/{keyTenant}/{keyCollection}/{objectId}/{fileName}"
     - "status-row:media-fields-public-capable-uploads"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:MediaFieldScenarioTest#*"
@@ -3523,13 +3587,14 @@
     - "endpoint:ai:GET /api/ai/conversations/{id}"
     - "endpoint:ai:GET /api/ai/conversations/{id}/messages"
     - "route:gateway:ai"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/ai-chat-length-guard-design.md"
   tests: []
   notes: |
     finding: zero e2e coverage of AI (ROADMAP gap list); acceptance needs a stub Anthropic server.
     finding: kelta-ai keeps its own Flyway migrations (ai_agent, ai_conversation, ai_message, ai_token_usage, ai_config, ai_agent_execution); the tables extractor reads only kelta-worker's, so these 6 tables are missing from sources/tables.json.
+    planned: modules/ — AI against the stub Anthropic server: SSE chat stream, history, length guard
 
 - id: ai.config
   name: "AI settings (model, enablement)"
@@ -3544,11 +3609,12 @@
     - "table:ai:ai_config"
     - "endpoint:ai:PUT /api/ai/config"
     - "ui-route:/:tenantSlug/ai-settings"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: `/ai-settings` has no setup-hub entry.
+    planned: modules/ — AI settings read/write and enablement gate, stub Anthropic server
 
 - id: ai.usage
   name: "AI token usage ledger"
@@ -3561,11 +3627,12 @@
   owns:
     - "endpoint:ai:GET /api/ai/usage"
     - "table:ai:ai_token_usage"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Reads `aiTokensPerMonth` / `aiEnabled` quotas.
+    planned: modules/ — token usage ledger after stub Anthropic calls
 
 - id: ai.proposals
   name: "AI proposals and AI page generation"
@@ -3577,12 +3644,13 @@
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/proposals/{id}/apply"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-intelligence/2-ai-page-generation.md"
   tests: []
   notes: |
     finding: the widget allow-list is duplicated between the UI and `ProposalService.ALLOWED_WIDGET_TYPES`. Page generation creates unpublished drafts only.
+    planned: modules/ — AI proposals and page generation against the stub Anthropic server, apply and reject
 
 - id: ai.agents
   name: "Governed AI agents"
@@ -3604,11 +3672,12 @@
     - "endpoint:ai:GET /api/ai/agents/{id}/executions"
     - "ui-route:/:tenantSlug/ai-agents"
     - "status-row:governed-ai-agents"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Bounded tool-use runtime, audited executions, PII masking of tool results; becomes the `AI_AGENT` flow tool too.
+    planned: modules/ — AI against the stub Anthropic server: agent CRUD, governed run, tool allow-list
 
 - id: ai.flow-generation
   name: "AI flow generation"
@@ -3620,10 +3689,11 @@
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/flows/generate"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — AI flow generation against the stub Anthropic server returns a valid flow definition
 
 - id: ai.semantic-search
   name: "Semantic search / RAG over VECTOR fields"
@@ -3636,11 +3706,12 @@
   owns:
     - "endpoint:worker:POST /api/{collection}/semantic-search"
     - "status-row:semantic-search-rag"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Embeddings move to kn-ai (local fastembed default); VECTOR stays a core storage type. Prod Postgres needs pgvector.
+    planned: modules/ — semantic search over a VECTOR field with stub embeddings
 
 - id: mcp.transport
   name: "MCP server endpoints and sessions"
@@ -3656,7 +3727,7 @@
     - "mcp-tool:user:ping"
     - "scheduled-job:mcp:PatSessionStore.evictIdle"
     - "status-row:mcp-server"
-  usage: { requests30d: 2905, tenantsUsing: null }
+  usage: { requests30d: 3006, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/mcp-smoke.sh"
@@ -3697,7 +3768,7 @@
     - "mcp-tool:admin:create_unique_constraint"
     - "mcp-tool:admin:delete_unique_constraint"
     - "mcp-tool:admin:list_unique_constraints"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/mcp-admin-coverage.md"
   tests:
@@ -3729,7 +3800,7 @@
     - "mcp-tool:admin:apply_dashboard"
     - "mcp-tool:admin:validate_dashboard"
     - "mcp-tool:admin:dashboard_data"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/mcp-replay.sh"
@@ -3749,10 +3820,11 @@
     - "mcp-tool:admin:update_flow"
     - "mcp-tool:admin:delete_flow"
     - "mcp-tool:admin:list_flows"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — MCP client: flow tools
 
 - id: mcp.admin-package-tools
   name: "MCP admin tools: metadata export / diff / apply, seed records"
@@ -3767,7 +3839,7 @@
     - "mcp-tool:admin:diff_metadata"
     - "mcp-tool:admin:apply_metadata"
     - "mcp-tool:admin:seed_records"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/mcp-replay.sh"
@@ -3785,10 +3857,11 @@
   owns:
     - "mcp-tool:admin:import_api_spec"
     - "mcp-tool:admin:materialize_api_collection"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — MCP client: API spec import and materialize tools
 
 - id: mcp.user-record-tools
   name: "MCP user tools: records and schema"
@@ -3808,7 +3881,7 @@
     - "mcp-tool:user:list_collections"
     - "mcp-tool:user:get_collection_schema"
     - "mcp-tool:user:describe_api"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/mcp-smoke.sh"
@@ -3829,10 +3902,11 @@
     - "mcp-tool:user:list_approvals"
     - "mcp-tool:user:list_notifications"
     - "mcp-tool:user:mark_notification_read"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — MCP client: flow, approval and notification tools
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"
@@ -3845,10 +3919,11 @@
   owns:
     - "mcp-tool:user:search"
     - "mcp-tool:user:semantic_search"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — MCP client: full-text and semantic search tools
 
 - id: mcp.resources
   name: "MCP resources: authoring docs, collections, OpenAPI"
@@ -3861,11 +3936,12 @@
   owns:
     - "mcp-resource:*"
     - "mcp-resource-template:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
+    planned: modules/ — MCP client: resources list and read
 
 - id: observability.request-log
   name: "Request log and request detail"
@@ -3881,7 +3957,7 @@
     - "ui-route:/:tenantSlug/monitoring/requests"
     - "ui-route:/:tenantSlug/monitoring/requests/:traceId"
     - "status-row:observability"
-  usage: { requests30d: 71, tenantsUsing: null }
+  usage: { requests30d: 71, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/request-log.spec.ts › *"
@@ -3899,7 +3975,7 @@
   owns:
     - "endpoint:worker:GET /api/admin/observability/logs"
     - "ui-route:/:tenantSlug/monitoring/logs"
-  usage: { requests30d: 25, tenantsUsing: null }
+  usage: { requests30d: 26, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/log-viewer.spec.ts › *"
@@ -3916,7 +3992,7 @@
   owns:
     - "endpoint:worker:GET /api/admin/observability/audit"
     - "ui-route:/:tenantSlug/monitoring/activity"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/user-activity.spec.ts › *"
@@ -3937,7 +4013,7 @@
     - "endpoint:worker:GET /api/metrics/query"
     - "endpoint:worker:GET /api/metrics/summary"
     - "route:gateway:metrics"
-  usage: { requests30d: 6888, tenantsUsing: null }
+  usage: { requests30d: 7505, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/metrics.spec.ts › *"
@@ -3955,7 +4031,7 @@
     - "ui-route:/:tenantSlug/monitoring"
     - "ui-route:/:tenantSlug/monitoring [index]"
     - "ui-route:/:tenantSlug/monitoring/overview"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/monitoring-overview.spec.ts › *"
@@ -3971,7 +4047,7 @@
   status: complete
   owns:
     - "ui-route:/:tenantSlug/monitoring/performance"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/endpoint-performance.spec.ts › *"
@@ -3987,7 +4063,7 @@
   status: complete
   owns:
     - "ui-route:/:tenantSlug/monitoring/errors"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/monitoring/error-dashboard.spec.ts › *"
@@ -4006,7 +4082,7 @@
     - "endpoint:worker:PUT /api/admin/observability-settings"
     - "table:observability_settings"
     - "ui-route:/:tenantSlug/monitoring/settings"
-  usage: { requests30d: 21, tenantsUsing: null }
+  usage: { requests30d: 22, tenantsUsing: 3, rowCount: 9 }
   docs: []
   tests:
     - "e2e:admin/monitoring/observability-settings.spec.ts › *"
@@ -4025,10 +4101,11 @@
     - "endpoint:worker:PUT /api/admin/observability/otlp-target"
     - "endpoint:worker:DELETE /api/admin/observability/otlp-target"
     - "table:tenant_otlp_target"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — per-tenant OTLP export reaches a stub collector
 
 - id: observability.browser-traces
   name: "Browser trace ingest proxy"
@@ -4040,10 +4117,11 @@
   status: complete
   owns:
     - "route:gateway:otel-traces"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — browser trace ingest proxy accepts OTLP and refuses oversize
 
 - id: observability.legacy-redirects
   name: "Legacy monitoring URL redirects"
@@ -4062,11 +4140,12 @@
     - "ui-route:/:tenantSlug/request-log"
     - "ui-route:/:tenantSlug/request-log/:traceId"
     - "ui-route:/:tenantSlug/user-activity"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Seed as `ui-routes` rows of kind redirect so old links keep working (black-box rule 2).
+    planned: ui/ — legacy monitoring URLs redirect to the current pages
 
 - id: observability.platform-telemetry
   name: "Platform telemetry (traces, metrics, tenant-tagged spans)"
@@ -4077,7 +4156,7 @@
   target: { repo: kn-observability, phase: 5 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -4095,7 +4174,7 @@
     - "endpoint:worker:GET /api/svix/portal"
     - "route:gateway:svix"
     - "ui-route:/:tenantSlug/webhooks"
-  usage: { requests30d: 8, tenantsUsing: null }
+  usage: { requests30d: 8, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/integrations/webhooks.spec.ts › *"
@@ -4107,20 +4186,17 @@
   area: billing
   decision: change
   decisionSource: draft
-  why: "JAR runtime module → Rust `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views"
+  why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views"
   target: { repo: kn-billing, phase: 4 }
   status: partial
   owns:
-    - "flow-handler:billing:list-plans"
-    - "flow-handler:billing:me"
-    - "flow-handler:billing:create-checkout-session"
-    - "flow-handler:billing:create-portal-session"
     - "module:kelta-billing"
     - "status-row:portal-billing"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/1-portal-billing.md"
-  tests: []
+  tests:
+    - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
     finding: zero e2e coverage of billing (ROADMAP gap list); acceptance needs stripe-mock. Security — not auto-merged.
 
@@ -4129,32 +4205,33 @@
   area: billing
   decision: change
   decisionSource: draft
-  why: "JAR runtime module → Rust `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views; entitlements served through the `entitlements` service port"
+  why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views; entitlements served through the `entitlements` service port"
   target: { repo: kn-billing, phase: 4 }
   status: partial
-  owns:
-    - "flow-handler:billing:resolve-entitlements"
-    - "flow-handler:billing:expire-passes"
-  usage: { requests30d: null, tenantsUsing: null }
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
-    finding: module entitlements are uncached and the billing quota hook skips `appliesTo=PORTAL` rules.
+    Actions `resolve-entitlements` and `expire-passes` (hourly module schedule) and the wildcard before-create quota hook of `module:kelta-billing`.
+    The JAR-era findings (uncached entitlements, `appliesTo=PORTAL` rules skipped) are fixed in the Rust module (per-tenant TTL caches; portal rules hold for portal members).
 
 - id: billing.stripe-webhook
   name: "Stripe webhook processing"
   area: billing
   decision: change
   decisionSource: draft
-  why: "JAR runtime module → Rust `kn-billing` on protocol v2 (Phase 4, Gate 0 module); UI as declarative views"
+  why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module)"
   target: { repo: kn-billing, phase: 4 }
   status: partial
-  owns:
-    - "flow-handler:billing:stripe-webhook"
-  usage: { requests30d: null, tenantsUsing: null }
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
-  notes: ""
+  tests:
+    - "harness:BillingModuleScenarioTest#billingEndToEnd"
+  notes: |
+    Stripe-signed webhooks reach the module through the platform proxy (`POST /api/modules/webhooks/{tenantId}/{moduleId}`, owned by `core.modules.invocation`); unsigned ones are refused.
 
 - id: billing.legacy-tables
   name: "Compiled-in billing tables"
@@ -4166,7 +4243,7 @@
   status: complete
   owns:
     - "table:billing_*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: ""
@@ -4203,7 +4280,7 @@
     - "nats-stream:KELTA_CHAT"
     - "ui-route:/:tenantSlug/app/chat"
     - "status-row:telehealth-chat"
-  usage: { requests30d: 11951, tenantsUsing: null }
+  usage: { requests30d: 12311, tenantsUsing: 1, rowCount: 2 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/2-chat-backend.md"
     - ".claude/docs/specs/_archive/telehealth/3-chat-ui.md"
@@ -4233,7 +4310,7 @@
     - "route:gateway:telehealth"
     - "ui-route:/:tenantSlug/app/appointments"
     - "status-row:telehealth-scheduling"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 9 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/4-scheduling.md"
   tests:
@@ -4255,7 +4332,7 @@
     - "endpoint:worker:GET /api/telehealth/availability/me"
     - "endpoint:worker:PUT /api/telehealth/availability/me"
     - "ui-route:/:tenantSlug/app/provider-availability"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 15 }
   docs: []
   tests:
     - "e2e:end-user/provider-availability.spec.ts › *"
@@ -4271,11 +4348,12 @@
   status: partial
   owns:
     - "scheduled-job:worker:AppointmentReminderSweep.sweep"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: reminder offset is not configurable per tenant.
+    planned: modules/ — telehealth: appointment reminder sweep sends via Mailpit
 
 - id: telehealth.video
   name: "Video visits (LiveKit tokens, webhooks, consent, visit page)"
@@ -4299,13 +4377,14 @@
     - "ui-route:/:tenantSlug/app/visits/:appointmentId"
     - "sdk-export:@kelta/components/video:*"
     - "status-row:telehealth-video"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 27 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/5-video-backend.md"
     - ".claude/docs/specs/_archive/telehealth/6-video-ui.md"
   tests: []
   notes: |
     TURN-TLS is the patient-network release gate; recording egress not started. Acceptance needs LiveKit dev.
+    planned: modules/ — telehealth against LiveKit dev: token, webhook, consent
 
 - id: telehealth.archival
   name: "Encounter archival, legal hold and retention purge"
@@ -4328,12 +4407,13 @@
     - "scheduled-job:worker:RetentionPurgeSweep.sweep"
     - "ui-route:/:tenantSlug/telehealth-settings"
     - "status-row:telehealth-archival-retention"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/7-archival-retention.md"
   tests: []
   notes: |
     Purge is dry-run by default and destructive when armed; arm only after backup sign-off.
+    planned: modules/ — telehealth: archival, legal hold and retention purge
 
 - id: alerting.watch-model
   name: "Watch targets, watches and alert dedupe model"
@@ -4352,7 +4432,7 @@
     - "table:alert_delivery"
     - "table:availability_state"
     - "status-row:availability-watch-target-model"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 3054 }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/3-watch-model.md"
   tests:
@@ -4376,12 +4456,13 @@
     - "endpoint:worker:GET /api/watches/{id}/alerts"
     - "route:gateway:watches"
     - "status-row:availability-alerting-member-surface"
-  usage: { requests30d: 23, tenantsUsing: null }
+  usage: { requests30d: 23, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/5-portal-member-surface.md"
   tests: []
   notes: |
     Foreign id → 404. Security — not auto-merged.
+    planned: modules/ — alerting: member watch CRUD is self-scoped (portal member A cannot read B's watches)
 
 - id: alerting.availability-matcher
   name: "Availability matcher and alert fanout"
@@ -4396,13 +4477,14 @@
     - "nats-subject:kelta.availability.matched"
     - "nats-stream:KELTA_AVAILABILITY"
     - "status-row:availability-alerting-matcher-fanout"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/4-availability-matcher.md"
     - ".claude/docs/specs/_archive/consumer-alerting/10-sms-channel.md"
   tests: []
   notes: |
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
+    planned: modules/ — alerting: injected availability event fans out to matching member watches
 
 - id: alerting.alert-latency
   name: "Alert latency metric"
@@ -4415,10 +4497,11 @@
   owns:
     - "endpoint:worker:GET /api/alerts/latency"
     - "route:gateway:alerts"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — alerting: latency metric after an injected availability event
 
 - id: alerting.synthetic-events
   name: "Synthetic availability event injector (admin)"
@@ -4430,10 +4513,11 @@
   status: partial
   owns:
     - "endpoint:worker:POST /api/admin/availability/synthetic-events"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — alerting: admin synthetic event injector, admin-only
 
 - id: alerting.wins
   name: "Win tracking and live ticker"
@@ -4453,7 +4537,7 @@
     - "endpoint:worker:GET /api/wins/{id}"
     - "route:gateway:wins"
     - "status-row:win-tracking-ticker"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 6 }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/9-win-tracking.md"
   tests:
@@ -4473,7 +4557,7 @@
     - "table:seo_page"
     - "scheduled-job:worker:SeoPageGenerationService.generate"
     - "status-row:seo-page-generation"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 188 }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/11-seo-page-generation.md"
   tests:
@@ -4505,7 +4589,7 @@
     - "route:gateway:support"
     - "ui-route:/:tenantSlug/mailboxes"
     - "status-row:support-mailbox"
-  usage: { requests30d: 3, tenantsUsing: null }
+  usage: { requests30d: 3, tenantsUsing: 2, rowCount: 8 }
   docs:
     - ".claude/docs/specs/support-mailbox/README.md"
   tests:
@@ -4524,7 +4608,7 @@
     - "endpoint:worker:POST /api/webhooks/mail/{mailboxKey}"
     - "system-collection:mailbox-inbound-events"
     - "table:mailbox_inbound_event"
-  usage: { requests30d: 9, tenantsUsing: null }
+  usage: { requests30d: 9, tenantsUsing: 2, rowCount: 46 }
   docs: []
   tests:
     - "harness:SupportMailboxScenarioTest#inboundWebhookRefusesUnknownAndUnsigned"
@@ -4557,7 +4641,7 @@
     - "endpoint:worker:GET /api/support/my-mailboxes"
     - "endpoint:worker:GET /api/support/messages/{messageId}/attachments/{attachmentId}"
     - "ui-route:/:tenantSlug/app/mailbox"
-  usage: { requests30d: 134, tenantsUsing: null }
+  usage: { requests30d: 134, tenantsUsing: 2, rowCount: 94 }
   docs: []
   tests:
     - "harness:SupportMailboxScenarioTest#mailboxRoundTrip"
@@ -4580,10 +4664,11 @@
     - "endpoint:worker:POST /api/support/mailboxes/{id}/escalation-contacts"
     - "endpoint:worker:DELETE /api/support/mailboxes/{id}/escalation-contacts/{contactId}"
     - "scheduled-job:worker:MailboxSlaSweep.sweep"
-  usage: { requests30d: 1, tenantsUsing: null }
+  usage: { requests30d: 1, tenantsUsing: 2, rowCount: 124 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — support: SLA sweep escalates an overdue conversation
 
 - id: support.auto-reply
   name: "Reply templates and auto-reply policy"
@@ -4599,11 +4684,12 @@
     - "table:mailbox_auto_reply_decision"
     - "endpoint:worker:GET /api/support/mailboxes/{id}/auto-reply-report"
     - "scheduled-job:worker:SupportAutoReplySweep.sweep"
-  usage: { requests30d: 1, tenantsUsing: null }
+  usage: { requests30d: 1, tenantsUsing: 2, rowCount: 39 }
   docs: []
   tests: []
   notes: |
     Shadow mode on by default; live auto-send needs shadow-mode=false and per-mailbox autoReplyEnabled. finding: no template-authoring UI.
+    planned: modules/ — support: reply template matches and auto-reply in shadow mode
 
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"
@@ -4632,7 +4718,7 @@
     - "scheduled-job:worker:CampaignPollerConfig.pollAndRun"
     - "ui-route:/:tenantSlug/campaigns"
     - "status-row:mass-email-campaigns"
-  usage: { requests30d: 6, tenantsUsing: null }
+  usage: { requests30d: 6, tenantsUsing: 2, rowCount: 125 }
   docs: []
   tests:
     - "e2e:admin/automation/campaigns.spec.ts › *"
@@ -4654,11 +4740,12 @@
     - "endpoint:worker:GET /api/track/unsubscribe"
     - "endpoint:worker:POST /api/track/unsubscribe"
     - "route:gateway:track"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Public HMAC-signed links; URLs are a black-box contract (links in sent mail).
+    planned: modules/ — campaigns: open/click tracking redirect and one-click unsubscribe
 
 - id: campaigns.suppressions
   name: "Campaign suppression list admin"
@@ -4672,10 +4759,11 @@
     - "endpoint:worker:GET /api/admin/campaigns/suppressions"
     - "endpoint:worker:POST /api/admin/campaigns/suppressions"
     - "endpoint:worker:DELETE /api/admin/campaigns/suppressions"
-  usage: { requests30d: 5, tenantsUsing: null }
+  usage: { requests30d: 5, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — campaigns: suppression list admin CRUD
 
 - id: analytics.reports
   name: "Reports: define, run, export (CSV/PDF)"
@@ -4696,7 +4784,7 @@
     - "ui-route:/:tenantSlug/reports"
     - "ui-route:/:tenantSlug/app/reports/:id"
     - "status-row:reports-dashboards"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 6 }
   docs: []
   tests:
     - "e2e:admin/reports/reports.spec.ts › *"
@@ -4726,7 +4814,7 @@
     - "ui-route:/:tenantSlug/dashboards"
     - "ui-route:/:tenantSlug/app/dashboards/:id"
     - "ui-registry:dashboard-widget-types:*"
-  usage: { requests30d: 4812, tenantsUsing: null }
+  usage: { requests30d: 4974, tenantsUsing: 13, rowCount: 196 }
   docs:
     - "docs/authoring/dashboards.md"
   tests:
@@ -4747,7 +4835,7 @@
   owns:
     - "ui-route:/:tenantSlug/analytics"
     - "ui-route:/:tenantSlug/app/analytics"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-surfacing/1-analytics-authz.md"
     - ".claude/docs/specs/_archive/app-surfacing/3-analytics-viewer.md"
@@ -4771,10 +4859,11 @@
     - "endpoint:worker:POST /api/superset/guest-token"
     - "route:gateway:superset"
     - "status-row:embedded-analytics-superset"
-  usage: { requests30d: 953, tenantsUsing: null }
+  usage: { requests30d: 1022, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — embedded-analytics endpoint status and shape with Superset absent from the stack
 
 - id: analytics.capture
   name: "Analytics event capture and retention"
@@ -4791,7 +4880,7 @@
     - "route:gateway:analytics"
     - "scheduled-job:worker:AnalyticsRetentionSweep.sweep"
     - "status-row:analytics-capture"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 4, rowCount: 752 }
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/8-analytics-capture.md"
   tests:
@@ -4808,11 +4897,12 @@
   target: { repo: kn-documents, phase: 6 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: no test asserts PDF output today.
+    planned: platform/ — report PDF export returns a PDF
 
 - id: scim.users
   name: "SCIM 2.0 Users"
@@ -4831,11 +4921,12 @@
     - "endpoint:worker:DELETE /scim/v2/Users/{id}"
     - "route:gateway:scim"
     - "status-row:scim-2-0-provisioning"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of SCIM (ROADMAP gap list).
+    planned: platform/ — SCIM 2.0 Users CRUD, filter and deactivate
 
 - id: scim.groups
   name: "SCIM 2.0 Groups"
@@ -4852,10 +4943,11 @@
     - "endpoint:worker:PUT /scim/v2/Groups/{id}"
     - "endpoint:worker:PATCH /scim/v2/Groups/{id}"
     - "endpoint:worker:DELETE /scim/v2/Groups/{id}"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: platform/ — SCIM 2.0 Groups CRUD and membership patch
 
 - id: scim.discovery
   name: "SCIM discovery and client tokens"
@@ -4870,11 +4962,12 @@
     - "endpoint:worker:GET /scim/v2/Schemas"
     - "endpoint:worker:GET /scim/v2/ServiceProviderConfig"
     - "table:scim_client"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests: []
   notes: |
     finding: no self-service SCIM client-token API — `scim_client` rows are only read, so provisioning a SCIM client needs direct SQL.
+    planned: platform/ — SCIM discovery endpoints and client tokens
 
 - id: environments.sandboxes
   name: "Sandbox environments: create, clone, refresh, archive"
@@ -4896,7 +4989,7 @@
     - "route:gateway:environments"
     - "ui-route:/:tenantSlug/environments"
     - "status-row:sandbox-environments-promotion"
-  usage: { requests30d: 13, tenantsUsing: null }
+  usage: { requests30d: 13, tenantsUsing: 3, rowCount: 19 }
   docs: []
   tests:
     - "harness:SandboxAdminLoginScenarioTest#*"
@@ -4917,10 +5010,11 @@
     - "endpoint:worker:POST /api/environments/{envId}/snapshots"
     - "endpoint:worker:GET /api/environments/{envId}/diff"
     - "endpoint:worker:POST /api/environments/{envId}/test"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: modules/ — environments: snapshot, diff and test
 
 - id: environments.promotions
   name: "Four-eyes metadata promotion"
@@ -4942,7 +5036,7 @@
     - "route:gateway:promotions"
     - "table:environment_promotion"
     - "table:promotion_item"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests:
     - "harness:SandboxPromotionScenarioTest#*"
@@ -4973,7 +5067,7 @@
     - "scheduled-job:worker:BulkJobProcessorConfig.pollAndProcess"
     - "ui-route:/:tenantSlug/bulk-jobs"
     - "status-row:bulk-data-operations"
-  usage: { requests30d: 8, tenantsUsing: null }
+  usage: { requests30d: 8, tenantsUsing: 1, rowCount: 6 }
   docs: []
   tests:
     - "e2e:admin/bulk-ops/bulk-jobs.spec.ts › *"
@@ -4990,10 +5084,11 @@
   status: complete
   owns:
     - "endpoint:worker:POST /api/collections/{collectionName}/import/csv"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — CSV import creates records and reports row errors
 
 - id: dataops.data-export
   name: "Data export (CSV / JSON)"
@@ -5013,11 +5108,12 @@
     - "route:gateway:data-exports"
     - "nats-subject:kelta.data.export.completed"
     - "status-row:data-export"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs: []
   tests: []
   notes: |
     finding: zero e2e coverage of data export (ROADMAP gap list); `kelta.data.export.completed` has no in-repo subscriber.
+    planned: platform/ — data export CSV and JSON round trip
 
 - id: dataops.dedup-merge
   name: "Duplicate detection and record merge"
@@ -5032,7 +5128,7 @@
     - "endpoint:worker:POST /api/collections/{collectionName}/merge"
     - "ui-route:/:tenantSlug/dedup"
     - "status-row:duplicate-detection-merge"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/dedup/deduplication.spec.ts › *"
@@ -5049,12 +5145,13 @@
   target: { repo: kn-dataops, phase: 6 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-data-entry/4-mass-edit.md"
   tests: []
   notes: |
     UI over bulk jobs; no owned endpoint.
+    planned: ui/ — mass edit from a list updates the selected records
 
 - id: external-data.api-specs
   name: "API spec library (import, validate, browse operations)"
@@ -5080,10 +5177,11 @@
     - "endpoint:worker:GET /api/api-operations/search"
     - "ui-route:/:tenantSlug/api-specs"
     - "ui-route:/:tenantSlug/api-specs/:specId"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: 1, rowCount: 348 }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: api/ — API spec import, validate and browse operations
 
 - id: external-data.materialize
   name: "Materialize collections from OpenAPI operations"
@@ -5095,7 +5193,7 @@
   status: partial
   owns:
     - "endpoint:worker:POST /api/api-specs/{specId}/operations/{opId}/materialize"
-  usage: { requests30d: 0, tenantsUsing: null }
+  usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:ExternalCollectionMaterializeScenarioTest#*"
@@ -5112,11 +5210,12 @@
   owns:
     - "flow-handler:CALL_API"
     - "table:api_call_idempotency"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: 1, rowCount: 531 }
   docs: []
   tests: []
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
+    planned: platform/ — call-API flow action against WireMock, idempotent on retry
 
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"
@@ -5128,7 +5227,7 @@
   status: partial
   owns:
     - "status-row:external-entity-storage"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "harness:ExternalCollectionMaterializeScenarioTest#materializesExternalCollection"
@@ -5149,7 +5248,7 @@
     - "ui-route:/:tenantSlug"
     - "ui-route:/:tenantSlug/* [mount]"
     - "ui-route:/:tenantSlug/*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:journeys/permission-enforcement.spec.ts › Permission Enforcement Journey › handles non-existent collection gracefully"
@@ -5168,7 +5267,7 @@
     - "ui-route:/:tenantSlug/login"
     - "ui-route:/:tenantSlug/auth/callback"
     - "ui-route:/:tenantSlug/unauthorized"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:auth/login.spec.ts › *"
@@ -5188,7 +5287,7 @@
   owns:
     - "ui-route:/:tenantSlug/setup"
     - "ui-setup-entry:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/setup/setup-home.spec.ts › *"
@@ -5209,7 +5308,7 @@
     - "ui-route:/:tenantSlug/app/home"
     - "ui-registry:shell-overlays:*"
     - "ui-registry:header-items:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:end-user/home.spec.ts › *"
@@ -5231,7 +5330,7 @@
     - "ui-route:/:tenantSlug/app/o/:collection/new"
     - "ui-registry:record-rail-blocks:*"
     - "status-row:unified-record-experience"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/unified-record/README.md"
     - ".claude/docs/specs/_archive/unified-record/1-field-control-registry.md"
@@ -5263,7 +5362,7 @@
     - "ui-route:/:tenantSlug/resources/:collection/:id/edit"
     - "ui-route:/:tenantSlug/resources/:collection/new"
     - "status-row:admin-record-list-resource-browser"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/building/resource-browser.spec.ts › *"
@@ -5279,7 +5378,7 @@
   target: { repo: kn-shell, phase: 2 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-data-entry/README.md"
     - ".claude/docs/specs/_archive/app-data-entry/2-list-power.md"
@@ -5303,11 +5402,12 @@
   status: complete
   owns:
     - "status-row:activity-timeline"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
+    planned: ui/ — record activity timeline shows a field change
 
 - id: shell.offline-sync
   name: "Offline data sync (IndexedDB replica + outbox)"
@@ -5319,13 +5419,14 @@
   status: partial
   owns:
     - "status-row:offline-data-sync"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/app-intelligence/README.md"
     - ".claude/docs/specs/_archive/app-intelligence/1-offline-outbox.md"
   tests: []
   notes: |
     finding: no Playwright offline e2e; offline list reads are best-effort.
+    planned: ui/ — offline edit syncs from the outbox on reconnect
 
 - id: shell.pwa-native
   name: "PWA and native (Capacitor) shell"
@@ -5337,7 +5438,7 @@
   status: partial
   owns:
     - "status-row:pwa-native-shell"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -5353,11 +5454,12 @@
   status: complete
   owns:
     - "i18n:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: non-English bundles miss 620–937 of the 1587 English keys (ar misses 937); zero e2e coverage of i18n.
+    planned: platform/ — i18n: a non-English locale and RTL render
 
 - id: shell.system-health-page
   name: "System health page"
@@ -5369,7 +5471,7 @@
   status: stub
   owns:
     - "ui-route:/:tenantSlug/system-health"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -5385,7 +5487,7 @@
   status: stub
   owns:
     - "ui-route:/:tenantSlug/tenant-dashboard"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -5408,7 +5510,7 @@
     - "cli-command:profile rename"
     - "cli-command:profile show"
     - "cli-command:profile use"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/kelta-cli/1-foundation.md"
     - ".claude/docs/specs/_archive/kelta-cli/2-browser-login.md"
@@ -5449,7 +5551,7 @@
     - "cli-command:validation-rules delete"
     - "cli-command:validation-rules list"
     - "cli-command:validation-rules update"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/_archive/kelta-cli/3-admin-surface.md"
   tests:
@@ -5501,7 +5603,7 @@
     - "cli-command:dashboards validate"
     - "cli-command:reports get"
     - "cli-command:reports list"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › dashboards list and get --components sort widgets by row/column"
@@ -5536,11 +5638,12 @@
     - "cli-command:flows update"
     - "cli-command:flows versions"
     - "cli-command:flows webhook-url"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: no CLI smoke test covers the 13 flow commands.
+    planned: ui/ — extend the copied `admin/cli-smoke.spec.ts`: flow list, run, status
 
 - id: cli.record-commands
   name: "CLI record commands"
@@ -5559,7 +5662,7 @@
     - "cli-command:records search"
     - "cli-command:records semantic-search"
     - "cli-command:records update"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › records list works against a system collection with pagination"
@@ -5594,11 +5697,12 @@
     - "cli-command:audit security"
     - "cli-command:audit setup"
     - "cli-command:notifications list"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
     finding: no CLI smoke test covers users/token/limits/tenants/audit commands.
+    planned: ui/ — extend the copied `admin/cli-smoke.spec.ts`: users, tokens, limits, tenants, audit, notifications
 
 - id: cli.metadata-commands
   name: "CLI metadata, promotion and sandbox commands"
@@ -5623,7 +5727,7 @@
     - "cli-command:sandbox list"
     - "cli-command:sandbox refresh"
     - "cli-command:sandbox status"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export -> diff -> apply --dry-run round-trips against the tenant"
@@ -5645,7 +5749,7 @@
     - "cli-command:mcp install"
     - "cli-command:mcp serve"
     - "cli-command:sdk types"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/kelta-cli/4-ai-ergonomics.md"
     - ".claude/docs/specs/kelta-cli/5-local-mcp.md"
@@ -5666,7 +5770,7 @@
     - "cli-command:update"
     - "cli-command:version"
     - "status-row:kelta-cli"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - ".claude/docs/specs/kelta-cli/6-distribution.md"
     - ".claude/docs/specs/kelta-cli/README.md"
@@ -5688,13 +5792,14 @@
   owns:
     - "sdk-export:@kelta/sdk:*"
     - "sdk-export:@kelta/sdk/cli:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/api-sdk.md"
     - "docs/authoring/api-access.md"
   tests: []
   notes: |
     Ported as `@kn/sdk`, generated from kn-protocol. finding: no test of the published SDK surface outside unit tests.
+    untestable: library surface; covered by kn-sdk-web's own tests, and the api/ suite drives the API without it
 
 - id: sdk.components
   name: "UI component library (`@kelta/components`)"
@@ -5706,7 +5811,7 @@
   status: complete
   owns:
     - "sdk-export:@kelta/components:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/api-components.md"
   tests: []
@@ -5723,7 +5828,7 @@
   status: complete
   owns:
     - "sdk-export:@kelta/plugin-sdk:*"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/api-plugin-sdk.md"
   tests: []
@@ -5740,7 +5845,7 @@
   status: complete
   owns:
     - "status-row:operational"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: |
@@ -5755,7 +5860,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/endpoint-index.ts"
@@ -5772,7 +5877,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/dependency-audit.mjs"
@@ -5788,7 +5893,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/push-argo-bump.sh"
@@ -5806,7 +5911,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/upgrade-seed.sh"
@@ -5822,7 +5927,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/quickstart-check.sh"
@@ -5840,7 +5945,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:scripts/ci/checkout-db.sh"
@@ -5858,7 +5963,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:scripts/dora/bootstrap-kelta.mjs"
@@ -5876,7 +5981,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/update-snapshots.sh"
@@ -5892,7 +5997,7 @@
   target: { repo: kn-dev, phase: 0 }
   status: complete
   owns: []
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "ci-script:ci/workflow-fork-guard.ts"
@@ -5908,7 +6013,7 @@
   status: complete
   owns:
     - "status-row:marketing-docs-site-kelta-io"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "e2e:marketing/marketing-site.spec.ts › *"
@@ -5924,7 +6029,7 @@
   status: planned
   owns:
     - "status-row:ha-failover-docs-rto-rpo"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: ""
@@ -5939,7 +6044,7 @@
   status: planned
   owns:
     - "status-row:scheduled-backups-data-export-itself-ships"
-  usage: { requests30d: null, tenantsUsing: null }
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
   notes: ""
