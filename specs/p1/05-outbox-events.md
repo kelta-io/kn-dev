@@ -1,7 +1,7 @@
 # P1.05 — Transactional outbox + `ConfigChanged` broadcast + record-change events
 
 > **Status:** ✅ Built (kelta-io/kn-protocol#2, kelta-io/kn-sdk-rust#4 and #5 `v0.4.0`,
-> kelta-io/kn-core#5 `v0.4.0`, kelta-io/kn-acceptance#6, kelta-io/kn-dev#KNDEV) on 2026-11-01. Where
+> kelta-io/kn-core#5 `v0.4.0`, kelta-io/kn-acceptance#6, kelta-io/kn-dev#32) on 2026-11-01. Where
 > the build departs from the text, §9 "As built" says so and the text is marked "(build
 > 2026-11-01)". The black-box cases that need slice 03, 07 or 08 have not run yet; the three
 > inventory rows stay open until they pass. Spec reviewed 2026-11-01 by the main Claude session
