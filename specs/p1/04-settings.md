@@ -1270,7 +1270,7 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 | `kelta.auth.cors-allowed-origins`<br>env `CORS_ALLOWED_ORIGINS`<br>`kelta-auth/src/main/resources/application.yml:107` | setting | `identity.cors.allowed-origins` | P | `["http://localhost:5173"]` | kn-identity · P1·09a | a list instead of a comma-separated string |
 | `kelta.auth.issuer-uri`<br>env `KELTA_AUTH_ISSUER_URI`<br>`kelta-auth/src/main/resources/application.yml:88` | bootstrap | kn-identity `KELTA_AUTH_ISSUER_URI` | — | none (today blank = derived from the request host) | kn-identity · P1·09a | spike e: one fixed issuer from the bootstrap config |
 | `kelta.auth.jwk-set`<br>env `JWK_SET`<br>`kelta-auth/src/main/resources/application.yml:103` | bootstrap | kn-identity `JWK_SET` | — | none | kn-identity · P1·09a | signing keys; spike e reads today's value unchanged |
-| `kelta.auth.ui-base-url`<br>env `UI_BASE_URL`<br>`kelta-auth/src/main/resources/application.yml:105` | setting | `platform.ui-base-url` | P | blank = `platform.public-base-url` (today `http://localhost:5173`) | core · P2 | one key for the auth and worker values |
+| `kelta.auth.ui-base-url`<br>env `UI_BASE_URL`<br>`kelta-auth/src/main/resources/application.yml:105` | setting | `platform.ui-base-url` | P | blank = no link (P1); `platform.public-base-url` from P2 (today `http://localhost:5173`) | core · P1·09a | (spec p1/09a X4e: the claim page's link) one key for the auth and worker values |
 | `kelta.auth.worker-url`<br>env `WORKER_SERVICE_URL`<br>`kelta-auth/src/main/resources/application.yml:89` | bootstrap | kn-identity core address (`KN_CORE_URL`) | — | none (today `http://localhost:8081`) | kn-identity · P1·09a |  |
 
 #### Identity jobs
@@ -1670,7 +1670,7 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 |---|---|---|---|---|---|---|
 | `kelta.external-base-url`<br>env `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:135` | setting | `platform.public-base-url` | P | `http://localhost:8080` | core · P2 |  |
 | `kelta.platform.version`<br>env `KELTA_VERSION`<br>`kelta-worker/src/main/resources/application.yml:106` | dropped | — | — | — | — | compiled into the binary; `/actuator/info` reports it (slice 01) |
-| `kelta.ui-base-url`<br>env `KELTA_UI_BASE_URL`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:139` | setting | `platform.ui-base-url` | P | blank = `platform.public-base-url` | core · P2 |  |
+| `kelta.ui-base-url`<br>env `KELTA_UI_BASE_URL`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:139` | setting | `platform.ui-base-url` | P | blank = no link (P1); `platform.public-base-url` from P2 | core · P1·09a | spec p1/09a X4e |
 
 #### Flows
 
