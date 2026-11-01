@@ -622,9 +622,10 @@
     {
       "id": "V3.4.2",
       "tests": [
-        "kn-identity::web::tests::cors_answers_only_listed_origins"
+        "kn-identity::web::tests::cors_answers_only_listed_origins",
+        "kn-identity::preflight::tests::preflights_answer_only_listed_origins"
       ],
-      "note": "Only an Origin listed in identity.cors.allowed-origins gets Access-Control-Allow-Origin (never *), with Vary: Origin."
+      "note": "Only an Origin listed in identity.cors.allowed-origins gets Access-Control-Allow-Origin (never *), with Vary: Origin; the preflights answer the same way."
     },
     {
       "id": "V3.4.3",
@@ -671,7 +672,7 @@
     },
     {
       "id": "V3.5.2",
-      "notApplicable": "kn-identity does not rely on CORS preflight: each state-changing route authenticates the client, a bearer token or a single-use form value (V3.5.1)."
+      "notApplicable": "kn-identity answers CORS preflights for browser callers (crate::preflight) but does not rely on them: each state-changing route authenticates the client, a bearer token or a single-use form value (V3.5.1)."
     },
     {
       "id": "V3.5.3",

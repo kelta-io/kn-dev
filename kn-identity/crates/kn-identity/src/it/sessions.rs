@@ -103,7 +103,7 @@ async fn nats_listing_finds_a_users_live_keys() {
     use crate::store::kv::{KvStore, NatsKv};
 
     let (server, nats) = nats().await;
-    crate::migrate::provision(&server.config(), crate::BUILD.name)
+    crate::migrate::provision(&server.config(), crate::BUILD.name, crate::migrate::default_max_bytes)
         .await
         .unwrap();
     let nats_kv = Arc::new(NatsKv::new(nats.jetstream().clone(), Duration::from_secs(5)));

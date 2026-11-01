@@ -13,7 +13,7 @@ use kn_nats::config::{ConfigDispatcher, ConfigSubscription};
 use kn_nats::{BroadcastSettings, Nats};
 use kn_outbox::{Outbox, Relay};
 use kn_service::{
-    BackgroundTask, BoxError, HealthCheck, HealthStatus, ShutdownPhase, ShutdownStep, StartupTask, Timings,
+    BackgroundTask, BoxError, HealthCheck, HealthStatus, InfoEntry, ShutdownPhase, ShutdownStep, StartupTask, Timings,
 };
 use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, View};
 use tokio::sync::Notify;
@@ -275,6 +275,22 @@ pub fn tenant_sweep(state: AppState, nats: Nats, reloaded: Arc<Notify>) -> Backg
     })
 }
 
+/// `/actuator/info`'s `identity` member (spec p1/09a → Direct login, finding 24): the two
+/// direct-login switches, `directLogin.allowed` (the bootstrap value
+/// `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`) and `directLogin.enabled` (the platform setting
+/// `identity.direct-login.enabled`, read at each request). Two booleans, never a secret.
+pub fn info(settings: &IdentitySettings, direct_login_allowed: bool) -> InfoEntry {
+    let settings = settings.clone();
+    InfoEntry::new("identity", move || {
+        serde_json::json!({
+            "directLogin": {
+                "allowed": direct_login_allowed,
+                "enabled": settings.platform().direct_login_enabled(),
+            }
+        })
+    })
+}
+
 /// NATS is connected.
 pub fn nats_health(nats: Nats) -> HealthCheck {
     HealthCheck::new("nats", move || {
@@ -301,4 +317,40 @@ pub fn shutdown_steps(db: Db, nats: Nats) -> [ShutdownStep; 2] {
             db.close().await;
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::{Value, json};
+
+    use crate::settings::DIRECT_LOGIN_ENABLED;
+    use crate::testing::{Served, harness_with, lazy_db};
+
+    /// Spec p1/09a → Direct login, finding 24: `/actuator/info` shows both direct-login
+    /// switches next to `build`: the bootstrap opt-in and the setting's value.
+    #[tokio::test]
+    async fn info_shows_the_direct_login_switches() {
+        for (allowed, enabled) in [(false, false), (false, true), (true, false), (true, true)] {
+            let h = harness_with(lazy_db(), vec![(DIRECT_LOGIN_ENABLED, json!(enabled))], allowed).await;
+            let served = Served::start(h.state.clone()).await;
+            let text = reqwest::get(format!("http://{}/actuator/info", served.addr))
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(
+                body,
+                json!({
+                    "build": { "name": crate::BUILD.name, "version": crate::BUILD.version },
+                    "identity": { "directLogin": { "allowed": allowed, "enabled": enabled } },
+                }),
+                "{allowed} {enabled}"
+            );
+            served.stop().await;
+        }
+    }
 }

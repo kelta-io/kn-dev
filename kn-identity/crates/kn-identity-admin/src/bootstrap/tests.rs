@@ -217,6 +217,23 @@ async fn missing_admin_user_exits_1(pool: PgPoolOptions, connect: PgConnectOptio
     assert_eq!(e.to_string(), "no user with KN_BOOTSTRAP_ADMIN_EMAIL in tenant acme");
 }
 
+/// Spec p1/10 Q7: the issuer base's path segment is reserved, so a first tenant named after it
+/// (`auth` under `…/auth`) is refused before anything is written; the same slug under an issuer
+/// without a path is provisioned.
+#[sqlx::test(migrations = false)]
+async fn the_issuer_segment_is_not_a_tenant_slug(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let mut under_path = config(&tdb, "auth", EMAIL, None);
+    under_path.issuer = IssuerBase::parse("https://example.test/auth").unwrap();
+    let e = bootstrap(&under_path, &BootstrapArgs::default()).await.unwrap_err();
+    assert!(matches!(e, BootstrapError::Provision(_)), "{e}");
+    assert_eq!(tenants(&tdb).await, 0);
+    bootstrap(&config(&tdb, "auth", EMAIL, None), &BootstrapArgs::default())
+        .await
+        .unwrap();
+    assert_eq!(tenants(&tdb).await, 1);
+}
+
 /// Finding 17: an admin who is not `ACTIVE` or not `INTERNAL` exits `1`, and nothing changes.
 #[sqlx::test(migrations = false)]
 async fn inactive_or_portal_admin_exits_1(pool: PgPoolOptions, connect: PgConnectOptions) {

@@ -1705,30 +1705,51 @@ async fn nats() -> (kn_nats::testing::NatsServer, kn_nats::Nats) {
 
 /// C20, spec 05 C15: the migrate step provisions the four buckets (`KN_IDENTITY_TICKETS` since
 /// spec p1/09b), each with its `max_age`, history 1 and `max_bytes`; a second run changes
-/// nothing.
-#[tokio::test]
-async fn provisions_identity_buckets() {
+/// nothing. Spec p1/09a §9 item 2: `max_bytes` is the platform value of
+/// `identity.stream.<slug>.max-bytes` in core's tables (core's own steps install kn-identity's
+/// definitions), else the package default, and a changed value applies at the next run.
+#[sqlx::test(migrations = false)]
+async fn provisions_identity_buckets(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::store::kv::Bucket;
+
+    let tdb = TestDatabase::provision(pool, connect).await;
     let (server, nats) = nats().await;
-    for _ in 0..2 {
-        crate::migrate::provision(&server.config(), crate::BUILD.name)
-            .await
-            .unwrap();
-    }
-    for bucket in crate::store::kv::Bucket::ALL {
-        let mut stream = nats
-            .jetstream()
-            .get_stream(format!("KV_{}", bucket.name()))
-            .await
-            .unwrap();
-        let config = stream.info().await.unwrap().config.clone();
-        assert_eq!(config.max_age, bucket.max_age(), "{}", bucket.name());
-        assert_eq!(config.max_messages_per_subject, 1, "{}", bucket.name());
-        assert_eq!(
-            config.max_bytes,
-            i64::try_from(bucket.default_max_bytes()).unwrap(),
-            "{}",
-            bucket.name()
-        );
+    let sets = [kn_core::schema::migrations(), crate::migrate::migrations()];
+    let migrate = |steps: Vec<kn_db::migrate::Step>| {
+        let database = tdb.database();
+        let sets = &sets;
+        async move {
+            if let Err(e) = kn_db::migrate::run(&database, sets, &steps, &DbOptions::default()).await {
+                panic!("migrate: {}", e.lines().join("\n"));
+            }
+        }
+    };
+    let identity_step = || vec![crate::migrate::provision_buckets(server.config(), crate::BUILD.name)];
+    let mut first = kn_core::migrate::database_steps(kn_core::tenancy::CoreSegments::new(None));
+    first.extend(identity_step());
+    migrate(first).await;
+    migrate(identity_step()).await;
+    let max_bytes = |bucket: Bucket| {
+        let nats = nats.clone();
+        async move {
+            let mut stream = nats
+                .jetstream()
+                .get_stream(format!("KV_{}", bucket.name()))
+                .await
+                .unwrap();
+            let config = stream.info().await.unwrap().config.clone();
+            assert_eq!(config.max_age, bucket.max_age(), "{}", bucket.name());
+            assert_eq!(config.max_messages_per_subject, 1, "{}", bucket.name());
+            config.max_bytes
+        }
+    };
+    for (bucket, default) in [
+        (Bucket::Pending, 67_108_864),
+        (Bucket::Codes, 67_108_864),
+        (Bucket::Sessions, 268_435_456),
+        (Bucket::Tickets, 67_108_864),
+    ] {
+        assert_eq!(max_bytes(bucket).await, default, "{}", bucket.name());
     }
     assert!(
         crate::store::kv::NatsKv::new(nats.jetstream().clone(), Duration::from_secs(1))
@@ -1736,6 +1757,20 @@ async fn provisions_identity_buckets() {
             .await
             .is_ok()
     );
+
+    let mut admin = tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO setting_platform_value (id, scope, tier_id, key, value, updated_at) \
+         VALUES ($1, 'platform', NULL, $2, '1048576'::jsonb, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(Bucket::Codes.max_bytes_key())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    migrate(identity_step()).await;
+    assert_eq!(max_bytes(Bucket::Codes).await, 1_048_576);
+    assert_eq!(max_bytes(Bucket::Sessions).await, 268_435_456);
 }
 
 /// C20 on NATS 2.11: create once, compare-and-swap, single-use take; a missing bucket fails
@@ -1758,7 +1793,7 @@ async fn nats_kv_revisions_and_single_use() {
             .await,
         Err(KvError::Unavailable(_))
     ));
-    crate::migrate::provision(&server.config(), crate::BUILD.name)
+    crate::migrate::provision(&server.config(), crate::BUILD.name, crate::migrate::default_max_bytes)
         .await
         .unwrap();
     let kv = KvStore::new(Arc::new(NatsKv::new(nats.jetstream().clone(), Duration::from_secs(1))));

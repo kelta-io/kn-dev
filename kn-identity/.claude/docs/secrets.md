@@ -46,3 +46,7 @@ tests in the same PR.
 `kn bootstrap --claim-link-out` and `kn identity-client-secret --out` write their value only to
 a new file created exclusively with mode `0600` (`kn-identity-admin::out_file`), removed again
 if the transaction does not commit.
+
+`/actuator/info` carries only `build` and `identity.directLogin` (`allowed`, `enabled`: two
+booleans, finding 24); `wiring::tests::info_shows_the_direct_login_switches` asserts the whole
+body, so a new key there is a reviewed test change.

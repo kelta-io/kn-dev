@@ -7,14 +7,15 @@
 //! The edge forwards every request under the issuer base here with the base's path stripped, so
 //! each route is `/{slug}/…` (spec p1/09a → Topology 1). Each handler resolves the tenant from
 //! the edge's `Kn-Assertion` and the slug first ([`crate::web::resolve`]). The public listener
-//! serves no `/internal/**` route ([`crate::internal`]).
+//! serves no `/internal/**` route ([`crate::internal`]). The `OPTIONS` routes answer the CORS
+//! preflights of the endpoints a browser calls from the app origin ([`crate::preflight`]).
 
 use kn_service::{RouteEntry, Routes};
 
 use crate::oidc::{authorize, logout, revocation, signin, token, userinfo};
 use crate::password::{change, forced};
 use crate::web::AppState;
-use crate::{claim, direct, oidc};
+use crate::{claim, direct, oidc, preflight};
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -27,17 +28,22 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/login", signin::submit)
         .post("/{slug}/change-password", forced::submit)
         .post("/{slug}/oauth2/token", token::token)
+        .options("/{slug}/oauth2/token", preflight::token)
         .post("/{slug}/oauth2/revoke", revocation::revoke)
+        .options("/{slug}/oauth2/revoke", preflight::revoke)
         .get("/{slug}/connect/logout", logout::get)
         .post("/{slug}/connect/logout", logout::post)
         .post("/{slug}/connect/logout/confirm", logout::confirm)
         .get("/{slug}/userinfo", userinfo::userinfo)
         .post("/{slug}/userinfo", userinfo::userinfo)
+        .options("/{slug}/userinfo", preflight::userinfo)
         .post("/{slug}/auth/direct-login", direct::direct_login)
         .post("/{slug}/auth/password/change", change::change)
+        .options("/{slug}/auth/password/change", preflight::password_change)
         .get("/{slug}/claim", claim::page)
         .post("/{slug}/claim", claim::redeem)
         .post("/{slug}/claim-links", claim::mint_route)
+        .options("/{slug}/claim-links", preflight::claim_links)
 }
 
 /// The public routes over `state`.

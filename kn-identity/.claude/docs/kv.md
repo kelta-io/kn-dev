@@ -22,9 +22,12 @@ binding, `client_id`, the checked post-logout URI, `state` and `expiresAt`; the 
 post takes it at the revision read before it ends the browser's session. Its size bound is
 `identity.authorize.max-request-bytes` plus the ticket overhead.
 
-`max_bytes` is the default of `identity.stream.<slug>.max-bytes`. The migrate step uses the
-defaults in Phase 1: kn-identity's definitions are not yet installable into core's settings
-tables, so no other value can be set (deviation recorded in the spec).
+`max_bytes` is the platform value of `identity.stream.<slug>.max-bytes` (spec p1/09a §9 item 2).
+`provision-identity-buckets` runs before core serves the settings API, so it reads core's settings
+tables with core's job reader (`core_settings::layers::job_registry`, the one core's own
+`provision-streams` uses); a key core does not hold answers the package default
+(`settings::Values::of_registry`). Core installs kn-identity's definitions from its copy of the
+package; a changed value applies at the next `kn migrate` (or `kn-identity migrate`).
 
 Rules for every call (`store::kv`):
 

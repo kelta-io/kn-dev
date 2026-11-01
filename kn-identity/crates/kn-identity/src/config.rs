@@ -3,11 +3,11 @@
 //! direct-login opt-in, plus the values `kn bootstrap` reads.
 //!
 //! Every value is checked up front and every problem is reported together, one line per
-//! variable, never with the value (exit `78`). kn-sdk-rust's `kn_config::Bootstrap` refuses a
-//! `KN_*` variable it does not list, and kn-sdk-rust v0.8.1 (which kn-identity pins) does not list
-//! these yet, so [`split_vars`] takes this crate's variables out of the environment before the
-//! rest goes to `Bootstrap::from_vars` (spec p1/09a §7, deviation recorded there). A later
-//! kn-sdk-rust release moves the names into `kn_config::SCHEMA`.
+//! variable, never with the value (exit `78`). [`VARS`] declares every variable this crate reads
+//! (spec p1/09a §9 item 1): `kn_config`'s readers refuse a `KN_*` variable they do not know, so a
+//! binary that runs kn-identity passes `&[VARS]` to them (`Bootstrap::from_env_with`,
+//! `DatabaseBootstrap::from_env_with`, kn-core's `migrate::run_with` and operator commands),
+//! and this crate reads its own values from the same environment ([`IdentityConfig::from_env`]).
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
-use kn_config::{Bootstrap, ConfigError, ConfigErrors, EXIT_CONFIG, Secret};
+use kn_config::{Bootstrap, ConfigError, ConfigErrors, EXIT_CONFIG, Secret, ServiceVars, VarSpec};
 use url::Url;
 
 use crate::keys::SigningKeys;
@@ -42,19 +42,86 @@ pub const BOOTSTRAP_ADMIN_EMAIL: &str = "KN_BOOTSTRAP_ADMIN_EMAIL";
 /// `kn bootstrap`: the first admin's password (optional, secret, read once).
 pub const BOOTSTRAP_ADMIN_PASSWORD: &str = "KELTA_BOOTSTRAP_ADMIN_PASSWORD";
 
-/// Every variable this crate reads. [`split_vars`] keeps them away from `kn_config`.
-pub const NAMES: [&str; 10] = [
-    ISSUER_URI,
-    JWK_SET,
-    HASH_KEY,
-    CORE_URL,
-    INTERNAL_PORT,
-    DIRECT_LOGIN_ALLOWED,
-    BOOTSTRAP_TENANT_SLUG,
-    BOOTSTRAP_TENANT_NAME,
-    BOOTSTRAP_ADMIN_EMAIL,
-    BOOTSTRAP_ADMIN_PASSWORD,
-];
+/// Every variable this crate reads, `serve`'s and `kn bootstrap`'s, as data (spec p1/09a §9 item
+/// 1). `required` and `default` describe `serve` in the split topology; the format says where
+/// another command or topology differs. A binary that runs kn-identity passes `&[VARS]` to
+/// `kn_config`'s readers, which then accept these names and still refuse every other unknown
+/// `KN_*` variable.
+pub const VARS: ServiceVars = ServiceVars {
+    service: "kn-identity",
+    vars: &[
+        VarSpec {
+            name: ISSUER_URI,
+            required: true,
+            default: None,
+            secret: false,
+            format: "absolute https:// URL (http:// only on a loopback host), a path allowed; no trailing slash, userinfo, query or fragment",
+        },
+        VarSpec {
+            name: JWK_SET,
+            required: true,
+            default: None,
+            secret: true,
+            format: "JSON Web Key Set of RSA private keys; the first signs",
+        },
+        VarSpec {
+            name: HASH_KEY,
+            required: true,
+            default: None,
+            secret: true,
+            format: "base64url, at least 32 bytes",
+        },
+        VarSpec {
+            name: CORE_URL,
+            required: true,
+            default: None,
+            secret: false,
+            format: "http:// or https:// URL; in kn, unset = core's loopback listener",
+        },
+        VarSpec {
+            name: INTERNAL_PORT,
+            required: true,
+            default: None,
+            secret: false,
+            format: "integer 1-65535, not SERVER_PORT; in kn, unset = no separate internal listener",
+        },
+        VarSpec {
+            name: DIRECT_LOGIN_ALLOWED,
+            required: false,
+            default: Some("false"),
+            secret: false,
+            format: "true or false; true only on a test stack",
+        },
+        VarSpec {
+            name: BOOTSTRAP_TENANT_SLUG,
+            required: false,
+            default: None,
+            secret: false,
+            format: "tenant slug; required by kn bootstrap",
+        },
+        VarSpec {
+            name: BOOTSTRAP_TENANT_NAME,
+            required: false,
+            default: None,
+            secret: false,
+            format: "text; required by kn bootstrap",
+        },
+        VarSpec {
+            name: BOOTSTRAP_ADMIN_EMAIL,
+            required: false,
+            default: None,
+            secret: false,
+            format: "email address; required by kn bootstrap",
+        },
+        VarSpec {
+            name: BOOTSTRAP_ADMIN_PASSWORD,
+            required: false,
+            default: None,
+            secret: true,
+            format: "text, read once by kn bootstrap; unset = a claim link instead",
+        },
+    ],
+};
 
 /// The shortest `KN_IDENTITY_HASH_KEY`, in bytes.
 pub const HASH_KEY_MIN_BYTES: usize = 32;
@@ -177,23 +244,25 @@ impl std::fmt::Debug for IdentityConfig {
     }
 }
 
-/// Splits `vars` into this crate's variables and the rest (for `kn_config`).
-pub fn split_vars<I, K, V>(vars: I) -> (BTreeMap<String, String>, BTreeMap<String, String>)
-where
-    I: IntoIterator<Item = (K, V)>,
-    K: Into<String>,
-    V: Into<String>,
-{
-    vars.into_iter()
-        .map(|(k, v)| (k.into(), v.into()))
-        .partition(|(k, _)| NAMES.contains(&k.as_str()))
-}
-
-/// The process environment as UTF-8 pairs; a variable that is not UTF-8 is dropped here and
-/// reported by `kn_config` when it is one of its own.
+/// The process environment as UTF-8 pairs. A variable that is not UTF-8 is dropped here; `kn_config`
+/// reports one of its own, and [`IdentityConfig::from_env`] one of [`VARS`].
 pub fn env_vars() -> Vec<(String, String)> {
     std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect()
+}
+
+/// The names of [`VARS`] whose value in the process environment is not UTF-8.
+fn not_utf8() -> Vec<ConfigError> {
+    std::env::vars_os()
+        .filter_map(|(k, v)| {
+            let name = k.into_string().ok()?;
+            let declared = VARS.vars.iter().any(|var| var.name == name);
+            (declared && v.into_string().is_err()).then(|| ConfigError {
+                variable: name,
+                problem: "is not valid UTF-8".to_owned(),
+            })
+        })
         .collect()
 }
 
@@ -248,9 +317,26 @@ pub fn issuer_from(vars: &BTreeMap<String, String>) -> Result<IssuerBase, Config
 }
 
 impl IdentityConfig {
-    /// Checks this crate's variables for `serve`. `server_port` is `SERVER_PORT` (the internal
-    /// port must differ from it); `core_loopback` is the address `main()` wires in the
-    /// all-in-one binary.
+    /// [`IdentityConfig::from_vars`] on the process environment; a variable of [`VARS`] that is
+    /// not UTF-8 is reported as such, in place of any other problem of that variable.
+    pub fn from_env(topology: Topology, server_port: u16, core_loopback: Option<Url>) -> Result<Self, ConfigErrors> {
+        let vars: BTreeMap<String, String> = env_vars().into_iter().collect();
+        let encoding = not_utf8();
+        match Self::from_vars(&vars, topology, server_port, core_loopback) {
+            Ok(config) if encoding.is_empty() => Ok(config),
+            Ok(_) => Err(ConfigErrors(encoding)),
+            Err(ConfigErrors(mut errors)) => {
+                errors.retain(|e| !encoding.iter().any(|bad| bad.variable == e.variable));
+                errors.extend(encoding);
+                Err(ConfigErrors(errors))
+            }
+        }
+    }
+
+    /// Checks this crate's variables for `serve`, reading only the names of [`VARS`] from `vars`
+    /// (the whole environment may be passed). `server_port` is `SERVER_PORT` (the internal port
+    /// must differ from it); `core_loopback` is the address `main()` wires in the all-in-one
+    /// binary.
     pub fn from_vars(
         vars: &BTreeMap<String, String>,
         topology: Topology,
@@ -346,14 +432,13 @@ impl IdentityConfig {
     }
 }
 
-/// Reads both configs of `kn-identity serve` from the process environment: `kn_config`'s from
-/// every variable but this crate's, then this crate's. Every problem of both is printed, one
-/// line each, never a value; exit `78`.
+/// Reads both configs of `kn-identity serve` from the process environment: `kn_config`'s, which
+/// accepts the names of [`VARS`], then this crate's. Every problem of both is printed, one line
+/// each, never a value; exit `78`.
 pub fn read_split() -> Result<(Bootstrap, IdentityConfig), ExitCode> {
-    let (ours, rest) = split_vars(env_vars());
-    let bootstrap = Bootstrap::from_vars(rest);
+    let bootstrap = Bootstrap::from_env_with(&[VARS]);
     let port = bootstrap.as_ref().map_or(8080, |b| b.server_port);
-    let identity = IdentityConfig::from_vars(&ours, Topology::Split, port, None);
+    let identity = IdentityConfig::from_env(Topology::Split, port, None);
     match (bootstrap, identity) {
         (Ok(b), Ok(i)) => Ok((b, i)),
         (b, i) => {
@@ -374,8 +459,22 @@ mod tests {
     use super::*;
     use crate::keys::testing::jwk_set;
 
-    fn vars(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    /// A whole split environment: `kn_config`'s variables and this crate's.
+    fn full_env() -> BTreeMap<String, String> {
+        let key = kn_service::assertion::testing::TestSigner::new().public_key_pem();
+        let mut all = vec![
+            ("DATABASE_URL", "postgres://kelta@127.0.0.1:1/kelta".to_owned()),
+            ("NATS_URL", "nats://127.0.0.1:1".to_owned()),
+            (
+                "KELTA_ENCRYPTION_KEY",
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_owned(),
+            ),
+            ("KN_INTERNAL_TOKEN", crate::testing::INTERNAL_TOKEN.to_owned()),
+            ("KN_ASSERTION_PUBLIC_KEYS", key),
+        ];
+        all.extend(base_vars());
+        all.push((DIRECT_LOGIN_ALLOWED, "false".to_owned()));
+        all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
     }
 
     fn base_vars() -> Vec<(&'static str, String)> {
@@ -475,11 +574,62 @@ mod tests {
         assert!(!text.contains("c2VjcmV0LXZhbHVl"), "{text}");
     }
 
+    /// Spec p1/09a §9 item 1: the declaration passes kn-config's checks, lists every name this
+    /// crate reads once, and marks exactly the secrets.
     #[test]
-    fn split_keeps_identity_names_away_from_kn_config() {
-        let (ours, rest) = split_vars(vars(&[(HASH_KEY, "x"), ("KN_INTERNAL_TOKEN", "y"), (JWK_SET, "z")]));
-        assert_eq!(ours.keys().collect::<Vec<_>>(), [JWK_SET, HASH_KEY]);
-        assert_eq!(rest.keys().collect::<Vec<_>>(), ["KN_INTERNAL_TOKEN"]);
+    fn the_declaration_lists_every_variable() {
+        assert_eq!(kn_config::check_declared(&[VARS]), Vec::<String>::new());
+        let names: Vec<&str> = VARS.vars.iter().map(|v| v.name).collect();
+        assert_eq!(
+            names,
+            [
+                ISSUER_URI,
+                JWK_SET,
+                HASH_KEY,
+                CORE_URL,
+                INTERNAL_PORT,
+                DIRECT_LOGIN_ALLOWED,
+                BOOTSTRAP_TENANT_SLUG,
+                BOOTSTRAP_TENANT_NAME,
+                BOOTSTRAP_ADMIN_EMAIL,
+                BOOTSTRAP_ADMIN_PASSWORD,
+            ]
+        );
+        let secrets: Vec<&str> = VARS.vars.iter().filter(|v| v.secret).map(|v| v.name).collect();
+        assert_eq!(secrets, [JWK_SET, HASH_KEY, BOOTSTRAP_ADMIN_PASSWORD]);
+        let required: Vec<&str> = VARS.vars.iter().filter(|v| v.required).map(|v| v.name).collect();
+        assert_eq!(required, [ISSUER_URI, JWK_SET, HASH_KEY, CORE_URL, INTERNAL_PORT]);
+        // Each required name is refused when missing, as the declaration says.
+        for name in required {
+            let pairs = base_vars().into_iter().filter(|(k, _)| *k != name).collect();
+            assert_eq!(problems(read(pairs, Topology::Split)), [name]);
+        }
+    }
+
+    /// `kn_config` reads the whole environment next to this crate: with `&[VARS]` it accepts the
+    /// declared names and still refuses any other unknown `KN_*` variable; without it, it refuses
+    /// the declared `KN_*` names. This crate reads its values from the same map.
+    #[test]
+    fn kn_config_accepts_only_the_declared_names() {
+        let map = full_env();
+        assert!(Bootstrap::from_vars_with(map.clone(), &[VARS]).is_ok());
+        assert!(IdentityConfig::from_vars(&map, Topology::Split, 8080, None).is_ok());
+        let undeclared: Vec<String> = Bootstrap::from_vars(map.clone())
+            .unwrap_err()
+            .0
+            .into_iter()
+            .map(|e| e.variable)
+            .collect();
+        assert_eq!(undeclared, [CORE_URL, DIRECT_LOGIN_ALLOWED, HASH_KEY, INTERNAL_PORT]);
+        let mut typo = map;
+        typo.insert("KN_IDENTITY_HASH_KEYS".to_owned(), "x".to_owned());
+        let refused: Vec<String> = Bootstrap::from_vars_with(typo, &[VARS])
+            .unwrap_err()
+            .0
+            .into_iter()
+            .map(|e| e.variable)
+            .collect();
+        assert_eq!(refused, ["KN_IDENTITY_HASH_KEYS"]);
     }
 
     #[test]
@@ -487,5 +637,68 @@ mod tests {
         let mut pairs = base_vars();
         pairs.push((DIRECT_LOGIN_ALLOWED, "yes".to_owned()));
         assert_eq!(problems(read(pairs, Topology::Split)), [DIRECT_LOGIN_ALLOWED]);
+    }
+
+    /// The child of [`environment_readers_accept_the_declared_variables`].
+    const CHILD: &str = "IDENTITY_CONFIG_TEST_CHILD";
+
+    fn run_child(
+        env: &BTreeMap<String, String>,
+        mode: &str,
+        extra: Option<(&str, &std::ffi::OsStr)>,
+    ) -> std::process::Output {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "config::tests::environment_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env_clear()
+            .envs(env)
+            .env(CHILD, mode);
+        if let Some((name, value)) = extra {
+            child.env(name, value);
+        }
+        child.output().unwrap()
+    }
+
+    /// Spec p1/09a §9 item 1, on the process environment (a child process: the environment
+    /// cannot be set in this one): `read_split` and `kn-identity migrate` start with this crate's
+    /// variables next to `kn_config`'s, and a declared variable that is not UTF-8 is reported by
+    /// name.
+    #[test]
+    fn environment_readers_accept_the_declared_variables() {
+        let env = full_env();
+        let out = run_child(&env, "accepted", None);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let bytes = [0x66, 0x6f, 0x80, 0x6f];
+        let invalid = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&bytes);
+        let mut without = env;
+        without.remove(CORE_URL);
+        let out = run_child(&without, "not-utf8", Some((CORE_URL, invalid)));
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[test]
+    #[ignore = "run by environment_readers_accept_the_declared_variables in a child process"]
+    fn environment_child() {
+        match std::env::var(CHILD).as_deref() {
+            Ok("accepted") => {
+                let (bootstrap, identity) = read_split().unwrap();
+                assert_eq!(identity.internal_port, Some(8081));
+                assert_eq!(bootstrap.server_port, 8080);
+                // Past the config read: the database at port 1 refuses, which is exit 1, not 78.
+                assert_eq!(crate::migrate::main(), ExitCode::FAILURE);
+                assert!(kn_config::DatabaseBootstrap::from_env().is_err(), "undeclared, refused");
+            }
+            Ok("not-utf8") => {
+                let errors = IdentityConfig::from_env(Topology::AllInOne, 8080, None).unwrap_err();
+                let named: Vec<(String, String)> = errors.0.into_iter().map(|e| (e.variable, e.problem)).collect();
+                assert_eq!(named, [(CORE_URL.to_owned(), "is not valid UTF-8".to_owned())]);
+            }
+            _ => {}
+        }
     }
 }

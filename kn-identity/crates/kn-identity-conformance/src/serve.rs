@@ -101,7 +101,12 @@ pub fn main(args: &ServeArgs) -> ExitCode {
         tracing::info!(port, "test edge: TLS listener bound");
         tokio::spawn(edge::run(edge, tls, listener));
         Ok(vec![
-            kn_core::service(bootstrap, BUILD.name, MIGRATE_COMMAND)?,
+            kn_core::service(
+                bootstrap,
+                kn_core::tenancy::CoreSegments::new(Some(identity.issuer.path())),
+                BUILD.name,
+                MIGRATE_COMMAND,
+            )?,
             kn_identity::service(bootstrap, &identity, Topology::AllInOne, BUILD.name, MIGRATE_COMMAND)?,
         ])
     })
@@ -129,14 +134,14 @@ pub fn serve_vars(env: Vec<(String, String)>, signer: &TestSigner) -> Result<Vec
     Ok(vars)
 }
 
-/// Both configs, as `kn serve` reads them: `kn_config`'s from every variable but kn-identity's,
-/// then kn-identity's with core on the loopback `SERVER_PORT`.
+/// Both configs, as `kn serve` reads them: `kn_config`'s, which accepts kn-identity's declared
+/// variables, then kn-identity's with core on the loopback `SERVER_PORT`.
 pub fn config_from(vars: Vec<(String, String)>) -> Result<(Bootstrap, IdentityConfig), Vec<ConfigErrors>> {
-    let (ours, rest): (BTreeMap<String, String>, BTreeMap<String, String>) = kn_identity::config::split_vars(vars);
-    let bootstrap = Bootstrap::from_vars(rest);
+    let vars: BTreeMap<String, String> = vars.into_iter().collect();
+    let bootstrap = Bootstrap::from_vars_with(vars.clone(), &[kn_identity::config::VARS]);
     let port = bootstrap.as_ref().map_or(8080, |b| b.server_port);
     let loopback = Url::parse(&format!("http://127.0.0.1:{port}")).ok();
-    let identity = IdentityConfig::from_vars(&ours, Topology::AllInOne, port, loopback);
+    let identity = IdentityConfig::from_vars(&vars, Topology::AllInOne, port, loopback);
     match (bootstrap, identity) {
         (Ok(b), Ok(i)) => Ok((b, i)),
         (b, i) => Err([b.err(), i.err()].into_iter().flatten().collect()),

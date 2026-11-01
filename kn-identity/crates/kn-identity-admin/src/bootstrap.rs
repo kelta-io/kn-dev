@@ -132,9 +132,11 @@ impl Config {
         K: Into<String>,
         V: Into<String>,
     {
-        let (ours, rest) = identity_config::split_vars(vars);
+        let ours: BTreeMap<String, String> = vars.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         let mut errors = Vec::new();
-        let base = DatabaseBootstrap::from_vars(rest).map_err(|e| errors.extend(e.0)).ok();
+        let base = DatabaseBootstrap::from_vars_with(ours.clone(), &[identity_config::VARS])
+            .map_err(|e| errors.extend(e.0))
+            .ok();
         let issuer = identity_config::issuer_from(&ours).map_err(|e| errors.extend(e.0)).ok();
         let tenant_slug = required(&ours, BOOTSTRAP_TENANT_SLUG, &mut errors);
         let tenant_name = required(&ours, BOOTSTRAP_TENANT_NAME, &mut errors);
@@ -368,7 +370,9 @@ async fn core_steps(
         pipeline,
         Loader::new(registry, emitter.clone()),
         settings.clone(),
-        Arc::new(kn_core::tenancy::CoreSegments),
+        // The issuer base's path segment is reserved too (spec p1/10 Q7): a first tenant named
+        // `auth` under `https://example.test/auth` would shadow the issuer.
+        Arc::new(kn_core::tenancy::CoreSegments::new(Some(config.issuer.path()))),
     );
     let email = normalize_login(&config.admin_email);
 

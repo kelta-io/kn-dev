@@ -80,8 +80,7 @@ pub struct DefinitionRow {
 /// `seed-clients`: reads the `DATABASE_*` values and the file, then seeds. Exits `0`, `1`, or `78`
 /// for the config.
 pub fn main(args: &SeedArgs) -> ExitCode {
-    let (_, rest) = kn_identity::config::split_vars(kn_identity::config::env_vars());
-    let config = match DatabaseBootstrap::from_vars(rest) {
+    let config = match DatabaseBootstrap::from_env_with(&[kn_identity::config::VARS]) {
         Ok(config) => config,
         Err(errors) => {
             for line in errors.to_string().lines() {

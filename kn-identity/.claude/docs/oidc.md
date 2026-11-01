@@ -61,3 +61,21 @@ not check `aud`: every access token of the issuer, `I/api` or `I/userinfo`, reac
 `family_name` when held, `preferred_username` and `updated_at` (epoch seconds), from the lookup
 answer's `displayName`, `firstName`, `lastName` and `updatedAt`. The three name fields are
 optional, so an older core's answer still reads.
+
+## CORS and preflights
+
+Discovery, JWKS, token, userinfo, revocation, the password change and the claim-link mint answer
+CORS for the origins in `identity.cors.allowed-origins` (`web::cors`, R24): a listed `Origin`
+gets `Access-Control-Allow-Origin` (that origin) and `Vary: Origin`; any other origin gets no
+CORS header at all. Only token and revocation add `Access-Control-Allow-Credentials: true`, for
+the refresh cookie (spec 09b).
+
+A browser preflights a call with a non-safelisted header (a bearer token, a JSON body).
+`crate::preflight` answers `OPTIONS` on token, revocation, userinfo, `auth/password/change` and
+`claim-links`: the edge forwards a preflight without a credential (spec 10 → Preflights on
+`upstream` routes), so the route resolves the tenant from the assertion like every route (`401`
+without it, `404` for an unknown slug), then answers `204` with `Allow`. A listed origin also
+gets the path's methods (`Access-Control-Allow-Methods`), `Access-Control-Allow-Headers:
+Authorization, Content-Type` and, on token and revocation only, the credentials header. No
+`Access-Control-Max-Age` is sent, so browsers keep their own short default. Any other path
+answers `OPTIONS` with `405`.

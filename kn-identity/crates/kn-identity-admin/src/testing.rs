@@ -13,7 +13,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let tdb = TestDatabase::provision(pool, connect).await;
     let sets = [kn_core::schema::migrations(), kn_identity::migrate::migrations()];
-    let steps = kn_core::migrate::database_steps();
+    let steps = kn_core::migrate::database_steps(kn_core::tenancy::CoreSegments::new(None));
     if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }

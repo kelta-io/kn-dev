@@ -2,9 +2,10 @@
 //! compiled in as the fallback, and typed readers over `kn_settings`.
 //!
 //! The values come from core's `/internal/settings/layers` ([`kn_settings::HttpLayers`]). Core
-//! does not install a module package's definitions yet (spec 04 Q5, kn-core follow-up), so its
-//! registry can lack an `identity.*` key; every reader then answers the compiled default, never
-//! an error.
+//! installs these definitions from its copy of kn-identity's package (kn-core `system_modules`,
+//! spec 04 Q5); a key its registry lacks (a core older than this package) answers the compiled
+//! default, never an error. A one-shot job reads the platform values before core serves through
+//! [`Values::of_registry`].
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -200,6 +201,16 @@ pub struct Values {
 }
 
 impl Values {
+    /// The platform values of `registry`, falling back to the compiled defaults like
+    /// [`IdentitySettings::platform`]: a one-shot job's view, read from core's tables before core
+    /// serves (`provision-identity-buckets`, spec p1/09a §9 item 2).
+    pub fn of_registry(registry: Registry) -> Self {
+        Self {
+            view: View::new(Arc::new(registry), None),
+            compiled: Arc::new(fallback_registry()),
+        }
+    }
+
     /// The value of `key`: the effective value when core's registry knows the key and it
     /// deserializes as `T`, else the compiled default. A key that is neither is a programming
     /// error caught by the tests; it answers `T::default()`.
@@ -550,11 +561,7 @@ pub(crate) mod tests {
 
     /// Platform values of `values` over the compiled defaults, for handler tests.
     pub(crate) fn values_with(values: &[(&str, Value)]) -> Values {
-        let registry = Registry::from_layers(layers(values.to_vec()));
-        Values {
-            view: View::new(Arc::new(registry), None),
-            compiled: Arc::new(fallback_registry()),
-        }
+        Values::of_registry(Registry::from_layers(layers(values.to_vec())))
     }
 
     async fn loaded(source: Arc<StaticLayers>) -> IdentitySettings {
@@ -575,6 +582,32 @@ pub(crate) mod tests {
             assert!(d.key.starts_with("identity."), "{}", d.key);
             assert_eq!(d.owner, OWNER);
         }
+    }
+
+    /// Spec p1/09a §9 item 3: the package's `x-kn-check` annotations (kn-protocol's copy) name
+    /// the value checks this crate implements, on exactly the keys they cover: `oidc-clients`
+    /// ([`clients::problems`]) on `identity.clients`, `at-most-inherited`
+    /// ([`check_tenant_lifetime`]) on [`SHORTEN_ONLY`].
+    #[test]
+    fn value_checks_are_annotated_on_their_keys() {
+        let file: Value = serde_json::from_str(DEFINITIONS_JSON).unwrap();
+        let mut annotated: Vec<(String, String)> = file["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|record| {
+                let check = record["schema"].get("x-kn-check")?.as_str()?.to_owned();
+                Some((record["key"].as_str()?.to_owned(), check))
+            })
+            .collect();
+        annotated.sort();
+        let mut expected: Vec<(String, String)> = SHORTEN_ONLY
+            .iter()
+            .map(|key| ((*key).to_owned(), "at-most-inherited".to_owned()))
+            .chain([(CLIENTS.to_owned(), "oidc-clients".to_owned())])
+            .collect();
+        expected.sort();
+        assert_eq!(annotated, expected);
     }
 
     #[test]

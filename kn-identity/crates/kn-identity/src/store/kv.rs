@@ -83,14 +83,6 @@ impl Bucket {
         format!("identity.stream.{}.max-bytes", self.slug())
     }
 
-    /// The seeded `max_bytes`.
-    pub fn default_max_bytes(self) -> u64 {
-        match self {
-            Self::Pending | Self::Codes | Self::Tickets => 67_108_864,
-            Self::Sessions => 268_435_456,
-        }
-    }
-
     /// The bucket config `kn migrate` provisions.
     pub fn config(self, max_bytes: u64) -> kv::Config {
         kv::Config {
@@ -802,7 +794,6 @@ mod tests {
             "identity.stream.kn-identity-tickets.max-bytes"
         );
         assert_eq!(Bucket::Tickets.max_age(), Duration::from_secs(3_600));
-        assert_eq!(Bucket::Tickets.default_max_bytes(), 67_108_864);
     }
 
     #[tokio::test]

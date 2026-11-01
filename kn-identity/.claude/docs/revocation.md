@@ -51,7 +51,7 @@ endpoint use it.
 
 RFC 7009. Form `token` and an optional `token_type_hint`, which is ignored: a value of three
 dot-separated parts is an access token, anything else a refresh token. CORS like the token
-endpoint.
+endpoint, its preflight (`OPTIONS`, `crate::preflight`) included.
 
 1. **Client authentication**, as at the token endpoint (`401` `invalid_client`).
 2. **The token.** A cookie client must pass the `Origin` rule (`refresh.md`). Then: no `token`

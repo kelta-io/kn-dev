@@ -19,6 +19,7 @@ pub mod migrate;
 pub mod oidc;
 pub mod pages;
 pub mod password;
+pub mod preflight;
 pub mod registry;
 pub mod routes;
 pub mod session;
@@ -149,7 +150,8 @@ pub fn service(
         .background_task(wiring::outbox_relay(&db, outbox, nats.clone(), &settings))
         .background_task(wiring::claim_link_revocations(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
-        .health_check(wiring::nats_health(nats.clone()));
+        .health_check(wiring::nats_health(nats.clone()))
+        .info(wiring::info(&settings, identity.direct_login_allowed));
     if let Some(port) = identity.internal_port {
         service = service.background_task(internal::listener(state, port));
     }

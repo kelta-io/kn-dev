@@ -490,7 +490,8 @@ impl Served {
             drain_delay: std::time::Duration::ZERO,
             ..kn_service::Timings::default()
         };
-        let service = kn_service::Service::new(crate::SERVICE_NAME, crate::routes::routes(state));
+        let info = crate::wiring::info(&state.settings, state.direct_login_allowed);
+        let service = kn_service::Service::new(crate::SERVICE_NAME, crate::routes::routes(state)).info(info);
         let process = kn_service::Process::new(crate::BUILD).timings(timings).service(service);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

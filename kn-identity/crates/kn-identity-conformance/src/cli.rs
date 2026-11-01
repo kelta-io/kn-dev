@@ -67,15 +67,18 @@ pub fn migrations() -> Vec<Migrations> {
     vec![kn_core::schema::migrations(), kn_identity::migrate::migrations()]
 }
 
-/// The steps `kn migrate` runs after the schemas: core's, then kn-identity's.
-pub fn steps(nats: kn_config::Nats) -> Vec<Step> {
-    let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name);
+/// The steps `kn migrate` runs after the schemas: core's (with the reserved path segments,
+/// `segments`), then kn-identity's.
+pub fn steps(nats: kn_config::Nats, segments: kn_core::tenancy::CoreSegments) -> Vec<Step> {
+    let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name, segments);
     steps.extend(kn_identity::migrate::steps(nats, BUILD.name));
     steps
 }
 
+/// `kn migrate`'s run: the `DATABASE_*` and `NATS_*` values, accepting kn-identity's declared
+/// variables next to them.
 fn migrate() -> ExitCode {
-    kn_core::migrate::run(BUILD, migrations(), steps)
+    kn_core::migrate::run_with(BUILD, migrations(), steps, &[kn_identity::config::VARS])
 }
 
 #[cfg(test)]

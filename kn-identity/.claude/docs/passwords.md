@@ -89,7 +89,9 @@ Spec p1/09b → Password change (self-service); kn-protocol `openapi/identity/ac
 Errors use `web::api_errors`: every error has `meta.requestId` (the edge's `X-Request-Id` when
 valid, else a UUIDv7, echoed as a header) and, without a `source`, `meta.path`. Answers carry
 the page security headers (`no-store`) and userinfo's CORS (`identity.cors.allowed-origins`, no
-credentials). There is no preflight route yet: `kn_service::Routes` has no `options`.
+credentials). Its preflight is `OPTIONS I/auth/password/change` (`crate::preflight`): a listed
+origin gets the CORS headers, `Access-Control-Allow-Methods: POST` and
+`Access-Control-Allow-Headers: Authorization, Content-Type`.
 
 ## Forced change at sign-in (`password::forced`)
 

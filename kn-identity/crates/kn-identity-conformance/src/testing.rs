@@ -8,7 +8,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 /// schema, all at head (no NATS steps).
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let tdb = TestDatabase::provision(pool, connect).await;
-    let steps = kn_core::migrate::database_steps();
+    let steps = kn_core::migrate::database_steps(kn_core::tenancy::CoreSegments::new(None));
     if let Err(e) = kn_db::migrate::run(
         &tdb.database(),
         &crate::cli::migrations(),

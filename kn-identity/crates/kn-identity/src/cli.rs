@@ -70,7 +70,7 @@ mod tests {
     use kn_config::Bootstrap;
 
     use super::*;
-    use crate::config::{IdentityConfig, split_vars};
+    use crate::config::{IdentityConfig, VARS};
     use crate::keys::testing::jwk_set;
     use crate::testing::INTERNAL_TOKEN;
 
@@ -91,9 +91,10 @@ mod tests {
             ("KN_CORE_URL", "http://core:8080".to_owned()),
             ("KN_IDENTITY_INTERNAL_PORT", "8081".to_owned()),
         ];
-        let (ours, rest) = split_vars(vars);
-        let bootstrap = Bootstrap::from_vars(rest).unwrap();
-        let identity = IdentityConfig::from_vars(&ours, topology, bootstrap.server_port, None).unwrap();
+        let vars: std::collections::BTreeMap<String, String> =
+            vars.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let bootstrap = Bootstrap::from_vars_with(vars.clone(), &[VARS]).unwrap();
+        let identity = IdentityConfig::from_vars(&vars, topology, bootstrap.server_port, None).unwrap();
         (bootstrap, identity)
     }
 

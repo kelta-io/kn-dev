@@ -9,6 +9,7 @@
 //! client of the effective `identity.clients` exits `1`. A second run replaces the secret at once;
 //! the old one stops working (finding 25).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -66,9 +67,11 @@ impl Config {
         K: Into<String>,
         V: Into<String>,
     {
-        let (ours, rest) = identity_config::split_vars(vars);
+        let ours: BTreeMap<String, String> = vars.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         let mut errors = Vec::new();
-        let base = DatabaseBootstrap::from_vars(rest).map_err(|e| errors.extend(e.0)).ok();
+        let base = DatabaseBootstrap::from_vars_with(ours.clone(), &[identity_config::VARS])
+            .map_err(|e| errors.extend(e.0))
+            .ok();
         let hash_key = identity_config::hash_key_from(&ours)
             .map_err(|e| errors.extend(e.0))
             .ok();
