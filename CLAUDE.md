@@ -343,6 +343,10 @@ it does and does not do (no PATs, no revocation). Its CI is `.github/workflows/t
   and `OIDC_USERNAME`; with `TENANT_SLUG` it bootstraps a second tenant whose admin is not the
   platform admin. Run it once after `up`: an `up` before the link is redeemed fails at
   `kn-bootstrap` (the file exists) until `down`.
+- **The suites' refresh client** (spec p1/09b): kn-acceptance's
+  `kn/platform/identity-refresh-client.sh` signs the stack admin in and adds a body-refresh copy
+  of the SPA client to `identity.clients` through core's settings API, then prints
+  `OIDC_REFRESH_CLIENT_ID` and `OIDC_REFRESH_REDIRECT_URI`. No stack file seeds a test client.
 - Only this override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml`, which small
   installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge's
   key and internal token match what `kn` trusts, and that the test stack's bootstrap writes a
