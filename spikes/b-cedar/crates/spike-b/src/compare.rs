@@ -14,7 +14,7 @@ use kn_authz_cedar::table::Row;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{load_fixtures, read_table, root, write_json};
+use crate::{load_fixtures, out_dir, read_table, write_json};
 
 #[derive(Serialize)]
 struct Mismatch<'a> {
@@ -101,7 +101,6 @@ fn short_cause(cause: &str) -> String {
 }
 
 pub fn run() {
-    let root = root();
     let fixtures = load_fixtures();
     let rows = read_table();
     let clock = Clock::now();
@@ -123,13 +122,13 @@ pub fn run() {
                 validation.push(json!({"tenant": c.tenant, "errors": c.validation_errors}));
             }
             if mode == "translate" {
-                let dir = root.join("out/cedar").join(&c.tenant);
+                let dir = out_dir().join("cedar").join(&c.tenant);
                 std::fs::create_dir_all(&dir).expect("mkdir");
                 std::fs::write(dir.join("schema.cedarschema"), &c.schema_src).expect("write");
                 std::fs::write(dir.join("policies.cedar"), &c.policy_src).expect("write");
                 write_json(&dir.join("rules.json"), &c.rules);
                 // the Rust port must derive the same CEL as the Java oracle
-                let oracle: Value = std::fs::read_to_string(root.join("out/policies").join(&c.tenant).join("derived_cel.json"))
+                let oracle: Value = std::fs::read_to_string(out_dir().join("policies").join(&c.tenant).join("derived_cel.json"))
                     .ok()
                     .and_then(|s| serde_json::from_str(&s).ok())
                     .unwrap_or(Value::Null);
@@ -213,8 +212,8 @@ pub fn run() {
                 println!("          ... {} more scopes", scopes.len() - 8);
             }
         }
-        write_json(&root.join(format!("out/mismatches-{mode}.json")), &mismatches);
-        write_json(&root.join(format!("out/rules-{mode}.json")), &rule_reports);
+        write_json(&out_dir().join(format!("mismatches-{mode}.json")), &mismatches);
+        write_json(&out_dir().join(format!("rules-{mode}.json")), &rule_reports);
         summary.insert(
             mode.into(),
             json!({
@@ -228,5 +227,5 @@ pub fn run() {
             }),
         );
     }
-    write_json(&root.join("out/summary.json"), &summary);
+    write_json(&out_dir().join("summary.json"), &summary);
 }

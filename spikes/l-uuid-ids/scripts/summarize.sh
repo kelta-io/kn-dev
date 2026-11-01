@@ -2,7 +2,7 @@
 # Builds results/summary.md from .work/{totals,disk,steps}.tsv.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-work="$(dirname "$here")/.work"
+work="${KN_WORK:-$(dirname "$here")/.work}"   # KN_WORK=prod/.work for the clone runs
 
 echo "# Conversion runs"
 echo

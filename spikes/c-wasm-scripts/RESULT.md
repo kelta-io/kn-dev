@@ -1,9 +1,43 @@
-# Spike (c): tenant JavaScript in wasmtime + javy (synthetic half)
+# Spike (c): tenant JavaScript in wasmtime + javy
 
-**Verdict for the synthetic half: PARTIAL.** Speed and limits pass. Every script in the repo
-gives the same outcome as today. The engine has two gaps:
+**Verdict (both halves): PASS, on one condition. Stay on wasmtime + javy. Do not switch to the
+rquickjs fallback.** The condition: the per-instance memory cap must fit real flow state.
 
-- **`Intl`.** QuickJS has none. This is the real gap, and the prod half decides it.
+- **Same output as GraalVM.** Every script in the prod clone gives GraalVM's output under
+  wasmtime + javy: **296 of 296** cases match, across all 10 distinct script sources (§11).
+  - At the spike's 64 MiB cap, 11 of the 296 stop with `memory limit exceeded`. They are the
+    two scripts that receive multi-MB flow state. Their peak is 59–190 MiB.
+  - At a 512 MiB cap, all 296 match. No case differs in value or in error wording.
+  - rquickjs gives the same: 285 / 11 at 64 MiB, 296 / 0 at 512 MiB.
+- **Cold start passes.** The criterion is p99 < 5 ms. On the real scripts with KB-size inputs
+  (270 cases, 135,000 calls), p99 per invocation is **1.96 ms** in the default pool, 1.37 ms with
+  warm slots. Instantiation alone is 28 µs p50 and 209 µs p99. Production's GraalVM took 83 ms
+  p50 and **2,005 ms p99** for the smallest prod script (§11.4).
+- **Large inputs are slower.** Scripts that get 1–28 MB of bindings spend their time moving the
+  data in: about 50 ms per MB in Wasm, 25 ms per MB in rquickjs. GraalVM's lazy proxies avoid that
+  cost. The heaviest prod script takes 1.0–1.7 s in Wasm. The JVM oracle takes 0.93–1.03 s for
+  it. Production's step time for it is 0.75 s p50 and 1.33 s p99. Its timeout is 60 s.
+- **The deciding questions are all "no".** No prod script uses `Intl`, `toLocale*` (with or
+  without a locale or options), `localeCompare`, `.sort(`, `async`, `await`, `Promise` or
+  `.then(`. The two engine gaps of the synthetic half (`Intl`, promise-job timing; §5) affect no
+  prod script. The custom javy plugin is not needed for parity.
+- **Where prod scripts live.** `record_script` and `script` are empty. Every prod script is an
+  inline `scriptSource` in a flow: 47 `INVOKE_SCRIPT` steps, 11 flows, 2 tenants, 10 distinct
+  sources.
+- **The oracle is confirmed.** In 232 cases production kept the result its GraalVM returned. The
+  oracle reproduces all 232 exactly.
+
+What Kelta Next must do, from the prod half (§11.5):
+
+1. Size the memory cap per consumer. Flows need at least 256 MiB at today's binding contract.
+2. Do not copy the whole flow state into `record` for a flow script. No prod script reads it,
+   and it doubles memory and adds about 30% time on the heavy scripts.
+3. Treat binding transfer as the cost to optimise, not instantiation.
+
+**Synthetic half: PARTIAL.** Speed and limits pass. Every script in the repo gives the same
+outcome as today. The engine has two gaps; the prod half shows neither matters for prod scripts:
+
+- **`Intl`.** QuickJS has none.
 - **Promise-job timing.** It is small, and closing it needs a custom javy plugin (§5).
 
 - **Repo scripts.** All 38 script bodies found in the repo give the same outcome as the real
@@ -38,10 +72,6 @@ gives the same outcome as today. The engine has two gaps:
   54 divergences. Cold start is about 1 ms, 2× slower than Wasm. A script can catch an OOM and
   carry on, and the fallback depends on the process time zone (§8).
 
-The prod-script half has not run. It needs a prod clone and waits for Craig. §10 lists what it
-must check. The most important question is whether any prod script uses `Intl`,
-`toLocale*(locale | options)` or `localeCompare`.
-
 Re-run everything (about 4 minutes; offline after the javy download). Nothing outside this directory is written.
 
 ```bash
@@ -63,15 +93,36 @@ TZ=UTC $B coldstart 2000; TZ=UTC $B bench 10 6; $B memory; $B dynamic; $B random
 ~/.cargo/bin/cargo test --release && ~/.cargo/bin/cargo clippy --release --all-targets
 ```
 
+The prod half needs the prod clone. Its data and its extraction tools live in `prod/`, which is
+gitignored: the tools name tenant collections and flow states. About 20 minutes, most of it the
+cold-start run.
+
+```bash
+prod/tools/export.sh                              # clone (read-only) -> prod/raw/
+python3 -I prod/tools/build_prod_corpus.py prod   # -> prod/corpus/*.json (296 cases, 25 files)
+export KELTA_REF=<Kelta snapshot root at f10ce99> ORACLE_BUILD=prod/oracle-build
+for f in prod/corpus/*.json; do                   # one JVM per file; heavy files need 4 GiB
+  ORACLE_XMX=4g ORACLE_CORPUS=$f ORACLE_OUT=prod/oracle/$(basename $f) oracle/run-oracle.sh; done
+python3 -I prod/tools/check_prod.py prod          # oracle vs the results production recorded
+export KN_SPIKE_DATA=prod                         # corpus/oracle/results under prod/
+TZ=UTC $B corpus && mv prod/results prod/results-64mib   # 64 MiB cap
+KN_MEMORY_LIMIT_MIB=512 KN_OUTPUT_CAP_MIB=64 TZ=UTC $B corpus
+python3 -I prod/tools/norecord.py prod            # heavy scripts with `record` = {}
+KN_SPIKE_DATA=prod/variants/norecord KN_MEMORY_LIMIT_MIB=512 KN_OUTPUT_CAP_MIB=64 TZ=UTC $B corpus
+KN_MEMORY_LIMIT_MIB=512 KN_OUTPUT_CAP_MIB=64 TZ=UTC $B coldstart-corpus 500
+```
+
 Toolchain and libraries:
 
-- rustc 1.99.1, edition 2024, `unsafe_code = "forbid"`, clippy clean, 7 unit tests.
+- rustc 1.99.1, edition 2024, `unsafe_code = "forbid"`, clippy clean, 8 unit tests.
 - wasmtime 50.0.1 and wasmtime-wasi 50.0.1.
 - javy CLI 9.1.0 (release binary, sha256 in `tools/`). Its engine is quickjs-ng 0.15.
 - rquickjs 0.14.0 (quickjs-ng 0.16).
 - The oracle is the reference `GraalVmScriptExecutor` compiled read-only from the snapshot. It
   runs on GraalVM polyglot/js 25.0.5 and OpenJDK 25.0.4.1, interpreter-only like the prod worker,
-  with `-Duser.timezone=UTC -Duser.language=en -Duser.country=US`.
+  with `-Duser.timezone=UTC -Duser.language=en -Duser.country=US`. The synthetic half compiles it
+  from `ef88109`, the prod half from `f10ce99`, which production runs. The executor and its
+  callers are the same at both (§11.1).
 
 ## 1. What was built
 
@@ -236,12 +287,12 @@ The runner contains these fixes, each found by the corpus:
 
 | Area | Cases | Today (GraalVM) | New | Disposition |
 |---|---:|---|---|---|
-| Typed JDBC values (`previousRecord`, flow re-reads) | 17 | `BigDecimal`/`SqlDate`/`UUID` are opaque host objects: `typeof` `object`, `x > 0` false, `x * 2` NaN, `String(x)` `[object Object]`, `JSON` `{}` | The JSON:API wire form: number, `YYYY-MM-DD`, UUID string. `Instant` → `Date` matches today. | **Behaviour change (a bug fix).** Today every such script silently computes `NaN`/`false`. Kelta Next hands scripts the same values the API returns. NUMBER values above 2^53 lose precision as JS numbers; pass them as strings if exactness matters. |
-| Binding proxies | 11 | `ProxyArray` rejects `push`/`pop`/`splice`/`length=`, `Object.defineProperty` and `freeze`. `isFrozen(items)` true, `isExtensible(record)` false, no `Object.prototype`. Keys come in **HashMap order** (`owner,amount,name,status,tags`). | Plain JS objects and arrays: mutable, insertion-ordered. | **Behaviour change (more permissive).** Nothing that works today breaks, unless a script relies on a TypeError or on HashMap iteration order. HashMap order is an accident of Java hashing and table size; nobody can rely on it. Prod half: grep for `Object.keys(record)` / `for…in` output that is order-sensitive. |
-| `Intl` and locale arguments | 19 | Full ICU: `Intl.*` (11 cases), `toLocaleString('de-DE')`, `{style:'percent'}`, `toLocaleUpperCase('tr')`, ICU collation in `localeCompare` (`a,ä,b,C`), `toLocaleDateString('de-DE' / options)` | `Intl` is undefined. Locale arguments are ignored. `localeCompare` compares code units (`C,a,b,ä`). The en-US no-argument forms are fixed (§4). | **Gap: needs a fix before parity.** Options, cheapest first:<ol><li>A custom javy plugin (Rust, wasm32-wasip1) that bundles a FormatJS-style `Intl` polyfill and evaluates it **at wizer time**. Its cost moves to build time; only the snapshot grows.</li><li>ICU4X compiled into that plugin, behind `Intl.*` / `localeCompare` natives.</li><li>Host functions for collation and formatting.</li></ol>Decide after the prod scan (§10). |
+| Typed JDBC values (`previousRecord`, flow re-reads) | 17 | `BigDecimal`/`SqlDate`/`UUID` are opaque host objects: `typeof` `object`, `x > 0` false, `x * 2` NaN, `String(x)` `[object Object]`, `JSON` `{}` | The JSON:API wire form: number, `YYYY-MM-DD`, UUID string. `Instant` → `Date` matches today. | **Behaviour change (a bug fix).** Today every such script silently computes `NaN`/`false`. Kelta Next hands scripts the same values the API returns. NUMBER values above 2^53 lose precision as JS numbers; pass them as strings if exactness matters. Prod: no prod script reads a typed value (§10.3). |
+| Binding proxies | 11 | `ProxyArray` rejects `push`/`pop`/`splice`/`length=`, `Object.defineProperty` and `freeze`. `isFrozen(items)` true, `isExtensible(record)` false, no `Object.prototype`. Keys come in **HashMap order** (`owner,amount,name,status,tags`). | Plain JS objects and arrays: mutable, insertion-ordered. | **Behaviour change (more permissive).** Nothing that works today breaks, unless a script relies on a TypeError or on HashMap iteration order. HashMap order is an accident of Java hashing and table size; nobody can rely on it. Prod: no prod script enumerates or mutates a binding (§10.4). |
+| `Intl` and locale arguments | 19 | Full ICU: `Intl.*` (11 cases), `toLocaleString('de-DE')`, `{style:'percent'}`, `toLocaleUpperCase('tr')`, ICU collation in `localeCompare` (`a,ä,b,C`), `toLocaleDateString('de-DE' / options)` | `Intl` is undefined. Locale arguments are ignored. `localeCompare` compares code units (`C,a,b,ä`). The en-US no-argument forms are fixed (§4). | **Gap, but no prod script needs it (§10.2).** Not a parity blocker. Fix it only when a tenant needs `Intl`. Options, cheapest first:<ol><li>A custom javy plugin (Rust, wasm32-wasip1) that bundles a FormatJS-style `Intl` polyfill and evaluates it **at wizer time**. Its cost moves to build time; only the snapshot grows.</li><li>ICU4X compiled into that plugin, behind `Intl.*` / `localeCompare` natives.</li><li>Host functions for collation and formatting.</li></ol> |
 | Missing in javy's QuickJS build | 4 | Regex `v` flag; `WeakRef`; `SharedArrayBuffer` + `Atomics` | All absent in javy 9.1. rquickjs (quickjs-ng 0.16) has the first three. The constructor list also differs (QuickJS adds `Iterator`, `DisposableStack`, …). | **Documented.** These are QuickJS versions and build flags. A newer javy, or a custom plugin, closes them. They are unlikely in tenant scripts. |
 | GraalJS-only globals | 3 | `load`, `loadWithNewGlobal`, `Graal`, `arguments` at top level | Absent. | **Behaviour change (on purpose).** `load` reads files and URLs, which no tenant script should do. `print`/`printErr` are kept. |
-| Promise jobs | 1 | `eval` drains the job queue **before** the completion value is converted: `var r = []; Promise.resolve().then(() => r.push(1)); r` gives `[1]`. Errors thrown in jobs are swallowed. A loop in a job times out. | javy drains jobs only after the top level returns, and the runner writes the response at the top level, so the result is `[]`. Errors are swallowed, and a loop in a job times out, as today. | **Gap: fix in the plugin.** rquickjs already matches: the host drains jobs between `start()` and `finish()`. Wasm needs the same between the two phases. A javy WIT export (`finish`) does not work, because javy re-evaluates the module on every export call; a custom plugin is needed. Tenant scripts have no async APIs, so this only matters for stylistic `async` code. |
+| Promise jobs | 1 | `eval` drains the job queue **before** the completion value is converted: `var r = []; Promise.resolve().then(() => r.push(1)); r` gives `[1]`. Errors thrown in jobs are swallowed. A loop in a job times out. | javy drains jobs only after the top level returns, and the runner writes the response at the top level, so the result is `[]`. Errors are swallowed, and a loop in a job times out, as today. | **Gap, but no prod script needs it (§10.8).** Fix it in the plugin when one is built. rquickjs already matches: the host drains jobs between `start()` and `finish()`. Wasm needs the same between the two phases. A javy WIT export (`finish`) does not work, because javy re-evaluates the module on every export call; a custom plugin is needed. Tenant scripts have no async APIs, so this only matters for stylistic `async` code, and no prod script has any. |
 | Stack | 3 | Overflow at about 500–750 frames, **catchable** | About 800–1600 frames (1 MiB `max_wasm_stack`), **not catchable** (a trap) | **Behaviour change.** Deeper recursion now works (`d(1000)` succeeds). A script that catches its own overflow and continues gets `Script error: RangeError: Maximum call stack size exceeded` instead. rquickjs keeps it catchable. A custom plugin that sets QuickJS's stack limit below the shadow-stack size would restore catchability (§6). |
 
 **The 20 error-text cases** are syntax errors and engine wording. Two examples:
@@ -389,38 +440,237 @@ Handle the first one as a security item; never auto-merge it.
    with a 60 s TTL instead of a broadcast. Kelta Next's rule 3 requires a `ConfigChanged` refresh.
 3. **Docs and tests show scripts that cannot work.** The controller-test examples (`return {}`)
    and the spec-7 `kelta.validationError` helper do not work on the real executor (§3).
+4. **A flow script gets the whole flow state as `record`.** `TaskStateExecutor` passes the
+   post-`InputPath` state as `data`, and `InvokeScriptActionHandler` binds it as `record`. On
+   GraalVM it is a lazy proxy and costs nothing. In a sandbox that copies bindings it is the
+   biggest binding: 4.3–14.7 MB on the two heavy prod scripts, read by no prod script (§11.3).
+5. **The heaviest prod script needs about 190 MiB in a copying sandbox.** Today its state is
+   already on the shared JVM heap and the proxies copy nothing, so no cap applies to it. A
+   per-instance cap must be sized for it (§11.5).
 
-## 10. What the prod-script half must check
+## 10. What the prod-script half checked
 
-1. **Extract every script body** from a prod clone:
-   - `record_script.source` (hooks, with `event`);
-   - `script.source_code` (HTTP, scheduled and flow-by-id);
-   - every inline `scriptSource` in flow definitions (`INVOKE_SCRIPT` steps).
+1. **Extract every script body.** Done (§11.1, §11.2).
+   - `record_script.script_source` (hooks): 0 rows. The column is `script_source`, not `source`.
+   - `script.source_code` (HTTP, scheduled, flow by id): 0 rows. No scheduled job has type
+     SCRIPT, and no flow step uses `scriptId`.
+   - Inline `scriptSource`: 47 `INVOKE_SCRIPT` steps in 11 flows of 2 tenants, with 10 distinct
+     sources.
 
-   Add them to the corpus with the real binding shapes and run `oracle` + `corpus`. Keep tenant
-   ids and data out of the repo: placeholders only.
-2. **Intl and locale use** decides the §5 fix. Look for:
-   - `Intl.`;
-   - `toLocale*(` with a locale argument or options;
-   - `localeCompare` and `.sort(` on user strings;
-   - `toLocaleUpperCase`.
-3. **Typed values.** Find scripts that read `previousRecord` (or flow records re-read by id)
-   NUMBER/DATE/UUID fields. Today they get opaque objects; confirm no script "depends" on `NaN`
-   or `[object Object]`. List DATETIME fields so `date_paths` covers them.
-4. **Proxy assumptions.** Look for:
-   - order-sensitive `Object.keys` / `for…in` / `JSON.stringify(record)` output;
-   - code that relies on `push`/`splice` on a binding throwing.
-5. **Error-text reliance.** Look for flows or clients that match on `errorMessage` text, such as
-   syntax-error wording or `is not a function`. Hook messages reach users.
-6. **Recursion and limits.** Look for:
-   - scripts deeper than ~800 frames;
-   - scripts that catch a stack overflow;
-   - the largest `timeoutSeconds` in use;
-   - peak memory per script (anything near 64 MiB).
-7. **Environment.** Confirm the prod worker's JVM time zone and locale. The oracle assumed UTC
-   and en-US, which match `(GMT)` and the en-US defaults; if the pod's JVM TZ is not UTC, Date
-   output differs. Also look for lenient `Date.parse` formats, because GraalJS accepts
-   `July 12, 2025` and `12.07.2025`.
-8. **Promise and async use.** Search for `async`, `await`, `Promise` and `.then(`. Today the
-   job queue drains before the result is read. In the Wasm engine it drains after (§5). Any hit
-   means building the custom plugin before parity.
+   All 10 are in a corpus of 296 cases with real binding shapes. Each case ran on the oracle and
+   on both back ends. Tenant data stays in gitignored `prod/`.
+2. **`Intl` and locale use: none.** No prod script contains `Intl`, any `toLocale` call (with or
+   without a locale or options), `toLocaleUpperCase`, `localeCompare` or `.sort(`. The §5 `Intl`
+   gap blocks no prod script.
+3. **Typed values: none reach a prod script.**
+   - All 10 scripts read only `input`. No script reads `record`, `previousRecord` or `context`.
+   - `TaskStateExecutor` writes the resolved `inputPayload` as JSON, and
+     `InvokeScriptActionHandler` parses it back. So `input` holds only JSON types, never a JDBC
+     object, and no prod script can depend on `NaN` or `[object Object]`.
+   - The one DATETIME value a script reads (an `updatedAt`) arrives as an ISO-8601 string with
+     nanoseconds. The script cuts it with `slice`. No `date_paths` entry is needed.
+   - Hooks bind typed values, but the clone has no hook.
+4. **Proxy assumptions: none.**
+   - No `Object.keys`, `for…in` or `JSON.stringify` on any binding.
+   - No script writes to a binding. All 12 `push` calls target arrays the script created.
+   - Scripts call `Array.isArray` (15 times) and `slice` on binding arrays. GraalJS supports both
+     on host arrays, and the production-recorded results confirm it (§11.3).
+5. **Error-text reliance: none.**
+   - No prod script failed in the retention window: 417 script runs, and no script error in any
+     of the 27,466 retained executions.
+   - 22 of the 47 steps have a `Catch` on `States.ALL`. None reads the caught `Cause`, and no
+     Choice state tests an error field.
+   - With no hook, no script message reaches a user.
+6. **Recursion and limits.**
+   - No recursion: no script function calls itself. No script has `try`, so none catches a stack
+     overflow.
+   - The largest `timeoutSeconds` is 300 (one script). The others are 60 (two scripts), 30 (one),
+     10 (three) and 5 (three). The slowest call measured is 1.7 s in Wasm, against a 60 s timeout.
+   - Peak memory: 8 of 10 scripts stay under 15 MiB. S04 peaks at 126–190 MiB and S05 at
+     59–89 MiB (§11.3). At the 64 MiB cap, 11 of their 12 cases fail.
+     **Size the cap per consumer, or pass less data (§11.5).**
+7. **Environment: UTC and en-US, as the oracle assumed.**
+   - The deployed `emf-worker:main-f10ce99` is the JVM image from `kelta-worker/Dockerfile.jvm`
+     (`eclipse-temurin:25-jre-alpine`, JDK 25.0.5). CI rejects any other worker Dockerfile.
+   - In the image, `TZ` is unset and the clock reads UTC. `LANG` and `LC_ALL` are `en_US.UTF-8`.
+     This was read from the image with the entrypoint replaced by a shell; the worker never ran.
+   - The deployment and its config map set no TZ, no locale and no `JAVA_TOOL_OPTIONS`.
+     `JAVA_OPTS` holds GC and heap flags only.
+   - No prod script uses `Date.parse`, `new Date(...)` or any `Date` method except `Date.now()`.
+     Two scripts build UTC strings from `Date.now()` with integer arithmetic. One cuts an ISO
+     string. The time zone cannot change any prod result.
+8. **Promise and async: none.** No `async`, `await`, `Promise` or `.then(` in any prod script.
+   The promise-job gap (§5) affects no prod script, and the custom javy plugin is not needed for
+   parity.
+
+## 11. Production half (prod clone, 2026-11-01)
+
+### 11.1 Method
+
+- **Clone.** A physical restore of production's backup. Its latest flow execution started
+  2026-11-01 02:25 UTC. Queried with a read-only role. Nothing in the cluster was changed.
+- **Reference.** Production runs `f10ce99`. From `ef88109` to `f10ce99`:
+  - unchanged: `GraalVmScriptExecutor`, the `ScriptExecutor` SPI, `InvokeScriptActionHandler`,
+    `StateDataResolver`, `RecordScriptHook`, `ScriptExecutionController`, the GraalVM pin (25.0.5);
+  - `TaskStateExecutor` gained awaited-task resume. How it builds a script step's `data` and
+    `inputPayload` is unchanged;
+  - `ScheduledJobExecutorService` changed only how a pod claims a due job.
+
+  The prod-half oracle is compiled from `f10ce99`.
+- **Bindings.** Each case gets what `f10ce99` builds for an inline `INVOKE_SCRIPT` step:
+  - `input`: `Parameters.inputPayload` resolved against the flow state like
+    `StateDataResolver.resolveDeep`. A whole-string `${path}` gives the raw value; a missing value
+    gives `""`. The result goes through JSON and back, as in production.
+  - `record`: the whole flow state at the step.
+  - `previousRecord`: `{}`, because `TaskStateExecutor` never sets it.
+  - `context`: placeholders. No script reads it.
+- **Inputs, by provenance.**
+
+  | Provenance | Cases | Source |
+  |---|---:|---|
+  | real | 169 | Flow state production kept: untruncated step logs; the state of executions that failed later in the flow (it keeps the merged catalog, up to 5.5 MB, and the last snapshot, up to 1.0 MB); every retained config record; the exact SQL query one flow runs, on the clone (10,000 rows). |
+  | rebuilt | 127 | Payloads production did not keep, rebuilt from real data: page 1 of a paged API response, from the merged catalog (pages 2 and up are real step logs); record-change events, from real rows; API detail responses, from records an earlier run enriched. |
+
+- **Clock.** 81 cases of the clock script freeze `Date.now()` at the epoch production recorded,
+  so the oracle can be checked against production's result. Two cases run the live clock; they
+  compare with the clock values masked (`mask` in the corpus format).
+- **Runs.** The oracle (GraalVM 25.0.5, JVM) and both back ends, exactly like the synthetic
+  corpus, at a 64 MiB cap and again at 512 MiB.
+
+### 11.2 Script inventory
+
+| Source kind | Rows in the clone | In the corpus |
+|---|---|---|
+| `record_script.script_source` (hooks) | 0 | — |
+| `script.source_code` (HTTP, scheduled, flow by id) | 0 | — |
+| `scriptId` in flows; scheduled jobs of type SCRIPT; `flow_version` rows with a script | 0 | — |
+| inline `scriptSource` in `flow.definition` | 47 steps, 11 flows (9 active), 2 tenants, 10 distinct sources | 10 sources, 296 cases |
+
+| Script | What it does | Size | Flows | Cases | Timeout |
+|---|---|---|---|---|---:|
+| S01 | ISO-8601 UTC string from `Date.now()`, by integer arithmetic; no input | 24 lines | tenant A, 7 | 82 real | 5 s |
+| S02 | URL from a config record (one regex `replace`) | 8 lines | A, 7 | 66 real | 5 s |
+| S03 | page-URL list from a response's paging data | 15 lines | A, 7 | 6 rebuilt | 5 s |
+| S04 | merge of paged API responses into one list | 31 lines | A, 7 | 6 rebuilt | 60 s |
+| S05 | diff of a catalog against the last snapshot (one regex `test`) | 126 lines | A, 7 | 6 real | 300 s |
+| S06 | counter over a Map-state result | 8 lines | A, 7 | 13 real | 60 s |
+| S07 | tax and due-date arithmetic | 1 line, 1.1 KB | tenant B, 2 | 22 rebuilt | 10 s |
+| S08 | stock-level fold | 1 line | B, 1 | 33 rebuilt | 10 s |
+| S09 | mapper for an API detail response | 68 lines | A, 1 (inactive) | 60 rebuilt | 10 s |
+| S10 | work list from SQL rows, stamped with `Date.now()` | 42 lines | A, 1 (inactive) | 2 real | 30 s |
+
+- Tenant A has 8 flows. 7 of them (6 active and scheduled, 1 inactive) run S01–S06; the 8th
+  (inactive) runs S09 and S10. Tenant B has 3 active record-triggered flows.
+- In the 7-day retention window (2026-10-25 to 2026-11-01), tenant A's six scheduled flows ran
+  81 times and ran 417 script steps. Every script step succeeded. 21 of the 81 runs failed at a
+  later, non-script step; their retained state gives the heavy scripts' real inputs.
+- Tenant B's flows and the 2 inactive flows have no retained run. S07–S09 get inputs rebuilt
+  from real rows. S10 gets the real result of its SQL query on the clone.
+- All 10 sources are ES5: `var`, function expressions (8 are one IIFE), `Array.isArray`, `Number`,
+  `String`, `parseInt`, `Math.*`, string methods and 2 regex literals. None uses arrow functions,
+  `let`/`const`, template literals, classes, `try`/`throw`, `Object.keys`, `for…in`, JSON, `Date`
+  objects or `Date.parse`. 2 call `Date.now()`. Total 14.8 KB of source.
+
+### 11.3 Results
+
+| Verdict | wasmtime + javy, 64 MiB | wasmtime + javy, 512 MiB | rquickjs, 64 MiB | rquickjs, 512 MiB |
+|---|---:|---:|---:|---:|
+| match | 285 | **296** | 285 | **296** |
+| error-text / error-message | 0 | 0 | 0 | 0 |
+| divergence | 11 | 0 | 11 | 0 |
+
+- **All 11 divergences at 64 MiB are the memory cap.** They are all 6 cases of S04 and 5 of
+  the 6 cases of S05. GraalVM has no per-script cap (§9) and returns the value. The sixth S05
+  case peaks at 58.8 MiB and passes.
+- **rquickjs words 5 of them wrongly.** It reports the S05 cases as `Execution error: Null"null"`:
+  the OOM hits while the result is converted. A fallback would need that fixed.
+- **No value or wording differs.** No prod case fails on GraalVM, so the error-wording class of
+  §5 never occurs.
+- **The oracle matches production.** Production kept its GraalVM result for 232 cases. The
+  oracle returns exactly that result for all 232:
+  - S01 81, S02 66, S06 13: real inputs, real results;
+  - S04 6: the merged catalog of 6,688–10,000 items, from 334–499 real page logs;
+  - S03 6: the page-URL list, against the URLs the real page fetches used;
+  - S09 60: the fields an earlier run stored. Its input was rebuilt from those fields, so this
+    checks the rebuild more than GraalVM.
+
+  So the JVM oracle behaves like the production worker, and the rebuilt inputs are faithful.
+
+**Memory and time on the heavy scripts** (512 MiB cap, one call each):
+
+| Script | Bindings (of which `input`) | Peak linear memory | Peak with `record` = `{}` | Wasm | Wasm, `record` = `{}` | rquickjs | GraalVM oracle, first call | Production GraalVM |
+|---|---|---|---|---|---|---|---|---|
+| S04 | 18.8–28.3 MB (9.0–13.6 MB) | 126–190 MiB | 62–92 MiB | 0.99–1.68 s | 0.70–1.14 s | 0.37–0.67 s | 0.93–1.03 s | executor 0.38 s p50, 1.00 s max; step 0.75 s p50, 1.33 s p99 |
+| S05 | 8.6–13.0 MB (4.3–6.5 MB) | 59–89 MiB | 30–45 MiB | 0.51–0.90 s | 0.36–0.66 s | 0.20–0.35 s | 1.13–1.28 s | executor 0.45 s p50, 1.18 s p99 |
+| S10 | 1.3 MB (0.6 MB) | 15 MiB | — | 0.37 s | — | 0.13 s | 0.18–0.85 s | no run |
+| S03 | 0.7–1.1 MB (22–25 KB) | 6–9 MiB | — | 40–66 ms | — | 17–30 ms | 85–107 ms | step 0.19 s p50 |
+| S02 | 2 KB–1.0 MB (1 KB) | 1.4–9.0 MiB | — | ≤ 55 ms | — | ≤ 24 ms | 5 ms p50 | see §11.4 |
+| S01, S06–S09 | ≤ 44 KB (≤ 5 KB) | 1.4–1.8 MiB | — | ≤ 3 ms | — | ≤ 1 ms | 4–8 ms p50 | see §11.4 |
+
+- **Peak memory is about 7× the bindings' JSON.** Half of it is `record`, the whole flow state,
+  which no prod script reads (§9.4). S04's `input` also carries every API page twice: as the raw
+  response body and as the parsed response.
+- The oracle's first call in each JVM includes engine start-up (up to 0.6 s). Its p50 is the
+  fairer number for the small scripts.
+- **Wasm spends about 50 ms per MB of bindings.** About 9 ms per MB is the host writing the JSON;
+  the rest is javy decoding and `JSON.parse` in the guest. rquickjs needs about 25 ms per MB.
+  GraalVM's proxies read lazily and pay almost nothing for unread data.
+- **Every heavy call is far inside its timeout.** The worst is 1.7 s of 60 s.
+
+### 11.4 Cold start on the real scripts
+
+`coldstart-corpus 500`: every case 500 times after 3 warm-ups (cases over 1 MiB: 5 times).
+32-core shared machine, load average 4–7. `instantiate` includes writing the request JSON.
+
+| Request size | Cases | Calls | Wasm default (pool, madvise, fuel+epoch) p50 / p99 / max | Wasm, warm slots, epoch only p50 / p99 / max | Instantiate p50 / p99 | rquickjs p50 / p99 |
+|---|---:|---:|---|---|---|---|
+| ≤ 64 KiB | 270 | 135,000 | 0.68 / **1.96** / 7.6 ms | 0.46 / **1.37** / 2.5 ms | 28 / 209 µs | 1.11 / 1.65 ms |
+| 64 KiB – 1 MiB | 9 | 4,500 | 54 / 76 / 130 ms | 44 / 53 / 57 ms | 11.1 / 28.3 ms | 25 / 30 ms |
+| > 1 MiB | 17 | 85 | 0.79 / 1.68 / 1.71 s | 0.63 / 1.86 / 1.98 s | 84 / 135 ms | 0.32 / 0.68 s |
+
+- **Against the 5 ms criterion: PASS.** Every case with a KB-size request has p99 under 5 ms.
+  The worst single case is 3.4 ms p99 in the default pool and 1.5 ms with warm slots.
+- In the two larger rows, `instantiate` is mostly writing the request into the instance. An
+  empty instance starts in tens of µs (first row). The rest of the time is the binding transfer
+  of §11.3.
+- The 64 KiB – 1 MiB row is 9 cases of S02 and S03 whose flow state holds a 1 MB snapshot. With
+  `record` not copied they would fall in the first row.
+
+Per script, default pool (p50 / p99), next to production's GraalVM (the executor's own
+`executionTimeMs`, kept in the flow state):
+
+| Script | Wasm p50 / p99 | Production GraalVM p50 / p99 (runs) |
+|---|---|---|
+| S01 | 0.68 / 0.72 ms | 83 / 2,005 ms (81) |
+| S02 | 0.67 / 55 ms | 44 / 312 ms (78) |
+| S03 | 56 / 68 ms | step time 189 / 415 ms (77) |
+| S04 | 1.58 / 1.71 s | 383 / 1,001 ms (17); step time 750 / 1,327 ms (77) |
+| S05 | 0.79 / 0.99 s | 454 / 1,182 ms (60) |
+| S06 | 0.76 / 2.0 ms | 12 / 302 ms (44) |
+| S07 | 0.84 / 1.2 ms | no run |
+| S08 | 0.60 / 0.87 ms | no run |
+| S09 | 1.42 / 2.36 ms | no run |
+| S10 | 384 / 401 ms | no run |
+
+- Production's p99 for its smallest scripts is 0.3–2.0 s. That is GraalVM creating a context on
+  a cold path, not script work. Wasm removes it.
+- Wasm is slower than production only on S04 (2–4× at p50). It is the one script with tens of
+  MB of bindings. S05 is slower at p50 and faster at p99.
+- All 417 production script steps: 230 ms p50, 1,377 ms p99, 2,200 ms max.
+
+### 11.5 What this means for Kelta Next
+
+1. **Memory cap per consumer.** At today's binding contract, flows need at least 256 MiB
+   (190 MiB seen). Without `record`, 128 MiB fits (92 MiB seen). Hooks and HTTP scripts can keep
+   64 MiB. A per-tenant or per-script override is cheap: the pool's slot size is the largest cap.
+2. **Do not copy the flow state into `record`.** Pass `input` and `context`. If `record` stays in
+   the contract, pass the trigger record, or make it lazy through host calls. That halves peak
+   memory on the heavy scripts and cuts their time by about 30%. No prod script reads it.
+3. **Binding transfer is the cost to optimise.** At about 50 ms per MB it dominates every large
+   call. Options: copy less (item 2); read the request in one step, not in 16 KiB chunks and a copy;
+   a faster JSON path in a custom plugin. Instantiation needs no work.
+4. **No `Intl` and no promise-job work is needed for prod parity.** Keep both on the plugin list
+   for future tenant scripts.
+5. **Stay on wasmtime + javy.** rquickjs is 2.5× faster on multi-MB bindings, but it shares the
+   worker's address space, lets a script catch an OOM, and garbles one OOM path (§11.3). The
+   speed gap is the transfer cost of item 3, not the engine.

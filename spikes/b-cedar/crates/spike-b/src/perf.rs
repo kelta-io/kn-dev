@@ -14,7 +14,7 @@ use kn_authz_cedar::residual_sql::SqlTable;
 use kn_authz_cedar::table::{Kind, PrincipalIn, ResourceIn, Row};
 use serde_json::{Map, Value, json};
 
-use crate::{cerbos, root, write_json};
+use crate::{cerbos, out_dir, write_json};
 
 pub const TENANT: &str = "tenant-perf";
 
@@ -253,7 +253,6 @@ fn slices(c: &Compiled) -> BTreeMap<String, PolicySet> {
 }
 
 pub fn run(cerbos_url: Option<&str>) {
-    let root = root();
     let fixture = fixture();
     let t0 = Instant::now();
     let compiled = compile::compile(&fixture, &Options::default()).expect("compile");
@@ -494,7 +493,7 @@ pub fn run(cerbos_url: Option<&str>) {
 
     // E: the real PDP over HTTP, single-resource record checks as the worker sends them
     if let Some(url) = cerbos_url {
-        let pushes = cerbos::push_all(url, &root.join("out/policies"), &[TENANT.to_string()]);
+        let pushes = cerbos::push_all(url, &out_dir().join("policies"), &[TENANT.to_string()]);
         assert!(pushes.iter().all(|p| p.ok), "push failed");
         let mut rows: Vec<Row> = reqs
             .iter()
@@ -533,7 +532,7 @@ pub fn run(cerbos_url: Option<&str>) {
         results.push(json!({"name": "pdp-agreement", "agree": agree, "of": rows.len()}));
     }
     write_json(
-        &root.join("out/bench.json"),
+        &out_dir().join("bench.json"),
         &json!({"policies": n_policies, "compileValidateMs": compile_ms, "fallbackRules": fallback, "results": results}),
     );
 }

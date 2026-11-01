@@ -8,6 +8,8 @@
 # TZ unset = UTC, LANG=en_US.UTF-8) so Date and Intl output matches a worker pod.
 #
 # Usage: oracle/run-oracle.sh [extra ScriptOracle args]   (KELTA_REF, KN_JAVA_HOME, M2 overridable)
+#   ORACLE_CORPUS  corpus file (default corpus/corpus.json); ORACLE_OUT  result file
+#   ORACLE_BUILD   class output dir (default oracle/build); ORACLE_SKIP_COMPILE=1 reuses it
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,7 +17,8 @@ SPIKE="$(dirname "$HERE")"
 KELTA_REF="${KELTA_REF:-/tmp/claude-1000/-home-craig-GitHub-emf/459fbf38-da6a-40ad-9d06-12714e4e8bf8/scratchpad/ref-kelta}"
 JAVA_HOME="${KN_JAVA_HOME:-/usr/lib/jvm/java-25-openjdk-amd64}"
 M2="${M2:-$HOME/.m2/repository}"
-BUILD="$HERE/build"
+BUILD="${ORACLE_BUILD:-$HERE/build}"
+CORPUS="${ORACLE_CORPUS:-$SPIKE/corpus/corpus.json}"
 OUT="${ORACLE_OUT:-$HERE/expected.json}"
 XMX="${ORACLE_XMX:-1g}"
 
@@ -52,12 +55,14 @@ CP="$(IFS=:; echo "${CP_JARS[*]}")"
 INTEG="$KELTA_REF/kelta-platform/runtime/runtime-module-integration/src/main/java"
 RC="$KELTA_REF/kelta-platform/runtime/runtime-core/src/main/java"
 
-rm -rf "$BUILD" && mkdir -p "$BUILD"
-"$JAVA_HOME/bin/javac" -nowarn -proc:none -d "$BUILD" -cp "$CP" \
-  -sourcepath "$INTEG:$RC" \
-  "$INTEG/io/kelta/runtime/module/integration/spi/graalvm/GraalVmScriptExecutor.java" \
-  "$HERE/src/io/kelta/spike/ScriptOracle.java"
+if [[ "${ORACLE_SKIP_COMPILE:-0}" != 1 ]]; then
+  rm -rf "$BUILD" && mkdir -p "$BUILD"
+  "$JAVA_HOME/bin/javac" -nowarn -proc:none -d "$BUILD" -cp "$CP" \
+    -sourcepath "$INTEG:$RC" \
+    "$INTEG/io/kelta/runtime/module/integration/spi/graalvm/GraalVmScriptExecutor.java" \
+    "$HERE/src/io/kelta/spike/ScriptOracle.java"
+fi
 
 "$JAVA_HOME/bin/java" -Xmx"$XMX" -Duser.timezone=UTC -Duser.language=en -Duser.country=US \
   -Dpolyglot.engine.WarnInterpreterOnly=false \
-  -cp "$BUILD:$CP" io.kelta.spike.ScriptOracle "$SPIKE/corpus/corpus.json" "$OUT" "$@"
+  -cp "$BUILD:$CP" io.kelta.spike.ScriptOracle "$CORPUS" "$OUT" "$@"

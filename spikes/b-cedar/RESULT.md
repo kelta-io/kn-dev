@@ -1,6 +1,43 @@
-# Spike (b): embedded Cedar replaces the Cerbos PDP (synthetic half)
+# Spike (b): embedded Cedar replaces the Cerbos PDP
 
-**Verdict for the synthetic half: PASS, with documented deviations.**
+**Verdict: PASS. Both halves pass. The spike does not switch to its fallback (Cerbos sidecar
+behind the `core-authz` trait).**
+
+| Half | Decision table | Cedar = PDP | Differ | Unexplained | Custom rules |
+|---|---|---|---|---|---|
+| Synthetic (§1–8) | 49,430 rows, 54 tenants | 49,176 | 254 | 0 | 50 shapes: 38 translate, 8 `cel` fallback, 2 invalid, 2 without condition |
+| Production, prod clone 2026-11-01 (§9) | 775,506 rows, 29 tenants, full matrix, no sampling | 775,506 | 0 | 0 | 0 rules in production |
+
+The deciding numbers for the production half (§9):
+- **Decision table.** Every tenant of the clone that has a profile (29) is in the table. The
+  deployed generator (`f10ce99`, with PR #2124) wrote the reference policies. A real Cerbos
+  0.40.0 PDP decided all 775,506 rows with 0 errors. Cedar agrees on all of them, in both modes.
+  Cerbos 0.42.0, the version production runs, gives the same answers (0 differences). So does
+  the production policy store itself, read from the clone (0 differences).
+- **Store = generator.** All 145 tenant policies in the production store (29 tenants × 5) equal
+  the generator's output as JSON trees. Cedar strict validation: 0 errors in 29 tenants.
+- **CEL.** Production has 0 custom rules. The criterion holds vacuously: 0 translated, 0
+  fallback, 0 invalid, 0 (profile, collection) pairs that lose SQL pushdown. The synthetic half
+  covers every shape the generator and the UI can emit.
+- **Owner scope and sharing on real data.** 260 per-row decisions and 70 SQL list predicates on
+  real users, records and shares: 0 differences. Real data exercises little: 1 owner-scoped
+  record and 0 groups. The synthetic half (4,320 decisions, 18 queries) remains the main
+  evidence.
+- **Speed on the largest real policy set** (241 policies): 20.9 µs p50 and 111 µs p99 per
+  decision with request slices. Compile plus strict validation takes 375 ms p50.
+
+> **Production finding (§9, item 4).** Some worker pods started without the Cerbos Admin API
+> password in the 24 hours before the clone. Such a pod logs "Cerbos policy sync is disabled"
+> and cannot push policies. The push runs on the pod that handles the permission change, so a
+> revocation handled by that pod would not reach the PDP. Seen: 16 such lines at 8 pod starts,
+> in one 15-minute window on 2026-10-31. No change was lost: 0 "not synced" lines, and the store
+> matched the metadata at clone time. The current worker ReplicaSet has the password. Embedded
+> Cedar removes the push step, and with it this failure. Cause, already known and resolved: a
+> cross-repo merge-order slip. kelta-io/kelta#2121 removed the default admin password and was
+> merged before RZWare/homelab-argo#514 set the new one. Policy sync was off from about 16:02Z
+> to 16:18Z on 2026-10-31.
+
+The synthetic half in detail:
 
 - **Decision table.** 49,430 rows built from the `CerbosGeneratedPolicyIT` goldens and from every
   rule shape the generator can emit. A real Cerbos 0.40.0 PDP decided every row. Cedar agrees on
@@ -21,12 +58,12 @@
   entities and the request, then evaluating. Today a check takes ~27 ms; a local Cerbos 0.40 HTTP
   check measured 4.5 ms p50 here.
 
-Partial evaluation and policy analysis are **experimental** in Cedar (§4, §6). The prod-profile
-half (§9) is still open. Spike (b) as a whole stays undecided until that half has run.
+Partial evaluation and policy analysis are **experimental** in Cedar (§4, §6).
 
 > **Read §7 first.** The spike found security-relevant behaviour in the reference generator:
 > custom deny rules cannot take effect, and a custom rule can apply outside its collection.
-> These are reference fixes. Handle them as security PRs, never auto-merged.
+> PR #2124 (deployed in `f10ce99`) fixed §7.1–7.3 in the reference. Production has no custom
+> rules, so these findings changed no production decision.
 
 Stack:
 - rustc 1.99.1, edition 2024, `unsafe_code = "forbid"`.
@@ -66,6 +103,30 @@ CVC5=<path to cvc5 1.3.1> ./target/release/symcc-demo [perf]   # §6 -> out/symc
 
 To read the generated Cedar, look in `out/cedar/<tenant>/{schema.cedarschema, policies.cedar,
 rules.json}`. `compare` regenerates it, and git ignores it.
+
+The production half (§9) reads a **clone** of production only, never production itself. Every
+output goes to `prod/` (gitignored), because rows carry real ids.
+
+```bash
+# port-forward to the clone and its read-only libpq env (PGHOST must be 127.0.0.1)
+kubectl -n kelta-next port-forward --address 127.0.0.1 svc/prod-clone-rw 15432:5432 &
+source <clone-ro.env>
+scripts/prod-extract.py                    # fixtures, owner data, sampled records -> prod/
+scripts/prod-oracle.sh snapshot            # deployed f10ce99 generator -> prod/out/policies (+ snapshot)
+export KN_SPIKE_OUT=prod/out KN_SPIKE_MATRIX=prod
+scripts/cerbos-table.sh 0.40.0             # real PDP decides every row -> prod/out/table.jsonl
+scripts/cerbos-table.sh 0.42.0             # the production version -> prod/out/table-0.42.0.jsonl
+scripts/cerbos-prod-store.sh               # production's own store (no push) -> table-store.jsonl, store-diff.json
+./target/release/spike-b table-diff table.jsonl table-0.42.0.jsonl
+./target/release/spike-b table-diff table.jsonl table-store.jsonl
+./target/release/spike-b compare           # Cedar vs PDP, both modes -> prod/out/summary.json
+./target/release/spike-b prod-sizes        # sizes + bench on the largest policy set -> sizes.json
+./target/release/spike-b prod-coercions prod/records   # real rows vs typed entities -> coercions.json
+scripts/prod-owner-share.sh                # owner scope + shares on real data -> prod/out/owner-share.json
+```
+
+`KN_SPIKE_SYS_SAMPLE=<n>` samples system collections deterministically if the matrix grows too
+large. The run here did not need it.
 
 ## 1. What was built
 
@@ -427,46 +488,198 @@ to Kelta Next's `authz/` acceptance suite as expected decisions.
    request body before the scope header. RLS `WITH CHECK` should reject a foreign tenant id.
    Confirm that with a test.
 
+**Status in production (§9).** PR #2124 is deployed (`f10ce99`). It compiles `deny` to
+`EFFECT_DENY` (7.1), puts the rule CEL in parentheses under its guard (7.2), escapes visual
+values and validates rules at save (7.3), and ignores a body `tenantId` (7.8). Items 4–7 were
+not re-checked against `f10ce99`. On the clone no tenant has a custom rule, so none of 7.1–7.4 changed a production decision,
+and the snapshot and deployed generators give identical policies on real metadata (178 of 178
+files).
+
 ## 8. Risks
 
 | Risk | Note / mitigation |
 |---|---|
 | Partial evaluation and SymCC are experimental or pre-1.0 | `tpe` sits under `experimental`, and `symcc` is 0.8.0. Pin exact versions. Keep the residual-to-SQL walker small and covered by the owner-share differential test (per row vs SQL), run in CI. |
 | Linear policy cost | Request slices are mandatory (§5). Rebuild slices on config change. Bound slice-cache memory per tenant. |
+| Slice-cache cardinality | Slices are keyed per (profile, action, resource type). Real tenants have few policies but many profiles and collections. The tenant with the most profiles (222 profiles, 13 policies) touched 116,775 slice keys in the table, and most slices are empty (p50 0 policies). Build slices lazily, cache them with an LRU bound, and share one empty slice (§9). |
 | Extension-value cost | Encode `decimal` and `datetime` as `Long` in hot entities (§5). |
-| Decimal range and precision | Cedar `decimal` has 4 decimal places, with a maximum of ~9.22e14. CURRENCY is `NUMERIC(18,2)` (up to 1e16), and DOUBLE PRECISION can exceed 4 dp. Fixed-point `Long` (scale 2 for CURRENCY) is exact over the full CURRENCY range. DOUBLE needs a declared scale. |
-| Datetime precision | Cedar datetimes have millisecond precision. Reference DATETIME reads back as an RFC 3339 `Instant` string, which works for the `@ts` shadow. Finer stored precision is truncated. |
-| Fallback rules block pushdown | Those (profile, collection) pairs filter rows after the fetch. The prod half must count them (§9). Config health should show them. |
-| Closed action vocabulary | `*` means "all declared actions". A check for an undeclared action is denied. Grep the worker and gateway for every action they check. |
-| Deliberate deviations change prod decisions | §7.1–7.3 change behaviour for tenants that have such rules. Roll out with a prod-clone diff (§9) and a per-tenant notice. Keep fixing the reference first, so the decision tables on both stacks agree. |
+| Decimal range and precision | Cedar `decimal` has 4 decimal places, with a maximum of ~9.22e14. CURRENCY is `NUMERIC(18,2)` (up to 1e16), and DOUBLE PRECISION can exceed 4 dp. Fixed-point `Long` (scale 2 for CURRENCY) is exact over the full CURRENCY range. DOUBLE needs a declared scale. On the clone, real CURRENCY values fit (scale ≤ 2, max ~6.1e7). 46,144 real DOUBLE values have more than 4 dp, mostly coordinates (§9). |
+| Datetime precision | Cedar datetimes have millisecond precision. Reference DATETIME reads back as an RFC 3339 `Instant` string, which works for the `@ts` shadow. Finer stored precision is truncated. On the clone, 15 of 244,932 real values have sub-millisecond precision. |
+| Field types must follow real data | The prod half found AUTO_NUMBER typed as `Long` in the compiler; its values are formatted strings. Fixed (now `String`). Type every field kind from the reference's storage, and keep a coercion check on sampled real rows in CI. |
+| Fallback rules block pushdown | Those (profile, collection) pairs filter rows after the fetch. Production has none today (0 rules). Config health should show them. |
+| Closed action vocabulary | `*` means "all declared actions". A check for an undeclared action is denied. The prod half found every action the worker and gateway send inside the vocabulary, except the admin authorization test endpoint, which forwards any action (§9). |
+| Deliberate deviations change prod decisions | §7.1–7.3 change behaviour for tenants that have such rules. Production has none, and #2124 fixed the reference, so the decision tables on both stacks agree (§9). Keep the prod-clone diff as the rollout gate for tenants that add rules later. |
 | cvc5 dependency | Ship it pinned in the image, or run the analysis as a job. Without it, the access-change screen is unavailable, but authorization is unaffected. |
 | Images pinned by tag | Pin the Cerbos and Postgres images by digest before this harness becomes the `authz/` suite's oracle. |
 
-## 9. What the prod-profile half must check (on a prod **clone**)
+## 9. Production half (prod clone, 2026-11-01)
 
-1. **Run the same table on real metadata.** Load every tenant's collections, profiles,
-   permissions and custom rules from the clone. Run the oracle, then the PDP, then Cedar, then
-   compare. Use the same harness with real fixtures instead of synthetic ones. Report rows per
-   tenant and every mismatch, with its cause.
-2. **Effect values.** `SELECT effect, count(*) FROM profile_custom_rules GROUP BY 1`. Every row
-   that is not an allow is today an *allow* (§7.1). List the tenants whose decisions change.
-3. **Guard escapes.** Find rules whose derived CEL has a top-level `||`, or a `?:` with an else
-   branch that is not `false` (§7.2).
-4. **Visual values.** Find visual rules with a `"` in the value, with `in` and a string value,
-   or with a non-numeric value in `greater_than`/`less_than` (§7.3). List tenants whose PDP
-   checks error today: compare the worker's Cerbos error counts in logs to the tenants found.
-5. **CEL constructs in use.** Count translated vs fallback vs invalid per tenant. Also count
-   the (profile, collection) pairs that lose SQL pushdown.
-6. **Group rules.** Find rules reading `P.attr.groups` (§7.4).
-7. **Numeric fields in rules.** Find CURRENCY or DOUBLE fields referenced by rules, the
-   maximum values and scales in their columns, and DATETIME precision.
-8. **Actions.** Find rules with `*`, or with an action outside the CRUD set. Grep worker and
-   gateway check sites for every action they send.
-9. **Inactive or missing collections.** Find rules that point at inactive or missing
-   collections, or at a collection referenced by name instead of id.
-10. **Sizes.** Report profiles, collections, Cedar policies and slices per tenant, and
-    compile/validate time for the largest tenant. Re-run `bench` on the largest tenant.
-11. **Real record attributes.** Sample the worker's record payloads and diff them against the
-    field types. Confirm the typed-coercion rows of §2 never occur, or list them.
-12. **Owner scope and shares on real data.** For a sample of users, compare SQL pushdown
-    against the reference composition, row by row, on the clone.
+**Verdict for the production half: PASS.** Cedar and the PDP agree on 775,506 of 775,506 rows
+built from real metadata. Production has no custom rules. The production policy store equals
+the generator's output.
+
+### 9.1 Method
+
+| Input | What was used |
+|---|---|
+| Data source | A CNPG clone of production, read through a port-forward with a read-only role. Production Postgres was never queried. Clone data stays in gitignored `prod/`; this file holds aggregates only. |
+| Fixtures | `scripts/prod-extract.py` loads each tenant the way `CerbosPolicySyncService.syncTenant` and `BootstrapRepository` do: active collections as RLS returns them (the tenant's own plus system collections), active fields, profiles with system, object and field permissions, and custom rules. |
+| Tenants | 31 in the clone. 29 have at least one profile and are all in the table: 13 active, 1 provisioning, 15 decommissioned (the store holds policies for all of them). 2 have no profiles; `syncTenant` skips them, and so does the table. |
+| Oracle | The **deployed** generator: `CerbosPolicyGenerator` and `CustomRuleCel` at `f10ce99` (includes PR #2124), with the sync's rule extraction (`oracle/deployed/.../SyncCel.java`). Sources are copied into `prod/oracle/src`; the snapshot copy in `oracle/src` is unchanged. |
+| #2124 effect | The snapshot generator (`ef8810964`) was run on the same fixtures. Output: 178 of 178 policy files identical. #2124 changes nothing on real metadata, because there are no rules and no id needs escaping. |
+| PDPs | Cerbos **0.40.0** (the spike's reference) and **0.42.0** (the version production runs), each with the oracle's policies pushed to a fresh sqlite store. Then 0.42.0 again on **production's own store**, read from the clone's `cerbos` database through the postgres driver, with nothing pushed. |
+| Matrix | Per tenant: every profile, plus four negative principals (an unknown profile, an empty profile, a profile under another tenant id, another tenant's profile under this tenant id). Kinds: every granted system permission plus a missing one; collection checks by id (gateway shape) and record checks by name (worker shape) on every visible collection plus a missing one, actions create/read/edit/delete plus `approve`; field checks read/write/unmask plus `edit` on every field with a field permission, the first two fields of each tenant collection and the first field of two system collections, plus a missing field. |
+| Record shape | Production collections have no custom rules, so the worker sends collection-wide record checks (`__collection_wide__`, no record attributes). The table does the same. |
+| Sampling | None for the decision table: the full matrix ran. Records: at most 200 rows per tenant collection (item 11). Bench: every second row of the largest policy set's own table rows (item 10). |
+| Synthetic re-check | After the harness changes for this half and the AUTO_NUMBER fix (item 11), `compare` was re-run on the synthetic inputs. `summary.json`, both `mismatches-*.json` and both `rules-*.json` are byte-identical to the tracked files. |
+
+### 9.2 Decision table
+
+| Kind | Rows | Allow | Cedar = PDP (`translate`) | Cedar = PDP (`cel`) |
+|---|---|---|---|---|
+| collection | 360,370 | 18,176 | 360,370 | 360,370 |
+| record | 360,370 | 18,176 | 360,370 | 360,370 |
+| field | 37,656 | 28,240 | 37,656 | 37,656 |
+| system_feature | 17,110 | 1,490 | 17,110 | 17,110 |
+| **Total** | **775,506** | **66,082** | **775,506** | **775,506** |
+
+Per tenant: 7,026 to 284,534 rows (median 15,996) and 65 to 4,652 allows (median 2,027).
+Every tenant has 0 mismatches. The tenant with the most rows is the one with the most profiles
+(222). The system_feature allows (1,490) equal the granted system-permission rows, one each.
+
+| Comparison, same 775,506 rows | Differ | PDP errors |
+|---|---|---|
+| Cerbos 0.40.0 vs Cedar, both modes | 0 | 0 |
+| Cerbos 0.40.0 vs Cerbos 0.42.0 | 0 | 0 / 0 |
+| Cerbos 0.40.0 vs production's store on 0.42.0 | 0 | 0 / 0 |
+
+**The production store.** It holds 153 policies:
+- 145 tenant policies for the 29 tenants (5 each). All equal the deployed generator's output as
+  JSON trees. Only array order differs, because `syncTenant` loads profiles without `ORDER BY`.
+- 4 base policies.
+- 4 stale resource policies of one tenant that has no profiles now. Nothing in that tenant can
+  match them. Cedar compiles from metadata on each config change, so it keeps no such state.
+
+Cedar strict validation: 0 errors in 29 tenants. The 29 tenants compile to 921 Cedar policies.
+
+### 9.3 CEL classification
+
+`profile_custom_rules` has 0 rows in the whole clone.
+
+| Outcome | Rules | Tenants |
+|---|---|---|
+| Translated to Cedar | 0 | 0 |
+| `cel` fallback | 0 | 0 |
+| Invalid | 0 | 0 |
+| (profile, collection) pairs that lose SQL pushdown | 0 | 0 |
+
+The criterion "every prod CEL custom rule translates or runs in the `cel` post-check" holds
+vacuously. The rule shapes a tenant can create are the 50 synthetic shapes (§3): 38 translate,
+8 run in the fallback, and 2 are now rejected at save by #2124.
+
+### 9.4 The twelve checks
+
+1. **Same table on real metadata.** Done (§9.2). 775,506 rows over 29 tenants, full matrix.
+   0 mismatches in either mode, 0 PDP errors, so no causes to list.
+2. **Effect values.** 0 rules, so 0 effect values. No tenant's decisions change from §7.1.
+   #2124 also fixed §7.1 in the reference.
+3. **Guard escapes.** 0 rules, so 0 top-level `||` and 0 root ternaries (§7.2).
+4. **Visual values and today's PDP errors.** 0 visual rules, so 0 bad values (§7.3). Worker logs
+   in Loki, last 24 hours:
+   - 0 lines for fail-closed checks, failed checks, the circuit breaker or timeouts.
+   - 0 error lines from the Cerbos pods.
+   - 16 worker ERROR lines, all "Cerbos policy sync is disabled" (the Admin API password is not
+     configured). They come from 8 pod starts across three worker ReplicaSets, within 15 minutes
+     on 2026-10-31.
+   - 0 "not synced" lines, so those pods dropped no push. 274 "policies synced" lines came from
+     other pods.
+   - The current worker ReplicaSet reads the password from its secret.
+
+   **Security-relevant.** The push runs on the pod that handles the permission change. A pod
+   without the password drops the push, so a revocation it handles would not reach the PDP.
+   Embedded Cedar has no push step. The window was the known #2121 / homelab-argo#514
+   merge-order slip, already resolved (see the note at the top).
+5. **CEL constructs in use.** 0 translated, 0 fallback, 0 invalid in every tenant (§9.3). 0
+   (profile, collection) pairs lose SQL pushdown.
+6. **Group rules.** 0 rules read `P.attr.groups`. The clone also has 0 group memberships, so
+   §7.4 does not affect production.
+7. **Numeric and datetime fields.** No rule references any field. The columns, across all
+   tenants:
+
+   | Type | Fields (with data) | Tenants | Values | Max \|x\| | Max scale | Beyond Cedar `decimal` |
+   |---|---|---|---|---|---|---|
+   | CURRENCY | 69 (41) | 10 | 1,791 | ~6.1e7 | 2 | 0 |
+   | DOUBLE | 38 (20) | 5 | 118,293 | ~1e4 | 13 | 46,144 values beyond 4 dp |
+   | PERCENT | 2 | – | 5 | – | ≤ 4 | 0 |
+   | NUMBER | 47 | – | 4 (integers) | – | 0 | 0 |
+
+   DATETIME: 145 fields (58 with data), 244,932 values. 15 values in 7 fields have
+   sub-millisecond precision, which Cedar would truncate.
+8. **Actions.** 0 rules with `*` or a non-CRUD action. Check sites at `f10ce99`:
+   - The worker sends record and collection create/read/edit/delete, field read/write/unmask,
+     and system permission names.
+   - The gateway sends collection CRUD (`checkObjectPermission`) and system permissions
+     (`API_ACCESS`, `MANAGE_TENANTS`, the override permissions).
+   - `AuthorizationTestController` forwards an action the admin types, unvalidated. It is the
+     only path that can send an action outside the vocabulary. Cedar denies such an action.
+
+   The table probes record `approve` and field `edit`: 0 mismatches. With no `*` rule, the PDP
+   denies them too.
+9. **Inactive or missing collections.** 0 rules, so none point at a bad collection. All 259
+   object-permission rows (in the 8 tenants that have any) point at active, visible collections.
+   The one field-permission row points at an active field. 10 active users have no profile; the
+   empty-profile principal covers them. Both engines deny it on every collection, record and
+   system-permission check. Its field checks fall to the default field permit (1,821 of 2,428
+   allowed), but a field check only follows a record check that passed (§7.5).
+10. **Sizes.** Per tenant:
+
+    | Measure | Min | Median | Max |
+    |---|---|---|---|
+    | Profiles | 2 | 8 | 222 |
+    | Active collections (own + system) | 112 | 120 | 134 |
+    | Active fields | 1,424 | 1,482 | 1,640 |
+    | Object-permission rows | 0 | 0 | 108 |
+    | Field-permission rows | 0 | 0 | 1 |
+    | Cedar policies | 5 | 13 | 241 |
+    | Compile + strict validation | 42 ms | 65 ms | 471 ms |
+    | Slice keys the table touches | 2,350 | 5,753 | 116,775 |
+
+    Bench on the largest policy set (241 policies, 19 profiles), single thread, release build.
+    Its own table rows: 15,951 checks × 3 passes.
+
+    | Path | p50 | p99 | Rate |
+    |---|---|---|---|
+    | Compile + strict validation (5 runs) | 375 ms | 378 ms (max) | |
+    | `decide` with request slice | 20.9 µs | 111 µs | ~38.9k/s |
+    | `decide`, whole policy set | 241 µs | 307 µs | ~5.0k/s |
+
+    Slices: 6,194 cached, 0 to 33 policies each (p50 0). Real policy sets are small: the
+    median tenant has 13 policies. Slice-cache cardinality is the cost to watch instead: the
+    tenant with 222 profiles touched 116,775 slice keys for 13 policies (§8).
+11. **Real record attributes.** Today the worker sends no record attributes, because no
+    collection has a custom rule (item 1). For the day rules exist, real rows were mapped the
+    way the worker maps them (`toAttributeValue`) and built into typed Cedar entities. Sample:
+    4,328 rows from 18 tenants, 66,453 values.
+    - 1,035 DOUBLE values (7 coordinate fields in 2 tenants) have more than 4 dp. Cedar
+      `decimal` would round them.
+    - The compiler typed AUTO_NUMBER as `Long`, but its values are formatted strings: 253 values
+      were left out. Fixed in `cel_translate.rs` (AUTO_NUMBER is now `String`); re-run: 0.
+    - The §2 typing cases (a string in CURRENCY, a non-integer in INTEGER, a value out of range)
+      occur 0 times.
+12. **Owner scope and shares on real data.** 3 tenants have owner-scoped collections or shares:
+    30 real users, 9 collections (8 owner-scoped and 1 shared system collection), 10 records
+    and 9 shares. The reference composition (the real PDP on the deployed generator's policies,
+    plus the ported owner predicate, share widening and write guard) vs Cedar:
+    - Per row: 260 decisions, 43 allowed, 9 of them only through a share. 0 differ.
+    - SQL: 70 list queries on a throwaway Postgres 15 with the same ids. 44 were decided without
+      a predicate (allow all or deny). 26 ran a predicate. 0 differ from the reference's id set.
+
+    Real data exercises little: 1 record in an owner-scoped collection, and 0 groups. The
+    synthetic half (§4) remains the main evidence for owner scope and sharing.
+
+### 9.5 What remains open
+
+- The gateway sends principal attributes (`profileName`, `groups`) that the table holds fixed.
+  No production policy reads them, so they cannot change a decision today.
+- Production has no custom rules and almost no owner-scoped data. Re-run this half on a fresh
+  clone before cut-over, and gate each tenant's switch on a 0-mismatch table.
