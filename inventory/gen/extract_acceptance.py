@@ -6,8 +6,10 @@ Usage (from the kn-dev root):
     python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance checkout> --out inventory/sources/
     python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance checkout> --out inventory/sources/ --sync-features
 
-Each suite README (`<suite>/README.md`) records which inventory rows its tests cover, in a table
-under a heading `## Inventory rows`:
+Each suite README records which inventory rows its tests cover, in a table under a heading
+`## Inventory rows`. A suite is a top-level folder (`<suite>/README.md`: the reference suites and
+`@contract` tests) or a Kelta Next suite under `kn/` (`kn/<suite>/README.md`); a nested suite's
+name is its path, `kn/<suite>`.
 
     | Test | Inventory rows |
     |---|---|
@@ -17,7 +19,8 @@ The test cell is one backticked spec path relative to the suite directory, optio
 ` › <describe> › <title>`; the rows cell lists backticked row ids from `features.yaml`. An optional
 third column `Tags` lists the test's Playwright tags (`@contract`, `@drop`, `@later`); `@tag` words in
 the test cell count too. Each table row becomes an item `kn-acc:<suite>/<test cell>` with `rows`
-(the row ids it names) and `tags`. `check.py` reports a named row that does not exist (error) and
+(the row ids it names) and `tags`, for example `kn-acc:api/tests/endpoints/list-views.spec.ts` or
+`kn-acc:kn/platform/tests/streams.spec.ts`. `check.py` reports a named row that does not exist (error) and
 a named row whose `tests` do not list the test (warning); a `contract: true` row needs a listed
 test tagged `@contract`. `--sync-features` adds the missing test ids to the rows' `tests`.
 
@@ -34,6 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+SUITE_READMES = ["*/README.md", "kn/*/README.md"]  # reference suites; Kelta Next suites (ROADMAP → Acceptance)
 HEADING = re.compile(r"^##\s+Inventory rows\s*$", re.I)
 TICKED = re.compile(r"`([^`]+)`")
 TAG = re.compile(r"(?<!\w)@[a-z][a-z0-9-]*")
@@ -77,8 +81,8 @@ def table_rows(text: str) -> tuple[list[str], list[tuple[list[str], int]]]:
 
 def extract(ref: Path) -> list[dict]:
     items: dict[str, dict] = {}
-    for readme in sorted(ref.glob("*/README.md")):
-        suite = readme.parent.name
+    for readme in sorted({r for pattern in SUITE_READMES for r in ref.glob(pattern)}):
+        suite = readme.parent.relative_to(ref).as_posix()
         rel = readme.relative_to(ref).as_posix()
         header, body = table_rows(readme.read_text())
         tags_col = next((i for i, c in enumerate(header) if c.lower() == "tags"), None)
