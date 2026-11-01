@@ -1,7 +1,7 @@
 # P1.04 — Settings service: definitions, values, precedence, cache + NATS invalidation
 
 > **Status:** ✅ Built (kelta-io/kn-protocol#5, kelta-io/kn-sdk-rust#7 `v0.6.0`,
-> kelta-io/kn-core#7 `v0.6.0`, kelta-io/kn-acceptance#11, kelta-io/kn-dev#PR_DEV) on
+> kelta-io/kn-core#7 `v0.6.0`, kelta-io/kn-acceptance#11, kelta-io/kn-dev#47) on
 > 2026-11-01. Where the build departs from the text, §9 "As built" says so and the text is marked
 > "(build 2026-11-01)". The HTTP black-box cases wait for slices 06, 08, 09a and 10 (slice 06
 > mounts the settings routes); their inventory rows stay open until they pass.
