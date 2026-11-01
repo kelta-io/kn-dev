@@ -1,49 +1,108 @@
-# Shared helpers for the P1.02 SQL probes. Source it; do not run it.
+# shellcheck shell=bash disable=SC2034  # the variables here are read by the scripts that source it
+# Shared helpers for the P1.02 probes. Source it; do not run it.
+#
+# Kelta Next only: every helper assumes a Kelta Next database (spec p1/02, "Database and role
+# contract"): the `kn_platform` role, the `tenant` table and kn-core's migrations applied.
 #
 # Connection (libpq variables, shared by every connection):
-#   PGHOST, PGPORT (default 5432), PGDATABASE   the stack's control-plane database
-#   ADMIN_USER, ADMIN_PASSWORD                  a superuser: plants and removes fixtures,
-#                                               reads the catalog
+#   PGHOST, PGPORT (default 5432), PGDATABASE   the Kelta Next database
+#   ADMIN_USER, ADMIN_PASSWORD                  a superuser: plants and removes fixtures, reads
+#                                               the catalog and pg_stat_activity, creates and
+#                                               drops throwaway roles and databases
 #   PROBE_USER (default acc_probe), PROBE_PASSWORD
-#                                               the probe role from provision-probe-role.sql:
-#                                               NOSUPERUSER NOBYPASSRLS, no role default for
-#                                               app.current_tenant_id, never pinned
-#   STACK                                       "today" (default) or "kn"
-#   PSQL_TIMEOUT                                seconds per psql call (default 30)
+#                                               the probe role from provision-probe-role.sql;
+#                                               only rls-isolation.sh connects as it
+#   SCHEMAS (default public)                    comma-separated schemas whose tables the probes
+#                                               discover and check
+#   TENANT_STATUS (default active)              the `tenant.status` value fixture tenants get
+#   PSQL_TIMEOUT (default 30)                   seconds per psql call
 #
-# Needs bash 4.4+, psql 15+.
+# Output: one line per case, `PASS`, `FAIL` or `SKIP`, then the case name, then any detail.
+# The script exits non-zero only when a case failed; a script that stops before its verdict
+# (bad connection, missing role) prints one FAIL line saying so.
+#
+# Needs bash 4.4+, psql 15+, GNU coreutils (timeout, od).
+
+FAILURES=0
+_CLEANUPS=()
+
+pass() { if [[ -n "${2:-}" ]]; then printf 'PASS   %s (%s)\n' "$1" "$2"; else printf 'PASS   %s\n' "$1"; fi; }
+fail() { printf 'FAIL   %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
+skip() { printf 'SKIP   %s: %s\n' "$1" "$2"; }
+finish() { exit $((FAILURES == 0 ? 0 : 1)); }
+
+# on_exit <function>: runs the function when the script exits, last registered first.
+on_exit() { _CLEANUPS+=("$1"); }
+_on_exit() {
+  local rc=$? i
+  for ((i = ${#_CLEANUPS[@]} - 1; i >= 0; i--)); do "${_CLEANUPS[i]}" >/dev/null 2>&1 || true; done
+  if ((rc != 0 && FAILURES == 0)); then
+    printf 'FAIL   %s: stopped with exit %s before a verdict (see the error above)\n' "${0##*/}" "$rc"
+  fi
+}
+trap _on_exit EXIT
 
 : "${PGHOST:?set PGHOST}" "${PGDATABASE:?set PGDATABASE}"
 : "${ADMIN_USER:?set ADMIN_USER}" "${ADMIN_PASSWORD:?set ADMIN_PASSWORD}"
-: "${PROBE_PASSWORD:?set PROBE_PASSWORD}"
 export PGHOST PGDATABASE
 export PGPORT="${PGPORT:-5432}"
 PROBE_USER="${PROBE_USER:-acc_probe}"
-STACK="${STACK:-today}"
+SCHEMAS="${SCHEMAS:-public}"
+TENANT_STATUS="${TENANT_STATUS:-active}"
 PSQL_TIMEOUT="${PSQL_TIMEOUT:-30}"
-FAILURES=0
 
-pass()  { printf 'PASS   %s\n' "$1"; }
-fail()  { printf 'FAIL   %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
-skip()  { printf 'SKIP   %s: %s\n' "$1" "$2"; }
-# An expected failure: a known reference bug that a deliberate change fixes upstream.
-xfail() { printf 'XFAIL  %s: %s\n' "$1" "$2"; }
-finish() { exit $(( FAILURES == 0 ? 0 : 1 )); }
+# --- values -------------------------------------------------------------------------------
 
-new_uuid() {
-  if [[ -r /proc/sys/kernel/random/uuid ]]; then cat /proc/sys/kernel/random/uuid; else uuidgen | tr 'A-Z' 'a-z'; fi
+# rand_hex <bytes>: 2 × bytes lower-case hex digits.
+rand_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+# new_uuid_v7: a UUIDv7-shaped id (48-bit Unix milliseconds, version 7, RFC 4122 variant).
+new_uuid_v7() {
+  local ms h r
+  if [[ -n "${EPOCHREALTIME:-}" ]]; then ms=$((${EPOCHREALTIME/[.,]/} / 1000)); else ms="$(date +%s%3N)"; fi
+  printf -v h '%012x' "$ms"
+  r="$(rand_hex 10)"
+  printf '%s-%s-7%s-%x%s-%s\n' "${h:0:8}" "${h:8:4}" "${r:0:3}" $(((16#${r:3:1} & 3) | 8)) "${r:4:3}" "${r:7:12}"
 }
-rand_suffix() { new_uuid | tr -d '-' | cut -c1-10; }
+
+# sql_lit <text>: the text as a SQL string literal.
+sql_lit() { printf "'%s'" "${1//\'/\'\'}"; }
+
+# sql_list <a,b,...>: 'a','b',... ('' when empty), for NOT IN lists.
+sql_list() {
+  local IFS=',' out="" x
+  for x in $1; do [[ -n "$x" ]] && out+="${out:+,}$(sql_lit "$x")"; done
+  printf '%s' "${out:-''}"
+}
+
+_schema_names=()
+IFS=',' read -r -a _schema_names <<<"$SCHEMAS"
+for _s in "${_schema_names[@]}"; do
+  [[ "$_s" =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "SCHEMAS: '$_s' is not a plain schema name" >&2; exit 2; }
+done
+# SQL array of the schema names, for `nspname::text = ANY (...)`.
+SCHEMAS_SQL="ARRAY[$(sql_list "$SCHEMAS")]::text[]"
+unset _s
+
+# --- connections ----------------------------------------------------------------------------
 
 _psql() { timeout "$PSQL_TIMEOUT" psql -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"; }
 
-# admin_sql <sql>: runs as the superuser, prints rows.
-admin_sql() { PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD" _psql -c "$1"; }
+# admin_sql <sql> [psql args]: one statement as the superuser; prints rows (`|` between columns).
+# No psql variables: quote values with sql_lit.
+admin_sql() { local sql="$1"; shift; PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD" _psql "$@" -c "$sql"; }
 
-# probe_script: runs stdin as the probe role in one session, prints rows (and errors on stderr).
-probe_script() { PGUSER="$PROBE_USER" PGPASSWORD="$PROBE_PASSWORD" _psql "$@"; }
+# admin_script [psql args]: runs stdin as the superuser in one session; psql variables work.
+admin_script() { PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD" _psql "$@"; }
 
-# as_tenant <tenant id> <sql>: one transaction bound to the tenant, rolled back; prints rows.
+# probe_script [psql args]: runs stdin as the probe role in one session.
+probe_script() {
+  : "${PROBE_PASSWORD:?set PROBE_PASSWORD (see provision-probe-role.sql)}"
+  PGUSER="$PROBE_USER" PGPASSWORD="$PROBE_PASSWORD" _psql "$@"
+}
+
+# as_tenant <tenant id> <sql>: one probe transaction bound the way TenantTx binds it, rolled
+# back; prints rows. The SQL may use :'tenant'.
 as_tenant() {
   probe_script -v tenant="$1" <<SQL
 BEGIN;
@@ -53,56 +112,164 @@ ROLLBACK;
 SQL
 }
 
-# as_tenant_err <tenant id> <sql>: like as_tenant, but prints stderr and never fails the script.
-as_tenant_err() { as_tenant "$1" "$2" 2>&1 >/dev/null || true; }
-
-# Fixture: two fresh tenants A and B, each with a user, a non-system collection, a field and a
-# collection version. Ids are random, so concurrent runs and reruns never collide.
-plant_fixture() {
-  T_A="$(new_uuid)"; T_B="$(new_uuid)"
-  U_A="$(new_uuid)"; U_B="$(new_uuid)"
-  C_A="$(new_uuid)"; C_B="$(new_uuid)"
-  F_A="$(new_uuid)"; F_B="$(new_uuid)"
-  V_A="$(new_uuid)"; V_B="$(new_uuid)"
-  local s; s="$(rand_suffix)"
-  admin_sql "
-    INSERT INTO tenant (id, slug, name) VALUES
-      ('$T_A', 'acc-rls-a-$s', 'acc-rls-a-$s'), ('$T_B', 'acc-rls-b-$s', 'acc-rls-b-$s');
-    INSERT INTO platform_user (id, tenant_id, email) VALUES
-      ('$U_A', '$T_A', 'probe-a-$s@example.invalid'), ('$U_B', '$T_B', 'probe-b-$s@example.invalid');
-    INSERT INTO collection (id, name, tenant_id, system_collection, active) VALUES
-      ('$C_A', 'accrlsa$s', '$T_A', false, false), ('$C_B', 'accrlsb$s', '$T_B', false, false);
-    INSERT INTO field (id, collection_id, name, type, tenant_id) VALUES
-      ('$F_A', '$C_A', 'label', 'STRING', '$T_A'), ('$F_B', '$C_B', 'label', 'STRING', '$T_B');
-    INSERT INTO collection_version (id, collection_id, version) VALUES
-      ('$V_A', '$C_A', 1), ('$V_B', '$C_B', 1);" >/dev/null
-  trap remove_fixture EXIT
+# try <var> <command> [args]: runs the command on this function's stdin, stores its stdout and
+# stderr in <var> and its exit code in TRY_RC; never fails. For reads a case expects to work:
+# an error there becomes that case's FAIL instead of stopping the script.
+TRY_RC=0
+try() {
+  local _var="$1" _out
+  shift
+  TRY_RC=0
+  _out="$("$@" 2>&1)" || TRY_RC=$?
+  printf -v "$_var" '%s' "$_out"
 }
 
-remove_fixture() {
-  [[ -n "${T_A:-}" ]] || return 0
-  admin_sql "
-    DELETE FROM collection_version WHERE collection_id IN ('$C_A', '$C_B');
-    DELETE FROM field WHERE collection_id IN ('$C_A', '$C_B');
-    DELETE FROM collection WHERE id IN ('$C_A', '$C_B');
-    DELETE FROM platform_user WHERE tenant_id IN ('$T_A', '$T_B');
-    DELETE FROM tenant WHERE id IN ('$T_A', '$T_B');" >/dev/null 2>&1 || true
+# one_line <text>: the text on one line, at most 300 characters.
+one_line() { local s="${1//$'\n'/ | }"; printf '%s' "${s:0:300}"; }
+
+# scan_counts <lines>: reads "<table> <count>" lines. Sets SCANNED to the number of lines,
+# NONZERO to "<table>: <count>, ..." for every count that is not 0, and NONZERO_N to how many.
+SCANNED=0
+NONZERO=""
+NONZERO_N=0
+scan_counts() {
+  local table rows
+  SCANNED=0; NONZERO=""; NONZERO_N=0
+  while read -r table rows; do
+    [[ -n "$table" ]] || continue
+    SCANNED=$((SCANNED + 1))
+    if [[ "$rows" != "0" ]]; then
+      NONZERO+="${NONZERO:+, }$table: $rows"
+      NONZERO_N=$((NONZERO_N + 1))
+    fi
+  done <<<"$1"
 }
 
-# One system collection id, or empty when the stack has none yet.
-system_collection_id() {
-  admin_sql "SELECT id FROM collection WHERE system_collection ORDER BY id LIMIT 1"
+# --- preconditions --------------------------------------------------------------------------
+
+# require_stack: the admin is a superuser and the database is a migrated Kelta Next database.
+require_stack() {
+  local shape
+  shape="$(admin_sql "SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)::text
+                      || ' ' || EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kn_platform')::text
+                      || ' ' || (to_regclass('public.tenant') IS NOT NULL)::text")"
+  if [[ "$shape" != "true true true" ]]; then
+    fail "stack precondition" "want a superuser ADMIN_USER, role kn_platform and table public.tenant; got superuser/kn_platform/tenant = '$shape'"
+    finish
+  fi
 }
 
-# Tables (by name) that hold tenant data: a tenant_id column, or reachable from one through
-# ON DELETE CASCADE foreign keys. Same rule as the reference RowLevelSecurityIntegrationTest.
-TENANT_DERIVED_CTE="
-  WITH RECURSIVE tenant_derived(relid) AS (
-      SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relkind = 'r'
-        AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
-                    AND a.attname = 'tenant_id' AND a.attnum > 0 AND NOT a.attisdropped)
-    UNION
-      SELECT con.conrelid FROM pg_constraint con JOIN tenant_derived td ON td.relid = con.confrelid
-      WHERE con.contype = 'f' AND con.confdeltype = 'c' AND con.conrelid <> con.confrelid
-  )"
+# require_probe_role: the probe is subject to RLS, holds no membership and is not pinned, so it
+# follows its binding like the app role.
+require_probe_role() {
+  local shape pinned="false"
+  shape="$(admin_sql "SELECT (rolsuper OR rolbypassrls)::text || ' '
+                      || EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)::text
+                      FROM pg_roles r WHERE rolname = $(sql_lit "$PROBE_USER")")"
+  if [[ -z "$shape" ]]; then
+    fail "probe role precondition" "role '$PROBE_USER' does not exist (run provision-probe-role.sql)"
+    finish
+  fi
+  if [[ -n "$(admin_sql "SELECT 1 WHERE to_regprocedure('public.kn_pinned_tenant()') IS NOT NULL")" ]]; then
+    pinned="$(probe_script <<<"SELECT (public.kn_pinned_tenant() IS NOT NULL)::text;")"
+  fi
+  if [[ "$shape $pinned" != "false false false" ]]; then
+    fail "probe role precondition" "want '$PROBE_USER' not superuser or BYPASSRLS, no membership, not pinned; got bypass/member/pinned = '$shape $pinned' (re-run provision-probe-role.sql)"
+    finish
+  fi
+}
+
+# --- catalog --------------------------------------------------------------------------------
+
+# KN_TABLES: a subquery over the kn tables in SCHEMAS, classified by the spec's terms:
+#   kind 'self'      public.tenant (self-scoped: policy on id)
+#   kind 'tenant'    a tenant table: it has a tenant_id column
+#   kind 'platform'  every other table
+# Columns: oid, name (regclass text, usable in FROM), nspname, relname, rls, forced, kind.
+# Left out: the sqlx history tables (_kn_migrations_<repo>) and tables owned by an extension.
+KN_TABLES="
+  SELECT c.oid, c.oid::regclass::text AS name, n.nspname, c.relname,
+         c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+         CASE WHEN c.oid = to_regclass('public.tenant') THEN 'self'
+              WHEN EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                           AND a.attname = 'tenant_id' AND a.attnum > 0 AND NOT a.attisdropped)
+              THEN 'tenant'
+              ELSE 'platform' END AS kind
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p')
+    AND n.nspname::text = ANY ($SCHEMAS_SQL)
+    AND c.relname NOT LIKE '\_kn\_migrations\_%'
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                    AND d.objid = c.oid AND d.deptype = 'e')"
+
+# --- fixtures -------------------------------------------------------------------------------
+
+# insert_known <table> <column=SQL value>...: inserts one row as the superuser. Every NOT NULL
+# column without a default must be given; given columns the table lacks are ignored. Refuses,
+# naming the columns, when the table needs a value the probe does not know (a later slice added
+# a required column: extend the caller).
+insert_known() {
+  local table="$1"; shift
+  local -A given=()
+  local kv name required catalog
+  local cols=() vals=() missing=()
+  for kv in "$@"; do given["${kv%%=*}"]="${kv#*=}"; done
+  catalog="$(admin_sql "SELECT attname, (attnotnull AND NOT atthasdef AND attidentity = '')::text
+                        FROM pg_attribute WHERE attrelid = $(sql_lit "$table")::regclass
+                          AND attnum > 0 AND NOT attisdropped AND attgenerated = ''
+                        ORDER BY attnum")"
+  while IFS='|' read -r name required; do
+    [[ -n "$name" ]] || continue
+    if [[ -v "given[$name]" ]]; then
+      cols+=("$name"); vals+=("${given[$name]}")
+    elif [[ "$required" == "true" ]]; then
+      missing+=("$name")
+    fi
+  done <<<"$catalog"
+  if ((${#missing[@]})); then
+    echo "insert_known: $table needs values this probe does not give: ${missing[*]}" >&2
+    return 1
+  fi
+  local IFS=','
+  admin_sql "INSERT INTO $table (${cols[*]}) VALUES (${vals[*]})" >/dev/null
+}
+
+FIXTURE_TENANTS=()
+
+# plant_tenant <var>: inserts a fixture tenant as the superuser and stores its id in <var>.
+# Random UUIDv7-shaped id, so concurrent runs and reruns never collide. Removed on exit.
+plant_tenant() {
+  local id
+  id="$(new_uuid_v7)"
+  FIXTURE_TENANTS+=("$id")
+  insert_known public.tenant "id='$id'" "slug='acc-$(rand_hex 5)'" "data_schema='t_${id//-/}'" \
+    "status=$(sql_lit "$TENANT_STATUS")" "updated_at=now()"
+  printf -v "$1" '%s' "$id"
+}
+
+# Removes the fixture tenants and every row of theirs: each table with a tenant_id column, then
+# the tenant rows, then a data schema named for them if a later slice created one. Foreign keys
+# are not enforced during the delete (session_replication_role), so no table order is needed
+# when a post-migrate step has installed content into a fixture tenant.
+remove_fixture_tenants() {
+  ((${#FIXTURE_TENANTS[@]})) || return 0
+  local ids schemas id
+  ids="{$(IFS=','; echo "${FIXTURE_TENANTS[*]}")}"
+  schemas="{"
+  for id in "${FIXTURE_TENANTS[@]}"; do schemas+="t_${id//-/},"; done
+  schemas="${schemas%,}}"
+  admin_script -v ids="$ids" -v data_schemas="$schemas" <<'SQL'
+BEGIN;
+SET LOCAL session_replication_role = replica;
+SELECT format('DELETE FROM %s WHERE tenant_id = ANY (%L::uuid[])', c.oid::regclass, :'ids')
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+  AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+  AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+              AND a.attname = 'tenant_id' AND a.attnum > 0 AND NOT a.attisdropped) \gexec
+DELETE FROM public.tenant WHERE id = ANY (:'ids'::uuid[]);
+SELECT format('DROP SCHEMA IF EXISTS %I CASCADE', s) FROM unnest(:'data_schemas'::text[]) AS s \gexec
+COMMIT;
+SQL
+}
+on_exit remove_fixture_tenants
