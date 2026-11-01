@@ -3,7 +3,8 @@
 //!
 //! The document is spec p1/03's package collection document limited to what a tenant may set,
 //! with the type aliases of R24. [`define`] checks the whole document first and answers every
-//! problem it can find without the database, each on its pointer. Then it writes the collection
+//! problem it finds at once, each on its pointer: [`check`] needs no database, and a second pass
+//! reads the tenant's collections for a taken name and each reference target. Then it writes the collection
 //! (its effect creates the table and the four audit fields), each field in order, and
 //! `displayFieldId`, through the write pipeline, so every row gets its version and its
 //! `ConfigChanged` and every §2/§3 rule applies with the same codes. A later failure answers on
@@ -300,6 +301,70 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
     body
 }
 
+/// The document's problems that need the tenant's stored collections, so that `_define`
+/// answers them with the others (C20): a taken name (R4) and each reference target that is not
+/// an active collection a field may reference (C18). A field may reference the collection the
+/// document defines.
+async fn stored_errors(
+    registry: &SystemCollectionRegistry,
+    tx: &mut Tx<'_, '_>,
+    body: &Value,
+) -> Result<Vec<FieldError>, WriteError> {
+    let Some(attributes) = body.pointer("/data/attributes").and_then(Value::as_object) else {
+        return Ok(Vec::new());
+    };
+    let collections = registry
+        .get(COLLECTIONS)
+        .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;
+    let own = attributes.get("name").and_then(Value::as_str);
+    let mut errors = Vec::new();
+    if let Some(name) = own
+        && !store::find_by(tx, collections, "name", &json!(name)).await?.is_empty()
+    {
+        errors.push(FieldError::new(
+            "name",
+            "unique",
+            crate::messages::render("unique", &[]),
+        ));
+    }
+    let list = attributes
+        .get("fields")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for (i, field) in list.iter().enumerate() {
+        let Some(target) = field
+            .pointer("/reference/collection")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty() && Some(*t) != own)
+        else {
+            continue;
+        };
+        let pointer = format!("fields/{i}/reference/collection");
+        let row = store::find_by(tx, collections, "name", &json!(target))
+            .await?
+            .into_iter()
+            .next();
+        let active = row
+            .as_ref()
+            .is_some_and(|r| r.get("active").and_then(Value::as_bool).unwrap_or(true));
+        if !active || target == core_model::kernel::TENANTS {
+            errors.push(invalid(
+                &pointer,
+                format!("Reference target '{target}' is not an active collection"),
+            ));
+        } else if let Err(core_storage::PlanError::NotATarget(t)) =
+            core_storage::plan::reference_target(registry, target)
+        {
+            errors.push(invalid(
+                &pointer,
+                format!("Collection '{t}' cannot be a reference target"),
+            ));
+        }
+    }
+    Ok(errors)
+}
+
 /// Checks `body` and writes the collection, its fields and its table in `tx` as `request`.
 /// The caller commits with [`Defined::pending`], or rolls back on an error.
 pub async fn define(
@@ -308,8 +373,17 @@ pub async fn define(
     request: &Request<'_>,
     body: &Value,
 ) -> Result<Defined, WriteError> {
-    let attributes = check(pipeline.registry(), body).map_err(WriteError::Validation)?;
     let registry = pipeline.registry();
+    let checked = check(registry, body);
+    let mut errors = match &checked {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.clone(),
+    };
+    errors.extend(stored_errors(registry, tx, body).await?);
+    let attributes = match checked {
+        Ok(attributes) if errors.is_empty() => attributes,
+        _ => return Err(WriteError::Validation(errors)),
+    };
     let collections = registry
         .get(COLLECTIONS)
         .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;

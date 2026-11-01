@@ -506,18 +506,14 @@ async fn failed_definition_write_rolls_back_the_ddl(pool: PgPoolOptions, connect
             "name": "projects",
             "fields": [
                 {"name": "title", "type": "STRING"},
-                {"name": "owner", "type": "LOOKUP", "reference": {"collection": "nothing"}},
+                // Only the write pipeline's generic checks see this: the table exists by then.
+                {"name": "done", "type": "BOOLEAN", "required": "yes"},
             ],
         }}}))
         .await
         .unwrap_err();
-    assert_eq!(
-        fields(&error),
-        [(
-            "fields/1/reference/collection".to_owned(),
-            "VALIDATION_FAILED".to_owned()
-        )]
-    );
+    let pointers: Vec<String> = fields(&error).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(pointers, ["fields/1/required"], "{error:?}");
     assert!(!f.table_exists("projects").await, "the table rolled back");
     assert_eq!(f.collection_count("projects").await, 0);
 }
@@ -1144,6 +1140,47 @@ async fn all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
         .await
         .unwrap_err();
     assert_eq!(fields(&error), [("name".to_owned(), "unique".to_owned())]);
+    // Every error at once, the stored ones too (C20): a document error, a missing target, a
+    // target that cannot be referenced.
+    let error = f
+        .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
+            "fields": [
+                {"name": "id", "type": "STRING"},
+                {"name": "ref", "type": "LOOKUP", "reference": {"collection": "nothing"}},
+                {"name": "fooBar", "type": "STRING"},
+                {"name": "foo_bar", "type": "STRING"},
+                {"name": "tenant", "type": "LOOKUP", "reference": {"collection": "tenants"}},
+                {"name": "parent", "type": "LOOKUP", "reference": {"collection": "projects"}},
+            ],
+        }}}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&error),
+        [
+            ("name".to_owned(), "VALIDATION_FAILED".to_owned()),
+            ("fields/0/name".to_owned(), "VALIDATION_FAILED".to_owned()),
+            ("fields/3/name".to_owned(), COLUMN_NAME_CONFLICT.to_owned()),
+            (
+                "fields/1/reference/collection".to_owned(),
+                "VALIDATION_FAILED".to_owned()
+            ),
+            (
+                "fields/4/reference/collection".to_owned(),
+                "VALIDATION_FAILED".to_owned()
+            ),
+        ]
+    );
+    // A self-reference is allowed: the collection exists when its fields are written.
+    let defined = f
+        .define(document(
+            "folders",
+            json!([{"name": "title", "type": "STRING"},
+                   {"name": "parent", "type": "LOOKUP", "reference": {"collection": "folders"}}]),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(defined.fields.len(), 6);
     // A field the database refuses.
     let error = f
         .define(document(
