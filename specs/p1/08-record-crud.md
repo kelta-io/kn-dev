@@ -1,8 +1,14 @@
 # P1.08 — JSON:API record CRUD, list query, optimistic locking, error envelope
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 30 review findings accepted as amended. The access-hook paths (finding 9) are kn-core authz: those PRs need Craig's review and never auto-merge.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged: kelta-io/kn-sdk-rust#13 `v0.10.0` (X10),
+> kelta-io/kn-protocol#12 and #14, kelta-io/kn-core#17 (`v0.13.0`, tagged on #18) and #19, kelta-io/kn-acceptance#15
+> (the `@contract` cases passed on today's Kelta), kn-dev #55 and this PR. Awaiting Craig:
+> kelta-io/kn-core#21 (security path: the record gate, the permission stage, `users`' permissions as
+> data, the `/api/tenants` view). `kn` stays on kn-core `v0.11.0` until kn-identity links kn-core
+> `v0.13.x` (§9). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)".
+> Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 30 review findings accepted as amended. The access-hook paths (finding 9) are kn-core authz: those PRs need Craig's review and never auto-merge.
 > Q1 and X8 depend on kn-acceptance PR #3 (`feature/api-suite`, the `api/` suite) merging: the `KA/` citations and the `@contract` tags they move live there.
-> **Repos:** kn-core; kn-protocol (record API, error envelope, the package schema's `readPermission` and `writePermission`, the API prefix list); kn-sdk-rust (`kn-db` amendments, X10); kn-acceptance (the `@contract` record tests, Q1) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> **Repos:** kn-core; kn-protocol (record API, error envelope, the package schema's `readPermission` and `writePermission`, the API prefix list); kn-sdk-rust (`kn-db` amendments, X10); kn-acceptance (the `@contract` record tests, Q1) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of the kn-dev orchestrator session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -1005,3 +1011,125 @@ with collation `C` and ctype `C` (X10), in this PR.
 - kn-acceptance `api/README.md` → The @contract tests: the new table after Q1.
 - (review 2026-11-01) Spec 02 §9 gains X10's rows when this slice is built.
 - This status line.
+
+## 9. As built (build 2026-11-01)
+
+What was built:
+
+- kelta-io/kn-sdk-rust #13 (`v0.10.0`): X10's four `kn-db` amendments (the `DbError` variants,
+  `begin_tenant_read`, the collation check in `migrate` and `serve`, `PlatformTx::create_scope`
+  with its trybuild proof) and `kn-service`'s request id (`RequestId`, `X-Request-Id` on every
+  answer) and router fallbacks (`Routes::method_not_allowed_fallback`).
+- kelta-io/kn-protocol #12: `openapi/core/records.yaml` (the record and history routes),
+  `schemas/jsonapi/error-document.schema.json`, `public-api/api-prefixes.yaml`, the record API's
+  codes in `errors.yaml`. #14: the package schema with `readPermission` and `writePermission` and
+  the four new settings.
+- kn-dev #55: CI's `postgres: true` cluster and `scripts/test-db.sh` run initdb with collation and
+  ctype `C`. The compose init script has created `kelta_next` with `C`/`C` since kn-dev #40.
+- kelta-io/kn-core #17 (`v0.13.0`, tagged on #18): crates `core-query` (the grammar, the
+  sea-query SQL, the engine, the cascade, the constraint mapping) and `core-api` (the routes, the
+  request order, the documents, the error envelope); the settings `query.filter.in-max-values`,
+  `query.cascade.max-records`, `api.request-timeout-seconds`, `api.retry-after-seconds`;
+  `readPermission` and `writePermission` on `CollectionSpec` with Q9's seeds; the pipeline's
+  `update_if` and `delete_if`; `migrate`'s `check-reserved-collection-names` step; the router
+  goldens; `docs/query.md` and `docs/errors.md`.
+- kelta-io/kn-core #19: spec 03's `_history`, `_history/{version}`, `_diff` and `_revert` on the
+  record routes; the relationship pointer of spec 07 C22.
+- kelta-io/kn-core #21 (security path, open for Craig's review): `core_authz::RecordGate` (the
+  gate `serve` mounts the record routes with), the `collection-permission` stage, the `users`
+  permissions as data, `_define` on the `collections` collection's `writePermission`, the
+  `/api/tenants` view, `meta.requestId` on core-authz's errors.
+
+Where the build differs from the text above:
+
+1. **Reads and writes.** Reads are sea-query `SELECT`s of the served columns
+   (`core_query::sql`); writes reuse spec 03's pipeline. `update_if` and `delete_if` compare
+   `If-Match` after the row lock, so two writes with the same tag cannot both commit (C5).
+2. **The C21 retry is the handler's.** `core_api::records::serve` retries the whole attempt once
+   in a new transaction. A `400` on a user collection is checked against the stored definition
+   before it is answered, so a field added a moment ago on another pod is not refused.
+3. **Constraint names are computed**, never parsed: each field's constraint name comes from the
+   definition (`kn_db::ddl::names` for user tables, Postgres' default names for system tables).
+   An unmapped constraint is a `500` defect.
+4. **The cascade (C22) collects user-table referrers only.** System tables that reference a user
+   record keep their own delete guards; a foreign key that still refuses is `409
+   REFERENCED_RECORD`.
+5. **No extra static sub-routes.** matchit falls back from a static branch to the parameter
+   routes, so `/api/collections/{id}`, `/api/collections/{id}/_history` and
+   `/api/collections/{id}/_history/{n}` reach the record handlers with only
+   `/api/collections/_define` and `/api/collections/{name}/schema` registered
+   (`core_api::routes::tests::static_prefixes_serve_record_subroutes`).
+6. **Every `503` carries `Retry-After`**, `QUERY_TIMEOUT` included (§2 says every `503`; C23's row
+   named only `DATABASE_BUSY`).
+7. **The permission rule runs twice.** The gate's access stage checks it before anything in the
+   request is parsed (step 7). The same rule is the stage 1a hook `collection-permission`, bound
+   to every collection with `HooksBuilder::access_every`, so every write path checks
+   `writePermission`: `_define`, nested writes, the settings API, later imports and atomic
+   operations. The hook reads the writer's permissions in the write's transaction; trusted actors
+   skip it.
+8. **`users` permissions are data.** Spec 06's `users-permission` stage and `users::may_read` are
+   gone; `users`' `readPermission` and `writePermission` carry the same names. The `403` detail
+   is the gateway text for every collection: `Insufficient permissions for <create|edit|delete>
+   on users` replaces `Insufficient permissions to modify users`.
+9. **The `/api/tenants` view is two static routes in core-authz**, not an admitted anonymous
+   read through an access hook: `GET /{slug}/api/tenants` and `/{slug}/api/tenants/{id}` answer
+   the URL's tenant (`name`, `slug`) to any caller the edge vouches for, signed in or not (a
+   `tid`-only assertion is enough; no assertion is `401`); another id is `404`; query parameters
+   are ignored. No record collection admits anonymous callers in Phase 1, so the gate
+   answers an anonymous caller `401` on every record route.
+10. **`Gate::actor` returns `Option<Actor>`**: an anonymous read needs no actor; a write without
+    one is `401`.
+11. **Two error types.** `core_api::ApiError` and `core_authz::ApiError` stay separate.
+    core-authz's routes get `meta.requestId` and `meta.path` (C4, R31; slice 07's leftover) from
+    one middleware on each `/{slug}/api` route (`core_authz::error::enveloped`).
+12. **The settings API answers a pipeline refusal `403`** (`SettingsFailure::Forbidden`), not
+    `503`: the `collection-permission` stage now runs under it.
+13. **History answers** (spec 03 left them open): a missing version, or a version segment that is
+    not a number from 1, is `404` `Version '<n>' of record '<id>' not found in collection
+    '<name>'`; a missing or malformed `_diff` parameter is `400 INVALID_QUERY` with
+    `source.parameter`; a bad revert body is `400 INVALID_PAYLOAD` `Request body must be a
+    metadata-reverts document with a version number from 1` at `/data/attributes/version`. A
+    record of a collection without history (every data collection) is `404` on `_history`.
+14. **`collections.path` and `currentVersion` are kernel `systemMaintained`**: they were
+    platform-set only by the collection hook, so a revert sent them back and was refused. API
+    callers see the same code (`systemMaintained`) and message; `docs/system-collections.md`
+    shows the flag.
+15. **Relationship pointers (spec 07 C22).** An error about an attribute the body sent under
+    `data.relationships` points at `/data/relationships/<f>`; the same attribute sent as an
+    attribute or flat points at `/data/attributes/<f>`. The rule is generic: the pointer names
+    the member the client wrote.
+16. **Test locations.** The test gate is crate-private, so the integration tests the test map
+    names `core_query::it::…` and `core_api::records::tests::…` live in kn-core
+    `records_it` (`crates/kn-core/src/records_it.rs`), and the goldens in
+    `src/records_it/golden.rs` (40 goldens, `insta`), not `tests/router_golden.rs`. The goldens
+    seed real UUIDs, use an `owner` `LOOKUP` to `users` for the user-id cases, and reach
+    validation through a type error. C6 is a unit test
+    (`core_metadata::pipeline::tests::updated_at_strictly_increases`).
+17. **Test fixtures write as real users.** The `collection-permission` stage reads the writer's
+    profile, so kn-core's `settings::it` and `collections::it` fixtures write as an `ACTIVE`
+    System Administrator of the tenant they write in.
+
+Not built, and why:
+
+- **`serve` readiness on a reserved-name collision** (finding 22): only `migrate`'s step is
+  built. `serve` never starts on a schema `migrate` refused, so a collision stops the release at
+  `migrate`.
+- **Tests without a subject in Phase 1:** `server_only_never_in_event_or_history` and
+  `writes_return_served_columns_only` (no Phase 1 collection has a server-only field; reads and
+  writes select only served columns by construction), `restricting_reference_answers_referenced_record`
+  (the cascade clears every user-table referrer; no Phase 1 system table restricts a user
+  record), `cascade_config_child_emits_config_changed` (user collections are data).
+- **Tests left for the next record slice:** `every_statement_has_the_tenant_predicate`,
+  `every_write_path_emits_once`, `cascade_locks_in_order`,
+  `retry_metrics_count_attempts_and_retries`, `every_cascading_fk_has_a_field_row`,
+  `db_error_mapping` as an integration test (a unit test covers the mapping:
+  `core_query::constraint::tests::kinds`), `page_and_count_in_one_snapshot` (kn-sdk-rust's
+  `read_snapshot_is_repeatable_and_read_only` covers the snapshot).
+- **The Kelta Next suites** (kn-acceptance `kn/api/records.spec.ts`, `list-query.spec.ts`,
+  `router-golden.spec.ts`, #15) run once slices 09a and 10 give the stack an edge and an
+  identity provider. The `@contract` cases passed on today's Kelta in kn-acceptance #15.
+- **The CNPG database resource with `C`/`C`** (X10.3): no Kelta Next database is deployed yet.
+- **`kn` on kn-core `v0.13.0`:** kn-identity `v0.1.1` links kn-core `v0.11.0` and kn-sdk-rust
+  `v0.8.1`, and `kn` must link one of each. `kn` moves when kn-identity's 09b release pins kn-core
+  `v0.13.1` (kn-core #16: kn-sdk-rust `v0.11.1`).
+- **Atomic operations** (`core.query.atomic-operations`) are a later row.
