@@ -1,15 +1,16 @@
 /**
- * P1.05 — the lost-event check: a committed write's record-change event reaches a NATS consumer
+ * P1.05 — the lost-event check: a committed write's record-change event reaches the stream
  * exactly once, and an uncommitted write's never does
- * (spec: kn-dev/specs/p1/05-outbox-events.md, R26, C1, C2, C3, C5; ROADMAP acceptance suite).
+ * (spec: kn-dev/specs/p1/05-outbox-events.md, R26, C1, C2, C3, C5, Q18; ROADMAP acceptance suite).
  *
- * Status: not yet run.
+ * Status: not yet run. Kelta Next only; no case is `@contract` (spec Q32).
  *
  * The database is the truth: after the load, the collection's records are listed over HTTP, and
  * every listed record must have exactly one CREATED event, while every CREATED event must belong
  * to a listed (or deliberately deleted) record. A write whose response was lost (status 0 or a
  * 5xx) may or may not have committed; the listing decides.
  *
+ * Every case writes records through the write pipeline, so the file runs when slice 08 lands.
  * The fault cases run operator-supplied commands (KILL_CMD, NATS_KILL_CMD, …) and belong on a
  * throwaway stack only. Environment: see support.ts.
  */
@@ -18,6 +19,7 @@ import {
   type ApiResult,
   type Captured,
   type Fixture,
+  EVENT_TIMEOUT_MS,
   KILL_CMD,
   LOAD_RECORDS,
   NATS_KILL_CMD,
@@ -25,8 +27,6 @@ import {
   RECORDS_STREAM,
   RECOVER_CMD,
   RECOVER_TIMEOUT_MS,
-  EVENT_TIMEOUT_MS,
-  RUN_KN_ONLY,
   SEARCH_CHECK,
   allRecordIds,
   builtBy,
@@ -48,13 +48,17 @@ import {
   recordFilter,
   resourceOf,
   run,
+  runsWhen,
   searchToken,
   sleep,
+  slicesBuilt,
   tenantA,
   updateRecord,
   waitForNats,
   waitForRecordRoute,
 } from './support';
+
+test.skip(!slicesBuilt('08'), runsWhen('08'));
 
 let fixture: Fixture | null = null;
 
@@ -120,8 +124,8 @@ function audit(messages: readonly Captured[], existing: ReadonlySet<string>, del
 function expectClean(result: Audit): void {
   expect(result.missing, 'records without a CREATED event (lost events)').toEqual([]);
   expect(result.duplicated, 'records with more than one CREATED event').toEqual([]);
-  expect(result.phantom, 'CREATED events for records that do not exist').toEqual([]);
-  expect(result.duplicateEventIds, 'eventIds stored twice').toEqual([]);
+  expect(result.phantom, 'CREATED events for records that do not exist (phantom events)').toEqual([]);
+  expect(result.duplicateEventIds, 'eventIds stored twice (duplicate events)').toEqual([]);
   expect(result.badMsgIds, 'messages whose Nats-Msg-Id is not the eventId').toBe(0);
 }
 
@@ -176,9 +180,7 @@ test('every committed write publishes exactly one event', async ({ request }) =>
   }
 });
 
-test.describe('fault cases (new stack only)', () => {
-  test.skip(!RUN_KN_ONLY, 'new-stack only (spec C1, C3); SHOW_TODAY=1 shows today');
-
+test.describe('fault cases', () => {
   test('no event is lost or invented when a writer is killed', async ({ request }) => {
     test.skip(KILL_CMD === null || RECOVER_CMD === null, 'needs KILL_CMD and RECOVER_CMD');
     test.setTimeout(20 * 60_000);
@@ -255,15 +257,17 @@ test.describe('fault cases (new stack only)', () => {
     expectClean(audit(messages, existing, new Set()));
     for (const id of updatedIds) {
       const own = eventsFor(messages, id);
-      expect(own.map(changeTypeOf), `events of ${id}`).toEqual(['CREATED', 'UPDATED', 'UPDATED']);
+      expect(own.map(changeTypeOf), `events of ${id}, in write order (spec C3)`).toEqual(['CREATED', 'UPDATED', 'UPDATED']);
       expect(own.slice(1).map((message) => dataOf(message, 'data').note)).toEqual(['o1', 'o2']);
     }
   });
 });
 
+// Maps to no rule of this slice: the search assertion of the lost-event check (spec Q18). The
+// flow assertion ("a flow still sees the change") is added here by the Phase 3 flow slice.
 test('the search index sees every committed create', async ({ request }) => {
   test.skip(!SEARCH_CHECK, 'needs SEARCH_CHECK=1');
-  test.skip(!builtBy(2), 'search is built in Phase 2 on kn (KN_PHASE=2)');
+  test.skip(!builtBy(2), 'search is built in Phase 2 (KN_PHASE=2)');
   test.setTimeout(5 * 60_000);
   const token = searchToken();
   const results = await pool(range(30), 10, (index) =>
