@@ -228,11 +228,13 @@ jobs:
           # The runner shares its node's Docker daemon, which cannot see this checkout: stream
           # it into the container. A per-job id keeps concurrent jobs apart; `timeout` ends the
           # run after 35 min even if this job dies, and the last step removes the container.
+          # The Playwright image's Node has no corepack (Node 25+), so npm installs the pnpm
+          # version `packageManager` names.
           id="kn-ci-browser-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
           echo "id=$id" >> "$GITHUB_OUTPUT"
-          docker create --name "$id" -w "/work/$WD" -e CI=true -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+          docker create --name "$id" -w "/work/$WD" -e CI=true \
             --entrypoint timeout "$IMAGE" -s INT -k 60 2100 \
-            bash -c 'corepack enable && pnpm install --frozen-lockfile && pnpm run test:browser' > /dev/null
+            bash -c 'npm install -g --silent "$(node -p "require(\"./package.json\").packageManager")" && pnpm install --frozen-lockfile && pnpm run test:browser' > /dev/null
           tar -c --exclude=./.git --transform='s,^\.,work,' -f - . | docker cp - "$id:/"
           docker start -a "$id"
       - name: Collect browser results

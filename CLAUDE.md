@@ -186,7 +186,7 @@ Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml
 `secrets: inherit`, and has the same one required check, `ci / Quality Gate`:
 
 - **The repo has** (in `working-directory`): `.node-version` (Node 24), `package.json` with
-  `packageManager` (pnpm 10, enabled through corepack) and the root scripts `typecheck`, `test`
+  `packageManager` (pnpm 10: corepack enables it in the TypeScript job; the Browser job installs it with npm, since the Playwright image has no corepack) and the root scripts `typecheck`, `test`
   (`vitest run --coverage`), `build`, and `test:browser` with `browser: true`; `pnpm-lock.yaml`;
   `biome.json`.
 - **Inputs:** `working-directory` (pnpm workspace root, default `.`), `paths` (regex of changed
