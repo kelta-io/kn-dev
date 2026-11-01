@@ -1,6 +1,6 @@
 //! The real `kn-core` binary as a child process: exit codes and SIGTERM handling end to end
 //! (spec p1/01, lifecycle contract; C1, C8, R13), and the migrate job (spec p1/02, R14–R16,
-//! C15).
+//! C15; spec p1/05, C15).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -10,6 +10,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use kn_db::testing::TestDatabase;
+use kn_nats::testing::NatsServer;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -35,9 +36,14 @@ fn database_url(tdb: &TestDatabase) -> String {
     tdb.database().connect_url().expose().to_string()
 }
 
-/// `kn-core migrate` with nothing but `DATABASE_URL` (C15).
-fn migrate(url: &str) -> Output {
-    kn_core().arg("migrate").env("DATABASE_URL", url).output().unwrap()
+/// `kn-core migrate` with nothing but `DATABASE_URL` and `NATS_URL` (C15).
+fn migrate(url: &str, nats: &NatsServer) -> Output {
+    kn_core()
+        .arg("migrate")
+        .env("DATABASE_URL", url)
+        .env("NATS_URL", nats.url())
+        .output()
+        .unwrap()
 }
 
 /// Listening TCP sockets the process `pid` holds (Linux `/proc`).
@@ -130,8 +136,9 @@ fn usage_error_exits_2() {
 #[sqlx::test(migrations = false)]
 async fn migrate_exits_0_and_a_second_run_changes_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
+    let nats = NatsServer::start();
     let url = database_url(&tdb);
-    let first = migrate(&url);
+    let first = migrate(&url, &nats);
     assert_eq!(
         first.status.code(),
         Some(0),
@@ -142,7 +149,7 @@ async fn migrate_exits_0_and_a_second_run_changes_nothing(pool: PgPoolOptions, c
     let history = "SELECT count(*) FROM _kn_migrations_core";
     let applied: i64 = sqlx::query_scalar(history).fetch_one(&mut admin).await.unwrap();
     assert!(applied > 0);
-    let second = migrate(&url);
+    let second = migrate(&url, &nats);
     assert_eq!(
         second.status.code(),
         Some(0),
@@ -161,6 +168,7 @@ async fn migrate_failure_exits_1(pool: PgPoolOptions, connect: PgConnectOptions)
         .arg("migrate")
         .env("DATABASE_URL", database_url(&tdb))
         .env("DATABASE_PASSWORD", "wrong-password")
+        .env("NATS_URL", "nats://127.0.0.1:1")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
@@ -171,7 +179,11 @@ async fn migrate_failure_exits_1(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(output.status.code(), Some(78), "{stderr}");
     assert!(stderr.contains("config error: DATABASE_URL: "), "{stderr}");
     assert!(stderr.contains("config error: DATABASE_POOL_MAX: "), "{stderr}");
-    assert!(!stderr.contains("NATS_URL"), "migrate reads only DATABASE_*:\n{stderr}");
+    assert!(stderr.contains("config error: NATS_URL: "), "{stderr}");
+    assert!(
+        !stderr.contains("KELTA_ENCRYPTION_KEY"),
+        "migrate reads only DATABASE_* and NATS_*:\n{stderr}"
+    );
 }
 
 /// R14: the migrate job never listens. It is held mid-run (a lock on the history table) and its
@@ -179,8 +191,9 @@ async fn migrate_failure_exits_1(pool: PgPoolOptions, connect: PgConnectOptions)
 #[sqlx::test(migrations = false)]
 async fn binds_no_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
+    let nats = NatsServer::start();
     let url = database_url(&tdb);
-    assert_eq!(migrate(&url).status.code(), Some(0));
+    assert_eq!(migrate(&url, &nats).status.code(), Some(0));
 
     let mut admin = tdb.admin().await;
     sqlx::raw_sql("BEGIN; LOCK TABLE _kn_migrations_core IN ACCESS EXCLUSIVE MODE")
@@ -190,6 +203,7 @@ async fn binds_no_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
     let mut child = kn_core()
         .arg("migrate")
         .env("DATABASE_URL", &url)
+        .env("NATS_URL", nats.url())
         .env("SERVER_PORT", free_port().to_string())
         .stdout(Stdio::null())
         .spawn()
@@ -220,11 +234,13 @@ async fn binds_no_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
 #[sqlx::test(migrations = false)]
 async fn sigterm_drains_then_exits_0(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
+    let nats = NatsServer::start();
     let url = database_url(&tdb);
-    assert_eq!(migrate(&url).status.code(), Some(0));
+    assert_eq!(migrate(&url, &nats).status.code(), Some(0));
     let port = free_port();
     let mut child = valid_env(&mut kn_core(), port)
         .env("DATABASE_URL", &url)
+        .env("NATS_URL", nats.url())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

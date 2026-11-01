@@ -1,24 +1,107 @@
-//! `kn-core migrate`: the one schema writer (spec p1/02, migrate contract). It reads only the
-//! `DATABASE_*` values, checks the role contract, applies `migrations/` as `kn_platform` and
-//! runs the post-migrate steps; it never binds a listener. Compose runs it as a one-shot service
-//! that `serve` waits for; Kubernetes runs it as the PreSync Job.
+//! `kn-core migrate`: the one schema and stream writer (spec p1/02, migrate contract; spec
+//! p1/05, C15). It reads only the `DATABASE_*` and `NATS_*` values, checks the role contract,
+//! applies `migrations/` as `kn_platform` and runs the post-migrate steps: `provision-streams`,
+//! then the database steps. It never binds a listener. Compose runs it as a one-shot service that
+//! `serve` waits for; Kubernetes runs it as the PreSync Job.
 
+use std::fmt::Display;
 use std::process::ExitCode;
+use std::time::Duration;
 
-use kn_db::migrate::Step;
+use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
+use kn_db::migrate::{Failures, Migrations, Step};
+use kn_nats::streams::{CORE_STREAMS, Provisioned};
+use kn_nats::{Nats, NatsError, NatsOptions, StreamDecl};
+use kn_service::BuildInfo;
 
 use crate::{BUILD, schema};
 
-/// The post-migrate steps, in order, each in its own `PlatformTx`. Slice p1/02 has none; later
-/// slices append theirs here (slice p1/03 installs the core package into every tenant).
-pub fn steps() -> Vec<Step> {
+/// Name of the step that creates or updates the core streams.
+pub const PROVISION_STREAMS: &str = "provision-streams";
+
+/// How long `provision-streams` waits for NATS before it fails the job.
+const NATS_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long the job's NATS connection may take to close.
+const NATS_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The post-migrate steps, in order, on the NATS servers of `nats` with a connection named
+/// `binary`: [`PROVISION_STREAMS`], then [`database_steps`]. Spec p1/03's
+/// `load-core-metadata-package` runs after the streams exist.
+pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
+    let mut steps = vec![provision_streams(nats, binary)];
+    steps.extend(database_steps());
+    steps
+}
+
+/// The steps that need only the database, each in its own `PlatformTx`s. Slices p1/02 and p1/05
+/// have none; later slices append theirs here (slice p1/03 installs the core package into every
+/// tenant).
+pub fn database_steps() -> Vec<Step> {
     Vec::new()
 }
 
+/// Creates the missing core streams and updates the mutable fields of the others; an immutable
+/// mismatch (storage, retention) fails the job, naming the stream and both values (C15).
+pub fn provision_streams(nats: kn_config::Nats, binary: &'static str) -> Step {
+    Step::new(PROVISION_STREAMS, move |_db| {
+        let nats = nats.clone();
+        Box::pin(async move { provision(&nats, binary).await.map(drop).map_err(|e| failure(&e)) })
+    })
+}
+
+/// Connects as `binary`, provisions `CORE_STREAMS` and closes the connection. The values are
+/// the declared defaults until slice p1/04 serves `events.stream.<slug>.*` (Q33). `migrate` and
+/// `kn-core streams sync` run it.
+pub async fn provision(nats: &kn_config::Nats, binary: &'static str) -> Result<Vec<Provisioned>, NatsError> {
+    let connection = Nats::connect(nats, binary, NatsOptions::default())?;
+    connection.wait_connected(NATS_CONNECT_TIMEOUT).await?;
+    let result = kn_nats::streams::provision(&connection, &CORE_STREAMS, StreamDecl::defaults).await;
+    if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
+        tracing::warn!(%error, "NATS drain failed");
+    }
+    let done = result?;
+    for outcome in &done {
+        tracing::info!(?outcome, "stream provisioned");
+    }
+    Ok(done)
+}
+
+fn failure(error: &impl Display) -> Failures {
+    let mut failures = Failures::new();
+    failures.push(error.to_string());
+    failures
+}
+
 /// The `migrate` subcommand: exit `0` when everything succeeded, `1` otherwise, `78` on a
-/// config problem.
+/// config problem (every bad `DATABASE_*` and `NATS_*` value at once).
 pub fn main() -> ExitCode {
-    kn_db::migrate::main(BUILD.name, BUILD.version, vec![schema::migrations()], steps())
+    run(BUILD, vec![schema::migrations()], |nats| steps(nats, BUILD.name))
+}
+
+/// A migrate job that reads the `DATABASE_*` and `NATS_*` values, applies `migrations` and runs
+/// the steps `steps` builds on the NATS servers read. `kn-core migrate` and the all-in-one
+/// `kn migrate` both run it, with their own migrations and steps.
+pub fn run(
+    binary: BuildInfo,
+    migrations: Vec<Migrations>,
+    steps: impl FnOnce(kn_config::Nats) -> Vec<Step>,
+) -> ExitCode {
+    let nats = match NatsBootstrap::from_env() {
+        Ok(bootstrap) => bootstrap.nats,
+        Err(nats_errors) => {
+            if let Err(database_errors) = DatabaseBootstrap::from_env() {
+                for line in database_errors.to_string().lines() {
+                    eprintln!("config error: {line}");
+                }
+            }
+            for line in nats_errors.to_string().lines() {
+                eprintln!("config error: {line}");
+            }
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
+    kn_db::migrate::main(binary.name, binary.version, migrations, steps(nats))
 }
 
 #[cfg(test)]
@@ -33,8 +116,10 @@ mod tests {
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
     use super::*;
+    use kn_nats::testing::NatsServer;
+
     use crate::schema::MIGRATE_COMMAND;
-    use crate::testing::migrated;
+    use crate::testing::{bare_nats, migrated};
 
     async fn migrate(database: &kn_config::Database, steps: &[Step]) -> Result<Report, MigrateError> {
         run(database, &[schema::migrations()], steps, &DbOptions::default()).await
@@ -47,7 +132,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn empty_database_migrates_to_head(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
-        let report = migrate(&tdb.database(), &steps()).await.unwrap();
+        let report = migrate(&tdb.database(), &database_steps()).await.unwrap();
         let applied: Vec<i64> = report.applied.iter().map(|(_, v, _)| *v).collect();
         assert_eq!(applied, embedded_versions());
         assert!(report.applied.iter().all(|(repo, _, _)| *repo == "core"));
@@ -55,7 +140,7 @@ mod tests {
             .await
             .unwrap();
 
-        let again = migrate(&tdb.database(), &steps()).await.unwrap();
+        let again = migrate(&tdb.database(), &database_steps()).await.unwrap();
         assert!(
             again.applied.is_empty(),
             "a second run applies nothing (R16): {again:?}"
@@ -135,7 +220,7 @@ mod tests {
             .execute(&mut admin)
             .await
             .unwrap();
-        let error = migrate(&tdb.database(), &steps()).await.unwrap_err();
+        let error = migrate(&tdb.database(), &database_steps()).await.unwrap_err();
         assert!(
             matches!(
                 &error,
@@ -168,7 +253,7 @@ mod tests {
         .execute(&mut admin)
         .await
         .unwrap();
-        let report = migrate(&tdb.database(), &steps()).await.unwrap();
+        let report = migrate(&tdb.database(), &database_steps()).await.unwrap();
         assert!(report.applied.is_empty(), "{report:?}");
         check_schema(&tdb.db(), &schema::migrations(), MIGRATE_COMMAND)
             .await
@@ -185,7 +270,7 @@ mod tests {
             .await
             .unwrap();
         for _ in 0..2 {
-            let error = migrate(&tdb.database(), &steps()).await.unwrap_err();
+            let error = migrate(&tdb.database(), &database_steps()).await.unwrap_err();
             assert!(
                 matches!(
                     &error,
@@ -199,17 +284,88 @@ mod tests {
         }
     }
 
-    /// C15: migrate needs only the `DATABASE_*` values; serve's config would refuse them.
+    /// Spec p1/02 C15, revised by spec p1/05: migrate needs only the `DATABASE_*` and `NATS_*`
+    /// values; serve's config would refuse them.
     #[sqlx::test(migrations = false)]
-    async fn needs_only_database_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    async fn needs_only_database_and_nats_values(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
+        let server = NatsServer::start();
         let url = tdb.database().connect_url().expose().to_string();
-        let vars = [("DATABASE_URL", url.as_str())];
+        let vars = [("DATABASE_URL", url), ("NATS_URL", server.url())];
         assert!(
-            Bootstrap::from_vars(vars).is_err(),
-            "serve needs more than DATABASE_URL"
+            Bootstrap::from_vars(vars.clone()).is_err(),
+            "serve needs more than DATABASE_URL and NATS_URL"
         );
-        let config = DatabaseBootstrap::from_vars(vars).unwrap();
-        migrate(&config.database, &steps()).await.unwrap();
+        let database = DatabaseBootstrap::from_vars(vars.clone()).unwrap().database;
+        let nats = NatsBootstrap::from_vars(vars).unwrap().nats;
+        let report = migrate(&database, &steps(nats, BUILD.name)).await.unwrap();
+        assert_eq!(report.steps, [PROVISION_STREAMS]);
+    }
+
+    async fn stream_max_age(nats: &Nats, name: &str) -> Duration {
+        let mut stream = nats.jetstream().get_stream(name).await.unwrap();
+        stream.info().await.unwrap().config.max_age
+    }
+
+    /// Spec p1/05 C15: `provision-streams` creates the core streams, and a second run puts a
+    /// stream changed by hand back to its declared values.
+    #[sqlx::test(migrations = false)]
+    async fn provision_streams_creates_and_updates(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let (server, nats) = bare_nats().await;
+        let report = migrate(&tdb.database(), &steps(server.config(), BUILD.name))
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [PROVISION_STREAMS]);
+        kn_nats::streams::check(&nats, &CORE_STREAMS, MIGRATE_COMMAND)
+            .await
+            .unwrap();
+
+        let mut stream = nats.jetstream().get_stream("KN_INVAL").await.unwrap();
+        let mut changed = stream.info().await.unwrap().config.clone();
+        changed.max_age = Duration::from_secs(3600);
+        nats.jetstream().update_stream(changed).await.unwrap();
+        assert_eq!(stream_max_age(&nats, "KN_INVAL").await, Duration::from_secs(3600));
+
+        let outcome = provision(&server.config(), BUILD.name).await.unwrap();
+        assert!(
+            outcome.contains(&Provisioned::Updated("KN_INVAL".into())),
+            "{outcome:?}"
+        );
+        assert!(
+            outcome.contains(&Provisioned::Unchanged("KN_CONFIG".into())),
+            "{outcome:?}"
+        );
+        assert_eq!(stream_max_age(&nats, "KN_INVAL").await, Duration::from_secs(300));
+    }
+
+    /// Spec p1/05 C15: an immutable mismatch fails the job, naming the stream and both values;
+    /// the other streams are still provisioned.
+    #[sqlx::test(migrations = false)]
+    async fn provision_streams_fails_on_immutable_mismatch(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let (server, nats) = bare_nats().await;
+        nats.jetstream()
+            .create_stream(async_nats::jetstream::stream::Config {
+                name: "KN_CONFIG".into(),
+                subjects: vec!["kn.config.>".into()],
+                storage: async_nats::jetstream::stream::StorageType::Memory,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let error = migrate(&tdb.database(), &steps(server.config(), BUILD.name))
+            .await
+            .unwrap_err();
+        let lines = error.lines().join("\n");
+        assert!(matches!(error, MigrateError::Step { .. }), "{lines}");
+        assert!(
+            lines.contains(PROVISION_STREAMS) && lines.contains("KN_CONFIG"),
+            "{lines}"
+        );
+        assert!(lines.contains("Memory") && lines.contains("File"), "{lines}");
+        for name in ["KELTA_RECORDS", "KN_INVAL"] {
+            assert!(nats.jetstream().get_stream(name).await.is_ok(), "{name} missing");
+        }
     }
 }

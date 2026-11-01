@@ -1,0 +1,122 @@
+# Runbook: the transactional outbox
+
+Every event leaves through `outbox` (tenant events) or `platform_outbox` (platform events). The
+relay in each `kn-core serve` process drains them to NATS JetStream: one `PlatformTx` labelled
+`outbox-relay` per iteration, which claims one `outbox_partition` row with `FOR UPDATE SKIP
+LOCKED`, publishes up to `events.outbox.relay.batch-size` rows in `seq` order, awaits the acks
+and deletes them. Background: [`../events.md`](../events.md); contract: spec p1/05.
+
+In steady state both queues are near-empty. Run the queries below as `kn_platform` (or a
+superuser) on the primary; the app role sees nothing outside a transaction that binds it.
+
+## Alerts
+
+| Alert | Means | Go to |
+|---|---|---|
+| `outbox_dead` or `platform_outbox_dead` non-empty (`kn.outbox.dead_rows` > 0) | a message was larger than NATS accepts | [Dead rows](#dead-rows) |
+| oldest row older than 60 s (`kn.outbox.oldest_age_seconds`) | the relay is not keeping up, or a partition is stuck | [Stuck partition](#stuck-partition) |
+| `backend_xmin` age above 5 minutes | a long transaction holds back vacuum; the outbox heap grows | [xmin hold-back](#xmin-hold-back) |
+
+## Dead rows
+
+The relay moves a row to `outbox_dead` / `platform_outbox_dead` only on `MaxPayloadExceeded`:
+the body plus headers is above the server's `max_payload`. Every other error is retried.
+
+1. List them (both queues, oldest first):
+
+   ```bash
+   kn-core outbox dead list --limit 50
+   ```
+
+   Columns: id (the `Nats-Msg-Id`), queue, tenant, subject, body bytes, when it died, reason.
+2. Decide:
+   - **The server limit is too low** (a legitimate event): raise `max_payload` in the NATS server
+     config and restart NATS, then replay each row. A replay puts the row back into its queue
+     with its original partition and `seq`, so it is published next in its partition:
+
+     ```bash
+     kn-core outbox dead replay <id>
+     ```
+
+   - **The event should not exist at that size** (a bug in an emitter: the size check at enqueue
+     should have refused it): discard it and file the bug with the subject and size:
+
+     ```bash
+     kn-core outbox dead discard <id>
+     ```
+
+   Exit `0`: done. Exit `1`: no dead row with that id (or an error, printed on stderr).
+3. `kn.outbox.dead_rows` returns to 0 within `events.outbox.stats-interval-ms`.
+
+A tenant cannot be deleted while it has `outbox` rows (`ON DELETE RESTRICT`); the tenant
+deletion job waits for them to drain and deletes its `outbox_dead` rows.
+
+## Stuck partition
+
+Symptoms: `kn.outbox.oldest_age_seconds` grows, `kn.outbox.depth` grows for one partition,
+`kn.outbox.transient_errors` rises, and the relay logs `outbox relay iteration failed;
+retrying`. A transient error (NATS down, no stream for the subject, ack timeout) blocks only its
+partition; the others keep draining.
+
+1. Which partitions hold rows, and how old:
+
+   ```sql
+   SELECT 'tenant' AS queue, partition, count(*), min(created_at) FROM outbox GROUP BY partition
+   UNION ALL
+   SELECT 'platform', partition, count(*), min(created_at) FROM platform_outbox GROUP BY partition
+   ORDER BY 4;
+   ```
+
+2. The oldest row's subject: `SELECT kind FROM outbox WHERE partition = <p> ORDER BY seq LIMIT 1;`
+   - **No stream captures the subject** (`no responders` / `no stream` in the relay log): the
+     streams are missing or changed. Run `kn-core streams sync` (or `kn-core migrate`), and check
+     the subject against [`../events.md`](../events.md) → Streams.
+   - **NATS unreachable**: `/actuator/health` reports `nats` down on every pod. Fix NATS; the
+     backlog drains in per-record order once it is back. Writes keep succeeding meanwhile.
+   - **Ack timeouts** (`events.outbox.relay.ack-timeout-ms`): JetStream is slow (disk, cluster
+     quorum). Check the NATS server, not the relay.
+3. Is a relay transaction holding the partition? Each claim is one short transaction:
+
+   ```sql
+   SELECT pid, application_name, state, xact_start, wait_event
+   FROM pg_stat_activity WHERE query LIKE '%outbox_partition%' ORDER BY xact_start;
+   ```
+
+   A relay transaction older than `events.outbox.relay.idle-in-transaction-timeout-ms` is ended by
+   Postgres itself; one older than the platform `statement_timeout` is cancelled. A partition row
+   held for minutes means something else locked it: find the holder in `pg_locks` and end it.
+4. Never delete rows from `outbox` by hand: their events would be lost. To drop an event, wait
+   for it to fail into the dead table, or fix the cause.
+
+## xmin hold-back
+
+A transaction (or a replication slot) that stays open keeps every dead tuple Postgres would
+vacuum, and the outbox, which inserts and deletes constantly, grows fast (spike j: an 84-fold
+heap growth under a held snapshot). The outbox tables have their own autovacuum settings
+(`autovacuum_vacuum_scale_factor = 0`, `threshold = 5000`, `cost_delay = 0`), but they cannot
+vacuum past the oldest snapshot.
+
+1. Find the holder:
+
+   ```sql
+   SELECT pid, usename, application_name, state, xact_start, age(backend_xmin) AS xmin_age
+   FROM pg_stat_activity WHERE backend_xmin IS NOT NULL ORDER BY age(backend_xmin) DESC LIMIT 5;
+   SELECT slot_name, active, age(xmin), age(catalog_xmin) FROM pg_replication_slots;
+   ```
+
+2. End it if it is a stray session (`SELECT pg_terminate_backend(<pid>)`), or fix the slot's
+   consumer. Kelta's own transactions all carry statement and idle-in-transaction timeouts.
+3. Check the outbox heap afterwards; vacuum it if autovacuum has not caught up:
+
+   ```sql
+   SELECT relname, n_live_tup, n_dead_tup, last_autovacuum FROM pg_stat_user_tables
+   WHERE relname IN ('outbox', 'platform_outbox');
+   VACUUM (VERBOSE) outbox;
+   ```
+
+## Partition count
+
+The partition count is the row count of `outbox_partition` (16), read by every process at
+startup; rows that are not exactly `0` to `P - 1` keep a process not ready. Changing it is a core
+migration that runs with both queues empty and every writer stopped, then a restart of every
+process: a process that started with another count stops loading the outbox.

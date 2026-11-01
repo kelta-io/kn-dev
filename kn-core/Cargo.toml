@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-core"
@@ -22,16 +22,34 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.3.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.4.0" }
+
+core-events = { path = "crates/core-events" }
+core-outbox = { path = "crates/core-outbox" }
+
+bytes = "1"
 
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+opentelemetry = "0.33"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
 # Below 1.54 for Pingora, as in kn-sdk-rust (ROADMAP → Library picks).
 tokio = { version = ">=1.48, <1.54", features = ["macros", "rt", "time"] }
+tokio-util = "0.7"
+tracing = "0.1.44"
+tracing-opentelemetry = "0.34"
+uuid = { version = "1.18", features = ["v7"] }
 
 # Tests only.
+async-nats = { version = "0.51", default-features = false, features = ["jetstream", "ring"] }
 insta = "1.49"
-uuid = { version = "1.18", features = ["v7"] }
+jiff = "0.2"
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+tracing-subscriber = { version = "0.3.23", features = ["fmt"] }

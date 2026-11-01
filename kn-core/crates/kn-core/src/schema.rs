@@ -27,7 +27,10 @@ mod tests {
         let tdb = migrated(pool, connect).await;
         let db = tdb.db();
         let mut tx = db.begin_platform("test: catalog").await.unwrap();
-        if let Err(violations) = check_catalog(&mut tx, &history_exceptions(&[super::migrations()])).await {
+        let mut exceptions = history_exceptions(&[super::migrations()]);
+        // The outbox's queue tables are keyed by (partition, seq), not a uuid (spec p1/05 Q29).
+        exceptions.extend(kn_outbox::testing::catalog_exceptions());
+        if let Err(violations) = check_catalog(&mut tx, &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
         }
         tx.rollback().await.unwrap();
@@ -87,7 +90,26 @@ mod tests {
         .fetch_all(&mut admin)
         .await
         .unwrap();
-        assert_eq!(policies, [("tenant".to_owned(), "tenant_isolation".to_owned())]);
+        let expected: Vec<(String, String)> = ["outbox", "outbox_dead", "tenant"]
+            .iter()
+            .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+            .collect();
+        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+    }
+
+    /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,
+    /// keys, reloptions, policies, grants).
+    #[sqlx::test(migrations = false)]
+    async fn outbox_tables_match_kn_outbox(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: queue tables").await.unwrap();
+        if let Err(mismatch) = kn_outbox::testing::check_queue_tables(&mut tx).await {
+            panic!("{mismatch}");
+        }
+        tx.rollback().await.unwrap();
+        let outbox = kn_outbox::Outbox::connect(&db).await.unwrap();
+        assert_eq!(outbox.partitions(), Some(16));
     }
 
     /// Outside a platform transaction the app role has DML only (C17): it cannot alter a table,
@@ -118,8 +140,21 @@ mod tests {
         .await
         .unwrap();
         let dml = ["DELETE", "INSERT", "SELECT", "UPDATE"];
-        let expected: Vec<(String, String)> = dml.iter().map(|p| ("tenant".to_owned(), (*p).to_owned())).collect();
-        assert_eq!(grants, expected, "DML on tenant only: tenant_db_role is kn_platform's");
+        // The outbox tables get DML through kn_platform's default privileges (spec p1/05); RLS
+        // still keeps a TenantTx to its own tenant's rows and out of the platform queue.
+        let tables = [
+            "outbox",
+            "outbox_dead",
+            "outbox_partition",
+            "platform_outbox",
+            "platform_outbox_dead",
+            "tenant",
+        ];
+        let expected: Vec<(String, String)> = tables
+            .iter()
+            .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
+            .collect();
+        assert_eq!(grants, expected, "DML only, and none on tenant_db_role (kn_platform's)");
     }
 
     /// R10 on core's own `kn_pinned_tenant()`: it reads `tenant_db_role`, which the app role
@@ -188,7 +223,12 @@ mod tests {
         .await
         .unwrap();
         assert!(!rows.is_empty());
-        let seeded: Vec<&(String, i64)> = rows.iter().filter(|(_, n)| *n > 0).collect();
+        // `outbox_partition`'s rows are structure, not data: their count is the partition count
+        // (spec p1/05 Q3).
+        let seeded: Vec<&(String, i64)> = rows
+            .iter()
+            .filter(|(table, n)| *n > 0 && table != "outbox_partition")
+            .collect();
         assert!(seeded.is_empty(), "seed rows: {seeded:?}");
     }
 }

@@ -18,11 +18,18 @@ workspace = true
 clap.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
 kn-service.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+async-nats.workspace = true
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
-tokio.workspace = true
-uuid.workspace = true
+kn-nats = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+tracing-subscriber.workspace = true

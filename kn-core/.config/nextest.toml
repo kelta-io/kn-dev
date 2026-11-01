@@ -1,0 +1,4 @@
+# Timing tests measure the code, not the runner: each runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'package(core-events) & test(=config_propagation_p99_under_one_second)'
+threads-required = "num-test-threads"

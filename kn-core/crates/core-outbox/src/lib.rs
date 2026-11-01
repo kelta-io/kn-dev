@@ -1,0 +1,407 @@
+//! Record-change events and the emitter every core event goes through (spec p1/05 →
+//! Record-change payload contract, Slim rule, Headers contract).
+//!
+//! An [`Emitter`] builds the `PlatformEvent` envelope, checks its size against
+//! `events.max-payload-bytes` and enqueues it with [`kn_outbox::Outbox`] in the write's
+//! transaction, with the trace context of the current span as headers. The tenant of a tenant
+//! event (envelope, subject and `X-Tenant-Id`) always comes from the transaction (C6).
+//!
+//! - [`Emitter::emit_record_changed`]: the record event of one create, update or delete, called
+//!   by the write pipeline (slice p1/08) after the row write. Over the limit it is stored slim
+//!   (`data` and `previousData` removed, `payloadOmitted: true`); still over, the write fails.
+//! - [`Emitter::emit`] / [`Emitter::emit_platform`]: any other enveloped event; over the limit,
+//!   the write fails (C10). `core-events` builds `emit_config_changed` on them.
+//!
+//! The caller commits with [`kn_outbox::Outbox::commit`] and maps [`EmitError`] to
+//! `500 INTERNAL_ERROR`.
+
+use std::fmt;
+use std::sync::Arc;
+
+use kn_db::{PlatformTx, TenantId, TenantTx};
+use kn_nats::headers::{TRACEPARENT, TRACESTATE};
+use kn_nats::{EventContext, PlatformEvent, event_types, payload_limit};
+use kn_outbox::{EventScope, Headers, Outbox, OutboxError, OutboxMessage, PartitionKey, PendingReceipt, Subject};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+/// A record as the write pipeline holds it: field name to JSON value.
+pub type Record = Map<String, Value>;
+
+/// The field a write always changes; never listed in `changedFields` (R6).
+pub const UPDATED_AT: &str = "updatedAt";
+
+/// Why an event was not enqueued. The write fails with `500 INTERNAL_ERROR` and rolls back.
+#[derive(Debug, thiserror::Error)]
+pub enum EmitError {
+    /// The event body is larger than the limit (a record event: even when slim).
+    #[error("{event_type} event is {bytes} bytes, over the {limit}-byte limit (events.max-payload-bytes)")]
+    TooLarge {
+        /// The envelope's `eventType`.
+        event_type: String,
+        /// The serialized body's size.
+        bytes: usize,
+        /// The limit it broke.
+        limit: usize,
+    },
+    /// The payload did not serialize.
+    #[error("serialize the event: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The subject, a header or the insert was refused.
+    #[error(transparent)]
+    Outbox(#[from] OutboxError),
+}
+
+/// `kelta.record.changed.<tenantId>.<collectionName>`: the record event's subject (internal,
+/// name kept; Event families contract).
+pub fn record_subject(tenant: TenantId, collection: &str) -> Result<Subject, OutboxError> {
+    Subject::new(format!("kelta.record.changed.{tenant}.{collection}"))
+}
+
+/// The partition key of a record and of the config event its write emits: (tenant,
+/// collection, recordId). Writes to one record are relayed in commit order.
+pub fn record_key(tenant: TenantId, collection: &str, record_id: Uuid) -> PartitionKey {
+    PartitionKey::new([tenant.to_string(), collection.to_owned(), record_id.to_string()])
+}
+
+/// `changeType`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ChangeType {
+    /// `record.created`.
+    Created,
+    /// `record.updated`.
+    Updated,
+    /// `record.deleted`.
+    Deleted,
+}
+
+impl ChangeType {
+    /// The envelope's `eventType`.
+    pub fn event_type(self) -> &'static str {
+        match self {
+            Self::Created => event_types::RECORD_CREATED,
+            Self::Updated => event_types::RECORD_UPDATED,
+            Self::Deleted => event_types::RECORD_DELETED,
+        }
+    }
+}
+
+/// The record-change payload (`kn-protocol/schemas/events/record-changed.v1.schema.json`). The
+/// fields serialize in contract order; `data` and `previousData` are absent and
+/// `payloadOmitted` is `true` only in a slim event.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordChanged {
+    /// The collection's `name`.
+    pub collection_name: String,
+    /// The record.
+    pub record_id: Uuid,
+    /// Created, updated or deleted.
+    pub change_type: ChangeType,
+    /// The record after a create or update, before a delete; `None` when slim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Record>,
+    /// `Some(Some(before))` on an update, `Some(None)` (`null`) otherwise; `None` when slim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_data: Option<Option<Record>>,
+    /// The written fields whose value changed, never `updatedAt`; empty unless updated.
+    pub changed_fields: Vec<String>,
+    /// The collection has a field with masking configured.
+    pub contains_masked_fields: bool,
+    /// The collection is owner-scoped.
+    pub owner_scoped: bool,
+    /// `true` when `data` and `previousData` were removed for size.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub payload_omitted: bool,
+}
+
+impl RecordChanged {
+    /// The slim form: `data` and `previousData` removed, `payloadOmitted: true` (R10).
+    #[must_use]
+    pub fn slim(self) -> Self {
+        Self {
+            data: None,
+            previous_data: None,
+            payload_omitted: true,
+            ..self
+        }
+    }
+}
+
+/// What a write did to one record. The records are full rows; server-only fields are removed
+/// here.
+#[derive(Clone, Copy, Debug)]
+pub enum RecordChange<'a> {
+    /// The created record.
+    Created {
+        /// The record as stored.
+        record: &'a Record,
+    },
+    /// An update that changed a row (an update that changed none emits nothing, R8).
+    Updated {
+        /// The record before the write.
+        before: &'a Record,
+        /// The record after the write and its hooks.
+        after: &'a Record,
+        /// The fields the request wrote.
+        written: &'a [String],
+    },
+    /// A delete that removed a row.
+    Deleted {
+        /// The record before the delete.
+        before: &'a Record,
+    },
+}
+
+/// One record write, as the write pipeline describes it.
+#[derive(Clone, Copy, Debug)]
+pub struct RecordWrite<'a> {
+    /// The collection's `name` (the subject's last token).
+    pub collection: &'a str,
+    /// The record.
+    pub record_id: Uuid,
+    /// What happened.
+    pub change: RecordChange<'a>,
+    /// Fields that never leave the server (R5–R7); their values are left out of `data` and
+    /// `previousData`.
+    pub server_only: &'a [String],
+    /// The collection has a field with masking configured (R9).
+    pub contains_masked_fields: bool,
+    /// The collection is owner-scoped (R9).
+    pub owner_scoped: bool,
+}
+
+impl RecordWrite<'_> {
+    /// The full (not slim) payload.
+    pub fn payload(&self) -> RecordChanged {
+        let strip = |record: &Record| -> Record {
+            record
+                .iter()
+                .filter(|(field, _)| !self.server_only.contains(field))
+                .map(|(field, value)| (field.clone(), value.clone()))
+                .collect()
+        };
+        let (change_type, data, previous_data, changed_fields) = match self.change {
+            RecordChange::Created { record } => (ChangeType::Created, strip(record), None, Vec::new()),
+            RecordChange::Updated { before, after, written } => (
+                ChangeType::Updated,
+                strip(after),
+                Some(strip(before)),
+                changed_fields(before, after, written),
+            ),
+            RecordChange::Deleted { before } => (ChangeType::Deleted, strip(before), None, Vec::new()),
+        };
+        RecordChanged {
+            collection_name: self.collection.to_owned(),
+            record_id: self.record_id,
+            change_type,
+            data: Some(data),
+            previous_data: Some(previous_data),
+            changed_fields,
+            contains_masked_fields: self.contains_masked_fields,
+            owner_scoped: self.owner_scoped,
+            payload_omitted: false,
+        }
+    }
+
+    /// The record event of this write for `tenant`, with a new `eventId`.
+    pub fn event(&self, tenant: TenantId, context: &EventContext) -> PlatformEvent<RecordChanged> {
+        let payload = self.payload();
+        PlatformEvent::new(
+            payload.change_type.event_type(),
+            Some(tenant.as_uuid()),
+            context,
+            payload,
+        )
+    }
+}
+
+/// The written fields whose value differs between `before` and `after`, in written order,
+/// without `updatedAt` (R6).
+fn changed_fields(before: &Record, after: &Record, written: &[String]) -> Vec<String> {
+    written
+        .iter()
+        .filter(|field| field.as_str() != UPDATED_AT && before.get(*field) != after.get(*field))
+        .cloned()
+        .collect()
+}
+
+/// An enveloped event before its envelope: where it goes and what it says.
+#[derive(Clone, Debug)]
+pub struct Event<T> {
+    /// The subject (for a tenant event, built from the transaction's tenant).
+    pub subject: Subject,
+    /// The partition key.
+    pub key: PartitionKey,
+    /// The envelope's `eventType` (the `event-types` catalog).
+    pub event_type: &'static str,
+    /// The payload.
+    pub payload: T,
+}
+
+type ServerMaxPayload = Arc<dyn Fn() -> Option<usize> + Send + Sync>;
+
+/// Builds, size-checks and enqueues events. Cloning is cheap.
+#[derive(Clone)]
+pub struct Emitter {
+    outbox: Outbox,
+    server_max_payload: ServerMaxPayload,
+    max_payload_setting: u64,
+}
+
+impl fmt::Debug for Emitter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Emitter")
+            .field("outbox", &self.outbox)
+            .field("limit", &self.limit())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Emitter {
+    /// An emitter on `outbox`. `server_max_payload` reads the NATS server's `max_payload`
+    /// (`Nats::server_max_payload`), `None` until the process has connected once.
+    pub fn new(outbox: Outbox, server_max_payload: impl Fn() -> Option<usize> + Send + Sync + 'static) -> Self {
+        Self {
+            outbox,
+            server_max_payload: Arc::new(server_max_payload),
+            max_payload_setting: 0,
+        }
+    }
+
+    /// The same emitter with `events.max-payload-bytes` set (default `0`: the server's
+    /// `max_payload` minus 65 536 bytes). Slice p1/04 serves the setting.
+    #[must_use]
+    pub fn with_max_payload_setting(self, bytes: u64) -> Self {
+        Self {
+            max_payload_setting: bytes,
+            ..self
+        }
+    }
+
+    /// The outbox, to commit with.
+    pub fn outbox(&self) -> &Outbox {
+        &self.outbox
+    }
+
+    /// The largest body an event may have now (Slim rule, Q23).
+    pub fn limit(&self) -> usize {
+        payload_limit(self.max_payload_setting, (self.server_max_payload)())
+    }
+
+    /// Enqueues the record event of `write` in `tx`, the write's own transaction, after the row
+    /// write. The tenant comes from `tx` (C6); `context` names the request and the acting
+    /// principal (C7, C8). Over the limit the event is stored slim; still over, it fails (C10).
+    pub async fn emit_record_changed(
+        &self,
+        tx: &mut TenantTx<'_>,
+        context: &EventContext,
+        write: RecordWrite<'_>,
+    ) -> Result<PendingReceipt, EmitError> {
+        let tenant = tx.tenant();
+        let event = write.event(tenant, context);
+        let limit = self.limit();
+        let mut body = event.to_bytes()?;
+        if body.len() > limit {
+            let slim = PlatformEvent {
+                payload: event.payload.clone().slim(),
+                ..event.clone()
+            };
+            body = slim.to_bytes()?;
+            check_size(&event.event_type, body.len(), limit)?;
+        }
+        let msg = OutboxMessage::new(
+            record_subject(tenant, write.collection)?,
+            body,
+            record_key(tenant, write.collection, write.record_id),
+        )
+        .with_id(event.event_id)
+        .with_headers(trace_headers()?);
+        Ok(self.outbox.enqueue(tx, msg).await?)
+    }
+
+    /// Enqueues a tenant event of `tx`'s tenant. Over the limit it fails (C10).
+    pub async fn emit<T: Serialize>(
+        &self,
+        tx: &mut TenantTx<'_>,
+        context: &EventContext,
+        event: Event<T>,
+    ) -> Result<PendingReceipt, EmitError> {
+        let msg = self.message(Some(tx.tenant()), context, event)?;
+        Ok(self.outbox.enqueue(tx, msg).await?)
+    }
+
+    /// Enqueues an event from a platform transaction: a tenant event of `scope`'s tenant or a
+    /// platform event (`tenantId` `null`; C27). Over the limit it fails (C10).
+    pub async fn emit_platform<T: Serialize>(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        scope: EventScope,
+        context: &EventContext,
+        event: Event<T>,
+    ) -> Result<PendingReceipt, EmitError> {
+        let tenant = match scope {
+            EventScope::Tenant(tenant) => Some(tenant),
+            EventScope::Platform => None,
+        };
+        let msg = self.message(tenant, context, event)?;
+        Ok(self.outbox.enqueue_platform(tx, scope, msg).await?)
+    }
+
+    fn message<T: Serialize>(
+        &self,
+        tenant: Option<TenantId>,
+        context: &EventContext,
+        event: Event<T>,
+    ) -> Result<OutboxMessage, EmitError> {
+        let envelope = PlatformEvent::new(event.event_type, tenant.map(|t| t.as_uuid()), context, event.payload);
+        let body = envelope.to_bytes()?;
+        check_size(event.event_type, body.len(), self.limit())?;
+        Ok(OutboxMessage::new(event.subject, body, event.key)
+            .with_id(envelope.event_id)
+            .with_headers(trace_headers()?))
+    }
+}
+
+fn check_size(event_type: &str, bytes: usize, limit: usize) -> Result<(), EmitError> {
+    if bytes > limit {
+        return Err(EmitError::TooLarge {
+            event_type: event_type.to_owned(),
+            bytes,
+            limit,
+        });
+    }
+    Ok(())
+}
+
+/// `traceparent` and `tracestate` of the current span, when a trace is active (R11).
+fn trace_headers() -> Result<Headers, OutboxError> {
+    use opentelemetry::trace::TraceContextExt as _;
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+
+    let mut headers = Headers::new();
+    let context = tracing::Span::current().context();
+    let span = context.span();
+    let span_context = span.span_context();
+    if span_context.is_valid() {
+        headers.insert(
+            TRACEPARENT,
+            format!(
+                "00-{}-{}-{:02x}",
+                span_context.trace_id(),
+                span_context.span_id(),
+                span_context.trace_flags().to_u8()
+            ),
+        )?;
+        let state = span_context.trace_state().header();
+        if !state.is_empty() {
+            headers.insert(TRACESTATE, state)?;
+        }
+    }
+    Ok(headers)
+}
+
+#[cfg(test)]
+mod tests;

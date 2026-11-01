@@ -4,15 +4,20 @@ use std::time::Duration;
 
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions};
+use kn_nats::streams::CORE_STREAMS;
+use kn_nats::testing::NatsServer;
+use kn_nats::{Nats, NatsOptions, StreamDecl};
 use kn_service::{Exit, Process, Readiness, SignalSender, Signals, Timings};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
-/// Runs core's migrate job (`kn-core migrate` without the process around it) on `tdb`.
+/// Runs core's migrate job (`kn-core migrate` without the process around it, and without the
+/// NATS step) on `tdb`.
 pub(crate) async fn migrate(tdb: &TestDatabase) {
     let sets = [crate::schema::migrations()];
-    if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &crate::migrate::steps(), &DbOptions::default()).await {
+    let steps = crate::migrate::database_steps();
+    if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }
 }
@@ -22,6 +27,28 @@ pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> 
     let tdb = TestDatabase::provision(pool, connect).await;
     migrate(&tdb).await;
     tdb
+}
+
+/// A NATS server with the core streams provisioned (as `migrate` leaves it), and a connection.
+pub(crate) async fn nats() -> (NatsServer, Nats) {
+    let (server, nats) = bare_nats().await;
+    if let Err(e) = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults).await {
+        panic!("provision the core streams: {e}");
+    }
+    (server, nats)
+}
+
+/// A NATS server without streams, and a connection named after the binary.
+pub(crate) async fn bare_nats() -> (NatsServer, Nats) {
+    let server = NatsServer::start();
+    let nats = match Nats::connect(&server.config(), crate::BUILD.name, NatsOptions::default()) {
+        Ok(nats) => nats,
+        Err(e) => panic!("connect to NATS: {e}"),
+    };
+    if let Err(e) = nats.wait_connected(Duration::from_secs(10)).await {
+        panic!("connect to NATS: {e}");
+    }
+    (server, nats)
 }
 
 /// The SQLSTATE of a database error, or "" for any other error.
@@ -41,16 +68,18 @@ pub(crate) struct Running {
 }
 
 impl Running {
-    pub(crate) async fn start(db: Db) -> Self {
+    pub(crate) async fn start(db: Db, nats: Nats) -> Self {
         let timings = Timings {
             drain_delay: Duration::ZERO,
             backoff_initial: Duration::from_millis(100),
             backoff_max: Duration::from_millis(200),
             ..Timings::default()
         };
-        let process = Process::new(crate::BUILD)
-            .timings(timings)
-            .service(crate::service_on(db, crate::schema::MIGRATE_COMMAND));
+        let process = Process::new(crate::BUILD).timings(timings).service(crate::service_on(
+            db,
+            nats,
+            crate::schema::MIGRATE_COMMAND,
+        ));
         let readiness = process.readiness();
         let listener = match TcpListener::bind("127.0.0.1:0").await {
             Ok(listener) => listener,

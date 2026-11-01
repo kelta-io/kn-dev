@@ -73,7 +73,8 @@ spec:
 ```
 
 `kn-core migrate` runs as an Argo CD PreSync hook Job (`backoffLimit: 0`) with only the
-`DATABASE_*` values; serving pods start after it succeeds. Through PgBouncer, use transaction
+`DATABASE_*` and `NATS_*` values (the NATS ones for `provision-streams`, spec p1/05); serving
+pods start after it succeeds. Through PgBouncer, use transaction
 mode with `max_prepared_statements` set (kn-db's tests run that way).
 
 ## Schema conventions
@@ -130,7 +131,20 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 |---|---|---|---|
 | `tenant` | self-scoped | `0001` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `created_at`, `updated_at`. Slice p1/03 adds `status`; later slices add the rest. |
 | `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `id`, `role_name` (unique) → `pinned_tenant_id` (`ON DELETE RESTRICT`), `created_at`. No privilege for the app role; readable only by `kn_platform` and `kn_pinned_tenant()`. |
+| `outbox` | tenant | `0002` | Tenant events waiting for the relay (spec p1/05): `partition`, `seq` (identity), `id` (the message id, `Nats-Msg-Id`), `tenant_id` (`ON DELETE RESTRICT`), `kind` (the subject), `headers`, `payload`, `created_at`. Key `(partition, seq)`, no other index; per-table autovacuum. Rows are inserted and deleted, never updated. |
+| `outbox_dead` | tenant | `0002` | Tenant events the relay could not publish (larger than the server takes): the `outbox` columns plus `dead_at`, `reason`; key `seq`. `kn-core outbox dead` lists, replays and discards them. |
+| `platform_outbox` | platform | `0002` | Platform events (no tenant, C27): the `outbox` columns without `tenant_id`. Only a `PlatformTx` reads or writes it. |
+| `platform_outbox_dead` | platform | `0002` | The `outbox_dead` columns without `tenant_id`. |
+| `outbox_partition` | platform | `0002` | One row per partition (`0` to `P - 1`, 16 rows), shared by both queues; the relay claims one with `FOR UPDATE SKIP LOCKED`. Its row count is the partition count every process reads at startup (Q3). |
 | `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it and revokes every app-role privilege on it on each run. |
+
+The outbox tables are kn-sdk-rust's `kn-outbox/sql/outbox.sql`, written out once as `0002` (its
+comments are the column contract). They are the schema's only tables not keyed by a `uuid`:
+`kn_outbox::testing::catalog_exceptions()` names each one (spec p1/05 Q29), and
+`outbox_tables_match_kn_outbox` checks the migrated tables against what the linked `kn-outbox`
+expects. A pinned login gets no privilege on them: a row names its own subject. The app role has
+DML through the default privileges; `tenant_isolation` keeps a `TenantTx` to its own tenant's
+`outbox` rows, and RLS without a policy keeps it out of the platform queue.
 
 `kn_pinned_tenant()` returns the tenant of a pinned login (`session_user` in `tenant_db_role`), or
 `NULL`. It is `SECURITY DEFINER`, `STABLE`, `search_path = pg_catalog, public`, executable by
@@ -156,6 +170,10 @@ in `_kn_migrations_core`. There is no templating: `${…}` is stored as written.
   ``schema behind: run `kn-core migrate` (missing …)``, until every embedded version is applied
   with a matching checksum.
 
-Post-migrate steps (`kn_core::migrate::steps()`), in order; each gets the `Db` and opens its
-own `PlatformTx`s: none yet. Slice p1/03 adds the core package install, one `PlatformTx` per
-tenant.
+Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
+
+1. `provision-streams` (spec p1/05 C15): connects to NATS (`NATS_*` values, the connection named
+   after the binary) and creates or updates the core streams; an immutable mismatch fails the
+   job. `serve`'s `stream check` startup task keeps the process not ready until they exist.
+2. `database_steps()`: each gets the `Db` and opens its own `PlatformTx`s. None yet; slice p1/03
+   adds the core package install, one `PlatformTx` per tenant.
