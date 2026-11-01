@@ -1087,3 +1087,16 @@ Where the build differs from the text above:
     - the atomic-operations permission test.
 
     The `users` stages already run for every pipeline write.
+18. **Slice 08 as built (kn-core #21, security path, awaiting Craig):**
+    - `users::may_read` and the `users-permission` stage are gone. `users`' `readPermission`
+      `[VIEW_ALL_DATA, MODIFY_ALL_DATA, MANAGE_USERS]` and `writePermission` `[MANAGE_USERS,
+      MODIFY_ALL_DATA]` are data, checked by core-authz's record gate and by the stage 1a hook
+      `collection-permission` that every collection shares (spec 08 §9 item 7). R15's detail is
+      now the gateway text of every collection: `Insufficient permissions for <create|edit|delete>
+      on users`.
+    - The record gate reads the caller through `Authenticator::tenant` and the principal read in
+      the request's transaction, so a `tid`-only assertion is anonymous there and answers `401`.
+    - The anonymous `/api/tenants` view is two static routes in core-authz (spec 08 §9 item 9).
+    - `atomic_operations_check_the_permission` waits for atomic operations
+      (`core.query.atomic-operations`, a later row); `every_write_path_checks_the_permission`
+      proves the stage runs in the pipeline itself, so every write path inherits it.
