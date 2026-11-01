@@ -8,7 +8,10 @@
  * Deleting a record publishes `record.deleted` for every record a MASTER_DETAIL cascade deletes
  * with it (recursively, once each), and clears LOOKUP references to it through the engine: each
  * referencing record gets a new `updatedAt` and a `record.updated` event. Today the database
- * cascades silently.
+ * cascades silently. (review 2026-11-01, finding 10) LOOKUP references to a cascaded child are
+ * cleared the same way. A cascaded `record.deleted` carries the deleted record as `data` and a
+ * null `previousData` (spec 05 R7, finding 11). The cascade limit (`409 CASCADE_TOO_LARGE`) is
+ * a kn-core integration test: a black-box case would need more than 10000 records.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
@@ -127,7 +130,9 @@ test('a parent delete publishes one event per cascaded child', async ({ request 
     const events = eventsFor(childEvents, id);
     expect(events, `events of ${label}`).toHaveLength(1);
     expect(events[0].body.eventType).toBe('record.deleted');
-    expect(dataOf(events[0], 'previousData').label).toBe(label);
+    // Spec 05 R7 (review 2026-11-01, finding 11): `data` is the deleted record.
+    expect(dataOf(events[0], 'data').label).toBe(label);
+    expect(payloadOf(events[0]).previousData).toBeNull();
   }
   expect(eventsFor(childEvents, c3)).toHaveLength(0);
 
@@ -187,4 +192,51 @@ test('a cleared lookup publishes record.updated', async ({ request }) => {
   expect(attributes.target).toBeNull();
   expect(String(attributes.updatedAt)).not.toBe(updatedBefore);
   expect(isRecord(after.body.data) ? after.body.data.id : undefined).toBe(r1);
+});
+
+test('a lookup to a cascaded child is cleared with an event', async ({ request }) => {
+  // C22, Q12 (review 2026-11-01, finding 10): a LOOKUP to a record the cascade deletes is
+  // cleared through the engine like a LOOKUP to the deleted record itself.
+  const prefix = uniqueName('acc_p108e');
+  const parents = await makeCollection(request, `${prefix}_parents`, [{ name: 'label', type: 'STRING' }]);
+  const children = await makeCollection(request, `${prefix}_children`, [
+    { name: 'parent', type: 'MASTER_DETAIL', target: parents.id },
+    { name: 'label', type: 'STRING' },
+  ]);
+  const refs = await makeCollection(request, `${prefix}_refs`, [
+    { name: 'target', type: 'LOOKUP', target: children.id },
+    { name: 'label', type: 'STRING' },
+  ]);
+
+  const doomed = await create(request, parents, { label: 'doomed' });
+  const kept = await create(request, parents, { label: 'kept' });
+  const c1 = await create(request, children, { parent: doomed, label: 'c1' });
+  const c2 = await create(request, children, { parent: kept, label: 'c2' });
+  const r1 = await create(request, refs, { target: c1, label: 'r1' });
+  const r2 = await create(request, refs, { target: c2, label: 'r2' });
+  const start = await seqAfter(RECORDS_STREAM, recordFilter(refs.name), 1, r2);
+
+  const deleted = await call(request, tenantA, 'DELETE', `/api/${parents.name}/${doomed}`);
+  expect(deleted.status, JSON.stringify(deleted.body)).toBe(204);
+
+  const childEvents = await eventsOf(children, start, 1);
+  expect(childEvents.map(changeTypeOf)).toEqual(['DELETED']);
+  expect(payloadOf(childEvents[0]).recordId).toBe(c1);
+
+  // r1 pointed at the cascaded child: cleared, with one record.updated. r2 points at a kept
+  // child: no event.
+  const refEvents = await eventsOf(refs, start, 1);
+  expect(refEvents.map(changeTypeOf)).toEqual(['UPDATED']);
+  const events = eventsFor(refEvents, r1);
+  expect(events, 'events of r1').toHaveLength(1);
+  expect(events[0].body.eventType).toBe('record.updated');
+  expect(dataOf(events[0], 'data').target ?? null).toBeNull();
+  expect(dataOf(events[0], 'previousData').target).toBe(c1);
+  expect(eventsFor(refEvents, r2)).toHaveLength(0);
+
+  const after = await call(request, tenantA, 'GET', `/api/${refs.name}/${r1}`);
+  expect(after.status).toBe(200);
+  expect(resourceOf(after).attributes.target).toBeNull();
+  const untouched = await call(request, tenantA, 'GET', `/api/${refs.name}/${r2}`);
+  expect(resourceOf(untouched).attributes.target).toBe(c2);
 });

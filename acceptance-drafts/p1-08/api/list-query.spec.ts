@@ -15,12 +15,16 @@
  *
  * Sorts use `slug`, `score` and `active` only, whose order no collation changes, and never sort
  * a null (PostgreSQL puts nulls first in a descending sort). A filter without `sort` answers in
- * creation order (R11), so the expected labels below are in seed order.
+ * creation order (R11), so the expected labels below are in seed order. One case (review
+ * 2026-11-01, finding 4) checks the pinned collation itself on a collection of its own.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   call,
+  createRecord,
   createRecordFixture,
+  createUserCollection,
+  deleteCollection,
   deleteRecordFixture,
   expectError,
   HTTP_SLICES,
@@ -151,8 +155,10 @@ test.describe('P1.08 list query', () => {
     const smallest = await list(request, 'page[size]=0');
     expect(metaOf(smallest).pageSize).toBe(1);
     expect(resourcesOf(smallest)).toHaveLength(1);
+  });
 
-    // A page past the end is empty, not an error.
+  test('page number past the end is empty', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 19: an empty page, not an error (R9).
     const past = await list(request, 'page[number]=9&page[size]=2');
     expect(past.body.data).toEqual([]);
     expect(metaOf(past)).toMatchObject({ currentPage: 9, totalCount: 4 });
@@ -246,6 +252,15 @@ test.describe('P1.08 list query', () => {
     expect(await labels(request, 'filter[opened][isnull]=false')).toEqual(['acme', 'gamma', 'acmelabs']);
   });
 
+  test('isnull takes 0 and booleans in any case', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 6 (C13): `0` means false, and true and false match in any
+    // case. `1` is not here: today it means "is not null", on Kelta Next "is null"
+    // (kn/api/list-query.spec.ts).
+    expect(await labels(request, 'filter[score][isnull]=0')).toEqual(['acme', 'gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[score][isnull]=TRUE')).toEqual(['beta']);
+    expect(await labels(request, 'filter[score][isnull]=False')).toEqual(['acme', 'gamma', 'acmelabs']);
+  });
+
   test('in takes commas and repeats', CONTRACT, async ({ request }) => {
     expect(await labels(request, 'filter[slug][in]=acme,gamma')).toEqual(['acme', 'gamma']);
     expect(await labels(request, 'filter[slug][in]=acme&filter[slug][in]=beta')).toEqual(['acme', 'beta']);
@@ -296,6 +311,55 @@ test.describe('P1.08 list query', () => {
     expect(await labels(request, 'filter[opened][gte]=2026-02-01')).toEqual(['gamma', 'acmelabs']);
     expect(await labels(request, 'filter[opened][lt]=2026-02-01')).toEqual(['acme']);
     expect(await labels(request, 'sort=opened&filter[opened][isnull]=false')).toEqual(['acme', 'acmelabs', 'gamma']);
+  });
+
+  test('date-only value on a date-time filter', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 1 (R17): a date-time filter takes an instant, a local
+    // date-time with or without seconds (UTC) or a date (start of that day, UTC), trimmed.
+    // The fixture was created after 2026-01-01.
+    const all = ['acme', 'beta', 'gamma', 'acmelabs'];
+    expect(await labels(request, 'filter[createdAt][gte]=2026-01-01')).toEqual(all);
+    expect(await labels(request, 'filter[createdAt][lt]=2000-01-01')).toEqual([]);
+    expect(await labels(request, 'filter[createdAt][gte]=2026-01-01T00:00')).toEqual(all);
+    expect(await labels(request, 'filter[createdAt][gte]=2026-01-01T00:00:00')).toEqual(all);
+    expect(await labels(request, 'filter[createdAt][gte]=%202026-01-01%20')).toEqual(all);
+    // A date filter takes an instant as its UTC date.
+    expect(await labels(request, 'filter[opened][eq]=2026-03-01T00:00:00Z')).toEqual(['gamma']);
+  });
+
+  test('a non-UUID id or reference value matches nothing', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 5 (R17): no 400, as today; `in` drops such values.
+    expect(await labels(request, 'filter[id][eq]=not-a-uuid')).toEqual([]);
+    expect(await labels(request, 'filter[region][eq]=not-a-uuid')).toEqual([]);
+    expect(await labels(request, `filter[id][in]=not-a-uuid,${seed.acme.id}`)).toEqual(['acme']);
+    expect(await labels(request, 'filter[region][in]=not-a-uuid')).toEqual([]);
+    // neq matches every row that has a value.
+    expect(await labels(request, 'filter[region][neq]=not-a-uuid')).toEqual(['acme', 'gamma']);
+  });
+
+  test('text sorts and compares in the pinned collation', CONTRACT, async ({ request }) => {
+    // Review 2026-11-01, finding 4 (R12, X10): text sorts and compares byte-wise (collation C),
+    // so upper case sorts before lower case and an accented letter after every ASCII letter.
+    const words = await createUserCollection(request, tenantA, uniqueName('acc_p108c'), [
+      { name: 'label', type: 'STRING' },
+    ]);
+    try {
+      for (const label of ['apple', 'Banana', 'banana', 'Éclair', 'eclair', 'Zebra']) {
+        await createRecord(request, tenantA, words.name, { label });
+      }
+      const sorted = async (query: string): Promise<unknown[]> => {
+        const reply = await call(request, tenantA, 'GET', `/api/${words.name}?${query}`);
+        expect(reply.status, `?${query}: ${show(reply)}`).toBe(200);
+        return resourcesOf(reply).map((row) => row.attributes.label);
+      };
+      expect(await sorted('sort=label')).toEqual(['Banana', 'Zebra', 'apple', 'banana', 'eclair', 'Éclair']);
+      expect(await sorted('sort=-label')).toEqual(['Éclair', 'eclair', 'banana', 'apple', 'Zebra', 'Banana']);
+      expect(await sorted('sort=label&filter[label][gt]=Zebra')).toEqual(['apple', 'banana', 'eclair', 'Éclair']);
+      expect(await sorted('sort=label&filter[label][lt]=a')).toEqual(['Banana', 'Zebra']);
+      expect(await sorted(`sort=label&filter[label][gte]=${encodeURIComponent('É')}`)).toEqual(['Éclair']);
+    } finally {
+      await deleteCollection(request, tenantA, words.id);
+    }
   });
 
   test('sparse fieldsets', CONTRACT, async ({ request }) => {

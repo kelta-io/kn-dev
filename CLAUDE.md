@@ -188,7 +188,8 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   postgres image runs it once as the superuser. It creates the database and role contract of
   spec p1/02 (kn-core `docs/schema.md`): `kn_platform` (NOLOGIN, BYPASSRLS), the app role
   `kn_app` (LOGIN, NOINHERIT, member of `kn_platform`) and the database `kelta_next` owned by
-  `kn_platform`. A change to it needs `docker compose down -v`. Never create roles in a migration.
+  `kn_platform`, with collation and ctype `C` (spec p1/08 X10: text sorts byte-wise, as in
+  production). A change to it needs `docker compose down -v`. Never create roles in a migration.
 - **`nats`**: JetStream on the `nats-data` volume, healthy once JetStream answers
   (`/healthz?js-enabled-only=true` on the monitor port 8222, not published).
 - **`kn-migrate`**: a one-shot service running `kn migrate` with only `DATABASE_URL`,
