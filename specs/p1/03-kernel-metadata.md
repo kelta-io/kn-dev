@@ -22,7 +22,8 @@ table's mapping from today's tables (Tables below), which the Phase 7 converter 
 
 ## 1. Scope
 
-Inventory rows: `core.metadata.system-collections-package`, `core.metadata.field-types`.
+Inventory rows: `core.metadata.system-collections-package`, `core.metadata.field-types`,
+`core.metadata.history` (Q13).
 
 This slice gives kn-core its metamodel and the framework every system collection gets for free.
 It delivers:
@@ -630,7 +631,7 @@ only when its package version ships it.
 | C19 | Delivery handling is idempotent by `eventId`. | no | The local echo and the NATS delivery both arrive |
 | C20 | Provenance for every package-applied record, with the apply rule above: unedited `CREATED` rows are updated on upgrade; edited, adopted and tenant-deleted rows are never written or re-created; nothing is deleted on upgrade. Today a module upgrade never updates even an unedited row (import with `ConflictMode.SKIP`, `W/module/ModuleMetadataProvisioner.java:186-190`) and re-creates a row the tenant deleted: an absent row plans `CREATE` even when provenance owns it (`:260-261`), and today's core seeds (the seven profiles and the rest of `MIG/V1__baseline.sql`'s seed rows) have no provenance at all (revised 2026-11-01). | yes (after a kn upgrade, unedited core records get new content) | ROADMAP contract item 8 and module protocol v2 |
 | C21 | Validator hooks and `ConfigChanged` handlers are bound to collection names explicitly in `main()`; a `ConfigChanged` handler may also bind to a declared platform resource (review 2026-11-01). Startup refuses a name that is neither. There is no switch that turns the hook registry off. Today hooks are Spring beans keyed by unchecked strings (`W/service/AuditBeforeSaveHook.java:50`, `:67` name `groups` and `governor-limits`, which match no collection), and `kelta.flow.enabled=false` removes the whole hook registry, every platform guard included (`W/config/FlowConfig.java:63-85`, `W/config/BeforeSaveHookRegistrar.java:30`, `:44-50`). | no | Rule 6 |
-| C22 | On a tenant-scoped system collection, a body `tenantId` other than the bound tenant answers `400` `systemMaintained` at `/data/attributes/tenantId`; the same value is accepted. Today atomic operations already refuse it (`RC/router/AtomicOperationExecutor.java:137-141`), but the router keeps a caller-supplied `tenantId` (`RC/router/RecordWritePipeline.java:113-114`, `RC/router/RecordTenantScope.java:264-269`, `GOLDEN/create_system_explicit_tenant.json`), hooks run under that tenant (`RC/query/DefaultQueryEngine.java:872-885`), and only RLS stops the insert. | yes (`400` instead of a storage error); `GOLDEN/create_system_explicit_tenant.json` inverts | Tenant isolation by type (rule 4) |
+| C22 | On a tenant-scoped system collection, a body `tenantId` other than the bound tenant answers `400` `systemMaintained` at `/data/attributes/tenantId`; the same value is accepted. (follow-up 2026-11-01) At the inventory's reference SHA today already does this for single writes and atomic operations (`RC/router/AtomicOperationExecutor.java:137-141`; `GOLDEN/create_system_foreign_tenant.json`, `patch_system_foreign_tenant.json` answer `400`, `create_system_matching_tenant.json` answers `201`). The row stays because Kelta Next refuses it in the kernel, before any hook runs, instead of in the router. | no | Tenant isolation by type (rule 4) |
 | C23 | `collections.systemCollection` is system-maintained: an API write that sets it answers `400` `systemMaintained`. An API write to a system definition row (a `collections` or `fields` row with `systemCollection = true`) answers `403` `FORBIDDEN` (Q9). Today nothing refuses the flag, and the reserved-name check is skipped when the body says `systemCollection: true` (`W/listener/ReservedCollectionNameHook.java:63-66`). | yes | Packages own system definitions |
 | C24 | A user collection may not take the name of a system collection (kernel, core package or a module installed for the tenant): `400` `RESERVED_COLLECTION_NAME`, enforced by slice 07 with this slice's registry. Today only gateway static segments are reserved (`W/interceptor/GatewayStaticRoutes.java:35-47`, `W/listener/ReservedCollectionNameHook.java:67-73`). | yes | One name, one collection per tenant |
 | C25 | New record ids are UUIDv7 in the same 36-character form. Today they are random v4 (`RC/query/DefaultQueryEngine.java:278`). | no (ids are opaque) | kn-dev code conventions |
@@ -709,11 +710,12 @@ decisions of the cross-check of specs 03–05. The body above already follows th
   `Outbox` port with an in-memory test implementation, and the cross-pod drafts wait for 05.
   (revised 2026-11-01) The order also fixes migration numbers: this slice's migration is head
   + 1 when it lands, whichever slice landed before it.
-- **Q2. What ships in the Phase 1 core package?** *Recommendation:* the kernel plus the
-  collections whose inventory row is Phase 1: `migration-runs` and `migration-steps`. Every
+- **Q2. What ships in the Phase 1 core package?** *Recommendation:* the kernel only. Every
   other core-package file lands with its owning slice, together with the migration that
-  creates its table (revised 2026-11-01): `migration-runs` and `migration-steps` ship with
-  slice 07, which owns their row. A collection the shell needs earlier
+  creates its table (revised 2026-11-01). (follow-up 2026-11-01) `migration-runs` and
+  `migration-steps` do not ship in Phase 1: their row `core.storage.schema-migrations` is
+  `later` (no plan run in 30 days; DDL reconcile, `core.storage.physical-ddl`, covers field
+  changes). A collection the shell needs earlier
   (slice 11) may ship with `readOnly: true` until its slice lands. A format-coverage test
   converts all 95 reference definitions (a JSON dump generated at the SHA and checked in) and
   round-trips them through the schema, without shipping them. (revised 2026-11-01) The
@@ -1011,7 +1013,7 @@ checked into kn-core `tests/fixtures/reference-definitions.json`.
 | C20 | `package-rows.sh › core records have provenance rows` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
 | C21 | `kn_core::wiring::tests::startup_refuses_unknown_binding`, `::binding_accepts_declared_platform_resource` (review 2026-11-01) + `insta` snapshot of every hook and handler binding | kn-core unit |
 | C22 | `system-collections.spec.ts › a foreign tenantId is refused` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
-| C22 | `GOLDEN/create_system_explicit_tenant.json`, new-stack expectation `400` | slice 08 golden replay |
+| C22 | `GOLDEN/create_system_foreign_tenant.json`, `patch_system_foreign_tenant.json` (`400`), `create_system_matching_tenant.json` (`201`) | slice 08 golden replay |
 | C23 | `system-collections.spec.ts › systemCollection cannot be set through the API`, `› system definition rows refuse API writes` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C24 | `system-collections.spec.ts › a user collection cannot take a system collection name` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
 | C25 | `core_metadata::pipeline::tests::new_ids_are_uuid_v7` | kn-core unit |

@@ -116,7 +116,9 @@ from this.
      tenant can exist (Rule 3).
    - Server-only fields are a `Secret<T>` with no `Serialize` impl.
    - No reflection, conditional beans or native-image hints: explicit wiring in `main()`, one
-     typed **bootstrap** config struct (DB and NATS URLs, master keys) validated at startup
+     typed **bootstrap** config struct validated at startup (only values needed before the
+     settings service is reachable, values that cannot change while running, and secrets needed
+     to reach the vault; spec p1/04 Q14)
      (missing required value = refuse to start); every other knob is a runtime setting.
    - One explicit axum `Router` per service with a route-table snapshot test; edge routes come
      from the registry, never a hand-kept list.

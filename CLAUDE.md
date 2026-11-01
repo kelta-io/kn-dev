@@ -71,9 +71,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 5. **Secrets are `Secret<T>`.** Server-only values (ciphertext, credential hashes, tokens) use a
    type with no `Serialize` impl. Secrets are credentials in the vault, never settings.
 6. **No runtime magic.** No reflection, no conditional wiring, no native-image hints. Wiring is
-   explicit in `main()`. One typed bootstrap config struct (DB URL, NATS URL, master keys) is
-   validated at startup; a missing required value refuses to start. Every other knob is a
-   runtime setting.
+   explicit in `main()`. One typed bootstrap config struct is validated at startup; a missing
+   required value refuses to start. It holds only values needed before the settings service is
+   reachable, values that cannot change while running, and secrets needed to reach the vault
+   (spec p1/04 Q14). Every other knob is a runtime setting.
 7. **One explicit router per service** with a route-table snapshot test. Edge routes come from
    the registry, never a hand-kept list.
 8. **Every remote call has an enforced timeout**, and every event goes through the
