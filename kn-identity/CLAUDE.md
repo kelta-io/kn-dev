@@ -31,6 +31,8 @@ minutes after creating it that auto-merge is still off.
 | `pages`, `templates/` | the seeded sign-in, claim and message pages (autoescaped) and their security headers | p1/09a → Security headers |
 | `crates/kn-identity-admin` | `kn bootstrap` (`bootstrap::main`/`run`) and `kn identity-client-secret` (`clients::main`/`set_secret`); only kn-dev's `kn` links it, through `kn/src/identity_commands.rs`, which only parses arguments | p1/09a → Bootstrap, Clients |
 | `docs/asvs.json`, `crates/asvs-map` | the OWASP ASVS 5.0.0 L2 map (every id of Q15's chapters → tests, files, planned or not applicable) and its check: tests only, run by `ci / Quality Gate` | p1/09a Q15; `.claude/docs/asvs.md` |
+| `crates/kn-identity-conformance` | test only, never deployed: the OpenID conformance harness `kn-identity-conformance` (`migrate`, `bootstrap`, `seed-clients`, `client-secret`, `serve`: core and identity in one process behind `edge`, a TLS test edge signing `Kn-Assertion` with a per-process `TestSigner`) | p1/09a Q2 |
+| `conformance/` | `run.sh` (the whole run on a throwaway Docker network), `pins.env` (every image and the suite's runner commit), the suite's `clients.json`, `plan-config.json` and `expected-skips.json`, `summarize.py` (the gate); `.github/workflows/conformance.yml` runs it nightly and on demand | p1/09a Q2 |
 
 Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords.md`,
 `claim-links.md`, `kv.md`, `secrets.md`, `asvs.md`, `conformance.md`.
@@ -88,6 +90,12 @@ Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords
   conventions of kn-core `docs/schema.md` (tenant tables: `tenant_id`, `tenant_isolation`, RLS
   forced). Never edit an applied file.
 
+- **Keep the conformance job true.** A change to discovery, `authorize`, the sign-in page's
+  field ids or texts, `token` or `userinfo` runs `conformance/run.sh` locally (below) or the
+  workflow by hand, and updates `conformance/` and `.claude/docs/conformance.md` with it. A new
+  expected skip names its reason; a FAILURE or WARNING is fixed, or listed as expected only with
+  Craig's approval.
+
 ## Test commands
 
 ```bash
@@ -100,13 +108,21 @@ cargo deny check
 ~/GitHub/kn-dev/scripts/test-db.sh down
 ```
 
+OpenID conformance (Docker, git, openssl, python3; about 3 minutes; output in `conformance-out/`):
+
+```bash
+cargo build --locked -p kn-identity-conformance
+conformance/run.sh target/debug/kn-identity-conformance conformance-out
+```
+
 The NATS tests (`it::provisions_identity_buckets`, `it::nats_kv_*`, `it::sweep_runs_at_start_*`)
 start their own NATS 2.11 container through `kn_nats::testing::NatsServer` (Docker). CI runs the
-org template with `postgres: true` and `nats: true`.
+org template with `postgres: true` and `nats: true`. `conformance.yml` runs the OpenID
+conformance plans nightly and on demand (not a required check; `.claude/docs/conformance.md`).
 
 ## Dependencies
 
 kn-sdk-rust and kn-core are private git dependencies pinned by tag in the workspace
-`Cargo.toml` (kn-sdk-rust `v0.8.1`, kn-core `v0.10.0`). CI reads them with the deploy keys in
+`Cargo.toml` (kn-sdk-rust `v0.8.1`, kn-core `v0.11.0`). CI reads them with the deploy keys in
 the `KN_DEPLOY_KEYS` secret (read-only keys titled `kn-identity-ci` on each). kn-dev's `kn` pins
 this repo by tag and reads it with its own deploy key.

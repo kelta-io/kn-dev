@@ -10,5 +10,7 @@ commands. A security repo: every change needs a human review.
   the all-in-one `kn` binary in kn-dev.
 - `crates/asvs-map`: the `asvs-map` check of `docs/asvs.json`, the OWASP ASVS 5.0.0 level 2
   map (tests only).
+- `crates/kn-identity-conformance` and `conformance/`: test only. The OpenID Foundation
+  conformance harness and its nightly job (`.github/workflows/conformance.yml`); never deployed.
 
 Agent guide and test commands: [`CLAUDE.md`](CLAUDE.md). Deep dives: [`.claude/docs/`](.claude/docs/).
