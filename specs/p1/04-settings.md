@@ -219,7 +219,8 @@ table below), except that step 6 reports every failing schema keyword in one res
 4. The caller holds the permission for the scope (read and write API contract). The body is
    not read before this check (R2).
 5. (revised 2026-11-01) The scope id exists: the tier code names a `tier` row (codes are
-   stored upper case); the profile or user belongs to the caller's tenant (the composite
+   stored upper case; a code in the path or body is upper-cased before the lookup, so
+   `/tiers/professional` names `PROFESSIONAL`, follow-up 2026-11-01); the profile or user belongs to the caller's tenant (the composite
    foreign key backs this check, Q26).
 6. The value is at most `settings.value-max-bytes` bytes, then passes the schema.
 7. (revised 2026-11-01) The write and its `ConfigChanged` outbox row commit in one
@@ -497,29 +498,30 @@ Read document (`GET /api/admin/settings/query.page-size.default?profileId=…`):
 scopes, in resolution order, then the default. Scopes the context has no id for (no `userId`
 given) are left out.
 
-Errors (envelope as slice 08 defines it; `meta.requestId` on every error):
+Errors (envelope as slice 08 defines it; `meta.requestId` on every error). (follow-up 2026-11-01)
+A validation failure has the record API's field-error shape (spec 03 R10): `code` is the
+constraint, title `Validation Error`; there is no `meta.constraint`. One renderer serves both.
 
-| Case | Status | `code` | `source` | `meta.constraint` |
-|---|---|---|---|---|
-| not signed in | 401 | `UNAUTHORIZED` | — | — |
-| unknown key; on `/api/me/settings` a key that is not `client` (and, for a write, not `userEditable` or without the `user` scope); on `/api/admin/settings` a `platform`-exposure key for anyone but a platform admin | 404 | `NOT_FOUND` | `parameter: key` | — |
-| scope not in `allowedScopes` | 400 | `SCOPE_NOT_ALLOWED` (new) | `parameter: scope` | — |
-| tier code that names no `tier` row (revised 2026-11-01) | 400 | `VALIDATION_FAILED` | `parameter: tier` | `enum` |
-| profile or user not in the caller's tenant | 404 | `NOT_FOUND` | `parameter: profileId` / `userId` | — |
-| caller lacks the permission | 403 | `FORBIDDEN` | — | — |
-| body is not a JSON:API document with `attributes.value` | 400 | `INVALID_PAYLOAD` | — | — |
-| value larger than `settings.value-max-bytes` | 400 | `VALIDATION_FAILED` | `pointer: /data/attributes/value` | `maxBytes` (new) |
-| value fails the schema (one error per failing keyword) | 400 | `VALIDATION_FAILED` | `pointer: /data/attributes/value` + the instance location | see below |
-| generic CRUD on `setting-values` with scope `platform` or `tier` (revised 2026-11-01: was 403 for anyone but a platform admin) | 400 | `VALIDATION_FAILED` | `pointer: /data/attributes/scope` | `enum` |
+| Case | Status | `code` | `source` |
+|---|---|---|---|
+| not signed in | 401 | `UNAUTHORIZED` | — |
+| unknown key; on `/api/me/settings` a key that is not `client` (and, for a write, not `userEditable` or without the `user` scope); on `/api/admin/settings` a `platform`-exposure key for anyone but a platform admin | 404 | `NOT_FOUND` | `parameter: key` |
+| scope not in `allowedScopes` | 400 | `SCOPE_NOT_ALLOWED` (new) | `parameter: scope` |
+| tier code that names no `tier` row (revised 2026-11-01) | 400 | `enum` | `parameter: tier` |
+| profile or user not in the caller's tenant | 404 | `NOT_FOUND` | `parameter: profileId` / `userId` |
+| caller lacks the permission | 403 | `FORBIDDEN` | — |
+| body is not a JSON:API document with `attributes.value` | 400 | `INVALID_PAYLOAD` | — |
+| value larger than `settings.value-max-bytes` | 400 | `maxBytes` (new) | `pointer: /data/attributes/value` |
+| value fails the schema (one error per failing keyword) | 400 | the constraint, see below | `pointer: /data/attributes/value` + the instance location |
+| generic CRUD on `setting-values` with scope `platform` or `tier` (revised 2026-11-01: was 403 for anyone but a platform admin) | 400 | `enum` | `pointer: /data/attributes/scope` |
 
-Schema keyword → `meta.constraint`: `type` → `type`, or `nullable` when the value is `null`;
+Schema keyword → constraint `code`: `type` → `type`, or `nullable` when the value is `null`;
 `enum`, `const` → `enum`; `minimum`, `exclusiveMinimum` → `minValue`; `maximum`,
 `exclusiveMaximum` → `maxValue`; `minLength`, `maxLength`, `pattern` → the same name; `format`,
 `multipleOf`, `required`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems` → the same
 name (new constraint values). `meta.setting` carries the key. Example: a value `"abc"` for an
-integer setting gives pointer `/data/attributes/value`, constraint `type`; an item `5` in an array
-setting whose items need minimum 10 gives pointer `/data/attributes/value/2`, constraint
-`minValue`.
+integer setting gives pointer `/data/attributes/value`, code `type`; an item `5` in an array
+setting whose items need minimum 10 gives pointer `/data/attributes/value/2`, code `minValue`.
 
 ### Internal layers endpoint and the `kn-settings` client
 
@@ -636,7 +638,7 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
 |---|---|---|---|
 | C1 | Every configuration property becomes a bootstrap value, a setting, a credential, a module-owned setting or credential, or nothing, as Appendix A lists. | Operators: yes (environment variables go away; values move to the settings API). Clients: no | kn rules 1 and 6; ROADMAP → Unified settings |
 | C2 | One precedence chain for every setting: user → profile → tenant → tier → platform → default, narrowed per definition. A value replaces the whole value below it; nothing merges. | yes: new scopes (profile, user, platform values in the database) | Today each feature has its own two-level fallback (R7) |
-| C3 | Only defined keys can hold values. An unknown key answers `404`. A value is validated against the definition's JSON Schema; failures answer `400` `VALIDATION_FAILED` with a pointer and a constraint. Today `tenant.settings` accepts any JSON. | yes | A free-form bag has no schema, no per-key permission and no editor (`RC/model/system/CoreSystemCollections.java:42-43`) |
+| C3 | Only defined keys can hold values. An unknown key answers `404`. A value is validated against the definition's JSON Schema; failures answer `400` with a pointer, and `code` is the constraint (spec 03 R10). Today `tenant.settings` accepts any JSON. | yes | A free-form bag has no schema, no per-key permission and no editor (`RC/model/system/CoreSystemCollections.java:42-43`) |
 | C4 | A value at a scope the definition does not allow answers `400` `SCOPE_NOT_ALLOWED`. | yes (new error code) | Allowed scopes are part of each definition (ROADMAP → Unified settings) |
 | C5 | Write permission is per definition: `writePermission` (default `CUSTOMIZE_APPLICATION`) for tenant and profile values, plus the platform-admin grant when `protected`, `MANAGE_USERS` for other users' values, the platform-admin grant for tier and platform values (revised 2026-11-01: the grant is whatever slice 06 defines, Q2, Q23; it is no longer "a user of the system tenant"). Today a write of `tenant.settings` through `/api/tenants/{id}` needs `MANAGE_TENANTS`, so a tenant's own admin cannot set its map token; only the portal-auth endpoint has its own gate, `MANAGE_USERS` (`W/controller/PortalAuthSettingsController.java:48`). `identity.direct-login.enabled` has platform scope only (Q20). | yes | `G/authz/RouteAuthorizationFilter.java:328-339`; the map page says "tenant admins" but demands `MANAGE_TENANTS` (`UI/App.tsx:1245-1256`) |
 | C6 | New read API: `/api/me/settings` (effective `client` values for the caller) and `/api/admin/settings` (definition, effective value, source and chain). | yes (new endpoints) | The roadmap asks for "GET effective value + where it came from" |
@@ -653,7 +655,7 @@ above the HTTP maximum) are not schema rules: the consumer clamps.
 | C17 | Platform operational knobs become live platform settings: database timeouts (slice 02 Q4; revised 2026-11-01, was Q5 in its first draft), shutdown and health timings (slice 01 Q4), the log filter (slice 01 Q8), the trace sample ratio, the pool acquire timeout, pagination clamps. Values that cannot change live (pool sizes, listen port, addresses needed to reach core) stay bootstrap. | Operators: yes | kn rule 6; `restartRequired` is always false |
 | C18 | Map settings work: `ui.map.access-token` and `ui.map.style` are `client` settings the map component reads (Phase 2). Today the saved `map.*` values are never read; the component uses build-time variables only. | yes (from Phase 2) | `kelta-web/packages/components/src/detail/AddressMap.tsx:86-92`; no caller passes `mapboxToken` |
 | C19 | A value is at most `settings.value-max-bytes` (64 KiB) as compact JSON. Today `tenant.settings` has no size limit. | yes | Snapshots are held in memory |
-| C20 | (revised 2026-11-01) No API writes definitions: they come only from packages, through `migrate`, and there is no `/api/setting-definitions` route (Q27); `/api/admin/settings` items carry each definition. Generic CRUD on `setting-values` holds only tenant, profile and user values: a `platform` or `tier` scope answers `400` `VALIDATION_FAILED` (constraint `enum`). Platform and tier values are written only through `/api/admin/settings/{key}/platform` and `/tiers/{tier}`, by a platform admin. | yes | Definitions come from packages (provenance); platform and tier values are platform data (spec 02 C12) and apply to every tenant |
+| C20 | (revised 2026-11-01) No API writes definitions: they come only from packages, through `migrate`, and there is no `/api/setting-definitions` route (Q27); `/api/admin/settings` items carry each definition. Generic CRUD on `setting-values` holds only tenant, profile and user values: a `platform` or `tier` scope answers `400` code `enum`. Platform and tier values are written only through `/api/admin/settings/{key}/platform` and `/tiers/{tier}`, by a platform admin. | yes | Definitions come from packages (provenance); platform and tier values are platform data (spec 02 C12) and apply to every tenant |
 | C21 | kn-edge and kn-identity load settings through `/internal/settings/layers` and resolve with the shared `kn-settings` crate; modules receive resolved values per invocation (Phase 4). | no | One resolver; no database access to core tables outside core |
 | C22 | (new 2026-11-01) Storage follows spec 02's conventions. Definitions, platform values, tier values and the tier list are platform tables (RLS on, no policy); tenant, profile and user values are a tenant table whose profile and user references are composite foreign keys (Q26); every id is a `uuid`. A tenant request never reads platform data from the database: it reads the registry, which core loads in a `PlatformTx` and replaces only in its `ConfigChanged` handler. Nothing belongs to a system tenant. | no | Spec 02 C8–C12, Q9; agent guide rules 3 and 4 |
 
@@ -840,7 +842,9 @@ decisions of the cross-check of specs 03–05. The body above already follows th
   slice adds no cross-tenant route. In Phase 1 the only protected setting with tenant scope is
   `db.tenant-tx.statement-timeout-ms`, which works at tier and platform level until then.
   (review 2026-11-01) Whichever process runs the bootstrap admin step, kn-identity writes no
-  core table until slice 09a decides (spec 05 Q4).
+  core table until slice 09a decides (spec 05 Q4). (follow-up 2026-11-01) A platform admin calls
+  `/api/admin/settings` through the URL of any tenant they are signed in to. The `platform` and
+  `tier` routes act on platform data in a `PlatformTx`, whatever the bound tenant is.
 - **Q24. How is a change to platform data broadcast?** (new 2026-11-01) Spec 03's revision
   makes every `ConfigChanged` name one tenant (no "all tenants" event); the first draft sent
   platform and tier changes under the system tenant's id. Emitting one event per tenant to
@@ -976,15 +980,16 @@ user value wait for those values (Q29).
 | C20 | (revised 2026-11-01) `settings-api.spec.ts › no setting-definitions route`, `› admin read carries the definition`, `› generic CRUD refuses platform and tier scopes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C21 | `core_settings::it::internal_layers_requires_internal_auth`, `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver) | kn-core integration; kn-sdk-rust integration |
 | C22 | (new 2026-11-01) spec 02's `check_catalog` on kn-core's schema (`kn_core::schema::tests::catalog_follows_conventions` covers the four tables); `core_settings::it::tenant_tx_reads_no_platform_setting_rows`, `::registry_loads_through_platform_tx`, `::profile_value_of_other_tenants_profile_fails_23503` (when profile values land, Q29) | kn-core integration |
-| C3 | (review 2026-11-01) metadata contract item 1 on `setting-values`: spec 03's generic validator cases (a violation is 400 `VALIDATION_FAILED` with `source.pointer`) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
+| C3 | (review 2026-11-01) metadata contract item 1 on `setting-values`: spec 03's generic validator cases (a violation is 400, `code` = the constraint, with `source.pointer`; spec 03 R10) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C20 | (review 2026-11-01) metadata contract item 2 on `setting-values`: spec 03's generic CRUD cases (list, read, create, update, delete as JSON:API) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C9 | (review 2026-11-01) metadata contract item 5 on `setting-values`: spec 03's history cases (`_history`, `_diff`, `_revert`; a write names its caller) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C10 | (review 2026-11-01) metadata contract item 6 on `setting-values`: spec 03's broadcast case (a write reaches every replica as one `ConfigChanged`) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 
 Totals (revised 2026-11-01; review 2026-11-01): 13 rules, 22 changes, 53 test-map rows. They
 name 42 black-box cases in `acceptance-drafts/p1-04/` (39 Playwright cases, 3 shell cases), all
-Kelta Next tests in `kn/platform/` and none `@contract`: 35 run from Phase 1 and the 7
-governor-limits cases from Phase 2. Four rows add the `setting-values` cases of the
+Kelta Next tests in `kn/platform/` and none `@contract`: 33 run from Phase 1; the 7
+governor-limits cases and the map-settings case run from Phase 2, and "member edits own user
+value" runs when profile and user values land (Q29) (follow-up 2026-11-01). Four rows add the `setting-values` cases of the
 `metadata-contract/` suite (items 1, 2, 5 and 6). The map also names 38 unit, integration,
 compile-fail and bench tests in the new repos. Every R and C row appears at least once.
 
@@ -1010,7 +1015,7 @@ kn-protocol:
   (spec 05 C27) on `kn.config.setting-definitions.changed`,
   `kn.config.setting-platform-values.changed` and `kn.config.tiers.changed`. The subject list
   in the event catalog gains all four.
-- `errors.yaml` (error catalog): new code `SCOPE_NOT_ALLOWED`; new `meta.constraint` values
+- `errors.yaml` (error catalog): new code `SCOPE_NOT_ALLOWED`; new constraint codes
   `maxBytes`, `format`, `multipleOf`, `required`, `additionalProperties`, `minItems`, `maxItems`,
   `uniqueItems`; `meta.setting`.
 - `packages/system-modules/kn-edge.settings.json`, `kn-identity.settings.json` (Q5).

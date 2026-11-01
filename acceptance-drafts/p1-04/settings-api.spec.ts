@@ -176,9 +176,9 @@ test.describe('settings API', () => {
     const operator = needPlatform();
     for (const tier of ['GOLD', 'FREEE']) {
       const result = await call(request, operator, 'PUT', scopePath(PAGE, 'tier', tier), valueBody(30));
-      const error = expectError(result, 400, 'VALIDATION_FAILED');
+      // The field-error shape of spec 03 R10: the code is the constraint.
+      const error = expectError(result, 400, 'enum');
       expect(error.source?.parameter).toBe('tier');
-      expect(error.meta?.constraint).toBe('enum');
     }
   });
 
@@ -379,7 +379,7 @@ test.describe('settings API', () => {
   });
 
   test('schema violation is 400 with pointer and constraint', async ({ request }) => {
-    // spec C3; schema keyword → meta.constraint map
+    // spec C3; schema keyword → constraint code map (spec 03 R10 shape)
     const cases: Array<{ key: string; value: unknown; constraints: string[] }> = [
       { key: PAGE, value: 'abc', constraints: ['type'] },
       { key: PAGE, value: 12.5, constraints: ['type'] },
@@ -394,9 +394,9 @@ test.describe('settings API', () => {
       const result = await call(request, admin, 'PUT', scopePath(item.key, 'tenant'), valueBody(item.value));
       expect(result.status, `${label}: ${JSON.stringify(result.body)}`).toBe(400);
       const errors = errorsOf(result);
-      expect(errors.map((error) => error.meta?.constraint).sort(), label).toEqual([...item.constraints].sort());
+      expect(errors.map((error) => error.code).sort(), label).toEqual([...item.constraints].sort());
       for (const error of errors) {
-        expect(error.code, label).toBe('VALIDATION_FAILED');
+        expect(error.title, label).toBe('Validation Error');
         expect(error.source?.pointer, label).toBe('/data/attributes/value');
         expect(error.meta?.setting, label).toBe(item.key);
         expect(typeof requestIdOf(error), `${label}: meta.requestId`).toBe('string');
@@ -410,8 +410,7 @@ test.describe('settings API', () => {
   test('null is refused when the schema forbids it', async ({ request }) => {
     // spec C13
     const result = await call(request, admin, 'PUT', scopePath(PAGE, 'tenant'), valueBody(null));
-    const error = expectError(result, 400, 'VALIDATION_FAILED');
-    expect(error.meta?.constraint).toBe('nullable');
+    expectError(result, 400, 'nullable');
     expect(chainEntry(await adminRead(request, admin, PAGE), 'tenant')?.set, 'nothing was stored').toBe(false);
   });
 
@@ -437,8 +436,7 @@ test.describe('settings API', () => {
     }
     const value = 'x'.repeat(limit + 1024);
     const result = await call(request, admin, 'PUT', scopePath(PAGE, 'tenant'), valueBody(value));
-    const error = expectError(result, 400, 'VALIDATION_FAILED');
-    expect(error.meta?.constraint).toBe('maxBytes');
+    const error = expectError(result, 400, 'maxBytes');
     expect(error.source?.pointer).toBe('/data/attributes/value');
     expect(errorsOf(result)).toHaveLength(1);
   });
@@ -535,9 +533,8 @@ test.describe('settings API', () => {
         const result = await call(request, caller, 'POST', '/api/setting-values', {
           data: { type: 'setting-values', attributes: { scope, key: PAGE, value: 25 } },
         });
-        const error = expectError(result, 400, 'VALIDATION_FAILED');
+        const error = expectError(result, 400, 'enum');
         expect(error.source?.pointer, `${caller.label} ${scope}`).toBe('/data/attributes/scope');
-        expect(error.meta?.constraint, `${caller.label} ${scope}`).toBe('enum');
       }
     }
     const rows = resourcesOf(await call(request, admin, 'GET', `/api/setting-values?filter[key][eq]=${PAGE}`));
