@@ -1,0 +1,1 @@
+var f=document.getElementById('token');var t=window.location.hash.slice(1);if(t){f.value=t;history.replaceState(null,'',window.location.pathname);}

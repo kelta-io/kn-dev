@@ -1,0 +1,23 @@
+---
+source: crates/kn-identity/src/routes.rs
+assertion_line: 59
+expression: "lines.join(\"\\n\")"
+---
+GET /actuator/health
+GET /actuator/health/liveness
+GET /actuator/health/readiness
+GET /actuator/info
+GET /{slug}/.well-known/openid-configuration
+GET /{slug}/.well-known/oauth-authorization-server
+GET /{slug}/oauth2/jwks
+GET /{slug}/oauth2/authorize
+POST /{slug}/oauth2/authorize
+GET /{slug}/login
+POST /{slug}/login
+POST /{slug}/oauth2/token
+GET /{slug}/userinfo
+POST /{slug}/userinfo
+POST /{slug}/auth/direct-login
+GET /{slug}/claim
+POST /{slug}/claim
+POST /{slug}/claim-links

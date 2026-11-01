@@ -1,0 +1,654 @@
+//! kn-identity's settings (spec p1/09a → Settings): the `identity.*` definitions of its package,
+//! compiled in as the fallback, and typed readers over `kn_settings`.
+//!
+//! The values come from core's `/internal/settings/layers` ([`kn_settings::HttpLayers`]). Core
+//! does not install a module package's definitions yet (spec 04 Q5, kn-core follow-up), so its
+//! registry can lack an `identity.*` key; every reader then answers the compiled default, never
+//! an error.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use kn_db::TenantId;
+use kn_nats::config::ConfigDelivery;
+use kn_settings::{Definition, Registry, Settings, SettingsError, View};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::clients::{self, Client};
+
+/// The package's definition file.
+pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
+/// The package manifest.
+pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
+/// The definitions' owner.
+pub const OWNER: &str = "module:kn-identity";
+/// The prefixes kn-identity reads from core's layers: its own keys, plus the service, cache and
+/// telemetry knobs every process reads (spec p1/04), and the config subscription's knobs.
+pub const PREFIXES: [&str; 7] = [
+    "identity.",
+    "platform.",
+    "service.",
+    "cache.",
+    "telemetry.",
+    "events.broadcast.",
+    "events.subscribe.",
+];
+
+/// `identity.clients`.
+pub const CLIENTS: &str = "identity.clients";
+/// `identity.cors.allowed-origins`.
+pub const CORS_ORIGINS: &str = "identity.cors.allowed-origins";
+/// `identity.direct-login.enabled`.
+pub const DIRECT_LOGIN_ENABLED: &str = "identity.direct-login.enabled";
+/// `identity.direct-login.client-id`.
+pub const DIRECT_LOGIN_CLIENT: &str = "identity.direct-login.client-id";
+/// `identity.authorize.pending-ttl-seconds`.
+pub const PENDING_TTL: &str = "identity.authorize.pending-ttl-seconds";
+/// `identity.authorize.max-request-bytes`.
+pub const MAX_REQUEST_BYTES: &str = "identity.authorize.max-request-bytes";
+/// `identity.authorize.max-parameter-bytes`.
+pub const MAX_PARAMETER_BYTES: &str = "identity.authorize.max-parameter-bytes";
+/// `identity.kv.timeout-ms`.
+pub const KV_TIMEOUT: &str = "identity.kv.timeout-ms";
+/// `identity.session.cookie-name`.
+pub const COOKIE_NAME: &str = "identity.session.cookie-name";
+/// `identity.session.cookie-same-site`.
+pub const COOKIE_SAME_SITE: &str = "identity.session.cookie-same-site";
+/// `identity.session.max-age-seconds`.
+pub const SESSION_MAX_AGE: &str = "identity.session.max-age-seconds";
+/// `identity.password.lockout-threshold`.
+pub const LOCKOUT_THRESHOLD: &str = "identity.password.lockout-threshold";
+/// `identity.password.lockout-duration-seconds`.
+pub const LOCKOUT_DURATION: &str = "identity.password.lockout-duration-seconds";
+/// `identity.password.min-length`.
+pub const MIN_LENGTH: &str = "identity.password.min-length";
+/// `identity.password.max-length`.
+pub const MAX_LENGTH: &str = "identity.password.max-length";
+/// `identity.password.dictionary-check`.
+pub const DICTIONARY_CHECK: &str = "identity.password.dictionary-check";
+/// `identity.password.personal-data-check`.
+pub const PERSONAL_DATA_CHECK: &str = "identity.password.personal-data-check";
+/// `identity.password.argon2`.
+pub const ARGON2: &str = "identity.password.argon2";
+/// `identity.password.hash-queue`.
+pub const HASH_QUEUE: &str = "identity.password.hash-queue";
+/// `identity.sign-in.min-failure-ms`.
+pub const MIN_FAILURE: &str = "identity.sign-in.min-failure-ms";
+/// `identity.claim-link.ttl-seconds`.
+pub const CLAIM_LINK_TTL: &str = "identity.claim-link.ttl-seconds";
+/// `identity.bootstrap.claim-link-ttl-minutes`.
+pub const BOOTSTRAP_LINK_TTL: &str = "identity.bootstrap.claim-link-ttl-minutes";
+/// `identity.core-call.timeout-ms`.
+pub const CORE_TIMEOUT: &str = "identity.core-call.timeout-ms";
+/// Core's `platform.ui-base-url` (X4 e): the claim page's "Continue to sign in" link.
+pub const UI_BASE_URL: &str = "platform.ui-base-url";
+
+#[derive(Deserialize)]
+struct DefinitionFile {
+    records: Vec<serde_json::Map<String, Value>>,
+}
+
+/// The package's definitions, owned by [`OWNER`]. The file is checked by this crate's tests, so
+/// a record that does not parse is left out here.
+pub fn definitions() -> Vec<Definition> {
+    let Ok(file) = serde_json::from_str::<DefinitionFile>(DEFINITIONS_JSON) else {
+        return Vec::new();
+    };
+    file.records
+        .into_iter()
+        .filter_map(|mut record| {
+            record.insert("owner".into(), Value::String(OWNER.into()));
+            serde_json::from_value(Value::Object(record)).ok()
+        })
+        .collect()
+}
+
+/// The registry of the compiled definitions: the fallback before the first load.
+pub fn fallback_registry() -> Registry {
+    Registry::fallback(definitions())
+}
+
+/// The argon2id parameters (`identity.password.argon2`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Argon2Params {
+    /// Memory in KiB.
+    pub memory_kib: u32,
+    /// Passes.
+    pub iterations: u32,
+    /// Lanes.
+    pub parallelism: u32,
+}
+
+impl Default for Argon2Params {
+    fn default() -> Self {
+        Self {
+            memory_kib: 19_456,
+            iterations: 2,
+            parallelism: 1,
+        }
+    }
+}
+
+/// The session cookie's `SameSite`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum SameSite {
+    /// `Lax`, the default.
+    Lax,
+    /// `Strict`.
+    Strict,
+}
+
+impl SameSite {
+    /// The attribute value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lax => "Lax",
+            Self::Strict => "Strict",
+        }
+    }
+}
+
+/// kn-identity's view of the settings.
+#[derive(Clone)]
+pub struct IdentitySettings {
+    settings: Settings,
+    compiled: Arc<Registry>,
+    observed: Arc<Mutex<Observed>>,
+}
+
+impl std::fmt::Debug for IdentitySettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentitySettings").finish_non_exhaustive()
+    }
+}
+
+/// What the last config delivery saw of the values whose changes are `security` lines.
+#[derive(Default)]
+struct Observed {
+    clients: Option<Value>,
+    direct_login: Option<bool>,
+}
+
+/// The effective values of one context (the platform, or one tenant).
+#[derive(Clone)]
+pub struct Values {
+    view: View,
+    compiled: Arc<Registry>,
+}
+
+impl Values {
+    /// The value of `key`: the effective value when core's registry knows the key and it
+    /// deserializes as `T`, else the compiled default. A key that is neither is a programming
+    /// error caught by the tests; it answers `T::default()`.
+    pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
+        if let Ok(value) = self.view.get::<T>(key) {
+            return value;
+        }
+        match self.compiled.definition(key) {
+            Some(definition) => serde_json::from_value(definition.default.clone()).unwrap_or_default(),
+            None => T::default(),
+        }
+    }
+
+    fn get_u64(&self, key: &str) -> u64 {
+        self.get::<u64>(key)
+    }
+
+    fn millis(&self, key: &str) -> Duration {
+        Duration::from_millis(self.get_u64(key))
+    }
+
+    /// `identity.kv.timeout-ms`.
+    pub fn kv_timeout(&self) -> Duration {
+        self.millis(KV_TIMEOUT)
+    }
+
+    /// `identity.core-call.timeout-ms`.
+    pub fn core_timeout(&self) -> Duration {
+        self.millis(CORE_TIMEOUT)
+    }
+
+    /// `identity.authorize.pending-ttl-seconds`.
+    pub fn pending_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(PENDING_TTL))
+    }
+
+    /// `identity.authorize.max-request-bytes`.
+    pub fn max_request_bytes(&self) -> usize {
+        usize::try_from(self.get_u64(MAX_REQUEST_BYTES)).unwrap_or(usize::MAX)
+    }
+
+    /// `identity.authorize.max-parameter-bytes`.
+    pub fn max_parameter_bytes(&self) -> usize {
+        usize::try_from(self.get_u64(MAX_PARAMETER_BYTES)).unwrap_or(usize::MAX)
+    }
+
+    /// `identity.session.cookie-name`.
+    pub fn cookie_name(&self) -> String {
+        self.get::<String>(COOKIE_NAME)
+    }
+
+    /// `identity.session.cookie-same-site`.
+    pub fn same_site(&self) -> SameSite {
+        match self.get::<String>(COOKIE_SAME_SITE).as_str() {
+            "Strict" => SameSite::Strict,
+            _ => SameSite::Lax,
+        }
+    }
+
+    /// `identity.session.max-age-seconds`, shortened only (spec 09b finding 19): the smaller of
+    /// this context's effective value and the value it would get without its tenant value.
+    pub fn session_max_age(&self) -> Duration {
+        let effective = self.get_u64(SESSION_MAX_AGE);
+        let inherited = self.inherited_u64(SESSION_MAX_AGE).unwrap_or(effective);
+        Duration::from_secs(effective.min(inherited))
+    }
+
+    /// The value of `key` below the tenant scope (tier, platform or default), when core's
+    /// registry knows the key.
+    fn inherited_u64(&self, key: &str) -> Option<u64> {
+        let chain = self.view.chain(key).ok()?;
+        chain
+            .iter()
+            .filter(|entry| entry.scope != "tenant")
+            .find(|entry| entry.scope == "default" || entry.set == Some(true))
+            .and_then(|entry| entry.value.as_ref())
+            .and_then(Value::as_u64)
+    }
+
+    /// `identity.password.lockout-threshold`.
+    pub fn lockout_threshold(&self) -> i32 {
+        i32::try_from(self.get_u64(LOCKOUT_THRESHOLD)).unwrap_or(5)
+    }
+
+    /// `identity.password.lockout-duration-seconds`.
+    pub fn lockout_duration(&self) -> Duration {
+        Duration::from_secs(self.get_u64(LOCKOUT_DURATION))
+    }
+
+    /// `identity.password.argon2`.
+    pub fn argon2(&self) -> Argon2Params {
+        let fallback = Argon2Params::default();
+        let params: Option<Argon2Params> = self.get(ARGON2);
+        params.unwrap_or(fallback)
+    }
+
+    /// `identity.password.hash-queue`.
+    pub fn hash_queue(&self) -> usize {
+        usize::try_from(self.get_u64(HASH_QUEUE)).unwrap_or(64)
+    }
+
+    /// `identity.sign-in.min-failure-ms`.
+    pub fn min_failure(&self) -> Duration {
+        self.millis(MIN_FAILURE)
+    }
+
+    /// `identity.claim-link.ttl-seconds`.
+    pub fn claim_link_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(CLAIM_LINK_TTL))
+    }
+
+    /// `identity.bootstrap.claim-link-ttl-minutes`.
+    pub fn bootstrap_link_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(BOOTSTRAP_LINK_TTL) * 60)
+    }
+
+    /// `identity.clients`, the usable ones (`clients::usable`).
+    pub fn clients(&self) -> Vec<Client> {
+        clients::usable(&self.get::<Value>(CLIENTS))
+    }
+
+    /// The usable client `client_id`.
+    pub fn client(&self, client_id: &str) -> Option<Client> {
+        self.clients().into_iter().find(|c| c.client_id == client_id)
+    }
+
+    /// `identity.cors.allowed-origins`.
+    pub fn cors_origins(&self) -> Vec<String> {
+        self.get::<Vec<String>>(CORS_ORIGINS)
+    }
+
+    /// `identity.direct-login.enabled`.
+    pub fn direct_login_enabled(&self) -> bool {
+        self.get::<bool>(DIRECT_LOGIN_ENABLED)
+    }
+
+    /// `identity.direct-login.client-id`.
+    pub fn direct_login_client(&self) -> String {
+        self.get::<String>(DIRECT_LOGIN_CLIENT)
+    }
+
+    /// The new-password rules of this context.
+    pub fn password_rules(&self) -> crate::password::policy::Rules {
+        crate::password::policy::Rules {
+            min_length: usize::try_from(self.get_u64(MIN_LENGTH)).unwrap_or(15),
+            max_length: usize::try_from(self.get_u64(MAX_LENGTH)).unwrap_or(128),
+            dictionary_check: self.get::<bool>(DICTIONARY_CHECK),
+            personal_data_check: self.get::<bool>(PERSONAL_DATA_CHECK),
+        }
+    }
+
+    /// Core's `platform.ui-base-url`, when set and not blank.
+    pub fn ui_base_url(&self) -> Option<String> {
+        self.view
+            .get::<String>(UI_BASE_URL)
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_owned())
+            .filter(|v| !v.is_empty())
+    }
+}
+
+impl IdentitySettings {
+    /// kn-identity's reader over `settings`, whose fallback is [`fallback_registry`].
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            settings,
+            compiled: Arc::new(fallback_registry()),
+            observed: Arc::default(),
+        }
+    }
+
+    /// The underlying settings (startup load, config handler).
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The platform values.
+    pub fn platform(&self) -> Values {
+        Values {
+            view: self.settings.platform(),
+            compiled: self.compiled.clone(),
+        }
+    }
+
+    /// `tenant`'s effective values (tenant, tier, platform, default).
+    pub async fn tenant(&self, tenant: TenantId) -> Result<Values, SettingsError> {
+        Ok(Values {
+            view: self.settings.tenant(tenant).await?,
+            compiled: self.compiled.clone(),
+        })
+    }
+
+    /// The config handler (rule 3): applies `delivery` to the settings, then writes one
+    /// `security` line for each effective change of `identity.clients` (the client ids added,
+    /// removed or changed, never a secret: the setting holds none) and of
+    /// `identity.direct-login.enabled`.
+    pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), SettingsError> {
+        self.settings.apply(delivery).await?;
+        self.observe();
+        Ok(())
+    }
+
+    /// Records the current values of the observed keys, writing the `security` lines of their
+    /// changes. The startup load calls it once (no line), every delivery after it.
+    pub fn observe(&self) -> Vec<String> {
+        let platform = self.platform();
+        let clients = platform.get::<Value>(CLIENTS);
+        let direct = platform.direct_login_enabled();
+        let mut observed = self.observed.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lines = Vec::new();
+        if let Some(before) = &observed.clients
+            && *before != clients
+        {
+            let (added, removed, changed) = client_diff(before, &clients);
+            tracing::info!(
+                target: "security",
+                action = "clients.changed",
+                actor = "settings",
+                added = ?added,
+                removed = ?removed,
+                changed = ?changed,
+                "identity.clients changed"
+            );
+            lines.push("clients.changed".to_owned());
+        }
+        if let Some(before) = observed.direct_login
+            && before != direct
+        {
+            tracing::info!(
+                target: "security",
+                action = "direct_login.enabled_changed",
+                enabled = direct,
+                "identity.direct-login.enabled changed"
+            );
+            lines.push("direct_login.enabled_changed".to_owned());
+        }
+        observed.clients = Some(clients);
+        observed.direct_login = Some(direct);
+        lines
+    }
+}
+
+/// The client ids added, removed and changed between two values of `identity.clients`.
+fn client_diff(before: &Value, after: &Value) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let index = |value: &Value| -> std::collections::BTreeMap<String, Value> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| Some((c.get("clientId")?.as_str()?.to_owned(), c.clone())))
+            .collect()
+    };
+    let (b, a) = (index(before), index(after));
+    let added = a.keys().filter(|k| !b.contains_key(*k)).cloned().collect();
+    let removed = b.keys().filter(|k| !a.contains_key(*k)).cloned().collect();
+    let changed = a
+        .iter()
+        .filter(|(k, v)| b.get(*k).is_some_and(|old| old != *v))
+        .map(|(k, _)| k.clone())
+        .collect();
+    (added, removed, changed)
+}
+
+/// The tenant-value check of `identity.session.max-age-seconds` (spec 09b finding 19): a tenant
+/// value may not exceed the value the tenant would get without it, whoever writes it. Core's
+/// validator hook for module definitions runs it (kn-core follow-up).
+pub fn check_tenant_session_max_age(value: u64, inherited: u64) -> Result<(), String> {
+    if value > inherited {
+        Err(format!(
+            "A tenant may only shorten the session lifetime: at most {inherited} seconds"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+
+    use kn_settings::testing::StaticLayers;
+    use kn_settings::{Exposure, Layers, PlatformValue, Scope, TenantLayer, TenantValue};
+    use serde_json::json;
+
+    use super::*;
+
+    pub(crate) fn layers(values: Vec<(&str, Value)>) -> Layers {
+        Layers {
+            definitions: definitions(),
+            tiers: Vec::new(),
+            values: values
+                .into_iter()
+                .map(|(key, value)| PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: key.into(),
+                    value,
+                })
+                .collect(),
+            tenant: None,
+        }
+    }
+
+    /// Platform values of `values` over the compiled defaults, for handler tests.
+    pub(crate) fn values_with(values: &[(&str, Value)]) -> Values {
+        let registry = Registry::from_layers(layers(values.to_vec()));
+        Values {
+            view: View::new(Arc::new(registry), None),
+            compiled: Arc::new(fallback_registry()),
+        }
+    }
+
+    async fn loaded(source: Arc<StaticLayers>) -> IdentitySettings {
+        let settings = IdentitySettings::new(Settings::new(source, fallback_registry()));
+        settings.settings().load().await.unwrap();
+        settings
+    }
+
+    #[test]
+    fn the_package_parses_and_owns_only_identity_keys() {
+        let manifest: Value = serde_json::from_str(PACKAGE_JSON).unwrap();
+        assert_eq!(manifest["id"], "kn-identity");
+        let file: Value = serde_json::from_str(DEFINITIONS_JSON).unwrap();
+        let records = file["records"].as_array().unwrap();
+        let parsed = definitions();
+        assert_eq!(parsed.len(), records.len(), "every record parses");
+        for d in &parsed {
+            assert!(d.key.starts_with("identity."), "{}", d.key);
+            assert_eq!(d.owner, OWNER);
+        }
+    }
+
+    #[test]
+    fn platform_only_keys_have_platform_exposure() {
+        for d in definitions() {
+            let platform_only = d.allowed_scopes == [Scope::Platform];
+            if platform_only {
+                assert_eq!(d.exposure, Exposure::Platform, "{}", d.key);
+            } else {
+                assert_eq!(d.exposure, Exposure::Admin, "{}", d.key);
+                assert_eq!(d.write_permission, "MANAGE_USERS", "{}", d.key);
+            }
+        }
+    }
+
+    /// Finding 10: with the threshold's and the duration's bounds, at most 60 failed attempts
+    /// per hour per account (ASVS 5.0 L2).
+    #[test]
+    fn lockout_bounds_allow_at_most_60_attempts_per_hour() {
+        let bound = |key: &str, edge: &str| -> u64 {
+            let d = definitions().into_iter().find(|d| d.key == key).unwrap();
+            d.schema[edge].as_u64().unwrap()
+        };
+        let max_threshold = bound(LOCKOUT_THRESHOLD, "maximum");
+        let min_duration = bound(LOCKOUT_DURATION, "minimum");
+        assert!(max_threshold * 3600 / min_duration <= 60);
+        assert!(bound(MIN_LENGTH, "minimum") >= 12);
+        assert!(bound(MAX_LENGTH, "minimum") >= 64);
+    }
+
+    /// R18.
+    #[test]
+    fn seeded_clients_match_todays_lifetimes() {
+        let values = IdentitySettings::new(Settings::new(
+            Arc::new(StaticLayers::new(Layers::default())),
+            fallback_registry(),
+        ))
+        .platform();
+        let spa = values.client("kelta-platform").unwrap();
+        let cli = values.client("kelta-cli").unwrap();
+        assert_eq!(spa.access_token_ttl_seconds, 3600);
+        assert_eq!(cli.access_token_ttl_seconds, 900);
+        assert!(!cli.refresh_tokens);
+        assert_eq!(spa.id_token_claims.len(), 7);
+        assert!(cli.id_token_claims.is_empty());
+        assert!(clients::problems(&values.clients()).is_empty());
+    }
+
+    /// C34.
+    #[test]
+    fn api_access_defaults_false_and_seeded_clients_have_it() {
+        let c: Client = serde_json::from_value(json!({
+            "clientId": "x", "name": "X", "type": "public", "redirectRule": "loopback-tenant-callback",
+            "scopes": ["openid"], "accessTokenTtlSeconds": 60, "idTokenTtlSeconds": 60
+        }))
+        .unwrap();
+        assert!(!c.api_access);
+        let values = IdentitySettings::new(Settings::new(
+            Arc::new(StaticLayers::new(Layers::default())),
+            fallback_registry(),
+        ))
+        .platform();
+        assert!(values.clients().iter().all(|c| c.api_access));
+    }
+
+    #[tokio::test]
+    async fn unknown_to_core_answers_the_compiled_default() {
+        // Core's registry has no identity definitions (spec 04 Q5 not built yet).
+        let settings = IdentitySettings::new(Settings::new(
+            Arc::new(StaticLayers::new(Layers::default())),
+            fallback_registry(),
+        ));
+        settings.settings().load().await.unwrap();
+        assert_eq!(settings.platform().kv_timeout(), Duration::from_millis(1000));
+        assert_eq!(settings.platform().cookie_name(), "kelta_auth_session");
+    }
+
+    #[tokio::test]
+    async fn platform_values_win_over_defaults() {
+        let settings = loaded(Arc::new(StaticLayers::new(layers(vec![(KV_TIMEOUT, json!(250))])))).await;
+        assert_eq!(settings.platform().kv_timeout(), Duration::from_millis(250));
+    }
+
+    #[test]
+    fn tenant_session_max_age_above_platform_is_refused() {
+        assert!(check_tenant_session_max_age(28_801, 28_800).is_err());
+        assert!(check_tenant_session_max_age(3_600, 28_800).is_ok());
+    }
+
+    #[test]
+    fn grant_holder_cannot_lengthen_either() {
+        // The check takes no actor: a grant holder's write is refused the same way.
+        assert!(check_tenant_session_max_age(86_400, 3_600).is_err());
+    }
+
+    #[tokio::test]
+    async fn reader_takes_the_smaller_value() {
+        let source = Arc::new(StaticLayers::new(layers(vec![(SESSION_MAX_AGE, json!(3600))])));
+        let tenant = TenantId::generate();
+        source.set_tenant(
+            tenant,
+            TenantLayer {
+                tenant_id: tenant.as_uuid(),
+                edition: None,
+                values: vec![TenantValue {
+                    scope: Scope::Tenant,
+                    key: SESSION_MAX_AGE.into(),
+                    value: json!(28_800),
+                }],
+            },
+        );
+        let settings = loaded(source).await;
+        // An older, longer tenant value loses to a platform value lowered later.
+        let values = settings.tenant(tenant).await.unwrap();
+        assert_eq!(values.session_max_age(), Duration::from_secs(3600));
+    }
+
+    #[tokio::test]
+    async fn clients_change_logs_a_security_line() {
+        let source = Arc::new(StaticLayers::new(layers(Vec::new())));
+        let settings = loaded(source.clone()).await;
+        assert!(settings.observe().is_empty(), "the first observation logs nothing");
+        let mut clients = settings.platform().get::<Value>(CLIENTS);
+        clients.as_array_mut().unwrap().pop();
+        source.set_platform(layers(vec![(CLIENTS, clients), (DIRECT_LOGIN_ENABLED, json!(true))]));
+        settings.apply(&kn_nats::testing::reloaded_delivery()).await.unwrap();
+        assert_eq!(
+            settings.observe().len(),
+            0,
+            "apply already logged and recorded the change"
+        );
+        source.set_platform(layers(Vec::new()));
+        settings
+            .settings()
+            .apply(&kn_nats::testing::reloaded_delivery())
+            .await
+            .unwrap();
+        assert_eq!(settings.observe(), ["clients.changed", "direct_login.enabled_changed"]);
+    }
+}

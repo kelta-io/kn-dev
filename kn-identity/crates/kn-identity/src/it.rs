@@ -1,0 +1,1364 @@
+//! Integration tests: the public routes served by a real `kn_service::Process` over a migrated
+//! database (core's migrations, then `identity`'s), a stub core and in-memory KV; the NATS cases
+//! run a NATS 2.11 container (`kn_nats::testing::NatsServer`).
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use jiff::Timestamp;
+use kn_config::Secret;
+use kn_db::testing::TestDatabase;
+use kn_db::{DbOptions, TenantId};
+use reqwest::header::{HeaderMap, SET_COOKIE};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tracing::field::{Field, Visit};
+use tracing_subscriber::Layer;
+use tracing_subscriber::layer::{Context, SubscriberExt as _};
+use uuid::Uuid;
+
+use crate::claim::{self, Minter};
+use crate::core_client::Principal;
+use crate::oidc::signin::{Checked, check_password};
+use crate::pages::{LINK_EXPIRED_TEXT, PASSWORD_SET};
+use crate::store::sql;
+use crate::testing::{Harness, ISSUER_BASE, Served, harness_with};
+use crate::web::TenantCtx;
+
+const SLUG: &str = "acme";
+const CLIENT: &str = "kelta-platform";
+const REDIRECT: &str = "http://localhost:5173/acme/auth/callback";
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const PASSWORD: &str = "a long sign-in passphrase 7";
+const NEW_PASSWORD: &str = "orbit lantern meadow cobalt 42";
+
+/// One response.
+struct Answer {
+    status: u16,
+    headers: HeaderMap,
+    body: String,
+}
+
+impl Answer {
+    fn location(&self) -> String {
+        self.headers
+            .get("location")
+            .map(|v| v.to_str().unwrap().to_owned())
+            .unwrap_or_default()
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+
+    /// The query pairs of the `Location`.
+    fn location_query(&self) -> BTreeMap<String, String> {
+        url::Url::parse(&self.location())
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect()
+    }
+}
+
+/// A browser's cookies.
+#[derive(Default)]
+struct Jar(BTreeMap<String, String>);
+
+impl Jar {
+    fn take(&mut self, answer: &Answer) {
+        for value in answer.headers.get_all(SET_COOKIE) {
+            let text = value.to_str().unwrap();
+            let pair = text.split(';').next().unwrap();
+            let (name, value) = pair.split_once('=').unwrap();
+            if text.contains("Max-Age=0") {
+                self.0.remove(name);
+            } else {
+                self.0.insert(name.to_owned(), value.to_owned());
+            }
+        }
+    }
+
+    fn header(&self) -> String {
+        self.0
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    fn session(&self) -> Option<String> {
+        self.0.values().find(|v| v.contains('.')).cloned()
+    }
+}
+
+/// A migrated database, a harness over it with the tenant `acme`, and the routes served.
+struct Stack {
+    tdb: TestDatabase,
+    h: Harness,
+    tenant: Uuid,
+    served: Served,
+    http: reqwest::Client,
+}
+
+async fn stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+    stack_with(pool, connect, Vec::new(), false).await
+}
+
+async fn stack_with(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    values: Vec<(&str, Value)>,
+    direct_login_allowed: bool,
+) -> Stack {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let sets = [kn_core::schema::migrations(), crate::migrate::migrations()];
+    if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default()).await {
+        panic!("migrate: {}", e.lines().join("\n"));
+    }
+    let h = harness_with(tdb.db(), values, direct_login_allowed).await;
+    let tenant = Uuid::now_v7();
+    let mut admin = tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+         VALUES ($1, $2, 'Acme', 'PROFESSIONAL', 'ACTIVE', now())",
+    )
+    .bind(tenant)
+    .bind(SLUG)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    h.core.put_tenant(tenant, SLUG);
+    h.state.tenants.load().await.unwrap();
+    let served = Served::start(h.state.clone()).await;
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap();
+    Stack {
+        tdb,
+        h,
+        tenant,
+        served,
+        http,
+    }
+}
+
+impl Stack {
+    /// A user in the database and in core.
+    async fn user(&self, email: &str) -> Principal {
+        let id = Uuid::now_v7();
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, updated_at) \
+             VALUES ($1, $2, $3, 'INTERNAL', 'ACTIVE', now())",
+        )
+        .bind(id)
+        .bind(self.tenant)
+        .bind(email)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        self.h.core.put_user(self.tenant, id, email)
+    }
+
+    fn tenant_id(&self) -> TenantId {
+        TenantId::from_uuid(self.tenant).unwrap()
+    }
+
+    /// A user with an argon2id password.
+    async fn user_with_password(&self, email: &str, password: &str) -> Principal {
+        let user = self.user(email).await;
+        let values = self.h.state.settings.platform();
+        let hash = self
+            .h
+            .state
+            .hasher
+            .hash(Secret::new(password.to_owned()), values.argon2(), values.hash_queue())
+            .await
+            .unwrap()
+            .unwrap();
+        self.store_hash(user.user_id, &hash).await;
+        user
+    }
+
+    async fn store_hash(&self, user: Uuid, hash: &Secret<String>) {
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .await
+            .unwrap();
+        assert!(sql::insert_credential(&mut tx, user, hash, false).await.unwrap());
+        tx.commit().await.unwrap();
+    }
+
+    async fn credential(&self, user: Uuid) -> Option<sql::Credential> {
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .await
+            .unwrap();
+        let credential = sql::credential(&mut tx, user).await.unwrap();
+        tx.commit().await.unwrap();
+        credential
+    }
+
+    /// One request through the process, with the edge's assertion for `sub`.
+    async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        sub: Option<Uuid>,
+        headers: &[(&str, String)],
+        body: Option<(&str, String)>,
+    ) -> Answer {
+        let url = format!("http://{}{path}", self.served.addr);
+        let mut request = self
+            .http
+            .request(method.parse().unwrap(), &url)
+            .header("kn-assertion", self.h.assertion(self.tenant, sub, method, path));
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        if let Some((content_type, body)) = body {
+            request = request.header("content-type", content_type).body(body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = response.text().await.unwrap();
+        Answer { status, headers, body }
+    }
+
+    async fn form(&self, path: &str, jar: &Jar, pairs: &[(&str, &str)]) -> Answer {
+        let body = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish();
+        self.send(
+            "POST",
+            path,
+            None,
+            &[("cookie", jar.header())],
+            Some(("application/x-www-form-urlencoded", body)),
+        )
+        .await
+    }
+
+    fn authorize_path(extra: &[(&str, &str)]) -> String {
+        let mut pairs = vec![
+            ("response_type", "code"),
+            ("client_id", CLIENT),
+            ("redirect_uri", REDIRECT),
+            ("scope", "openid profile email"),
+            ("state", "s1"),
+            ("nonce", "n1"),
+            ("code_challenge", CHALLENGE),
+            ("code_challenge_method", "S256"),
+        ];
+        pairs.extend_from_slice(extra);
+        let query = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish();
+        format!("/{SLUG}/oauth2/authorize?{query}")
+    }
+
+    /// `GET authorize` with the jar's cookies.
+    async fn authorize(&self, jar: &mut Jar) -> Answer {
+        let answer = self
+            .send(
+                "GET",
+                &Self::authorize_path(&[]),
+                None,
+                &[("cookie", jar.header())],
+                None,
+            )
+            .await;
+        jar.take(&answer);
+        answer
+    }
+
+    /// Authorize, then the sign-in form posted with `password`: the form post's answer.
+    async fn sign_in(&self, jar: &mut Jar, email: &str, password: &str) -> Answer {
+        let answer = self.authorize(jar).await;
+        assert_eq!(answer.status, 302, "{}", answer.body);
+        let login = answer.location().strip_prefix(ISSUER_BASE).unwrap().to_owned();
+        let auth_request = answer.location_query()["auth_request"].clone();
+        let page = self.send("GET", &login, None, &[("cookie", jar.header())], None).await;
+        assert_eq!(page.status, 200, "{}", page.body);
+        let posted = self
+            .form(
+                &format!("/{SLUG}/login"),
+                jar,
+                &[
+                    ("auth_request", &auth_request),
+                    ("authorize_url", &Self::authorize_path(&[])),
+                    ("username", email),
+                    ("password", password),
+                ],
+            )
+            .await;
+        jar.take(&posted);
+        posted
+    }
+
+    /// A code for `email` (signs in through the form).
+    async fn code(&self, jar: &mut Jar, email: &str) -> String {
+        let posted = self.sign_in(jar, email, PASSWORD).await;
+        assert_eq!(posted.status, 303, "{}", posted.body);
+        posted.location_query()["code"].clone()
+    }
+
+    async fn redeem(&self, code: &str) -> Answer {
+        self.form(
+            &format!("/{SLUG}/oauth2/token"),
+            &Jar::default(),
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", REDIRECT),
+                ("client_id", CLIENT),
+                ("code_verifier", VERIFIER),
+            ],
+        )
+        .await
+    }
+
+    async fn userinfo(&self, access_token: &str) -> Answer {
+        self.send(
+            "GET",
+            &format!("/{SLUG}/userinfo"),
+            None,
+            &[("authorization", format!("Bearer {access_token}"))],
+            None,
+        )
+        .await
+    }
+
+    /// A tenant context as a handler gets it.
+    fn ctx(&self) -> TenantCtx {
+        let path = format!("/{SLUG}/login");
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            "kn-assertion",
+            self.h.assertion(self.tenant, None, "POST", &path).parse().unwrap(),
+        );
+        crate::web::resolve(
+            &self.h.state,
+            &headers,
+            &axum::http::Method::POST,
+            &path.parse().unwrap(),
+            SLUG,
+        )
+        .unwrap()
+    }
+
+    async fn check(&self, login: &str, password: &str) -> Checked {
+        let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
+        check_password(
+            &self.h.state,
+            &self.ctx(),
+            &values,
+            login,
+            Secret::new(password.to_owned()),
+        )
+        .await
+    }
+
+    async fn mint(&self, caller: Uuid, target: Uuid) -> Answer {
+        let body = json!({ "data": { "type": "claim-links", "attributes": { "userId": target } } });
+        self.send(
+            "POST",
+            &format!("/{SLUG}/claim-links"),
+            Some(caller),
+            &[],
+            Some(("application/vnd.api+json", body.to_string())),
+        )
+        .await
+    }
+
+    async fn claim(&self, token: &str, password: &str) -> Answer {
+        self.form(
+            &format!("/{SLUG}/claim"),
+            &Jar::default(),
+            &[
+                ("token", token),
+                ("newPassword", password),
+                ("confirmPassword", password),
+            ],
+        )
+        .await
+    }
+
+    /// A tenant admin who may mint.
+    async fn admin_caller(&self) -> Principal {
+        let mut caller = self.user("admin@example.test").await;
+        caller.system_permissions = vec![claim::MANAGE_USERS.to_owned()];
+        self.h.core.put_principal(caller.clone());
+        caller
+    }
+
+    async fn open_links(&self, user: Uuid) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT count(*) FROM identity.claim_link WHERE user_id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL",
+        )
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    }
+}
+
+fn token_of(minted: &Answer) -> String {
+    let url = minted.json()["data"]["attributes"]["url"].as_str().unwrap().to_owned();
+    url.split_once('#').unwrap().1.to_owned()
+}
+
+/// Every field value of every event and span, as text.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<String>>>);
+
+struct Fields<'a>(&'a mut Vec<String>);
+
+impl Visit for Fields<'_> {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.0.push(format!("{}={value}", field.name()));
+    }
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.0.push(format!("{}={value:?}", field.name()));
+    }
+}
+
+impl<S: tracing::Subscriber> Layer<S> for Captured {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        let mut lines = Vec::new();
+        event.record(&mut Fields(&mut lines));
+        self.0.lock().unwrap().extend(lines);
+    }
+    fn on_new_span(&self, attrs: &tracing::span::Attributes<'_>, _: &tracing::span::Id, _: Context<'_, S>) {
+        let mut lines = Vec::new();
+        attrs.record(&mut Fields(&mut lines));
+        self.0.lock().unwrap().extend(lines);
+    }
+    fn on_record(&self, _: &tracing::span::Id, values: &tracing::span::Record<'_>, _: Context<'_, S>) {
+        let mut lines = Vec::new();
+        values.record(&mut Fields(&mut lines));
+        self.0.lock().unwrap().extend(lines);
+    }
+}
+
+/// R2, R14, R19, R20 and finding 18: a sign-in, the token exchange and userinfo; a claim and a
+/// direct login; no value listed under Secrets reaches `tracing`.
+#[sqlx::test(migrations = false)]
+async fn full_flow_and_no_secret_reaches_tracing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let captured = Captured::default();
+    let subscriber = tracing_subscriber::registry().with(
+        captured
+            .clone()
+            .with_filter(tracing_subscriber::filter::LevelFilter::TRACE),
+    );
+    // tracing caches each callsite's interest. With one registered dispatcher it asks only the
+    // registering thread's default, so a callsite another test thread hits first would be
+    // cached as `never`. A second (no-op) dispatcher makes every registration ask both.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let s = stack_with(
+        pool,
+        connect,
+        vec![("identity.direct-login.enabled", json!(true))],
+        true,
+    )
+    .await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let mut jar = Jar::default();
+    let posted = s.sign_in(&mut jar, "ada@example.test", PASSWORD).await;
+    assert_eq!(posted.status, 303, "{}", posted.body);
+    let query = posted.location_query();
+    assert_eq!(query["state"], "s1");
+    assert_eq!(query["iss"], format!("{ISSUER_BASE}/{SLUG}"));
+    let cookie = posted.headers.get(SET_COOKIE).unwrap().to_str().unwrap().to_owned();
+    assert!(
+        cookie.starts_with(&format!("__Host-kelta_auth_session-{}=", s.tenant)),
+        "{cookie}"
+    );
+    assert!(cookie.contains("Secure") && cookie.contains("SameSite=Lax") && cookie.contains("Path=/"));
+    let code = query["code"].clone();
+    let tokens = s.redeem(&code).await;
+    assert_eq!(tokens.status, 200, "{}", tokens.body);
+    assert_eq!(tokens.headers["cache-control"], "no-store");
+    let tokens = tokens.json();
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let id_token = tokens["id_token"].as_str().unwrap().to_owned();
+    let info = s.userinfo(&access).await;
+    assert_eq!(info.status, 200, "{}", info.body);
+    assert_eq!(info.json()["sub"], json!(user.user_id));
+    assert_eq!(info.json()["email"], "ada@example.test");
+    assert_eq!(s.h.core.logins(), vec![(s.tenant, user.user_id)]);
+
+    // A claim.
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let minted = s.mint(caller.user_id, target.user_id).await;
+    assert_eq!(minted.status, 201, "{}", minted.body);
+    let claim_token = token_of(&minted);
+    let claimed = s.claim(&claim_token, NEW_PASSWORD).await;
+    assert_eq!(claimed.status, 200, "{}", claimed.body);
+    assert!(claimed.body.contains(PASSWORD_SET));
+
+    // A direct login.
+    let direct = s
+        .send(
+            "POST",
+            &format!("/{SLUG}/auth/direct-login"),
+            None,
+            &[],
+            Some((
+                "application/json",
+                json!({ "username": "grace@example.test", "password": NEW_PASSWORD }).to_string(),
+            )),
+        )
+        .await;
+    assert_eq!(direct.status, 200, "{}", direct.body);
+    let direct_access = direct.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(
+        s.userinfo(&direct_access).await.status,
+        200,
+        "direct login records a grant"
+    );
+
+    let session_id = jar.session().unwrap().split_once('.').unwrap().1.to_owned();
+    let private_d = serde_json::from_str::<Value>(&crate::keys::testing::jwk_set()).unwrap()["keys"][0]["d"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let secrets = [
+        PASSWORD.to_owned(),
+        NEW_PASSWORD.to_owned(),
+        code,
+        access,
+        id_token,
+        direct_access,
+        session_id,
+        claim_token,
+        private_d,
+        crate::testing::INTERNAL_TOKEN.to_owned(),
+    ];
+    s.served.stop().await;
+    let lines = captured.0.lock().unwrap().clone();
+    assert!(lines.len() > 10, "the capture saw the flow: {}", lines.len());
+    for line in &lines {
+        for secret in &secrets {
+            assert!(!line.contains(secret.as_str()), "a secret reached tracing: {line}");
+        }
+    }
+}
+
+/// C13, spec 09b X5: reusing a code revokes its grant; the first access token stops working.
+#[sqlx::test(migrations = false)]
+async fn code_reuse_revokes_the_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    s.user_with_password("ada@example.test", PASSWORD).await;
+    let code = s.code(&mut Jar::default(), "ada@example.test").await;
+    let first = s.redeem(&code).await;
+    assert_eq!(first.status, 200);
+    let access = first.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(s.userinfo(&access).await.status, 200);
+    let second = s.redeem(&code).await;
+    assert_eq!(second.status, 400);
+    assert_eq!(second.json()["error"], "invalid_grant");
+    let info = s.userinfo(&access).await;
+    assert_eq!(info.status, 401);
+    assert_eq!(info.headers["www-authenticate"], r#"Bearer error="invalid_token""#);
+}
+
+/// Spec 09b finding 10: two redemptions of one code race; one wins, then both end.
+#[sqlx::test(migrations = false)]
+async fn concurrent_redemptions_one_wins_then_both_end(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    s.user_with_password("ada@example.test", PASSWORD).await;
+    let code = s.code(&mut Jar::default(), "ada@example.test").await;
+    let (a, b) = tokio::join!(s.redeem(&code), s.redeem(&code));
+    let mut statuses = [a.status, b.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 400], "{} / {}", a.body, b.body);
+    let winner = if a.status == 200 { a } else { b };
+    let access = winner.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(
+        s.userinfo(&access).await.status,
+        401,
+        "the reuse revoked the winner's grant"
+    );
+}
+
+/// Spec 09b finding 1: a code whose session was purged is `invalid_grant`.
+#[sqlx::test(migrations = false)]
+async fn code_from_a_purged_session_is_invalid_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let mut jar = Jar::default();
+    let code = s.code(&mut jar, "ada@example.test").await;
+    let session_id = jar.session().unwrap().split_once('.').unwrap().1.to_owned();
+    let key = crate::session::session_key(s.tenant, user.user_id, &session_id);
+    s.h.state
+        .kv
+        .remove(crate::store::kv::Bucket::Sessions, &key)
+        .await
+        .unwrap();
+    let answer = s.redeem(&code).await;
+    assert_eq!(answer.status, 400);
+    assert_eq!(answer.json()["error"], "invalid_grant");
+}
+
+/// Spec 09b finding 2: a user who stopped being `ACTIVE` after the code gets no tokens, and the
+/// session is purged.
+#[sqlx::test(migrations = false)]
+async fn user_check_failure_at_redemption_purges_and_is_invalid_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let mut jar = Jar::default();
+    let code = s.code(&mut jar, "ada@example.test").await;
+    s.h.core
+        .change_principal(s.tenant, user.user_id, |p| p.status = "INACTIVE".to_owned());
+    let answer = s.redeem(&code).await;
+    assert_eq!(answer.json()["error"], "invalid_grant");
+    let session_id = jar.session().unwrap().split_once('.').unwrap().1.to_owned();
+    let key = crate::session::session_key(s.tenant, user.user_id, &session_id);
+    let read =
+        s.h.state
+            .kv
+            .read::<crate::session::Session>(crate::store::kv::Bucket::Sessions, &key, Timestamp::now())
+            .await
+            .unwrap();
+    assert!(read.is_none(), "the session is purged");
+}
+
+/// Finding 3, spec 09b X17: a session older than the user's status change gets the form again,
+/// not a code.
+#[sqlx::test(migrations = false)]
+async fn session_older_than_status_change_gets_no_code(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let mut jar = Jar::default();
+    s.code(&mut jar, "ada@example.test").await;
+    let again = s.authorize(&mut jar).await;
+    assert_eq!(again.status, 302);
+    assert!(
+        again.location().starts_with(REDIRECT),
+        "a live session gets a code at once"
+    );
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    s.h.core.change_principal(s.tenant, user.user_id, |_| {});
+    let after = s.authorize(&mut jar).await;
+    assert_eq!(after.status, 302);
+    assert!(
+        after.location().starts_with(&format!("{ISSUER_BASE}/{SLUG}/login")),
+        "{}",
+        after.location()
+    );
+}
+
+/// Spec 09b X17: a grant older than the user's status change is refused at userinfo.
+#[sqlx::test(migrations = false)]
+async fn grant_older_than_status_change_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let code = s.code(&mut Jar::default(), "ada@example.test").await;
+    let access = s.redeem(&code).await.json()["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(s.userinfo(&access).await.status, 200);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    s.h.core.change_principal(s.tenant, user.user_id, |_| {});
+    assert_eq!(s.userinfo(&access).await.status, 401);
+}
+
+/// Spec 09b X5: a well-signed token whose `jti` names no grant is refused.
+#[sqlx::test(migrations = false)]
+async fn unknown_jti_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let values = s.h.state.settings.platform();
+    let client = values.client(CLIENT).unwrap();
+    let scope = vec!["openid".to_owned(), "email".to_owned()];
+    let subject = crate::oidc::claims::Subject {
+        user_id: user.user_id,
+        email: user.email.clone(),
+        profile_id: None,
+        profile_name: None,
+        user_type: "INTERNAL".to_owned(),
+        display_name: user.email.clone(),
+    };
+    let issuer = format!("{ISSUER_BASE}/{SLUG}");
+    let tokens = crate::oidc::claims::issue(
+        &s.h.state.keys,
+        &crate::oidc::claims::Issue {
+            issuer: &issuer,
+            tenant_id: s.tenant,
+            client: &client,
+            scope: &scope,
+            subject: &subject,
+            auth_time: Timestamp::now(),
+            nonce: None,
+            sid: None,
+            acr: None,
+            issued_at: Timestamp::now(),
+        },
+    );
+    assert_eq!(s.userinfo(&tokens.access_token).await.status, 401);
+}
+
+/// R12: concurrent failures all count.
+#[sqlx::test(migrations = false)]
+async fn concurrent_failures_all_count(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let attempts = (0..4).map(|_| s.check("ada@example.test", "wrong password here"));
+    for checked in futures::future::join_all(attempts).await {
+        assert!(matches!(checked, Checked::Failed));
+    }
+    assert_eq!(s.credential(user.user_id).await.unwrap().failed_attempts, 4);
+}
+
+/// R12: at the threshold the account locks; attempts while locked are not counted and a right
+/// password fails too; an expired lock starts a fresh count.
+#[sqlx::test(migrations = false)]
+async fn locked_attempts_are_not_counted_and_an_expired_lock_starts_fresh(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    for _ in 0..5 {
+        assert!(matches!(
+            s.check("ada@example.test", "wrong password here").await,
+            Checked::Failed
+        ));
+    }
+    let locked = s.credential(user.user_id).await.unwrap();
+    assert_eq!(locked.failed_attempts, 5);
+    assert!(locked.locked_until.is_some());
+    assert!(matches!(
+        s.check("ada@example.test", "wrong password here").await,
+        Checked::Failed
+    ));
+    assert!(
+        matches!(s.check("ada@example.test", PASSWORD).await, Checked::Failed),
+        "locked"
+    );
+    assert_eq!(s.credential(user.user_id).await.unwrap().failed_attempts, 5);
+
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "UPDATE identity.password_credential SET locked_until = now() - interval '1 second' WHERE user_id = $1",
+    )
+    .bind(user.user_id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    s.h.clock.advance(Duration::from_secs(3600));
+    assert!(matches!(
+        s.check("ada@example.test", "wrong password here").await,
+        Checked::Failed
+    ));
+    let fresh = s.credential(user.user_id).await.unwrap();
+    assert_eq!(fresh.failed_attempts, 1, "an expired lock starts a fresh count");
+}
+
+/// R12: a success resets the count.
+#[sqlx::test(migrations = false)]
+async fn success_resets(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    for _ in 0..2 {
+        s.check("ada@example.test", "wrong password here").await;
+    }
+    assert!(matches!(s.check("ada@example.test", PASSWORD).await, Checked::Ok(..)));
+    assert_eq!(s.credential(user.user_id).await.unwrap().failed_attempts, 0);
+}
+
+/// R11, C7: unknown login, no credential and wrong password fail alike, with the same work.
+#[sqlx::test(migrations = false)]
+async fn unknown_and_no_credential_logins_fail_alike(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    s.user_with_password("ada@example.test", PASSWORD).await;
+    s.user("nopass@example.test").await;
+    let counts = || (s.h.state.hasher.counts().argon2(), s.h.state.hasher.counts().bcrypt());
+    for login in ["nobody@example.test", "nopass@example.test", "ada@example.test"] {
+        let before = counts();
+        assert!(
+            matches!(s.check(login, "wrong password here").await, Checked::Failed),
+            "{login}"
+        );
+        let after = counts();
+        assert_eq!((after.0 - before.0, after.1 - before.1), (1, 1), "{login}");
+    }
+}
+
+/// R11 (finding 8): failure timing is equal. 200 attempts each of an unknown login, a wrong
+/// password, a locked account and a user without a credential, the four kinds side by side, on
+/// the seeded 400 ms floor.
+/// Every kind's work (lookup, credential read, one argon2id and one bcrypt, the count) stays
+/// under the failure floor at the 99th percentile, so each answer takes the floor plus the same
+/// 0–50 ms jitter whatever the kind; the trimmed means (10 % cut at each end) of the answers are
+/// within 10 ms. Medians within 5 ms (the draft's rule) fail about one run in seven on the
+/// jitter alone (spec p1/09a §6, design call recorded there).
+#[sqlx::test(migrations = false)]
+async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const ATTEMPTS: usize = 200;
+    let s = stack_with(pool, connect, Vec::new(), false).await;
+    let wrong = s.user_with_password("ada@example.test", PASSWORD).await;
+    s.user("nopass@example.test").await;
+    let locked = s.user_with_password("locked@example.test", PASSWORD).await;
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "UPDATE identity.password_credential SET locked_until = now() + interval '1 day', failed_attempts = 5 \
+         WHERE user_id = $1",
+    )
+    .bind(locked.user_id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let values = s.h.state.settings.tenant(s.tenant_id()).await.unwrap();
+    let kind = |login: &'static str| {
+        let (s, values) = (&s, values.clone());
+        async move {
+            let mut admin = s.tdb.admin().await;
+            let (mut works, mut times) = (Vec::with_capacity(ATTEMPTS), Vec::with_capacity(ATTEMPTS));
+            for _ in 0..ATTEMPTS {
+                // A wrong password stays a wrong password: its count never reaches the lock.
+                sqlx::query("UPDATE identity.password_credential SET failed_attempts = 0 WHERE user_id = $1")
+                    .bind(wrong.user_id)
+                    .execute(&mut admin)
+                    .await
+                    .unwrap();
+                let started = tokio::time::Instant::now();
+                let checked = s.check(login, "wrong password here").await;
+                assert!(matches!(checked, Checked::Failed), "{login}");
+                works.push(started.elapsed());
+                crate::password::pad_failure(started, values.min_failure()).await;
+                times.push(started.elapsed());
+            }
+            works.sort_unstable();
+            times.sort_unstable();
+            let cut = ATTEMPTS / 10;
+            let kept = &times[cut..ATTEMPTS - cut];
+            let mean = kept.iter().sum::<Duration>() / u32::try_from(kept.len()).unwrap();
+            (login, works[ATTEMPTS * 99 / 100], mean)
+        }
+    };
+    let means = futures::future::join_all([
+        kind("nobody@example.test"),
+        kind("ada@example.test"),
+        kind("locked@example.test"),
+        kind("nopass@example.test"),
+    ])
+    .await;
+    for (login, p99, _) in &means {
+        assert!(
+            *p99 < values.min_failure(),
+            "{login}: the work reaches the floor: {means:?}"
+        );
+    }
+    let (min, max) = (
+        means.iter().map(|m| m.2).min().unwrap(),
+        means.iter().map(|m| m.2).max().unwrap(),
+    );
+    assert!(max - min <= Duration::from_millis(10), "{means:?}");
+}
+
+/// R13, finding 12: a bcrypt credential signs in and is rehashed to argon2id; the rehash never
+/// overwrites a hash that changed since the read.
+#[sqlx::test(migrations = false)]
+async fn bcrypt_is_rehashed_and_rehash_does_not_overwrite_a_changed_hash(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let s = stack(pool, connect).await;
+    let user = s.user("ada@example.test").await;
+    let bcrypt = crate::password::verify::bcrypt_hash(PASSWORD.as_bytes()).unwrap();
+    s.store_hash(user.user_id, &Secret::new(bcrypt.clone())).await;
+    assert!(matches!(s.check("ada@example.test", PASSWORD).await, Checked::Ok(..)));
+    let stored = s.credential(user.user_id).await.unwrap();
+    assert!(stored.password_hash.expose().starts_with("{argon2}$argon2id$"));
+
+    let changed = Secret::new("$argon2id$changed-by-another-writer".to_owned());
+    let mut admin = s.tdb.admin().await;
+    sqlx::query("UPDATE identity.password_credential SET password_hash = $2 WHERE user_id = $1")
+        .bind(user.user_id)
+        .bind(changed.expose())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .await
+            .unwrap();
+    let wrote = sql::rehash(&mut tx, stored.id, &stored.password_hash, &Secret::new(bcrypt))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!wrote);
+    assert_eq!(
+        s.credential(user.user_id).await.unwrap().password_hash.expose(),
+        changed.expose()
+    );
+}
+
+/// R22: direct login is `404` unless both keys are on.
+#[sqlx::test(migrations = false)]
+async fn direct_login_off_answers_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(
+        pool,
+        connect,
+        vec![("identity.direct-login.enabled", json!(true))],
+        false,
+    )
+    .await;
+    s.user_with_password("ada@example.test", PASSWORD).await;
+    let answer = s
+        .send(
+            "POST",
+            &format!("/{SLUG}/auth/direct-login"),
+            None,
+            &[],
+            Some((
+                "application/json",
+                json!({ "username": "ada@example.test", "password": PASSWORD }).to_string(),
+            )),
+        )
+        .await;
+    assert_eq!(answer.status, 404);
+    assert!(answer.body.is_empty());
+}
+
+/// Spec 09b findings 1 and 2: direct login records a grant under the user lock (userinfo needs
+/// it), and a wrong password is a uniform `401`.
+#[sqlx::test(migrations = false)]
+async fn direct_login_records_a_grant_under_the_user_lock(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(
+        pool,
+        connect,
+        vec![("identity.direct-login.enabled", json!(true))],
+        true,
+    )
+    .await;
+    let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    let stack = &s;
+    let send = |password: &str| {
+        let body = json!({ "username": "ada@example.test", "password": password }).to_string();
+        let path = format!("/{SLUG}/auth/direct-login");
+        async move {
+            stack
+                .send("POST", &path, None, &[], Some(("application/json", body)))
+                .await
+        }
+    };
+    let wrong = send("wrong password here").await;
+    assert_eq!(wrong.status, 401);
+    assert_eq!(wrong.json()["error"], "invalid_credentials");
+    let right = send(PASSWORD).await;
+    assert_eq!(right.status, 200, "{}", right.body);
+    let access = right.json()["access_token"].as_str().unwrap().to_owned();
+    let mut admin = s.tdb.admin().await;
+    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.grant WHERE user_id = $1")
+        .bind(user.user_id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(grants, 1);
+    assert_eq!(s.userinfo(&access).await.status, 200);
+}
+
+/// C19, claim links: a tenant admin mints, the user sets a password once, signs in with it.
+#[sqlx::test(migrations = false)]
+async fn claim_link_mint_redeem_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let minted = s.mint(caller.user_id, target.user_id).await;
+    assert_eq!(minted.status, 201, "{}", minted.body);
+    assert_eq!(minted.headers["content-type"], "application/vnd.api+json");
+    let url = minted.json()["data"]["attributes"]["url"].as_str().unwrap().to_owned();
+    assert!(url.starts_with(&format!("{ISSUER_BASE}/{SLUG}/claim#")), "{url}");
+    let token = token_of(&minted);
+
+    let mismatch = s
+        .form(
+            &format!("/{SLUG}/claim"),
+            &Jar::default(),
+            &[
+                ("token", &token),
+                ("newPassword", NEW_PASSWORD),
+                ("confirmPassword", "another one entirely 9"),
+            ],
+        )
+        .await;
+    assert_eq!(mismatch.status, 400);
+    assert!(mismatch.body.contains(&token), "the link stays in the hidden field");
+    let weak = s.claim(&token, "short pass 14c").await;
+    assert_eq!(weak.status, 400);
+
+    let claimed = s.claim(&token, NEW_PASSWORD).await;
+    assert_eq!(claimed.status, 200, "{}", claimed.body);
+    assert_eq!(claimed.headers["referrer-policy"], "no-referrer");
+    let replay = s.claim(&token, NEW_PASSWORD).await;
+    assert_eq!(replay.status, 400);
+    assert!(replay.body.contains(LINK_EXPIRED_TEXT));
+    assert!(matches!(
+        s.check("grace@example.test", NEW_PASSWORD).await,
+        Checked::Ok(..)
+    ));
+    let again = s.mint(caller.user_id, target.user_id).await;
+    assert_eq!(again.status, 409);
+    assert_eq!(again.json()["errors"][0]["code"], "CREDENTIAL_EXISTS");
+}
+
+/// Finding 16: concurrent mints leave one open link.
+#[sqlx::test(migrations = false)]
+async fn concurrent_mints_leave_one_open_link(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let answers = futures::future::join_all((0..4).map(|_| s.mint(caller.user_id, target.user_id))).await;
+    for answer in &answers {
+        assert!(matches!(answer.status, 201 | 409), "{}", answer.body);
+    }
+    assert!(answers.iter().any(|a| a.status == 201));
+    assert_eq!(s.open_links(target.user_id).await, 1);
+}
+
+/// Concurrent redeems of one link store one credential.
+#[sqlx::test(migrations = false)]
+async fn concurrent_redeems_store_one_credential(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let token = token_of(&s.mint(caller.user_id, target.user_id).await);
+    let (a, b) = tokio::join!(s.claim(&token, NEW_PASSWORD), s.claim(&token, NEW_PASSWORD));
+    let mut statuses = [a.status, b.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 400]);
+    let mut admin = s.tdb.admin().await;
+    let credentials: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.password_credential WHERE user_id = $1")
+        .bind(target.user_id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(credentials, 1);
+}
+
+/// An expired link is refused (test clock: minted two days ago).
+#[sqlx::test(migrations = false)]
+async fn expired_link_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    s.h.clock.set(Timestamp::now() - jiff::SignedDuration::from_hours(48));
+    let token = token_of(&s.mint(caller.user_id, target.user_id).await);
+    s.h.clock.set(Timestamp::now());
+    let answer = s.claim(&token, NEW_PASSWORD).await;
+    assert_eq!(answer.status, 400);
+    assert!(answer.body.contains(LINK_EXPIRED_TEXT));
+}
+
+/// Spec 10 review: a user who became a platform admin after a tenant admin's mint cannot redeem;
+/// a platform admin's link (and the bootstrap's) redeems.
+#[sqlx::test(migrations = false)]
+async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let token = token_of(&s.mint(caller.user_id, target.user_id).await);
+    s.h.core
+        .change_principal(s.tenant, target.user_id, |p| p.platform_admin = true);
+    let refused = s.claim(&token, NEW_PASSWORD).await;
+    assert!(refused.body.contains(LINK_EXPIRED_TEXT));
+    assert!(s.credential(target.user_id).await.is_none());
+    let mut admin = s.tdb.admin().await;
+    let reason: Option<String> = sqlx::query_scalar("SELECT revoke_reason FROM identity.claim_link WHERE user_id = $1")
+        .bind(target.user_id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(reason.as_deref(), Some("grant-holder"));
+
+    // The bootstrap's link counts as a platform admin's.
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .await
+            .unwrap();
+    let minted = claim::mint(
+        &mut tx,
+        target.user_id,
+        &target.email,
+        Timestamp::now() + Duration::from_secs(3600),
+        Minter {
+            caller: None,
+            platform_admin: true,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let redeemed = s.claim(minted.token.expose(), NEW_PASSWORD).await;
+    assert_eq!(redeemed.status, 200, "{}", redeemed.body);
+}
+
+/// Finding 16: an invalidation event revokes the user's links created before it, not after.
+#[sqlx::test(migrations = false)]
+async fn inval_event_revokes_older_links_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let before_mint = Timestamp::now() - jiff::SignedDuration::from_secs(60);
+    s.mint(caller.user_id, target.user_id).await;
+    let kept = claim::revoke_for_event(&s.h.state, s.tenant, target.user_id, before_mint)
+        .await
+        .unwrap();
+    assert!(kept.is_empty(), "an event older than the link keeps it");
+    assert_eq!(s.open_links(target.user_id).await, 1);
+    let later = Timestamp::now() + jiff::SignedDuration::from_secs(1);
+    let revoked = claim::revoke_for_event(&s.h.state, s.tenant, target.user_id, later)
+        .await
+        .unwrap();
+    assert_eq!(revoked.len(), 1);
+    assert_eq!(s.open_links(target.user_id).await, 0);
+}
+
+/// Finding 16: the sweep revokes the links of users whose principal no longer matches.
+#[sqlx::test(migrations = false)]
+async fn gap_sweep_revokes_links_of_changed_users(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let changed = s.user("grace@example.test").await;
+    let unchanged = s.user("alan@example.test").await;
+    s.mint(caller.user_id, changed.user_id).await;
+    s.mint(caller.user_id, unchanged.user_id).await;
+    s.h.core.change_principal(s.tenant, changed.user_id, |p| {
+        p.email = "grace.h@example.test".to_owned()
+    });
+    assert_eq!(claim::sweep(&s.h.state).await.unwrap(), 1);
+    assert_eq!(s.open_links(changed.user_id).await, 0);
+    assert_eq!(s.open_links(unchanged.user_id).await, 1);
+}
+
+/// Every mint, redeem and revoke writes one `security` line, with no token.
+#[sqlx::test(migrations = false)]
+async fn every_mint_redeem_and_revoke_logs_one_security_line(pool: PgPoolOptions, connect: PgConnectOptions) {
+    #[derive(Clone, Default)]
+    struct Actions(Arc<Mutex<Vec<String>>>);
+    impl<S: tracing::Subscriber> Layer<S> for Actions {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() != "security" {
+                return;
+            }
+            let mut lines = Vec::new();
+            event.record(&mut Fields(&mut lines));
+            let all = lines.join(" ");
+            if let Some(action) = lines.iter().find_map(|l| l.strip_prefix("action=")) {
+                self.0.lock().unwrap().push(format!("{action} {all}"));
+            }
+        }
+    }
+    let actions = Actions::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(actions.clone()));
+    let s = stack(pool, connect).await;
+    let caller = s.admin_caller().await;
+    let target = s.user("grace@example.test").await;
+    let first = token_of(&s.mint(caller.user_id, target.user_id).await);
+    let second = token_of(&s.mint(caller.user_id, target.user_id).await);
+    s.claim(&second, NEW_PASSWORD).await;
+    let lines = actions.0.lock().unwrap().clone();
+    let claim_lines: Vec<&String> = lines.iter().filter(|l| l.starts_with("claim_link.")).collect();
+    let names: Vec<&str> = claim_lines.iter().map(|l| l.split(' ').next().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "claim_link.minted",
+            "claim_link.revoked",
+            "claim_link.minted",
+            "claim_link.redeemed"
+        ],
+        "{lines:?}"
+    );
+    for line in &lines {
+        assert!(
+            !line.contains(&first) && !line.contains(&second),
+            "a token reached the audit: {line}"
+        );
+    }
+}
+
+async fn nats() -> (kn_nats::testing::NatsServer, kn_nats::Nats) {
+    let server = kn_nats::testing::NatsServer::start();
+    let nats = kn_nats::Nats::connect(&server.config(), crate::BUILD.name, kn_nats::NatsOptions::default()).unwrap();
+    nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+    (server, nats)
+}
+
+/// C20, spec 05 C15: the migrate step provisions the three buckets, each with its `max_age`,
+/// history 1 and `max_bytes`; a second run changes nothing.
+#[tokio::test]
+async fn provisions_identity_buckets() {
+    let (server, nats) = nats().await;
+    for _ in 0..2 {
+        crate::migrate::provision(&server.config(), crate::BUILD.name)
+            .await
+            .unwrap();
+    }
+    for bucket in crate::store::kv::Bucket::ALL {
+        let mut stream = nats
+            .jetstream()
+            .get_stream(format!("KV_{}", bucket.name()))
+            .await
+            .unwrap();
+        let config = stream.info().await.unwrap().config.clone();
+        assert_eq!(config.max_age, bucket.max_age(), "{}", bucket.name());
+        assert_eq!(config.max_messages_per_subject, 1, "{}", bucket.name());
+        assert_eq!(
+            config.max_bytes,
+            i64::try_from(bucket.default_max_bytes()).unwrap(),
+            "{}",
+            bucket.name()
+        );
+    }
+    assert!(
+        crate::store::kv::NatsKv::new(nats.jetstream().clone(), Duration::from_secs(1))
+            .check()
+            .await
+            .is_ok()
+    );
+}
+
+/// C20 on NATS 2.11: create once, compare-and-swap, single-use take; a missing bucket fails
+/// closed.
+#[tokio::test]
+async fn nats_kv_revisions_and_single_use() {
+    use crate::store::kv::{Bucket, KvError, KvStore, NatsKv};
+
+    let (server, nats) = nats().await;
+    let unprovisioned = KvStore::new(Arc::new(NatsKv::new(nats.jetstream().clone(), Duration::from_secs(1))));
+    let session = crate::session::Session::new(
+        Timestamp::now(),
+        Timestamp::now(),
+        "INTERNAL".to_owned(),
+        Duration::from_secs(600),
+    );
+    assert!(matches!(
+        unprovisioned
+            .create(Bucket::Sessions, "u.k", &session, Duration::from_secs(600), 4096)
+            .await,
+        Err(KvError::Unavailable(_))
+    ));
+    crate::migrate::provision(&server.config(), crate::BUILD.name)
+        .await
+        .unwrap();
+    let kv = KvStore::new(Arc::new(NatsKv::new(nats.jetstream().clone(), Duration::from_secs(1))));
+    let ttl = Duration::from_secs(600);
+    let revision = kv.create(Bucket::Sessions, "u.k", &session, ttl, 4096).await.unwrap();
+    assert!(matches!(
+        kv.create(Bucket::Sessions, "u.k", &session, ttl, 4096).await,
+        Err(KvError::Exists)
+    ));
+    let read = kv
+        .read::<crate::session::Session>(Bucket::Sessions, "u.k", Timestamp::now())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(read.revision, revision);
+    let next = kv
+        .update(Bucket::Sessions, "u.k", &session, revision, ttl, 4096)
+        .await
+        .unwrap();
+    assert!(matches!(
+        kv.update(Bucket::Sessions, "u.k", &session, revision, ttl, 4096).await,
+        Err(KvError::Conflict)
+    ));
+    assert!(matches!(
+        kv.take(Bucket::Sessions, "u.k", revision).await,
+        Err(KvError::Conflict)
+    ));
+    kv.take(Bucket::Sessions, "u.k", next).await.unwrap();
+    assert!(
+        kv.read::<crate::session::Session>(Bucket::Sessions, "u.k", Timestamp::now())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Finding 16: the revocation task sweeps at start, then revokes on `kn.inval.principal`.
+#[sqlx::test(migrations = false)]
+async fn sweep_runs_at_start_and_inval_events_revoke(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let (_server, nats) = nats().await;
+    kn_nats::streams::provision(&nats, &kn_nats::streams::CORE_STREAMS, kn_nats::StreamDecl::defaults)
+        .await
+        .unwrap();
+    let caller = s.admin_caller().await;
+    let stale = s.user("grace@example.test").await;
+    let live = s.user("alan@example.test").await;
+    s.mint(caller.user_id, stale.user_id).await;
+    s.mint(caller.user_id, live.user_id).await;
+    s.h.core
+        .change_principal(s.tenant, stale.user_id, |p| p.status = "INACTIVE".to_owned());
+
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let task = {
+        let (state, jetstream, cancel) = (s.h.state.clone(), nats.jetstream().clone(), cancel.clone());
+        tokio::spawn(async move { claim::run_revocations(&state, &jetstream, cancel).await })
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while s.open_links(stale.user_id).await != 0 {
+        assert!(Instant::now() < deadline, "the start sweep did not revoke");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(s.open_links(live.user_id).await, 1);
+    // Let the consumer exist before publishing (deliver policy New).
+    let consumer_deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let stream = nats.jetstream().get_stream(claim::INVAL_STREAM).await.unwrap();
+        if stream.consumer_info(claim::INVAL_CONSUMER).await.is_ok() {
+            break;
+        }
+        assert!(Instant::now() < consumer_deadline, "no consumer");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let event = json!({
+        "eventId": Uuid::now_v7(),
+        "eventType": "kn.cache.invalidated",
+        "tenantId": s.tenant,
+        "correlationId": null,
+        "userId": null,
+        "timestamp": (Timestamp::now() + jiff::SignedDuration::from_secs(1)).to_string(),
+        "payload": { "cache": "principal", "key": live.user_id.to_string() },
+    });
+    nats.jetstream()
+        .publish(format!("kn.inval.principal.{}", live.user_id), event.to_string().into())
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while s.open_links(live.user_id).await != 0 {
+        assert!(Instant::now() < deadline, "the event did not revoke");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    cancel.cancel();
+    task.await.unwrap().unwrap();
+}

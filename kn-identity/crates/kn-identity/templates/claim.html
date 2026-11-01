@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set your password</title>
+<style>{{ style|safe }}</style>
+</head>
+<body>
+<main>
+<h1>Set your password</h1>
+{% if errors %}<div class="alert-error" role="alert"><ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="{{ action }}">
+<input type="hidden" id="token" name="token" value="{{ token }}">
+<label for="newPassword">New password</label>
+<input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required>
+<label for="confirmPassword">Confirm password</label>
+<input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
+<button id="submit" type="submit" class="btn-primary">Set password</button>
+</form>
+</main>
+<script>{{ script|safe }}</script>
+</body>
+</html>

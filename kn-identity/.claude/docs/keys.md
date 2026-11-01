@@ -1,0 +1,22 @@
+# Signing keys and rotation
+
+`JWK_SET` (bootstrap, today's variable and format) holds RSA keys. Exactly one has private
+members and signs; public-only keys are published for a rotation overlap and accepted when
+verifying. kn-identity refuses to start (exit `78`) on: no `JWK_SET`, a key under 2048 bits, a
+non-RSA key, two private keys, a duplicate `kid`, `use` other than `sig`, or `alg` other than
+`RS256`. A key without `kid` gets its RFC 7638 thumbprint. The private key's DER is a
+`Secret<Vec<u8>>`; signing is `aws-lc-rs` (`rsa` is banned in `deny.toml`).
+
+Every tenant's `I/oauth2/jwks` and the internal `GET /internal/jwks` serve the same public set
+(public members only, tested).
+
+## Rotation runbook (each step is a restart)
+
+1. Add the new key to `JWK_SET` as public-only. Restart. Wait at least the JWKS cache age plus
+   the edge's key refresh, so every verifier knows the new key.
+2. Make the new key the private one and keep the old key public-only. Restart. New tokens are
+   signed with the new key; old tokens still verify.
+3. After the longest token lifetime (`accessTokenTtlSeconds` / `idTokenTtlSeconds`, at most
+   86400 s), remove the old key. Restart.
+
+Phase 3 moves the set to a vault credential with rotation without a restart (spec Q4).

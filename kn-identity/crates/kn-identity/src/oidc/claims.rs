@@ -1,0 +1,358 @@
+//! The tokens (spec p1/09a → Tokens): an access token (`typ: at+jwt`, `aud` `I/api` with
+//! `apiAccess` else `I/userinfo`, `client_id`, the scope as a JSON array, today's tenant and user
+//! claims) and an ID token (`aud` = the client, `azp`, `auth_time`, `nonce`, `at_hash`, `sid`,
+//! `acr` when asked, the scope's claims plus the client's `idTokenClaims`).
+
+use std::time::Duration;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::clients::{Client, MAX_ACCESS_TTL_SECONDS};
+use crate::keys::{SigningKeys, Typ};
+use crate::util::{b64url, sha256};
+
+/// The user a token is for (the code's snapshot, or the sign-in lookup).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subject {
+    /// `sub`.
+    pub user_id: Uuid,
+    /// `email`, `preferred_username`.
+    pub email: String,
+    /// `profile_id`.
+    pub profile_id: Option<Uuid>,
+    /// `profile_name`.
+    pub profile_name: Option<String>,
+    /// `user_type`.
+    pub user_type: String,
+    /// `name`.
+    pub display_name: String,
+}
+
+/// What one issue needs.
+#[derive(Debug)]
+pub struct Issue<'a> {
+    /// `I`.
+    pub issuer: &'a str,
+    /// `tenant_id`; no token without one (R16).
+    pub tenant_id: Uuid,
+    /// The client.
+    pub client: &'a Client,
+    /// The granted scopes.
+    pub scope: &'a [String],
+    /// The user.
+    pub subject: &'a Subject,
+    /// `auth_time`.
+    pub auth_time: Timestamp,
+    /// `nonce`, when sent.
+    pub nonce: Option<&'a str>,
+    /// `sid`: the session's public id.
+    pub sid: Option<Uuid>,
+    /// `acr`, when asked.
+    pub acr: Option<&'a str>,
+    /// `iat` (the transaction's `now()` at redemption).
+    pub issued_at: Timestamp,
+}
+
+/// Issued tokens.
+pub struct Issued {
+    /// The access token.
+    pub access_token: String,
+    /// The ID token.
+    pub id_token: String,
+    /// The access token's `jti`.
+    pub access_jti: Uuid,
+    /// The access token's `exp`.
+    pub access_expires_at: Timestamp,
+    /// `expires_in`.
+    pub expires_in: u64,
+}
+
+impl std::fmt::Debug for Issued {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Issued")
+            .field("access_jti", &self.access_jti)
+            .field("expires_in", &self.expires_in)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `at_hash`: the left half of the access token's SHA-256, base64url (OIDC Core §3.1.3.6).
+pub fn at_hash(access_token: &str) -> String {
+    b64url(&sha256(access_token.as_bytes())[..16])
+}
+
+fn secs(t: Timestamp) -> i64 {
+    t.as_second()
+}
+
+/// The ID-token value of one claim name, when the user has it.
+fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
+    Some(match name {
+        "email" | "preferred_username" => json!(s.email),
+        "name" => json!(s.display_name),
+        "tenant_id" => json!(tenant_id),
+        "profile_id" => json!(s.profile_id?),
+        "profile_name" => json!(s.profile_name.as_ref()?),
+        "user_type" => json!(s.user_type),
+        _ => return None,
+    })
+}
+
+/// Issues both tokens.
+pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
+    let client = issue.client;
+    let access_ttl = client.access_token_ttl_seconds.min(MAX_ACCESS_TTL_SECONDS);
+    let iat = issue.issued_at;
+    let access_exp = iat + Duration::from_secs(access_ttl);
+    let jti = Uuid::now_v7();
+    let audience = if client.api_access {
+        format!("{}/api", issue.issuer)
+    } else {
+        format!("{}/userinfo", issue.issuer)
+    };
+    let s = issue.subject;
+    let mut access = json!({
+        "iss": issue.issuer,
+        "sub": s.user_id,
+        "aud": [audience],
+        "client_id": client.client_id,
+        "scope": issue.scope,
+        "email": s.email,
+        "preferred_username": s.email,
+        "tenant_id": issue.tenant_id,
+        "profile_id": s.profile_id,
+        "profile_name": s.profile_name,
+        "user_type": s.user_type,
+        "auth_method": "internal",
+        "iat": secs(iat),
+        "nbf": secs(iat),
+        "exp": secs(access_exp),
+        "jti": jti,
+    });
+    if let Some(map) = access.as_object_mut() {
+        map.retain(|_, v| !v.is_null());
+    }
+    let access_token = keys.sign(Typ::AccessToken, &access);
+
+    let id_exp = iat + Duration::from_secs(client.id_token_ttl_seconds);
+    let mut id = Map::new();
+    id.insert("iss".into(), json!(issue.issuer));
+    id.insert("sub".into(), json!(s.user_id));
+    id.insert("aud".into(), json!([client.client_id]));
+    id.insert("azp".into(), json!(client.client_id));
+    id.insert("auth_time".into(), json!(secs(issue.auth_time)));
+    id.insert("at_hash".into(), json!(at_hash(&access_token)));
+    id.insert("iat".into(), json!(secs(iat)));
+    id.insert("exp".into(), json!(secs(id_exp)));
+    id.insert("jti".into(), json!(Uuid::now_v7()));
+    if let Some(nonce) = issue.nonce {
+        id.insert("nonce".into(), json!(nonce));
+    }
+    if let Some(sid) = issue.sid {
+        id.insert("sid".into(), json!(sid));
+    }
+    if let Some(acr) = issue.acr {
+        id.insert("acr".into(), json!(acr));
+    }
+    let mut names: Vec<&str> = Vec::new();
+    if issue.scope.iter().any(|x| x == "email") {
+        names.push("email");
+    }
+    if issue.scope.iter().any(|x| x == "profile") {
+        names.extend(["name", "preferred_username"]);
+    }
+    names.extend(client.id_token_claims.iter().map(String::as_str));
+    for name in names {
+        if let Some(value) = claim_value(name, issue.tenant_id, s) {
+            id.insert(name.to_owned(), value);
+        }
+    }
+    let id_token = keys.sign(Typ::None, &Value::Object(id));
+    Issued {
+        access_token,
+        id_token,
+        access_jti: jti,
+        access_expires_at: access_exp,
+        expires_in: access_ttl,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::keys::testing::jwk_set;
+
+    pub(crate) fn client(api: bool, claims: &[&str]) -> Client {
+        serde_json::from_value(json!({
+            "clientId": "spa",
+            "name": "SPA",
+            "type": "public",
+            "redirectRule": "exact",
+            "redirectUris": ["https://app.test/cb"],
+            "scopes": ["openid", "profile", "email"],
+            "accessTokenTtlSeconds": 3600,
+            "idTokenTtlSeconds": 1800,
+            "apiAccess": api,
+            "idTokenClaims": claims,
+        }))
+        .unwrap()
+    }
+
+    pub(crate) fn subject() -> Subject {
+        Subject {
+            user_id: Uuid::now_v7(),
+            email: "a@x.test".into(),
+            profile_id: Some(Uuid::now_v7()),
+            profile_name: Some("Admin".into()),
+            user_type: "INTERNAL".into(),
+            display_name: "A B".into(),
+        }
+    }
+
+    fn payload(token: &str) -> Value {
+        let part = token.split('.').nth(1).unwrap();
+        serde_json::from_slice(&crate::util::b64url_decode(part).unwrap()).unwrap()
+    }
+
+    fn header(token: &str) -> Value {
+        let part = token.split('.').next().unwrap();
+        serde_json::from_slice(&crate::util::b64url_decode(part).unwrap()).unwrap()
+    }
+
+    fn issued(client: &Client, scope: &[&str]) -> (Issued, Subject) {
+        let keys = SigningKeys::from_jwk_set(&jwk_set()).unwrap();
+        let s = subject();
+        let scope: Vec<String> = scope.iter().map(|x| (*x).to_owned()).collect();
+        let out = issue(
+            &keys,
+            &Issue {
+                issuer: "https://auth.test/acme",
+                tenant_id: Uuid::from_u128(9),
+                client,
+                scope: &scope,
+                subject: &s,
+                auth_time: Timestamp::now(),
+                nonce: Some("n"),
+                sid: Some(Uuid::now_v7()),
+                acr: None,
+                issued_at: Timestamp::now(),
+            },
+        );
+        (out, s)
+    }
+
+    /// R16: today's claims, the tenant always.
+    #[test]
+    fn access_token_claims() {
+        let (out, s) = issued(&client(true, &[]), &["openid", "profile", "email"]);
+        let a = payload(&out.access_token);
+        assert_eq!(header(&out.access_token)["typ"], "at+jwt");
+        assert_eq!(a["sub"], json!(s.user_id));
+        assert_eq!(a["email"], "a@x.test");
+        assert_eq!(a["preferred_username"], "a@x.test");
+        assert_eq!(a["tenant_id"], json!(Uuid::from_u128(9)));
+        assert_eq!(a["profile_name"], "Admin");
+        assert_eq!(a["user_type"], "INTERNAL");
+        assert_eq!(a["auth_method"], "internal");
+        assert_eq!(a["scope"], json!(["openid", "profile", "email"]));
+        assert!(a["nbf"].is_i64() && a["jti"].is_string());
+    }
+
+    #[test]
+    fn no_token_without_tenant() {
+        // The type makes a tenant-less issue impossible: `tenant_id` is a `Uuid`, not an Option.
+        let (out, _) = issued(&client(true, &[]), &["openid"]);
+        assert!(payload(&out.access_token)["tenant_id"].is_string());
+    }
+
+    /// C12, R17.
+    #[test]
+    fn scope_driven_plus_client_list() {
+        let (plain, _) = issued(&client(true, &[]), &["openid", "email"]);
+        let id = payload(&plain.id_token);
+        assert_eq!(id["email"], "a@x.test");
+        assert!(id.get("name").is_none() && id.get("tenant_id").is_none());
+        let spa = client(
+            true,
+            &[
+                "email",
+                "name",
+                "preferred_username",
+                "tenant_id",
+                "profile_id",
+                "user_type",
+                "profile_name",
+            ],
+        );
+        let (full, s) = issued(&spa, &["openid"]);
+        let id = payload(&full.id_token);
+        for k in [
+            "email",
+            "name",
+            "preferred_username",
+            "tenant_id",
+            "profile_id",
+            "user_type",
+            "profile_name",
+        ] {
+            assert!(id.get(k).is_some(), "{k}");
+        }
+        assert_eq!(id["profile_id"], json!(s.profile_id));
+        assert!(header(&full.id_token).get("typ").is_none());
+        assert_eq!(id["at_hash"], json!(at_hash(&full.access_token)));
+    }
+
+    /// C34.
+    #[test]
+    fn api_access_client_gets_the_api_audience() {
+        let (out, _) = issued(&client(true, &[]), &["openid"]);
+        assert_eq!(payload(&out.access_token)["aud"], json!(["https://auth.test/acme/api"]));
+    }
+
+    #[test]
+    fn client_without_api_access_gets_the_userinfo_audience() {
+        let (out, _) = issued(&client(false, &[]), &["openid"]);
+        assert_eq!(
+            payload(&out.access_token)["aud"],
+            json!(["https://auth.test/acme/userinfo"])
+        );
+    }
+
+    #[test]
+    fn client_id_claim_names_the_client() {
+        let (out, _) = issued(&client(true, &[]), &["openid"]);
+        assert_eq!(payload(&out.access_token)["client_id"], "spa");
+    }
+
+    #[test]
+    fn id_token_aud_stays_the_client() {
+        let (out, _) = issued(&client(true, &[]), &["openid"]);
+        let id = payload(&out.id_token);
+        assert_eq!(id["aud"], json!(["spa"]));
+        assert_eq!(id["azp"], "spa");
+    }
+
+    /// C24: `sid` is a public UUID, not the cookie value.
+    #[test]
+    fn sid_is_not_the_cookie_value() {
+        let (out, _) = issued(&client(true, &[]), &["openid"]);
+        let sid = payload(&out.id_token)["sid"].as_str().unwrap().to_owned();
+        assert!(Uuid::parse_str(&sid).is_ok());
+    }
+
+    /// Spec 10 finding 8.
+    #[test]
+    fn access_token_lifetime_is_at_most_one_day() {
+        let mut c = client(true, &[]);
+        c.access_token_ttl_seconds = 200_000;
+        let (out, _) = issued(&c, &["openid"]);
+        let a = payload(&out.access_token);
+        assert!(a["exp"].as_i64().unwrap() - a["iat"].as_i64().unwrap() <= 86_400);
+    }
+}
