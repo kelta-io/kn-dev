@@ -1,0 +1,637 @@
+{
+  "$defs": {
+    "CollectionSpec": {
+      "additionalProperties": false,
+      "description": "One collection document (`collections/<name>.json`).",
+      "properties": {
+        "description": {
+          "description": "What the collection holds.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayField": {
+          "description": "The field shown as a record's label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayName": {
+          "description": "Label.",
+          "maxLength": 100,
+          "type": "string"
+        },
+        "fields": {
+          "description": "The fields, in order; the four audit fields are implicit (R2).",
+          "items": {
+            "$ref": "#/$defs/FieldSpec"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "immutableFields": {
+          "description": "Collection-level immutable fields (R7).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind",
+          "description": "`config`, `data` or `log`."
+        },
+        "name": {
+          "description": "The API name: `/api/<name>`.",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "type": "string"
+        },
+        "naturalKey": {
+          "description": "The fields that identify a record across installs; default `[\"name\"]` when a `name`\nfield exists. A reference field contributes its target's natural key.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "naturalKeySeparator": {
+          "description": "How the parts of a composite natural key are joined in its string form; default `:`\n(R30: a field's is `<collection>.<name>`, so `fields` uses `.`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnerSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Owner scoping."
+        },
+        "readOnly": {
+          "description": "Every API write is refused (R4); platform writers still write.",
+          "type": "boolean"
+        },
+        "table": {
+          "description": "Its table in `public`.",
+          "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+          "type": "string"
+        },
+        "tenancy": {
+          "$ref": "#/$defs/Tenancy",
+          "description": "`tenant`, or `self` for the kernel `tenants` only."
+        }
+      },
+      "required": [
+        "name",
+        "displayName",
+        "table",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "FieldSpec": {
+      "additionalProperties": false,
+      "description": "One field of a collection document.",
+      "properties": {
+        "column": {
+          "description": "The column; default the snake_case of `name`.",
+          "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default": {
+          "description": "Filled on create when absent."
+        },
+        "description": {
+          "description": "One-line explanation.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayName": {
+          "description": "Label; default `name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enum": {
+          "description": "The allowed values.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "immutable": {
+          "description": "Field-level immutability: an update may resend the stored value, never change it (C8).",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The attribute name.",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "type": "string"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReferenceSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The target of a `LOOKUP` or `MASTER_DETAIL`; refused on any other type."
+        },
+        "required": {
+          "description": "A value must be supplied; default `false`, `true` for a `MASTER_DETAIL` relationship.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "serverOnly": {
+          "description": "Never served; a caller's value is dropped (R5).",
+          "type": "boolean"
+        },
+        "systemMaintained": {
+          "description": "Only platform writers set or change it (R6).",
+          "type": "boolean"
+        },
+        "type": {
+          "description": "A `field-types` key, canonical (no alias).",
+          "type": "string"
+        },
+        "typeConfig": {
+          "additionalProperties": true,
+          "description": "Type-specific settings.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "unique": {
+          "description": "No two records hold the same value.",
+          "type": "boolean"
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Validation rules over the field type's defaults."
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "description": "What a collection holds. Every kind emits the record-change event; `kind` decides only\nmetadata history and `ConfigChanged`, which `config` collections get (C11).",
+      "oneOf": [
+        {
+          "const": "config",
+          "description": "Configuration: history and `ConfigChanged` on every write.",
+          "type": "string"
+        },
+        {
+          "const": "data",
+          "description": "Business or runtime data.",
+          "type": "string"
+        },
+        {
+          "const": "log",
+          "description": "Append-only, written by the platform.",
+          "type": "string"
+        }
+      ]
+    },
+    "Manifest": {
+      "additionalProperties": false,
+      "description": "`package.json`.",
+      "properties": {
+        "formatVersion": {
+          "description": "Always 1.",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The package key: `core`, or the module id.",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "type": "string"
+        },
+        "settingNamespaces": {
+          "default": [],
+          "description": "The setting-key namespaces the package owns (spec p1/04 definition check 1).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "description": "The package version; kn-core's package takes the crate version when it is absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "formatVersion",
+        "id"
+      ],
+      "title": "Package manifest (package.json)",
+      "type": "object"
+    },
+    "OwnerScope": {
+      "description": "Who owner scoping applies to.",
+      "oneOf": [
+        {
+          "const": "PORTAL",
+          "description": "Portal members only.",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Everyone without View/Modify All Data.",
+          "type": "string"
+        }
+      ]
+    },
+    "OwnerSpec": {
+      "additionalProperties": false,
+      "description": "Owner scoping of a collection's records.",
+      "properties": {
+        "field": {
+          "description": "The field holding the owner: a `LOOKUP` to `users`.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/OwnerScope",
+          "description": "Who is scoped."
+        },
+        "scopeReads": {
+          "description": "Whether reads are scoped too, or only writes.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "PlatformFile": {
+      "additionalProperties": false,
+      "description": "`platform/<resource>.json`: rows of one platform resource, applied once per deployment.",
+      "properties": {
+        "records": {
+          "description": "The rows, each identified by the resource's natural key.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "resource": {
+          "description": "A declared platform resource name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource",
+        "records"
+      ],
+      "title": "Package platform file (platform/<resource>.json)",
+      "type": "object"
+    },
+    "RecordFile": {
+      "additionalProperties": false,
+      "description": "`records/<collection>.json`: records the package seeds into a collection of every tenant\nit is installed in. A reference value is the target record's natural key.",
+      "properties": {
+        "collection": {
+          "description": "The collection name.",
+          "type": "string"
+        },
+        "records": {
+          "description": "The records, each identified by the collection's natural key.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "collection",
+        "records"
+      ],
+      "title": "Package record file (records/<collection>.json)",
+      "type": "object"
+    },
+    "ReferenceSpec": {
+      "additionalProperties": false,
+      "description": "A reference field's target.",
+      "properties": {
+        "collection": {
+          "description": "The target collection's name.",
+          "type": "string"
+        },
+        "relationshipName": {
+          "description": "The relationship's label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "collection"
+      ],
+      "type": "object"
+    },
+    "Tenancy": {
+      "description": "How a collection's rows belong to tenants. There is no shared tenancy (C26) and no child\ntenancy: a child carries `tenant_id` and references its parent by composite key (spec p1/02\nC11).",
+      "oneOf": [
+        {
+          "const": "tenant",
+          "description": "A tenant table: `tenant_id`, one `tenant_isolation` policy.",
+          "type": "string"
+        },
+        {
+          "const": "self",
+          "description": "The kernel `tenants` only: a tenant reads its own row (`id`).",
+          "type": "string"
+        }
+      ]
+    },
+    "ValidationRules": {
+      "additionalProperties": false,
+      "description": "Validation rules: a field's own (`validation` in a package file, `constraints` on a field\nrow) or an entry's defaults.",
+      "properties": {
+        "maxLength": {
+          "description": "Longest string.",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxValue": {
+          "description": "Largest number.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minLength": {
+          "description": "Shortest string.",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minValue": {
+          "description": "Smallest number.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pattern": {
+          "description": "A pattern the whole string must match (spec p1/03 Q16: `fancy-regex` syntax).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/package.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Manifest",
+      "description": "`package.json`."
+    },
+    {
+      "$ref": "#/$defs/CollectionSpec",
+      "description": "`collections/<name>.json`."
+    },
+    {
+      "$ref": "#/$defs/RecordFile",
+      "description": "`records/<collection>.json`."
+    },
+    {
+      "$ref": "#/$defs/PlatformFile",
+      "description": "`platform/<resource>.json`."
+    }
+  ],
+  "description": "One file of a metadata package (spec p1/03 → Package format contract): package.json, collections/<name>.json, records/<collection>.json or platform/<resource>.json. kn-core's core package and module packages use it.",
+  "examples": [
+    {
+      "formatVersion": 1,
+      "id": "core",
+      "settingNamespaces": []
+    },
+    {
+      "collection": "field-types",
+      "records": [
+        {
+          "active": true,
+          "aliases": [
+            "string"
+          ],
+          "description": "Short text. A length limit is a validation rule.",
+          "displayName": "String",
+          "key": "STRING",
+          "renderer": "string",
+          "storageType": "string"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "text"
+          ],
+          "description": "Long text.",
+          "displayName": "Text",
+          "key": "TEXT",
+          "renderer": "string",
+          "storageType": "text"
+        },
+        {
+          "active": true,
+          "description": "Whole number within 32 bits.",
+          "displayName": "Integer",
+          "key": "INTEGER",
+          "renderer": "number",
+          "storageConfig": {
+            "bits": 32
+          },
+          "storageType": "integer"
+        },
+        {
+          "active": true,
+          "description": "Whole number within 64 bits.",
+          "displayName": "Long",
+          "key": "LONG",
+          "renderer": "number",
+          "storageConfig": {
+            "bits": 64
+          },
+          "storageType": "integer"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "number"
+          ],
+          "description": "Floating-point number.",
+          "displayName": "Number",
+          "key": "DOUBLE",
+          "renderer": "number",
+          "storageType": "float"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "boolean"
+          ],
+          "description": "True or false.",
+          "displayName": "Boolean",
+          "key": "BOOLEAN",
+          "renderer": "boolean",
+          "storageType": "boolean"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "date"
+          ],
+          "description": "Calendar date (YYYY-MM-DD).",
+          "displayName": "Date",
+          "key": "DATE",
+          "renderer": "date",
+          "storageType": "date"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "datetime"
+          ],
+          "description": "Instant in time, served in UTC.",
+          "displayName": "Date and Time",
+          "key": "DATETIME",
+          "renderer": "datetime",
+          "storageType": "datetime"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "json",
+            "object",
+            "array"
+          ],
+          "description": "Any JSON value: object, array, string, number or boolean.",
+          "displayName": "JSON",
+          "key": "JSON",
+          "renderer": "json",
+          "storageType": "json"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "lookup"
+          ],
+          "description": "Optional reference to a record of another collection; cleared when the target is deleted.",
+          "displayName": "Lookup",
+          "key": "LOOKUP",
+          "relationship": "LOOKUP",
+          "renderer": "master_detail",
+          "storageType": "reference"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "master_detail",
+            "reference"
+          ],
+          "description": "Required reference to a parent record; deleted with its parent.",
+          "displayName": "Master-Detail",
+          "key": "MASTER_DETAIL",
+          "relationship": "MASTER_DETAIL",
+          "renderer": "master_detail",
+          "storageType": "reference"
+        }
+      ]
+    },
+    {
+      "collection": "profiles",
+      "records": [
+        {
+          "description": "Full, unrestricted access to all features and data",
+          "isSystem": true,
+          "name": "System Administrator"
+        },
+        {
+          "description": "Read, create, and edit records in all collections",
+          "isSystem": true,
+          "name": "Standard User"
+        },
+        {
+          "description": "View all records and reports, no create/edit/delete capability",
+          "isSystem": true,
+          "name": "Read Only"
+        },
+        {
+          "description": "Standard User plus manage email templates and campaigns",
+          "isSystem": true,
+          "name": "Marketing User"
+        },
+        {
+          "description": "Standard User plus manage approval processes",
+          "isSystem": true,
+          "name": "Contract Manager"
+        },
+        {
+          "description": "Customize application structure: collections, fields, layouts, picklists, reports",
+          "isSystem": true,
+          "name": "Solution Manager"
+        },
+        {
+          "description": "Login only, no data access until explicitly granted via Permission Sets",
+          "isSystem": true,
+          "name": "Minimum Access"
+        }
+      ]
+    }
+  ],
+  "title": "Kelta Next metadata package, format version 1"
+}
