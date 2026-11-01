@@ -29,7 +29,7 @@ pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[(kn_core::BUILD.name, kn_core::
 /// `service()` function, and their split binaries join [`SPLIT_BINARIES`]. Call it inside a
 /// tokio runtime: the database pools connect lazily.
 pub fn services(bootstrap: &Bootstrap) -> Result<Vec<Service>, BoxError> {
-    Ok(vec![kn_core::service(bootstrap, MIGRATE_COMMAND)?])
+    Ok(vec![kn_core::service(bootstrap, BUILD.name, MIGRATE_COMMAND)?])
 }
 
 /// Every service's migrations, in dependency order: core first, then each module, whose
@@ -38,15 +38,17 @@ pub fn migrations() -> Vec<Migrations> {
     vec![kn_core::schema::migrations()]
 }
 
-/// Every service's post-migrate steps, in the same order as [`migrations`].
-pub fn steps() -> Vec<Step> {
-    kn_core::migrate::steps()
+/// Every service's post-migrate steps, in the same order as [`migrations`], on the NATS servers
+/// of `nats`: the core's `provision-streams` comes first (spec p1/05, C15).
+pub fn steps(nats: kn_config::Nats) -> Vec<Step> {
+    kn_core::migrate::steps(nats, BUILD.name)
 }
 
-/// The `migrate` subcommand: reads only the `DATABASE_*` values, applies [`migrations`] and
-/// runs [`steps`]. Exit `0` when everything succeeded, `1` otherwise, `78` on a config problem.
+/// The `migrate` subcommand: reads only the `DATABASE_*` and `NATS_*` values, applies
+/// [`migrations`] and runs [`steps`]. Exit `0` when everything succeeded, `1` otherwise, `78` on
+/// a config problem.
 pub fn migrate() -> ExitCode {
-    kn_db::migrate::main(BUILD.name, BUILD.version, migrations(), steps())
+    kn_core::migrate::run(BUILD, migrations(), steps)
 }
 
 #[cfg(test)]

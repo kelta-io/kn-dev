@@ -1,12 +1,19 @@
 # P1.05 — Transactional outbox + `ConfigChanged` broadcast + record-change events
 
-> **Status:** 🟡 Spec reviewed — decided 2026-11-01 by the main Claude session under Craig's delegation ("use your best judgement"): every §5 recommendation accepted, amended by "Review decisions" below.
+> **Status:** ✅ Built (kelta-io/kn-protocol#2, kelta-io/kn-sdk-rust#4 and #5 `v0.4.0`,
+> kelta-io/kn-core#5 `v0.4.0`, kelta-io/kn-acceptance#6, kelta-io/kn-dev#32) on 2026-11-01. Where
+> the build departs from the text, §9 "As built" says so and the text is marked "(build
+> 2026-11-01)". The black-box cases that need slice 03, 07 or 08 have not run yet; the three
+> inventory rows stay open until they pass. Spec reviewed 2026-11-01 by the main Claude session
+> under Craig's delegation ("use your best judgement"): every §5 recommendation accepted, amended
+> by "Review decisions" below.
 > Revised 2026-11-01 for spec 02's new database and schema conventions
 > (no system tenant, no shared rows, tenant and platform tables, `uuid` ids, each slice's own
 > migration), and for Craig's principles of the same day: do today's jobs with the simpler
 > design where one exists, and make data of what an operator could want different. Text
 > changed by the review is marked "(review 2026-11-01)".
-> **Repos:** kn-sdk-rust, kn-core (Q17) · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
+> **Repos:** kn-sdk-rust, kn-core (Q17) · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** Claude Code session in kn-dev (p1/05
+> implementer), 2026-11-01
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -695,7 +702,9 @@ new.
 - **Q26 (M11). Spec 04's 1 s propagation budget is end to end;** only the outbox-to-stream half
   is measured. *Recommendation:* this slice's integration test measures commit to handler on a
   second process (p99 at 1k config writes per second over 60 s) and fails above 1 s; the
-  number goes into this spec when it is built.
+  number goes into this spec when it is built. (build 2026-11-01) Measured by
+  `core_events::it::config_propagation_p99_under_one_second`: p99 6.7 ms at 1000 config writes
+  per second, 60 000 events over 60 s, on a developer machine.
 
 ### New database and Craig's principles (added 2026-11-01)
 
@@ -786,7 +795,8 @@ new.
 
 ## 6. Test map
 
-Black-box drafts are in `acceptance-drafts/p1-05/`. None has run yet. (Revised 2026-11-01.) No
+(build 2026-11-01) The black-box drafts are now kn-acceptance `kn/platform/`
+(kelta-io/kn-acceptance#6): `streams.spec.ts` passes; the others have not run yet. No
 test here is `@contract` (Q32): every draft is a Kelta Next suite test in kn-acceptance
 `kn/platform/` and runs on Kelta Next only (review 2026-11-01: not the reference `platform/`
 folder, whose untagged tests are reference tests). The first draft's "should pass" and
@@ -828,7 +838,7 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 | R11 | `record-events.spec.ts › create publishes one record.created event` (headers) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R11 | `kn_outbox::it::relay_sets_headers` | kn-sdk-rust integration |
 | R12 | `kn_nats::consumer::tests::tenant_header_mismatch_is_discarded` | kn-sdk-rust unit |
-| R13 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | `kn-acceptance` `kn/platform/` (not yet run) |
+| R13 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | `kn-acceptance` `kn/platform/` (passes; build 2026-11-01) |
 | R14 | `streams.spec.ts › the other kept streams keep their names, subjects and retention` | `kn-acceptance` `kn/platform/` (not yet run; on kn by `KN_PHASE`) |
 | R15 | `kn_nats::it::broadcast_reaches_every_process` | kn-sdk-rust integration |
 | R16 | `kn_nats::it::work_consumer_one_process_per_message`, `kn_nats::it::work_consumer_redelivers_after_nak` | kn-sdk-rust integration, with the first work consumer (Q11; revised 2026-11-01) |
@@ -838,7 +848,7 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 | R20 | `kn_core::lifecycle::tests::shutdown_drains_nats_before_db` | kn-core unit (spec 01 harness) |
 | R21 | `kn_nats::metrics::tests::consumer_instruments` | kn-sdk-rust unit |
 | R22 | `acceptance-drafts/p1-03/kn/platform/config-broadcast.sh` (spec 03 R25–R27), `acceptance-drafts/p1-04/settings-propagation.sh` | `kn-acceptance` `kn/platform/` (not yet run; runs when 03 / 04 land) |
-| R22 | `core_events::it::config_change_reaches_second_process` | kn-core integration (runs when 03 lands) |
+| R22 | `core_events::it::config_change_reaches_second_process` | kn-core integration (build 2026-11-01: runs now, as a transport test of `emit_config_changed` to a second process's `ConfigDispatcher`; spec 03's emission tests wait for 03) |
 | R23 | `core_events::it::system_collection_record_event_evicts_cache_on_second_process` | kn-core integration (runs when 08 lands; slice 08 owns the cache) |
 | R24 | `kn_outbox::tests::non_envelope_body_is_relayed_unchanged` | kn-sdk-rust unit |
 | R24 | Phase 3 flow slice draft `flows/publish-event.spec.ts` | `kn-acceptance` (written by the Phase 3 slice) |
@@ -867,38 +877,38 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 | C10 | `core_outbox::tests::non_record_event_over_limit_fails_write`, `core_outbox::tests::slim_still_over_limit_fails_write` | kn-core unit (no black-box way to make a slim event too big) |
 | C11 | `kn_outbox::it::ten_thousand_writes_no_drop` (burst above today's cap) | kn-sdk-rust integration |
 | C12 | `kn_outbox::it::max_payload_exceeded_dead_letters`, `kn_outbox::it::transient_error_blocks_only_its_partition` | kn-sdk-rust integration |
-| C12 | `kn_core::cli::it::outbox_dead_replay_and_discard` | kn-core integration |
+| C12 | `kn_core::cli::tests::outbox_dead_replay_and_discard` (build 2026-11-01) | kn-core integration |
 | C13 | `kn_outbox::it::commit_wakes_relay_in_process`, `kn_outbox::it::poll_picks_up_rows_from_another_process`, `kn_outbox::it::lag_p99_at_1k_per_second` | kn-sdk-rust integration |
 | C14 | `kn_outbox::it::ack_timeout_retries`, `kn_outbox::it::relay_tx_sets_idle_timeout` | kn-sdk-rust integration |
 | C14 | `kn_outbox::it::schema_snapshot` (`insta` of the six tables, reloptions and policies) (revised 2026-11-01) | kn-sdk-rust integration |
-| C15 | `kn_core::migrate::it::provision_streams_creates_and_updates`, `kn_core::migrate::it::provision_streams_fails_on_immutable_mismatch`, `kn_core::it::serve_not_ready_until_streams_exist` | kn-core integration |
-| C15 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | `kn-acceptance` `kn/platform/` (not yet run) |
-| C15 | `kn_core::migrate::it::provision_streams_applies_stream_settings`, `kn_core::cli::it::streams_sync_applies_changed_max_age`, `kn_nats::tests::duplicate_window_below_floor_is_refused` (Q33) (revised 2026-11-01) | kn-core integration; kn-sdk-rust unit |
+| C15 | `kn_core::migrate::tests::provision_streams_creates_and_updates`, `kn_core::migrate::tests::provision_streams_fails_on_immutable_mismatch`, `kn_core::startup::tests::serve_not_ready_until_streams_exist` (build 2026-11-01) | kn-core integration |
+| C15 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | `kn-acceptance` `kn/platform/` (passes; build 2026-11-01) |
+| C15 | `kn_core::migrate::tests::provision_streams_applies_stream_settings` (runs when 04 lands: until then the values are the declared defaults), `kn_core::cli::tests::streams_sync_applies_changed_max_age`, `kn_nats::streams::tests::duplicate_window_below_floor_is_refused` (Q33) (revised 2026-11-01; build 2026-11-01) | kn-core integration; kn-sdk-rust unit |
 | C16 | `config-events.spec.ts › creating a collection publishes one kn.config event with ids only` | `kn-acceptance` `kn/platform/` (not yet run; runs when 03 / 07 land) |
 | C16 | `config-events.spec.ts › adding a field publishes one kn.config event naming its collection` | `kn-acceptance` `kn/platform/` (not yet run; runs when 03 / 07 land) |
 | C16 | `config-events.spec.ts › a refused config write publishes nothing` | `kn-acceptance` `kn/platform/` (not yet run; runs when 03 / 07 land) |
-| C17 | `kn_nats::it::broadcast_recreates_after_nats_restart_and_reloads`, `kn_nats::it::consumer_sequence_skip_delivers_reloaded` | kn-sdk-rust integration |
+| C17 | `kn_nats::it::broadcast_recreates_after_nats_restart_and_reloads`, `kn_nats::broadcast::tests::consumer_sequence_skip_delivers_reloaded`, `kn_nats::it::handler_error_delivers_reloaded_next` (build 2026-11-01) | kn-sdk-rust integration and unit |
 | C18 | `kn_nats::it::handler_error_naks`, `kn_nats::it::handler_timeout_naks_before_ack_wait`, `kn_nats::it::last_failed_delivery_dead_letters`, `kn_nats::it::redelivered_last_delivery_dead_letters_once`, `kn_nats::it::new_durable_starts_at_new` (revised 2026-11-01) | kn-sdk-rust integration, with the first work consumer (Q11) |
 | C19 | `kn_nats::stale::tests::drops_older_seq_for_same_record`, `kn_nats::stale::tests::capacity_from_setting` (Q33) (revised 2026-11-01) | kn-sdk-rust unit |
 | C20 | `kn_nats::consumer::tests::missing_tenant_header_is_discarded`, `kn_nats::consumer::tests::platform_event_only_on_declared_pattern`, `kn_nats::consumer::tests::tenant_on_one_side_only_is_discarded`, `kn_nats::consumer::tests::tenancy_comes_from_stream_declaration` (revised 2026-11-01) | kn-sdk-rust unit |
 | C21 | `kn_outbox::it::inval_and_kv_messages_relay` | kn-sdk-rust integration |
-| C21 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | `kn-acceptance` `kn/platform/` (not yet run) |
+| C21 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | `kn-acceptance` `kn/platform/` (passes; build 2026-11-01) |
 | C22 | `kn_outbox::metrics::tests::instruments_count`, `kn_nats::metrics::tests::consumer_instruments` | kn-sdk-rust unit |
 | C23 | `kn_nats::tests::connection_name_is_binary_name`; deploy template review (Q12) | kn-sdk-rust unit; reviewer bot |
 | C24 | `kn_outbox::it::schema_snapshot` (hold mode only: no lease columns) (revised 2026-11-01) | kn-sdk-rust integration |
 | C25 | `kn_outbox::it::tenant_tx_cannot_enqueue_for_other_tenant`, `kn_outbox::it::platform_enqueue_takes_explicit_scope` (revised 2026-11-01) | kn-sdk-rust integration |
 | C25 | `kn_core::migrate::it::package_apply_emits_one_config_event_per_tenant` (revised 2026-11-01) | kn-core integration (runs when 03 lands) |
-| C26 | `trybuild` `kn_outbox::ui::receipt_needs_commit`, `kn_outbox::tests::commit_refuses_foreign_pending` | kn-sdk-rust unit |
+| C26 | `trybuild` `kn_outbox::ui::receipt_needs_commit`, `kn_outbox::it::commit_refuses_foreign_pending` (build 2026-11-01) | kn-sdk-rust compile-fail and integration |
 | C26 | `trybuild` `kn_nats::config::ui::local_echo_needs_committed_receipt` (spec 03 C17; review 2026-11-01: moved with `local_echo`, Q24) | kn-sdk-rust compile-fail |
 | C27 | `kn_outbox::it::platform_event_has_no_tenant` (relayed with no `X-Tenant-Id` and `tenantId` `null`), `kn_outbox::it::tenant_tx_cannot_reach_platform_queue`, `kn_outbox::it::relay_drains_both_queues_per_partition`, `kn_outbox::it::pinned_role_has_no_outbox_privilege` (new 2026-11-01) | kn-sdk-rust integration |
-| C27 | `kn_core::schema::tests::catalog_follows_conventions` (outbox tables: tenant tables with `tenant_isolation`, platform tables with no policy); `kn_db::tests::check_catalog_accepts_only_declared_queue_tables` (Q29) (new 2026-11-01) | kn-core integration; kn-sdk-rust integration |
+| C27 | `kn_core::schema::tests::catalog_follows_conventions` (outbox tables: tenant tables with `tenant_isolation`, platform tables with no policy); `kn_outbox::it::catalog_accepts_only_declared_queue_tables` (Q29) (new 2026-11-01; build 2026-11-01: the list is `kn_outbox::testing::catalog_exceptions`, there is no `kn_db::queue`) | kn-core integration; kn-sdk-rust integration |
 | C27 | `core_events::it::platform_config_change_reaches_second_process` (`kn.config.<resource>.changed`) (new 2026-11-01; review 2026-11-01) | kn-core integration |
 
 The lost-event search assertion (`lost-event.spec.ts › the search index sees every committed
 create`, `SEARCH_CHECK=1`) maps to no rule of this slice; it runs on kn from `KN_PHASE=2` (Q18).
 
 Totals (revised 2026-11-01): 28 rules, 27 changes, 88 test-map rows (34 name a kn-acceptance
-draft: 32 in `acceptance-drafts/p1-05/`, one row for the existing p1-03 and p1-04 propagation
+draft: 32 in `acceptance-drafts/p1-05/`, now kn-acceptance `kn/platform/` (build 2026-11-01), one row for the existing p1-03 and p1-04 propagation
 drafts, one for a Phase 3 draft; 54 name an internal kn-sdk-rust or kn-core test or a review).
 None is `@contract` (Q32). The R16, R17 and C18 rows are built with the first work consumer
 (Q11). (review 2026-11-01) The black-box rows run in kn-acceptance `kn/platform/`; 34 rows
@@ -908,6 +918,14 @@ collection from 07. C3's case writes through kn-edge while NATS is down, so it a
 the edge authenticates without NATS on the request path (spike h keeps sessions and
 revocation in NATS KV). Slices 09a and 10 decide that behavior and say it in their specs;
 until they do, the crash-suite test `crash_nats_kill` is C3's gate.
+
+Also built, beyond the map (build 2026-11-01): kn-core `schema::tests::outbox_tables_match_kn_outbox`
+(the migration equals `kn-outbox/sql/outbox.sql`), `startup::tests::partition_gap_keeps_process_not_ready`,
+`migrate::tests::needs_only_database_and_nats_values`, `cli::tests::operator_subcommands_parse`,
+`tests/events_doc.rs › events_doc_streams_table_is_current` (the generated table in
+`docs/events.md`), `core_events::it::config_propagation_p99_under_one_second` (Q26); kn
+`tests/process.rs` and `tests/listeners.rs` with a real NATS (`kn migrate` provisions the
+streams, `kn serve` is ready only after it).
 
 ## 7. Contracts touched
 
@@ -936,7 +954,9 @@ until they do, the crash-suite test `crash_nats_kill` is C3's gate.
   `platform_outbox`, `platform_outbox_dead`, `outbox_partition` (platform tables); the table
   list and their tenancy go into kn-core `docs/schema.md`. `event_dead_letter` comes with the
   first work consumer, which decides its tenancy (Q11, Q30). The migrate step list gains
-  `provision-streams` before `load-core-metadata-package`.
+  `provision-streams` before `load-core-metadata-package`. (build 2026-11-01) There is no
+  `kn-outbox/docs/schema.md`: the DDL is `kn-outbox/sql/outbox.sql`, copied into kn-core
+  `migrations/0002_outbox.sql`, and kn-core `docs/schema.md` lists the tables.
 - Rust API (rustdoc): `kn_outbox::{OutboxMessage, PartitionKey, EventScope, PendingReceipt,
   OutboxReceipt, enqueue, enqueue_platform, commit, commit_platform, Relay, testing}`;
   `kn_nats::{Nats, PlatformEvent, headers, StreamDecl, broadcast, work, StaleFilter,
@@ -944,7 +964,15 @@ until they do, the crash-suite test `crash_nats_kill` is C3's gate.
   Q24); `core_outbox::emit_record_changed`; `core_events::emit_config_changed` plus the
   re-exports (Q24);
   kn-db `TenantTx::id`, `PlatformTx::id` (Q19), the `queue` module and its table list for
-  `check_catalog` (Q29) (revised 2026-11-01).
+  `check_catalog` (Q29) (revised 2026-11-01). (build 2026-11-01) As built, in kn-sdk-rust and
+  kn-core v0.4.0: `kn_outbox::Outbox` with the methods `enqueue`, `enqueue_platform`, `commit`,
+  `commit_platform`, plus `Relay`, `RelaySettings`, `dead` and `testing::{TestOutbox,
+  check_queue_tables, catalog_exceptions}`; kn-db `TxId` only (no `queue` module);
+  `core_outbox::Emitter::{emit_record_changed, emit, emit_platform}`;
+  `core_events::{emit_config_changed, emit_platform_config_changed}`;
+  `kn_core::service(&Bootstrap, binary, migrate_command)`; `kn_core::migrate::{steps(nats,
+  binary), database_steps, provision, run, main}`; `kn_nats::streams::check(nats, decls,
+  migrate_command)`. See §9.
 - CLI: `kn-core outbox dead list|replay|discard` (both queues), `kn-core events dead
   list|replay|discard` (with the work consumer), `kn-core streams sync` (Q33) (revised
   2026-11-01).
@@ -952,7 +980,8 @@ until they do, the crash-suite test `crash_nats_kill` is C3's gate.
   (its Seeded definitions and A.8): `events.max-payload-bytes`, `events.outbox.relay.*`,
   `events.broadcast.idle-heartbeat-ms`, `events.subscribe.retry-ms`,
   `events.stale-filter.max-records` and the per-stream `events.stream.<slug>.*` keys (Q33);
-  `events.consumer.*` with the first work consumer (Q11).
+  `events.consumer.*` with the first work consumer (Q11). (build 2026-11-01) Plus
+  `events.outbox.stats-interval-ms` (§9).
 - Bootstrap (spec 01): optional `NATS_CREDS_FILE` (Q12).
 
 ## 8. Docs to update
@@ -960,12 +989,13 @@ until they do, the crash-suite test `crash_nats_kill` is C3's gate.
 - kn-sdk-rust `CLAUDE.md`: how to publish an event (enqueue in the write's transaction, commit
   with `kn_outbox::commit`, never publish to NATS directly), how to add a stream (declare it,
   migrate provisions it), the consumer kinds, and the pitfall entries "publishing outside the
-  outbox" and "a core subscription on a stream subject".
+  outbox" and "a core subscription on a stream subject". Done (kelta-io/kn-sdk-rust#4).
 - kn-core `CLAUDE.md`: record events come only from the write pipeline; config registries
-  mutate only through a `ConfigDelivery`; the `outbox dead` commands.
+  mutate only through a `ConfigDelivery`; the `outbox dead` commands. Done (kelta-io/kn-core#5).
 - kn-core `docs/events.md`: the event families, subjects, streams, headers and guarantees,
   generated in part from the stream declarations by a test that fails when stale.
-- kn-core `docs/runbooks/outbox.md`: dead rows, a stuck partition, xmin hold-back.
+- kn-core `docs/runbooks/outbox.md`: dead rows, a stuck partition, xmin hold-back. Both done
+  (kelta-io/kn-core#5).
 - `ROADMAP.md`: wake-up wording and crate list (Q25). Done (kelta-io/kn-dev#20).
 - `specs/p1/README.md`: the order and dependencies (Q1), the repo column (Q17) and the status
   cell. Done at review (2026-11-01).
@@ -982,12 +1012,68 @@ until they do, the crash-suite test `crash_nats_kill` is C3's gate.
     labelled `PlatformTx` (Q27).
 - Agent guide rule 4 wording (Q27): done at review (2026-11-01).
 - `acceptance-drafts/p1-05/`: rewritten for this revision (Q32, C7, C27) (revised 2026-11-01;
-  done in kelta-io/kn-dev#21).
+  done in kelta-io/kn-dev#21). (build 2026-11-01) Moved to kn-acceptance `kn/platform/`
+  (kelta-io/kn-acceptance#6); the folder keeps a pointer.
 - `inventory/features.yaml` and `inventory/sources/nats-subjects.json`: Q15; the three rows
   green when this slice's tests pass on Kelta Next (revised 2026-11-01: none is `@contract`,
   Q32). `core.events.subscription-infra` turns green for the work-consumer part with its first
-  user (Q11).
-- This status line.
+  user (Q11). (build 2026-11-01) The rows record the build and stay open.
+- This status line. Done (build 2026-11-01).
+- (build 2026-11-01) kn-dev `CLAUDE.md` and `compose.yaml`: NATS with JetStream in the dev
+  stack, `kn migrate` reads `NATS_*`.
+
+## 9. As built (build 2026-11-01)
+
+Built in kn-sdk-rust v0.4.0 (`kn-outbox`, `kn-nats`, kn-db `TxId`, `NATS_CREDS_FILE`), kn-core
+v0.4.0 (`core-outbox`, `core-events`, the relay, startup checks, `provision-streams`, the
+operator commands) and kn-dev (`kn` pinned to both, compose NATS). Where the build differs from
+the text above:
+
+1. **The outbox is a handle.** `kn_outbox::Outbox` holds the partition count (read once:
+   `Outbox::new()` then `load(&db)`, or `Outbox::connect(&db)`) and the in-process wake-up, so
+   `enqueue`, `enqueue_platform`, `commit` and `commit_platform` are its methods, not free
+   functions. `enqueue_platform` takes no `label`: the label is the `PlatformTx`'s own
+   (`begin_platform(label)`). `OutboxMessage` also carries its `id` (UUIDv7, sent as
+   `Nats-Msg-Id`; `with_id` sets it when the caller needs it first, as the envelope's `eventId`).
+2. **No `kn_db::queue`.** The queue DDL is `kn-outbox/sql/outbox.sql`, copied verbatim into
+   kn-core `migrations/0002_outbox.sql`; `kn_outbox::testing::check_queue_tables` compares a
+   database with it, and `kn_outbox::testing::catalog_exceptions()` is the explicit list of
+   non-`uuid` keys `check_catalog` accepts (Q29). kn-db gained only `TxId` (Q19).
+3. **`core_outbox::Emitter`.** `Emitter::new(outbox, server_max_payload)` (with
+   `with_max_payload_setting` for `events.max-payload-bytes`) has `emit_record_changed` (slim
+   rule and size check, R10, C10), `emit` and `emit_platform`. `core_events` adds
+   `emit_platform_config_changed` for platform resources (C27).
+4. **`migrate` reads `NATS_*`.** `provision-streams` needs the server, so `kn-core migrate` reads
+   `DATABASE_*` and `NATS_*`; a bad or missing value of either exits `78` and names every
+   problem. `kn_core::migrate::run(binary, migrations, steps)` is the job; kn-dev's `kn migrate`
+   calls it with every service's migrations and `kn::steps(nats)`. Compose's `kn-migrate` gets
+   `NATS_URL` and waits for a healthy NATS (JetStream on a volume).
+5. **Names in messages.** `kn_core::service(bootstrap, binary, migrate_command)`: `binary` names
+   the NATS connection (C23; `kn` in the all-in-one binary). `kn_nats::streams::check(nats,
+   decls, migrate_command)` names the binary's own migrate command when a stream is missing.
+   `Nats::connect` returns at once and connects in the background (retry on the initial
+   connect), like `Db::connect`; `wait_connected` waits.
+6. **One more setting and gauge.** `events.outbox.stats-interval-ms` (default 15 000): how often
+   the relay reads the depth, oldest-age and dead-row gauges. `kn.outbox.dead_rows` (per queue)
+   feeds the dead-row alert of the runbook. The relay and broadcast settings are compiled
+   defaults until slice 04 serves them.
+7. **A failed broadcast handler reloads.** The spec did not say what a broadcast handler error
+   does. As built it is logged and counted, and after `events.subscribe.retry-ms` the handler's
+   next delivery is `reloaded`, so a failed apply never leaves a registry stale
+   (`kn_nats::it::handler_error_delivers_reloaded_next`).
+8. **Test locations.** §6 names the built tests; the paths that moved are marked there.
+   kn-core's NATS health check and shutdown steps live in a `lifecycle` module (R20). The
+   kn-outbox relay tests that need a real server use kn-nats as a dev-dependency (a dev-only
+   cycle Cargo allows). R22's transport test runs now; `provision_streams_applies_stream_settings`
+   waits for slice 04.
+9. **Measured.** Q26: p99 6.7 ms (§5). C13: `kn_outbox::it::lag_p99_at_1k_per_second` measured
+   p99 16–52 ms locally and up to 199 ms on a shared CI runner beside other tests; it runs alone
+   (`.config/nextest.toml`) and asserts half of the 1 s budget (500 ms), not spike j's 5 ms.
+10. **Not built here.** The all-in-one `kn` has no `outbox dead` or `streams sync` subcommand
+    (run `kn-core`'s against the same database and NATS). The crash suite
+    (`kn-outbox/tests/crash.rs`) is `#[ignore]`d; its nightly workflow is not set up yet. The
+    deploy template's per-service NATS permissions and the alerts (Q12, C22) come with the
+    homelab-argo deployment of Kelta Next.
 
 ## Appendix A — every NATS subject and stream today
 

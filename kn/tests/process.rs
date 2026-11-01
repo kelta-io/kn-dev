@@ -1,5 +1,6 @@
-//! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema writer, and
-//! `kn serve` stays not ready, naming `kn migrate`, until it has run (spec p1/02, C15, C16, R16).
+//! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema and stream
+//! writer, and `kn serve` stays not ready, naming `kn migrate`, until it has run (spec p1/02,
+//! C15, C16, R16; spec p1/05, C15).
 //! Compose runs the same two commands as the `kn-migrate` and `kn` services.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use kn_db::migrate::check_schema;
 use kn_db::testing::TestDatabase;
+use kn_nats::testing::NatsServer;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -27,9 +29,13 @@ fn database_url(tdb: &TestDatabase) -> String {
     tdb.database().connect_url().expose().to_string()
 }
 
-/// `kn migrate` with nothing but `DATABASE_URL` (C15).
-fn migrate(url: &str) -> Output {
-    kn().arg("migrate").env("DATABASE_URL", url).output().unwrap()
+/// `kn migrate` with nothing but `DATABASE_URL` and `NATS_URL` (C15).
+fn migrate(url: &str, nats: &NatsServer) -> Output {
+    kn().arg("migrate")
+        .env("DATABASE_URL", url)
+        .env("NATS_URL", nats.url())
+        .output()
+        .unwrap()
 }
 
 fn free_port() -> u16 {
@@ -59,11 +65,12 @@ fn wait_for(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn migrate_needs_only_database_values_and_reaches_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn migrate_needs_only_database_and_nats_values_and_reaches_head(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
     let url = database_url(&tdb);
+    let nats = NatsServer::start();
     for run in ["first", "second"] {
-        let Output { status, stdout, .. } = migrate(&url);
+        let Output { status, stdout, .. } = migrate(&url, &nats);
         assert!(
             status.success(),
             "{run} run: {status}\n{}",
@@ -79,11 +86,12 @@ async fn migrate_needs_only_database_values_and_reaches_head(pool: PgPoolOptions
 async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
     let url = database_url(&tdb);
+    let nats = NatsServer::start();
     let port = free_port();
     let mut serve = kn()
         .arg("serve")
         .env("DATABASE_URL", &url)
-        .env("NATS_URL", "nats://127.0.0.1:1")
+        .env("NATS_URL", nats.url())
         .env("KELTA_ENCRYPTION_KEY", KEY)
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
@@ -100,7 +108,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         }
     });
 
-    let behind = "schema behind: run `kn migrate` (missing 0001)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002)";
     let started = Instant::now();
     loop {
         let line = logged
@@ -115,7 +123,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     });
     assert_eq!(status(port, "/actuator/health/readiness"), Some(503));
 
-    let migrated = migrate(&url);
+    let migrated = migrate(&url, &nats);
     assert!(migrated.status.success(), "{}", migrated.status);
     wait_for("readiness after kn migrate", Duration::from_secs(60), || {
         status(port, "/actuator/health/readiness") == Some(200)
