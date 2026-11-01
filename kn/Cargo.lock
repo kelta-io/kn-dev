@@ -2071,7 +2071,9 @@ dependencies = [
 name = "kn"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "clap",
+ "form_urlencoded",
  "kn-config",
  "kn-core",
  "kn-db",
@@ -2080,11 +2082,13 @@ dependencies = [
  "kn-nats",
  "kn-service",
  "p256",
+ "reqwest",
  "serde-saphyr",
  "serde_json",
  "sqlx",
  "tokio",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -2154,8 +2158,8 @@ dependencies = [
 
 [[package]]
 name = "kn-identity"
-version = "0.1.2"
-source = "git+https://github.com/kelta-io/kn-identity?tag=v0.1.2#4137319705938de8d989873c7832a8f668af5d31"
+version = "0.2.0"
+source = "git+https://github.com/kelta-io/kn-identity?tag=v0.2.0#8ea0a2372d8a0105e66ec762d3f702c67c7339ff"
 dependencies = [
  "argon2",
  "async-nats",
@@ -2172,10 +2176,13 @@ dependencies = [
  "kn-config",
  "kn-db",
  "kn-nats",
+ "kn-outbox",
+ "kn-revocation",
  "kn-service",
  "kn-settings",
  "kn-telemetry",
  "minijinja",
+ "opentelemetry",
  "reqwest",
  "serde",
  "serde_json",
@@ -2190,8 +2197,8 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-admin"
-version = "0.1.2"
-source = "git+https://github.com/kelta-io/kn-identity?tag=v0.1.2#4137319705938de8d989873c7832a8f668af5d31"
+version = "0.2.0"
+source = "git+https://github.com/kelta-io/kn-identity?tag=v0.2.0#8ea0a2372d8a0105e66ec762d3f702c67c7339ff"
 dependencies = [
  "clap",
  "core-authz",
@@ -2251,6 +2258,25 @@ dependencies = [
  "opentelemetry",
  "serde_json",
  "sqlx",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "kn-revocation"
+version = "0.11.3"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.3#ac5489b54731a1dfc0ebb7e5af1505d72ed2f9ac"
+dependencies = [
+ "async-nats",
+ "futures",
+ "kn-db",
+ "kn-nats",
+ "kn-outbox",
+ "serde",
+ "serde_json",
  "thiserror",
  "tokio",
  "tokio-util",

@@ -1492,7 +1492,10 @@ request without the edge's assertion, and it needs core, settings and NATS. So t
 suites and the OIDF job run on this stack until slice 10 lands:
 
 - the all-in-one `kn` image (core and identity) on PostgreSQL 15 and NATS 2.11 with JetStream:
-  `kn migrate`, then `kn bootstrap` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD`;
+  `kn migrate`, then `kn bootstrap` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD`; (spec 09b X10, build
+  2026-11-01) from 09b, `kn bootstrap --claim-link-out` with the password variable empty, and a
+  setup step (kn-acceptance `kn/platform/identity-first-access.sh`) that redeems the link with
+  the suites' password, since a bootstrap password must be changed at the first sign-in;
 - the **test edge** in front of it: a test-only proxy in the kn-identity repo
   (`tools/test-edge`, published as a test image, never listed in `distribution.yaml`). It signs
   spec 06's assertion with `kn_service::assertion::testing::TestSigner`, whose public key the

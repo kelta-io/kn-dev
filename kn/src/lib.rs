@@ -83,8 +83,9 @@ pub fn migrations() -> Vec<Migrations> {
 }
 
 /// Every service's post-migrate steps, in the same order as [`migrations`], on the NATS servers
-/// of `nats`: the core's `provision-streams` comes first (spec p1/05, C15), then identity's
-/// `provision-identity-buckets` (spec p1/09a).
+/// of `nats`: the core's `provision-streams` comes first (spec p1/05, C15; it also provisions
+/// `KN_REVOCATIONS`), then identity's `provision-identity-buckets` (spec p1/09a; from p1/09b it
+/// also provisions `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS`).
 pub fn steps(nats: kn_config::Nats) -> Vec<Step> {
     let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name);
     steps.extend(kn_identity::migrate::steps(nats, BUILD.name));

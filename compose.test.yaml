@@ -20,11 +20,24 @@
 # override sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a, Q8; kn/tests/compose.rs).
 # The issuer base's first segment `auth` is an edge segment: a tenant slugged `auth` cannot be
 # reached at /auth/api (the test edge logs an error when one exists).
+#
+# First access is by claim link (spec p1/09b Q9, X10): a password set by `kn bootstrap` must be
+# changed at the first sign-in, so the suites could not sign in with it. `kn-bootstrap` writes
+# the admin's claim link to /tmp/kn-claim-link in its own container (never to its output), and
+# kn-acceptance's kn/platform/identity-first-access.sh copies it out of the exited container
+# (`docker compose … cp kn-bootstrap:/tmp/kn-claim-link -`) and redeems it with the password the
+# suites use. The link lives as long as the container: `down` removes it. Once the admin has a
+# password, a rerun keeps it; an `up` before the link is redeemed finds the file and fails, so
+# `down` (a new container mints a new link, which supersedes the old one) and `up` again.
 
 services:
   kn-bootstrap:
+    command: [bootstrap, --claim-link-out, /tmp/kn-claim-link]
     environment:
       KELTA_AUTH_ISSUER_URI: http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth
+      # Empty is unset: with a password, bootstrap would store it (flagged) and write no link.
+      # One way in, the link (kn/tests/compose.rs).
+      KELTA_BOOTSTRAP_ADMIN_PASSWORD: ""
 
   kn:
     environment:
