@@ -503,7 +503,7 @@ settings (Q33). The partition count is not a setting either: it is the row count
 | Config subjects nothing subscribes to: `kelta.config.api-spec.changed`, `.page.changed`, `.environment.changed`, `.promotion.executed` | dead; `kn.config.*` covers a future consumer | inventory row `core.events.config-broadcast` findings |
 | One payload record and one publisher class per config resource (about 20 publishers) | replaced by one `ConfigChanged` (C16) | Appendix A |
 | Stream `KELTA_CONFIG` and its `kelta.cerbos.>`, `kelta.worker.>`, `kelta.data.>` subjects | replaced by `KN_CONFIG`; `kelta.data.export.completed` moves with its module | `NATS/JetStreamInitializer.java:46-48` |
-| Stream `KELTA_PRESENCE` | presence is ephemeral; slice-owner decision in the edge slice (Phase 2), recommended core NATS | `NATS/JetStreamInitializer.java:56-58`; `G/websocket/PresenceService.java:218-230` |
+| Stream `KELTA_PRESENCE` | dropped: presence is ephemeral and moves to core NATS (`kn.presence.<tenantId>`) in the edge slice (Phase 2), as Appendix A rows 23 and 31 say (follow-up 2026-11-01) | `NATS/JetStreamInitializer.java:56-58`; `G/websocket/PresenceService.java:218-230` |
 | Add-if-absent stream creation in every pod at start | replaced by migrate provisioning (C15) | `NATS/JetStreamInitializer.java:93-117` |
 | `DeliverPolicy.Last` for a new durable | reference bug: a new durable re-processes one old message | `NATS/NatsSubscriptionManager.java:184` |
 | The `queueGroup` string on a subscription | unused by the pull consumer, whose durable name is the subscription name | `EV/EventSubscription.java:30,138-182`; `NATS/NatsSubscriptionManager.java:177-240` |
@@ -756,8 +756,7 @@ new.
   contract items it serves have their own `@contract` tests in their own slices:
   `edge.realtime` (the realtime websocket, which carries record changes) and
   `alerting.availability-matcher` (the ingest subject, Phase 6). *Recommendation:* no test here
-  is `@contract`, and every draft runs on Kelta Next only. `SHOW_TODAY=1` stays as a way to
-  compare with today, not as a gate. `kelta.record.changed.>` keeps its name, stream, envelope
+  is `@contract`, and every draft runs on Kelta Next only. `kelta.record.changed.>` keeps its name, stream, envelope
   and payload anyway: kn-edge's realtime bridge and module event delivery read them, and
   keeping them costs nothing. It joins the contract only if Craig adds it. *Decided* (review
   2026-11-01): no new public NATS subject. `kelta.record.changed.>`, `kelta.event.>`,
@@ -789,8 +788,7 @@ Black-box drafts are in `acceptance-drafts/p1-05/`. None has run yet. (Revised 2
 test here is `@contract` (Q32): every draft is a Kelta Next suite test in kn-acceptance
 `kn/platform/` and runs on Kelta Next only (review 2026-11-01: not the reference `platform/`
 folder, whose untagged tests are reference tests). The first draft's "should pass" and
-"new-stack only" labels are gone from every row below. Drafts that check behavior kept from
-today still run on today's stack with `SHOW_TODAY=1`, for comparison only. The drafts read NATS
+"new-stack only" labels are gone from every row below. The drafts read NATS
 directly, as an external consumer would (review 2026-11-01: the streams are internal, Q32), so
 they need the NATS URL of the stack. On kn the HTTP parts need slices 06, 07, 08, 09a and 10, so
 they first run at the Phase 1 gate. The drafts were written against the first draft and are
@@ -809,27 +807,27 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 | R1 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R1 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R1 | `core_query::it::system_collection_write_emits_record_event` | kn-core integration (runs when 08 lands) |
-| R2 | `record-events.spec.ts › refused writes publish nothing` | `kn-acceptance` `kn/platform/` (not yet run) |
+| R2 | `record-events.spec.ts › refused writes publish nothing` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R2 | `kn_outbox::it::rollback_leaves_no_row` | kn-sdk-rust integration |
-| R3 | `record-events.spec.ts › create publishes one record.created event` (envelope keys) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R3 | `record-events.spec.ts › create publishes one record.created event` (envelope keys) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R3 | `core_outbox::tests::envelope_golden` (`insta` JSON snapshot) | kn-core unit |
-| R4 | `record-events.spec.ts › create publishes one record.created event` (payload keys) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R4 | `record-events.spec.ts › create publishes one record.created event` (payload keys) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R4 | `core_outbox::tests::payload_omitted_only_when_true` | kn-core unit |
-| R5 | `record-events.spec.ts › create publishes one record.created event` | `kn-acceptance` `kn/platform/` (not yet run) |
+| R5 | `record-events.spec.ts › create publishes one record.created event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R5 | `core_outbox::tests::created_payload_without_server_only_fields` | kn-core unit |
-| R6 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `kn/platform/` (not yet run) |
+| R6 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R6 | `core_outbox::tests::changed_fields_skip_updated_at` | kn-core unit |
-| R7 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `kn/platform/` (not yet run) |
-| R8 | `record-events.spec.ts › refused writes publish nothing` (unknown id cases) | `kn-acceptance` `kn/platform/` (not yet run) |
-| R9 | `record-events.spec.ts › create publishes one record.created event` (flags `false` on a plain collection) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R7 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
+| R8 | `record-events.spec.ts › refused writes publish nothing` (unknown id cases) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
+| R9 | `record-events.spec.ts › create publishes one record.created event` (flags `false` on a plain collection) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R9 | `core_outbox::tests::masked_and_owner_scoped_flags` | kn-core unit |
-| R10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R10 | `core_outbox::tests::slim_over_limit`, `core_outbox::tests::limit_default_from_server_info` | kn-core unit |
-| R11 | `record-events.spec.ts › create publishes one record.created event` (headers) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R11 | `record-events.spec.ts › create publishes one record.created event` (headers) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R11 | `kn_outbox::it::relay_sets_headers` | kn-sdk-rust integration |
 | R12 | `kn_nats::consumer::tests::tenant_header_mismatch_is_discarded` | kn-sdk-rust unit |
 | R13 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | `kn-acceptance` `kn/platform/` (not yet run) |
-| R14 | `streams.spec.ts › the other public streams keep their names, subjects and retention` | `kn-acceptance` `kn/platform/` (not yet run; on kn by `KN_PHASE`) |
+| R14 | `streams.spec.ts › the other kept streams keep their names, subjects and retention` | `kn-acceptance` `kn/platform/` (not yet run; on kn by `KN_PHASE`) |
 | R15 | `kn_nats::it::broadcast_reaches_every_process` | kn-sdk-rust integration |
 | R16 | `kn_nats::it::work_consumer_one_process_per_message`, `kn_nats::it::work_consumer_redelivers_after_nak` | kn-sdk-rust integration, with the first work consumer (Q11; revised 2026-11-01) |
 | R17 | `kn_nats::it::durable_config_change_keeps_position` | kn-sdk-rust integration, with the first work consumer (Q11; revised 2026-11-01) |
@@ -843,27 +841,27 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 | R24 | `kn_outbox::tests::non_envelope_body_is_relayed_unchanged` | kn-sdk-rust unit |
 | R24 | Phase 3 flow slice draft `flows/publish-event.spec.ts` | `kn-acceptance` (written by the Phase 3 slice) |
 | R25 | `kn_nats::consumer::tests::ingest_tenant_from_subject` | kn-sdk-rust unit |
-| R26 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `kn/platform/` (not yet run) |
+| R26 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | R26 | `kn_outbox::it::republish_inside_window_is_dropped` | kn-sdk-rust integration |
-| R27 | `record-events.spec.ts › another tenant's filter sees none of these events` (needs tenant B) | `kn-acceptance` `kn/platform/` (not yet run) |
-| R28 | `record-events.spec.ts › sequential updates arrive in order` | `kn-acceptance` `kn/platform/` (not yet run) |
-| C1 | `lost-event.spec.ts › no event is lost or invented when a writer is killed` (`KILL_CMD`) | `kn-acceptance` `kn/platform/` (not yet run) |
+| R27 | `record-events.spec.ts › another tenant's filter sees none of these events` (needs tenant B) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
+| R28 | `record-events.spec.ts › sequential updates arrive in order` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
+| C1 | `lost-event.spec.ts › no event is lost or invented when a writer is killed` (`KILL_CMD`) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C1 | crash suite: `crash_relay_kill9`, `crash_writer_kill`, `rollback_mix` | kn-sdk-rust integration (nightly) |
-| C2 | `lost-event.spec.ts › every committed write publishes exactly one event` (unique `eventId`s) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C2 | `lost-event.spec.ts › every committed write publishes exactly one event` (unique `eventId`s) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C2 | crash suite: `crash_between_ack_and_delete` | kn-sdk-rust integration (nightly) |
-| C3 | `lost-event.spec.ts › writes during a NATS outage keep their events` (`NATS_KILL_CMD`) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C3 | `lost-event.spec.ts › writes during a NATS outage keep their events` (`NATS_KILL_CMD`) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C3 | crash suite: `crash_nats_kill` | kn-sdk-rust integration (nightly) |
-| C4 | `record-events.spec.ts › Kelta-Outbox-Seq increases per record` | `kn-acceptance` `kn/platform/` (not yet run) |
+| C4 | `record-events.spec.ts › Kelta-Outbox-Seq increases per record` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C4 | `kn_outbox::tests::partition_is_stable_fnv1a` (golden values), `kn_outbox::it::one_drainer_per_partition`, `kn_outbox::it::per_record_order_under_concurrent_writers` | kn-sdk-rust unit and integration |
 | C5 | `core_query::it::every_write_path_emits_once` | kn-core integration (runs when 08 lands) |
 | C5 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C6 | `core_outbox::tests::tenant_comes_from_tx` | kn-core unit |
-| C7 | `record-events.spec.ts › userId is the acting user` (needs `SECOND_TOKEN`) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C7 | `record-events.spec.ts › userId is the acting user` (needs `SECOND_TOKEN`) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C7 | `core_outbox::tests::user_id_is_actor`, `core_outbox::tests::user_id_null_without_principal` (revised 2026-11-01) | kn-core unit |
-| C8 | `record-events.spec.ts › correlationId is set` | `kn-acceptance` `kn/platform/` (not yet run) |
+| C8 | `record-events.spec.ts › correlationId is set` (black-box checks only that it is set: a successful response exposes no request id; the unit test below checks the match) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C8 | `core_outbox::tests::correlation_id_is_request_id` | kn-core unit |
-| C9 | `record-events.spec.ts › eventId is a UUIDv7` | `kn-acceptance` `kn/platform/` (not yet run) |
-| C10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`; slim half) | `kn-acceptance` `kn/platform/` (not yet run) |
+| C9 | `record-events.spec.ts › eventId is a UUIDv7` | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
+| C10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`; slim half) | `kn-acceptance` `kn/platform/` (not yet run; runs when 08 lands) |
 | C10 | `core_outbox::tests::non_record_event_over_limit_fails_write`, `core_outbox::tests::slim_still_over_limit_fails_write` | kn-core unit (no black-box way to make a slim event too big) |
 | C11 | `kn_outbox::it::ten_thousand_writes_no_drop` (burst above today's cap) | kn-sdk-rust integration |
 | C12 | `kn_outbox::it::max_payload_exceeded_dead_letters`, `kn_outbox::it::transient_error_blocks_only_its_partition` | kn-sdk-rust integration |
@@ -901,8 +899,13 @@ Totals (revised 2026-11-01): 28 rules, 27 changes, 88 test-map rows (34 name a k
 draft: 32 in `acceptance-drafts/p1-05/`, one row for the existing p1-03 and p1-04 propagation
 drafts, one for a Phase 3 draft; 54 name an internal kn-sdk-rust or kn-core test or a review).
 None is `@contract` (Q32). The R16, R17 and C18 rows are built with the first work consumer
-(Q11). (review 2026-11-01) The black-box rows run in kn-acceptance `kn/platform/`; 13 rows
-wait for slice 03, 04, 07 or 08 and say so.
+(Q11). (review 2026-11-01) The black-box rows run in kn-acceptance `kn/platform/`; 34 rows
+(29 of them black-box) wait for slice 03, 04, 07 or 08 and say so. (follow-up 2026-11-01)
+Every case that writes records waits for 08, since it writes through 08's pipeline on a
+collection from 07. C3's case writes through kn-edge while NATS is down, so it also assumes
+the edge authenticates without NATS on the request path (spike h keeps sessions and
+revocation in NATS KV). Slices 09a and 10 decide that behavior and say it in their specs;
+until they do, the crash-suite test `crash_nats_kill` is C3's gate.
 
 ## 7. Contracts touched
 
@@ -961,12 +964,11 @@ wait for slice 03, 04, 07 or 08 and say so.
 - kn-core `docs/events.md`: the event families, subjects, streams, headers and guarantees,
   generated in part from the stream declarations by a test that fails when stale.
 - kn-core `docs/runbooks/outbox.md`: dead rows, a stuck partition, xmin hold-back.
-- `ROADMAP.md`: wake-up wording and crate list (Q25). Accepted at review (2026-11-01); still
-  to edit.
+- `ROADMAP.md`: wake-up wording and crate list (Q25). Done (kelta-io/kn-dev#20).
 - `specs/p1/README.md`: the order and dependencies (Q1), the repo column (Q17) and the status
   cell. Done at review (2026-11-01).
 - Spec 03 (Q20, Q24, and Q28's platform subject) and spec 04 (Q22, Q23, and Q28 for platform
-  and tier values): done at review (2026-11-01). Spec 01 (Q12): a one-line follow-up.
+  and tier values): done at review (2026-11-01). Spec 01 (Q12): done (kelta-io/kn-dev#19).
 - (review 2026-11-01) Spec 02, needs for the p1/02 build session (this review does not edit
   spec 02):
   - kn-db adds `TenantTx::id()` and `PlatformTx::id()`, so `kn_outbox::commit` can refuse a
@@ -977,7 +979,8 @@ wait for slice 03, 04, 07 or 08 and say so.
     rule 4: platform infrastructure (`migrate`, the outbox relay) runs across tenants in one
     labelled `PlatformTx` (Q27).
 - Agent guide rule 4 wording (Q27): done at review (2026-11-01).
-- `acceptance-drafts/p1-05/`: rewritten for this revision (Q32, C7, C27) (revised 2026-11-01).
+- `acceptance-drafts/p1-05/`: rewritten for this revision (Q32, C7, C27) (revised 2026-11-01;
+  done in kelta-io/kn-dev#21).
 - `inventory/features.yaml` and `inventory/sources/nats-subjects.json`: Q15; the three rows
   green when this slice's tests pass on Kelta Next (revised 2026-11-01: none is `@contract`,
   Q32). `core.events.subscription-infra` turns green for the work-consumer part with its first

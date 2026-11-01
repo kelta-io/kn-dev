@@ -75,7 +75,7 @@ test('KELTA_RECORDS keeps its subjects, retention and duplicate window', async (
 
 // The title is the spec's §6 test name. Since the review (spec Q32) these streams are internal,
 // except KELTA_AVAILABILITY's ingest subject.
-test('the other public streams keep their names, subjects and retention', async () => {
+test('the other kept streams keep their names, subjects and retention', async () => {
   const due = KEPT_STREAMS.filter((stream) => stream.name !== RECORDS_STREAM && builtBy(stream.phase));
   test.skip(due.length === 0, `no other kept stream is built by phase ${KN_PHASE} (KN_PHASE)`);
   for (const stream of due) {
