@@ -517,6 +517,164 @@ async fn unserved_path_is_404_and_wrong_method_405(pool: PgPoolOptions, connect:
     h.stop().await;
 }
 
+// --- A collection with no user fields (spec p1/07: its audit fields are its fields) ---
+
+/// Spec p1/07, p1/08 R1: a user collection created with no field of its own (`POST
+/// /api/collections` with a name only) serves list, get, create, update and delete, and their
+/// negative paths answer the envelope: a body that is no object `400` `INVALID_PAYLOAD`, a
+/// wrong media type `415`, a query on a field it lacks `400` `INVALID_QUERY`, a missing record
+/// `404`.
+#[sqlx::test(migrations = false)]
+async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "collections",
+            Some(document(json!({"name": "bare", "displayName": "Bare"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // List: empty, then the query grammar on the audit fields.
+    let (status, body) = h.call(Method::GET, "bare", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        (body["data"].clone(), body["meta"]["totalCount"].clone()),
+        (json!([]), json!(0))
+    );
+
+    // Create: no attributes, an empty object, then the refusals.
+    let (status, body) = h
+        .call(Method::POST, "bare", Some(json!({"data": {"type": "bare"}})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let first = body["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(body["data"]["type"], "bare");
+    assert!(body["data"]["attributes"]["createdAt"].is_string(), "{body}");
+    let second = h.create("bare", json!({})).await["id"].as_str().unwrap().to_owned();
+    // Spec p1/03 R17, p1/08 R21: an attribute it does not define and an audit value are
+    // ignored; the platform stamps the audit fields.
+    let stranger = Uuid::now_v7().to_string();
+    let third = h.create("bare", json!({"colour": "red", "createdBy": stranger})).await;
+    assert_eq!(third["attributes"].get("colour"), None, "{third}");
+    assert_eq!(third["attributes"]["createdBy"], h.admin.to_string(), "{third}");
+    let third = third["id"].as_str().unwrap().to_owned();
+    let (status, body) = h.call(Method::POST, "bare", Some(json!(["not", "an", "object"]))).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"),
+        "{body}"
+    );
+    let (status, body) = read(
+        h.send(Method::POST, "bare", Some("{}"), &[("content-type", "text/plain")])
+            .await,
+    )
+    .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE"),
+        "{body}"
+    );
+    assert_eq!(h.count("bare").await, 3);
+
+    // Get: by id; an unknown id, a non-UUID (no display field) and a stray path are `404`.
+    let (status, body) = h.call(Method::GET, &format!("bare/{first}"), None).await;
+    assert_eq!(
+        (status, body["data"]["id"].as_str()),
+        (StatusCode::OK, Some(first.as_str())),
+        "{body}"
+    );
+    let missing = Uuid::now_v7();
+    for path in [format!("bare/{missing}"), "bare/not-an-id".to_owned()] {
+        let (status, body) = h.call(Method::GET, &path, None).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            "{path}: {body}"
+        );
+    }
+
+    // List: sort, filter and sparse fieldsets on audit fields; a field it lacks is refused.
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "bare?sort=-createdAt&fields[bare]=createdAt&page[size]=1",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["totalCount"], 3, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+    let (status, body) = h
+        .call(Method::GET, &format!("bare?filter[createdBy][eq]={}", h.admin), None)
+        .await;
+    assert_eq!(
+        (status, body["meta"]["totalCount"].as_u64()),
+        (StatusCode::OK, Some(3)),
+        "{body}"
+    );
+    for query in [
+        "bare?filter[colour][eq]=red",
+        "bare?sort=colour",
+        "bare?fields[bare]=colour",
+    ] {
+        let (status, body) = h.call(Method::GET, query, None).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+            "{query}: {body}"
+        );
+    }
+
+    // Update: an empty change stamps the record; the refusals change nothing.
+    let (status, body) = h
+        .call(Method::PATCH, &format!("bare/{first}"), Some(document(json!({}))))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["id"].as_str(), Some(first.as_str()));
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("bare/{first}"),
+            Some(document(json!({"colour": "red"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"].get("colour"), None, "{body}");
+    let (status, body) = h
+        .call(Method::PATCH, &format!("bare/{first}"), Some(json!("not an object")))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"),
+        "{body}"
+    );
+    let (status, body) = h
+        .call(Method::PATCH, &format!("bare/{missing}"), Some(document(json!({}))))
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+
+    // Delete: once, then `404`.
+    let (status, body) = h.call(Method::DELETE, &format!("bare/{second}"), None).await;
+    assert_eq!((status, body), (StatusCode::NO_CONTENT, Value::Null));
+    let (status, body) = h.call(Method::DELETE, &format!("bare/{second}"), None).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+    let (status, _) = h.call(Method::DELETE, &format!("bare/{third}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(h.count("bare").await, 1);
+
+    // The same through `_define` with an empty field list.
+    h.define("bare-defined", None, json!([]), true).await;
+    let id = h.create("bare-defined", json!({})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, body) = h.call(Method::GET, &format!("bare-defined/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    h.stop().await;
+}
+
 // --- Optimistic locking (R30, C5) ---
 
 /// R30 (finding 21): a missing record is `404`, then a stale `If-Match` is `409` even with an

@@ -66,3 +66,48 @@ fn package_hash_follows_content() {
     let no_kernel = Package::parse(package::CORE_FILES, &[], package::CORE_VERSION).unwrap();
     assert_ne!(core.hash, no_kernel.hash);
 }
+
+/// Spec p1/07: a user collection with no field of its own resolves to its four audit fields,
+/// and the record engine serves it; a package collection still needs one (spec p1/03).
+#[test]
+fn user_collection_without_fields_resolves() {
+    let registry = SystemCollectionRegistry::build(
+        package::core_without_platform(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let mut spec = registry.get("profiles").unwrap().spec.clone();
+    spec.name = "empty-things".to_owned();
+    spec.table = "empty-things".to_owned();
+    spec.fields.clear();
+    spec.natural_key = None;
+    spec.display_field = None;
+    spec.immutable_fields.clear();
+    spec.owner = None;
+    let collection = registry.resolve_user(&spec).unwrap();
+    let names: Vec<&str> = collection.fields.iter().map(Field::name).collect();
+    assert_eq!(names, crate::spec::AUDIT_FIELDS);
+    assert!(collection.fields.iter().all(|f| f.audit));
+
+    let problems = resolve_problems(&registry, &spec, Origin::Package);
+    assert!(
+        problems.contains(&"collection empty-things: a collection needs at least one field".to_owned()),
+        "{problems:?}"
+    );
+}
+
+fn resolve_problems(registry: &SystemCollectionRegistry, spec: &CollectionSpec, origin: Origin) -> Vec<String> {
+    let tenancy_of: BTreeMap<&str, Tenancy> = registry.collections.iter().map(|c| (c.name(), c.tenancy())).collect();
+    let mut problems = Vec::new();
+    resolve(
+        spec,
+        origin,
+        &registry.catalog,
+        &tenancy_of,
+        &registry.backtrack_limit,
+        &mut problems,
+    );
+    problems
+}

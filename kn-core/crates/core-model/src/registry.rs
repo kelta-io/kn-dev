@@ -597,7 +597,9 @@ fn resolve(
         }
         _ => {}
     }
-    if spec.fields.is_empty() {
+    // A package file lists at least one field (spec p1/03 → Package format). A user collection
+    // may have none (spec p1/07): its audit fields are its fields, and its records are served.
+    if spec.fields.is_empty() && origin != Origin::User {
         report("a collection needs at least one field".to_owned());
     }
 

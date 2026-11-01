@@ -324,6 +324,10 @@ Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
   `serve` mounts the record routes with `core_authz::RecordGate`; `records_it` drives them
   through a test gate. The same rule runs again as the stage 1a hook `collection-permission`
   (`HooksBuilder::access_every`), so every write path checks it, not only the record routes.
+- **A user collection may have no field of its own** (spec p1/07): its four audit fields are its
+  fields, and every record route serves it. `SystemCollectionRegistry::resolve_user` never
+  requires a field; "a collection needs at least one field" is a package-file rule (spec p1/03).
+  `records_it::collection_without_fields_serves_crud` covers each operation.
 - **`/{slug}/api/tenants`** is a static view in core-authz (the URL's tenant, `name` and `slug`,
   anonymous callers with a `tid`-only assertion too), not a record collection.
 - **Reads** are sea-query `SELECT`s of the served columns (`core_query::sql`) in a
