@@ -24,13 +24,23 @@ print_stdout = "warn"
 
 # Pinned release tags of one releasable platform; distribution.yaml will list the same versions.
 [dependencies]
+# The health-only listener of KN_EDGE_HEALTH_PORT (kn-service's health router).
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4" }
 kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.0" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4" }
+# The edge (spec p1/10): the Pingora adapter and kn-edge-core, on kn-sdk-rust v0.11.4 like core and
+# identity. Its Pingora crates come from the fork ([patch.crates-io] below).
+kn-edge = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.1.2" }
+kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.1.2" }
 kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.4.0" }
 kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.4.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4" }
+# No cap: the Pingora fork carries the tokio 1.54 fix (spec p1/10 → Pingora M1, X9). The lock
+# still resolves below 1.54 while kn-identity holds its own cap.
+tokio = { version = "1.48", features = ["net"] }
 url = "2.5"
 
 [dev-dependencies]
@@ -41,19 +51,20 @@ kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4", feat
 # The test signing keys of JWK_SET.
 kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.4.0", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4", features = ["testing"] }
-# The test signer of Kn-Assertion: a public key for KN_ASSERTION_PUBLIC_KEYS.
+# A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
+kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.1.2", features = ["testing"] }
+# The test signer of Kn-Assertion: tests that call the loopback listener directly trust it too.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.4", features = ["testing"] }
-# tests/compose.rs: the test stack's assertion key pair, and the compose files as YAML.
+# tests/compose.rs: the dev stack's edge signing key.
 p256 = { version = "0.14", features = ["pem", "pkcs8"] }
 # tests/process.rs: HTTP to `kn serve` (no TLS: a loopback listener).
 reqwest = { version = "0.13", default-features = false }
 serde-saphyr = "2"
 serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
-# Held below 1.54 for Pingora, like every kn crate.
-tokio = { version = ">=1.48, <1.54", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
-# tests/process.rs: the tenant id of a Kn-Assertion.
-uuid = "1"
+tokio = { version = "1.48", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+# tests/common: unique claim-link file names.
+uuid = { version = "1", features = ["v7"] }
 
 # kn-identity's password hashing at full speed in test builds too (as in kn-identity's workspace):
 # an unoptimized argon2id takes seconds per hash.
@@ -65,3 +76,18 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.blowfish]
 opt-level = 3
+
+# Every Pingora crate in the tree comes from the fork (spec p1/10 → Pingora: the fork), as in
+# kn-edge's own workspace: [patch] applies only in a workspace root. tests/pingora_fork.rs fails
+# unless Cargo.lock shows this source for every Pingora crate.
+[patch.crates-io]
+pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }

@@ -9,7 +9,9 @@ pass on today's Kelta first. Every other draft is a Kelta Next suite and runs on
 
 Review 2026-11-01 (kn-dev#38): the Kelta Next suites no longer wait for slice 10. They run on
 the spec §6 test stack (kn-dev's `compose.test.yaml`: the all-in-one `kn` behind kn-identity's
-test edge), and after slice 10 on the real edge, unchanged (finding 11). New cases cover the
+test edge), and after slice 10 on the real edge, unchanged (finding 11). (slice p1/10 wiring,
+2026-11-01) Slice 10 has landed in `kn serve`: the test edge is retired, and the test stack is
+the dev stack with the real edge on its one published port. New cases cover the
 review's negative paths: ID tokens and forged tokens as bearer tokens, query tokens, oversized
 and odd authorization parameters, the PKCE and redirect URI edges, a second tab, a deactivated
 user's session, the `__Host-` session cookie, and real-browser runs of sign-in and claim pages in
@@ -130,8 +132,8 @@ npx playwright test api/oidc.spec.ts
 ### Kelta Next
 
 ```bash
-# the test stack (spec §6) until slice 10: kn-dev compose.yaml + compose.test.yaml
-export OIDC_ISSUER=http://<edge>/auth/<slug>          # <KELTA_AUTH_ISSUER_URI>/<slug>; the test edge before slice 10
+# the test stack (spec §6): kn-dev compose.yaml + compose.test.yaml, the edge in `kn serve`
+export OIDC_ISSUER=http://<edge>/auth/<slug>          # <KELTA_AUTH_ISSUER_URI>/<slug>
 export OIDC_CLIENT_ID=<CLI client id> OIDC_REDIRECT_URI=http://127.0.0.1:53682/<slug>/auth/callback
 export OIDC_USERNAME=<email> OIDC_PASSWORD=<password> OIDC_LOGIN_NAME=<username>
 export API_BASE_URL=http://<edge>/<slug> API_TOKEN=<tenant admin token>

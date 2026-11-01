@@ -86,7 +86,8 @@ Dependencies: slice 06 (users, the internal API, `provision_tenant`, `grant_plat
 slice 04 (settings and their delivery), slice 05 (NATS, `kn.inval`). (review 2026-11-01,
 finding 11) Slice 10 is not a dependency: until it lands, every black-box test and the OIDF
 plans run on the test stack (§6), whose test edge signs the assertion with spec 06's test
-signer. `specs/p1/README.md` lists 06, 04, 05 (X11).
+signer. `specs/p1/README.md` lists 06, 04, 05 (X11). (slice p1/10 wiring, 2026-11-01) Slice 10
+has landed in `kn serve`: the suites run through the real edge, and the test edge is retired.
 
 ### Terms
 
@@ -98,7 +99,7 @@ signer. `specs/p1/README.md` lists 06, 04, 05 (X11).
 | client | An OAuth client definition, an entry of the platform setting `identity.clients` (C15). Today's two system clients are the platform SPA (public) and the CLI (public). |
 | pending request | A validated authorization request waiting for the sign-in form, stored under the SHA-256 of an opaque 256-bit id, bound to the browser's cookie. |
 | access token, ID token | (review 2026-11-01, finding 1) Two JWTs the token endpoint issues. Only an access token is a bearer token: its header has `typ: at+jwt`; an ID token's has no `typ`. |
-| test edge | (review 2026-11-01, finding 11) The test-only proxy of the test stack (§6) that stands in for slice 10 and signs assertions with `kn_service::assertion::testing::TestSigner`. |
+| test edge | (review 2026-11-01, finding 11) The test-only proxy of the test stack (§6) that stands in for slice 10 and signs assertions with `kn_service::assertion::testing::TestSigner`. (slice p1/10 wiring, 2026-11-01) Retired: `kn serve` runs the real edge. |
 | credential | A user's password hash, a row of `identity.password_credential`. A user with no row has no credential. Never a setting (rule 5). |
 | claim link | A one-time URL that lets a user with no credential set a password (spec 06 P2, the review decision 1). |
 | equal work | Every password check runs the same hash computations, whatever the outcome (C7). |
@@ -1082,7 +1083,7 @@ sends it on every `https` response, kn-identity's included.
     `<cookie-name>-*`) reach every path of that origin: strip them from every request forwarded
     to a service other than kn-identity.
   - (review 2026-11-01, finding 11) Replace the test stack's test edge: the 09a suites then run
-    through the real edge unchanged.
+    through the real edge unchanged. (slice p1/10 wiring, 2026-11-01) Done.
   - The per-IP sign-in limit (`identity.rate-limit.login-page-per-minute`) is Phase 2, with the
     edge's limiter.
 - **Slice 06 / kn-core:** (review 2026-11-01, finding 3) the lookup answer adds `profileName`,
@@ -1100,7 +1101,8 @@ sends it on every `https` response, kn-identity's included.
   09b); its dev and gate setup steps write their origins (Clients).
 - **kn-acceptance:** `claimUser()` (the p1-06 drafts' fixture) is `POST I/claim-links` then
   `POST I/claim` (`acceptance-drafts/p1-09a/support.ts`). (review 2026-11-01, finding 11) Until
-  slice 10 lands, the 09a suites run on the test stack (§6).
+  slice 10 lands, the 09a suites run on the test stack (§6). (slice p1/10 wiring, 2026-11-01)
+  Slice 10 has landed: they run through the real edge.
 
 ## 2. Behavior to keep
 
@@ -1510,6 +1512,10 @@ suites and the OIDF job run on this stack until slice 10 lands:
   clients in `identity.clients`, their secrets from `kn identity-client-secret --out`.
 
 When slice 10 lands, the same suites run through the real edge; no test names the test edge.
+(slice p1/10 wiring, 2026-11-01) It has landed: `kn serve` runs the edge on `SERVER_PORT`,
+`compose.test.yaml` is the dev stack plus `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the claim link,
+clients use the one published port (`KN_DEV_HTTP_PORT`), and `tools/test-edge` with its workflow
+is gone. The list above records the stack as it ran before.
 kn-identity's Rust integration tests that need NATS run with the CI template's `nats: true`
 input (X14).
 
@@ -1990,8 +1996,10 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
   `config_from` reading `Bootstrap::from_vars_with(…, &[VARS])` and `IdentityConfig::from_vars`
   on the same variables, `kn-migrate` given the issuer base, and a `kn::process` check that
   `outbox dead` accepts `KN_IDENTITY_HASH_KEY` and still refuses an undeclared `KN_*` name.
-- The test stack: `tools/test-edge`'s image is published, not only built. (The issuer base's
-  segment is reserved by core itself since kn-core `v0.18.0`, kelta-io/kn-core#27.)
+- ~~The test stack: `tools/test-edge`'s image is published, not only built.~~ Moot (slice p1/10
+  wiring, 2026-11-01): the test edge is retired, and the test stack runs the real edge in
+  `kn serve`. (The issuer base's segment is reserved by core itself since kn-core `v0.18.0`,
+  kelta-io/kn-core#27.)
 - The OIDF job has not run since the claim decision merged (last run before kelta-io/kn-identity#8);
   the refresh-token test plan runs after 09b. `seed-clients` gives way to core's settings API
   once `kn-identity-conformance` uses it.

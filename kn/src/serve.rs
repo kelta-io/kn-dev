@@ -1,0 +1,525 @@
+//! `kn serve`: the edge in front of core and identity, in one process (spec p1/01 Q10; spec p1/10
+//! → Bootstrap config, Forwarding → Assertion → All-in-one).
+//!
+//! - The edge holds the public listener on `SERVER_PORT` (and the health-only listener on
+//!   `KN_EDGE_HEALTH_PORT` when set).
+//! - Core and identity serve one loopback listener on an ephemeral port ([`LOOPBACK`]), which
+//!   only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
+//!   `kn-identity` upstreams (routes and internal API), and to identity as core's address unless
+//!   `KN_CORE_URL` is set.
+//! - The edge's signing key is the key the in-process `Kn-Assertion` verifiers trust: its public
+//!   half goes into the bootstrap's `assertion_public_keys`, so `KN_ASSERTION_PUBLIC_KEYS` may be
+//!   unset. When it is set, it must list that key (exit `78`).
+//!
+//! This module builds the trust between the edge and the services behind it: a security path
+//! (CLAUDE.md rule 10, `.github/CODEOWNERS`).
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::process::ExitCode;
+
+use kn_config::{Bootstrap, ConfigError, ConfigErrors, EXIT_CONFIG};
+use kn_core::tenancy::CoreSegments;
+use kn_edge::AdapterOptions;
+use kn_edge_core::Edge;
+use kn_edge_core::assertion::Signer;
+use kn_edge_core::bootstrap::{EdgeConfig, Topology as EdgeTopology, UpstreamUrl};
+use kn_identity::config::{IdentityConfig, Topology};
+use kn_nats::{Nats, NatsOptions};
+use kn_service::assertion::AssertionKeys;
+use kn_service::{BoxError, Intake, IntakeContext, ServeOptions, Service};
+use tokio::net::TcpListener;
+use url::Url;
+
+use crate::{BUILD, MIGRATE_COMMAND};
+
+/// The variable that lists the keys `Kn-Assertion` verifiers trust (spec p1/06).
+pub const ASSERTION_PUBLIC_KEYS: &str = "KN_ASSERTION_PUBLIC_KEYS";
+
+/// Where core and identity listen: the loopback address, an ephemeral port (spec p1/01 Q10).
+/// Nothing outside the process reaches it; the edge is its only client.
+pub const LOOPBACK: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+
+/// The health-only listener's intake name (in logs).
+pub const HEALTH_LISTENER: &str = "edge-health-listener";
+
+/// The validated config of `kn serve`: kn-sdk-rust's bootstrap, kn-identity's values and
+/// kn-edge's. Only [`config_from`] builds it, so its bootstrap always trusts the edge's key.
+#[derive(Debug, Clone)]
+pub struct ServeConfig {
+    bootstrap: Bootstrap,
+    identity: IdentityConfig,
+    edge: EdgeConfig,
+    /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
+    core_url_set: bool,
+}
+
+impl ServeConfig {
+    /// kn-sdk-rust's bootstrap; its `assertion_public_keys` list the edge's key.
+    pub fn bootstrap(&self) -> &Bootstrap {
+        &self.bootstrap
+    }
+
+    /// kn-identity's values, before `main()` wires core's address ([`services`]).
+    pub fn identity(&self) -> &IdentityConfig {
+        &self.identity
+    }
+
+    /// kn-edge's values, before `main()` wires the upstreams ([`services`]).
+    pub fn edge(&self) -> &EdgeConfig {
+        &self.edge
+    }
+
+    /// Identity's config with core's address: the loopback listener, unless `KN_CORE_URL` is set.
+    fn identity_on(&self, loopback: &UpstreamUrl) -> IdentityConfig {
+        let mut identity = self.identity.clone();
+        if !self.core_url_set {
+            identity.core_url = loopback.url().clone();
+        }
+        identity
+    }
+
+    /// The edge's config with every in-process upstream on the loopback listener. The shell
+    /// (`KN_SHELL_URL`) never runs in `kn` and keeps its own address.
+    fn edge_on(&self, loopback: &UpstreamUrl) -> EdgeConfig {
+        let mut edge = self.edge.clone();
+        edge.upstreams.core = Some(loopback.clone());
+        edge.upstreams.identity = Some(loopback.clone());
+        edge.upstreams.identity_internal = Some(loopback.clone());
+        edge
+    }
+}
+
+/// The trimmed value, `None` when unset or blank (kn-config's rule).
+fn raw<'a>(vars: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
+    vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty())
+}
+
+fn problem(variable: &str, problem: impl Into<String>) -> ConfigErrors {
+    ConfigErrors(vec![ConfigError {
+        variable: variable.to_owned(),
+        problem: problem.into(),
+    }])
+}
+
+/// The three configs of `kn serve`, from the same variables:
+///
+/// - kn-edge's [`EdgeConfig`] (all-in-one: the upstream addresses are not read);
+/// - [`Bootstrap`], which accepts the `KN_*` names of [`crate::DECLARED_VARS`] (kn-identity's and
+///   kn-edge's) and still refuses any other unknown one, with `KN_ASSERTION_PUBLIC_KEYS` set to
+///   the public half of the edge's signing key when it is unset;
+/// - [`IdentityConfig`], which reads only its own.
+///
+/// Every problem of all three, never a value.
+pub fn config_from<I, K, V>(vars: I) -> Result<ServeConfig, Vec<ConfigErrors>>
+where
+    I: IntoIterator<Item = (K, V)>,
+    K: Into<String>,
+    V: Into<String>,
+{
+    let all: BTreeMap<String, String> = vars.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let core_url_set = raw(&all, kn_identity::config::CORE_URL).is_some();
+
+    let mut edge = EdgeConfig::from_vars(&all, EdgeTopology::AllInOne);
+    // The edge reaches identity in process: an address for it would be silently ignored.
+    let ignored: Vec<ConfigError> = [
+        kn_edge_core::bootstrap::IDENTITY_URL,
+        kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
+    ]
+    .into_iter()
+    .filter(|name| raw(&all, name).is_some())
+    .map(|name| ConfigError {
+        variable: name.to_owned(),
+        problem: "is not read by kn serve: the edge reaches kn-identity in the same process".to_owned(),
+    })
+    .collect();
+    if !ignored.is_empty() {
+        edge = match edge {
+            Ok(_) => Err(ConfigErrors(ignored)),
+            Err(mut errors) => {
+                errors.0.extend(ignored);
+                Err(errors)
+            }
+        };
+    }
+    let signer = match &edge {
+        Ok(edge) => Some(Signer::from_pem(&edge.assertion_signing_key)),
+        Err(_) => None,
+    };
+    let keys_set = raw(&all, ASSERTION_PUBLIC_KEYS).is_some();
+    let mut bootstrap_vars = all.clone();
+    if !keys_set && let Some(Ok(signer)) = &signer {
+        bootstrap_vars.insert(ASSERTION_PUBLIC_KEYS.to_owned(), signer.public_key_pem());
+    }
+    let mut bootstrap = Bootstrap::from_vars_with(bootstrap_vars, crate::DECLARED_VARS);
+    if !keys_set && let Err(errors) = &mut bootstrap {
+        // Unset is allowed; the edge's own error names its missing or bad signing key.
+        errors.0.retain(|e| e.variable != ASSERTION_PUBLIC_KEYS);
+    }
+    let mut trust = Ok(());
+    match (&signer, &bootstrap) {
+        (Some(Err(e)), _) => trust = Err(problem(kn_edge_core::bootstrap::SIGNING_KEY, e.clone())),
+        (Some(Ok(signer)), Ok(bootstrap)) => {
+            let trusted = AssertionKeys::from_pems(&bootstrap.assertion_public_keys);
+            if !trusted.is_ok_and(|keys| keys.kids().contains(&signer.kid())) {
+                trust = Err(problem(
+                    ASSERTION_PUBLIC_KEYS,
+                    "must list the public key of the edge's signing key (KN_EDGE_ASSERTION_SIGNING_KEY_FILE \
+                     or KN_EDGE_ASSERTION_SIGNING_KEY), or be unset",
+                ));
+            }
+        }
+        _ => {}
+    }
+
+    let port = bootstrap.as_ref().map_or(8080, |b| b.server_port);
+    // A placeholder that only satisfies the reader: `services` sets core's real address, the
+    // loopback listener, unless KN_CORE_URL is set.
+    let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
+    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder);
+    match (bootstrap, identity, edge, trust) {
+        (Ok(bootstrap), Ok(identity), Ok(edge), Ok(())) => Ok(ServeConfig {
+            bootstrap,
+            identity,
+            edge,
+            core_url_set,
+        }),
+        (bootstrap, identity, edge, trust) => Err([bootstrap.err(), identity.err(), edge.err(), trust.err()]
+            .into_iter()
+            .flatten()
+            .filter(|errors| !errors.0.is_empty())
+            .collect()),
+    }
+}
+
+/// [`config_from`] on the process environment; a problem prints one line each and exits `78`.
+pub fn read_config() -> Result<ServeConfig, ExitCode> {
+    config_from(kn_edge_core::bootstrap::env_vars()).map_err(|problems| {
+        for errors in problems {
+            for line in errors.to_string().lines() {
+                eprintln!("config error: {line}");
+            }
+        }
+        ExitCode::from(EXIT_CONFIG)
+    })
+}
+
+/// The sockets of `kn serve`, bound inside the runtime.
+#[derive(Debug)]
+pub struct Listeners {
+    /// The bound address of the loopback listener of core and identity ([`LOOPBACK`]).
+    pub loopback: SocketAddr,
+    /// The edge's public listener (`SERVER_PORT`).
+    pub public: TcpListener,
+    /// The health-only listener (`KN_EDGE_HEALTH_PORT`), when set.
+    pub health: Option<TcpListener>,
+}
+
+impl Listeners {
+    /// Binds `SERVER_PORT` and `KN_EDGE_HEALTH_PORT` on every interface; `loopback` is the bound
+    /// address of the process's [`LOOPBACK`] listener. Call it inside the runtime.
+    pub fn bind(config: &ServeConfig, loopback: SocketAddr) -> Result<Self, BoxError> {
+        let on = |port: u16, name: &str| {
+            kn_edge::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)))
+                .map_err(|e| BoxError::from(format!("cannot bind {name} {port}: {e}")))
+        };
+        let public = on(config.edge.server_port, "SERVER_PORT")?;
+        let health = match config.edge.health_port {
+            Some(port) => Some(on(port, kn_edge_core::bootstrap::HEALTH_PORT)?),
+            None => None,
+        };
+        Ok(Self {
+            loopback,
+            public,
+            health,
+        })
+    }
+}
+
+/// The services `kn` runs: core and identity on the loopback listener (identity in the
+/// all-in-one topology: its internal route joins core's `/internal/**`), and the edge on the
+/// public listener, its upstreams on the loopback listener. Call it inside a tokio runtime: the
+/// database pools and NATS connect lazily.
+pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Service>, BoxError> {
+    let loopback = UpstreamUrl::parse(&format!("http://{}", listeners.loopback))?;
+    let identity = config.identity_on(&loopback);
+    let edge_config = config.edge_on(&loopback);
+    let edge = Edge::from_config(&edge_config)?;
+    // The in-process verifiers trust the key this edge signs with (config_from put it there).
+    let trusted = AssertionKeys::from_pems(&config.bootstrap.assertion_public_keys)?;
+    if !trusted.kids().contains(&edge.signer().kid()) {
+        return Err(format!("{ASSERTION_PUBLIC_KEYS} does not list the edge's signing key").into());
+    }
+    let nats = Nats::connect(&edge_config.nats, BUILD.name, NatsOptions::default())?;
+    let options = AdapterOptions {
+        upstream_pool_max: edge_config.upstream_pool_max,
+    };
+    let mut edge_service = kn_edge::service(&edge, &nats, listeners.public, options);
+    if let Some(health) = listeners.health {
+        edge_service = edge_service.intake(health_intake(health));
+    }
+    Ok(vec![
+        // Core reserves the first segment of the issuer base's path as a tenant slug (spec p1/10 Q7).
+        kn_core::service(
+            &config.bootstrap,
+            CoreSegments::new(Some(config.identity.issuer.path())),
+            BUILD.name,
+            MIGRATE_COMMAND,
+        )?,
+        kn_identity::service(
+            &config.bootstrap,
+            &identity,
+            Topology::AllInOne,
+            BUILD.name,
+            MIGRATE_COMMAND,
+        )?,
+        edge_service,
+    ])
+}
+
+/// `KN_EDGE_HEALTH_PORT` in `kn serve`: spec p1/01's health and info routes alone, without PROXY
+/// (spec p1/10 → Listeners and trust, M4). Every axum listener of a process serves every
+/// service's routes, so this listener is an intake that serves kn-service's health router only:
+/// core's and identity's routes are never reachable on it.
+fn health_intake(listener: TcpListener) -> Intake {
+    Intake::new(HEALTH_LISTENER, move |context: IntakeContext| async move {
+        axum::serve(listener, context.health)
+            .with_graceful_shutdown(context.stop.cancelled_owned())
+            .await
+            .map_err(BoxError::from)
+    })
+}
+
+/// `kn serve`: telemetry, the loopback listener, then [`Listeners::bind`] and [`services`]
+/// inside the runtime, until a signal. `KN_EDGE_THREADS` sets the process's worker threads.
+pub fn serve(config: &ServeConfig) -> ExitCode {
+    let options = ServeOptions {
+        listen: vec![LOOPBACK],
+        worker_threads: config.edge.threads,
+    };
+    kn_service::serve_with(BUILD, &config.bootstrap.telemetry, options, |addresses| {
+        let loopback = *addresses.first().ok_or("the loopback listener is not bound")?;
+        services(config, Listeners::bind(config, loopback)?)
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_edge_core::bootstrap::{SIGNING_KEY, SIGNING_KEY_FILE};
+    use kn_service::Process;
+    use kn_service::assertion::testing::TestSigner;
+
+    use super::*;
+
+    /// Every value `kn serve` needs, with kn-identity's and kn-edge's: a fresh edge signing key,
+    /// no `KN_ASSERTION_PUBLIC_KEYS`.
+    pub(crate) fn serve_vars() -> Vec<(&'static str, String)> {
+        vec![
+            ("DATABASE_URL", "postgres://kelta@db/kelta".to_owned()),
+            ("NATS_URL", "nats://nats:4222".to_owned()),
+            (
+                "KELTA_ENCRYPTION_KEY",
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_owned(),
+            ),
+            ("KN_INTERNAL_TOKEN", "dev-internal-token-0123456789abcdef".to_owned()),
+            ("KELTA_AUTH_ISSUER_URI", "http://localhost:8080/auth".to_owned()),
+            ("JWK_SET", kn_identity::keys::testing::jwk_set()),
+            (
+                "KN_IDENTITY_HASH_KEY",
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8".to_owned(),
+            ),
+            (SIGNING_KEY, kn_edge_core::testing::signing_key_pem()),
+        ]
+    }
+
+    fn signer_of(vars: &[(&'static str, String)]) -> Signer {
+        let pem = &vars.iter().find(|(k, _)| *k == SIGNING_KEY).unwrap().1;
+        Signer::from_pem(&kn_config::Secret::new(pem.clone())).unwrap()
+    }
+
+    fn variables(problems: &[ConfigErrors]) -> Vec<String> {
+        problems
+            .iter()
+            .flat_map(|errors| errors.0.iter().map(|e| e.variable.clone()))
+            .collect()
+    }
+
+    fn loopback() -> UpstreamUrl {
+        UpstreamUrl::parse("http://127.0.0.1:41000").unwrap()
+    }
+
+    /// The services of [`serve_vars`] on listeners bound to free loopback ports. Call it inside a
+    /// tokio runtime.
+    pub(crate) fn wired_services() -> Vec<Service> {
+        let config = config_from(serve_vars()).unwrap();
+        let listeners = Listeners {
+            loopback: "127.0.0.1:41000".parse().unwrap(),
+            public: kn_edge::bind("127.0.0.1:0".parse().unwrap()).unwrap(),
+            health: None,
+        };
+        services(&config, listeners).unwrap()
+    }
+
+    /// Spec p1/10 → Assertion → All-in-one: unset, `KN_ASSERTION_PUBLIC_KEYS` is the public half
+    /// of the edge's signing key, and only that key is trusted.
+    #[test]
+    fn unset_assertion_keys_trust_only_the_edge() {
+        let vars = serve_vars();
+        let config = config_from(vars.clone()).unwrap();
+        let trusted = AssertionKeys::from_pems(&config.bootstrap().assertion_public_keys).unwrap();
+        assert_eq!(trusted.kids(), vec![signer_of(&vars).kid()]);
+    }
+
+    /// Set, `KN_ASSERTION_PUBLIC_KEYS` must list the edge's key (exit `78` otherwise); it may list
+    /// more (a rotation).
+    #[test]
+    fn set_assertion_keys_must_list_the_edge_key() {
+        let other = TestSigner::new().public_key_pem();
+        let mut vars = serve_vars();
+        vars.push((ASSERTION_PUBLIC_KEYS, other.clone()));
+        let problems = config_from(vars.clone()).unwrap_err();
+        assert_eq!(variables(&problems), [ASSERTION_PUBLIC_KEYS]);
+
+        let edge = signer_of(&vars).public_key_pem();
+        vars.retain(|(k, _)| *k != ASSERTION_PUBLIC_KEYS);
+        vars.push((ASSERTION_PUBLIC_KEYS, format!("{edge}{other}")));
+        let config = config_from(vars.clone()).unwrap();
+        let trusted = AssertionKeys::from_pems(&config.bootstrap().assertion_public_keys).unwrap();
+        assert_eq!(trusted.kids().len(), 2);
+        assert!(trusted.kids().contains(&signer_of(&vars).kid()));
+    }
+
+    /// No signing key: the edge names its variable, and the derived KN_ASSERTION_PUBLIC_KEYS is
+    /// not reported as missing too.
+    #[test]
+    fn a_missing_signing_key_is_named_once() {
+        let mut vars = serve_vars();
+        vars.retain(|(k, _)| *k != SIGNING_KEY);
+        let problems = variables(&config_from(vars).unwrap_err());
+        assert_eq!(problems, [SIGNING_KEY_FILE]);
+    }
+
+    #[test]
+    fn config_names_the_problems_of_every_config_and_never_a_value() {
+        let vars = [
+            ("DATABASE_URL", "postgres://kelta@db/kelta"),
+            ("KN_IDENTITY_HASH_KEY", "too-short"),
+            ("KN_EDGE_PUBLIC_SCHEME", "gopher"),
+            ("KN_NOT_A_VARIABLE", "x"),
+        ];
+        let problems = variables(&config_from(vars).unwrap_err());
+        for variable in [
+            "NATS_URL",
+            "KN_NOT_A_VARIABLE",
+            "KELTA_AUTH_ISSUER_URI",
+            "JWK_SET",
+            "KN_IDENTITY_HASH_KEY",
+            "KN_EDGE_PUBLIC_SCHEME",
+            SIGNING_KEY_FILE,
+        ] {
+            assert!(
+                problems.iter().any(|p| p == variable),
+                "{variable} not reported: {problems:?}"
+            );
+        }
+        for problem in config_from(vars).unwrap_err() {
+            let text = problem.to_string();
+            assert!(
+                !text.contains("too-short") && !text.contains("gopher"),
+                "a value was printed: {text}"
+            );
+        }
+    }
+
+    /// Spec p1/10 → Bootstrap config: `kn serve` reads no upstream address of kn-identity; one
+    /// that is set would be ignored, so it is refused.
+    #[test]
+    fn identity_addresses_are_refused() {
+        for name in [
+            kn_edge_core::bootstrap::IDENTITY_URL,
+            kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
+        ] {
+            let mut vars = serve_vars();
+            vars.push((name, "http://identity:8080".to_owned()));
+            assert_eq!(variables(&config_from(vars).unwrap_err()), [name]);
+        }
+    }
+
+    /// Spec p1/01 Q10: the edge's upstreams and identity's core address are the loopback
+    /// listener; `KN_CORE_URL` still moves identity's, and the shell keeps its own address.
+    #[test]
+    fn the_edge_and_identity_reach_the_loopback_listener() {
+        let config = config_from(serve_vars()).unwrap();
+        let edge = config.edge_on(&loopback());
+        for upstream in [
+            &edge.upstreams.core,
+            &edge.upstreams.identity,
+            &edge.upstreams.identity_internal,
+        ] {
+            assert_eq!(upstream.as_ref(), Some(&loopback()));
+        }
+        assert_eq!(edge.upstreams.shell, None);
+        assert_eq!(
+            config.identity_on(&loopback()).core_url.as_str(),
+            "http://127.0.0.1:41000/"
+        );
+
+        let mut vars = serve_vars();
+        vars.push(("KN_CORE_URL", "http://core.example.test:8080".to_owned()));
+        vars.push(("KN_SHELL_URL", "http://shell.example.test:8080".to_owned()));
+        let config = config_from(vars).unwrap();
+        assert_eq!(
+            config.identity_on(&loopback()).core_url.as_str(),
+            "http://core.example.test:8080/"
+        );
+        assert_eq!(
+            config.edge_on(&loopback()).upstreams.shell.map(|s| s.authority()),
+            Some("shell.example.test:8080".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_loopback_listener_is_loopback_only() {
+        assert!(LOOPBACK.ip().is_loopback());
+        assert_eq!(LOOPBACK.port(), 0, "an ephemeral port");
+    }
+
+    /// Rule 7: the public listener has no axum route of its own (the edge's routes are registry
+    /// data), and the loopback listener serves every internal call the edge makes (spec p1/10 →
+    /// Internal calls) next to core's and identity's routes.
+    #[tokio::test]
+    async fn the_loopback_listener_serves_the_edges_internal_calls() {
+        let services = wired_services();
+        let edge = services.iter().find(|s| s.name() == kn_edge::BUILD.name).unwrap();
+        assert!(edge.routes().table().is_empty(), "the edge serves no axum route");
+
+        let mut process = Process::new(BUILD);
+        for service in services {
+            process = process.service(service);
+        }
+        let table: Vec<String> = process.route_table().iter().map(ToString::to_string).collect();
+        for call in [
+            "GET /internal/settings/layers",
+            "GET /internal/tenants",
+            "GET /internal/tenants/{id}",
+            "GET /internal/edge-routes",
+            "GET /internal/edge-route-policies",
+            "GET /internal/principals/{tenantId}/{userId}",
+            "GET /internal/jwks",
+        ] {
+            assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");
+        }
+    }
+
+    /// Readiness waits for every startup task (spec p1/01 R2): the edge's eight (spec p1/10 →
+    /// Startup) join core's and identity's, each once.
+    #[tokio::test]
+    async fn readiness_waits_for_every_edge_startup_task() {
+        let tasks: Vec<&str> = wired_services().iter().flat_map(Service::startup_task_names).collect();
+        for task in kn_edge_core::startup::STARTUP_TASKS {
+            assert_eq!(tasks.iter().filter(|t| **t == task).count(), 1, "{task}: {tasks:?}");
+        }
+    }
+}

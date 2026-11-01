@@ -6,20 +6,33 @@
 # the app role `kn_app` and the new database `kelta_next`. NATS runs JetStream on a volume.
 # `kn-migrate` runs `kn migrate` once with only the database and NATS values: it applies the
 # schema and provisions the streams, the revocation bucket KN_REVOCATIONS and identity's KV
-# buckets (spec p1/05, C15; spec p1/09a, p1/09b). `kn-bootstrap` then runs `kn bootstrap` once:
-# the first tenant, its admin's platform-admin grant and the admin's dev password, which the first
-# sign-in must change (spec p1/09a → Bootstrap, p1/09b). `kn` serves after both exited 0, and is
-# healthy once ready.
-# `kn-shell` serves the shell's assets and pages behind the edge (spec p1/11). It is in the
-# profile `shell` (`docker compose --profile shell up --build --wait`) until kn-shell tags
-# v0.1.0 and `kn` runs the edge; then it joins the default stack.
+# buckets (spec p1/05, C15; spec p1/09a, p1/09b), and writes the edge's routes, route policies
+# and settings (spec p1/10). `kn-bootstrap` then runs `kn bootstrap` once: the first tenant, its
+# admin's platform-admin grant and the admin's dev password, which the first sign-in must change
+# (spec p1/09a → Bootstrap, p1/09b). `kn` serves after both exited 0, and is healthy once ready.
+#
+# `kn serve` runs the edge (spec p1/10) on its one published port; core and identity listen on a
+# loopback port inside the container that only the edge calls (spec p1/01 Q10). Clients use
+#
+#   shell   http://localhost:${KN_DEV_HTTP_PORT:-8080}/<slug>/…
+#   issuer  http://localhost:${KN_DEV_HTTP_PORT:-8080}/auth/<slug>
+#   API     http://localhost:${KN_DEV_HTTP_PORT:-8080}/<slug>/api/…
+#
+# The issuer base has the path /auth: an issuer base without a path takes its whole host, and no
+# core route would answer on it (spec p1/10 → Matching 1). So `auth` is an edge segment: a tenant
+# slugged `auth` cannot be reached at /auth/api.
+# `kn-shell` serves the shell's assets and pages (spec p1/11); the edge in `kn` routes `/`,
+# `/ui/shell/**` and the `/{slug}/…` pages to it with the `shell` header profile. The shell's
+# origin is the stack's, so sign-in is same-origin; scripts/stack-origin.sh adds that origin to
+# the SPA client's redirect URIs and `identity.cors.allowed-origins` once the admin can sign in
+# (spec p1/11 X4).
 # Later slices add their services here (Garage, Mailpit, Keycloak, …; ROADMAP → Repos).
 #
-# Dev only: the passwords, the encryption key, the internal token, identity's signing key and
-# hash key are well-known dev values. Never put real data in this stack. Ports bind to 127.0.0.1;
-# KN_DEV_HTTP_PORT, KN_DEV_POSTGRES_PORT and KN_DEV_NATS_PORT move them. KN_DEV_TENANT_SLUG,
-# KN_DEV_TENANT_NAME, KN_DEV_ADMIN_EMAIL and KN_DEV_ADMIN_PASSWORD move the bootstrap values;
-# KN_DEV_SHELL_REF builds another kn-shell tag or branch.
+# Dev only: the passwords, the encryption key, the internal token, the edge's signing key,
+# identity's signing key and hash key are well-known dev values. Never put real data in this
+# stack. Ports bind to 127.0.0.1; KN_DEV_HTTP_PORT, KN_DEV_POSTGRES_PORT and KN_DEV_NATS_PORT move
+# them. KN_DEV_TENANT_SLUG, KN_DEV_TENANT_NAME, KN_DEV_ADMIN_EMAIL and KN_DEV_ADMIN_PASSWORD move
+# the bootstrap values; KN_DEV_SHELL_REF builds another kn-shell tag or branch.
 # The stack never sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a, Q8).
 
 name: kelta-next
@@ -36,10 +49,10 @@ x-database: &database
   DATABASE_PASSWORD: kn-dev
   NATS_URL: nats://nats:4222
 
-# kn-identity's issuer base (spec p1/09a): the stack's own origin until slice p1/10's edge fronts
-# `kn serve`. Every identity route needs the edge's Kn-Assertion, so they answer 401 until then.
+# The issuer base (spec p1/09a, p1/10, p1/11): kn-identity's, the edge's and kn-shell's, on the
+# edge's published port under /auth (see above).
 x-issuer: &issuer
-  KELTA_AUTH_ISSUER_URI: http://localhost:${KN_DEV_HTTP_PORT:-8080}
+  KELTA_AUTH_ISSUER_URI: http://localhost:${KN_DEV_HTTP_PORT:-8080}/auth
 
 services:
   postgres:
@@ -113,22 +126,20 @@ services:
       KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
       # What kn-edge and kn-identity present to core's /internal/settings/layers (spec p1/04).
       KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
-      # The key core verifies Kn-Assertion with (spec p1/06). Nobody holds its private key, so
-      # every signed-in route answers 401 until slice p1/10 puts the edge in front of `kn serve`
-      # and derives this value from the edge's dev signing key.
-      KN_ASSERTION_PUBLIC_KEYS: |
-        -----BEGIN PUBLIC KEY-----
-        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2y/ZHE8lKO7skSdXIx0Gtbfunznx
-        LCiYukS6c/q8gt17WlDIJG6oCwu+U2wsEYyVsN1dETpbZpahnbnKoaig6w==
-        -----END PUBLIC KEY-----
+      # The edge's Kn-Assertion signing key (spec p1/10 → Assertion), as a file. TEST ONLY: a
+      # well-known dev key (compose/kn/edge-assertion-signing-key.test-only.pem); never use it
+      # outside this stack. Core and identity trust its public half and nothing else: `kn serve`
+      # derives it, so KN_ASSERTION_PUBLIC_KEYS is not set.
+      KN_EDGE_ASSERTION_SIGNING_KEY_FILE: /run/secrets/kn_edge_assertion_signing_key
       # Identity's dev signing key (RS256, kid kn-dev): anyone can sign a token with it. Never use
-      # it outside this stack. Core is reached on the loopback SERVER_PORT (no KN_CORE_URL).
+      # it outside this stack. Core is reached on the loopback listener (no KN_CORE_URL).
       JWK_SET: '{"keys":[{"kty":"RSA","kid":"kn-dev","use":"sig","alg":"RS256","n":"yuOC_hQDDYf8IGs49uDwSb81ZEtC_KlewqB_yQ_1OTQhFOg1642cghHiiQLVYCgRmx_HCeOklXC_xpJVaP4tLi7AjrYD-_VR4MKgkBHxUqDUPg6Mj6r4OVi8gCsTjgat0qDfQyk1pJlw909ZxrqYeJPWMNQr55xCSpGG3yu0BnKz16SaX-zwu2fSlgnlNW6Flxl840qZUku34Iyq31Kohg_fxjCtll1jvfAmFTfmzRj4kmuoYEluXJv1gpLeCaUkioN6x95lszb7Wul1UOYeMLitdF3_SG-cEtXcynqL1SbMYHZSmSZce594MDbr0r-YVlVPPW_ETngD691CPfCViw","e":"AQAB","d":"ETIQL52dlp-AYHUF-nKdGvsAOPRiBI0MUX2N5woZtBP1e9Kkg0bYzXNbmlYppIEw4M9kLLPlBp9sOZW8dG4agTAINPA7TTcBDgYg2qUSqXilFG9iPWj1qdKaA1jjSuXJBLGKyqPq_nzcxLEugDffZVTOUgwhfntRaQWFg1Ouad9XKk_zBYPdAiLJGaf65I0QsRKjPIMXNV79vE8qLU7Gxv6mGulWi9AN4wQsW3bB4nS5vJENVGRLskQnL5AhYCESNw2ibwL9QR4B_AM2yL2G_uxQ0doKKSxBHYXZ_tpV499fSscKyi025ph41IJ70RWg_qEWCsQEWzgAZOkCC5gH_Q","p":"8R4vRb72sj0bYwG806a7BsYtp4qcSvfn5RNaFVMg7418SZhyxOJayZDuqSOKfNJQ1vcW01jUMPtqQZ35inOjVxjpRu0rDWNnIjLufy1mKUYwa5xI7IUJjN1j12IKk9PVd5I6RwF0m-bcg_-4wwWVEH5Y_6quD4tnCuOsgUa2yb8","q":"12lIGiTN2KMiC950Q8rw66X5cDiE1sz1Fx1CI8df1Ja13z_nRo5T9ncdH8TxZuHAIEG4thVHYJyWId-y7oBZCFzM2s3YaT6V7tzwTSIgOC9Z-Q_s4iE9QfCROOz_FhGHYsN6_9pWp36ZRR9Donj8zpP6WBtE0q-N5CKC-mkhbzU","dp":"ec_LCAxaq19Nt64IDFE-SUTTicHwBbvKbqNhLkbJ69vpv3CCAs9sGErdF5v5-edyqbc409sbkAdj_fRmPjj_ex_9sjRdPK1MTC246Y0xAIcSLTtOaBcp5P1v1D8Wouow_PBl-rtUgvKV0yXc3MG0NhnusnMy7m15yDmPS9xCuhc","dq":"FcWuY_YUWDEk3848Mh3w--Bqtc0AoDVXEF8EsFkWdoZFG6t51MfN9LtVVkCxpZRrttbttHmyHTG2evYBP9n5Jb87dWIY3YpV3S63mxQ37XXbwjC54KE7b87A3uAVaEWdSX44kGOhHozNMQ9X5rQT2U1boEwhSKo1zTkvw9-cYYE","qi":"erjeQia9CbuAk-4e-bPe7Pv2jh7TBA6027cYJqkQJknWtac9sBvJOoF2JEk00j_umrTxNyLfi4MFZTjTy9obd1imA6O_fVGyZe9s3L6R0furE2ea07yn8_VMc6EIXjW54VV5GYEDvgCVn4H2ib0bkeItNfyttbuj9Lnpd4xevAk"}]}'
       KN_IDENTITY_HASH_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
       # The shell's static server (spec p1/11 → Serving): the edge routes `/`, `/ui/shell/**`
-      # and `/{slug}/**` pages to it once `kn` runs the edge (slice p1/10). While `kn-shell` is not
-      # running (profile `shell`), those routes answer 502 `UPSTREAM_UNAVAILABLE`.
+      # and the `/{slug}/…` pages to it (kn-core's `kn-shell` routes, the `shell` header
+      # profile). While `kn-shell` is down, those routes answer 502 `UPSTREAM_UNAVAILABLE`.
       KN_SHELL_URL: http://kn-shell:8080
+    secrets: [kn_edge_assertion_signing_key]
     ports:
       - 127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080
     depends_on:
@@ -142,7 +153,8 @@ services:
       kn-bootstrap:
         condition: service_completed_successfully
     healthcheck:
-      # Readiness decides by status alone (spec p1/01, R11): 503 until the schema check passes.
+      # Readiness decides by status alone (spec p1/01, R11): 503 until every startup task of core,
+      # identity and the edge has finished. The edge answers it on the public listener.
       test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/actuator/health/readiness]
       interval: 2s
       timeout: 3s
@@ -157,9 +169,6 @@ services:
   # Not published: the browser reaches it only through the edge in `kn` (KN_SHELL_URL).
   kn-shell:
     image: kelta-next/kn-shell:dev
-    # Until kn-shell tags v0.1.0 (kn-shell#3 and #4) and `kn` runs the edge (slice p1/10). Then
-    # this line goes and the default stack builds the shell.
-    profiles: [shell]
     build:
       context: https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.1.0}
       secrets: [github_token, GIT_AUTH_TOKEN]
@@ -174,6 +183,9 @@ secrets:
   # BuildKit reads a private git build context (kn-shell) with this secret id.
   GIT_AUTH_TOKEN:
     environment: GH_TOKEN
+  # TEST ONLY (above).
+  kn_edge_assertion_signing_key:
+    file: ./compose/kn/edge-assertion-signing-key.test-only.pem
 
 volumes:
   postgres-data:
