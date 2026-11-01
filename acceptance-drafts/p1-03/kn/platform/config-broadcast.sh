@@ -5,10 +5,15 @@
 # Draft for kn-acceptance `kn/platform/` (Kelta Next suite), Kelta Next only. Status: not yet
 # run; needs slices 05, 07 and 08 and two replicas (README.md in this folder's parent).
 #
-# Black-box over HTTP: it writes through one replica's API and reads through another's. It
+# Black-box over HTTP: it writes through one replica's API and reads through the others'. It
 # never reads NATS: the `kn.config.*` subjects are internal (spec 03 C16), and spec 05's
-# `config-events.spec.ts` covers the events themselves. It talks to two replicas of the API
-# service directly, not through a load balancer, so it knows which replica served each request.
+# `config-events.spec.ts` covers the events themselves. It talks to each replica's own public
+# listener, not through a load balancer, so it knows which replica served each request, and it
+# sends the same `Authorization: Bearer` token a client sends through the edge: there is no
+# replica-private header (spec 03 §6). In the all-in-one `kn` binary each replica serves the edge
+# routes itself; in the split topology the URLs name `kn-core` replicas.
+#
+# Pod A is the first URL of POD_URLS; pod B is each other URL.
 #
 # Cases:
 #   a field added on pod A is used on pod B                      R25
@@ -17,26 +22,25 @@
 #   a field deleted on pod A is gone on pod B                    C16
 #
 # Environment:
-#   POD_A_URL, POD_B_URL        required. Base URLs of two replicas, up to, not including,
-#                               "/api", for one tenant (for example
-#                               http://<replica-a>:8080/<tenant slug>).
-#   POD_HEADERS_FILE            required. A file of curl header lines ("Name: value", one per
-#                               line) that authenticate a tenant admin on a replica directly.
-#   BROADCAST_DEADLINE_SECONDS  optional. How long a change may take to reach the other
+#   POD_URLS                    required. Comma-separated base URLs of the replicas, up to, not
+#                               including, "/api", for one tenant (for example
+#                               http://<replica-1>:8080/<slug>,http://<replica-2>:8080/<slug>).
+#                               At least two; with one, only the read-after-write case runs.
+#   API_TOKEN                   required. Bearer token (access token or PAT) of that tenant's
+#                               admin: the one a client uses through the edge.
+#   BROADCAST_DEADLINE_SECONDS  optional. How long a change may take to reach every other
 #                               replica (default 5; spec 05's budget is 1 s at p99).
 #   READY_SECONDS               optional. How long a fixture may take to appear (default 30).
 #   CURL_TIMEOUT                optional. Seconds per request (default 10).
 #
-# Needs bash 4.4+, curl, jq. Prints one PASS or FAIL line per case, then the detail. Exits
-# non-zero only on FAIL. Removes its fixture collection on exit.
+# Needs bash 4.4+, curl, jq, GNU date. Prints one PASS, FAIL or SKIP line per case, then the
+# detail. Exits non-zero only on FAIL. Removes its fixture collection on exit.
 #
 # No `set -e`: a request that fails is that case's FAIL, not the end of the script.
-# shellcheck disable=SC2317  # the probe functions run indirectly, through until_true and trap
+# shellcheck disable=SC2317  # the probe functions run indirectly, through the wait helpers and trap
 set -uo pipefail
 
-: "${POD_A_URL:?set POD_A_URL}" "${POD_B_URL:?set POD_B_URL}" "${POD_HEADERS_FILE:?set POD_HEADERS_FILE}"
-POD_A_URL="${POD_A_URL%/}"
-POD_B_URL="${POD_B_URL%/}"
+: "${POD_URLS:?set POD_URLS}" "${API_TOKEN:?set API_TOKEN}"
 DEADLINE="${BROADCAST_DEADLINE_SECONDS:-5}"
 READY_SECONDS="${READY_SECONDS:-30}"
 CURL_TIMEOUT="${CURL_TIMEOUT:-10}"
@@ -44,14 +48,23 @@ FAILURES=0
 
 pass() { if [[ -n "${2:-}" ]]; then printf 'PASS   %s (%s)\n' "$1" "$2"; else printf 'PASS   %s\n' "$1"; fi; }
 fail() { printf 'FAIL   %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
+skip() { printf 'SKIP   %s: %s\n' "$1" "$2"; }
 finish() { exit $((FAILURES == 0 ? 0 : 1)); }
 
 echo "== config-broadcast"
 
-HEADER_ARGS=()
-while IFS= read -r line || [[ -n "$line" ]]; do
-  [[ -n "$line" ]] && HEADER_ARGS+=(-H "$line")
-done <"$POD_HEADERS_FILE"
+PODS=()
+IFS=',' read -r -a PODS <<<"$POD_URLS"
+for i in "${!PODS[@]}"; do
+  PODS[i]="${PODS[i]//[[:space:]]/}"
+  PODS[i]="${PODS[i]%/}"
+done
+POD_A="${PODS[0]}"
+OTHERS=("${PODS[@]:1}")
+HEADER_ARGS=(-H "Authorization: Bearer $API_TOKEN")
+ONE_REPLICA="needs at least two replicas in POD_URLS"
+
+now_ms() { date +%s%3N; }
 
 # api <base> <method> <path> [json body]: prints "<status>\n<body>"; status 000 when the
 # request itself failed.
@@ -72,15 +85,42 @@ brief() { body_of "$1" | head -c 300 | tr '\n' ' '; }
 until_true() {
   local seconds="$1" start now
   shift
-  start="$(date +%s%3N)"
+  start="$(now_ms)"
   while :; do
     if "$@"; then
-      now="$(date +%s%3N)"
+      now="$(now_ms)"
       printf '%s' "$((now - start))"
       return 0
     fi
-    now="$(date +%s%3N)"
+    now="$(now_ms)"
     ((now - start > seconds * 1000)) && return 1
+    sleep 0.2
+  done
+}
+
+# on_others <seconds> <check> [args...]: polls `<check> <replica> [args...]` on every replica
+# but pod A, from one start time, until it holds on each. Prints the elapsed ms; on timeout
+# prints the replicas that still miss and returns 1.
+on_others() {
+  local seconds="$1" check="$2" start now pod
+  shift 2
+  local pending=("${OTHERS[@]}") still=()
+  start="$(now_ms)"
+  while :; do
+    still=()
+    for pod in "${pending[@]}"; do
+      "$check" "$pod" "$@" || still+=("$pod")
+    done
+    now="$(now_ms)"
+    if ((${#still[@]} == 0)); then
+      printf '%s' "$((now - start))"
+      return 0
+    fi
+    if ((now - start > seconds * 1000)); then
+      printf '%s' "${still[*]}"
+      return 1
+    fi
+    pending=("${still[@]}")
     sleep 0.2
   done
 }
@@ -89,7 +129,7 @@ NAME="acc_p103_bcast_$(date +%s)_$RANDOM"
 COLLECTION_ID=""
 cleanup() {
   if [[ -n "$COLLECTION_ID" ]]; then
-    api "$POD_A_URL" DELETE "/api/collections/$COLLECTION_ID?force=true" >/dev/null
+    api "$POD_A" DELETE "/api/collections/$COLLECTION_ID?force=true" >/dev/null
   fi
   return 0
 }
@@ -134,58 +174,74 @@ record_keeps() { # <base> <field> <value>: a create on that replica stores and s
   [[ "$(status_of "$r")" == 201 && "$(body_of "$r" | jq -r --arg f "$2" '.data.attributes[$f]')" == "$3" ]]
 }
 
-# Fixture: one user collection, created on A, routable on both replicas.
-r="$(api "$POD_A_URL" POST /api/collections \
+# Fixture: one user collection, created on pod A, routable on every replica.
+r="$(api "$POD_A" POST /api/collections \
   "$(jq -cn --arg n "$NAME" '{data: {type: "collections", attributes: {name: $n, displayName: "v1", tenantScoped: true}}}')")"
 if [[ "$(status_of "$r")" != 201 ]]; then
-  fail "fixture" "create collection on A answered $(status_of "$r"): $(brief "$r")"
+  fail "fixture" "create collection on pod A answered $(status_of "$r"): $(brief "$r")"
   finish
 fi
 COLLECTION_ID="$(body_of "$r" | jq -r '.data.id')"
-if ! until_true "$READY_SECONDS" collection_visible "$POD_B_URL" >/dev/null \
-   || ! until_true "$READY_SECONDS" records_routable "$POD_A_URL" >/dev/null \
-   || ! until_true "$READY_SECONDS" records_routable "$POD_B_URL" >/dev/null; then
-  fail "fixture" "collection $NAME not readable and routable on both replicas within ${READY_SECONDS}s"
+if ! until_true "$READY_SECONDS" records_routable "$POD_A" >/dev/null \
+   || ! on_others "$READY_SECONDS" collection_visible >/dev/null \
+   || ! on_others "$READY_SECONDS" records_routable >/dev/null; then
+  fail "fixture" "collection $NAME not readable and routable on every replica within ${READY_SECONDS}s"
   finish
 fi
 
 # R25 — a field added on pod A is used on pod B: B's schema lists it and B stores its value.
 case_name="a field added on pod A is used on pod B"
-if [[ -z "$(add_field "$POD_A_URL" label)" ]]; then
-  fail "$case_name" "field add on A failed"
-elif ! took="$(until_true "$DEADLINE" schema_has_field "$POD_B_URL" label)"; then
-  fail "$case_name" "B's schema lacks the field after ${DEADLINE}s"
-elif ! record_keeps "$POD_B_URL" label hello; then
-  fail "$case_name" "B dropped the new field's value on create"
+if ((${#OTHERS[@]} == 0)); then
+  skip "$case_name" "$ONE_REPLICA"
+elif [[ -z "$(add_field "$POD_A" label)" ]]; then
+  fail "$case_name" "field add on pod A failed"
+elif ! took="$(on_others "$DEADLINE" schema_has_field label)"; then
+  fail "$case_name" "the schema still lacks the field after ${DEADLINE}s on: $took"
 else
-  pass "$case_name" "B's schema listed it after ${took} ms"
+  dropped=""
+  for pod in "${OTHERS[@]}"; do
+    record_keeps "$pod" label hello || dropped+="${dropped:+ }$pod"
+  done
+  if [[ -n "$dropped" ]]; then
+    fail "$case_name" "the new field's value was dropped on create by: $dropped"
+  else
+    pass "$case_name" "every other replica's schema listed it after ${took} ms"
+  fi
 fi
 
-# R26 — a system record changed on pod A is fresh on pod B. B reads it first, so a response
-# cache on B holds the old value.
+# R26 — a system record changed on pod A is fresh on pod B. Each other replica reads it first,
+# so a response cache there holds the old value.
 case_name="a system record changed on pod A is fresh on pod B"
-if ! display_name_is "$POD_B_URL" v1; then
-  fail "$case_name" "B does not serve displayName v1 before the change"
+if ((${#OTHERS[@]} == 0)); then
+  skip "$case_name" "$ONE_REPLICA"
 else
-  r="$(api "$POD_A_URL" PATCH "/api/collections/$COLLECTION_ID" \
-    "$(jq -cn --arg id "$COLLECTION_ID" '{data: {type: "collections", id: $id, attributes: {displayName: "v2"}}}')")"
-  if [[ "$(status_of "$r")" != 200 ]]; then
-    fail "$case_name" "PATCH on A answered $(status_of "$r"): $(brief "$r")"
-  elif took="$(until_true "$DEADLINE" display_name_is "$POD_B_URL" v2)"; then
-    pass "$case_name" "after ${took} ms"
+  stale=""
+  for pod in "${OTHERS[@]}"; do
+    display_name_is "$pod" v1 || stale+="${stale:+ }$pod"
+  done
+  if [[ -n "$stale" ]]; then
+    fail "$case_name" "displayName v1 not served before the change by: $stale"
   else
-    fail "$case_name" "B still serves the old displayName after ${DEADLINE}s"
+    r="$(api "$POD_A" PATCH "/api/collections/$COLLECTION_ID" \
+      "$(jq -cn --arg id "$COLLECTION_ID" '{data: {type: "collections", id: $id, attributes: {displayName: "v2"}}}')")"
+    if [[ "$(status_of "$r")" != 200 ]]; then
+      fail "$case_name" "PATCH on pod A answered $(status_of "$r"): $(brief "$r")"
+    elif took="$(on_others "$DEADLINE" display_name_is v2)"; then
+      pass "$case_name" "after ${took} ms"
+    else
+      fail "$case_name" "the old displayName is still served after ${DEADLINE}s by: $took"
+    fi
   fi
 fi
 
 # R27 — read-after-write on the writing pod: no wait at all.
 case_name="read-after-write on the writing pod"
-if [[ -z "$(add_field "$POD_A_URL" extra)" ]]; then
-  fail "$case_name" "field add on A failed"
-elif ! schema_has_field "$POD_A_URL" extra; then
-  fail "$case_name" "A's schema lacks the field it just added"
-elif ! record_keeps "$POD_A_URL" extra now; then
-  fail "$case_name" "A dropped the value of the field it just added"
+if [[ -z "$(add_field "$POD_A" extra)" ]]; then
+  fail "$case_name" "field add on pod A failed"
+elif ! schema_has_field "$POD_A" extra; then
+  fail "$case_name" "pod A's schema lacks the field it just added"
+elif ! record_keeps "$POD_A" extra now; then
+  fail "$case_name" "pod A dropped the value of the field it just added"
 else
   pass "$case_name"
 fi
@@ -193,17 +249,21 @@ fi
 # C16 — a field deleted on pod A is gone on pod B (today a field delete publishes nothing,
 # reference W/listener/FieldConfigEventPublisher.java:108-114).
 case_name="a field deleted on pod A is gone on pod B"
-field_id="$(add_field "$POD_A_URL" doomed)"
-if [[ -z "$field_id" ]] || ! until_true "$READY_SECONDS" schema_has_field "$POD_B_URL" doomed >/dev/null; then
-  fail "$case_name" "fixture field never reached B"
+if ((${#OTHERS[@]} == 0)); then
+  skip "$case_name" "$ONE_REPLICA"
 else
-  d="$(api "$POD_A_URL" DELETE "/api/fields/$field_id")"
-  if [[ "$(status_of "$d")" != 2* ]]; then
-    fail "$case_name" "DELETE on A answered $(status_of "$d"): $(brief "$d")"
-  elif took="$(until_true "$DEADLINE" schema_lacks_field "$POD_B_URL" doomed)"; then
-    pass "$case_name" "after ${took} ms"
+  field_id="$(add_field "$POD_A" doomed)"
+  if [[ -z "$field_id" ]] || ! on_others "$READY_SECONDS" schema_has_field doomed >/dev/null; then
+    fail "$case_name" "fixture field never reached every other replica"
   else
-    fail "$case_name" "B still serves the deleted field after ${DEADLINE}s"
+    d="$(api "$POD_A" DELETE "/api/fields/$field_id")"
+    if [[ "$(status_of "$d")" != 2* ]]; then
+      fail "$case_name" "DELETE on pod A answered $(status_of "$d"): $(brief "$d")"
+    elif took="$(on_others "$DEADLINE" schema_lacks_field doomed)"; then
+      pass "$case_name" "after ${took} ms"
+    else
+      fail "$case_name" "the deleted field is still served after ${DEADLINE}s by: $took"
+    fi
   fi
 fi
 

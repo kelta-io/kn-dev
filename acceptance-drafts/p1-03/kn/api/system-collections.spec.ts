@@ -4,7 +4,7 @@
  * Draft for kn-acceptance `kn/api/`: a Kelta Next suite, run on Kelta Next only. Black-box: HTTP
  * only. Status: not yet run; first runs at the Phase 1 gate (slices 06, 07, 08, 09a and 10).
  * See README.md in this folder. The `field-types` case (C6) is in
- * `../../metadata-contract/system-collections.spec.ts`.
+ * `../../metadata-contract/field-types.spec.ts`.
  *
  * Covers R1–R5, R18–R20 and C3, C5, C22, C23, C24, C26, C31. Every tenant has its own
  * definition rows for the system collections served to it (C26): there is no system tenant and
@@ -202,7 +202,7 @@ test.describe('P1.03 system collections (Kelta Next)', () => {
     expect(errorsOf(fromB)[0]?.code).toBe('NOT_FOUND');
   });
 
-  test('system definitions are visible from a second tenant', async ({ request }) => {
+  test('each tenant reads its own system definitions', async ({ request }) => {
     // R19 (revised): each tenant reads its own definition rows; the other tenant's are 404.
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const b = tenantB as Client;
@@ -319,7 +319,11 @@ test.describe('P1.03 system collections (Kelta Next)', () => {
       data: { type: 'fields', id: field.id, attributes: { displayName: field.attributes.displayName } },
     });
     expect(fieldWrite.status, JSON.stringify(fieldWrite.body)).toBe(403);
-    expect(errorsOf(fieldWrite)[0]?.code).toBe('FORBIDDEN');
+    const [fieldError] = errorsOf(fieldWrite);
+    expect(fieldError?.code).toBe('FORBIDDEN');
+    expect(fieldError?.detail).toBe(
+      `Field '${String(field.attributes.name)}' on collection 'collections' is a system definition and cannot be written through the API`,
+    );
   });
 
   for (const name of RESERVED_NAME_PROBES) {
