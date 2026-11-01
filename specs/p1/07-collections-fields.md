@@ -3,8 +3,8 @@
 > **Status:** ✅ Built (2026-11-01). Merged: kelta-io/kn-sdk-rust#10 `v0.8.0` (the DDL session),
 > kelta-io/kn-core#10 `v0.8.0` (the slice body), #12 (`_define` answers every error at once) and
 > #14 `v0.11.0` (the routes behind core-authz's caller check; security path, reviewed by Craig),
-> kelta-io/kn-protocol#8, kelta-io/kn-acceptance#14, and kn-dev (`kn` on kn-core `v0.10.0`; it
-> moves to `v0.11.0` with kn-identity's next release, which pins the same kn-core). Moved to slice
+> kelta-io/kn-protocol#8, kelta-io/kn-acceptance#14, and kn-dev (`kn` on kn-core `v0.11.0` and
+> kn-identity `v0.1.1`). Moved to slice
 > 08: the `displayFieldId` relationship pointer (C22), the error envelope's `meta.requestId`, and
 > replacing `_define`'s interim permission check with the `collections` collection's
 > `writePermission` data. §9 "As built" lists what differs from the text, marked "(build
@@ -594,8 +594,8 @@ What was built:
   and `GET /api/collections/{name}/schema` behind core-authz's `Authenticator`; the router maps
   `SCHEMA_BUSY`'s `Retry-After` and keeps a `409`'s `meta`; `core_metadata::resource` renders a
   record as a JSON:API resource (spec 08 R7).
-- kn-dev: `kn` stays on kn-core `v0.10.0` until kn-identity pins `v0.11.0` (one kn-core in the
-  binary); then both move together.
+- kn-dev: `kn` on kn-core `v0.11.0`, with kn-identity `v0.1.1` (kelta-io/kn-identity#2, a pin-only
+  bump) so the binary links one kn-core.
 
 Where the build differs from the text above:
 
