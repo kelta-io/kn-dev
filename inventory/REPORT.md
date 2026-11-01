@@ -457,6 +457,7 @@ Collected from `finding:` lines in row notes. Each is a candidate bug fix in the
 - `core.authz.data-masking`: masking v2 gaps — flows, scripts, webhooks, NATS consumers and null-principal jobs see plaintext; bulk/merge write side unmasked; no per-subscriber realtime masking.
 - `core.authz.field-level-security`: zero e2e coverage of FLS (ROADMAP gap list); service-layer QueryEngine callers bypass both advices.
 - `core.authz.groups`: no e2e or harness test covers groups directly (record-share widening by group is the only one).
+- `core.authz.groups`: per the authz/ suite (kn-acceptance#4), a group grants nothing by itself at the reference build; it is only a record-share target. The group-widening case is quarantined until a reference build carries kelta#2124 (record-level deny).
 - `core.authz.owner-scope`: raw-JDBC member repositories are not owner-scoped; connected-app identities are admitted as internal tier.
 - `core.authz.permission-catalog`: status.md and ROADMAP say 7 built-in profiles; TenantProvisioningHook defines 8 (incl. Portal User).
 - `core.authz.profiles`: e2e runs Cerbos allow-all, so no deny path is tested end to end; only CerbosGeneratedPolicyIT exercises real generated policies.

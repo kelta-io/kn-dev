@@ -722,7 +722,8 @@
   tests: []
   notes: |
     finding: no e2e or harness test covers groups directly (record-share widening by group is the only one).
-    planned: authz/ — group membership grants a permission set's access
+    finding: per the authz/ suite (kn-acceptance#4), a group grants nothing by itself at the reference build; it is only a record-share target. The group-widening case is quarantined until a reference build carries kelta#2124 (record-level deny).
+    planned: authz/ — a record share to a group never widens past the profile; group widening once kelta#2124 is in the reference build
 
 - id: core.authz.policy-sync
   name: "Per-tenant authorization policy generation and sync"
@@ -831,7 +832,7 @@
   notes: |
     finding: masking v2 gaps — flows, scripts, webhooks, NATS consumers and null-principal jobs see plaintext; bulk/merge write side unmasked; no per-subscriber realtime masking.
     Security — not auto-merged.
-    planned: authz/ — MASKED field reads masked, unmask permission reveals, write refused
+    planned: authz/ — MASKED field reads masked, unmask permission reveals, a write to it is dropped (200, value kept)
 
 - id: core.authz.field-encryption
   name: "Encrypted fields (AES-256-GCM)"
