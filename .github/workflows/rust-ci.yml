@@ -6,6 +6,9 @@ name: Rust CI
 #   jobs:
 #     ci:
 #       uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+#       with:                       # both optional
+#         postgres: true            # repos with database tests (spec p1/02)
+#         sql-guard-allow: crates/kn-db
 #       secrets: inherit
 #
 # The one required check is "ci / Quality Gate". It is green only if every job that ran
@@ -28,6 +31,21 @@ on:
         description: Run cargo-semver-checks against the latest v* tag (library repos).
         type: boolean
         default: false
+      postgres:
+        description: >-
+          Start PostgreSQL 15 and PgBouncer (transaction mode) for the Tests step (spec p1/02).
+          Provisions the cluster half of the role contract (kn_platform) and the database
+          kn_test, then exports DATABASE_URL (superuser, the sqlx::test master), PGBOUNCER_URL
+          (host and port only) and SQLX_OFFLINE=true.
+        type: boolean
+        default: false
+      sql-guard-allow:
+        description: >-
+          Directory (relative to working-directory) of the one crate that may contain
+          AssertSqlSafe, set_config, app.current_tenant_id or SET ROLE in Rust code
+          (spec p1/02, C6). Empty: no crate may.
+        type: string
+        default: ""
     secrets:
       KN_DEPLOY_KEYS:
         description: >-
@@ -43,6 +61,10 @@ env:
   CARGO_INCREMENTAL: "0"
   # git CLI, so the url.insteadOf rules below apply to cargo's git fetches.
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  # Images for `postgres: true`, pinned by digest: PostgreSQL 15.19 and PgBouncer 1.26.1 (the
+  # versions spike a ran).
+  POSTGRES_IMAGE: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  PGBOUNCER_IMAGE: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
 
 jobs:
   changes:
@@ -57,6 +79,7 @@ jobs:
           fetch-depth: 0
       - id: diff
         name: Detect changed paths
+        timeout-minutes: 2
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PATTERN: ${{ inputs.paths }}
@@ -132,6 +155,96 @@ jobs:
       - name: Clippy
         timeout-minutes: 20
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - id: postgres
+        name: Start PostgreSQL and PgBouncer
+        if: inputs.postgres
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          # The runner shares its node's Docker daemon, so the containers run on the node, outside
+          # this pod. They publish on their network's gateway address, which the pod reaches and
+          # the LAN does not. A per-job id keeps concurrent jobs apart.
+          id="kn-ci-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::add-mask::$password"
+          docker network create "$id" > /dev/null
+          gateway=$(docker network inspect "$id" -f '{{(index .IPAM.Config 0).Gateway}}')
+          # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
+          # cleanup step, and --rm then removes the container.
+          docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
+            -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
+            --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
+            -s INT -k 60 7200 docker-entrypoint.sh postgres \
+            -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+            > /dev/null
+          # The image restarts the server once after initdb: wait for the final server.
+          ready=0
+          for _ in $(seq 1 120); do
+            if docker logs "$id-pg" 2>&1 | grep -q "PostgreSQL init process complete" \
+               && docker exec "$id-pg" pg_isready -U postgres -h 127.0.0.1 -q 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          [ "$ready" = 1 ] || { docker logs "$id-pg" >&2; echo "::error::PostgreSQL did not start"; exit 1; }
+          # The cluster half of the role contract (spec p1/02, Database and role contract).
+          # kn_db::testing provisions each sqlx::test database: owner kn_platform, its own
+          # NOINHERIT app role.
+          docker exec -i "$id-pg" psql -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -q <<'SQL'
+          CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+          CREATE DATABASE kn_test OWNER kn_platform;
+          SQL
+          # PgBouncer in transaction mode in front of every database, any role: auth_query
+          # reads each role's SCRAM secret, so roles the tests create log in too.
+          conf=$(mktemp -d)
+          cat > "$conf/pgbouncer.ini" <<'INI'
+          [databases]
+          * = host=postgres port=5432
+          [pgbouncer]
+          listen_addr = 0.0.0.0
+          listen_port = 6432
+          auth_type = scram-sha-256
+          auth_file = /etc/pgbouncer/userlist.txt
+          auth_user = postgres
+          auth_query = SELECT usename, passwd FROM pg_shadow WHERE usename = $1
+          pool_mode = transaction
+          default_pool_size = 2
+          max_client_conn = 1000
+          max_prepared_statements = 200
+          ignore_startup_parameters = extra_float_digits
+          INI
+          printf '"postgres" "%s"\n' "$password" > "$conf/userlist.txt"
+          docker create --name "$id-pgb" --network "$id" -p "$gateway::6432" \
+            --entrypoint pgbouncer "$PGBOUNCER_IMAGE" /etc/pgbouncer/pgbouncer.ini > /dev/null
+          # No bind mounts: the daemon cannot see this pod's files.
+          docker cp "$conf/pgbouncer.ini" "$id-pgb:/etc/pgbouncer/pgbouncer.ini"
+          docker cp "$conf/userlist.txt" "$id-pgb:/etc/pgbouncer/userlist.txt"
+          rm -rf "$conf"
+          docker start "$id-pgb" > /dev/null
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec "$id-pg" psql "postgres://postgres:$password@$id-pgb:6432/kn_test" -tAc 'SELECT 1' > /dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          [ "$ready" = 1 ] || { docker logs "$id-pgb" >&2; echo "::error::PgBouncer did not start"; exit 1; }
+          pg_port=$(docker port "$id-pg" 5432/tcp | head -1 | sed 's/.*://')
+          pgb_port=$(docker port "$id-pgb" 6432/tcp | head -1 | sed 's/.*://')
+          # Both must be reachable from this pod, not only from the node.
+          for port in "$pg_port" "$pgb_port"; do
+            timeout 5 bash -c "exec 3<> /dev/tcp/$gateway/$port" \
+              || { echo "::error::$gateway:$port is not reachable from the runner"; exit 1; }
+          done
+          {
+            echo "DATABASE_URL=postgres://postgres:$password@$gateway:$pg_port/kn_test"
+            echo "PGBOUNCER_URL=postgres://$gateway:$pgb_port"
+            echo "SQLX_OFFLINE=true"
+          } >> "$GITHUB_ENV"
+          echo "PostgreSQL on $gateway:$pg_port, PgBouncer on $gateway:$pgb_port"
       - name: Tests
         timeout-minutes: 20
         env:
@@ -140,6 +253,16 @@ jobs:
       - name: Doc tests
         timeout-minutes: 10
         run: cargo test --doc --workspace --locked
+      - id: postgres-stop
+        name: Stop PostgreSQL and PgBouncer
+        if: always() && steps.postgres.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.postgres.outputs.id }}
+        run: |
+          docker rm -f "$ID-pgb" "$ID-pg" > /dev/null 2>&1 || true
+          docker network rm "$ID" > /dev/null 2>&1 || true
+          echo "Removed $ID."
       - name: cargo-deny
         timeout-minutes: 5
         run: cargo deny check
@@ -166,6 +289,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: No self-registration (spec p1/01, C5)
+        timeout-minutes: 2
         run: |
           set -euo pipefail
           pattern='#\[ctor|linkme|inventory::submit!|distributed_slice'
@@ -174,6 +298,31 @@ jobs:
             exit 1
           fi
           echo "No self-registration."
+      - id: sql-guard
+        name: Tenant SQL stays in kn-db (spec p1/02, C6)
+        timeout-minutes: 2
+        env:
+          ALLOW: ${{ inputs.sql-guard-allow }}
+        run: |
+          set -euo pipefail
+          # Raw SQL strings, the tenant binding and role switches belong to one crate. Only
+          # tracked Rust files count: migrations (*.sql) carry the policies that read the binding.
+          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
+          allow=${ALLOW%/}
+          found=0
+          while IFS= read -r file; do
+            if [ -n "$allow" ] && [[ "$file" == "$allow"/* ]]; then
+              continue
+            fi
+            if grep -HniE -- "$pattern" "$file"; then
+              found=1
+            fi
+          done < <(git ls-files -- '*.rs')
+          if [ "$found" = 1 ]; then
+            echo "::error::Tenant binding or raw SQL outside ${allow:-kn-db}. Use kn_db's TenantTx/PlatformTx (kn-dev CLAUDE.md, rule 4)."
+            exit 1
+          fi
+          echo "No tenant binding or raw SQL outside ${allow:-kn-db}."
 
   gate:
     name: Quality Gate
@@ -184,6 +333,7 @@ jobs:
     steps:
       - id: gate
         name: Every job that ran passed
+        timeout-minutes: 2
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |

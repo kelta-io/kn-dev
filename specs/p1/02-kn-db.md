@@ -1,6 +1,6 @@
 # P1.02 — `kn-db`: `TenantTx`/`PlatformTx`, fail-closed platform role, per-tx timeouts, explicit tenant predicate, Kelta Next's own database and schema conventions, migrate job
 
-> **Status:** 🟡 Spec reviewed — Craig accepted every recommendation in §5 on 2026-11-01. Rewritten
+> **Status:** 🔵 Building — Craig accepted every recommendation in §5 on 2026-11-01. Rewritten
 > the same day on Craig's review of the first draft: Kelta Next
 > gets a **new database**, tenants arrive by per-tenant migration (ROADMAP Phase 7), the schema
 > is Kelta Next's own design with breaking changes allowed, and features nobody uses are not
@@ -8,7 +8,8 @@
 > git history (commit `6e4ffd9`).
 > **Repos:** kn-sdk-rust, kn-core · **Extractor session:** first draft by a subagent of the
 > "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31; rewrite by the p1/01
-> implementer session, 2026-11-01 · **Implementer session:** —
+> implementer session, 2026-11-01 · **Implementer session:** Claude Code session in kn-sdk-rust
+> (p1/02 implementer), 2026-10-31
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. `MIG/` stands
@@ -375,7 +376,12 @@ PRs.
 ## 6. Test map
 
 No `@contract` tests (Q15). Internal tests run on `sqlx::test` databases provisioned with the
-role contract, directly and through PgBouncer in transaction mode (spike a's harness). The
+role contract, directly and through PgBouncer in transaction mode (spike a's harness). CI's
+`postgres: true` (kn-dev `rust-ci.yml`) starts both, creates `kn_platform` and exports
+`DATABASE_URL` as the superuser, because `sqlx::test` creates a database per test and the
+pinned-role and C18 tests create roles. `kn_db::testing` then gives each test database the rest
+of the contract: owner `kn_platform` and its own `NOINHERIT` app role, which every statement
+under test runs as. The
 **RLS-off test double** (`kn_db::testing::predicate_only_tx`) opens a tenant-bound transaction
 as `kn_platform`, so RLS does not apply and only the explicit predicate isolates; every
 repository test in kn-core runs once normally and once under it. kn-db's own integration tests

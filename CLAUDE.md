@@ -130,17 +130,26 @@ jobs:
   fails it, change detection included.
 - **Inputs:** `working-directory` (cargo workspace root, default `.`), `paths` (regex of changed
   paths that run the Rust jobs, default every path), `semver-checks` (libraries: compare with the
-  latest `v*` tag).
+  latest `v*` tag), `postgres` (database tests, below), `sql-guard-allow` (the one crate
+  directory that may hold raw SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty
+  everywhere else).
 - **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
-  semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`);
-  `Quality Gate`. Every job and step has a timeout.
+  semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`; no
+  `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in Rust outside
+  `sql-guard-allow`, spec p1/02 C6); `Quality Gate`. Every job and run step has a timeout.
+- **`postgres: true`** starts PostgreSQL 15 and PgBouncer (transaction mode, any database, any
+  role) on the node's Docker for the Tests step, creates `kn_platform` and the database
+  `kn_test`, and exports `DATABASE_URL` (the superuser on `kn_test`: the `sqlx::test` master),
+  `PGBOUNCER_URL` (host and port) and `SQLX_OFFLINE=true`. `kn_db::testing` gives each test
+  database the rest of the role contract (spec p1/02 §6). The containers end after 2 h even if
+  the job dies.
 - **Private crates:** the job token cannot read other private repos. A repo that depends on
   another `kn-*` repo holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
   repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
   each key to its repo with `url.insteadOf`. New dependency: add a read-only deploy key to the
   dependency's repo and append the pair to the consumer's secret.
-- `ci-template-selftest.yml` checks the gate logic, actionlint and the timeout rule on every
-  change under `.github/`.
+- `ci-template-selftest.yml` checks the gate logic, the SQL guard, the Postgres steps, actionlint
+  and the timeout rule on every change under `.github/`.
 
 ## All-in-one binary (`kn/`)
 
