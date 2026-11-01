@@ -49,8 +49,13 @@ Built so far:
 | `schemas/internal/revocation-marker.v1.schema.json` | The value of a `KN_REVOCATIONS` key, `{revokedAtMs, expiresAtMs}` (spec p1/10, p1/09b), and the key grammar (`$defs/key`): `j.<jti>` (an access token, slice 09b), `pat.<sha256>` (a PAT, reserved for Phase 2) |
 | `cedar/edge-route.cedarschema` | The Cedar schema of the edge's route check: `User`, `Route`, action `route` (spec p1/10) |
 | `openapi/internal/edge.yaml` | `GET /internal/edge-routes` and `GET /internal/edge-route-policies`, the edge's feeds on core; `KN_INTERNAL_TOKEN` |
-| `packages/system-modules/kn-edge/` | kn-edge's system-module package (spec p1/04 Q5, spec p1/10): `package.json` (namespace `edge`), `platform/setting-definitions.json` (every `edge.*` setting), `routes.json` (`/robots.txt` and the reserved `/internal/**`, `/actuator/**`, `/api/**`) and `route-policies.cedar` (the platform route policies). kn-core vendors it and `kn migrate` applies it |
+| `packages/system-modules/kn-edge/` | kn-edge's system-module package (spec p1/04 Q5, spec p1/10): `package.json` (namespace `edge`), `platform/setting-definitions.json` (every `edge.*` setting; `edge.response-headers` seeds the profiles `api`, `identity` and, spec p1/11, `shell` with the shell's CSP), `routes.json` (`/robots.txt` and the reserved `/internal/**`, `/actuator/**`, `/api/**`) and `route-policies.cedar` (the platform route policies). kn-core vendors it and `kn migrate` applies it |
 | `packages/system-modules/kn-identity/` | kn-identity's system-module package (spec p1/09a, spec p1/10): `package.json` (namespace `identity`), `platform/setting-definitions.json` (every `identity.*` setting, owner `module:kn-identity`; kn-identity compiles in the same file as its fallback, so change both together) and `routes.json` (the issuer-based `/{slug}/**` and the claim-link mint route) |
+| `schemas/ui/ui-route.v1.schema.json`, `ui-route-target.v1.schema.json` | A `ui-routes` record's attributes and its `target` (spec p1/11 → Router): `name`, `path` (the route grammar, reserved first segments refused), `area`, `chrome`, `target` (`component` or `redirect`, `params` with `{"$route": …}` bindings), `title`, `description`, `icon`, `permissions` (any of), `setupCategory`, `enabled`, `sortOrder`. Its `examples` are every row core's package seeds |
+| `schemas/ui/ui-setup-category.v1.schema.json` | A `ui-setup-categories` record's attributes (spec p1/11 → Setup hub); `examples` are the seeded categories |
+| `schemas/ui/shell-config.v1.schema.json` | The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): `issuerBase`, `clientId`, `version` |
+| `packages/system-modules/kn-shell/` | kn-shell's system-module package (spec p1/11 → Serving): `package.json` (no setting namespace) and `routes.json` (`shell.root` `/`, `shell.assets` `/ui/shell/**`, `shell.pages` `/{slug}/**`; `GET`/`HEAD`, public, target `kn-shell`, profile `shell`). kn-core vendors it |
+| `packages/protocol/` | `@kn/protocol`: TypeScript types generated from the contracts (`scripts/generate-protocol-types.mjs`, spec p1/11 §7): the UI schemas, the error document, `/api/me/identity`, `/api/me/permissions`, the effective setting and `/api/me/settings` list, the record documents (resource, single, list, meta, links, filter operators) and the claim-link answer. `src/index.ts` is committed; `npm run check` fails when it is stale. Not published yet (no package registry is set up): consumers vendor `src/index.ts` at a pinned commit |
 | `schemas/identity/clients.v1.schema.json` | One OAuth client of the setting `identity.clients` (spec p1/09a → Clients): redirect URI rules, PKCE, token lifetimes, `apiAccess`. Its `examples` are the seeded default |
 | `openapi/identity/oidc.yaml` | The per-tenant OIDC provider (spec p1/09a): discovery (and the RFC 8414 path), JWKS, authorize, sign-in, token, userinfo, claim page, test-only direct login. Spec p1/09b adds the `refresh_token` grant, `/oauth2/revoke` (RFC 7009), `/connect/logout` (RP-Initiated Logout), the refresh cookie of a `refreshTokenCookie` client and the forced-change form post `/change-password` (the last two not external contract). External contract: a change needs Craig |
 | `openapi/identity/admin.yaml` | `POST {issuer}/claim-links` (spec p1/09a → Claim links): the JSON:API mint request and answer, `409 CONFLICT` |
@@ -63,7 +68,8 @@ Built so far:
 golden files, the file and local `$ref`s of every AsyncAPI and OpenAPI document, the error
 catalog, the system-module packages (`routes.json` against `edge-route.v1`, setting definitions
 against `setting-definition.v1` and their namespaces), and the API prefix list (sorted, each segment
-once, none a kn-core static segment) (`scripts/validate.mjs`); CI runs it on `kn-runner`.
+once, none a kn-core static segment) (`scripts/validate.mjs`), and checks that `packages/protocol/src/index.ts`
+matches the contracts (`npm run generate` rewrites it); CI runs it on `kn-runner`.
 
 Planned:
 
@@ -75,7 +81,6 @@ Planned:
 | `public-api/` | The snapshot of today's public surface: the captured `/api/docs`, the endpoint index and the error catalog. Kelta Next must keep it black-box compatible. (`api-prefixes.yaml` is built.) |
 | `events/` | Event schemas: platform events, record and config changes, module triggers |
 | `crates/kn-protocol-types` | Generated Rust types |
-| `packages/protocol` | Generated `@kn/protocol` TypeScript types |
 | `crates/kn-conformance` | A CLI that checks a running module against the protocol |
 
 ## Rules

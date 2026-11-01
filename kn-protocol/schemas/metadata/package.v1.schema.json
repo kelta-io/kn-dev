@@ -566,7 +566,7 @@
           "description": "Short text. A length limit is a validation rule.",
           "displayName": "String",
           "key": "STRING",
-          "renderer": "string",
+          "renderer": "text",
           "storageType": "string"
         },
         {
@@ -577,7 +577,7 @@
           "description": "Long text.",
           "displayName": "Text",
           "key": "TEXT",
-          "renderer": "string",
+          "renderer": "textarea",
           "storageType": "text"
         },
         {
@@ -585,7 +585,7 @@
           "description": "Whole number within 32 bits.",
           "displayName": "Integer",
           "key": "INTEGER",
-          "renderer": "number",
+          "renderer": "integer",
           "storageConfig": {
             "bits": 32
           },
@@ -596,7 +596,7 @@
           "description": "Whole number within 64 bits.",
           "displayName": "Long",
           "key": "LONG",
-          "renderer": "number",
+          "renderer": "integer",
           "storageConfig": {
             "bits": 64
           },
@@ -621,7 +621,7 @@
           "description": "True or false.",
           "displayName": "Boolean",
           "key": "BOOLEAN",
-          "renderer": "boolean",
+          "renderer": "checkbox",
           "storageType": "boolean"
         },
         {
@@ -668,7 +668,7 @@
           "displayName": "Lookup",
           "key": "LOOKUP",
           "relationship": "LOOKUP",
-          "renderer": "master_detail",
+          "renderer": "reference",
           "storageType": "reference"
         },
         {
@@ -681,7 +681,7 @@
           "displayName": "Master-Detail",
           "key": "MASTER_DETAIL",
           "relationship": "MASTER_DETAIL",
-          "renderer": "master_detail",
+          "renderer": "reference",
           "storageType": "reference"
         }
       ]
@@ -1300,6 +1300,779 @@
       ]
     },
     {
+      "description": "The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.",
+      "displayField": "displayName",
+      "displayName": "UI setup categories",
+      "fields": [
+        {
+          "description": "The natural key that a route row names in setupCategory.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+          }
+        },
+        {
+          "description": "Label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What the category holds.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "A name of the catalog's icon set.",
+          "name": "icon",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "description": "The setup hub's filter tabs: one per group present.",
+          "name": "group",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "default": 0,
+          "description": "Order on the setup hub.",
+          "name": "sortOrder",
+          "type": "INTEGER"
+        }
+      ],
+      "name": "ui-setup-categories",
+      "readOnly": true,
+      "table": "ui_setup_category",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "collection": "ui-setup-categories",
+      "records": [
+        {
+          "description": "Collections, fields and records",
+          "displayName": "Data model",
+          "group": "core",
+          "icon": "database",
+          "name": "dataModel",
+          "sortOrder": 10
+        },
+        {
+          "description": "Users and access",
+          "displayName": "Administration",
+          "group": "core",
+          "icon": "shield",
+          "name": "administration",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
+      "description": "The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.",
+      "displayField": "name",
+      "displayName": "UI routes",
+      "fields": [
+        {
+          "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.).",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws.",
+          "name": "path",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "pattern": "^(/|(/([a-z0-9][a-z0-9._-]*|:[a-z][a-zA-Z0-9]*))+)$"
+          }
+        },
+        {
+          "description": "Who the route is for.",
+          "enum": [
+            "setup",
+            "app"
+          ],
+          "name": "area",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The frame around the page.",
+          "enum": [
+            "setup",
+            "app",
+            "none"
+          ],
+          "name": "chrome",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1).",
+          "name": "target",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The page title and the setup hub entry; plain text in Phase 1.",
+          "name": "title",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Shown on the setup hub.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "A name of the catalog's icon set.",
+          "name": "icon",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "description": "System permissions, any of which opens the route (at most 10); empty or absent means none.",
+          "name": "permissions",
+          "type": "JSON"
+        },
+        {
+          "description": "A ui-setup-categories name: the route is a setup hub entry.",
+          "name": "setupCategory",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": true,
+          "description": "A disabled row is not routed.",
+          "name": "enabled",
+          "type": "BOOLEAN"
+        },
+        {
+          "default": 0,
+          "description": "Order on the setup hub and in collisions.",
+          "name": "sortOrder",
+          "type": "INTEGER"
+        }
+      ],
+      "name": "ui-routes",
+      "readOnly": true,
+      "table": "ui_route",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "collection": "ui-routes",
+      "records": [
+        {
+          "area": "app",
+          "chrome": "none",
+          "enabled": true,
+          "name": "core.root",
+          "path": "/",
+          "sortOrder": 0,
+          "target": {
+            "kind": "redirect",
+            "ref": "core.app.home"
+          },
+          "title": "Home"
+        },
+        {
+          "area": "app",
+          "chrome": "none",
+          "enabled": true,
+          "name": "core.app",
+          "path": "/app",
+          "sortOrder": 0,
+          "target": {
+            "kind": "redirect",
+            "ref": "core.app.home"
+          },
+          "title": "Home"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "home",
+          "name": "core.app.home",
+          "path": "/app/home",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "shell.app-home"
+          },
+          "title": "Home"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "name": "core.app.records",
+          "path": "/app/o/:collection",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "routes": {
+                "detail": "core.app.record",
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
+              },
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Records"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "name": "core.app.record-new",
+          "path": "/app/o/:collection/new",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "routes": {
+                "detail": "core.app.record",
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "New record"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "name": "core.app.record",
+          "path": "/app/o/:collection/:id",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.app.record",
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
+              }
+            },
+            "ref": "kn.record-detail"
+          },
+          "title": "Record"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "name": "core.app.record-edit",
+          "path": "/app/o/:collection/:id/edit",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.app.record",
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "Edit record"
+        },
+        {
+          "area": "app",
+          "chrome": "none",
+          "enabled": true,
+          "name": "core.unauthorized",
+          "path": "/unauthorized",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "shell.access-denied"
+          },
+          "title": "Access denied"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.account.password",
+          "path": "/account/password",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "shell.change-password"
+          },
+          "title": "Change password"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "icon": "settings",
+          "name": "core.setup",
+          "path": "/setup",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "stats": [
+                {
+                  "collection": "collections",
+                  "label": "Collections"
+                },
+                {
+                  "collection": "users",
+                  "label": "Users"
+                }
+              ]
+            },
+            "ref": "shell.setup-hub"
+          },
+          "title": "Setup"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Define collections, their fields and how records are shown",
+          "enabled": true,
+          "icon": "database",
+          "name": "core.collections",
+          "path": "/collections",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 10,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "collections",
+              "columns": [
+                "name",
+                "displayName",
+                "active",
+                "createdAt",
+                "updatedAt"
+              ],
+              "filters": [
+                {
+                  "control": "text",
+                  "field": "name",
+                  "label": "Name",
+                  "op": "icontains"
+                },
+                {
+                  "control": "select",
+                  "field": "active",
+                  "label": "Status",
+                  "op": "eq",
+                  "options": [
+                    {
+                      "label": "All",
+                      "value": "all"
+                    },
+                    {
+                      "filterValue": true,
+                      "label": "Active",
+                      "value": "active"
+                    },
+                    {
+                      "filterValue": false,
+                      "label": "Inactive",
+                      "value": "inactive"
+                    }
+                  ]
+                },
+                {
+                  "control": "toggle",
+                  "field": "systemCollection",
+                  "label": "Show system collections",
+                  "op": "eq",
+                  "whenOff": false
+                }
+              ],
+              "routes": {
+                "detail": "core.collections.detail",
+                "edit": "core.collections.edit",
+                "list": "core.collections",
+                "new": "core.collections.new"
+              },
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Collections"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.new",
+          "path": "/collections/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "core.collection-wizard"
+          },
+          "title": "New collection"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.detail",
+          "path": "/collections/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "ref": "core.collection-detail"
+          },
+          "title": "Collection"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.edit",
+          "path": "/collections/:id/edit",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "collections",
+              "fieldControls": {
+                "displayFieldId": {
+                  "filter": {
+                    "collectionId": {
+                      "$route": "id"
+                    }
+                  }
+                }
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.collections.detail",
+                "list": "core.collections"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "Edit collection"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Browse and edit the records of every collection, system ones included",
+          "enabled": true,
+          "icon": "folder-open",
+          "name": "core.resources",
+          "path": "/resources",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 20,
+          "target": {
+            "kind": "component",
+            "ref": "core.resource-browser"
+          },
+          "title": "Resource browser"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.resources.records",
+          "path": "/resources/:collection",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "routes": {
+                "detail": "core.resources.record",
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
+              },
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Records"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.resources.record-new",
+          "path": "/resources/:collection/new",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "routes": {
+                "detail": "core.resources.record",
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "New record"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.resources.record",
+          "path": "/resources/:collection/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.resources.record",
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
+              }
+            },
+            "ref": "kn.record-detail"
+          },
+          "title": "Record"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.resources.record-edit",
+          "path": "/resources/:collection/:id/edit",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.resources.record",
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "Edit record"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Add people, choose their profile and give them a sign-in link",
+          "enabled": true,
+          "icon": "users",
+          "name": "core.users",
+          "path": "/users",
+          "permissions": [
+            "MANAGE_USERS",
+            "VIEW_ALL_DATA",
+            "MODIFY_ALL_DATA"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 10,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "users",
+              "routes": {
+                "detail": "core.users.detail",
+                "list": "core.users",
+                "new": "core.users.new"
+              }
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Users"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.users.new",
+          "path": "/users/new",
+          "permissions": [
+            "MANAGE_USERS",
+            "MODIFY_ALL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "users",
+              "routes": {
+                "detail": "core.users.detail",
+                "list": "core.users"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "New user"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.users.detail",
+          "path": "/users/:id",
+          "permissions": [
+            "MANAGE_USERS",
+            "VIEW_ALL_DATA",
+            "MODIFY_ALL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "actions": [
+                "core.users.sign-in-link"
+              ],
+              "collection": "users",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.users.detail",
+                "list": "core.users"
+              }
+            },
+            "ref": "kn.record-detail"
+          },
+          "title": "User"
+        }
+      ]
+    },
+    {
       "records": [
         {
           "code": "FREE",
@@ -1752,6 +2525,23 @@
             "maxLength": 2048,
             "pattern": "^$|^https?://[^\\s/?#@]+(/[^\\s?#]*)?$",
             "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "ui",
+          "default": 30000,
+          "description": "How long the shell waits for an API or issuer answer before it shows a retry (spec p1/11). Until the shell has read the settings it uses the default.",
+          "exposure": "client",
+          "key": "ui.http.timeout-ms",
+          "label": "Shell request timeout",
+          "schema": {
+            "maximum": 120000,
+            "minimum": 1000,
+            "type": "integer"
           }
         },
         {

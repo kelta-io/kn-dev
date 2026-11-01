@@ -9,7 +9,9 @@
   },
   "scripts": {
     "validate": "node scripts/validate.mjs",
-    "check": "npm run validate"
+    "generate": "node scripts/generate-protocol-types.mjs",
+    "check:types": "node scripts/generate-protocol-types.mjs --check",
+    "check": "npm run validate && npm run check:types"
   },
   "devDependencies": {
     "ajv": "8.20.0",

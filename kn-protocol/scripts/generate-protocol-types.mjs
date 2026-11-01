@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+// Generates packages/protocol/src/index.ts, the `@kn/protocol` TypeScript types, from the
+// contracts (spec p1/11 §7; agent guide rule 9: TS types are generated from kn-protocol).
+//
+//   node scripts/generate-protocol-types.mjs           # writes the file
+//   node scripts/generate-protocol-types.mjs --check   # fails when the committed file is stale
+//
+// A small converter for the JSON Schema subset the contracts use: type (and type lists), const,
+// enum, properties/required, additionalProperties, items, oneOf/anyOf (a union), allOf (an
+// intersection) and $ref. Keywords that only constrain values (pattern, format, min*, max*, not,
+// if/then) are left to the validators. Every root in TYPES below becomes an exported type, and so
+// does every `$defs` entry of a root that is a schema file (`<Root><Def>`). A $ref to a named
+// target uses its name; any other $ref inside the listed documents is inlined; a $ref to a file
+// that is not listed is typed `unknown`.
+
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import YAML from 'yaml'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const OUT = join(root, 'packages/protocol/src/index.ts')
+
+/** Exported types: name, source file, JSON pointer into it ('' = the whole file). */
+const TYPES = [
+  ['UiRoute', 'schemas/ui/ui-route.v1.schema.json', ''],
+  ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
+  ['UiSetupCategory', 'schemas/ui/ui-setup-category.v1.schema.json', ''],
+  ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
+  ['ErrorDocument', 'schemas/jsonapi/error-document.schema.json', ''],
+  ['MeIdentity', 'schemas/core/me-identity.v1.schema.json', ''],
+  ['MePermissions', 'schemas/core/me-permissions.v1.schema.json', ''],
+  ['EffectiveSetting', 'schemas/settings/effective-setting.v1.schema.json', ''],
+  ['EffectiveSettingList', 'openapi/core/settings.yaml', '/components/schemas/EffectiveSettingList'],
+  ['RecordResource', 'openapi/core/records.yaml', '/components/schemas/resource'],
+  ['RecordRelationship', 'openapi/core/records.yaml', '/components/schemas/relationship'],
+  ['RecordIdentifier', 'openapi/core/records.yaml', '/components/schemas/resource-identifier'],
+  ['RecordDocument', 'openapi/core/records.yaml', '/components/schemas/single-document'],
+  ['RecordListDocument', 'openapi/core/records.yaml', '/components/schemas/list-document'],
+  ['RecordListMeta', 'openapi/core/records.yaml', '/components/schemas/list-meta'],
+  ['RecordListLinks', 'openapi/core/records.yaml', '/components/schemas/list-links'],
+  ['FilterOperator', 'openapi/core/records.yaml', '/components/schemas/filter-operator'],
+  [
+    'ClaimLinkDocument',
+    'openapi/identity/admin.yaml',
+    '/paths/~1{slug}~1claim-links/post/responses/201/content/application~1vnd.api+json/schema',
+  ],
+]
+
+const documents = new Map()
+function load(file) {
+  if (!documents.has(file)) {
+    const text = readFileSync(join(root, file), 'utf8')
+    documents.set(file, file.endsWith('.json') ? JSON.parse(text) : YAML.parse(text))
+  }
+  return documents.get(file)
+}
+
+function resolvePointer(doc, pointer) {
+  let node = doc
+  for (const raw of pointer.split('/').slice(1)) {
+    const part = raw.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (node === null || typeof node !== 'object' || !(part in node)) {
+      throw new Error(`pointer ${pointer} does not resolve`)
+    }
+    node = node[part]
+  }
+  return node
+}
+
+const pascal = (key) =>
+  key
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join('')
+
+// (file, pointer) → exported name: the listed roots, then each schema file's $defs.
+const names = new Map()
+const keyOf = (file, pointer) => `${file}#${pointer}`
+for (const [name, file, pointer] of TYPES) {
+  names.set(keyOf(file, pointer), name)
+}
+for (const [name, file, pointer] of TYPES) {
+  if (pointer !== '') continue
+  for (const def of Object.keys(load(file).$defs ?? {})) {
+    names.set(keyOf(file, `/$defs/${def}`), `${name}${pascal(def)}`)
+  }
+}
+
+const identifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/
+const propertyKey = (key) => (identifier.test(key) ? key : JSON.stringify(key))
+const literal = (value) => JSON.stringify(value)
+
+function comment(text, indent) {
+  if (typeof text !== 'string' || text.trim() === '') return ''
+  const lines = text.trim().replace(/\*\//g, '*\\/').split('\n')
+  if (lines.length === 1) return `${indent}/** ${lines[0]} */\n`
+  return `${indent}/**\n${lines.map((line) => `${indent} * ${line}`.trimEnd()).join('\n')}\n${indent} */\n`
+}
+
+/** The target of a $ref met in `file`: [file, pointer]. */
+function target(file, ref) {
+  const [path, fragment = ''] = ref.split('#')
+  const targetFile = path === '' ? file : relative(root, resolve(dirname(join(root, file)), path))
+  return [targetFile, fragment]
+}
+
+function isListed(file) {
+  return TYPES.some(([, listed]) => listed === file)
+}
+
+const wrap = (type) => (/[|&]/.test(type) ? `(${type})` : type)
+
+function convert(schema, file, indent) {
+  if (schema === true || schema === undefined) return 'unknown'
+  if (schema === false) return 'never'
+  if (schema.$ref !== undefined) {
+    const [targetFile, pointer] = target(file, schema.$ref)
+    const name = names.get(keyOf(targetFile, pointer))
+    if (name !== undefined) return name
+    if (!isListed(targetFile)) return 'unknown'
+    return convert(resolvePointer(load(targetFile), pointer), targetFile, indent)
+  }
+  const parts = []
+  if (schema.const !== undefined) parts.push(literal(schema.const))
+  else if (Array.isArray(schema.enum)) parts.push(schema.enum.map(literal).join(' | '))
+  else {
+    const structural = structuralType(schema, file, indent)
+    if (structural !== null) parts.push(structural)
+  }
+  for (const keyword of ['oneOf', 'anyOf']) {
+    if (Array.isArray(schema[keyword])) {
+      parts.push(wrap(schema[keyword].map((s) => convert(s, file, indent)).join(' | ')))
+    }
+  }
+  if (Array.isArray(schema.allOf)) {
+    parts.push(...schema.allOf.map((s) => wrap(convert(s, file, indent))))
+  }
+  if (parts.length === 0) return 'unknown'
+  return parts.join(' & ')
+}
+
+function structuralType(schema, file, indent) {
+  const types = Array.isArray(schema.type) ? schema.type : schema.type === undefined ? [] : [schema.type]
+  const hasObjectShape = schema.properties !== undefined || schema.additionalProperties !== undefined
+  const hasItems = schema.items !== undefined
+  if (types.length === 0) {
+    if (hasObjectShape) return objectType(schema, file, indent)
+    if (hasItems) return `${wrap(convert(schema.items, file, indent))}[]`
+    return null
+  }
+  return types
+    .map((type) => {
+      switch (type) {
+        case 'string':
+          return 'string'
+        case 'integer':
+        case 'number':
+          return 'number'
+        case 'boolean':
+          return 'boolean'
+        case 'null':
+          return 'null'
+        case 'array':
+          return `${wrap(convert(schema.items, file, indent))}[]`
+        case 'object':
+          return objectType(schema, file, indent)
+        default:
+          throw new Error(`unknown type ${type} in ${file}`)
+      }
+    })
+    .join(' | ')
+}
+
+function objectType(schema, file, indent) {
+  const properties = Object.entries(schema.properties ?? {})
+  const additional = schema.additionalProperties
+  if (properties.length === 0) {
+    if (additional === false) return 'Record<string, never>'
+    if (additional === undefined || additional === true) return 'Record<string, unknown>'
+    return `{ [key: string]: ${convert(additional, file, indent)} }`
+  }
+  const required = new Set(schema.required ?? [])
+  const inner = `${indent}  `
+  let body = '{\n'
+  for (const [key, property] of properties) {
+    body += comment(property?.description, inner)
+    body += `${inner}${propertyKey(key)}${required.has(key) ? '' : '?'}: ${convert(property, file, inner)};\n`
+  }
+  if (additional !== false) body += `${inner}[key: string]: unknown;\n`
+  return `${body}${indent}}`
+}
+
+let output =
+  '// Generated by kn-protocol scripts/generate-protocol-types.mjs from the contracts. Do not edit.\n' +
+  '// Regenerate with `npm run generate`; `npm run check` fails when this file is stale.\n'
+const emitted = [...names.entries()].map(([key, name]) => {
+  const [file, pointer] = key.split('#')
+  return { name, file, pointer }
+})
+for (const { name, file, pointer } of emitted) {
+  const schema = pointer === '' ? load(file) : resolvePointer(load(file), pointer)
+  const source = pointer === '' ? file : `${file}#${pointer}`
+  const doc = [schema.title, schema.description].filter((part) => typeof part === 'string').join('\n\n')
+  output += `\n${comment(`${doc}${doc === '' ? '' : '\n\n'}Source: \`${source}\`.`, '')}`
+  output += `export type ${name} = ${convert({ ...schema, $ref: undefined }, file, '')};\n`
+}
+
+if (process.argv.includes('--check')) {
+  let current = ''
+  try {
+    current = readFileSync(OUT, 'utf8')
+  } catch {
+    current = ''
+  }
+  if (current !== output) {
+    console.error(`FAIL ${relative(root, OUT)} is stale: run npm run generate`)
+    process.exit(1)
+  }
+  console.log(`ok: ${relative(root, OUT)} is current (${emitted.length} types)`)
+} else {
+  writeFileSync(OUT, output)
+  console.log(`wrote ${relative(root, OUT)} (${emitted.length} types)`)
+}

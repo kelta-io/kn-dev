@@ -218,7 +218,7 @@
       "description": "Short text. A length limit is a validation rule.",
       "displayName": "String",
       "key": "STRING",
-      "renderer": "string",
+      "renderer": "text",
       "storageType": "string"
     },
     {
@@ -229,7 +229,7 @@
       "description": "Long text.",
       "displayName": "Text",
       "key": "TEXT",
-      "renderer": "string",
+      "renderer": "textarea",
       "storageType": "text"
     },
     {
@@ -237,7 +237,7 @@
       "description": "Whole number within 32 bits.",
       "displayName": "Integer",
       "key": "INTEGER",
-      "renderer": "number",
+      "renderer": "integer",
       "storageConfig": {
         "bits": 32
       },
@@ -248,7 +248,7 @@
       "description": "Whole number within 64 bits.",
       "displayName": "Long",
       "key": "LONG",
-      "renderer": "number",
+      "renderer": "integer",
       "storageConfig": {
         "bits": 64
       },
@@ -273,7 +273,7 @@
       "description": "True or false.",
       "displayName": "Boolean",
       "key": "BOOLEAN",
-      "renderer": "boolean",
+      "renderer": "checkbox",
       "storageType": "boolean"
     },
     {
@@ -320,7 +320,7 @@
       "displayName": "Lookup",
       "key": "LOOKUP",
       "relationship": "LOOKUP",
-      "renderer": "master_detail",
+      "renderer": "reference",
       "storageType": "reference"
     },
     {
@@ -333,7 +333,7 @@
       "displayName": "Master-Detail",
       "key": "MASTER_DETAIL",
       "relationship": "MASTER_DETAIL",
-      "renderer": "master_detail",
+      "renderer": "reference",
       "storageType": "reference"
     }
   ],

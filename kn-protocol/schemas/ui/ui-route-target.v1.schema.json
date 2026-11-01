@@ -1,0 +1,397 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json",
+  "title": "UI route target v1",
+  "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is a page-component key of the shell's component registry (`kn.record-list`, `core.collection-wizard`), rendered with `params` as props; an unknown key renders a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.",
+  "type": "object",
+  "required": [
+    "kind",
+    "ref"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "component",
+        "redirect"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "A page-component key (`component`) or a route name (`redirect`)."
+    },
+    "params": {
+      "type": "object",
+      "description": "The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`.",
+      "additionalProperties": {
+        "$ref": "#/$defs/value"
+      }
+    }
+  },
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "description": "Binds a path parameter of the matched route.",
+      "required": [
+        "$route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$route": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]*$"
+        }
+      }
+    },
+    "value": {
+      "description": "A params value: a binding, or JSON whose objects hold no `$route` member except as a binding.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/binding"
+        },
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        {
+          "type": "object",
+          "not": {
+            "required": [
+              "$route"
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "kind": "redirect",
+      "ref": "core.app.home"
+    },
+    {
+      "kind": "component",
+      "ref": "shell.app-home"
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        },
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-detail",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.app.records",
+          "detail": "core.app.record",
+          "new": "core.app.record-new",
+          "edit": "core.app.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "shell.access-denied"
+    },
+    {
+      "kind": "component",
+      "ref": "shell.change-password"
+    },
+    {
+      "kind": "component",
+      "ref": "shell.setup-hub",
+      "params": {
+        "stats": [
+          {
+            "label": "Collections",
+            "collection": "collections"
+          },
+          {
+            "label": "Users",
+            "collection": "users"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": "collections",
+        "routes": {
+          "list": "core.collections",
+          "detail": "core.collections.detail",
+          "new": "core.collections.new",
+          "edit": "core.collections.edit"
+        },
+        "columns": [
+          "name",
+          "displayName",
+          "active",
+          "createdAt",
+          "updatedAt"
+        ],
+        "filters": [
+          {
+            "field": "name",
+            "control": "text",
+            "op": "icontains",
+            "label": "Name"
+          },
+          {
+            "field": "active",
+            "control": "select",
+            "op": "eq",
+            "label": "Status",
+            "options": [
+              {
+                "value": "all",
+                "label": "All"
+              },
+              {
+                "value": "active",
+                "label": "Active",
+                "filterValue": true
+              },
+              {
+                "value": "inactive",
+                "label": "Inactive",
+                "filterValue": false
+              }
+            ]
+          },
+          {
+            "field": "systemCollection",
+            "control": "toggle",
+            "op": "eq",
+            "label": "Show system collections",
+            "whenOff": false
+          }
+        ],
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "core.collection-wizard"
+    },
+    {
+      "kind": "component",
+      "ref": "core.collection-detail",
+      "params": {
+        "id": {
+          "$route": "id"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": "collections",
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.collections",
+          "detail": "core.collections.detail"
+        },
+        "fieldControls": {
+          "displayFieldId": {
+            "filter": {
+              "collectionId": {
+                "$route": "id"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "core.resource-browser"
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        },
+        "rowActions": [
+          "edit",
+          "delete"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-detail",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": {
+          "$route": "collection"
+        },
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.resources.records",
+          "detail": "core.resources.record",
+          "new": "core.resources.record-new",
+          "edit": "core.resources.record-edit"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": "users",
+        "routes": {
+          "list": "core.users",
+          "detail": "core.users.detail",
+          "new": "core.users.new"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-form",
+      "params": {
+        "collection": "users",
+        "routes": {
+          "list": "core.users",
+          "detail": "core.users.detail"
+        }
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-detail",
+      "params": {
+        "collection": "users",
+        "id": {
+          "$route": "id"
+        },
+        "routes": {
+          "list": "core.users",
+          "detail": "core.users.detail"
+        },
+        "actions": [
+          "core.users.sign-in-link"
+        ]
+      }
+    }
+  ]
+}
