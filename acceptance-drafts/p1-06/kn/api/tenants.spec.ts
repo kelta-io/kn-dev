@@ -1,0 +1,270 @@
+/**
+ * P1.06 — tenants: the read-only `tenants` collection, the platform tenant API, provisioning,
+ * slugs, statuses and platform-admin grants (spec: kn-dev/specs/p1/06-tenants-users-me.md,
+ * R1–R6, R9, R10, C1–C6, C9–C11).
+ *
+ * Kelta Next suite for kn-acceptance `kn/api/`; no case is `@contract` (spec §6: the tenants
+ * admin API is outside the external contract). Status: not yet run. Environment: see
+ * ../../support.ts.
+ *
+ * The cases that create a tenant need ALLOW_MUTATION=1 and PLATFORM_TOKEN. Kelta Next has no
+ * tenant delete (spec 02 Q11): each created tenant is decommissioned at the end.
+ */
+import { test, expect, type APIRequestContext } from '@playwright/test';
+import {
+  ALLOW_MUTATION,
+  WAITS,
+  admin,
+  anonymousAt,
+  call,
+  createTenant,
+  errorsOf,
+  eventually,
+  expectError,
+  identityOf,
+  need,
+  ownTenantId,
+  platform,
+  resourceOf,
+  resourcesOf,
+  runsWhen,
+  setTenantStatus,
+  slicesBuilt,
+  uniqueEmail,
+  uniqueSlug,
+  type Client,
+  type CreatedTenant,
+} from '../../support';
+
+const created: CreatedTenant[] = [];
+
+function platformForMutation(): Client {
+  test.skip(!ALLOW_MUTATION, WAITS.mutation);
+  return need(platform, WAITS.platform);
+}
+
+async function newTenant(request: APIRequestContext, attributes: Record<string, unknown> = {}): Promise<CreatedTenant> {
+  const tenant = await createTenant(request, platformForMutation(), attributes);
+  created.push(tenant);
+  return tenant;
+}
+
+async function createWithSlug(request: APIRequestContext, client: Client, slug: string) {
+  return call(request, client, 'POST', '/api/admin/tenants', {
+    data: { type: 'tenants', attributes: { slug, name: `Acceptance ${slug}`, adminEmail: uniqueEmail() } },
+  });
+}
+
+/** The anonymous tenant view through the edge answers 200 for a routable tenant, 404 otherwise. */
+async function routableStatus(request: APIRequestContext, slug: string): Promise<number> {
+  return (await call(request, anonymousAt(slug), 'GET', '/api/tenants')).status;
+}
+
+test.afterAll(async ({ request }) => {
+  if (platform === null) {
+    return;
+  }
+  for (const tenant of created) {
+    await setTenantStatus(request, platform, tenant.id, 'DECOMMISSIONED');
+  }
+});
+
+test.describe('the tenants collection', () => {
+  test('tenants is read-only through the generic API', async ({ request }) => {
+    // spec C2: every write answers 403 READ_ONLY_COLLECTION, platform admins included
+    const id = await ownTenantId(request, admin);
+    const callers = platform === null ? [admin] : [admin, platform];
+    for (const client of callers) {
+      expectError(
+        await call(request, client, 'POST', '/api/tenants', { data: { type: 'tenants', attributes: { slug: uniqueSlug(), name: 'x' } } }),
+        403,
+        'READ_ONLY_COLLECTION',
+      );
+      expectError(
+        await call(request, client, 'PATCH', `/api/tenants/${id}`, { data: { type: 'tenants', id, attributes: { name: 'x' } } }),
+        403,
+        'READ_ONLY_COLLECTION',
+      );
+      expectError(await call(request, client, 'DELETE', `/api/tenants/${id}`), 403, 'READ_ONLY_COLLECTION');
+    }
+  });
+});
+
+test.describe('the platform tenant API', () => {
+  test('a tenant admin cannot use the platform tenant API', async ({ request }) => {
+    // spec R9, C2: 403 before the body is read
+    expectError(await call(request, admin, 'GET', '/api/admin/tenants'), 403, 'FORBIDDEN');
+    expectError(await call(request, admin, 'POST', '/api/admin/tenants', '{"data":'), 403, 'FORBIDDEN');
+    expectError(await call(request, admin, 'GET', '/api/admin/platform-admins'), 403, 'FORBIDDEN');
+  });
+
+  test('a platform admin lists every tenant', async ({ request }) => {
+    // spec R5: the platform list is not narrowed to the caller's tenant
+    const client = need(platform, WAITS.platform);
+    const result = await call(request, client, 'GET', '/api/admin/tenants?page[size]=200');
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    const ids = resourcesOf(result).map((row) => row.id);
+    expect(ids).toContain(await ownTenantId(request, admin));
+    const slugs = resourcesOf(result).map((row) => String(row.attributes.slug));
+    expect([...slugs].sort(), 'ordered by slug').toEqual(slugs);
+  });
+
+  test('create answers an ACTIVE tenant', async ({ request }) => {
+    // spec R3, C1: 201, ACTIVE at once; C11: the edge serves it within SETTLE_MS
+    const tenant = await newTenant(request);
+    const one = await call(request, platformForMutation(), 'GET', `/api/admin/tenants/${tenant.id}`);
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(resourceOf(one).attributes.status).toBe('ACTIVE');
+    expect(typeof resourceOf(one).attributes.edition, 'edition filled from tenancy.default-tier').toBe('string');
+    await eventually(`the edge serves ${tenant.slug}`, async () => (await routableStatus(request, tenant.slug)) === 200);
+  });
+
+  test('create trims and lower-cases the slug', async ({ request }) => {
+    // spec R1
+    const client = platformForMutation();
+    const slug = uniqueSlug();
+    const result = await createWithSlug(request, client, `  ${slug.toUpperCase()}  `);
+    expect(result.status, JSON.stringify(result.body)).toBe(201);
+    const row = resourceOf(result);
+    created.push({ id: row.id, slug, adminUserId: '' });
+    expect(row.attributes.slug).toBe(slug);
+  });
+
+  test('create refuses a slug outside the pattern', async ({ request }) => {
+    // spec R2: ^[a-z][a-z0-9-]{1,61}[a-z0-9]$
+    const client = platformForMutation();
+    const tooLong = `a${'b'.repeat(63)}`;
+    for (const slug of ['ab', '1abc', 'abc-', 'ab_c', 'a.bc', tooLong]) {
+      const result = await createWithSlug(request, client, slug);
+      expect(result.status, `${slug}: ${JSON.stringify(result.body)}`).toBe(400);
+      const atSlug = errorsOf(result).some((error) => error.source?.pointer === '/data/attributes/slug');
+      expect(atSlug, `${slug}: an error at the slug in ${JSON.stringify(result.body)}`).toBe(true);
+    }
+  });
+
+  test('create refuses a duplicate slug', async ({ request }) => {
+    // spec R2: unique across all tenants
+    const tenant = await newTenant(request);
+    expectError(await createWithSlug(request, platformForMutation(), tenant.slug), 400, 'unique', 'slug');
+  });
+
+  test('create refuses a reserved slug', async ({ request }) => {
+    // spec C6: the seeded tenancy.reserved-slugs
+    const client = platformForMutation();
+    for (const slug of ['api', 'auth', 'internal', 'platform']) {
+      expectError(await createWithSlug(request, client, slug), 400, 'reserved', 'slug');
+    }
+  });
+
+  test('the slug cannot change', async ({ request }) => {
+    // spec C5
+    const tenant = await newTenant(request);
+    const result = await call(request, platformForMutation(), 'PATCH', `/api/admin/tenants/${tenant.id}`, {
+      data: { type: 'tenants', id: tenant.id, attributes: { slug: uniqueSlug() } },
+    });
+    expectError(result, 400, 'immutable', 'slug');
+  });
+
+  test('a platform admin changes name and edition', async ({ request }) => {
+    // spec R5
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    const result = await call(request, client, 'PATCH', `/api/admin/tenants/${tenant.id}`, {
+      data: { type: 'tenants', id: tenant.id, attributes: { name: `Renamed ${tenant.slug}`, edition: 'ENTERPRISE' } },
+    });
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(resourceOf(result).attributes).toMatchObject({ name: `Renamed ${tenant.slug}`, edition: 'ENTERPRISE' });
+  });
+
+  test('suspend and reactivate', async ({ request }) => {
+    // spec R5, C4
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    expect((await setTenantStatus(request, client, tenant.id, 'SUSPENDED')).status).toBe(200);
+    expect((await setTenantStatus(request, client, tenant.id, 'ACTIVE')).status).toBe(200);
+  });
+
+  test('a suspended tenant is not routable', async ({ request }) => {
+    // spec C3 (P1): a suspended tenant answers like an unknown slug
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    await eventually('the new tenant is served', async () => (await routableStatus(request, tenant.slug)) === 200);
+    expect((await setTenantStatus(request, client, tenant.id, 'SUSPENDED')).status).toBe(200);
+    await eventually('the suspended tenant is 404', async () => (await routableStatus(request, tenant.slug)) === 404);
+    const reply = await call(request, anonymousAt(tenant.slug), 'GET', '/api/tenants');
+    expectError(reply, 404, 'TENANT_NOT_FOUND');
+    expect((await setTenantStatus(request, client, tenant.id, 'ACTIVE')).status).toBe(200);
+    await eventually('the reactivated tenant is served', async () => (await routableStatus(request, tenant.slug)) === 200);
+  });
+
+  test('status transitions are checked', async ({ request }) => {
+    // spec C4: DECOMMISSIONED is terminal; PROVISIONING is the converter's alone
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    expectError(await setTenantStatus(request, client, tenant.id, 'PROVISIONING'), 409, 'INVALID_STATUS_TRANSITION');
+    expect((await setTenantStatus(request, client, tenant.id, 'DECOMMISSIONED')).status).toBe(200);
+    for (const status of ['ACTIVE', 'SUSPENDED', 'PROVISIONING']) {
+      expectError(await setTenantStatus(request, client, tenant.id, status), 409, 'INVALID_STATUS_TRANSITION');
+    }
+  });
+
+  test('a decommissioned tenant is not routable', async ({ request }) => {
+    // spec R6
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    expect((await setTenantStatus(request, client, tenant.id, 'DECOMMISSIONED')).status).toBe(200);
+    await eventually('the decommissioned tenant is 404', async () => (await routableStatus(request, tenant.slug)) === 404);
+  });
+
+  test('a decommissioned tenant keeps its slug', async ({ request }) => {
+    // spec R10
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    expect((await setTenantStatus(request, client, tenant.id, 'DECOMMISSIONED')).status).toBe(200);
+    expectError(await createWithSlug(request, client, tenant.slug), 400, 'unique', 'slug');
+  });
+
+  test('the first admin can claim the tenant', async ({ request }) => {
+    // spec R4, C9 (P2): the admin has no credential until 09a's claim link sets one
+    test.skip(!slicesBuilt('09a'), runsWhen('09a'));
+    test.skip(true, WAITS.claimLink);
+    await newTenant(request);
+  });
+});
+
+test.describe('platform-admin grants', () => {
+  test('platform admins are granted and revoked', async ({ request }) => {
+    // spec C10: a grant is a platform_admin row; MANAGE_TENANTS follows it
+    const client = platformForMutation();
+    const adminIdentity = await identityOf(request, admin);
+    const tenantId = await ownTenantId(request, admin);
+    const granted = await call(request, client, 'POST', '/api/admin/platform-admins', {
+      data: { type: 'platform-admins', attributes: { granteeTenantId: tenantId, granteeUserId: adminIdentity.userId } },
+    });
+    expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+    const grantId = resourceOf(granted).id;
+    try {
+      const permissions = await call(request, admin, 'GET', '/api/me/permissions');
+      expect((permissions.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(true);
+      expectError(
+        await call(request, client, 'POST', '/api/admin/platform-admins', {
+          data: { type: 'platform-admins', attributes: { granteeTenantId: tenantId, granteeUserId: adminIdentity.userId } },
+        }),
+        409,
+        'DUPLICATE',
+      );
+    } finally {
+      expect((await call(request, client, 'DELETE', `/api/admin/platform-admins/${grantId}`)).status).toBe(204);
+    }
+    const after = await call(request, admin, 'GET', '/api/me/permissions');
+    expect((after.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).not.toBe(true);
+  });
+
+  test('the last platform admin cannot be removed', async ({ request }) => {
+    // spec C10: LAST_PLATFORM_ADMIN. Only runs when the stack has exactly one grant.
+    const client = platformForMutation();
+    const grants = resourcesOf(await call(request, client, 'GET', '/api/admin/platform-admins'));
+    test.skip(grants.length !== 1, `the stack has ${grants.length} grants; this case needs exactly one`);
+    expectError(await call(request, client, 'DELETE', `/api/admin/platform-admins/${grants[0].id}`), 409, 'LAST_PLATFORM_ADMIN');
+  });
+});
