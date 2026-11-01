@@ -30,6 +30,7 @@ minutes after creating it that auto-merge is still off.
 | `migrate`, `wiring` | `kn-identity migrate` (migrations + the `provision-identity-buckets` step) and the lifecycle parts: schema and bucket checks, settings load, config events, claim-link revocations, NATS health, shutdown | p1/02, p1/05 |
 | `pages`, `templates/` | the seeded sign-in, claim and message pages (autoescaped) and their security headers | p1/09a → Security headers |
 | `crates/kn-identity-admin` | `kn bootstrap` (`bootstrap::main`/`run`) and `kn identity-client-secret` (`clients::main`/`set_secret`); only kn-dev's `kn` links it, through `kn/src/identity_commands.rs`, which only parses arguments | p1/09a → Bootstrap, Clients |
+| `docs/asvs.json`, `crates/asvs-map` | the OWASP ASVS 5.0.0 L2 map (every id of Q15's chapters → tests, files, planned or not applicable) and its check: tests only, run by `ci / Quality Gate` | p1/09a Q15; `.claude/docs/asvs.md` |
 
 Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords.md`,
 `claim-links.md`, `kv.md`, `secrets.md`, `asvs.md`, `conformance.md`.
@@ -80,6 +81,9 @@ Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords
   kn-protocol `packages/system-modules/kn-identity/platform/setting-definitions.json`. Change both together.
 - **Add a route**: `routes::table()` (public) or `internal::table()` (internal), then accept the
   `route_table` snapshot (`cargo insta review`). No route under `/api`; no catch-all.
+- **Keep `docs/asvs.json` true** (`.claude/docs/asvs.md`): a renamed or removed test fails the
+  `asvs-map` check until its entry follows; a test that holds an ASVS requirement joins that
+  entry; a change that closes a `planned` entry replaces it with its tests.
 - **Add a migration**: `crates/kn-identity/migrations/<head + 1>_<description>.sql`, the
   conventions of kn-core `docs/schema.md` (tenant tables: `tenant_id`, `tenant_isolation`, RLS
   forced). Never edit an applied file.

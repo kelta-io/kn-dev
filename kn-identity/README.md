@@ -8,5 +8,7 @@ commands. A security repo: every change needs a human review.
   (`serve`, `migrate`).
 - `crates/kn-identity-admin`: `kn bootstrap` and `kn identity-client-secret`, linked only by
   the all-in-one `kn` binary in kn-dev.
+- `crates/asvs-map`: the `asvs-map` check of `docs/asvs.json`, the OWASP ASVS 5.0.0 level 2
+  map (tests only).
 
 Agent guide and test commands: [`CLAUDE.md`](CLAUDE.md). Deep dives: [`.claude/docs/`](.claude/docs/).

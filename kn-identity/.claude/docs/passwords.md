@@ -42,3 +42,6 @@ with a list of the same kind and update the header.
 
 `kn bootstrap`'s password is stored with `force_change = true`; 09b enforces the change at the
 first sign-in.
+
+No password expires: a password stays valid until the user changes it or it is reset (ASVS 5.0
+V6.2.10). The forced change above applies only to the bootstrap password, a first-use secret.

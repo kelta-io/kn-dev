@@ -371,4 +371,33 @@ mod tests {
         assert_eq!(single(&pairs, "b"), Ok(Some("2")));
         assert_eq!(single(&pairs, "c"), Ok(None));
     }
+
+    /// R24, ASVS 5.0 V3.4.2: only a listed origin gets CORS headers, never `*`.
+    #[test]
+    fn cors_answers_only_listed_origins() {
+        let allowed = vec!["https://app.example.test".to_owned()];
+        let answer = |origin: Option<&str>, credentials: bool| {
+            let mut request = HeaderMap::new();
+            if let Some(origin) = origin {
+                request.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
+            }
+            let mut response = StatusCode::OK.into_response();
+            cors(&request, &allowed, credentials, &mut response);
+            response.headers().clone()
+        };
+        let listed = answer(Some("https://app.example.test"), true);
+        assert_eq!(listed[header::ACCESS_CONTROL_ALLOW_ORIGIN], "https://app.example.test");
+        assert_eq!(listed[header::ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+        assert_eq!(listed[header::VARY], "Origin");
+        let without_credentials = answer(Some("https://app.example.test"), false);
+        assert!(!without_credentials.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        for origin in [Some("https://evil.example.test"), Some("null"), Some("*"), None] {
+            let headers = answer(origin, true);
+            assert!(
+                !headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    && !headers.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS),
+                "{origin:?}"
+            );
+        }
+    }
 }

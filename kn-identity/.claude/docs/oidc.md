@@ -47,5 +47,7 @@ older than 300 s, from a purged session, or of a user whose status changed after
 
 RS256 compact JWS. The access token has `typ: at+jwt`, `aud` `I/api` (client `apiAccess`) or
 `I/userinfo`, `client_id`, the scope as an array and today's tenant and user claims; the ID
-token adds the client's `idTokenClaims`. Userinfo verifies the bearer (issuer, audience, `typ`,
-expiry, the grant still live in Postgres) and reads the user by email from core.
+token adds the client's `idTokenClaims`. Userinfo verifies the bearer (`typ`, `alg`, `kid`, signature,
+issuer, expiry, the grant still live in Postgres) and reads the user by email from core. It does
+not check `aud`: every access token of the issuer, `I/api` or `I/userinfo`, reaches it (spec
+→ Userinfo); the edge requires `I/api`.

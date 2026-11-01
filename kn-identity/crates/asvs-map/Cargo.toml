@@ -1,0 +1,17 @@
+[package]
+name = "asvs-map"
+description = "The asvs-map check (spec p1/09a Q15): docs/asvs.json maps every OWASP ASVS 5.0.0 level 2 requirement of kn-identity's chapters to tests that exist, or says why not. Tests only; nothing links it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# Reads the workspace's Rust sources to find each named test (already in the build graph).
+syn = { version = "2", default-features = false, features = ["full", "parsing"] }

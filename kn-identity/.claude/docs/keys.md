@@ -20,3 +20,17 @@ Every tenant's `I/oauth2/jwks` and the internal `GET /internal/jwks` serve the s
    86400 s), remove the old key. Restart.
 
 Phase 3 moves the set to a vault credential with rotation without a restart (spec Q4).
+
+## Cryptographic inventory (ASVS 5.0 V11.1.2)
+
+| Use | Algorithm | Key or input | Library |
+|---|---|---|---|
+| Sign ID and access tokens; verify bearer tokens and `id_token_hint` | RS256 (RSASSA-PKCS1-v1_5, SHA-256) | `JWK_SET`: one private key, ≥ 2048 bits, plus public-only keys for rotation | aws-lc-rs |
+| Verify the edge's `Kn-Assertion` | ES256 (P-256, SHA-256) | `KN_ASSERTION_PUBLIC_KEYS` (public keys only) | kn-sdk-rust `kn_service::assertion` |
+| Client-secret check | HMAC-SHA-256, constant-time compare | `KN_IDENTITY_HASH_KEY` (≥ 32 bytes) | aws-lc-rs |
+| Store and key codes, claim tokens, request and session ids | SHA-256 | the 256-bit random value | aws-lc-rs |
+| Store passwords | argon2id (`identity.password.argon2`); legacy bcrypt verified, then rehashed | the password | `argon2`, `bcrypt` |
+| Every secret value: session, anonymous and request ids, codes, claim tokens, client secrets | CSPRNG, 32 bytes | — | aws-lc-rs |
+| Internal route token | constant-time compare | `KN_INTERNAL_TOKEN` | kn-identity `util` |
+
+kn-identity encrypts no data; TLS ends at the edge. Each key is used only for the row above.

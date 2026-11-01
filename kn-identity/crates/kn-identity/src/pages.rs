@@ -328,6 +328,32 @@ mod tests {
         assert!(html.contains("<title>Sign-in error</title>"));
     }
 
+    /// Security headers (ASVS 5.0 V3.4.4, V3.4.5, V3.4.6, V14.3.2): every page sends `nosniff`,
+    /// `no-referrer`, `no-store` and a CSP that frames nothing.
+    #[test]
+    fn every_page_sends_the_security_headers() {
+        let pages = Pages::new();
+        for (name, response) in [
+            ("sign-in", pages.sign_in(&SignInForm::default(), "https://app.test")),
+            ("sign-in error", pages.sign_in_error("The request is not valid.")),
+            ("unavailable", pages.unavailable()),
+            ("claim", pages.claim(StatusCode::OK, "/acme/claim", "", &[])),
+            ("link expired", pages.link_expired()),
+            ("password set", pages.password_set(None)),
+        ] {
+            let headers = response.headers();
+            assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{name}");
+            assert_eq!(headers[header::REFERRER_POLICY], "no-referrer", "{name}");
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{name}");
+            let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap_or_default();
+            assert!(csp.starts_with("default-src 'none';"), "{name}: {csp}");
+            assert!(
+                csp.contains("frame-ancestors 'none'") && csp.contains("base-uri 'none'"),
+                "{name}: {csp}"
+            );
+        }
+    }
+
     #[test]
     fn style_and_script_hashes_match_the_inline_text() {
         let pages = Pages::new();
