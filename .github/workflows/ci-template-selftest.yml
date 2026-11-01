@@ -1,6 +1,7 @@
 name: CI template self-test
 
-# Checks the org CI template (rust-ci.yml) itself: the gate logic and the timeout rule.
+# Checks the org CI template (rust-ci.yml) itself: the gate logic, the tenant SQL guard, the
+# Postgres steps and the timeout rule.
 
 on:
   pull_request:
@@ -27,6 +28,26 @@ jobs:
         timeout-minutes: 3
         run: .github/scripts/selftest-gate.sh docker run -i --rm "$YQ_IMAGE"
 
+  sql-guard:
+    name: Tenant SQL guard
+    runs-on: kn-runner
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Guard fails on tenant binding or raw SQL outside the allowed crate
+        timeout-minutes: 3
+        run: .github/scripts/selftest-sql-guard.sh docker run -i --rm "$YQ_IMAGE"
+
+  postgres:
+    name: Postgres steps
+    runs-on: kn-runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start, provision, log in through PgBouncer, stop
+        timeout-minutes: 8
+        run: .github/scripts/selftest-postgres.sh docker run -i --rm "$YQ_IMAGE"
+
   lint:
     name: Workflow lint
     runs-on: kn-runner
@@ -42,19 +63,20 @@ jobs:
           trap 'docker rm -f "$cid" > /dev/null' EXIT
           tar -c .github | docker cp - "$cid:/"
           docker start -a "$cid"
-      - name: Every job has timeout-minutes
+      - name: Every job and run step has timeout-minutes
         timeout-minutes: 3
         run: |
           set -euo pipefail
           cid=$(docker create -w / --entrypoint sh "$YQ_IMAGE" -c '
             for f in .github/workflows/*.yml; do
-              F="$f" yq ".jobs | to_entries[] | select(.value.uses == null and .value[\"timeout-minutes\"] == null) | strenv(F) + \": \" + .key" "$f"
+              F="$f" yq ".jobs | to_entries[] | select(.value.uses == null and .value[\"timeout-minutes\"] == null) | strenv(F) + \": job \" + .key" "$f"
+              F="$f" yq ".jobs | to_entries[] | .key as \$job | .value.steps[]? | select(.run != null and .[\"timeout-minutes\"] == null) | strenv(F) + \": \" + \$job + \" step \" + (.name // .id // .run)" "$f"
             done')
           trap 'docker rm -f "$cid" > /dev/null' EXIT
           tar -c .github | docker cp - "$cid:/"
           missing=$(docker start -a "$cid")
           if [ -n "$missing" ]; then
-            printf '::error::job without timeout-minutes: %s\n' "$missing"
+            printf '::error::without timeout-minutes: %s\n' "$missing"
             exit 1
           fi
-          echo "Every job has timeout-minutes."
+          echo "Every job and run step has timeout-minutes."
