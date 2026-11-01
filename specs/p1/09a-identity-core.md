@@ -1,6 +1,6 @@
 # P1.09a — Identity core: OIDC authorization code + PKCE, password sign-in, direct login, bootstrap admin
 
-> **Status:** 🟡 Build in PRs (2026-11-01), awaiting Craig: kelta-io/kn-identity#1 (the service and `kn-identity-admin`), then this spec's kn-dev build PR (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged: kelta-io/kn-identity#1 (the service and `kn-identity-admin`, tagged `v0.1.0`). Awaiting Craig: this spec's kn-dev build PR (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It carries the spec 06 review decisions that bind 09a (kn-dev#33,
 > comment 6555568220, accepted 2026-11-01): claim-link rules, grant-holder protection, no user
@@ -1651,7 +1651,7 @@ input (X14).
 
 What was built:
 
-- kelta-io/kn-identity#1 (awaiting Craig; pins kn-sdk-rust `v0.8.1` and kn-core `v0.10.0`):
+- kelta-io/kn-identity#1 (merged, tagged `v0.1.0`; pins kn-sdk-rust `v0.8.1` and kn-core `v0.10.0`):
   - crate `kn-identity`: `service()`, the split binary (`serve`, `migrate`), every route of
     "OIDC contract", claim links, direct login, the internal listener, schema `identity`
     (migrations), the three KV buckets and the `provision-identity-buckets` step;

@@ -3076,7 +3076,7 @@
     - "harness:AuthFlowScenarioTest#accessTokenHasRequiredClaims"
   notes: |
     Paths read from code (spec p1/09a R1); OIDF conformance (spike e) is the real oracle. `/oauth2/revoke` moved to `identity.sessions-signout` (slice p1/09b); `/oauth2/introspect` to `identity.connected-app-oauth` (no caller, spec p1/09a "Not ported").
-    Slice p1/09a built 2026-11-01, in PRs awaiting Craig (kelta-io/kn-identity#1; kn-dev wiring): crate `kn-identity`: the per-tenant issuer `{KELTA_AUTH_ISSUER_URI}/{slug}`, discovery (and the RFC 8414 path), JWKS, authorize (PKCE S256), token (`none`, `client_secret_basic`, `client_secret_post`), userinfo, schema `identity` and the KV buckets `KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`; `kn` runs it all-in-one. Contract: kn-protocol `openapi/identity/oidc.yaml` (#10). The row stays open until the identity/ @contract suite and the OIDF job pass (follow-ups).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): crate `kn-identity`: the per-tenant issuer `{KELTA_AUTH_ISSUER_URI}/{slug}`, discovery (and the RFC 8414 path), JWKS, authorize (PKCE S256), token (`none`, `client_secret_basic`, `client_secret_post`), userinfo, schema `identity` and the KV buckets `KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`; `kn` runs it all-in-one. Contract: kn-protocol `openapi/identity/oidc.yaml` (#10). The row stays open until the identity/ @contract suite and the OIDF job pass (follow-ups).
     planned: identity/ @contract — OIDC discovery, auth code + PKCE token exchange, JWKS and userinfo
 
 - id: identity.consent
@@ -3152,7 +3152,7 @@
     - "e2e:auth/real-sign-in.spec.ts › *"
   notes: |
     Kelta Next must verify today's `{bcrypt}` hashes (spike g). Kelta Next table: `identity.password_credential` (was `user_credential`).
-    Slice p1/09a built 2026-11-01, in PRs awaiting Craig (kelta-io/kn-identity#1; kn-dev wiring): the sign-in form (one argon2id and one bcrypt verification for every outcome, the failure floor and jitter, lockout under the user lock, bcrypt to argon2id rehash), the password rules (length, common passwords, personal data). The row stays open until the identity/ sign-in suite passes (follow-up).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): the sign-in form (one argon2id and one bcrypt verification for every outcome, the failure floor and jitter, lockout under the user lock, bcrypt to argon2id rehash), the password rules (length, common passwords, personal data). The row stays open until the identity/ sign-in suite passes (follow-up).
 
 - id: identity.direct-login
   name: "Direct login (test-only token endpoint)"
@@ -3170,7 +3170,7 @@
     - "harness:AuthFlowScenarioTest#directLoginReturnsAccessToken"
     - "harness:SandboxAdminLoginScenarioTest#*"
   notes: |
-    Slice p1/09a built 2026-11-01, in PRs awaiting Craig (kelta-io/kn-identity#1; kn-dev wiring): `POST {issuer}/auth/direct-login`, served only when the process sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` and the setting `identity.direct-login.enabled` is true; the dev stack never sets the variable. The row stays open until kn-acceptance's `directLogin` helper uses the path (follow-up).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): `POST {issuer}/auth/direct-login`, served only when the process sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` and the setting `identity.direct-login.enabled` is true; the dev stack never sets the variable. The row stays open until kn-acceptance's `directLogin` helper uses the path (follow-up).
 
 - id: identity.sessions-signout
   name: "Sessions, sign-out and session revocation"
@@ -3253,7 +3253,7 @@
     - "harness:BaselineAdminPasswordScenarioTest#baselinePasswordIsRejected"
     - "harness:BaselineAdminPasswordScenarioTest#bootLogNamesTheAccountButNotTheValue"
   notes: |
-    Slice p1/09a built 2026-11-01, in PRs awaiting Craig (kelta-io/kn-identity#1; kn-dev wiring): `kn bootstrap` (crate `kn-identity-admin`, wired by kn-dev `kn/src/identity_commands.rs`): provisions the first tenant, grants the platform-admin role when no one holds an effective grant, and stores `KELTA_BOOTSTRAP_ADMIN_PASSWORD` with `force_change` or writes a claim link only to the `0600` file `--claim-link-out`; `--reset-admin-credential` is the recovery. The dev stack runs it as `kn-bootstrap`. The row stays open until kn-acceptance `identity-bootstrap.sh` passes (follow-up).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): `kn bootstrap` (crate `kn-identity-admin`, wired by kn-dev `kn/src/identity_commands.rs`): provisions the first tenant, grants the platform-admin role when no one holds an effective grant, and stores `KELTA_BOOTSTRAP_ADMIN_PASSWORD` with `force_change` or writes a claim link only to the `0600` file `--claim-link-out`; `--reset-admin-credential` is the recovery. The dev stack runs it as `kn-bootstrap`. The row stays open until kn-acceptance `identity-bootstrap.sh` passes (follow-up).
 
 - id: identity.email-verification
   name: "Email verification"
