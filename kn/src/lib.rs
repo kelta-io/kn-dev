@@ -32,7 +32,7 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 /// the binary.
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
-/// kn-edge's variables as a declaration: kn-edge `v0.1.2` names them
+/// kn-edge's variables as a declaration: kn-edge `v0.1.3` names them
 /// ([`kn_edge_core::bootstrap::NAMES`]) but declares no [`ServiceVars`], so `kn` declares them
 /// until it does; a test keeps this list equal to `NAMES`.
 pub const EDGE_VARS: ServiceVars = {

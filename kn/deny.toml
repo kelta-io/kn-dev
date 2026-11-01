@@ -7,7 +7,7 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
-# Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.2, through kn-edge) and needs
+# Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.3, through kn-edge) and needs
 # a fork tag to clear; kn-edge's deny.toml lists the same entries for the same reasons. Remove an
 # entry with that bump. Nothing else may be ignored here.
 ignore = [

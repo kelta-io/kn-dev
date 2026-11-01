@@ -245,7 +245,7 @@ spec p1/10) runs the edge in front of core and identity:
 - `kn::read_config()` reads three configs from the same variables into one `kn::ServeConfig`:
   kn-edge's `EdgeConfig` (all-in-one: no upstream addresses), `kn_config::Bootstrap` with the
   declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: kn-identity's
-  `kn_identity::config::VARS` and `kn::EDGE_VARS`, kn-edge's names, which kn-edge v0.1.2 does not
+  `kn_identity::config::VARS` and `kn::EDGE_VARS`, kn-edge's names, which kn-edge v0.1.3 does not
   declare itself; any other unknown `KN_*` name is still refused), and kn-identity's
   `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); any problem
   exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.

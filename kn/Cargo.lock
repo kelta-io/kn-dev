@@ -10,17 +10,6 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ahash"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891477e0c6a8957309ee5c45a6368af3ae14bb510732d2684ffa19af310920f9"
-dependencies = [
- "getrandom 0.2.17",
- "once_cell",
- "version_check",
-]
-
-[[package]]
-name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75"
@@ -1623,7 +1612,7 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf5efcf77a4da27927d3ab0509dec5b0954bb3bc59da5a1de9e52642ebd4cdf9"
 dependencies = [
- "ahash 0.8.12",
+ "ahash",
  "num_cpus",
  "parking_lot",
  "seize",
@@ -1849,9 +1838,6 @@ name = "hashbrown"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
-dependencies = [
- "ahash 0.7.8",
-]
 
 [[package]]
 name = "hashbrown"
@@ -1876,6 +1862,8 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash",
 ]
 
@@ -2471,8 +2459,8 @@ dependencies = [
 
 [[package]]
 name = "kn-edge"
-version = "0.1.2"
-source = "git+https://github.com/kelta-io/kn-edge?tag=v0.1.2#c30a877de5d3d30790cd346bb2bacd912b65bff5"
+version = "0.1.3"
+source = "git+https://github.com/kelta-io/kn-edge?tag=v0.1.3#855e33e061fb62c1752f7c80f1ca4564ae16a8b6"
 dependencies = [
  "async-trait",
  "axum",
@@ -2498,8 +2486,8 @@ dependencies = [
 
 [[package]]
 name = "kn-edge-core"
-version = "0.1.2"
-source = "git+https://github.com/kelta-io/kn-edge?tag=v0.1.2#c30a877de5d3d30790cd346bb2bacd912b65bff5"
+version = "0.1.3"
+source = "git+https://github.com/kelta-io/kn-edge?tag=v0.1.3#855e33e061fb62c1752f7c80f1ca4564ae16a8b6"
 dependencies = [
  "arc-swap",
  "aws-lc-rs",
@@ -3318,9 +3306,9 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 [[package]]
 name = "pingora-cache"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
- "ahash 0.8.12",
+ "ahash",
  "arrayvec 0.7.8",
  "async-trait",
  "blake2 0.10.6",
@@ -3353,9 +3341,9 @@ dependencies = [
 [[package]]
 name = "pingora-core"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
- "ahash 0.8.12",
+ "ahash",
  "async-trait",
  "brotli",
  "bstr",
@@ -3403,12 +3391,12 @@ dependencies = [
 [[package]]
 name = "pingora-error"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 
 [[package]]
 name = "pingora-header-serde"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
  "bytes",
  "http",
@@ -3423,7 +3411,7 @@ dependencies = [
 [[package]]
 name = "pingora-http"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
  "bytes",
  "http",
@@ -3433,13 +3421,13 @@ dependencies = [
 [[package]]
 name = "pingora-lru"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
- "ahash 0.8.12",
+ "ahash",
  "arrayvec 0.7.8",
  "async-channel",
  "flurry",
- "hashbrown 0.12.3",
+ "hashbrown 0.17.1",
  "log",
  "parking_lot",
  "rand 0.8.8",
@@ -3449,7 +3437,7 @@ dependencies = [
 [[package]]
 name = "pingora-pool"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
  "crossbeam-queue",
  "dashmap",
@@ -3464,7 +3452,7 @@ dependencies = [
 [[package]]
 name = "pingora-proxy"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3486,7 +3474,7 @@ dependencies = [
 [[package]]
 name = "pingora-runtime"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
  "log",
  "once_cell",
@@ -3499,7 +3487,7 @@ dependencies = [
 [[package]]
 name = "pingora-timeout"
 version = "0.9.0"
-source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.2#884feebcd5f8b9cd6baa9ef208b9f6e416f1bb65"
+source = "git+https://github.com/kelta-io/pingora?tag=0.9.0-kn.3#689f87cd8c06c7e68668d521f381f72b1a925e35"
 dependencies = [
  "once_cell",
  "parking_lot",
