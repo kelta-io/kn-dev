@@ -1807,7 +1807,7 @@ and 13 above as marked; items 5 to 8 and 10 to 12 stand.
 - kelta-io/kn-protocol#15 (merged): `x-kn-check` `oidc-clients` and `at-most-inherited` in
   `definition-schema.v1`, the kn-identity package annotated with them, the clients schema
   description, and the package schema with `platform.ui-base-url`.
-- kelta-io/kn-core#20 (kn-core `0.14.0`): `load-system-module-packages` installs kn-identity's
+- kelta-io/kn-core#20 (merged, tagged `v0.14.0`): `load-system-module-packages` installs kn-identity's
   package (owner `module:kn-identity`, 36 `identity.*` definitions) as it installs kn-edge's;
   the two checks; `platform.ui-base-url`; `docs/schema.md` → Module schemas documents the
   `identity` schema's five tables. With it in `kn`, `identity.clients`,
