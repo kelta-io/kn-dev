@@ -1406,7 +1406,7 @@ What was built:
   `kn-identity-tenant-sweep`, self-service and forced password change with
   `KN_IDENTITY_TICKETS`, direct login's `credentials_expired`, the counters, the docs, the ASVS
   rows and the two conformance plans. Version `0.2.0`; tag `v0.2.0` after merge.
-- kn-acceptance: the drafts of `acceptance-drafts/p1-09b/` ported and gated on `KN_SLICES`
+- kelta-io/kn-acceptance#18: the drafts of `acceptance-drafts/p1-09b/` ported and gated on `KN_SLICES`
   listing `09b`; the `@contract` cases pass on today's Kelta (two fresh runs, 99/99 each). The
   Kelta Next suites run once `kn` serves kn-identity `v0.2.0`.
 
