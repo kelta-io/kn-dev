@@ -36,7 +36,7 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
     vec![provision_buckets(nats, binary)]
 }
 
-/// Creates or updates the three buckets. Each bucket's `max_bytes` is its seeded default
+/// Creates or updates the four buckets. Each bucket's `max_bytes` is its seeded default
 /// (`identity.stream.<slug>.max-bytes`): kn-identity reads no core table, and migrate runs before
 /// core serves the settings API (deviation recorded in spec p1/09a §5).
 pub fn provision_buckets(nats: kn_config::Nats, binary: &'static str) -> Step {
@@ -53,7 +53,16 @@ pub async fn provision(nats: &kn_config::Nats, binary: &'static str) -> Result<(
         .wait_connected(NATS_CONNECT_TIMEOUT)
         .await
         .map_err(|e| e.to_string())?;
-    let result = kv::provision(connection.jetstream(), Bucket::default_max_bytes).await;
+    let mut result = kv::provision(connection.jetstream(), Bucket::default_max_bytes).await;
+    // KN_REVOCATIONS, kn-nats's declaration (spec p1/09b X4): kn-identity's relay writes it and
+    // serve is not ready without it. Provisioning is idempotent and the values are fixed in
+    // code, so core's migrate and this one may both run it.
+    if result.is_ok() {
+        result = kn_nats::buckets::provision(&connection, &[kn_nats::buckets::KN_REVOCATIONS])
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+    }
     if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
         tracing::warn!(%error, "NATS drain failed");
     }

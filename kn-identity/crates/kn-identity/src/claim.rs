@@ -14,7 +14,6 @@ use futures::StreamExt as _;
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::TenantTx;
-use kn_nats::{CacheInvalidated, PlatformEvent};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -25,8 +24,7 @@ use crate::store::sql::{self, LinkInsertError, NewLink};
 use crate::util::{b64url, b64url_decode, random_bytes, sha256};
 use crate::web::{AppState, Identity, cors, pairs, resolve, single};
 
-/// The JSON:API media type.
-pub const JSON_API: &str = "application/vnd.api+json";
+pub use crate::web::JSON_API;
 /// `MANAGE_USERS`.
 pub const MANAGE_USERS: &str = "MANAGE_USERS";
 /// The durable consumer of `kn.inval.principal.>`.
@@ -606,18 +604,14 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
     Ok(revoked)
 }
 
-/// Handles one `kn.inval.principal.<userId>` event.
-pub async fn on_principal_event(state: &Identity, payload: &[u8]) -> Result<(), String> {
-    let event: PlatformEvent<CacheInvalidated> = serde_json::from_slice(payload).map_err(|e| e.to_string())?;
-    let (Some(tenant), Ok(user)) = (event.tenant_id, Uuid::parse_str(&event.payload.key)) else {
-        return Ok(());
-    };
-    revoke_for_event(state, tenant, user, event.timestamp).await.map(drop)
-}
-
-/// The claim-link revocation task: the sweep, then the durable work consumer of
-/// `kn.inval.principal.>` on `KN_INVAL`; any error ends the run, and the restartable task
-/// sweeps again on its next start (reconnect and gap rule).
+/// The revocation task on 09a's durable work consumer of `kn.inval.principal.>` on `KN_INVAL`
+/// (spec 09b → User status, Missed events): the consumer first, then the gap sweep
+/// ([`crate::sweeps::gap_sweep`], which ends with the claim-link sweep) beside it, so events are
+/// handled while the sweep runs (review finding 1). Each event goes through
+/// [`crate::sweeps::on_principal_event`]: acked when handled, nakked for redelivery when it
+/// failed. A user or tenant the sweep could not finish is left for the next run; only a consumer
+/// error ends the run, and the restartable task sweeps again on its next start (reconnect and gap
+/// rule).
 pub async fn run_revocations(
     state: &Identity,
     jetstream: &async_nats::jetstream::Context,
@@ -625,8 +619,6 @@ pub async fn run_revocations(
 ) -> Result<(), String> {
     use async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, pull};
 
-    let swept = sweep(state).await?;
-    tracing::info!(revoked = swept, "claim-link sweep done");
     let stream = jetstream.get_stream(INVAL_STREAM).await.map_err(|e| e.to_string())?;
     let consumer = stream
         .get_or_create_consumer(
@@ -643,17 +635,30 @@ pub async fn run_revocations(
         .await
         .map_err(|e| e.to_string())?;
     let mut messages = consumer.messages().await.map_err(|e| e.to_string())?;
+    let sweep = crate::sweeps::gap_sweep(state);
+    tokio::pin!(sweep);
+    let mut sweeping = true;
     loop {
         let next = tokio::select! {
             () = cancel.cancelled() => return Ok(()),
+            _swept = &mut sweep, if sweeping => {
+                sweeping = false;
+                continue;
+            }
             next = messages.next() => next,
         };
         let Some(message) = next else {
             return Err("the invalidation consumer ended".to_owned());
         };
         let message = message.map_err(|e| e.to_string())?;
-        on_principal_event(state, &message.payload).await?;
-        message.ack().await.map_err(|e| e.to_string())?;
+        let header = message
+            .headers
+            .as_ref()
+            .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
+            .map(|v| v.as_str().to_owned());
+        let handled =
+            crate::sweeps::on_principal_event(state, &message.subject, header.as_deref(), &message.payload).await;
+        crate::sweeps::settle(&message, handled).await?;
     }
 }
 

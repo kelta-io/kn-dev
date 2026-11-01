@@ -1,7 +1,7 @@
 //! kn-identity: the per-tenant OIDC provider of Kelta Next (spec p1/09a). It serves discovery,
 //! the key set, the authorization code flow with PKCE, the sign-in form, userinfo, claim links
 //! and (test only) direct login under each tenant's issuer, and keeps its own schema `identity`
-//! and three KV buckets. It reads core only through core's internal API.
+//! and four KV buckets. It reads core only through core's internal API.
 //!
 //! [`service`] is the one wiring of the service, used by the split binary (`kn-identity serve`,
 //! [`cli`]) and by the all-in-one `kn` binary in kn-dev.
@@ -14,6 +14,7 @@ pub mod core_client;
 pub mod direct;
 pub mod internal;
 pub mod keys;
+pub mod metrics;
 pub mod migrate;
 pub mod oidc;
 pub mod pages;
@@ -23,6 +24,7 @@ pub mod routes;
 pub mod session;
 pub mod settings;
 pub mod store;
+pub mod sweeps;
 pub mod util;
 pub mod web;
 pub mod wiring;
@@ -111,6 +113,7 @@ pub fn service(
             "KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true: direct login can be enabled by a setting (test installs only)"
         );
     }
+    let outbox = store::outbox();
     let state = Arc::new(Identity {
         issuer: identity.issuer.clone(),
         keys: identity.keys.clone(),
@@ -122,6 +125,7 @@ pub fn service(
         core,
         kv: KvStore::new(nats_kv.clone()),
         db: db.clone(),
+        outbox: outbox.clone(),
         hasher: Hasher::new(password::default_workers()),
         verifier: Verifier::new(keys, AUDIENCE),
         clock: Arc::new(SystemClock),
@@ -131,15 +135,20 @@ pub fn service(
     if topology == Topology::AllInOne {
         routes = routes.merge(internal::routes(state.clone()))?;
     }
-    let dispatcher = wiring::dispatcher(&settings, &tenants);
+    let reloaded = Arc::new(tokio::sync::Notify::new());
+    let dispatcher = wiring::dispatcher(&settings, &tenants, reloaded.clone());
     let (settings_load, settings_events) = wiring::settings_tasks(nats.clone(), settings.clone(), tenants, dispatcher);
     let mut service = Service::new(SERVICE_NAME, routes)
         .timings(wiring::timings(&settings))
         .startup_task(wiring::schema_check(db.clone(), migrate_command))
         .startup_task(wiring::bucket_check(nats_kv, migrate_command))
+        .startup_task(wiring::revocations_check(nats.clone(), migrate_command))
+        .startup_task(wiring::outbox_partitions(db.clone(), outbox.clone()))
         .startup_task(settings_load)
         .background_task(settings_events)
+        .background_task(wiring::outbox_relay(&db, outbox, nats.clone(), &settings))
         .background_task(wiring::claim_link_revocations(state.clone(), nats.clone()))
+        .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
         .health_check(wiring::nats_health(nats.clone()));
     if let Some(port) = identity.internal_port {
         service = service.background_task(internal::listener(state, port));

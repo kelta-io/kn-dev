@@ -340,6 +340,45 @@ pub fn redirect_allowed(client: &Client, slug: &str, redirect_uri: &str) -> bool
     }
 }
 
+/// Whether `uri` passes `client`'s post-logout rule (spec p1/09b → Clients, R11, C8). A client
+/// with no rule refuses every URI. Either rule needs an absolute `http` or `https` URI with no
+/// userinfo and no fragment, and refuses (never normalizes) 09a's ambiguous spellings (finding
+/// 16); an empty path is the one spelling allowed besides the parser's own. `exact` compares the
+/// raw string with `postLogoutRedirectUris`; `redirect-origin` takes any path and query on the
+/// origin of one of `redirectUris` or `postLogoutRedirectUris`.
+pub fn post_logout_allowed(client: &Client, uri: &str) -> bool {
+    let Some(rule) = client.post_logout_redirect_rule else {
+        return false;
+    };
+    let Some(url) = strict_parse(uri).or_else(|| strict_parse_empty_path(uri)) else {
+        return false;
+    };
+    match rule {
+        PostLogoutRule::Exact => client.post_logout_redirect_uris.iter().any(|u| u == uri),
+        PostLogoutRule::RedirectOrigin => {
+            let origin = url.origin();
+            client
+                .redirect_uris
+                .iter()
+                .chain(&client.post_logout_redirect_uris)
+                .filter_map(|u| Url::parse(u).ok())
+                .any(|u| u.origin() == origin)
+        }
+    }
+}
+
+/// [`strict_parse`] for an origin with no path (`https://app.test` or `https://app.test?x=1`),
+/// which the parser spells with `/`.
+fn strict_parse_empty_path(raw: &str) -> Option<Url> {
+    let (scheme, rest) = raw.split_once("//")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if rest[end..].starts_with('/') {
+        return None;
+    }
+    let spelled = format!("{scheme}//{}/{}", &rest[..end], &rest[end..]);
+    strict_parse(&spelled)
+}
+
 /// A redirect URI parsed for the tenant-callback rules: absolute, no userinfo or fragment, and
 /// none of the spellings that could differ between parsers.
 fn strict_parse(raw: &str) -> Option<Url> {
@@ -548,22 +587,103 @@ mod tests {
         );
     }
 
+    /// Spec p1/09b C19: `refreshTokenCookie` needs `refreshTokens` on a public client; a client
+    /// the validator refuses is not served (`usable`).
+    #[test]
+    fn cookie_flag_needs_refresh_tokens_and_a_public_client() {
+        let problem = ["client c: refreshTokenCookie needs refreshTokens on a public client"];
+        let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+        c.refresh_token_cookie = true;
+        assert_eq!(problems(&[c.clone()]), problem, "no refresh tokens");
+        c.refresh_tokens = true;
+        assert!(problems(&[c.clone()]).is_empty(), "a public client with refresh tokens");
+        let parsed: Client = serde_json::from_value(json!({
+            "clientId": "c", "name": "C", "type": "confidential",
+            "tokenEndpointAuthMethods": ["client_secret_basic"],
+            "redirectRule": "exact", "redirectUris": ["https://x.test/cb"], "scopes": ["openid"],
+            "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900,
+            "refreshTokens": true, "refreshTokenCookie": true,
+        }))
+        .unwrap();
+        assert!(parsed.refresh_token_cookie);
+        assert_eq!(
+            problems(std::slice::from_ref(&parsed)),
+            problem,
+            "a confidential client"
+        );
+        let mut value = serde_json::to_value(&parsed).unwrap();
+        value["refreshTokenCookie"] = json!(false);
+        assert!(problems(&[serde_json::from_value(value.clone()).unwrap()]).is_empty());
+        value["refreshTokenCookie"] = json!(true);
+        assert!(usable(&json!([value])).is_empty(), "a refused client is not served");
+        let absent: Client = serde_json::from_value(json!({
+            "clientId": "c", "name": "C", "type": "public", "redirectRule": "exact",
+            "redirectUris": ["https://x.test/cb"], "scopes": ["openid"],
+            "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900, "refreshTokens": true,
+        }))
+        .unwrap();
+        assert!(
+            !absent.refresh_token_cookie,
+            "absent: the refresh token in the body (R2)"
+        );
+    }
+
+    /// Spec p1/09b C8: the post-logout fields parse with their spellings, `exact` needs a URI,
+    /// and they take effect: no rule refuses every URI, even the client's own redirect URI.
     #[test]
     fn client_schema_post_logout_fields() {
         let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+        assert_eq!(c.post_logout_redirect_rule, None, "absent: no post-logout redirect");
+        assert!(!post_logout_allowed(&c, "https://x.test/cb"));
         c.post_logout_redirect_rule = Some(PostLogoutRule::Exact);
         assert_eq!(problems(&[c.clone()]).len(), 1);
         c.post_logout_redirect_uris = vec!["https://x.test/bye".into()];
         assert!(problems(&[c.clone()]).is_empty());
+        assert!(post_logout_allowed(&c, "https://x.test/bye"));
         c.refresh_token_cookie = true;
         assert_eq!(problems(&[c]).len(), 1);
+        let parsed: Client = serde_json::from_value(json!({
+            "clientId": "c", "name": "C", "type": "public", "redirectRule": "exact",
+            "redirectUris": ["https://x.test/cb"], "scopes": ["openid"],
+            "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900,
+            "postLogoutRedirectRule": "redirect-origin",
+            "postLogoutRedirectUris": ["https://y.test/bye"],
+        }))
+        .unwrap();
+        assert_eq!(parsed.post_logout_redirect_rule, Some(PostLogoutRule::RedirectOrigin));
+        assert!(post_logout_allowed(&parsed, "https://y.test/any?x=1"));
+        assert!(post_logout_allowed(&parsed, "https://x.test/other"));
+        assert!(
+            serde_json::from_value::<Client>(json!({
+                "clientId": "c", "name": "C", "type": "public", "redirectRule": "exact",
+                "redirectUris": ["https://x.test/cb"], "scopes": ["openid"],
+                "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900,
+                "postLogoutRedirectRule": "any-origin",
+            }))
+            .is_err()
+        );
     }
 
+    /// Spec p1/09b R11, finding 16: post-logout URIs are checked like redirect URIs.
     #[test]
     fn post_logout_uris_are_validated() {
+        for bad in [
+            "http://x.test/bye",
+            "https://x.test/bye#f",
+            "https://u@x.test/bye",
+            "https://*.x.test/bye",
+            "/bye",
+            "https://X.test/bye",
+            "https://x.test:443/bye",
+            "https://x.test/a/../bye",
+        ] {
+            let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+            c.post_logout_redirect_uris = vec![bad.into()];
+            assert_eq!(problems(&[c]).len(), 1, "{bad}");
+        }
         let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
-        c.post_logout_redirect_uris = vec!["http://x.test/bye".into()];
-        assert_eq!(problems(&[c]).len(), 1);
+        c.post_logout_redirect_uris = vec!["http://localhost:5173/bye".into(), "https://x.test/bye".into()];
+        assert!(problems(&[c]).is_empty());
     }
 
     #[test]

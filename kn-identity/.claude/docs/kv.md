@@ -1,6 +1,6 @@
 # NATS KV buckets
 
-Three buckets, one per kind of state, so a flood of anonymous authorization requests fills only
+Four buckets, one per kind of state, so a flood of anonymous authorization requests fills only
 `KN_IDENTITY_PENDING`. NATS ≥ 2.11 (`allow_msg_ttl`), history 1, file storage. Keys hold hashes,
 never a raw id, code or token. `kn migrate`'s `provision-identity-buckets` step creates them;
 `serve`'s `bucket check` keeps the process not ready until they exist.
@@ -10,6 +10,12 @@ never a raw id, code or token. `kn migrate`'s `provision-identity-buckets` step 
 | `KN_IDENTITY_PENDING` | `p.<sha256(request id)>` | `identity.authorize.pending-ttl-seconds` | 3600 s | 64 MiB |
 | `KN_IDENTITY_CODES` | `c.<sha256(code)>` | 300 s issued; the client's longest token lifetime once redeemed | 86400 s | 64 MiB |
 | `KN_IDENTITY_SESSIONS` | `u.<tenantId>.<userId>.<sha256(id)>` | `identity.session.max-age-seconds` | 2592000 s | 256 MiB |
+| `KN_IDENTITY_TICKETS` | `t.<sha256(ticket)>` | `identity.authorize.pending-ttl-seconds` | 3600 s | 64 MiB |
+
+A ticket (spec p1/09b → Forced change at sign-in) holds the tenant, the user, the login, the
+pending request its sign-in took, the browser binding and `expiresAt`; it is taken (purged at
+the revision read) in the transaction of the change, after the guarded write. Its size bound is
+`identity.authorize.max-request-bytes` plus the pending and ticket overheads.
 
 `max_bytes` is the default of `identity.stream.<slug>.max-bytes`. The migrate step uses the
 defaults in Phase 1: kn-identity's definitions are not yet installable into core's settings

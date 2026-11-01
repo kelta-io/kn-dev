@@ -3,6 +3,9 @@
 
 pub mod authorize;
 pub mod claims;
+pub mod logout;
+pub mod refresh;
+pub mod revocation;
 pub mod signin;
 pub mod token;
 pub mod userinfo;
@@ -134,7 +137,10 @@ pub fn discovery_document(issuer: &str) -> Value {
         "userinfo_endpoint": format!("{issuer}/userinfo"),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "revocation_endpoint": format!("{issuer}/oauth2/revoke"),
+        "revocation_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+        "end_session_endpoint": format!("{issuer}/connect/logout"),
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
@@ -274,10 +280,26 @@ mod tests {
     fn discovery_advertises_exactly_what_is_served() {
         let doc = discovery_document("https://auth.test/acme");
         assert_eq!(doc["issuer"], "https://auth.test/acme");
-        assert_eq!(doc["grant_types_supported"], json!(["authorization_code"]));
+        assert_eq!(
+            doc["grant_types_supported"],
+            json!(["authorization_code", "refresh_token"])
+        );
         assert_eq!(doc["code_challenge_methods_supported"], json!(["S256"]));
         assert_eq!(doc["authorization_response_iss_parameter_supported"], json!(true));
-        for absent in ["revocation_endpoint", "end_session_endpoint", "registration_endpoint"] {
+        // Exactly the 09b additions (X9).
+        assert_eq!(doc["revocation_endpoint"], "https://auth.test/acme/oauth2/revoke");
+        assert_eq!(
+            doc["revocation_endpoint_auth_methods_supported"],
+            json!(["client_secret_basic", "client_secret_post", "none"])
+        );
+        assert_eq!(doc["end_session_endpoint"], "https://auth.test/acme/connect/logout");
+        for absent in [
+            "registration_endpoint",
+            "introspection_endpoint",
+            "check_session_iframe",
+            "frontchannel_logout_supported",
+            "backchannel_logout_supported",
+        ] {
             assert!(doc.get(absent).is_none(), "{absent}");
         }
         assert_eq!(pending_key("x").len(), 2 + 64);

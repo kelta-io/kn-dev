@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::oidc::claims::{Issue, issue};
-use crate::oidc::signin::{Checked, check_password, subject_of_match};
+use crate::oidc::signin::{Checked, Proven, check_password, subject_of_match};
 use crate::password::pad_failure;
 use crate::store::sql::{self, NewGrant};
 use crate::web::{AppState, json_no_store, resolve, temporarily_unavailable};
@@ -74,8 +74,19 @@ pub async fn direct_login(
         Ok(v) => v,
         Err(_) => return temporarily_unavailable(),
     };
-    let found = match check_password(&state, &ctx, &tenant_values, &username, Secret::new(password)).await {
-        Checked::Ok(found, _) => found,
+    let (found, proven) = match check_password(&state, &ctx, &tenant_values, &username, Secret::new(password)).await {
+        Checked::Ok(found, proven) => (found, proven),
+        // Spec p1/09b C17: a flagged credential gets no token until its user changes it at the
+        // sign-in form. The password was right, so this is not counted as a failure.
+        Checked::MustChange(_) => {
+            return json_no_store(
+                StatusCode::FORBIDDEN,
+                &json!({
+                    "error": "credentials_expired",
+                    "error_description": "Password must be changed before this account can authenticate",
+                }),
+            );
+        }
         Checked::Unavailable => return temporarily_unavailable(),
         Checked::Failed => {
             pad_failure(started, tenant_values.min_failure()).await;
@@ -87,11 +98,13 @@ pub async fn direct_login(
     };
     let scope: Vec<String> = SCOPE.iter().map(|s| (*s).to_owned()).collect();
     let subject = subject_of_match(&found);
+    // The grant under the lock of the transaction that proved the password (review finding 7).
+    let Proven {
+        mut tx,
+        lock,
+        db_now: issued_at,
+    } = proven;
     let recorded = async {
-        let scope_tx = ctx.scope()?;
-        let mut tx = state.db.begin_tenant(&scope_tx).await.ok()?;
-        let lock = sql::lock_user(&mut tx, found.user_id).await.ok()?;
-        let issued_at = sql::now(&mut tx).await.ok()?;
         let tokens = issue(
             &state.keys,
             &Issue {
@@ -120,6 +133,7 @@ pub async fn direct_login(
                 acr: None,
                 access_jti: tokens.access_jti,
                 access_expires_at: tokens.access_expires_at,
+                refresh: None,
             },
         )
         .await

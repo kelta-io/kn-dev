@@ -57,16 +57,66 @@ A renamed or removed test therefore fails the check until the map follows. A new
 a requirement joins its entry in the same PR; a slice that closes a `planned` entry replaces it
 with its tests.
 
-## Where it stands (09a build)
+## Session lifetimes and their risk analysis (V7.1.1–V7.1.3, V7.3.1, V7.3.2, V10.4.8)
+
+Spec p1/09b → Two lifetimes, P1 (Craig) and finding 19. Every sign-in has two lifetimes
+(`sessions.md`, `refresh.md`):
+
+| | Browser session (SSO at the issuer) | Grant (one client's refresh family) |
+|---|---|---|
+| Idle | `identity.session.idle-timeout-seconds`, 1800 s (30 min), read when the session is used | `identity.refresh.idle-timeout-seconds`, 2 592 000 s (30 days), per refresh token; each rotation starts a new window |
+| Absolute | `identity.session.max-age-seconds`, 28 800 s (8 h) from the sign-in | `identity.refresh.max-age-seconds`, 7 776 000 s (90 days) from the sign-in; no refresh extends it |
+
+- The values are platform settings with these seeded defaults
+  (`package/platform/setting-definitions.json`). A tenant may only shorten them, for every user
+  of the tenant, grant holders included: a tenant value above the platform's is refused, and
+  readers take the smaller value (finding 19).
+- **Risk analysis.** The browser session only spares the user the password form at the issuer,
+  and a stolen session cookie could start grants for any client, so it is short. The grant is
+  what keeps a user signed in to a client such as the SPA. Its defaults favor staying signed in:
+  a user active at least once in 30 days stays signed in for up to 90 days. Today's Kelta has the
+  same idle limit and no absolute limit. Compensating controls:
+  - every refresh token works once, and a reused one revokes its whole grant (V10.4.5);
+  - the SPA's refresh token lives only in an `HttpOnly`, `SameSite=Strict` cookie on the issuer's
+    `/oauth2/` path, and the token endpoint checks `Origin` (09b C19);
+  - a client with refresh tokens gets access tokens of at most 3600 s, and a revoked grant's
+    access tokens get `KN_REVOCATIONS` markers that the edge refuses (09b C10);
+  - end-session, a password change and a user's or tenant's status change end grants at once
+    (V7.4.1–V7.4.3).
+- **NIST SP 800-63B.** Phase 1 offers a password only (AAL1), and 800-63B asks for
+  reauthentication at AAL1 at least every 30 days of an extended session. The 90-day absolute
+  refresh limit exceeds that, on purpose: the product decision P1, the controls above, and the
+  tenant setting. A tenant held to 800-63B sets `identity.refresh.max-age-seconds` to 2 592 000
+  or less. MFA (AAL2) is Phase 5 (V6.3.3).
+- **Concurrent sessions (V7.1.2).** No limit. Each sign-in in a browser makes one browser
+  session (one `KN_IDENTITY_SESSIONS` entry) and each code redemption one grant. A user may hold
+  any number of each, so no maximum is reached and nothing happens at one. The bucket's size
+  (`kv.md`) bounds the total. End-session ends one browser's session and its grants; a password
+  change or a status change ends all of the user's. A page that lists and ends them is Phase 2
+  (V7.5.2, 09b P3).
+- **Relying parties (V7.1.3, V7.6.1).** kn-identity is the only identity provider. A grant
+  records the `sid` of the browser session it came from: ending that session (end-session)
+  revokes the grant, while a session that idles out ends only SSO and its grants run to their
+  own limits (09b Q1). A refreshed ID token keeps `sid` and `auth_time`. `prompt=login` and
+  `max_age` force a new sign-in.
+
+## Where it stands (09a and 09b builds)
 
 | | Count |
 |---|---|
 | Requirement ids | 205 (12 chapters, 58 sections) |
-| Held by tests (116 in-repo, 127 distinct tests; 1 by kn-dev's CI SQL guard only) | 117 |
+| Held by tests (126 in-repo, 191 distinct tests; 1 by kn-dev's CI SQL guard only) | 127 |
 | Held by files only (documentation requirements, lints, ban list) | 20 |
-| Planned only, nothing holds them yet | 40 |
+| Planned only, nothing holds them yet | 30 |
 | Not applicable | 28 |
-| Entries with a `planned` part: slice 09b 16, slice 10 2, Phase 2 5, Phase 3 3, Phase 5 26, `Unscheduled` 12 | 64 |
+| Entries with a `planned` part: slice 10 2, slice 11 1, Phase 2 5, Phase 3 3, Phase 5 26, `Unscheduled` 12 | 49 |
+
+Slice 09b closed its 13 planned entries: V6.2.2, V6.2.3, V6.4.1, V7.1.1–V7.1.3, V7.3.1,
+V7.4.1, V7.4.3, V7.5.1, V7.6.1, V10.6.2 and V14.3.1, and added its tests to V7.3.2, V7.4.2,
+V10.4.5 and V10.4.8. V14.3.1 keeps a slice 11 part: kn-shell clears what it keeps in the
+browser. Spec 09b P3 defers three to Phase 2: an administrator ending a user's or everyone's
+sessions (V7.4.5), a user listing and ending their sessions (V7.5.2), and a user revoking a
+client's grants (V10.4.9). Each entry names what holds the ground meanwhile.
 
 The `Unscheduled` gaps: nosniff on JSON answers and redirects (V3.2.1, V3.4.4); a sign-in leaves
 the browser's previous session valid until its TTL (V7.2.4); userinfo does not check `nbf`

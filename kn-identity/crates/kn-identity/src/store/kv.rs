@@ -1,6 +1,7 @@
-//! The NATS KV buckets (spec p1/09a → Storage): `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES` and
-//! `KN_IDENTITY_SESSIONS`, one bucket per kind of state, so a flood of anonymous authorization
-//! requests fills only the pending bucket (finding 6).
+//! The NATS KV buckets (spec p1/09a → Storage, spec p1/09b → Storage): `KN_IDENTITY_PENDING`,
+//! `KN_IDENTITY_CODES`, `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS`, one bucket per kind of
+//! state, so a flood of anonymous authorization requests fills only the pending bucket
+//! (finding 6).
 //!
 //! Rules for every call (findings 6 and 7):
 //!
@@ -18,16 +19,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use async_nats::jetstream::consumer::{DeliverPolicy, ReplayPolicy, push};
 use async_nats::jetstream::context::PublishErrorKind;
 use async_nats::jetstream::kv::{self, Operation};
 use async_nats::jetstream::{self, stream::StorageType};
 use bytes::Bytes;
+use futures::StreamExt as _;
 use futures::future::BoxFuture;
 use jiff::Timestamp;
 use kn_config::Live;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::OnceCell;
+
+use crate::store::sql::UserLock;
 
 /// How long a purge marker stays (the bucket's `max_age` bounds it anyway).
 pub const MARKER_TTL: Duration = Duration::from_secs(60);
@@ -41,11 +46,13 @@ pub enum Bucket {
     Codes,
     /// Browser sessions.
     Sessions,
+    /// Forced password-change tickets (spec p1/09b → Forced change at sign-in).
+    Tickets,
 }
 
 impl Bucket {
     /// Every bucket, in provisioning order.
-    pub const ALL: [Self; 3] = [Self::Pending, Self::Codes, Self::Sessions];
+    pub const ALL: [Self; 4] = [Self::Pending, Self::Codes, Self::Sessions, Self::Tickets];
 
     /// The bucket name.
     pub fn name(self) -> &'static str {
@@ -53,6 +60,7 @@ impl Bucket {
             Self::Pending => "KN_IDENTITY_PENDING",
             Self::Codes => "KN_IDENTITY_CODES",
             Self::Sessions => "KN_IDENTITY_SESSIONS",
+            Self::Tickets => "KN_IDENTITY_TICKETS",
         }
     }
 
@@ -64,7 +72,7 @@ impl Bucket {
     /// The bucket's `max_age`: the largest TTL its settings allow.
     pub fn max_age(self) -> Duration {
         Duration::from_secs(match self {
-            Self::Pending => 3_600,
+            Self::Pending | Self::Tickets => 3_600,
             Self::Codes => 86_400,
             Self::Sessions => 2_592_000,
         })
@@ -78,7 +86,7 @@ impl Bucket {
     /// The seeded `max_bytes`.
     pub fn default_max_bytes(self) -> u64 {
         match self {
-            Self::Pending | Self::Codes => 67_108_864,
+            Self::Pending | Self::Codes | Self::Tickets => 67_108_864,
             Self::Sessions => 268_435_456,
         }
     }
@@ -150,6 +158,41 @@ pub trait Kv: Send + Sync + 'static {
     /// Purges `key` at `revision` (any revision when `None`), leaving a marker for
     /// [`MARKER_TTL`]; [`KvError::Conflict`] when the revision changed.
     fn purge<'a>(&'a self, bucket: Bucket, key: &'a str, revision: Option<u64>) -> BoxFuture<'a, Result<(), KvError>>;
+    /// The live keys under `filter` (a NATS subject filter relative to the bucket, such as
+    /// `u.<tenantId>.<userId>.>`): a headers-only listing, no value read (spec p1/09b →
+    /// Listing), bounded as `listing` says. A deleted or purged key is not listed.
+    fn keys<'a>(
+        &'a self,
+        bucket: Bucket,
+        filter: &'a str,
+        listing: Listing,
+    ) -> BoxFuture<'a, Result<Vec<String>, KvError>>;
+}
+
+/// The bound of a tenant-wide key listing when `identity.kv.timeout-ms` is shorter: one listing
+/// of `u.<tenantId>.>` reads every session key of a tenant, which a per-call KV bound would cut
+/// short on a large tenant (review finding 1, `sessions.md` → Listing). It stays under the
+/// sweep consumers' 30 s `ack_wait`.
+pub const TENANT_LISTING_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// What a key listing covers, which sets its bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listing {
+    /// One user's keys: `identity.kv.timeout-ms`, as every other call.
+    User,
+    /// A whole tenant's keys (the sweeps): [`TENANT_LISTING_TIMEOUT`], or
+    /// `identity.kv.timeout-ms` when that is longer.
+    Tenant,
+}
+
+impl Listing {
+    /// The bound of this listing when every other KV call has `call`.
+    pub fn bound(self, call: Duration) -> Duration {
+        match self {
+            Self::User => call,
+            Self::Tenant => call.max(TENANT_LISTING_TIMEOUT),
+        }
+    }
 }
 
 /// A value with its own expiry.
@@ -243,15 +286,53 @@ impl KvStore {
         self.kv.update(bucket, key, bytes, revision, ttl).await
     }
 
-    /// Takes `key` at `revision` (single use).
+    /// Takes `key` at `revision` (single use). Never a session: see [`KvStore::remove`].
     pub async fn take(&self, bucket: Bucket, key: &str, revision: u64) -> Result<(), KvError> {
+        refuse_sessions(bucket)?;
         self.kv.purge(bucket, key, Some(revision)).await
     }
 
-    /// Removes `key` whatever its revision.
+    /// Removes `key` whatever its revision. Never a session: a session ends only through
+    /// [`crate::session::purge`], under its user's lock (`locking.md`), so `Bucket::Sessions`
+    /// is refused here.
     pub async fn remove(&self, bucket: Bucket, key: &str) -> Result<(), KvError> {
+        refuse_sessions(bucket)?;
         self.kv.purge(bucket, key, None).await
     }
+
+    /// Purges the session `key` whatever its revision. The `&UserLock` proves the user lock is
+    /// held; [`crate::session::purge`], its one caller, checks the lock is the transaction's and
+    /// the key the locked user's.
+    pub(crate) async fn purge_session(&self, _lock: &UserLock, key: &str) -> Result<(), KvError> {
+        self.kv.purge(Bucket::Sessions, key, None).await
+    }
+
+    /// The live keys of `bucket` under `filter` (headers only): one user's keys, bounded by
+    /// `identity.kv.timeout-ms`.
+    pub async fn keys(&self, bucket: Bucket, filter: &str) -> Result<Vec<String>, KvError> {
+        self.kv.keys(bucket, filter, Listing::User).await
+    }
+
+    /// The live keys of `bucket` under a tenant-wide `filter` (headers only), bounded by
+    /// [`Listing::Tenant`].
+    pub async fn tenant_keys(&self, bucket: Bucket, filter: &str) -> Result<Vec<String>, KvError> {
+        self.kv.keys(bucket, filter, Listing::Tenant).await
+    }
+}
+
+/// A session is purged only under its user's lock ([`KvStore::purge_session`]): the generic
+/// removals refuse its bucket, so a path without the lock fails closed.
+fn refuse_sessions(bucket: Bucket) -> Result<(), KvError> {
+    if bucket == Bucket::Sessions {
+        tracing::error!(
+            bucket = bucket.name(),
+            "a session removal without the user lock was refused"
+        );
+        return Err(KvError::Unavailable(
+            "a session is purged only under its user lock".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// The NATS implementation: one `async-nats` KV store per bucket, every call bounded by
@@ -286,7 +367,14 @@ impl NatsKv {
     where
         F: Future<Output = Result<T, KvError>>,
     {
-        tokio::time::timeout(self.timeout.get(), work)
+        Self::within(self.timeout.get(), work).await
+    }
+
+    async fn within<T, F>(bound: Duration, work: F) -> Result<T, KvError>
+    where
+        F: Future<Output = Result<T, KvError>>,
+    {
+        tokio::time::timeout(bound, work)
             .await
             .unwrap_or_else(|_| Err(KvError::Unavailable("timed out".to_owned())))
     }
@@ -395,6 +483,57 @@ impl Kv for NatsKv {
                 .map(drop)
         }))
     }
+
+    fn keys<'a>(
+        &'a self,
+        bucket: Bucket,
+        filter: &'a str,
+        listing: Listing,
+    ) -> BoxFuture<'a, Result<Vec<String>, KvError>> {
+        let bound = listing.bound(self.timeout.get());
+        Box::pin(Self::within(bound, async move {
+            let stream = self
+                .jetstream
+                .get_stream(format!("KV_{}", bucket.name()))
+                .await
+                .map_err(unavailable)?;
+            let prefix = format!("$KV.{}.", bucket.name());
+            // An ordered, headers-only push consumer over the last message of each subject: the
+            // keys without their values (spike h decision 4).
+            let consumer = stream
+                .create_consumer(push::OrderedConfig {
+                    deliver_subject: self.jetstream.client().new_inbox(),
+                    description: Some("kn-identity key listing".to_owned()),
+                    filter_subject: format!("{prefix}{filter}"),
+                    headers_only: true,
+                    replay_policy: ReplayPolicy::Instant,
+                    deliver_policy: DeliverPolicy::LastPerSubject,
+                    ..Default::default()
+                })
+                .await
+                .map_err(unavailable)?;
+            if consumer.cached_info().num_pending == 0 {
+                return Ok(Vec::new());
+            }
+            let mut messages = consumer.messages().await.map_err(unavailable)?;
+            let mut keys = Vec::new();
+            while let Some(message) = messages.next().await {
+                let message = message.map_err(unavailable)?;
+                let pending = message.info().map_err(unavailable)?.pending;
+                let ended = message
+                    .headers
+                    .as_ref()
+                    .is_some_and(|h| h.get("KV-Operation").is_some() || h.get("Nats-Marker-Reason").is_some());
+                if !ended && let Some(key) = message.subject.strip_prefix(prefix.as_str()) {
+                    keys.push(key.to_owned());
+                }
+                if pending == 0 {
+                    break;
+                }
+            }
+            Ok(keys)
+        }))
+    }
 }
 
 /// Creates or updates every bucket with its `max_bytes` (the `kn migrate` step).
@@ -420,6 +559,7 @@ pub struct MemoryKv {
     entries: Mutex<MemoryEntries>,
     sequence: AtomicU64,
     fail: std::sync::atomic::AtomicBool,
+    fail_purges: std::sync::atomic::AtomicBool,
     /// Every call made, as `(operation, bucket, revision, ttl)`.
     calls: Mutex<Vec<MemoryCall>>,
 }
@@ -433,6 +573,11 @@ impl MemoryKv {
     /// Makes every later call fail (or succeed again).
     pub fn set_failing(&self, fail: bool) {
         self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    /// Makes every later purge fail (or succeed again); other calls are unchanged.
+    pub fn set_failing_purges(&self, fail: bool) {
+        self.fail_purges.store(fail, Ordering::SeqCst);
     }
 
     /// The calls made so far.
@@ -467,7 +612,7 @@ impl MemoryKv {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((op, bucket, revision, ttl));
-        if self.fail.load(Ordering::SeqCst) {
+        if self.fail.load(Ordering::SeqCst) || (op == "purge" && self.fail_purges.load(Ordering::SeqCst)) {
             Err(KvError::Unavailable("failing".to_owned()))
         } else {
             Ok(())
@@ -555,6 +700,41 @@ impl Kv for MemoryKv {
             Ok(())
         })
     }
+
+    fn keys<'a>(
+        &'a self,
+        bucket: Bucket,
+        filter: &'a str,
+        _listing: Listing,
+    ) -> BoxFuture<'a, Result<Vec<String>, KvError>> {
+        Box::pin(async move {
+            self.record("keys", bucket, None, None)?;
+            let now = tokio::time::Instant::now();
+            let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut keys: Vec<String> = entries
+                .iter()
+                .filter(|((b, key), (_, _, until))| *b == bucket && *until > now && subject_matches(filter, key))
+                .map(|((_, key), _)| key.clone())
+                .collect();
+            keys.sort();
+            Ok(keys)
+        })
+    }
+}
+
+/// Whether the NATS subject filter `filter` (`*` one token, a final `>` one or more) matches
+/// `subject`.
+pub fn subject_matches(filter: &str, subject: &str) -> bool {
+    let mut tokens = subject.split('.');
+    for part in filter.split('.') {
+        match (part, tokens.next()) {
+            (">", Some(_)) => return true,
+            ("*", Some(_)) => {}
+            (expected, Some(token)) if expected == token => {}
+            _ => return false,
+        }
+    }
+    tokens.next().is_none()
 }
 
 #[cfg(test)]
@@ -582,6 +762,18 @@ mod tests {
         Timestamp::now() + jiff::SignedDuration::from_secs(secs)
     }
 
+    /// The listing's filter (spec p1/09b → Listing): `*` is one token, a final `>` one or more.
+    #[test]
+    fn subject_filters() {
+        assert!(subject_matches("u.t.a.>", "u.t.a.h1"));
+        assert!(!subject_matches("u.t.a.>", "u.t.a"));
+        assert!(!subject_matches("u.t.a.>", "u.t.ab.h1"));
+        assert!(subject_matches("u.t.>", "u.t.a.h1"));
+        assert!(subject_matches("u.*.a.h1", "u.t.a.h1"));
+        assert!(!subject_matches("u.t.a.h1", "u.t.a.h1.x"));
+        assert!(subject_matches("u.t.a.h1", "u.t.a.h1"));
+    }
+
     #[test]
     fn bucket_slugs_and_keys() {
         assert_eq!(Bucket::Pending.slug(), "kn-identity-pending");
@@ -594,6 +786,13 @@ mod tests {
         assert_eq!(config.max_age, Duration::from_secs(86_400));
         assert_eq!(config.max_bytes, 1_048_576);
         assert!(config.limit_markers.is_some());
+        assert_eq!(Bucket::Tickets.name(), "KN_IDENTITY_TICKETS");
+        assert_eq!(
+            Bucket::Tickets.max_bytes_key(),
+            "identity.stream.kn-identity-tickets.max-bytes"
+        );
+        assert_eq!(Bucket::Tickets.max_age(), Duration::from_secs(3_600));
+        assert_eq!(Bucket::Tickets.default_max_bytes(), 67_108_864);
     }
 
     #[tokio::test]
@@ -723,6 +922,36 @@ mod tests {
             kv.read::<V>(Bucket::Sessions, "u.a", Timestamp::now()).await,
             Err(KvError::Unavailable(_))
         ));
+    }
+
+    /// Review finding 1: a tenant-wide listing gets its own, longer bound; one user's listing
+    /// keeps the per-call bound.
+    #[test]
+    fn tenant_listing_has_its_own_bound() {
+        let call = Duration::from_millis(1000);
+        assert_eq!(Listing::User.bound(call), call);
+        assert_eq!(Listing::Tenant.bound(call), TENANT_LISTING_TIMEOUT);
+        assert!(TENANT_LISTING_TIMEOUT > call);
+        let long = Duration::from_secs(60);
+        assert_eq!(Listing::Tenant.bound(long), long, "never shorter than a call");
+    }
+
+    /// Spec 09b → Ending (`locking.md`): the generic removals refuse a session, which ends only
+    /// through `session::purge` under its user lock; nothing reaches KV.
+    #[tokio::test]
+    async fn session_is_never_removed_without_the_user_lock() {
+        let mem = Arc::new(MemoryKv::new());
+        let kv = KvStore::new(mem.clone());
+        assert!(matches!(
+            kv.remove(Bucket::Sessions, "u.a").await,
+            Err(KvError::Unavailable(_))
+        ));
+        assert!(matches!(
+            kv.take(Bucket::Sessions, "u.a", 1).await,
+            Err(KvError::Unavailable(_))
+        ));
+        assert!(mem.calls().is_empty());
+        kv.remove(Bucket::Pending, "p.a").await.unwrap();
     }
 
     #[tokio::test]

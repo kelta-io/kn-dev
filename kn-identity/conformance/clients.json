@@ -9,7 +9,10 @@
     "scopes": ["openid", "profile", "email"],
     "requirePkce": false,
     "accessTokenTtlSeconds": 300,
-    "idTokenTtlSeconds": 300
+    "idTokenTtlSeconds": 300,
+    "refreshTokens": true,
+    "postLogoutRedirectRule": "exact",
+    "postLogoutRedirectUris": ["https://suite.conformance.test:8443/test/a/kn-identity/post_logout_redirect"]
   },
   {
     "clientId": "conformance-2",
@@ -21,6 +24,9 @@
     "scopes": ["openid", "profile", "email"],
     "requirePkce": false,
     "accessTokenTtlSeconds": 300,
-    "idTokenTtlSeconds": 300
+    "idTokenTtlSeconds": 300,
+    "refreshTokens": true,
+    "postLogoutRedirectRule": "exact",
+    "postLogoutRedirectUris": ["https://suite.conformance.test:8443/test/a/kn-identity/post_logout_redirect"]
   }
 ]

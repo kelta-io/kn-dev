@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the OpenID Foundation conformance suite against one tenant issuer of kn-identity (spec
-# p1/09a Q2): the Basic OP plan (discovery, static clients) and the Config OP plan. Gate: the
-# basic plan has no FAILURE and no WARNING condition (REVIEW passes, a SKIPPED module must be in
+# p1/09a Q2, p1/09b Q17): the Basic OP plan (discovery, static clients), the RP-Initiated Logout
+# OP plan (code flow, static clients) and the Config OP plan. Gate: the basic and logout plans
+# have no FAILURE and no WARNING condition (REVIEW passes, a SKIPPED module must be in
 # expected-skips.json), and every config module PASSED (summarize.py).
 #
 #   conformance/run.sh <kn-identity-conformance binary> <output dir>
@@ -34,7 +35,8 @@ out=$(realpath "$2")
 [ -x "$bin" ] || { echo "not an executable: $bin" >&2; exit 2; }
 
 # The names the containers know each other by (RFC 2606 .test: never real hosts), the tenant and
-# its admin. clients.json's redirect URIs use the suite's host; plan-config.json the issuer.
+# its admin. clients.json's redirect and post-logout URIs use the suite's host; plan-config.json
+# the issuer.
 SUITE_HOST=suite.conformance.test
 OP_HOST=op.conformance.test
 SLUG=conformance
@@ -43,6 +45,7 @@ ISSUER_BASE="https://$OP_HOST:8443"
 ISSUER="$ISSUER_BASE/$SLUG"
 SUITE="https://$SUITE_HOST:8443"
 BASIC_PLAN='oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=static_client]'
+LOGOUT_PLAN='oidcc-rp-initiated-logout-certification-test-plan[response_type=code][client_registration=static_client]'
 CONFIG_PLAN='oidcc-config-certification-test-plan'
 LABEL=kn-identity-conformance.expires
 LIFETIME_SECONDS=7200
@@ -129,7 +132,11 @@ wait_for() { # wait_for <seconds> <description> <command>...
 db_password=$(rand_hex 16)
 hash_key=$(rand_b64url 32)
 admin_password=$(rand_hex 20)
-for v in "$db_password" "$hash_key" "$admin_password"; do mask "$v"; secrets+=("$v"); done
+# kn bootstrap flags admin_password (spec p1/09b R14); the first sign-in replaces it with this one.
+admin_new_password=$(rand_hex 20)
+for v in "$db_password" "$hash_key" "$admin_password" "$admin_new_password"; do
+  mask "$v"; secrets+=("$v")
+done
 save_scrub_list
 
 step "network $id"
@@ -231,28 +238,15 @@ git -c init.defaultBranch=main init -q "$work/suite"
 git -C "$work/suite" fetch -q --depth 1 --filter=blob:none "$SUITE_GIT" "$SUITE_COMMIT"
 git -C "$work/suite" -c advice.detachedHead=false checkout -q FETCH_HEAD -- scripts
 [ "$(git -C "$work/suite" rev-parse FETCH_HEAD)" = "$SUITE_COMMIT" ]
-python3 -I - "$here/plan-config.json" "$work/plan.json" "$ISSUER" "$ADMIN_EMAIL" \
-  "$admin_password" "$client1" "$client2" <<'PY'
-import json, sys
-template, out, issuer, email, password, c1, c2 = sys.argv[1:8]
-text = open(template).read()
-for k, v in (("@ISSUER@", issuer), ("@ADMIN_EMAIL@", email), ("@ADMIN_PASSWORD@", password),
-             ("@CLIENT_1_SECRET@", c1), ("@CLIENT_2_SECRET@", c2)):
-    text = text.replace(k, v)
-assert "@" not in text.replace(email, ""), "a placeholder is left"
-json.loads(text)
-open(out, "w").write(text)
-PY
 docker create --name "$id-runner" --network "$id" --label "$LABEL=$expires" \
   -e CONFORMANCE_SERVER="$SUITE/" -e CONFORMANCE_SERVER_MTLS="https://$SUITE_HOST:8444/" \
   -e CONFORMANCE_DEV_MODE=1 -w /scripts --entrypoint sleep "$RUNNER_IMAGE" "$LIFETIME_SECONDS" > /dev/null
 docker cp "$work/suite/scripts/." "$id-runner:/scripts" > /dev/null
 docker start "$id-runner" > /dev/null
 docker exec "$id-runner" mkdir -p /cfg /export
-for f in "$work/plan.json" "$here/expected-skips.json" "$here/summarize.py"; do
+for f in "$here/expected-skips.json" "$here/summarize.py" "$here/first_sign_in.py"; do
   docker cp "$f" "$id-runner:/cfg/" > /dev/null
 done
-rm -f "$work/plan.json"
 # shellcheck disable=SC2086 # RUNNER_PACKAGES is a list
 timeout 300 docker exec "$id-runner" pip install --no-cache-dir --disable-pip-version-check -q $RUNNER_PACKAGES
 
@@ -271,6 +265,46 @@ except urllib.error.HTTPError as e:
 }
 wait_for 180 "the suite" probe "$SUITE/api/runner/available"
 wait_for 120 "kn-identity's discovery" probe "$ISSUER/.well-known/openid-configuration"
+
+# --- The bootstrap admin's first sign-in -----------------------------------------------------
+# kn bootstrap flags its password (force_change, spec p1/09b R14), so the first sign-in shows
+# the change form instead of finishing at the client. first_sign_in.py does that sign-in once,
+# from the runner, and sets admin_new_password; the plans' browser signs in with it. The
+# passwords reach the runner only through a 0600 env file.
+step "first sign-in: the bootstrap admin replaces the bootstrap password"
+printf 'FIRST_PASSWORD=%s\nNEW_PASSWORD=%s\n' "$admin_password" "$admin_new_password" > "$work/first.env"
+set +e
+timeout 120 docker exec --env-file "$work/first.env" "$id-runner" python3 -I /cfg/first_sign_in.py \
+  "$ISSUER" conformance-1 "$SUITE/test/a/kn-identity/callback" "$ADMIN_EMAIL" >> "$out/first-sign-in.log" 2>&1
+first_status=$?
+set -e
+rm -f "$work/first.env"
+case $first_status in
+  0) signin_password=$admin_new_password ;;
+  3) signin_password=$admin_password ;;
+  *)
+    scrub "$out/first-sign-in.log"
+    cat "$out/first-sign-in.log" >&2
+    echo "::error::the bootstrap admin's first sign-in failed" >&2
+    exit 1
+    ;;
+esac
+
+# The plans' configuration: the suite's template with this run's values, only in the runner.
+python3 -I - "$here/plan-config.json" "$work/plan.json" "$ISSUER" "$ADMIN_EMAIL" \
+  "$signin_password" "$client1" "$client2" <<'PY'
+import json, sys
+template, out, issuer, email, password, c1, c2 = sys.argv[1:8]
+text = open(template).read()
+for k, v in (("@ISSUER@", issuer), ("@ADMIN_EMAIL@", email), ("@ADMIN_PASSWORD@", password),
+             ("@CLIENT_1_SECRET@", c1), ("@CLIENT_2_SECRET@", c2)):
+    text = text.replace(k, v)
+assert "@" not in text.replace(email, ""), "a placeholder is left"
+json.loads(text)
+open(out, "w").write(text)
+PY
+docker cp "$work/plan.json" "$id-runner:/cfg/" > /dev/null
+rm -f "$work/plan.json"
 
 # --- The plans -------------------------------------------------------------------------------
 gate=0
@@ -295,6 +329,7 @@ run_plan() { # run_plan <kind> <plan>
   docker cp "$id-runner:/export/$kind-summary.json" "$out/$kind-summary.json" > /dev/null 2>&1 || gate=1
 }
 run_plan basic "$BASIC_PLAN"
+run_plan logout "$LOGOUT_PLAN"
 run_plan config "$CONFIG_PLAN"
 
 if [ "$gate" -ne 0 ]; then

@@ -744,11 +744,23 @@
     },
     {
       "id": "V6.2.2",
-      "planned": "Slice p1/09b: self-service change, POST I/auth/password/change (09b C15)."
+      "tests": [
+        "kn-identity::it::password::grant_holder_changes_own",
+        "kn-identity::it::password::caller_grant_survives_every_session_ends",
+        "kn-identity::it::password::concurrent_changes_one_wins",
+        "kn-identity::password::change::tests::body_parsing"
+      ],
+      "note": "POST I/auth/password/change with the user's bearer access token (09b C15); kn-shell's account page calls it (09b P2). A flagged credential is changed at sign-in instead (V6.4.1)."
     },
     {
       "id": "V6.2.3",
-      "planned": "Slice p1/09b: the change needs the current and the new password (09b C15)."
+      "tests": [
+        "kn-identity::password::change::tests::body_parsing",
+        "kn-identity::it::password::locked_and_missing_look_like_wrong",
+        "kn-identity::it::password::equal_work",
+        "kn-identity::it::password::guard_miss_rerenders_and_counts_nothing"
+      ],
+      "note": "currentPassword and newPassword are both required; a wrong current password is 400 CURRENT_PASSWORD_INVALID and counts toward lockout, as at sign-in. The forced-change form asks for both too (09b C15, C16)."
     },
     {
       "id": "V6.2.4",
@@ -756,7 +768,7 @@
         "kn-identity::password::policy::tests::bundled_list_has_at_least_10000_entries",
         "kn-identity::password::policy::tests::dictionary_is_a_whole_value_match"
       ],
-      "note": "Checked wherever a password is set: claim redemption and kn bootstrap (09b adds the change)."
+      "note": "Checked wherever a password is set: claim redemption, kn bootstrap, and the self-service and forced change (password::policy::violations)."
     },
     {
       "id": "V6.2.5",
@@ -866,10 +878,13 @@
         "kn-identity::it::expired_link_is_refused",
         "kn-identity::it::claim_link_mint_redeem_once",
         "kn-identity-admin::bootstrap::tests::the_bootstrap_link_expires_within_the_bootstrap_ttl",
-        "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change"
+        "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change",
+        "kn-identity::it::password::ticket_is_single_use",
+        "kn-identity::it::password::ticket_is_bound_to_the_browser",
+        "kn-identity::it::password::expired_ticket_restarts_the_request",
+        "kn-identity::it::password::direct_login_flagged_is_credentials_expired"
       ],
-      "planned": "Slice p1/09b: the forced change of kn bootstrap's password at first sign-in.",
-      "note": "kn-identity generates no initial password: a claim link (256 bits, expiring, single use) lets the user set one under the policy."
+      "note": "kn-identity generates no initial password: a claim link (256 bits, expiring, single use) lets the user set one under the policy. kn bootstrap's password is flagged (force_change): the first sign-in must replace it before any session or code, and direct login answers credentials_expired (09b R14, C16, C17)."
     },
     {
       "id": "V6.4.2",
@@ -942,21 +957,34 @@
     {
       "id": "V7.1.1",
       "files": [
-        ".claude/docs/kv.md"
+        ".claude/docs/asvs.md",
+        ".claude/docs/sessions.md",
+        ".claude/docs/refresh.md",
+        "crates/kn-identity/package/platform/setting-definitions.json"
       ],
-      "planned": "Slice p1/09b: the idle timeout (identity.session.idle-timeout-seconds) and the documented risk analysis of both limits (09b P1).",
-      "note": "09a: the absolute limit identity.session.max-age-seconds (default 28800 s)."
+      "note": "Browser session: idle 1800 s, absolute 28800 s; refresh family: idle 30 days, absolute 90 days (09b P1). The risk analysis and the deviation from NIST SP 800-63B are in .claude/docs/asvs.md, Session lifetimes."
     },
     {
       "id": "V7.1.2",
       "files": [
+        ".claude/docs/asvs.md",
+        ".claude/docs/sessions.md",
         ".claude/docs/kv.md"
       ],
-      "planned": "Slice p1/09b: document concurrent sessions. Today a user may hold any number, one KV entry each; listing and ending them is Phase 2 (09b P3)."
+      "note": "No limit: a user may hold any number of browser sessions (one KV entry each) and grants, so no maximum is ever reached (.claude/docs/asvs.md, Session lifetimes). Listing and ending them from a page is Phase 2 (V7.5.2)."
     },
     {
       "id": "V7.1.3",
-      "planned": "Slice p1/09b: sign-out (RP-initiated logout) and how the browser session and the grants end together (09b Q1)."
+      "tests": [
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::sessions::idle_expiry_keeps_the_grants"
+      ],
+      "files": [
+        ".claude/docs/asvs.md",
+        ".claude/docs/sessions.md",
+        ".claude/docs/refresh.md"
+      ],
+      "note": "kn-identity is the one IdP; its relying parties hold grants. The two lifetimes and how end-session, password change and status changes end both are documented (09b Q1)."
     },
     {
       "id": "V7.2.1",
@@ -991,23 +1019,57 @@
     },
     {
       "id": "V7.3.1",
-      "planned": "Slice p1/09b: idle timeout with a throttled touch (09b C14)."
+      "tests": [
+        "kn-identity::session::tests::idle_session_is_no_session",
+        "kn-identity::session::tests::touch_is_throttled_to_a_tenth_of_idle",
+        "kn-identity::session::tests::idle_limit_is_read_at_use",
+        "kn-identity::it::sessions::idle_limit_is_read_at_use",
+        "kn-identity::it::sessions::refresh_never_touches",
+        "kn-identity::oidc::refresh::tests::rotation_starts_a_new_idle_window",
+        "kn-identity::it::refresh::rotation_starts_a_new_idle_window",
+        "kn-identity::it::refresh::idle_expired_token_is_invalid_grant",
+        "kn-identity::settings::tests::seeded_refresh_lifetimes",
+        "kn-identity::settings::tests::tenant_lifetime_above_platform_is_refused",
+        "kn-identity::settings::tests::reader_takes_the_smaller_value"
+      ],
+      "files": [
+        ".claude/docs/asvs.md"
+      ],
+      "note": "Both lifetimes (09b P1, finding 19): the browser session's identity.session.idle-timeout-seconds (1800 s, read at use, touched only by the authorization endpoint) and the refresh family's identity.refresh.idle-timeout-seconds (30 days, per token). A tenant may only shorten either. Risk analysis: .claude/docs/asvs.md, Session lifetimes."
     },
     {
       "id": "V7.3.2",
       "tests": [
         "kn-identity::session::tests::max_age_is_absolute",
+        "kn-identity::session::tests::touch_never_passes_max_age",
         "kn-identity::settings::tests::tenant_session_max_age_above_platform_is_refused",
-        "kn-identity::store::kv::tests::expired_but_present_entry_is_refused"
-      ]
+        "kn-identity::store::kv::tests::expired_but_present_entry_is_refused",
+        "kn-identity::oidc::refresh::tests::absolute_limit_bounds_every_rotation",
+        "kn-identity::it::refresh::family_end_bounds_every_stored_token",
+        "kn-identity::settings::tests::seeded_refresh_lifetimes",
+        "kn-identity::settings::tests::tenant_lifetime_above_platform_is_refused",
+        "kn-identity::settings::tests::grant_holder_cannot_lengthen_either",
+        "kn-identity::settings::tests::reader_takes_the_smaller_value"
+      ],
+      "files": [
+        ".claude/docs/asvs.md"
+      ],
+      "note": "Both lifetimes (09b P1, finding 19): the browser session's identity.session.max-age-seconds (28800 s) and the refresh family's identity.refresh.max-age-seconds (90 days from the sign-in; no refresh extends it). A tenant may only shorten either, grant holders included. Risk analysis: .claude/docs/asvs.md, Session lifetimes."
     },
     {
       "id": "V7.4.1",
       "tests": [
         "kn-identity::store::kv::tests::expired_but_present_entry_is_refused",
-        "kn-identity::it::code_from_a_purged_session_is_invalid_grant"
+        "kn-identity::it::code_from_a_purged_session_is_invalid_grant",
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant",
+        "kn-identity::it::logout::redemption_racing_sign_out_leaves_no_live_grant",
+        "kn-identity::it::logout::sign_out_wins_over_a_concurrent_touch",
+        "kn-identity::session::tests::touch_never_recreates_a_purged_session",
+        "kn-identity::it::revoke::revoking_an_access_token_ends_its_grant",
+        "kn-identity::it::revoke::markers_cover_every_live_access_token"
       ],
-      "planned": "Slice p1/09b: sign-out ends the session and its grants (09b C5)."
+      "note": "Ending a session purges its KV entry and revokes the grants issued in it, in one transaction under the user lock (09b C5). Access tokens are self-contained: a revoked grant's tokens are refused at userinfo, and each live one gets a KN_REVOCATIONS marker that kn-edge's revocation view refuses (09b C10, slice p1/10)."
     },
     {
       "id": "V7.4.2",
@@ -1015,13 +1077,23 @@
         "kn-identity::it::session_older_than_status_change_gets_no_code",
         "kn-identity::it::user_check_failure_at_redemption_purges_and_is_invalid_grant",
         "kn-identity::it::grant_older_than_status_change_is_401",
-        "kn-identity::oidc::authorize::tests::session_user_check"
+        "kn-identity::oidc::authorize::tests::session_user_check",
+        "kn-identity::it::sweeps::inval_for_inactive_user_ends_everything",
+        "kn-identity::it::sweeps::reactivated_before_the_event_still_ends_older_grants",
+        "kn-identity::it::sweeps::gap_sweep_catches_a_missed_deactivation",
+        "kn-identity::it::sweeps::tenant_sweep_is_idempotent",
+        "kn-identity::it::refresh::grant_older_than_status_change_is_revoked"
       ],
-      "note": "A user who leaves ACTIVE gets no code from an older session and no userinfo from an older grant."
+      "note": "A user or tenant that leaves ACTIVE loses every grant and browser session: the sweeps on kn.inval.principal.> and kn.config.tenants.>, the gap sweep for missed events, and the statusChangedAt rule at every use, so a reactivation revives nothing (09b R12, C12, C13)."
     },
     {
       "id": "V7.4.3",
-      "planned": "Slice p1/09b: password change and the other sessions (09b C15)."
+      "tests": [
+        "kn-identity::it::password::caller_grant_survives_every_session_ends",
+        "kn-identity::it::password::direct_login_grant_is_revoked",
+        "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant"
+      ],
+      "note": "Not an option but the rule: a password change, self-service or forced, revokes every other grant and ends every browser session; the caller's grant survives (09b C15, finding 13). kn-identity has no other authentication factor and no reset yet; Phase 5's reset and MFA (V6.4.3, V6.3.3) must do the same."
     },
     {
       "id": "V7.4.4",
@@ -1029,19 +1101,35 @@
     },
     {
       "id": "V7.4.5",
-      "planned": "Phase 2 (spec 09b P3). Meanwhile an admin ends a user's sessions by deactivating the user (V7.4.2)."
+      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): an administrator ends one user's sessions or everyone's (the revoke procedure's admin-reset reason). Meanwhile deactivating and reactivating a user ends all of their sessions and grants and revives nothing (V7.4.2, 09b C12)."
     },
     {
       "id": "V7.5.1",
-      "planned": "Slice p1/09b: password change needs the current password (09b C15). kn-identity changes no other account attribute; core owns them."
+      "tests": [
+        "kn-identity::password::change::tests::body_parsing",
+        "kn-identity::password::change::tests::cookie_is_not_a_credential",
+        "kn-identity::it::password::bearer_checks_match_userinfo",
+        "kn-identity::it::password::locked_and_missing_look_like_wrong"
+      ],
+      "note": "The only authentication attribute kn-identity changes is the password, and the change needs the current one besides the bearer token; the session cookie is not a credential (09b C15). kn-identity changes no other account attribute; core owns them."
     },
     {
       "id": "V7.5.2",
-      "planned": "Phase 2 (spec 09b P3): a user lists and ends their sessions."
+      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): a user lists their sessions (session::list) and ends any of them after re-entering the password. Meanwhile a password change ends every other session (V7.4.3)."
     },
     {
       "id": "V7.6.1",
-      "planned": "Slice p1/09b: RP and IdP session lifetimes and sign-out (09b Q1)."
+      "tests": [
+        "kn-identity::it::sessions::idle_expiry_keeps_the_grants",
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::refresh::refreshed_id_token_keeps_sid_and_auth_time_and_has_no_nonce",
+        "kn-identity::oidc::authorize::tests::prompt_values"
+      ],
+      "files": [
+        ".claude/docs/sessions.md",
+        ".claude/docs/asvs.md"
+      ],
+      "note": "The browser session (SSO) and each relying party's grant have separate limits (09b Q1): end-session ends both; a session that idles out ends SSO only and its grants run to their own limits; prompt=login and max_age force a new sign-in, and refreshed ID tokens keep the original auth_time."
     },
     {
       "id": "V7.6.2",
@@ -1176,9 +1264,10 @@
       "id": "V10.1.1",
       "tests": [
         "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served",
-        "kn-identity::oidc::authorize::tests::step_two_errors"
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::it::refresh::code_redemption_sets_the_cookie_and_leaves_the_token_out_of_the_body"
       ],
-      "note": "Code flow only: tokens are returned only to the client at the token endpoint, never in a URL; 09a issues no refresh token."
+      "note": "Code flow only: tokens are returned only to the client at the token endpoint, never in a URL. A cookie client's refresh token travels only in an HttpOnly, SameSite=Strict cookie on the issuer's /oauth2/ path (09b C19)."
     },
     {
       "id": "V10.1.2",
@@ -1251,14 +1340,21 @@
         "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served",
         "kn-identity::oidc::authorize::tests::step_two_errors",
         "kn-identity::it::direct_login_off_answers_404",
-        "kn-identity::direct::tests::needs_both_keys"
+        "kn-identity::direct::tests::needs_both_keys",
+        "kn-identity::oidc::refresh::tests::client_without_refresh_tokens_is_unauthorized_client"
       ],
-      "planned": "Slice p1/09b: the refresh_token grant, only for clients with refreshTokens.",
-      "note": "authorization_code only; response_type token is refused. Direct login, a password grant for test installs, needs a setting and a deployment variable (Q8)."
+      "note": "authorization_code, and refresh_token only for clients with refreshTokens (unauthorized_client otherwise); response_type token is refused. Direct login, a password grant for test installs, needs a setting and a deployment variable (Q8)."
     },
     {
       "id": "V10.4.5",
-      "planned": "Slice p1/09b: refresh rotation, a reuse revokes the family (09b C1). 09a issues no refresh token."
+      "tests": [
+        "kn-identity::it::refresh::concurrent_rotation_one_wins_the_other_is_reuse",
+        "kn-identity::it::refresh::reuse_marks_every_live_access_token",
+        "kn-identity::it::refresh::revoke_during_rotation_marks_the_new_token",
+        "kn-identity::it::refresh::code_reuse_revokes_refreshed_tokens_too",
+        "kn-identity::it::revoke::revoking_a_rotated_refresh_token_ends_the_live_family"
+      ],
+      "note": "Every refresh token works once: spending one issues the next generation; presenting a spent one revokes the whole grant (refresh-reuse) and marks its live access tokens (09b C1)."
     },
     {
       "id": "V10.4.6",
@@ -1280,11 +1376,21 @@
     },
     {
       "id": "V10.4.8",
-      "planned": "Slice p1/09b: refresh tokens get an absolute limit, identity.refresh.max-age-seconds (09b C3). 09a issues none."
+      "tests": [
+        "kn-identity::oidc::refresh::tests::absolute_limit_bounds_every_rotation",
+        "kn-identity::oidc::refresh::tests::limits_are_read_at_issue",
+        "kn-identity::it::refresh::family_end_bounds_every_stored_token",
+        "kn-identity::it::refresh::idle_expired_token_is_invalid_grant",
+        "kn-identity::it::refresh::tenant_value_applies_to_new_tokens_only",
+        "kn-identity::it::store::expires_at_covers_the_refresh_family",
+        "kn-identity::settings::tests::tenant_lifetime_above_platform_is_refused",
+        "kn-identity::settings::tests::reader_takes_the_smaller_value"
+      ],
+      "note": "identity.refresh.max-age-seconds (90 days) bounds the family from its first token, sliding or not; identity.refresh.idle-timeout-seconds (30 days) bounds each token. A tenant may only shorten either (09b C3, R6, P1, finding 19)."
     },
     {
       "id": "V10.4.9",
-      "planned": "Phase 2 (spec 09b P3): a user revokes a client's grants from kn-identity's interface."
+      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): a user revokes a client's grants from kn-identity's interface. Meanwhile a client revokes its own tokens at /oauth2/revoke (RFC 7009) and a password change revokes every other grant."
     },
     {
       "id": "V10.4.10",
@@ -1299,9 +1405,10 @@
     {
       "id": "V10.4.11",
       "tests": [
-        "kn-identity::oidc::authorize::tests::step_two_errors"
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::it::refresh::refresh_may_narrow_the_scope_never_widen_it"
       ],
-      "note": "A scope outside the client's scopes is invalid_scope."
+      "note": "A scope outside the client's scopes is invalid_scope; a refresh may narrow the grant's scope, never widen it (09b R15)."
     },
     {
       "id": "V10.5.1",
@@ -1334,9 +1441,15 @@
     {
       "id": "V10.6.2",
       "tests": [
-        "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served"
+        "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served",
+        "kn-identity::oidc::logout::tests::expired_hint_is_accepted",
+        "kn-identity::oidc::logout::tests::modified_hint_is_refused",
+        "kn-identity::oidc::logout::tests::access_token_hint_is_refused",
+        "kn-identity::oidc::logout::tests::errors_are_pages_never_redirects",
+        "kn-identity::oidc::logout::tests::cookie_session_of_another_user_is_kept",
+        "kn-identity::it::logout::another_users_hint_keeps_this_browsers_session"
       ],
-      "planned": "Slice p1/09b: RP-initiated logout validates id_token_hint or asks the user (09b). 09a has no logout endpoint."
+      "note": "end-session needs an id_token_hint signed with the tenant's keys (iss = I, not an access token); without a valid one it signs nobody out and shows an error page. A hint ends its own user's session only, and leaves another user's cookie alone (09b R10, C6, finding 12). The OpenID RP-Initiated Logout plan runs nightly (.claude/docs/conformance.md)."
     },
     {
       "id": "V10.7.1",
@@ -1603,7 +1716,16 @@
     },
     {
       "id": "V14.3.1",
-      "planned": "Slice p1/09b: sign-out clears the session cookie."
+      "tests": [
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::logout::end_session_clears_it_only_with_the_session_cookie",
+        "kn-identity::oidc::logout::tests::cookie_session_of_another_user_is_kept",
+        "kn-identity::it::refresh::reuse_clears_the_cookie",
+        "kn-identity::it::refresh::cleared_on_every_invalid_grant",
+        "kn-identity::it::revoke::revocation_reads_the_cookie_and_clears_it"
+      ],
+      "planned": "Slice p1/11: kn-shell clears what it keeps in the browser (tokens and data in memory or storage) when its session ends.",
+      "note": "kn-identity keeps only cookies in the browser: end-session clears the session cookie and the refresh cookie (Max-Age=0), and every invalid_grant and a revocation clear the refresh cookie (09b C7, C19)."
     },
     {
       "id": "V14.3.2",

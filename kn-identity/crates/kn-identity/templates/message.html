@@ -9,7 +9,7 @@
 <body>
 <main>
 <h1>{{ title }}</h1>
-<p id="error">{{ message }}</p>
+{% if info %}<p id="message">{{ message }}</p>{% else %}<p id="error">{{ message }}</p>{% endif %}
 {% if link %}<p><a href="{{ link }}">{{ link_text }}</a></p>{% endif %}
 </main>
 </body>

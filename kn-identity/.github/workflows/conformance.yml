@@ -1,10 +1,11 @@
 name: OpenID conformance
 
 # The OpenID Foundation conformance suite against one tenant issuer of kn-identity (spec p1/09a
-# Q2): the Basic OP plan and the Config OP plan, gated on no FAILURE and no WARNING (basic) and
-# PASSED (config). conformance/run.sh does the work on the node's Docker; this job builds the
-# harness (crates/kn-identity-conformance), runs the script and keeps its output as an artifact.
-# Nightly and on demand; .claude/docs/conformance.md has the design.
+# Q2, p1/09b Q17): the Basic OP, RP-Initiated Logout OP and Config OP plans, gated on no FAILURE
+# and no WARNING (basic, logout) and PASSED (config). conformance/run.sh does the work on the
+# node's Docker; this job builds the harness (crates/kn-identity-conformance), runs the script
+# and keeps its output as an artifact. Nightly and on demand; .claude/docs/conformance.md has the
+# design.
 
 on:
   workflow_dispatch:
@@ -26,7 +27,7 @@ env:
 
 jobs:
   conformance:
-    name: Basic and Config OP plans
+    name: Basic, RP-Initiated Logout and Config OP plans
     runs-on: kn-runner
     timeout-minutes: 75
     steps:

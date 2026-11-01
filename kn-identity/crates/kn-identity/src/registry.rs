@@ -135,6 +135,14 @@ impl Tenants {
         self.snapshot()?.by_id.get(&id).cloned()
     }
 
+    /// Every tenant of the registry, whatever its status (the gap sweep, spec 09b → Missed
+    /// events).
+    pub fn all(&self) -> Vec<TenantDoc> {
+        self.snapshot()
+            .map(|s| s.by_id.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Every routable tenant (the claim-link sweep).
     pub fn routable(&self) -> Vec<TenantDoc> {
         self.snapshot()

@@ -11,7 +11,8 @@
 
 use kn_service::{RouteEntry, Routes};
 
-use crate::oidc::{authorize, signin, token, userinfo};
+use crate::oidc::{authorize, logout, revocation, signin, token, userinfo};
+use crate::password::{change, forced};
 use crate::web::AppState;
 use crate::{claim, direct, oidc};
 
@@ -24,10 +25,15 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/oauth2/authorize", authorize::post)
         .get("/{slug}/login", signin::page)
         .post("/{slug}/login", signin::submit)
+        .post("/{slug}/change-password", forced::submit)
         .post("/{slug}/oauth2/token", token::token)
+        .post("/{slug}/oauth2/revoke", revocation::revoke)
+        .get("/{slug}/connect/logout", logout::get)
+        .post("/{slug}/connect/logout", logout::post)
         .get("/{slug}/userinfo", userinfo::userinfo)
         .post("/{slug}/userinfo", userinfo::userinfo)
         .post("/{slug}/auth/direct-login", direct::direct_login)
+        .post("/{slug}/auth/password/change", change::change)
         .get("/{slug}/claim", claim::page)
         .post("/{slug}/claim", claim::redeem)
         .post("/{slug}/claim-links", claim::mint_route)

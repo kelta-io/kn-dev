@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
@@ -38,7 +38,9 @@ pub(crate) struct StubCore {
     tenants: Mutex<HashMap<Uuid, TenantDoc>>,
     principals: Mutex<HashMap<(Uuid, Uuid), Principal>>,
     failing: Mutex<bool>,
+    failing_principals: Mutex<HashSet<Uuid>>,
     logins: Mutex<Vec<(Uuid, Uuid)>>,
+    lookups: Mutex<HashMap<(Uuid, String), Option<Uuid>>>,
 }
 
 impl StubCore {
@@ -116,6 +118,25 @@ impl StubCore {
         *self.failing.lock().unwrap() = failing;
     }
 
+    /// Makes the principal read of `user` alone fail as unavailable.
+    pub(crate) fn fail_principal(&self, user: Uuid) {
+        self.failing_principals.lock().unwrap().insert(user);
+    }
+
+    /// Removes a principal: core answers `404` for it from now on.
+    pub(crate) fn remove_principal(&self, tenant: Uuid, user: Uuid) {
+        self.principals.lock().unwrap().remove(&(tenant, user));
+    }
+
+    /// Makes the lookup of `login` answer `user`'s principal (`None`: `404`), whatever the
+    /// principals' emails say: a login that moved to another user, or vanished, between two calls.
+    pub(crate) fn answer_lookup_with(&self, tenant: Uuid, login: &str, user: Option<Uuid>) {
+        self.lookups
+            .lock()
+            .unwrap()
+            .insert((tenant, login.to_ascii_lowercase()), user);
+    }
+
     /// Every recorded login, as `(tenant, user)`.
     pub(crate) fn logins(&self) -> Vec<(Uuid, Uuid)> {
         self.logins.lock().unwrap().clone()
@@ -153,6 +174,9 @@ impl CoreApi for StubCore {
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>> {
         Box::pin(async move {
             self.check()?;
+            if self.failing_principals.lock().unwrap().contains(&user) {
+                return Err(CoreError::Unavailable("stub failing for this user".to_owned()));
+            }
             self.principals
                 .lock()
                 .unwrap()
@@ -166,10 +190,21 @@ impl CoreApi for StubCore {
         Box::pin(async move {
             self.check()?;
             let principals = self.principals.lock().unwrap();
-            let found = principals
-                .values()
-                .find(|p| p.tenant_id == tenant && p.email.eq_ignore_ascii_case(login) && p.status == "ACTIVE")
-                .ok_or(CoreError::NotFound)?;
+            let redirected = self
+                .lookups
+                .lock()
+                .unwrap()
+                .get(&(tenant, login.to_ascii_lowercase()))
+                .copied();
+            let found = match redirected {
+                Some(user) => user
+                    .and_then(|user| principals.get(&(tenant, user)))
+                    .ok_or(CoreError::NotFound)?,
+                None => principals
+                    .values()
+                    .find(|p| p.tenant_id == tenant && p.email.eq_ignore_ascii_case(login) && p.status == "ACTIVE")
+                    .ok_or(CoreError::NotFound)?,
+            };
             Ok(LoginMatch {
                 user_id: found.user_id,
                 email: found.email.clone(),
@@ -231,17 +266,55 @@ pub(crate) struct Harness {
     pub(crate) signer: TestSigner,
     /// Its clock.
     pub(crate) clock: Arc<ManualClock>,
+    /// The settings source: change a value, then apply a delivery (rule 3).
+    pub(crate) layers: Arc<StaticLayers>,
 }
 
 /// The issuer base of every test.
 pub(crate) const ISSUER_BASE: &str = "https://auth.example.test";
 
-/// A lazy pool that never connects (paths that reach the database fail with `503`).
+/// A public client with refresh tokens in the body (no `refreshTokenCookie`), as a relying party
+/// other than the platform SPA registers it (spec p1/09b R2).
+pub(crate) const BODY_CLIENT: &str = "body-spa";
+/// A second public client with refresh tokens in the body.
+pub(crate) const OTHER_CLIENT: &str = "other-spa";
+/// A confidential client with refresh tokens (`client_secret_basic` and `client_secret_post`).
+pub(crate) const CONFIDENTIAL_CLIENT: &str = "rp";
+
+/// `identity.clients`: the seeded clients plus [`BODY_CLIENT`], [`OTHER_CLIENT`] and
+/// [`CONFIDENTIAL_CLIENT`], each valid for 09a's and 09b's client rules.
+pub(crate) fn test_clients() -> serde_json::Value {
+    let mut clients = crate::settings::tests::values_with(&[]).get::<serde_json::Value>(crate::settings::CLIENTS);
+    let public = |id: &str| {
+        serde_json::json!({
+            "clientId": id, "name": id, "type": "public", "redirectRule": "exact",
+            "redirectUris": [format!("https://{id}.app.test/cb")], "scopes": ["openid", "profile", "email"],
+            "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900, "apiAccess": true, "refreshTokens": true,
+        })
+    };
+    let list = clients.as_array_mut().unwrap();
+    list.push(public(BODY_CLIENT));
+    list.push(public(OTHER_CLIENT));
+    list.push(serde_json::json!({
+        "clientId": CONFIDENTIAL_CLIENT, "name": "RP", "type": "confidential",
+        "tokenEndpointAuthMethods": ["client_secret_basic", "client_secret_post"],
+        "redirectRule": "exact", "redirectUris": ["https://rp.test/cb"], "scopes": ["openid", "email"],
+        "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900, "refreshTokens": true,
+    }));
+    clients
+}
+
+/// A lazy pool that never connects (paths that reach the database fail with `503`). Each
+/// `begin` gives up after 1 s instead of the production 20 s.
 pub(crate) fn lazy_db() -> Db {
     let database = DatabaseBootstrap::from_vars([("DATABASE_URL", "postgres://kelta@127.0.0.1:1/none")])
         .unwrap()
         .database;
-    Db::connect(&database, DbOptions::default()).unwrap()
+    let options = DbOptions {
+        acquire_timeout: std::time::Duration::from_secs(1),
+        ..DbOptions::default()
+    };
+    Db::connect(&database, options).unwrap()
 }
 
 /// A loaded [`Identity`] over `db` and a stub core, with no platform setting values.
@@ -257,7 +330,7 @@ pub(crate) async fn harness_with(
 ) -> Harness {
     let core = Arc::new(StubCore::default());
     let source = Arc::new(StaticLayers::new(crate::settings::tests::layers(values)));
-    let settings = IdentitySettings::new(Settings::new(source, fallback_registry()));
+    let settings = IdentitySettings::new(Settings::new(source.clone(), fallback_registry()));
     settings.settings().load().await.unwrap();
     settings.observe();
     let tenants = Tenants::new(core.clone());
@@ -275,6 +348,7 @@ pub(crate) async fn harness_with(
         core: core.clone(),
         kv: KvStore::new(kv.clone()),
         db,
+        outbox: crate::store::outbox(),
         hasher: Hasher::new(4),
         verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
         clock: clock.clone(),
@@ -286,6 +360,7 @@ pub(crate) async fn harness_with(
         kv,
         signer,
         clock,
+        layers: source,
     }
 }
 
@@ -341,7 +416,12 @@ impl Harness {
             .request(method.parse().unwrap(), format!("http://{}{path}", served.addr))
             .header("kn-assertion", self.assertion(tenant, None, method, path));
         if let Some((content_type, body)) = body {
-            request = request.header("content-type", content_type).body(body);
+            // A browser's POST carries its Origin: the issuer's own here, which the refresh
+            // cookie clients require (spec 09b → Refresh cookie) and CORS ignores.
+            request = request
+                .header("origin", ISSUER_BASE)
+                .header("content-type", content_type)
+                .body(body);
         }
         let response = request.send().await.unwrap();
         let status = response.status().as_u16();

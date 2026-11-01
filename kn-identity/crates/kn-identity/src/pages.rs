@@ -1,6 +1,7 @@
-//! kn-identity's HTML pages (spec p1/09a → Sign-in form, Claim links, Security headers): the
-//! seeded templates (Q10, `templates/`), rendered with autoescaping, and the headers every page
-//! sends. Error pages show no request value (finding 19).
+//! kn-identity's HTML pages (spec p1/09a → Sign-in form, Claim links, Security headers; spec
+//! p1/09b → Forced change at sign-in): the seeded templates (Q10, `templates/`), rendered with
+//! autoescaping, and the headers every page sends. Error pages show no request value
+//! (finding 19).
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -15,6 +16,7 @@ const CLAIM_SCRIPT: &str = include_str!("../templates/claim.js");
 const SIGNIN: &str = include_str!("../templates/signin.html");
 const MESSAGE: &str = include_str!("../templates/message.html");
 const CLAIM: &str = include_str!("../templates/claim.html");
+const CHANGE_PASSWORD: &str = include_str!("../templates/change-password.html");
 
 /// The sign-in error page's title.
 pub const SIGN_IN_ERROR: &str = "Sign-in error";
@@ -28,6 +30,20 @@ pub const LINK_EXPIRED_TEXT: &str = "This link is no longer valid. Ask your admi
 pub const PASSWORD_SET: &str = "Your password is set. Sign in with it.";
 /// The text of a mismatched confirmation.
 pub const PASSWORDS_DIFFER: &str = "New passwords do not match.";
+/// The text of a failed current-password check (spec p1/09b → Password change).
+pub const CURRENT_PASSWORD_INCORRECT: &str = "Current password is incorrect.";
+/// The text of a new password that equals the current one.
+pub const PASSWORD_REUSED: &str = "Password was recently used";
+/// The text of a rehash-guard miss (spec p1/09b finding 14).
+pub const PASSWORD_CHANGED_MEANWHILE: &str = "Your password changed meanwhile. Try again.";
+/// The end-session error page's title (spec p1/09b → End-session).
+pub const SIGN_OUT_ERROR: &str = "Sign-out error";
+/// The signed-out page's title.
+pub const SIGNED_OUT: &str = "Signed out — Kelta Platform";
+/// The signed-out page's text.
+pub const SIGNED_OUT_TEXT: &str = "You are signed out.";
+/// The text of a sign-out whose purge or commit failed (`503`, Q12).
+pub const SIGN_OUT_UNFINISHED: &str = "Sign-out did not finish. Try again.";
 
 /// Which `form-action` a page sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +87,19 @@ pub struct SignInForm<'a> {
     pub expired: bool,
 }
 
+/// The forced change form's values (spec p1/09b → Forced change at sign-in).
+#[derive(Debug, Default)]
+pub struct ChangeForm<'a> {
+    /// `<path of I>/change-password`.
+    pub action: &'a str,
+    /// The change ticket (`change_request`).
+    pub change_request: &'a str,
+    /// The original `<path of I>/oauth2/authorize?…` (09a's restart URL).
+    pub authorize_url: &'a str,
+    /// The failure text, if any: fixed texts and the rule messages, never a request value.
+    pub error: Option<&'a str>,
+}
+
 impl Default for Pages {
     fn default() -> Self {
         Self::new()
@@ -85,6 +114,7 @@ impl Pages {
             ("signin.html", SIGNIN),
             ("message.html", MESSAGE),
             ("claim.html", CLAIM),
+            ("change-password.html", CHANGE_PASSWORD),
         ] {
             if let Err(e) = env.add_template(name, source) {
                 // A broken seeded template is a build error; the tests render every one.
@@ -165,11 +195,45 @@ impl Pages {
         )
     }
 
+    /// The forced change form (`200`). Its `form-action` is the sign-in page's, `'self'` and the
+    /// origin of the ticket's `redirect_uri`: a completed change redirects to the client, and
+    /// Chromium applies `form-action` to every redirect of a form navigation (finding 15).
+    pub fn change_password(&self, form: &ChangeForm<'_>, redirect_origin: &str) -> Response {
+        let html = self.render(
+            "change-password.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                change_request => form.change_request,
+                authorize_url => form.authorize_url,
+                error => form.error,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(redirect_origin.to_owned()),
+        )
+    }
+
     fn message(&self, status: StatusCode, title: &str, message: &str, link: Option<(&str, &str)>) -> Response {
+        self.message_page(status, title, message, link, false)
+    }
+
+    /// A page with no form: an error (`p#error`) or, with `info`, a notice (`p#message`).
+    fn message_page(
+        &self,
+        status: StatusCode,
+        title: &str,
+        message: &str,
+        link: Option<(&str, &str)>,
+        info: bool,
+    ) -> Response {
         let (link, link_text) = link.unwrap_or_default();
         let html = self.render(
             "message.html",
-            context! { style => self.style, title, message, link, link_text },
+            context! { style => self.style, title, message, link, link_text, info },
         );
         self.page(status, html, false, &FormAction::None)
     }
@@ -185,6 +249,32 @@ impl Pages {
             StatusCode::SERVICE_UNAVAILABLE,
             UNAVAILABLE,
             "Please try again in a moment.",
+            None,
+        );
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+        response
+    }
+
+    /// The "Signed out" page (`200`; spec p1/09b C7): no form, so `form-action 'none'`.
+    pub fn signed_out(&self) -> Response {
+        self.message_page(StatusCode::OK, SIGNED_OUT, SIGNED_OUT_TEXT, None, true)
+    }
+
+    /// The "Sign-out error" page (`400`, never a redirect; R10, R11). `message` is fixed text,
+    /// never a request value.
+    pub fn sign_out_error(&self, message: &'static str) -> Response {
+        self.message(StatusCode::BAD_REQUEST, SIGN_OUT_ERROR, message, None)
+    }
+
+    /// The "Sign-out error" page of a sign-out that did not finish (`503`, `Retry-After`; Q12): a
+    /// retry with the same hint finishes it.
+    pub fn sign_out_unfinished(&self) -> Response {
+        let mut response = self.message(
+            StatusCode::SERVICE_UNAVAILABLE,
+            SIGN_OUT_ERROR,
+            SIGN_OUT_UNFINISHED,
             None,
         );
         response
@@ -352,6 +442,93 @@ mod tests {
                 "{name}: {csp}"
             );
         }
+    }
+
+    /// Spec p1/09b C7 (findings 9 and 15): the sign-out pages send 09a's security headers, and
+    /// with no form their `form-action` is `'none'`. The error page shows `p#error`; the
+    /// signed-out page does not.
+    #[tokio::test]
+    async fn new_pages_send_the_security_headers() {
+        let pages = Pages::new();
+        for (response, status, title) in [
+            (pages.signed_out(), StatusCode::OK, SIGNED_OUT),
+            (
+                pages.sign_out_error("The sign-out request is not valid."),
+                StatusCode::BAD_REQUEST,
+                SIGN_OUT_ERROR,
+            ),
+            (
+                pages.sign_out_unfinished(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                SIGN_OUT_ERROR,
+            ),
+        ] {
+            assert_eq!(response.status(), status);
+            let headers = response.headers().clone();
+            assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap_or_default();
+            assert!(csp.contains("form-action 'none'"), "{csp}");
+            assert!(csp.contains("frame-ancestors 'none'") && csp.contains("script-src 'none'"));
+            let html = body(response).await;
+            assert!(html.contains(&format!("<title>{title}</title>")), "{html}");
+            assert!(!html.contains("<form"));
+            assert_eq!(html.contains(r#"<p id="error">"#), status != StatusCode::OK, "{html}");
+        }
+        let unfinished = pages.sign_out_unfinished();
+        assert_eq!(unfinished.headers()[header::RETRY_AFTER], "1");
+        assert!(body(unfinished).await.contains(SIGN_OUT_UNFINISHED));
+        assert!(
+            body(pages.signed_out())
+                .await
+                .contains(&format!(r#"<p id="message">{SIGNED_OUT_TEXT}</p>"#))
+        );
+    }
+
+    /// Spec p1/09b R14, C16 (finding 15): today's markup, and the CSP's `form-action` allows
+    /// the client's origin, so the redirect after a completed change is not blocked.
+    #[tokio::test]
+    async fn change_form_allows_the_client_origin() {
+        let pages = Pages::new();
+        let form = ChangeForm {
+            action: "/acme/change-password",
+            change_request: "ticket",
+            authorize_url: "/acme/oauth2/authorize?x=1",
+            error: Some(CURRENT_PASSWORD_INCORRECT),
+        };
+        let response = pages.change_password(&form, "https://app.test");
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers().clone();
+        let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap_or_default();
+        assert!(csp.contains("form-action 'self' https://app.test"), "{csp}");
+        assert!(csp.contains("script-src 'none'") && csp.contains("frame-ancestors 'none'"));
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
+        let html = body(response).await;
+        for needle in [
+            "<title>Change Password — Kelta Platform</title>",
+            r#"<div class="alert-info" role="status">You must change your password before continuing.</div>"#,
+            r#"<div class="alert-error" role="alert">Current password is incorrect.</div>"#,
+            r#"<input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password""#,
+            r#"<input id="newPassword" name="newPassword" type="password" autocomplete="new-password""#,
+            r#"<input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password""#,
+            r#"name="change_request" value="ticket""#,
+            // Autoescaped: `/` is `&#x2f;`, which the browser decodes.
+            r#"name="authorize_url" value="&#x2f;acme&#x2f;oauth2&#x2f;authorize?x=1""#,
+            r#"<form method="post" action="&#x2f;acme&#x2f;change-password">"#,
+            r#"class="btn-primary">Change Password</button>"#,
+        ] {
+            assert!(html.contains(needle), "missing {needle}");
+        }
+        let clean = body(pages.change_password(&ChangeForm::default(), "https://app.test")).await;
+        assert!(!clean.contains(r#"class="alert-error""#));
+        let escaped = ChangeForm {
+            error: Some(r#"<script>alert(1)</script>"#),
+            ..ChangeForm::default()
+        };
+        let html = body(pages.change_password(&escaped, "https://app.test")).await;
+        assert!(!html.contains("<script>alert(1)"));
     }
 
     #[test]

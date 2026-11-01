@@ -1,0 +1,380 @@
+//! The forced change at sign-in (spec p1/09b → Forced change at sign-in, C16).
+//!
+//! A sign-in with the correct password of a credential flagged `force_change` (`kn bootstrap`
+//! sets it) creates no session and no code: [`start`] takes the pending request, stores a change
+//! ticket `t.<sha256(ticket)>` in `KN_IDENTITY_TICKETS` and answers the change form. [`submit`]
+//! (`POST I/change-password`) checks the ticket, the browser binding and the passwords, writes
+//! the new credential under the user lock, ends every grant and session of the user, writes the
+//! new session under the same lock, and then finishes the sign-in as 09a does (C16).
+//!
+//! The ticket and every password are `Secret<String>` from parsing on; the post's body is never
+//! logged or traced (finding 6).
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, Method, Uri};
+use axum::response::{IntoResponse, Response};
+use jiff::Timestamp;
+use kn_config::Secret;
+use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use crate::core_client::{CoreError, LoginMatch};
+use crate::oidc::signin::{
+    CredentialCheck, OTHER_BROWSER, check_credential, cookie_spec, finish_sign_in, origin_of, restart_sign_in,
+    start_session,
+};
+use crate::oidc::{PENDING_OVERHEAD_BYTES, Pending};
+use crate::pages::{
+    CURRENT_PASSWORD_INCORRECT, ChangeForm, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, PASSWORDS_DIFFER,
+};
+use crate::password::{pad_failure, policy};
+use crate::session::{self, CookieValue};
+use crate::settings::Values;
+use crate::store::kv::{Bucket, Expires, KvError};
+use crate::store::revoke::{Reason, Revocations, Selector};
+use crate::store::sql;
+use crate::util::{random_token, sha256_hex};
+use crate::web::{AppState, Identity, TenantCtx, pairs, resolve, set_cookie};
+
+/// What a ticket value may hold beyond its pending request: the ids, the login, the binding and
+/// the expiry.
+pub const TICKET_OVERHEAD_BYTES: usize = 1024;
+
+/// A change ticket in `KN_IDENTITY_TICKETS` (`t.<sha256(ticket)>`). The ticket itself is never
+/// stored: only its hash names the key.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ticket {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// The user whose password must change.
+    pub user_id: Uuid,
+    /// The user's email at sign-in (the lookup of the change form's password check).
+    pub login: String,
+    /// The pending request the sign-in took; the change finishes it.
+    pub pending: Pending,
+    /// The SHA-256 of the browser's cookie (C5): only that browser may post the form.
+    pub binding: String,
+    /// The end.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for Ticket {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// The key of `ticket`: `t.<sha256(ticket)>`.
+pub fn ticket_key(ticket: &str) -> String {
+    format!("t.{}", sha256_hex(ticket.as_bytes()))
+}
+
+/// The change form's fields. Every password and the ticket are secrets from parsing on; a
+/// repeated field reads as empty.
+#[derive(Debug)]
+pub struct ForcedForm {
+    /// `change_request`: the ticket.
+    pub ticket: Secret<String>,
+    /// `currentPassword`.
+    pub current: Secret<String>,
+    /// `newPassword`.
+    pub new: Secret<String>,
+    /// `confirmPassword`.
+    pub confirm: Secret<String>,
+    /// `authorize_url`: 09a's restart URL, checked before use.
+    pub authorize_url: String,
+}
+
+impl ForcedForm {
+    /// Reads the form body.
+    pub fn parse(body: &str) -> Self {
+        let mut fields: HashMap<String, Option<String>> = HashMap::new();
+        for (name, value) in pairs(body) {
+            match fields.entry(name) {
+                Entry::Vacant(slot) => {
+                    slot.insert(Some(value));
+                }
+                Entry::Occupied(mut slot) => {
+                    slot.insert(None);
+                }
+            }
+        }
+        let mut take = |name: &str| fields.remove(name).flatten().unwrap_or_default();
+        Self {
+            ticket: Secret::new(take("change_request")),
+            current: Secret::new(take("currentPassword")),
+            new: Secret::new(take("newPassword")),
+            confirm: Secret::new(take("confirmPassword")),
+            authorize_url: take("authorize_url"),
+        }
+    }
+}
+
+/// A sign-in that proved the password of a flagged credential (spec p1/09b → Forced change at
+/// sign-in): the pending request is already taken. Stores the ticket and answers the change
+/// form. `cookie` is the browser's cookie, whose hash is the pending request's binding; an
+/// anonymous one is set again for the ticket's lifetime.
+pub(crate) async fn start(
+    state: &Identity,
+    ctx: &TenantCtx,
+    values: &Values,
+    found: &LoginMatch,
+    pending: Pending,
+    cookie: &str,
+) -> Response {
+    let now = state.clock.now();
+    let ttl = values.pending_ttl();
+    let ticket = random_token();
+    let value = Ticket {
+        tenant_id: ctx.id(),
+        user_id: found.user_id,
+        login: found.email.clone(),
+        binding: pending.binding.clone(),
+        pending,
+        expires_at: now + ttl,
+    };
+    let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES + TICKET_OVERHEAD_BYTES;
+    if state
+        .kv
+        .create(Bucket::Tickets, &ticket_key(&ticket), &value, ttl, max_bytes)
+        .await
+        .is_err()
+    {
+        return state.pages.unavailable();
+    }
+    let action = ctx.path("/change-password");
+    let form = ChangeForm {
+        action: &action,
+        change_request: &ticket,
+        authorize_url: &value.pending.authorize_url,
+        error: None,
+    };
+    let mut response = state
+        .pages
+        .change_password(&form, &origin_of(&value.pending.grant.redirect_uri));
+    if matches!(session::parse(cookie), Some(CookieValue::Anonymous(_))) {
+        set_cookie(&mut response, &cookie_spec(state, ctx, values).set(cookie, ttl));
+    }
+    response
+}
+
+/// Why the change transaction did not commit.
+enum Unchanged {
+    /// The stored hash changed since it was read (finding 14).
+    Conflict,
+    /// Another request used the ticket.
+    TicketUsed,
+    /// The database, the outbox or KV failed.
+    Unavailable,
+}
+
+/// `POST I/change-password`.
+pub async fn submit(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let started = Instant::now();
+    let ctx = match resolve(&state, &headers, &method, &uri, &slug) {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let form = ForcedForm::parse(&body);
+    drop(body);
+    let values = state.settings.platform();
+    let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
+        return state.pages.unavailable();
+    };
+    let tenant_values = match state.settings.tenant(tenant_id).await {
+        Ok(v) => v,
+        Err(_) => return state.pages.unavailable(),
+    };
+    let spec = cookie_spec(&state, &ctx, &values);
+    let restart = || restart_sign_in(&state, &ctx, &spec, &form.authorize_url);
+    if form.ticket.expose().is_empty() {
+        return restart();
+    }
+    let key = ticket_key(form.ticket.expose());
+    let read = match state.kv.read::<Ticket>(Bucket::Tickets, &key, state.clock.now()).await {
+        Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
+        Ok(_) => return restart(),
+        Err(_) => return state.pages.unavailable(),
+    };
+    let ticket = read.value;
+    let cookie = session::read_cookie(&headers, &spec.name);
+    if cookie.as_deref().map(session::binding).as_deref() != Some(ticket.binding.as_str()) {
+        return state.pages.sign_in_error(OTHER_BROWSER);
+    }
+    let action = ctx.path("/change-password");
+    let origin = origin_of(&ticket.pending.grant.redirect_uri);
+    let refuse = |reason: &'static str, error: &str| {
+        refused(&ctx, ticket.user_id, reason);
+        let form = ChangeForm {
+            action: &action,
+            change_request: form.ticket.expose(),
+            authorize_url: &ticket.pending.authorize_url,
+            error: Some(error),
+        };
+        state.pages.change_password(&form, &origin)
+    };
+    if form.new.expose() != form.confirm.expose() {
+        return refuse("confirmation", PASSWORDS_DIFFER);
+    }
+    let found = match state.core.lookup(ctx.id(), &ticket.login).await {
+        Ok(found) if found.user_id == ticket.user_id => Some(found),
+        Ok(_) | Err(CoreError::NotFound) => None,
+        Err(CoreError::Unavailable(_)) => return state.pages.unavailable(),
+    };
+    let reused = form.new.expose() == form.current.expose();
+    let user = found.as_ref().map(|f| f.user_id);
+    let current = Secret::new(form.current.expose().clone());
+    let checked = check_credential(&state, &scope, &tenant_values, user, current).await;
+    let (found, matched) = match (found, checked) {
+        (Some(found), CredentialCheck::Matched(matched)) => (found, matched),
+        (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => return state.pages.unavailable(),
+        (_, CredentialCheck::Failed | CredentialCheck::Matched(_)) => {
+            pad_failure(started, tenant_values.min_failure()).await;
+            return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
+        }
+    };
+    if reused {
+        return refuse("reused", PASSWORD_REUSED);
+    }
+    let violations = policy::violations(
+        &tenant_values.password_rules(),
+        form.new.expose(),
+        &found.email,
+        &found.display_name,
+    );
+    if !violations.is_empty() {
+        return refuse("rule", &violations.join("; "));
+    }
+    let new = Secret::new(form.new.expose().clone());
+    let hashed = match state
+        .hasher
+        .hash(new, tenant_values.argon2(), tenant_values.hash_queue())
+        .await
+    {
+        Ok(Some(hash)) => hash,
+        Ok(None) | Err(_) => return state.pages.unavailable(),
+    };
+    let changed = async {
+        let mut tx = state
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
+        let lock = sql::lock_user(&mut tx, found.user_id)
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
+        let credential = &matched.credential;
+        let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
+        if !written {
+            return Err(Unchanged::Conflict);
+        }
+        match state.kv.take(Bucket::Tickets, &key, read.revision).await {
+            Ok(()) => {}
+            Err(KvError::Conflict) => return Err(Unchanged::TicketUsed),
+            Err(_) => return Err(Unchanged::Unavailable),
+        }
+        let mut revocations = Revocations::new();
+        revocations
+            .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::PasswordChange)
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
+        let sessions = end_sessions(&state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+        let db_now = sql::now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
+        // The new session under the same lock, after the purges and before the commit (review
+        // finding 7): a later change or sweep ends it too.
+        let started = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now)
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
+        let grants = revocations
+            .commit(&state.outbox, tx)
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
+        Ok((started, grants.len(), sessions))
+    }
+    .await;
+    let (started, grants, sessions) = match changed {
+        Ok(done) => done,
+        Err(Unchanged::Conflict) => return refuse("conflict", PASSWORD_CHANGED_MEANWHILE),
+        Err(Unchanged::TicketUsed) => return restart(),
+        Err(Unchanged::Unavailable) => return state.pages.unavailable(),
+    };
+    sessions_ended(&ctx, found.user_id, sessions);
+    tracing::info!(
+        target: "security",
+        action = "password.forced_change_completed",
+        tenant_id = %ctx.id(),
+        user_id = %found.user_id,
+        grants,
+        sessions,
+        "password changed at sign-in"
+    );
+    finish_sign_in(
+        &state,
+        &ctx,
+        &tenant_values,
+        &spec,
+        &ticket.pending.grant,
+        &found,
+        started,
+    )
+    .await
+}
+
+/// Purges every session key of the locked user, the caller's included (spec p1/09b finding
+/// 13), under `tx`'s user lock. Answers how many live sessions ended; `None` when KV failed (the
+/// caller rolls back).
+pub(crate) async fn end_sessions(state: &Identity, tx: &kn_db::TenantTx<'_>, lock: &sql::UserLock) -> Option<usize> {
+    let listed = session::list(&state.kv, tx.tenant().as_uuid(), lock.user(), state.clock.now())
+        .await
+        .ok()?;
+    let mut ended = 0;
+    for entry in listed {
+        session::purge(&state.kv, tx, lock, &entry.key).await.ok()?;
+        ended += usize::from(entry.value.is_some());
+    }
+    Some(ended)
+}
+
+/// The `security` line and the metric of sessions a password change ended.
+pub(crate) fn sessions_ended(ctx: &TenantCtx, user: Uuid, sessions: usize) {
+    if sessions == 0 {
+        return;
+    }
+    let reason = Reason::PasswordChange.as_str();
+    tracing::info!(
+        target: "security",
+        action = "session.ended",
+        tenant_id = %ctx.id(),
+        user_id = %user,
+        reason,
+        sessions,
+        "sessions ended"
+    );
+    crate::metrics::sessions_ended(reason, sessions);
+}
+
+/// The `security` line of a refused change (reason class only).
+pub(crate) fn refused(ctx: &TenantCtx, user: Uuid, reason: &'static str) {
+    tracing::info!(
+        target: "security",
+        action = "password.change_refused",
+        tenant_id = %ctx.id(),
+        user_id = %user,
+        reason,
+        "password change refused"
+    );
+}

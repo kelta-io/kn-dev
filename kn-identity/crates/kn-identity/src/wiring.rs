@@ -8,12 +8,15 @@ use std::time::Duration;
 use kn_config::Live;
 use kn_db::Db;
 use kn_db::migrate::check_schema;
+use kn_nats::buckets::KN_REVOCATIONS;
 use kn_nats::config::{ConfigDispatcher, ConfigSubscription};
 use kn_nats::{BroadcastSettings, Nats};
+use kn_outbox::{Outbox, Relay};
 use kn_service::{
     BackgroundTask, BoxError, HealthCheck, HealthStatus, ShutdownPhase, ShutdownStep, StartupTask, Timings,
 };
 use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, View};
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::registry::{TENANTS, Tenants};
@@ -29,8 +32,17 @@ pub const SETTINGS_EVENTS: &str = "settings events";
 pub const SCHEMA_CHECK: &str = "schema check";
 /// The startup task that checks the KV buckets exist.
 pub const BUCKET_CHECK: &str = "bucket check";
-/// The background task that revokes claim links on principal changes.
+/// The background task that ends access on principal changes and revokes claim links (09a's
+/// consumer, spec 09b → User status).
 pub const CLAIM_LINK_REVOCATIONS: &str = "claim-link revocations";
+/// The background task that ends access on tenant status changes (spec 09b → Tenant status).
+pub const TENANT_SWEEP: &str = "tenant sweep";
+/// The startup task that loads kn-identity's outbox partitions.
+pub const OUTBOX_PARTITIONS: &str = "outbox partitions";
+/// The startup task that checks `KN_REVOCATIONS`.
+pub const REVOCATIONS_CHECK: &str = "revocations bucket check";
+/// kn-identity's outbox relay.
+pub const OUTBOX_RELAY: &str = "identity outbox relay";
 /// The config broadcast consumer's name.
 pub const CONFIG_CONSUMER: &str = "kn-identity-config";
 /// The bound of each call to core's settings layers endpoint (rule 8).
@@ -92,13 +104,17 @@ pub fn push_telemetry(settings: &IdentitySettings) {
 }
 
 /// The config handlers (rule 3): the tenant registry on `tenants`, the settings on every
-/// settings name.
-pub fn dispatcher(settings: &IdentitySettings, tenants: &Tenants) -> ConfigDispatcher {
+/// settings name. A `reloaded` delivery, once the registry has reloaded, also wakes the tenant
+/// sweep through `reloaded` to run the tenant part of the gap sweep (spec 09b → Missed events).
+pub fn dispatcher(settings: &IdentitySettings, tenants: &Tenants, reloaded: Arc<Notify>) -> ConfigDispatcher {
     let registry = tenants.clone();
     let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
-        let registry = registry.clone();
+        let (registry, reloaded) = (registry.clone(), reloaded.clone());
         async move {
             registry.apply(&delivery).await?;
+            if delivery.is_reloaded() {
+                reloaded.notify_one();
+            }
             Ok(())
         }
     });
@@ -199,12 +215,60 @@ pub fn bucket_check(kv: Arc<NatsKv>, migrate_command: &'static str) -> StartupTa
     })
 }
 
+/// The partitions of kn-identity's own outbox are loaded (spec p1/09b → kn-identity's outbox).
+pub fn outbox_partitions(db: Db, outbox: Outbox) -> StartupTask {
+    StartupTask::new(OUTBOX_PARTITIONS, move || {
+        let (db, outbox) = (db.clone(), outbox.clone());
+        async move {
+            outbox.load(&db).await?;
+            Ok(())
+        }
+    })
+}
+
+/// `KN_REVOCATIONS` exists with its declared values (finding 4): the relay's markers have
+/// nowhere to go without it, so serve is not ready.
+pub fn revocations_check(nats: Nats, migrate_command: &'static str) -> StartupTask {
+    StartupTask::new(REVOCATIONS_CHECK, move || {
+        let nats = nats.clone();
+        async move {
+            kn_nats::buckets::check(&nats, &[KN_REVOCATIONS], migrate_command).await?;
+            Ok(())
+        }
+    })
+}
+
+/// kn-identity's relay over its own outbox, publishing on its own NATS connection (a critical
+/// task: a drain loop that ends stops the process, spec 01 C18).
+pub fn outbox_relay(db: &Db, outbox: Outbox, nats: Nats, settings: &IdentitySettings) -> BackgroundTask {
+    let settings = settings.clone();
+    let live = Live::from_fn(move || settings.platform().relay());
+    let relay = Arc::new(Relay::new(db, outbox, Arc::new(nats), live));
+    BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
+        let relay = relay.clone();
+        async move { relay.run(cancel).await.map_err(BoxError::from) }
+    })
+}
+
 /// Claim-link revocation (restartable: each start sweeps first, the reconnect and gap rule).
 pub fn claim_link_revocations(state: AppState, nats: Nats) -> BackgroundTask {
     BackgroundTask::restartable(CLAIM_LINK_REVOCATIONS, move |cancel| {
         let (state, nats) = (state.clone(), nats.clone());
         async move {
             crate::claim::run_revocations(&state, nats.jetstream(), cancel)
+                .await
+                .map_err(BoxError::from)
+        }
+    })
+}
+
+/// The tenant sweep (restartable): the durable work consumer `kn-identity-tenant-sweep` on
+/// `kn.config.tenants.>`, and the tenant part of the gap sweep on each `reloaded`.
+pub fn tenant_sweep(state: AppState, nats: Nats, reloaded: Arc<Notify>) -> BackgroundTask {
+    BackgroundTask::restartable(TENANT_SWEEP, move |cancel| {
+        let (state, nats, reloaded) = (state.clone(), nats.clone(), reloaded.clone());
+        async move {
+            crate::sweeps::run_tenant_sweep(&state, nats.jetstream(), reloaded, cancel)
                 .await
                 .map_err(BoxError::from)
         }

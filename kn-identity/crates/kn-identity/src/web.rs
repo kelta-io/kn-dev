@@ -15,6 +15,8 @@ use crate::core_client::{CoreApi, TenantDoc};
 use crate::keys::SigningKeys;
 use crate::pages::Pages;
 use crate::password::Hasher;
+use kn_outbox::Outbox;
+
 use crate::registry::Tenants;
 use crate::settings::IdentitySettings;
 use crate::store::kv::KvStore;
@@ -42,6 +44,8 @@ pub struct Identity {
     pub kv: KvStore,
     /// The pool.
     pub db: Db,
+    /// kn-identity's own outbox (schema `identity`): the revocation markers (spec p1/09b).
+    pub outbox: Outbox,
     /// The hashing pool.
     pub hasher: Hasher,
     /// The `Kn-Assertion` verifier (audience [`crate::AUDIENCE`]).
@@ -209,6 +213,75 @@ pub fn temporarily_unavailable() -> Response {
     response
 }
 
+/// The media type of kn-identity's JSON:API answers.
+pub const JSON_API: &str = "application/vnd.api+json";
+
+/// One error of a JSON:API error document (kn-protocol
+/// `schemas/jsonapi/error-document.schema.json`; codes, titles and details in `errors.yaml`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ApiError<'a> {
+    /// The code: `UPPER_SNAKE` for a request-level error, `lowerCamel` for a field error.
+    pub code: &'a str,
+    /// The HTTP reason phrase, or `Validation Error` for a field error.
+    pub title: &'a str,
+    /// Never empty; fixed text or a rule's message, never a request value.
+    pub detail: &'a str,
+    /// `source.pointer`, when the error names a body member.
+    pub pointer: Option<&'a str>,
+}
+
+/// The request id of an error document: the edge's `X-Request-Id` when it is 1–64 characters of
+/// `[A-Za-z0-9._-]`, else a new UUIDv7 (`errors.yaml`).
+pub fn request_id(headers: &HeaderMap) -> String {
+    headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| {
+            (1..=64).contains(&v.len())
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        })
+        .map_or_else(|| uuid::Uuid::now_v7().to_string(), str::to_owned)
+}
+
+/// A JSON:API error document with `status`: every error carries `meta.requestId`, and one
+/// without a `source` also `meta.path`. The answer sends `X-Request-Id` and `no-store`.
+pub fn api_errors(status: StatusCode, request_id: &str, path: &str, errors: &[ApiError<'_>]) -> Response {
+    let errors: Vec<Value> = errors
+        .iter()
+        .map(|e| {
+            let mut error = json!({
+                "status": status.as_str(),
+                "code": e.code,
+                "title": e.title,
+                "detail": e.detail,
+                "meta": { "requestId": request_id },
+            });
+            if let Some(object) = error.as_object_mut() {
+                match e.pointer {
+                    Some(pointer) => {
+                        object.insert("source".into(), json!({ "pointer": pointer }));
+                    }
+                    None => {
+                        if let Some(meta) = object.get_mut("meta").and_then(Value::as_object_mut) {
+                            meta.insert("path".into(), json!(path));
+                        }
+                    }
+                }
+            }
+            error
+        })
+        .collect();
+    let mut response = (status, json!({ "errors": errors }).to_string()).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(value) = HeaderValue::from_str(request_id) {
+        headers.insert("x-request-id", value);
+    }
+    response
+}
+
 /// A `302` to `location`.
 pub fn found(location: &str) -> Response {
     redirect(StatusCode::FOUND, location)
@@ -253,6 +326,20 @@ pub fn single<'a>(pairs: &'a [(String, String)], name: &str) -> Result<Option<&'
         Err(Repeated)
     } else {
         Ok(first)
+    }
+}
+
+/// Takes every value of `name` out of `pairs`, straight into a [`Secret`] (spec p1/09b, review
+/// finding 6): `Ok(None)` when absent, `Err` when repeated. The values leave the parsed form, so
+/// no plain `String` of a token outlives parsing and a later lookup of the form cannot reach it.
+pub fn take_secret(pairs: &mut Vec<(String, String)>, name: &str) -> Result<Option<Secret<String>>, Repeated> {
+    let mut taken: Vec<Secret<String>> = pairs
+        .extract_if(.., |(key, _)| key == name)
+        .map(|(_, value)| Secret::new(value))
+        .collect();
+    match taken.len() {
+        0 | 1 => Ok(taken.pop()),
+        _ => Err(Repeated),
     }
 }
 
@@ -364,12 +451,69 @@ mod tests {
         );
     }
 
+    /// The error envelope (kn-protocol `error-document.schema.json`): `meta.requestId` on every
+    /// error, `meta.path` on one without `source`; a bad `X-Request-Id` gets a fresh one.
+    #[tokio::test]
+    async fn api_errors_follow_the_envelope() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-request-id", "req-1.a_b".parse().unwrap());
+        assert_eq!(request_id(&headers), "req-1.a_b");
+        headers.insert("x-request-id", "bad id".parse().unwrap());
+        assert_ne!(request_id(&headers), "bad id");
+        headers.insert("x-request-id", "a".repeat(65).parse().unwrap());
+        assert_eq!(request_id(&headers).len(), 36);
+        let response = api_errors(
+            StatusCode::BAD_REQUEST,
+            "req-1",
+            "/acme/auth/password/change",
+            &[
+                ApiError {
+                    code: "INVALID_PAYLOAD",
+                    title: "Bad Request",
+                    detail: "Request body must be a JSON object",
+                    pointer: None,
+                },
+                ApiError {
+                    code: "required",
+                    title: "Validation Error",
+                    detail: "Field is required",
+                    pointer: Some("/data/attributes/newPassword"),
+                },
+            ],
+        );
+        assert_eq!(response.headers()[header::CONTENT_TYPE], JSON_API);
+        assert_eq!(response.headers()["x-request-id"], "req-1");
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body,
+            json!({"errors": [
+                {"status": "400", "code": "INVALID_PAYLOAD", "title": "Bad Request",
+                 "detail": "Request body must be a JSON object",
+                 "meta": {"requestId": "req-1", "path": "/acme/auth/password/change"}},
+                {"status": "400", "code": "required", "title": "Validation Error",
+                 "detail": "Field is required", "source": {"pointer": "/data/attributes/newPassword"},
+                 "meta": {"requestId": "req-1"}},
+            ]})
+        );
+    }
+
     #[test]
     fn single_refuses_repeats() {
         let pairs = pairs("a=1&b=2&a=3");
         assert_eq!(single(&pairs, "a"), Err(Repeated));
         assert_eq!(single(&pairs, "b"), Ok(Some("2")));
         assert_eq!(single(&pairs, "c"), Ok(None));
+        // Review finding 6: a secret leaves the parsed form; a repeat is refused.
+        let mut form = super::pairs("token=t1&b=2&hint=h1&hint=h2&hint=h3");
+        assert_eq!(take_secret(&mut form, "token").unwrap().unwrap().expose(), "t1");
+        assert!(matches!(take_secret(&mut form, "hint"), Err(Repeated)));
+        assert_eq!(
+            form,
+            [("b".to_owned(), "2".to_owned())],
+            "every taken value left the form"
+        );
+        assert!(take_secret(&mut form, "token").unwrap().is_none());
     }
 
     /// R24, ASVS 5.0 V3.4.2: only a listed origin gets CORS headers, never `*`.

@@ -58,6 +58,26 @@ pub const COOKIE_NAME: &str = "identity.session.cookie-name";
 pub const COOKIE_SAME_SITE: &str = "identity.session.cookie-same-site";
 /// `identity.session.max-age-seconds`.
 pub const SESSION_MAX_AGE: &str = "identity.session.max-age-seconds";
+/// `identity.session.idle-timeout-seconds` (spec 09b).
+pub const SESSION_IDLE: &str = "identity.session.idle-timeout-seconds";
+/// `identity.refresh.idle-timeout-seconds` (spec 09b P1).
+pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
+/// `identity.refresh.max-age-seconds` (spec 09b P1).
+pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
+/// The lifetimes a tenant may only shorten (spec 09b finding 19).
+pub const SHORTEN_ONLY: [&str; 4] = [SESSION_MAX_AGE, SESSION_IDLE, REFRESH_IDLE, REFRESH_MAX_AGE];
+/// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
+pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
+/// `identity.outbox.relay.batch-size`.
+pub const RELAY_BATCH_SIZE: &str = "identity.outbox.relay.batch-size";
+/// `identity.outbox.relay.poll-ms`.
+pub const RELAY_POLL: &str = "identity.outbox.relay.poll-ms";
+/// `identity.outbox.relay.ack-timeout-ms`.
+pub const RELAY_ACK_TIMEOUT: &str = "identity.outbox.relay.ack-timeout-ms";
+/// `identity.outbox.relay.idle-in-transaction-timeout-ms`.
+pub const RELAY_IDLE_IN_TX: &str = "identity.outbox.relay.idle-in-transaction-timeout-ms";
+/// `identity.outbox.stats-interval-ms`.
+pub const OUTBOX_STATS_INTERVAL: &str = "identity.outbox.stats-interval-ms";
 /// `identity.password.lockout-threshold`.
 pub const LOCKOUT_THRESHOLD: &str = "identity.password.lockout-threshold";
 /// `identity.password.lockout-duration-seconds`.
@@ -242,9 +262,46 @@ impl Values {
     /// `identity.session.max-age-seconds`, shortened only (spec 09b finding 19): the smaller of
     /// this context's effective value and the value it would get without its tenant value.
     pub fn session_max_age(&self) -> Duration {
-        let effective = self.get_u64(SESSION_MAX_AGE);
-        let inherited = self.inherited_u64(SESSION_MAX_AGE).unwrap_or(effective);
+        self.shortened(SESSION_MAX_AGE)
+    }
+
+    /// `identity.session.idle-timeout-seconds`, shortened only; read when a session is used, so
+    /// a change applies to live sessions at once (finding 22).
+    pub fn session_idle(&self) -> Duration {
+        self.shortened(SESSION_IDLE)
+    }
+
+    /// `identity.refresh.idle-timeout-seconds`, shortened only; read when a refresh token is
+    /// issued.
+    pub fn refresh_idle(&self) -> Duration {
+        self.shortened(REFRESH_IDLE)
+    }
+
+    /// `identity.refresh.max-age-seconds`, shortened only; read when a family starts.
+    pub fn refresh_max_age(&self) -> Duration {
+        self.shortened(REFRESH_MAX_AGE)
+    }
+
+    /// The smaller of this context's effective value of `key` and the value it would get
+    /// without its tenant value (finding 19): a platform or tier value lowered later wins over
+    /// an older, longer tenant value.
+    fn shortened(&self, key: &str) -> Duration {
+        let effective = self.get_u64(key);
+        let inherited = self.inherited_u64(key).unwrap_or(effective);
         Duration::from_secs(effective.min(inherited))
+    }
+
+    /// kn-identity's relay settings (`identity.outbox.relay.*`, `identity.outbox.stats-interval-ms`).
+    pub fn relay(&self) -> kn_outbox::RelaySettings {
+        let d = kn_outbox::RelaySettings::default();
+        kn_outbox::RelaySettings {
+            tasks: usize::try_from(self.get_u64(RELAY_TASKS)).unwrap_or(1).max(1),
+            batch_size: u32::try_from(self.get_u64(RELAY_BATCH_SIZE)).unwrap_or(d.batch_size),
+            poll: self.millis(RELAY_POLL),
+            ack_timeout: self.millis(RELAY_ACK_TIMEOUT),
+            idle_in_transaction_timeout: self.millis(RELAY_IDLE_IN_TX),
+            stats_interval: self.millis(OUTBOX_STATS_INTERVAL),
+        }
     }
 
     /// The value of `key` below the tenant scope (tier, platform or default), when core's
@@ -447,10 +504,16 @@ fn client_diff(before: &Value, after: &Value) -> (Vec<String>, Vec<String>, Vec<
 /// value may not exceed the value the tenant would get without it, whoever writes it. Core's
 /// validator hook for module definitions runs it (kn-core follow-up).
 pub fn check_tenant_session_max_age(value: u64, inherited: u64) -> Result<(), String> {
-    if value > inherited {
-        Err(format!(
-            "A tenant may only shorten the session lifetime: at most {inherited} seconds"
-        ))
+    check_tenant_lifetime(SESSION_MAX_AGE, value, inherited)
+}
+
+/// The tenant-value check of every key in [`SHORTEN_ONLY`] (spec 09b finding 19): a tenant
+/// value may not exceed the value the tenant would get without it, a grant holder's write
+/// included. Any other key passes. Core's validator hook for module definitions runs it
+/// (kn-core follow-up); readers also take the smaller value.
+pub fn check_tenant_lifetime(key: &str, value: u64, inherited: u64) -> Result<(), String> {
+    if SHORTEN_ONLY.contains(&key) && value > inherited {
+        Err(format!("A tenant may only shorten {key}: at most {inherited} seconds"))
     } else {
         Ok(())
     }
@@ -605,6 +668,49 @@ pub(crate) mod tests {
     fn grant_holder_cannot_lengthen_either() {
         // The check takes no actor: a grant holder's write is refused the same way.
         assert!(check_tenant_session_max_age(86_400, 3_600).is_err());
+        for key in SHORTEN_ONLY {
+            assert!(check_tenant_lifetime(key, 3_601, 3_600).is_err(), "{key}");
+        }
+    }
+
+    /// C3, finding 19: every lifetime a tenant may only shorten.
+    #[test]
+    fn tenant_lifetime_above_platform_is_refused() {
+        for key in SHORTEN_ONLY {
+            assert!(check_tenant_lifetime(key, 7_776_001, 7_776_000).is_err(), "{key}");
+            assert!(check_tenant_lifetime(key, 3_600, 7_776_000).is_ok(), "{key}");
+            assert!(check_tenant_lifetime(key, 7_776_000, 7_776_000).is_ok(), "{key}");
+        }
+        // Another key is not a lifetime.
+        assert!(check_tenant_lifetime(PENDING_TTL, 10, 1).is_ok());
+    }
+
+    /// R6, P1: 30-day idle and 90-day absolute refresh limits; a 30-minute session idle limit.
+    #[tokio::test]
+    async fn seeded_refresh_lifetimes() {
+        let values = loaded(Arc::new(StaticLayers::new(Layers::default()))).await.platform();
+        assert_eq!(values.refresh_idle(), Duration::from_secs(2_592_000));
+        assert_eq!(values.refresh_max_age(), Duration::from_secs(7_776_000));
+        assert_eq!(values.session_idle(), Duration::from_secs(1_800));
+        let relay = values.relay();
+        assert_eq!(relay.tasks, 1);
+        assert_eq!(relay.poll, Duration::from_millis(100));
+    }
+
+    /// R6, C19: the SPA refreshes through the cookie; the CLI gets no refresh token.
+    #[test]
+    fn seeded_clients_refresh_fields() {
+        let values = IdentitySettings::new(Settings::new(
+            Arc::new(StaticLayers::new(Layers::default())),
+            fallback_registry(),
+        ))
+        .platform();
+        let spa = values.client("kelta-platform").unwrap();
+        let cli = values.client("kelta-cli").unwrap();
+        assert!(spa.refresh_tokens);
+        assert!(spa.refresh_token_cookie);
+        assert!(!cli.refresh_tokens);
+        assert!(!cli.refresh_token_cookie);
     }
 
     #[tokio::test]

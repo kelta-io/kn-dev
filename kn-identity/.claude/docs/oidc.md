@@ -35,7 +35,8 @@ browser goes to the sign-in form, or straight back with a code when its session 
 
 ## Token endpoint
 
-`grant_type=authorization_code` only. Client authentication: `none` for public clients;
+`grant_type=authorization_code`, and `refresh_token` for a client with `refreshTokens`
+(`refresh.md`; the revocation endpoint: `revocation.md`). Client authentication: `none` for public clients;
 `client_secret_basic` or `client_secret_post` for confidential ones, as the client lists, against
 the HMAC in `identity.client_secret` (constant-time compare). Redemption runs under the user
 lock: the code's KV entry moves `issued` → `redeemed` by compare-and-swap; a reuse or a lost

@@ -25,8 +25,9 @@ waiting requests (a full queue answers `503`).
 ## Lockout
 
 `identity.password.lockout-threshold` consecutive failures lock the credential for
-`identity.password.lockout-duration-seconds`. Failures are counted under the user lock, so
-concurrent failures all count. A locked attempt is not counted and does the same work. A
+`identity.password.lockout-duration-seconds`. Failures are counted by one atomic `UPDATE` of
+the credential row (`sql::count_failure`, not under the user lock), so concurrent failures all
+count. A locked attempt is not counted and does the same work. A
 success resets the count; an expired lock starts fresh.
 
 ## New-password rules (`password::policy`)
@@ -40,8 +41,89 @@ the display name). Today's messages are kept.
 sources: the NCSC's top 100,000 of the Pwned Passwords corpus (via SecLists). Replace it only
 with a list of the same kind and update the header.
 
-`kn bootstrap`'s password is stored with `force_change = true`; 09b enforces the change at the
-first sign-in.
+## The shared check (`oidc::signin::check_credential`)
+
+Sign-in, direct login and both password changes run one check: read the credential (an unknown
+login reads `NO_USER`), one argon2id and one bcrypt computation, count a wrong password of a
+credential that is not locked. A match writes nothing; the caller decides. Sign-in
+(`check_password`) resets the count and rehashes; a password change writes the new hash. A full
+hashing queue is `Busy` (`503` with `Retry-After: 1`), never a failure.
+
+(review finding 7) Sign-in's write runs under the user lock. After a match `check_password`
+opens a `TenantTx`, takes the lock and re-reads the credential `FOR UPDATE`
+(`sql::credential_for_update`). A hash that changed since it was verified (a password change, a
+claim, another rehash) fails the attempt as `Checked::Failed`: the same answer as a wrong
+password, padded to the failure floor, and counted as nothing. Otherwise it resets the count and
+rehashes, and answers `Checked::Ok` with the open transaction (`signin::Proven`: the
+transaction, the lock and its `now()`). The caller writes under that lock, then commits: the
+sign-in form takes the pending request and writes the new session (`signin::start_session` →
+`session::create`); direct login inserts its grant. A password change or a sweep, which ends
+sessions and grants under the same lock, therefore either ran before the re-check or sees what
+the sign-in wrote. A flagged credential commits the reset at once (`Checked::MustChange`).
+
+## Self-service change (`password::change`, `POST I/auth/password/change`)
+
+Spec p1/09b → Password change (self-service); kn-protocol `openapi/identity/account.yaml`.
+
+1. **Authentication** (every refusal `401` `UNAUTHORIZED`, detail `Invalid or expired JWT
+   token`, `WWW-Authenticate: Bearer error="invalid_token"`): a bearer in the `Authorization`
+   header verified like userinfo's (`verify_bearer`); a live grant whose grant token has that
+   `jti` and whose user is `sub` (`sql::live_grant_of_access`); the principal `ACTIVE`; the
+   lookup by its email the same user; the grant no older than the user's (principal and lookup)
+   or the tenant's `statusChangedAt`. The session cookie, a query or form `access_token`, an ID
+   token and another tenant's token are refused.
+2. **Body**: `INVALID_PAYLOAD` for a body that is not JSON or not a `password-changes`
+   document; `required` / `type` field errors for a missing, empty or non-string attribute.
+3. **Current password** with the shared check; wrong, locked and missing answer the same `400`
+   `CURRENT_PASSWORD_INVALID` after `identity.sign-in.min-failure-ms`.
+4. **New ≠ current** (`VALIDATION_FAILED` "Password was recently used"), then the rules (one
+   `VALIDATION_FAILED` per failed rule, pointer `/data/attributes/newPassword`).
+5. **Write**, in one `TenantTx` under the user lock: the caller's grant re-read
+   (`sql::grant_is_live`, `revoked_at IS NULL`, `FOR UPDATE`; a revoke that committed since
+   step 1 answers `401`, review finding 2); `sql::change_password` (the rehash guard
+   on the hash read; zero rows is `409` `CONFLICT` "Your password changed meanwhile. Try
+   again.", nothing counted), `password_set_at = now()`, count and lock reset, `force_change`
+   cleared; every grant of the user except the caller's revoked (`password-change`); every
+   session key of the user purged, the caller's included. Then `204`.
+
+Errors use `web::api_errors`: every error has `meta.requestId` (the edge's `X-Request-Id` when
+valid, else a UUIDv7, echoed as a header) and, without a `source`, `meta.path`. Answers carry
+the page security headers (`no-store`) and userinfo's CORS (`identity.cors.allowed-origins`, no
+credentials). There is no preflight route yet: `kn_service::Routes` has no `options`.
+
+## Forced change at sign-in (`password::forced`)
+
+`kn bootstrap`'s password is stored with `force_change = true`; nothing else sets the flag in
+Phase 1, and only a password change clears it.
+
+- **Sign-in** (`POST I/login`): the correct password of a flagged credential is
+  `Checked::MustChange`. No session, no code, no login recorded. The pending request is taken
+  (a purge at the revision read), a change ticket is stored, and the change form answers `200`.
+  An anonymous browser cookie is set again for the ticket's lifetime.
+- **Ticket**: `KN_IDENTITY_TICKETS` key `t.<sha256(ticket)>`; the value (`forced::Ticket`) holds
+  the tenant, the user, the login, the taken pending request, the browser binding and
+  `expiresAt` (TTL `identity.authorize.pending-ttl-seconds`). The ticket itself is only in the
+  form's hidden `change_request`.
+- **Form** (`templates/change-password.html`): today's markup, with `form-action 'self'` and the
+  origin of the ticket's `redirect_uri` (the completed change redirects to the client).
+- **`POST I/change-password`**, in order: an unknown, used, expired or other-tenant ticket
+  restarts `authorize_url` (09a's R9 check, else "Sign-in error"); a cookie that does not hash
+  to the ticket's binding is "Sign-in error" `400` with nothing checked; then each failure
+  re-renders the form with the same ticket: confirmation mismatch, the shared check ("Current
+  password is incorrect.", padded), new = current, the rules (joined with "; "), a rehash-guard
+  miss ("Your password changed meanwhile. Try again.", nothing counted, the ticket kept).
+- **Success**, in one `TenantTx` under the user lock: the guarded write, then the ticket taken
+  at its revision (another request used it: roll back and restart), every grant revoked
+  (`password-change`), every session purged, then the new session written
+  (`signin::start_session`, review finding 7); commit; `password.forced_change_completed`. Then
+  the sign-in finishes as 09a's (`signin::finish_sign_in`: the login recorded, a code, `303` to
+  the client with the session cookie).
+- **Direct login** of a flagged credential with the right password: `403`
+  `credentials_expired`, no token, not counted.
+
+`security` lines: `password.changed`, `password.forced_change_completed`,
+`password.change_refused` (reason class only: `current-password`, `reused`, `rule`,
+`confirmation`, `conflict`), and `session.ended` (reason `password-change`).
 
 No password expires: a password stays valid until the user changes it or it is reset (ASVS 5.0
 V6.2.10). The forced change above applies only to the bootstrap password, a first-use secret.

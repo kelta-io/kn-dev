@@ -7,7 +7,6 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use kn_config::Secret;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::authorize::{UserCheck, user_check};
@@ -15,12 +14,14 @@ use super::claims::{Issue, issue};
 use super::{CODE_MAX_BYTES, Code, CodeState, code_key};
 use crate::clients::{AuthMethod, Client, ClientType};
 use crate::core_client::CoreError;
-use crate::session::Session;
+use crate::oidc::refresh;
+use crate::session;
 use crate::store::kv::{Bucket, KvError, Read};
-use crate::store::sql::{self, GrantInsertError, NewGrant};
+use crate::store::revoke::{Reason, Selector};
+use crate::store::sql::{self, GrantInsertError, NewGrant, NewRefresh};
 use crate::util::{b64url, ct_eq, hmac_sha256, sha256};
 use crate::web::{
-    AppState, Identity, TenantCtx, cors, json_no_store, oauth_error, pairs, resolve, single, temporarily_unavailable,
+    AppState, Identity, TenantCtx, cors, oauth_error, pairs, resolve, single, take_secret, temporarily_unavailable,
 };
 
 /// A token-endpoint failure.
@@ -35,7 +36,8 @@ pub enum TokenError {
 }
 
 impl TokenError {
-    fn into_response(self) -> Response {
+    /// The answer.
+    pub fn into_response(self) -> Response {
         match self {
             Self::BadRequest(error, description) => oauth_error(StatusCode::BAD_REQUEST, error, description),
             Self::InvalidClient => {
@@ -50,6 +52,15 @@ impl TokenError {
                 response
             }
             Self::Unavailable => temporarily_unavailable(),
+        }
+    }
+
+    /// The `outcome` label of `identity_refresh_total` for this failure.
+    pub fn outcome(&self) -> &'static str {
+        match self {
+            Self::BadRequest(error, _) => error,
+            Self::InvalidClient => "invalid_client",
+            Self::Unavailable => "unavailable",
         }
     }
 }
@@ -192,7 +203,7 @@ pub async fn token(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let mut response = match grant(&state, &ctx, &headers, &body).await {
+    let mut response = match grant(&state, &ctx, &headers, body).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     };
@@ -200,22 +211,19 @@ pub async fn token(
     response
 }
 
-async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: &str) -> Result<Response, TokenError> {
-    let form = pairs(body);
-    let field = |name: &str| {
-        single(&form, name).map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))
-    };
-    match field("grant_type")? {
-        Some("authorization_code") => {}
-        None => return Err(TokenError::BadRequest("invalid_request", "grant_type is required.")),
-        Some(_) => {
-            return Err(TokenError::BadRequest(
-                "unsupported_grant_type",
-                "Only authorization_code is supported.",
-            ));
-        }
-    }
-    let auth = client_auth(headers, &form)?;
+/// Client authentication at the token and revocation endpoints: the named client and whether
+/// it authenticated with a secret (a confidential client).
+///
+/// # Errors
+///
+/// `401` `invalid_client` for a missing or unknown client or a wrong secret, `400` for a
+/// repeated `client_id`, `503` when the stored secret cannot be read.
+pub async fn authenticated_client(
+    state: &Identity,
+    headers: &HeaderMap,
+    form: &[(String, String)],
+) -> Result<(Client, bool), TokenError> {
+    let auth = client_auth(headers, form)?;
     let values = state.settings.platform();
     let client = values.client(&auth.client_id).ok_or(TokenError::InvalidClient)?;
     let stored = if client.client_type == ClientType::Confidential {
@@ -233,6 +241,65 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: &st
         None
     };
     authenticate(&client, &auth, &state.hash_key, stored.as_ref())?;
+    let with_secret = auth.method.is_some();
+    Ok((client, with_secret))
+}
+
+/// Client authentication, then a cookie client's Origin: a cookie client's request carries a
+/// listed Origin, or nothing is read, redeemed or spent (spec 09b → Refresh cookie).
+async fn checked_client(
+    state: &Identity,
+    headers: &HeaderMap,
+    form: &[(String, String)],
+) -> Result<Client, TokenError> {
+    let (client, _) = authenticated_client(state, headers, form).await?;
+    if client.refresh_token_cookie && !refresh::origin_allowed(state, headers) {
+        return Err(TokenError::BadRequest(
+            "invalid_request",
+            "The request's Origin is not allowed for this client.",
+        ));
+    }
+    Ok(client)
+}
+
+async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: String) -> Result<Response, TokenError> {
+    let mut form = pairs(&body);
+    drop(body);
+    // `refresh_token` leaves the parsed form as a `Secret` (spec 09b, review finding 6); a repeat
+    // is refused after client authentication, like every other parameter.
+    let refresh_token = take_secret(&mut form, "refresh_token");
+    let field = |name: &str| {
+        single(&form, name).map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))
+    };
+    let refresh = match field("grant_type")? {
+        Some("authorization_code") => false,
+        Some("refresh_token") => true,
+        None => return Err(TokenError::BadRequest("invalid_request", "grant_type is required.")),
+        Some(_) => {
+            return Err(TokenError::BadRequest(
+                "unsupported_grant_type",
+                "Only authorization_code and refresh_token are supported.",
+            ));
+        }
+    };
+    let checked = checked_client(state, headers, &form).await;
+    if refresh {
+        // Every refresh-grant answer counts in `identity_refresh_total`, the refusals before
+        // step 2 included; `refresh::grant` counts its own.
+        let parameters = checked.and_then(|client| {
+            let token =
+                refresh_token.map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))?;
+            Ok((client, token, field("scope")?))
+        });
+        return match parameters {
+            Ok((client, token, scope)) => Ok(refresh::grant(state, ctx, headers, &client, token, scope).await),
+            Err(error) => {
+                crate::metrics::refresh(error.outcome());
+                Err(error)
+            }
+        };
+    }
+    let client = checked?;
 
     let Some(code_value) = field("code")?.filter(|c| !c.is_empty()) else {
         return Err(TokenError::BadRequest("invalid_request", "code is required."));
@@ -268,23 +335,11 @@ async fn revoke_reused(
     user: Uuid,
     code_hash: &Secret<[u8; 32]>,
 ) -> Result<(), TokenError> {
-    let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
-    let mut tx = state
-        .db
-        .begin_tenant(&scope)
+    // The revoke procedure: its access tokens (refreshed ones included) get markers, and
+    // `grant.revoked` is logged after the commit.
+    refresh::revoke_in_own_tx(state, ctx, user, Selector::Code(code_hash), Reason::CodeReuse)
         .await
-        .map_err(|_| TokenError::Unavailable)?;
-    let lock = sql::lock_user(&mut tx, user)
-        .await
-        .map_err(|_| TokenError::Unavailable)?;
-    let revoked = sql::revoke_grant_by_code(&mut tx, &lock, code_hash)
-        .await
-        .map_err(|_| TokenError::Unavailable)?;
-    tx.commit().await.map_err(|_| TokenError::Unavailable)?;
-    if revoked {
-        tracing::info!(target: "security", action = "grant.revoked", reason = "code-reuse", tenant_id = %ctx.id(), user_id = %user, "a reused code revoked its grant");
-    }
-    Ok(())
+        .map_err(|_| TokenError::Unavailable)
 }
 
 async fn redeem(
@@ -308,8 +363,14 @@ async fn redeem(
     let lock = sql::lock_user(&mut tx, user)
         .await
         .map_err(|_| TokenError::Unavailable)?;
-    // 2. The session the code came from.
-    let session = match state.kv.read::<Session>(Bucket::Sessions, &code.session_key, now).await {
+    // 2. The session the code came from: present, before its `expiresAt` and inside its idle
+    // window (the tenant's idle limit, read now), with the code's `publicSid`.
+    let values = state
+        .settings
+        .tenant(ctx.tenant_id().ok_or(TokenError::Unavailable)?)
+        .await
+        .map_err(|_| TokenError::Unavailable)?;
+    let session = match session::read(&state.kv, &code.session_key, now, values.session_idle()).await {
         Ok(Some(s)) if s.value.public_sid == code.public_sid => s.value,
         Ok(_) => return Err(INVALID_GRANT),
         Err(_) => return Err(TokenError::Unavailable),
@@ -318,14 +379,23 @@ async fn redeem(
     match user_check(state, ctx, user, &session).await {
         Ok(UserCheck::Ok(_)) => {}
         Ok(UserCheck::Ended) => {
+            // The dead session is purged under the lock held since step 1; the transaction
+            // wrote nothing, so it ends with a rollback. A failed purge answers the same: the
+            // session fails the user check again wherever it is used.
+            let _ = session::purge(&state.kv, &tx, &lock, &code.session_key).await;
             drop(tx);
-            let _ = state.kv.remove(Bucket::Sessions, &code.session_key).await;
             return Err(INVALID_GRANT);
         }
         Err(CoreError::NotFound | CoreError::Unavailable(_)) => return Err(TokenError::Unavailable),
     }
     // 4. The grant and its generation-0 token, `iat` on the transaction's clock.
     let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
+    let refresh_token = if client.refresh_tokens {
+        let (expires_at, family_expires_at) = refresh::lifetimes(&values, issued_at, None);
+        Some((refresh::new_token(), expires_at, family_expires_at))
+    } else {
+        None
+    };
     let tokens = issue(
         &state.keys,
         &Issue {
@@ -355,6 +425,13 @@ async fn redeem(
             acr: code.acr.as_deref(),
             access_jti: tokens.access_jti,
             access_expires_at: tokens.access_expires_at,
+            refresh: refresh_token
+                .as_ref()
+                .map(|(token, expires_at, family_expires_at)| NewRefresh {
+                    hash: Secret::new(*token.hash.expose()),
+                    expires_at: *expires_at,
+                    family_expires_at: *family_expires_at,
+                }),
         },
     )
     .await;
@@ -390,15 +467,15 @@ async fn redeem(
     }
     // 6. Commit.
     tx.commit().await.map_err(|_| TokenError::Unavailable)?;
-    Ok(json_no_store(
-        StatusCode::OK,
-        &json!({
-            "access_token": tokens.access_token,
-            "token_type": "Bearer",
-            "expires_in": tokens.expires_in,
-            "id_token": tokens.id_token,
-            "scope": redeemed.grant.scope.join(" "),
-        }),
+    Ok(refresh::token_answer(
+        client,
+        &refresh::RefreshCookie::of(state, ctx),
+        &tokens,
+        &redeemed.grant.scope,
+        refresh_token
+            .as_ref()
+            .map(|(token, expires_at, _)| (token, *expires_at)),
+        issued_at,
     ))
 }
 
@@ -406,11 +483,25 @@ async fn redeem(
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use serde_json::json;
+
     use jiff::Timestamp;
 
     use super::super::Grant;
     use super::super::claims::tests::subject;
     use super::*;
+
+    /// `identity_refresh_total` labels a refusal before step 2 by its error, as the spec lists
+    /// the outcomes (`invalid_client`, `invalid_request`, `unavailable`).
+    #[test]
+    fn refusal_outcomes_are_the_error_names() {
+        assert_eq!(TokenError::InvalidClient.outcome(), "invalid_client");
+        assert_eq!(TokenError::Unavailable.outcome(), "unavailable");
+        assert_eq!(
+            TokenError::BadRequest("invalid_request", "A parameter is repeated.").outcome(),
+            "invalid_request"
+        );
+    }
 
     fn code(challenge: Option<&str>) -> Code {
         Code {

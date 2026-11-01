@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "asvs-map"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "kn-identity"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "async-nats",
@@ -2141,10 +2141,13 @@ dependencies = [
  "kn-core",
  "kn-db",
  "kn-nats",
+ "kn-outbox",
+ "kn-revocation",
  "kn-service",
  "kn-settings",
  "kn-telemetry",
  "minijinja",
+ "opentelemetry",
  "reqwest",
  "serde",
  "serde_json",
@@ -2161,7 +2164,7 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-admin"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "clap",
  "core-authz",
@@ -2189,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-conformance"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -2254,6 +2257,25 @@ dependencies = [
  "opentelemetry",
  "serde_json",
  "sqlx",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "kn-revocation"
+version = "0.11.3"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.3#ac5489b54731a1dfc0ebb7e5af1505d72ed2f9ac"
+dependencies = [
+ "async-nats",
+ "futures",
+ "kn-db",
+ "kn-nats",
+ "kn-outbox",
+ "serde",
+ "serde_json",
  "thiserror",
  "tokio",
  "tokio-util",

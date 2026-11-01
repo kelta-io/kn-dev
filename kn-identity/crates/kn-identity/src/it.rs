@@ -134,6 +134,7 @@ async fn stack_with(
     .unwrap();
     h.core.put_tenant(tenant, SLUG);
     h.state.tenants.load().await.unwrap();
+    h.state.outbox.load(&h.state.db).await.unwrap();
     let served = Served::start(h.state.clone()).await;
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -247,7 +248,7 @@ impl Stack {
             "POST",
             path,
             None,
-            &[("cookie", jar.header())],
+            &[("cookie", jar.header()), ("origin", ISSUER_BASE.to_owned())],
             Some(("application/x-www-form-urlencoded", body)),
         )
         .await
@@ -361,16 +362,27 @@ impl Stack {
         .unwrap()
     }
 
-    async fn check(&self, login: &str, password: &str) -> Checked {
+    /// One sign-in check; a proof is committed, as a sign-in commits it after writing the
+    /// session.
+    async fn check(&self, login: &str, password: &str) -> Check {
         let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
-        check_password(
+        let checked = check_password(
             &self.h.state,
             &self.ctx(),
             &values,
             login,
             Secret::new(password.to_owned()),
         )
-        .await
+        .await;
+        match checked {
+            Checked::Ok(_, proven) => {
+                proven.tx.commit().await.unwrap();
+                Check::Ok
+            }
+            Checked::MustChange(_) => Check::MustChange,
+            Checked::Failed => Check::Failed,
+            Checked::Unavailable => Check::Unavailable,
+        }
     }
 
     async fn mint(&self, caller: Uuid, target: Uuid) -> Answer {
@@ -417,6 +429,400 @@ impl Stack {
         .unwrap()
     }
 }
+
+/// Spec p1/09b helpers: sessions, end-session and the sweeps (`it/sessions.rs`,
+/// `it/logout.rs`, `it/sweeps.rs`).
+impl Stack {
+    /// Signs `email` in through the form in `jar` and redeems the code: the token answer, and a
+    /// jar with the refresh cookie the answer set.
+    async fn tokens(&self, jar: &mut Jar, email: &str) -> (Value, Jar) {
+        let code = self.code(jar, email).await;
+        let answer = self.redeem(&code).await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        let mut refresh = Jar::default();
+        refresh.take(&answer);
+        (answer.json(), refresh)
+    }
+
+    /// A refresh with the refresh cookie in `refresh` (the platform SPA's way).
+    async fn refresh(&self, refresh: &mut Jar) -> Answer {
+        let answer = self
+            .form(
+                &format!("/{SLUG}/oauth2/token"),
+                refresh,
+                &[("grant_type", "refresh_token"), ("client_id", CLIENT)],
+            )
+            .await;
+        refresh.take(&answer);
+        answer
+    }
+
+    /// `GET` (query) or `POST` (form) `I/connect/logout` with `jar`'s cookies; the jar takes the
+    /// answer's cookies.
+    async fn end_session(&self, jar: &mut Jar, method: &str, pairs: &[(&str, &str)]) -> Answer {
+        let encoded = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish();
+        let answer = if method == "GET" {
+            self.send(
+                "GET",
+                &format!("/{SLUG}/connect/logout?{encoded}"),
+                None,
+                &[("cookie", jar.header())],
+                None,
+            )
+            .await
+        } else {
+            self.send(
+                "POST",
+                &format!("/{SLUG}/connect/logout"),
+                None,
+                &[("cookie", jar.header())],
+                Some(("application/x-www-form-urlencoded", encoded)),
+            )
+            .await
+        };
+        jar.take(&answer);
+        answer
+    }
+
+    /// The KV key of the session in `jar`.
+    fn session_key_of(&self, user: Uuid, jar: &Jar) -> String {
+        let id = jar.session().unwrap().split_once('.').unwrap().1.to_owned();
+        crate::session::session_key(self.tenant, user, &id)
+    }
+
+    /// Whether `key` still holds a session value (any idle state).
+    async fn has_session(&self, key: &str) -> bool {
+        self.h
+            .state
+            .kv
+            .read::<crate::session::Session>(crate::store::kv::Bucket::Sessions, key, Timestamp::now())
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    /// The user's unrevoked grants.
+    async fn live_grants(&self, user: Uuid) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT count(*) FROM identity.grant WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(user)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// The revoke reasons of the user's revoked grants.
+    async fn revoke_reasons(&self, user: Uuid) -> Vec<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT revoke_reason FROM identity.grant WHERE user_id = $1 AND revoked_at IS NOT NULL ORDER BY id",
+        )
+        .bind(user)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    /// Waits until `waiters` transactions of this test database wait for an advisory lock.
+    /// Purges a session the way every ending path does: `session::purge` under the user lock.
+    async fn purge_session(&self, user: Uuid, key: &str) {
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .await
+            .unwrap();
+        let lock = sql::lock_user(&mut tx, user).await.unwrap();
+        crate::session::purge(&self.h.state.kv, &tx, &lock, key).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Cancels the statements waiting on an advisory lock once `waiters` wait: each waiting
+    /// call fails as a database error would.
+    async fn cancel_lock_waiters(&self, waiters: i64) {
+        self.wait_for_lock_waiters(waiters).await;
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(
+            "SELECT pg_cancel_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+
+    async fn wait_for_lock_waiters(&self, waiters: i64) {
+        let mut admin = self.tdb.admin().await;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            )
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+            if waiting >= waiters {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{waiting} of {waiters} lock waiters");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// A sign-in check's outcome in a test ([`Stack::check`]).
+#[derive(Debug)]
+enum Check {
+    Ok,
+    MustChange,
+    Failed,
+    Unavailable,
+}
+
+/// A grant seeded the way code redemption writes one: its id, its access token (and `jti`),
+/// its ID token, and its refresh token for a client with `refreshTokens`.
+struct Seeded {
+    grant: Uuid,
+    jti: Uuid,
+    access: String,
+    id_token: String,
+    refresh: Option<String>,
+}
+
+/// One `identity.outbox` row, as kn-identity's relay would publish it.
+#[derive(Debug)]
+struct Queued {
+    subject: String,
+    headers: Value,
+    payload: Value,
+}
+
+/// One `identity.grant_token` row (times in epoch microseconds, the database clock).
+#[derive(Debug)]
+struct TokenRow {
+    generation: i32,
+    jti: Uuid,
+    access_expires_us: i64,
+    refresh_expires_us: Option<i64>,
+    rotated: bool,
+    created_us: i64,
+}
+
+/// The claims of a JWT, unverified.
+fn claims_of(token: &str) -> Value {
+    let part = token.split('.').nth(1).unwrap();
+    serde_json::from_slice(&crate::util::b64url_decode(part).unwrap()).unwrap()
+}
+
+/// Spec p1/09b helpers: refresh, revocation and kn-identity's outbox (`it/refresh.rs`,
+/// `it/revoke.rs`, `it/outbox.rs`, `it/store.rs`).
+impl Stack {
+    /// A grant of `client_id` for `user`, written as code redemption writes one (generation 0,
+    /// under the user lock, `iat` on the transaction's clock), for a client the form flow of
+    /// these tests does not reach.
+    async fn seed_grant(&self, user: &Principal, client_id: &str, sid: Option<Uuid>) -> Seeded {
+        let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
+        let client = values.client(client_id).unwrap();
+        let scope = client.scopes.clone();
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .await
+            .unwrap();
+        let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
+        let issued_at = sql::now(&mut tx).await.unwrap();
+        let subject = crate::oidc::claims::Subject {
+            user_id: user.user_id,
+            email: user.email.clone(),
+            profile_id: user.profile_id,
+            profile_name: user.profile_name.clone(),
+            user_type: user.user_type.clone(),
+            display_name: user.name().to_owned(),
+        };
+        let issuer = format!("{ISSUER_BASE}/{SLUG}");
+        let tokens = crate::oidc::claims::issue(
+            &self.h.state.keys,
+            &crate::oidc::claims::Issue {
+                issuer: &issuer,
+                tenant_id: self.tenant,
+                client: &client,
+                scope: &scope,
+                subject: &subject,
+                auth_time: issued_at,
+                nonce: Some("n1"),
+                sid,
+                acr: None,
+                issued_at,
+            },
+        );
+        let refresh = client.refresh_tokens.then(|| {
+            let (expires_at, family) = crate::oidc::refresh::lifetimes(&values, issued_at, None);
+            (crate::oidc::refresh::new_token(), expires_at, family)
+        });
+        let grant = Uuid::now_v7();
+        sql::insert_grant(
+            &mut tx,
+            &lock,
+            &sql::NewGrant {
+                id: grant,
+                client_id,
+                session_sid: sid,
+                code_hash: None,
+                scope: &scope,
+                auth_time: issued_at,
+                acr: None,
+                access_jti: tokens.access_jti,
+                access_expires_at: tokens.access_expires_at,
+                refresh: refresh.as_ref().map(|(token, expires_at, family)| sql::NewRefresh {
+                    hash: Secret::new(*token.hash.expose()),
+                    expires_at: *expires_at,
+                    family_expires_at: *family,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        Seeded {
+            grant,
+            jti: tokens.access_jti,
+            access: tokens.access_token,
+            id_token: tokens.id_token,
+            refresh: refresh.map(|(token, ..)| token.value.expose().clone()),
+        }
+    }
+
+    /// A refresh of a client that keeps its refresh token in the body.
+    async fn refresh_body(&self, client_id: &str, token: &str, scope: Option<&str>) -> Answer {
+        let mut pairs = vec![
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", token),
+        ];
+        if let Some(scope) = scope {
+            pairs.push(("scope", scope));
+        }
+        self.form(&format!("/{SLUG}/oauth2/token"), &Jar::default(), &pairs)
+            .await
+    }
+
+    /// `POST I/oauth2/revoke` with `pairs`, the issuer's `Origin` and `headers`.
+    async fn revoke_with(&self, pairs: &[(&str, &str)], headers: &[(&str, String)]) -> Answer {
+        let body = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish();
+        let mut all = vec![("origin", ISSUER_BASE.to_owned())];
+        all.extend(headers.iter().cloned());
+        self.send(
+            "POST",
+            &format!("/{SLUG}/oauth2/revoke"),
+            None,
+            &all,
+            Some(("application/x-www-form-urlencoded", body)),
+        )
+        .await
+    }
+
+    /// Every row waiting in kn-identity's outbox, oldest first.
+    async fn queued(&self) -> Vec<Queued> {
+        let mut admin = self.tdb.admin().await;
+        let rows: Vec<(String, String, Vec<u8>)> =
+            sqlx::query_as("SELECT kind, headers::text, payload FROM identity.outbox ORDER BY seq")
+                .fetch_all(&mut admin)
+                .await
+                .unwrap();
+        rows.into_iter()
+            .map(|(subject, headers, payload)| Queued {
+                subject,
+                headers: serde_json::from_str(&headers).unwrap(),
+                payload: serde_json::from_slice(&payload).unwrap(),
+            })
+            .collect()
+    }
+
+    /// The subjects of the markers waiting in kn-identity's outbox, sorted.
+    async fn marker_subjects(&self) -> Vec<String> {
+        let mut subjects: Vec<String> = self.queued().await.into_iter().map(|q| q.subject).collect();
+        subjects.sort();
+        subjects
+    }
+
+    /// The tokens of `grant`, oldest first.
+    async fn token_rows(&self, grant: Uuid) -> Vec<TokenRow> {
+        let mut admin = self.tdb.admin().await;
+        let rows: Vec<(i32, Uuid, i64, Option<i64>, bool, i64)> = sqlx::query_as(
+            "SELECT generation, access_jti, (extract(epoch FROM access_expires_at) * 1000000)::bigint, \
+             (extract(epoch FROM refresh_expires_at) * 1000000)::bigint, rotated_at IS NOT NULL, \
+             (extract(epoch FROM created_at) * 1000000)::bigint \
+             FROM identity.grant_token WHERE grant_id = $1 ORDER BY generation",
+        )
+        .bind(grant)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        rows.into_iter()
+            .map(
+                |(generation, jti, access_expires_us, refresh_expires_us, rotated, created_us)| TokenRow {
+                    generation,
+                    jti,
+                    access_expires_us,
+                    refresh_expires_us,
+                    rotated,
+                    created_us,
+                },
+            )
+            .collect()
+    }
+
+    /// The user's only grant.
+    async fn grant_of(&self, user: Uuid) -> Uuid {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM identity.grant WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// `(expires_at, refresh_expires_at)` of a grant, in epoch microseconds.
+    async fn grant_times(&self, grant: Uuid) -> (i64, Option<i64>) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as(
+            "SELECT (extract(epoch FROM expires_at) * 1000000)::bigint, \
+             (extract(epoch FROM refresh_expires_at) * 1000000)::bigint FROM identity.grant WHERE id = $1",
+        )
+        .bind(grant)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    }
+}
+
+/// The access token of a token answer.
+fn access_of(tokens: &Value) -> String {
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+/// The `$KV.KN_REVOCATIONS.j.<jti>` subject of an access token's marker.
+fn marker_subject(jti: Uuid) -> String {
+    format!("$KV.KN_REVOCATIONS.j.{jti}")
+}
+
+mod logout;
+mod outbox;
+mod password;
+mod refresh;
+mod revoke;
+mod secrets;
+mod sessions;
+mod store;
+mod sweeps;
 
 fn token_of(minted: &Answer) -> String {
     let url = minted.json()["data"]["attributes"]["url"].as_str().unwrap().to_owned();
@@ -598,6 +1004,12 @@ async fn concurrent_redemptions_one_wins_then_both_end(pool: PgPoolOptions, conn
         401,
         "the reuse revoked the winner's grant"
     );
+    // Spec 09b C11: the winner's refresh cookie is dead too.
+    let mut refresh = Jar::default();
+    refresh.take(&winner);
+    let refreshed = s.refresh(&mut refresh).await;
+    assert_eq!(refreshed.status, 400, "{}", refreshed.body);
+    assert_eq!(refreshed.json()["error"], "invalid_grant");
 }
 
 /// Spec 09b finding 1: a code whose session was purged is `invalid_grant`.
@@ -609,11 +1021,7 @@ async fn code_from_a_purged_session_is_invalid_grant(pool: PgPoolOptions, connec
     let code = s.code(&mut jar, "ada@example.test").await;
     let session_id = jar.session().unwrap().split_once('.').unwrap().1.to_owned();
     let key = crate::session::session_key(s.tenant, user.user_id, &session_id);
-    s.h.state
-        .kv
-        .remove(crate::store::kv::Bucket::Sessions, &key)
-        .await
-        .unwrap();
+    s.purge_session(user.user_id, &key).await;
     let answer = s.redeem(&code).await;
     assert_eq!(answer.status, 400);
     assert_eq!(answer.json()["error"], "invalid_grant");
@@ -725,7 +1133,7 @@ async fn concurrent_failures_all_count(pool: PgPoolOptions, connect: PgConnectOp
     let user = s.user_with_password("ada@example.test", PASSWORD).await;
     let attempts = (0..4).map(|_| s.check("ada@example.test", "wrong password here"));
     for checked in futures::future::join_all(attempts).await {
-        assert!(matches!(checked, Checked::Failed));
+        assert!(matches!(checked, Check::Failed));
     }
     assert_eq!(s.credential(user.user_id).await.unwrap().failed_attempts, 4);
 }
@@ -742,7 +1150,7 @@ async fn locked_attempts_are_not_counted_and_an_expired_lock_starts_fresh(
     for _ in 0..5 {
         assert!(matches!(
             s.check("ada@example.test", "wrong password here").await,
-            Checked::Failed
+            Check::Failed
         ));
     }
     let locked = s.credential(user.user_id).await.unwrap();
@@ -750,10 +1158,10 @@ async fn locked_attempts_are_not_counted_and_an_expired_lock_starts_fresh(
     assert!(locked.locked_until.is_some());
     assert!(matches!(
         s.check("ada@example.test", "wrong password here").await,
-        Checked::Failed
+        Check::Failed
     ));
     assert!(
-        matches!(s.check("ada@example.test", PASSWORD).await, Checked::Failed),
+        matches!(s.check("ada@example.test", PASSWORD).await, Check::Failed),
         "locked"
     );
     assert_eq!(s.credential(user.user_id).await.unwrap().failed_attempts, 5);
@@ -769,7 +1177,7 @@ async fn locked_attempts_are_not_counted_and_an_expired_lock_starts_fresh(
     s.h.clock.advance(Duration::from_secs(3600));
     assert!(matches!(
         s.check("ada@example.test", "wrong password here").await,
-        Checked::Failed
+        Check::Failed
     ));
     let fresh = s.credential(user.user_id).await.unwrap();
     assert_eq!(fresh.failed_attempts, 1, "an expired lock starts a fresh count");
@@ -783,7 +1191,7 @@ async fn success_resets(pool: PgPoolOptions, connect: PgConnectOptions) {
     for _ in 0..2 {
         s.check("ada@example.test", "wrong password here").await;
     }
-    assert!(matches!(s.check("ada@example.test", PASSWORD).await, Checked::Ok(..)));
+    assert!(matches!(s.check("ada@example.test", PASSWORD).await, Check::Ok));
     assert_eq!(s.credential(user.user_id).await.unwrap().failed_attempts, 0);
 }
 
@@ -797,7 +1205,7 @@ async fn unknown_and_no_credential_logins_fail_alike(pool: PgPoolOptions, connec
     for login in ["nobody@example.test", "nopass@example.test", "ada@example.test"] {
         let before = counts();
         assert!(
-            matches!(s.check(login, "wrong password here").await, Checked::Failed),
+            matches!(s.check(login, "wrong password here").await, Check::Failed),
             "{login}"
         );
         let after = counts();
@@ -844,7 +1252,7 @@ async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions)
                     .unwrap();
                 let started = tokio::time::Instant::now();
                 let checked = s.check(login, "wrong password here").await;
-                assert!(matches!(checked, Checked::Failed), "{login}");
+                assert!(matches!(checked, Check::Failed), "{login}");
                 works.push(started.elapsed());
                 crate::password::pad_failure(started, values.min_failure()).await;
                 times.push(started.elapsed());
@@ -888,7 +1296,7 @@ async fn bcrypt_is_rehashed_and_rehash_does_not_overwrite_a_changed_hash(
     let user = s.user("ada@example.test").await;
     let bcrypt = crate::password::verify::bcrypt_hash(PASSWORD.as_bytes()).unwrap();
     s.store_hash(user.user_id, &Secret::new(bcrypt.clone())).await;
-    assert!(matches!(s.check("ada@example.test", PASSWORD).await, Checked::Ok(..)));
+    assert!(matches!(s.check("ada@example.test", PASSWORD).await, Check::Ok));
     let stored = s.credential(user.user_id).await.unwrap();
     assert!(stored.password_hash.expose().starts_with("{argon2}$argon2id$"));
 
@@ -1017,10 +1425,7 @@ async fn claim_link_mint_redeem_once(pool: PgPoolOptions, connect: PgConnectOpti
     let replay = s.claim(&token, NEW_PASSWORD).await;
     assert_eq!(replay.status, 400);
     assert!(replay.body.contains(LINK_EXPIRED_TEXT));
-    assert!(matches!(
-        s.check("grace@example.test", NEW_PASSWORD).await,
-        Checked::Ok(..)
-    ));
+    assert!(matches!(s.check("grace@example.test", NEW_PASSWORD).await, Check::Ok));
     let again = s.mint(caller.user_id, target.user_id).await;
     assert_eq!(again.status, 409);
     assert_eq!(again.json()["errors"][0]["code"], "CREDENTIAL_EXISTS");
@@ -1211,8 +1616,9 @@ async fn nats() -> (kn_nats::testing::NatsServer, kn_nats::Nats) {
     (server, nats)
 }
 
-/// C20, spec 05 C15: the migrate step provisions the three buckets, each with its `max_age`,
-/// history 1 and `max_bytes`; a second run changes nothing.
+/// C20, spec 05 C15: the migrate step provisions the four buckets (`KN_IDENTITY_TICKETS` since
+/// spec p1/09b), each with its `max_age`, history 1 and `max_bytes`; a second run changes
+/// nothing.
 #[tokio::test]
 async fn provisions_identity_buckets() {
     let (server, nats) = nats().await;
@@ -1261,7 +1667,7 @@ async fn nats_kv_revisions_and_single_use() {
     );
     assert!(matches!(
         unprovisioned
-            .create(Bucket::Sessions, "u.k", &session, Duration::from_secs(600), 4096)
+            .create(Bucket::Tickets, "u.k", &session, Duration::from_secs(600), 4096)
             .await,
         Err(KvError::Unavailable(_))
     ));
@@ -1270,32 +1676,32 @@ async fn nats_kv_revisions_and_single_use() {
         .unwrap();
     let kv = KvStore::new(Arc::new(NatsKv::new(nats.jetstream().clone(), Duration::from_secs(1))));
     let ttl = Duration::from_secs(600);
-    let revision = kv.create(Bucket::Sessions, "u.k", &session, ttl, 4096).await.unwrap();
+    let revision = kv.create(Bucket::Tickets, "u.k", &session, ttl, 4096).await.unwrap();
     assert!(matches!(
-        kv.create(Bucket::Sessions, "u.k", &session, ttl, 4096).await,
+        kv.create(Bucket::Tickets, "u.k", &session, ttl, 4096).await,
         Err(KvError::Exists)
     ));
     let read = kv
-        .read::<crate::session::Session>(Bucket::Sessions, "u.k", Timestamp::now())
+        .read::<crate::session::Session>(Bucket::Tickets, "u.k", Timestamp::now())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(read.revision, revision);
     let next = kv
-        .update(Bucket::Sessions, "u.k", &session, revision, ttl, 4096)
+        .update(Bucket::Tickets, "u.k", &session, revision, ttl, 4096)
         .await
         .unwrap();
     assert!(matches!(
-        kv.update(Bucket::Sessions, "u.k", &session, revision, ttl, 4096).await,
+        kv.update(Bucket::Tickets, "u.k", &session, revision, ttl, 4096).await,
         Err(KvError::Conflict)
     ));
     assert!(matches!(
-        kv.take(Bucket::Sessions, "u.k", revision).await,
+        kv.take(Bucket::Tickets, "u.k", revision).await,
         Err(KvError::Conflict)
     ));
-    kv.take(Bucket::Sessions, "u.k", next).await.unwrap();
+    kv.take(Bucket::Tickets, "u.k", next).await.unwrap();
     assert!(
-        kv.read::<crate::session::Session>(Bucket::Sessions, "u.k", Timestamp::now())
+        kv.read::<crate::session::Session>(Bucket::Tickets, "u.k", Timestamp::now())
             .await
             .unwrap()
             .is_none()
@@ -1348,8 +1754,15 @@ async fn sweep_runs_at_start_and_inval_events_revoke(pool: PgPoolOptions, connec
         "timestamp": (Timestamp::now() + jiff::SignedDuration::from_secs(1)).to_string(),
         "payload": { "cache": "principal", "key": live.user_id.to_string() },
     });
+    // Core's outbox sets `X-Tenant-Id` (spec 05); the consumer's tenant check needs it.
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert(kn_nats::headers::TENANT_ID, s.tenant.to_string().as_str());
     nats.jetstream()
-        .publish(format!("kn.inval.principal.{}", live.user_id), event.to_string().into())
+        .publish_with_headers(
+            format!("kn.inval.principal.{}", live.user_id),
+            headers,
+            event.to_string().into(),
+        )
         .await
         .unwrap()
         .await

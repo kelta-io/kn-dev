@@ -302,6 +302,31 @@ mod tests {
         );
     }
 
+    /// Spec p1/09b Q17: the basic plan's `oidcc-refresh-token` needs refresh tokens on both
+    /// clients, and the RP-Initiated Logout plan returns to the suite's `post_logout_redirect`
+    /// under the `exact` rule.
+    #[test]
+    fn the_suite_clients_refresh_and_return_after_sign_out() {
+        let value = read_clients(SUITE_CLIENTS).unwrap();
+        let clients: Vec<Client> = serde_json::from_value(value).unwrap();
+        for c in &clients {
+            assert!(c.refresh_tokens, "{}: refreshTokens", c.client_id);
+            assert_eq!(
+                c.post_logout_redirect_rule,
+                Some(kn_identity::clients::PostLogoutRule::Exact),
+                "{}",
+                c.client_id
+            );
+            let callback = c.redirect_uris[0].strip_suffix("/callback").unwrap();
+            assert_eq!(
+                c.post_logout_redirect_uris,
+                vec![format!("{callback}/post_logout_redirect")],
+                "{}: the suite's post_logout_redirect next to its callback",
+                c.client_id
+            );
+        }
+    }
+
     #[test]
     fn a_bad_client_list_is_refused_before_anything_is_written() {
         for (text, expect) in [

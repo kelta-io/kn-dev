@@ -1,8 +1,10 @@
 # kn-identity — agent guide
 
 Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo. The slice spec is
-[`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md).
+Read it first. This file adds what is specific to this repo. The slice specs are
+[`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md)
+and
+[`kn-dev/specs/p1/09b-identity-sessions.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09b-identity-sessions.md).
 
 **Security repo** (rule 10). Every path needs Craig's review (`.github/CODEOWNERS`) and no PR is
 ever auto-merged. Every PR body starts with
@@ -16,26 +18,37 @@ minutes after creating it that auto-merge is still off.
 | `crates/kn-identity` | `service()` (the identity `Service` value, used by `kn-identity serve` and kn-dev's `kn`), `cli` (`serve`/`migrate`), the `kn-identity` binary | p1/09a, p1/01 |
 | `crates/kn-identity` `config` | the bootstrap values (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, `KN_CORE_URL`, `KN_IDENTITY_INTERNAL_PORT`, `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`, the `KN_BOOTSTRAP_*` values); `split_vars` keeps them away from `kn_config`, which does not list them yet | p1/09a → Bootstrap config |
 | `routes`, `internal` | the public router (`/{slug}/…`, route-table snapshot) and the internal listener (`GET /internal/jwks` only, on `KN_IDENTITY_INTERNAL_PORT`) | rule 7; spec 10 X8 |
-| `web` | the state (`Identity`), the tenant from the edge's `Kn-Assertion` (`resolve`: 401 without it, 404 for an unknown slug), CORS, the JSON answers | p1/09a → Topology |
-| `oidc/*` | discovery, JWKS, `authorize`, `signin` (the form and the password check), `token` (code + PKCE, client auth, redemption under the user lock), `claims` (ID and access tokens), `userinfo` (bearer verification) | p1/09a → OIDC contract |
+| `web` | the state (`Identity`), the tenant from the edge's `Kn-Assertion` (`resolve`: 401 without it, 404 for an unknown slug), CORS, the JSON answers, the JSON:API error document (`api_errors`, `meta.requestId`), form parsing (`pairs`, `single`, `take_secret`) | p1/09a → Topology |
+| `oidc/*` | discovery, JWKS, `authorize` (the session read at the tenant's idle limit and the throttled touch), `signin` (the form, the shared password check `check_credential`, `check_password`'s re-check and `Proven` transaction under the user lock, `start_session`, the forced-change branch, `finish_sign_in`), `token` (code + PKCE, client auth, the cookie client's `Origin` rule, redemption under the user lock), `claims` (ID and access tokens), `userinfo` (bearer verification), `logout` (end-session: the hint checks, the post-logout rule, the revoke and purge under the user lock) | p1/09a → OIDC contract; p1/09b → End-session |
+| `oidc/refresh` | refresh tokens (`new_token`, `hash_of`, `lifetimes`), the refresh grant (steps 2–10: lookup, reuse, the user check against core, rotation under the user lock), the refresh cookie (`RefreshCookie::new`/`of`, `origin_allowed`), `token_answer`, `revoke_in_own_tx` | p1/09b → Refresh grant, Refresh cookie |
+| `oidc/revocation` | `POST I/oauth2/revoke` (RFC 7009: the token's grant by `jti` or hash, the foreign-client rule, the whole grant revoked; a read refresh cookie cleared on every answer) | p1/09b → Revocation endpoint |
+| `store/revoke` | the revoke procedure (`Revocations::revoke` under a `UserLock`, `Selector`, `Reason`): grants revoked, one `KN_REVOCATIONS` marker per live access token on kn-identity's outbox, `Revocations::commit` | p1/09b → The revoke procedure |
+| `metrics` | kn-identity's counters (`identity_refresh_total`, `identity_grants_revoked_total`, `identity_sessions_ended_total`, `identity_revocation_markers_total`, `identity_sweep_runs_total`) | p1/09b → Logs and metrics |
 | `keys` | `SigningKeys` (today's `JWK_SET`, RS256 through `aws-lc-rs`), the public set | p1/09a → Keys |
-| `password/*` | `verify` (`{argon2}` argon2id, `{bcrypt}` and bare bcrypt), `policy` (length, `data/common-passwords.txt`, personal data), `Hasher` (the bounded hashing pool, equal work for every failure) | p1/09a → Passwords |
-| `session` | the per-tenant session cookie and its KV record | p1/09a → Sessions |
-| `claim` | claim links: the mint route, the claim page, redemption, revocation on `kn.inval.principal.>` and the gap sweep | p1/09a → Claim links |
-| `direct` | `POST I/auth/direct-login` (test only: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the setting) | p1/09a → Direct login |
-| `clients` | `identity.clients`: the client object, the validator's problems, the redirect URI rules | p1/09a → Clients |
+| `password/*` | `verify` (`{argon2}` argon2id, `{bcrypt}` and bare bcrypt), `policy` (length, `data/common-passwords.txt`, personal data), `Hasher` (the bounded hashing pool, equal work for every failure), `change` (`POST I/auth/password/change`: bearer authentication, JSON:API errors, the guarded write and revocations under the user lock), `forced` (the change ticket and `POST I/change-password`) | p1/09a → Passwords; p1/09b → Password change, Forced change at sign-in |
+| `session` | the per-tenant session cookie and its KV record: `touchedAt`, the idle and absolute limits on every read, the touch, the user's session listing, `create` and the unconditional `purge` under the user lock | p1/09a → Sessions; p1/09b → Browser sessions |
+| `claim` | claim links: the mint route, the claim page, redemption, revocation on `kn.inval.principal.>` and the gap sweep; `run_revocations` (09a's consumer `kn-identity-claim-links`, which now hands each event to `sweeps`) | p1/09a → Claim links |
+| `sweeps` | ending access on status changes: the user rule (`kn.inval.principal.>`), the tenant rule (the durable consumer `kn-identity-tenant-sweep` on `kn.config.tenants.>`, with progress acks, and the tenant part on a `reloaded` delivery), the gap sweep (beside the consumer); one `TenantTx` under each user's lock; a failed user or tenant is counted and left for the next run (`Swept`) | p1/09b → Ending access, Missed events |
+| `direct` | `POST I/auth/direct-login` (test only: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the setting; a flagged credential is `403` `credentials_expired`) | p1/09a → Direct login; p1/09b C17 |
+| `clients` | `identity.clients`: the client object, the validator's problems, the redirect URI rules, the post-logout rule (`post_logout_allowed`) | p1/09a → Clients; p1/09b → Clients |
 | `settings` | the `identity.*` definitions (`package/platform/setting-definitions.json`, compiled in as the fallback) and typed readers over `kn_settings` (core's `/internal/settings/layers`) | p1/09a → Settings |
 | `registry`, `core_client` | the tenant registry (core's `/internal/tenants`, changed only by `tenants` deliveries) and every call to core (`KN_INTERNAL_TOKEN`, a live timeout) | p1/09a → Internal calls |
-| `store/sql`, `store/kv` | every SQL statement (schema `identity`, `migrations/`) and the three KV buckets (`KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`) | p1/09a → Storage |
-| `migrate`, `wiring` | `kn-identity migrate` (migrations + the `provision-identity-buckets` step) and the lifecycle parts: schema and bucket checks, settings load, config events, claim-link revocations, NATS health, shutdown | p1/02, p1/05 |
-| `pages`, `templates/` | the seeded sign-in, claim and message pages (autoescaped) and their security headers | p1/09a → Security headers |
+| `store/sql`, `store/kv` | every SQL statement (schema `identity`, `migrations/`: `0001` the tables, `0002` kn-identity's outbox), the user lock (`UserLock`, `lock_user`), grants and their tokens (`insert_grant`, `refresh_token`, `rotate`), and the four KV buckets (`KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`, `_TICKETS`; a session is purged only through `purge_session`, which needs a `UserLock`); `Kv::keys`, the headers-only key listing (`Listing::Tenant` has its own bound, `TENANT_LISTING_TIMEOUT`) | p1/09a → Storage; p1/09b → Storage |
+| `store` (`outbox_schema`, `outbox`) | kn-identity's own outbox: kn-outbox's `Outbox` over `QueueSchema::named("identity")` | p1/09b → kn-identity's outbox |
+| `migrate`, `wiring` | `kn-identity migrate` (migrations + the `provision-identity-buckets` step, which also provisions `KN_REVOCATIONS`) and the lifecycle parts: schema and bucket checks, the `KN_REVOCATIONS` check, the outbox partitions, settings load, config events, kn-identity's outbox relay, claim-link revocations, the tenant sweep, NATS health, shutdown | p1/02, p1/05; p1/09b → kn-identity's outbox |
+| `it`, `it/*` | integration tests over a migrated database and the served routes (`Stack`): `it::refresh`, `it::revoke`, `it::store`, `it::outbox`, `it::sessions`, `it::logout`, `it::password`, `it::sweeps`, `it::secrets` | p1/09a §6; p1/09b §6 |
+| `pages`, `templates/` | the seeded sign-in, claim, change-password, message, signed-out and sign-out error pages (autoescaped) and their security headers | p1/09a → Security headers; p1/09b C7, C16 |
 | `crates/kn-identity-admin` | `kn bootstrap` (`bootstrap::main`/`run`) and `kn identity-client-secret` (`clients::main`/`set_secret`); only kn-dev's `kn` links it, through `kn/src/identity_commands.rs`, which only parses arguments | p1/09a → Bootstrap, Clients |
 | `docs/asvs.json`, `crates/asvs-map` | the OWASP ASVS 5.0.0 L2 map (every id of Q15's chapters → tests, files, planned or not applicable) and its check: tests only, run by `ci / Quality Gate` | p1/09a Q15; `.claude/docs/asvs.md` |
 | `crates/kn-identity-conformance` | test only, never deployed: the OpenID conformance harness `kn-identity-conformance` (`migrate`, `bootstrap`, `seed-clients`, `client-secret`, `serve`: core and identity in one process behind `edge`, a TLS test edge signing `Kn-Assertion` with a per-process `TestSigner`) | p1/09a Q2 |
-| `conformance/` | `run.sh` (the whole run on a throwaway Docker network), `pins.env` (every image and the suite's runner commit), the suite's `clients.json`, `plan-config.json` and `expected-skips.json`, `summarize.py` (the gate); `.github/workflows/conformance.yml` runs it nightly and on demand | p1/09a Q2 |
+| `conformance/` | `run.sh` (the whole run on a throwaway Docker network: the Basic, RP-Initiated Logout and Config OP plans), `pins.env` (every image and the suite's runner commit), the suite's `clients.json`, `plan-config.json` and `expected-skips.json`, `first_sign_in.py` (the bootstrap admin's forced change before the plans), `summarize.py` (the gate); `.github/workflows/conformance.yml` runs it nightly and on demand | p1/09a Q2; p1/09b Q17 |
 
 Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords.md`,
-`claim-links.md`, `kv.md`, `secrets.md`, `asvs.md`, `conformance.md`.
+`claim-links.md`, `kv.md`, `secrets.md`, `asvs.md`, `conformance.md`, `sessions.md` (browser
+sessions, end-session and the status sweeps), `refresh.md` (grants, rotation, reuse, the user
+check, the refresh cookie and its `Origin` rule), `revocation.md` (the revoke procedure, the
+revocation endpoint, markers and their bound), `locking.md` (the user lock and who takes it),
+`outbox.md` (kn-identity's own outbox, its relay, settings and operations).
 
 ## Binaries and wiring
 
@@ -53,10 +66,15 @@ Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords
 - `migrate` is the only schema and bucket writer. It reads `DATABASE_*` and `NATS_*` only.
   `serve` never migrates: its `schema check` and `bucket check` startup tasks keep it not ready
   and name the migrate command.
-- Startup: `schema check`, `bucket check`, `settings load` (subscribe to `KN_CONFIG` first, then
+- Startup: `schema check`, `bucket check`, `revocations bucket check` (`KN_REVOCATIONS` exists),
+  `outbox partitions` (kn-identity's outbox), `settings load` (subscribe to `KN_CONFIG` first, then
   load the tenant registry and the settings). Background: `settings events` (critical),
-  `claim-link revocations` (restartable: sweep, then the durable consumer on `KN_INVAL`), the
-  `internal listener` (critical, when its port is set). Shutdown drains NATS, then closes the
+  `identity outbox relay` (critical; `.claude/docs/outbox.md`),
+  `claim-link revocations` (restartable: the gap sweep, then the durable consumer on
+  `KN_INVAL`: the user rule, then the claim-link rule), `tenant sweep` (restartable: the durable
+  consumer `kn-identity-tenant-sweep` on `kn.config.tenants.>`, and the tenant part when the
+  config dispatcher sees a `reloaded` delivery), the `internal listener` (critical, when its
+  port is set). Shutdown drains NATS, then closes the
   pool.
 - Every `/{slug}/…` route reads the tenant only from the edge's `Kn-Assertion` (audience
   `kn-identity`); the URL's slug must be that tenant's.
@@ -69,6 +87,14 @@ Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords
   bootstrap test `link_never_reaches_stdout_or_stderr` capture every tracing event and refuse any
   value of `.claude/docs/secrets.md`. A claim link or a client secret goes only to a new `0600`
   file (`kn-identity-admin::out_file`).
+- **Grants end only through the revoke procedure, under the user lock.** `Revocations::revoke`
+  and `session::purge` take a `UserLock` (`.claude/docs/locking.md`); a new path that ends access
+  takes `sql::lock_user` first in its `TenantTx` and commits through `Revocations::commit`, so its
+  markers go out through kn-identity's outbox (`.claude/docs/revocation.md`).
+- **Refresh tokens, codes and session ids are stored only as SHA-256**: the refresh and code
+  hashes in Postgres are `Secret<[u8; 32]>` (no `Serialize`), the KV keys hold the hex digest. At
+  the refresh grant `invalid_grant` means dead and any transient failure is `503`
+  (`.claude/docs/refresh.md`).
 - **Tenant tables only in a `TenantTx`** (`store::scope(tenant)`: data schema `identity`);
   `identity.client_secret` only in a `PlatformTx`. kn-identity reads no core table: core data
   comes through `core_client` (spec 06's internal routes). Only `kn-identity-admin` links kn-core,
@@ -90,9 +116,10 @@ Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords
   conventions of kn-core `docs/schema.md` (tenant tables: `tenant_id`, `tenant_isolation`, RLS
   forced). Never edit an applied file.
 
-- **Keep the conformance job true.** A change to discovery, `authorize`, the sign-in page's
-  field ids or texts, `token` or `userinfo` runs `conformance/run.sh` locally (below) or the
-  workflow by hand, and updates `conformance/` and `.claude/docs/conformance.md` with it. A new
+- **Keep the conformance job true.** A change to discovery, `authorize`, the sign-in or change
+  form's field ids or texts, `token`, `userinfo`, `revoke` or end-session (its pages' texts
+  included) runs `conformance/run.sh` locally (below) or the workflow by hand, and updates
+  `conformance/` and `.claude/docs/conformance.md` with it. A new
   expected skip names its reason; a FAILURE or WARNING is fixed, or listed as expected only with
   Craig's approval.
 
@@ -108,21 +135,25 @@ cargo deny check
 ~/GitHub/kn-dev/scripts/test-db.sh down
 ```
 
-OpenID conformance (Docker, git, openssl, python3; about 3 minutes; output in `conformance-out/`):
+OpenID conformance (Docker, git, openssl, python3; about 4 minutes; output in `conformance-out/`,
+never committed):
 
 ```bash
 cargo build --locked -p kn-identity-conformance
 conformance/run.sh target/debug/kn-identity-conformance conformance-out
 ```
 
-The NATS tests (`it::provisions_identity_buckets`, `it::nats_kv_*`, `it::sweep_runs_at_start_*`)
+The NATS tests (`it::provisions_identity_buckets`, `it::nats_kv_*`, `it::sweep_runs_at_start_*`,
+`it::sessions::nats_listing_*`, `it::sweeps::reloaded_*`, `it::sweeps::tenant_reactivated_*`,
+`it::outbox::bucket_failure_stalls_only_the_identity_relay`)
 start their own NATS 2.11 container through `kn_nats::testing::NatsServer` (Docker). CI runs the
 org template with `postgres: true` and `nats: true`. `conformance.yml` runs the OpenID
 conformance plans nightly and on demand (not a required check; `.claude/docs/conformance.md`).
 
 ## Dependencies
 
-kn-sdk-rust and kn-core are private git dependencies pinned by tag in the workspace
-`Cargo.toml` (kn-sdk-rust `v0.8.1`, kn-core `v0.11.0`). CI reads them with the deploy keys in
-the `KN_DEPLOY_KEYS` secret (read-only keys titled `kn-identity-ci` on each). kn-dev's `kn` pins
-this repo by tag and reads it with its own deploy key.
+kn-sdk-rust and kn-core are private git dependencies pinned in the workspace `Cargo.toml`
+(kn-sdk-rust tag `v0.11.3`, kn-core tag `v0.14.1`: moved together, so the build links one of
+each). CI reads them
+with the deploy keys in the `KN_DEPLOY_KEYS` secret (read-only keys titled `kn-identity-ci` on
+each). kn-dev's `kn` pins this repo by tag and reads it with its own deploy key.

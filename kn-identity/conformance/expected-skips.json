@@ -22,11 +22,5 @@
     "variant": "*",
     "configuration-filename": "*",
     "comment": "Requests address and phone too, which kn-identity does not offer (see oidcc-scope-address); the suite skips it."
-  },
-  {
-    "test-name": "oidcc-refresh-token",
-    "variant": "*",
-    "configuration-filename": "*",
-    "comment": "Refresh tokens are spec p1/09b. Until it lands no client gets one and the suite skips the module; then set refreshTokens on the conformance clients and remove this entry."
   }
 ]

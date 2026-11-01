@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Summarise one plan run from the suite's API and apply the gate (spec p1/09a Q2).
+"""Summarise one plan run from the suite's API and apply the gate (spec p1/09a Q2, p1/09b Q17).
 
-Usage: summarize.py <api base> <plan id> <basic|config> <expected-skips.json> <out.json>
+Usage: summarize.py <api base> <plan id> <basic|logout|config> <expected-skips.json> <out.json>
 
 Writes the per-module result, its condition counts and every flagged condition to <out.json>,
 prints one line per module, and exits 1 when the gate fails:
 
-- basic: every module FINISHED; no FAILURE or WARNING condition; no module FAILED, WARNING,
-  INTERRUPTED or UNKNOWN; a SKIPPED module only if expected-skips.json lists it. REVIEW passes:
-  only a certification submission needs its screenshots.
+- basic, logout: every module FINISHED; no FAILURE or WARNING condition; no module FAILED,
+  WARNING, INTERRUPTED or UNKNOWN; a SKIPPED module only if expected-skips.json lists it. REVIEW
+  passes: only a certification submission needs its screenshots.
 - config: every module FINISHED and PASSED.
 
 Runs inside the runner container, on the suite's network; the suite's certificate is

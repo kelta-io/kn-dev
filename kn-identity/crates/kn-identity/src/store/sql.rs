@@ -16,6 +16,37 @@ pub const NO_USER: Uuid = Uuid::from_u128(0);
 /// Proof that the user lock is held in a transaction (spec p1/09b → user lock): the grant
 /// writes take one, so a path without the lock does not compile. Only [`lock_user`] makes one,
 /// and a write checks the lock belongs to its own transaction.
+///
+/// The revoke procedure with the lock compiles:
+///
+/// ```no_run
+/// # use kn_identity::store::revoke::{Reason, Revocations, Selector};
+/// # use kn_identity::store::sql::lock_user;
+/// # async fn revoke(outbox: &kn_outbox::Outbox, tx: &mut kn_db::TenantTx<'_>, user: uuid::Uuid, grant: uuid::Uuid) {
+/// let lock = lock_user(tx, user).await.unwrap();
+/// let mut revocations = Revocations::new();
+/// let _ = revocations.revoke(outbox, tx, &lock, Selector::Grant(grant), Reason::SignOut).await;
+/// # }
+/// ```
+///
+/// Without one it does not (spec p1/09b §6 `identity_store::ui::revoke_needs_a_user_lock`):
+///
+/// ```compile_fail
+/// # use kn_identity::store::revoke::{Reason, Revocations, Selector};
+/// # async fn revoke(outbox: &kn_outbox::Outbox, tx: &mut kn_db::TenantTx<'_>, grant: uuid::Uuid) {
+/// let mut revocations = Revocations::new();
+/// let _ = revocations.revoke(outbox, tx, Selector::Grant(grant), Reason::SignOut).await;
+/// # }
+/// ```
+///
+/// and no code outside this module can make one without taking the lock:
+///
+/// ```compile_fail
+/// # use kn_identity::store::sql::UserLock;
+/// # fn forge(tx: &kn_db::TenantTx<'_>, user: uuid::Uuid) -> UserLock {
+/// UserLock { user, tx: tx.id() }
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct UserLock {
     user: Uuid,
@@ -28,7 +59,7 @@ impl UserLock {
         self.user
     }
 
-    fn check(&self, tx: &TenantTx<'_>) -> Result<(), sqlx::Error> {
+    pub(crate) fn check(&self, tx: &TenantTx<'_>) -> Result<(), sqlx::Error> {
         if self.tx == tx.id() {
             Ok(())
         } else {
@@ -111,6 +142,10 @@ const CREDENTIAL: &str = "SELECT id, user_id, password_hash, failed_attempts, \
      (extract(epoch FROM locked_until) * 1000000)::bigint, force_change \
      FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2";
 
+const CREDENTIAL_FOR_UPDATE: &str = "SELECT id, user_id, password_hash, failed_attempts, \
+     (extract(epoch FROM locked_until) * 1000000)::bigint, force_change \
+     FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE";
+
 /// The credential of `user` (an unknown login reads [`NO_USER`]).
 pub async fn credential(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<Credential>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
@@ -119,17 +154,31 @@ pub async fn credential(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<Cred
         .bind(user)
         .fetch_optional(tx.conn())
         .await?;
-    row.map(|row| {
-        Ok(Credential {
-            id: row.try_get(0)?,
-            user_id: row.try_get(1)?,
-            password_hash: Secret::new(row.try_get(2)?),
-            failed_attempts: row.try_get(3)?,
-            locked_until: ts(row.try_get(4)?),
-            force_change: row.try_get(5)?,
-        })
+    row.as_ref().map(credential_row).transpose()
+}
+
+/// The locked user's credential, its row locked until the transaction ends: sign-in's re-check
+/// that the hash it verified is still the stored one (spec p1/09b, review finding 7).
+pub async fn credential_for_update(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Option<Credential>, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(CREDENTIAL_FOR_UPDATE)
+        .bind(tenant)
+        .bind(lock.user())
+        .fetch_optional(tx.conn())
+        .await?;
+    row.as_ref().map(credential_row).transpose()
+}
+
+fn credential_row(row: &sqlx::postgres::PgRow) -> Result<Credential, sqlx::Error> {
+    Ok(Credential {
+        id: row.try_get(0)?,
+        user_id: row.try_get(1)?,
+        password_hash: Secret::new(row.try_get(2)?),
+        failed_attempts: row.try_get(3)?,
+        locked_until: ts(row.try_get(4)?),
+        force_change: row.try_get(5)?,
     })
-    .transpose()
 }
 
 /// Whether `user` has a credential.
@@ -200,6 +249,35 @@ pub async fn rehash(
     )
     .bind(tenant)
     .bind(credential)
+    .bind(new.expose())
+    .bind(old.expose())
+    .execute(tx.conn())
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// A password change (spec p1/09b → Password change): writes `new` with 09a's rehash guard
+/// (only while the stored hash is still `old`), `password_set_at = now()`, a reset failure count
+/// and lock, and `force_change = false`. Takes the user lock, so it runs in the transaction that
+/// revokes the user's grants. Answers whether it wrote; `false` is a concurrent change, claim or
+/// rehash (`409`, finding 14).
+pub async fn change_password(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    credential: Uuid,
+    old: &Secret<String>,
+    new: &Secret<String>,
+) -> Result<bool, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let done = sqlx::query(
+        "UPDATE identity.password_credential SET password_hash = $4, password_set_at = now(), \
+         failed_attempts = 0, locked_until = NULL, force_change = false, updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND user_id = $3 AND password_hash = $5",
+    )
+    .bind(tenant)
+    .bind(credential)
+    .bind(lock.user())
     .bind(new.expose())
     .bind(old.expose())
     .execute(tx.conn())
@@ -417,6 +495,41 @@ pub async fn users_with_open_links(tx: &mut TenantTx<'_>) -> Result<Vec<(Uuid, S
     rows.iter().map(|r| Ok((r.try_get(0)?, r.try_get(1)?))).collect()
 }
 
+/// Which grant holders a sweep reads (spec 09b → Ending access).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holders {
+    /// Every user with an unrevoked grant.
+    All,
+    /// The users with an unrevoked grant created before a status change.
+    CreatedBefore(Timestamp),
+    /// The users with an unrevoked grant some token of which may still be valid
+    /// (`expires_at` ahead; the gap sweep, finding 20).
+    Unexpired,
+}
+
+/// The distinct users of `tx`'s tenant with an unrevoked grant that `holders` selects.
+pub async fn grant_holders(tx: &mut TenantTx<'_>, holders: Holders) -> Result<Vec<Uuid>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let query = match holders {
+        Holders::All => sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(tenant),
+        Holders::CreatedBefore(at) => sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND revoked_at IS NULL \
+             AND created_at < to_timestamp($2::double precision / 1000000)",
+        )
+        .bind(tenant)
+        .bind(micros_f64(at)),
+        Holders::Unexpired => sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND revoked_at IS NULL \
+             AND expires_at > now()",
+        )
+        .bind(tenant),
+    };
+    query.fetch_all(tx.conn()).await
+}
+
 /// A new grant and its generation-0 token (code redemption or direct login).
 #[derive(Debug)]
 pub struct NewGrant<'a> {
@@ -438,6 +551,23 @@ pub struct NewGrant<'a> {
     pub access_jti: Uuid,
     /// The access token's expiry.
     pub access_expires_at: Timestamp,
+    /// The generation-0 refresh token, for a client with `refreshTokens`.
+    pub refresh: Option<NewRefresh>,
+}
+
+/// A refresh token to store: only its hash (spec 09b C2).
+#[derive(Debug)]
+pub struct NewRefresh {
+    /// SHA-256 of the token.
+    pub hash: Secret<[u8; 32]>,
+    /// The token's own expiry: the earlier of now + idle and the family's end.
+    pub expires_at: Timestamp,
+    /// The family's absolute end (`identity.grant.refresh_expires_at`).
+    pub family_expires_at: Timestamp,
+}
+
+pub(crate) fn micros_f64(t: Timestamp) -> f64 {
+    t.as_microsecond() as f64
 }
 
 /// Why a grant insert failed.
@@ -459,12 +589,16 @@ pub async fn insert_grant(
 ) -> Result<(), GrantInsertError> {
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
-    let expires = grant.access_expires_at.as_microsecond() as f64;
+    // When no token of the grant can still be valid (finding 20).
+    let grant_expires = grant
+        .refresh
+        .as_ref()
+        .map_or(grant.access_expires_at, |r| r.expires_at.max(grant.access_expires_at));
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
-         auth_time, acr, expires_at, updated_at) \
+         auth_time, acr, expires_at, refresh_expires_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
-         to_timestamp($10::double precision / 1000000), now())",
+         to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now())",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -475,7 +609,8 @@ pub async fn insert_grant(
     .bind(grant.scope)
     .bind(grant.auth_time.as_microsecond() as f64)
     .bind(grant.acr)
-    .bind(expires)
+    .bind(micros_f64(grant_expires))
+    .bind(grant.refresh.as_ref().map(|r| micros_f64(r.family_expires_at)))
     .execute(tx.conn())
     .await;
     match result {
@@ -483,39 +618,233 @@ pub async fn insert_grant(
         Err(e) if is_unique_violation(&e, "grant_code_hash_key") => return Err(GrantInsertError::CodeReused),
         Err(e) => return Err(e.into()),
     }
+    insert_token(
+        tx,
+        grant.id,
+        0,
+        grant.access_jti,
+        grant.access_expires_at,
+        grant.refresh.as_ref().map(|r| (&r.hash, r.expires_at)),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn insert_token(
+    tx: &mut TenantTx<'_>,
+    grant: Uuid,
+    generation: i32,
+    access_jti: Uuid,
+    access_expires_at: Timestamp,
+    refresh: Option<(&Secret<[u8; 32]>, Timestamp)>,
+) -> Result<(), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
     sqlx::query(
-        "INSERT INTO identity.grant_token (id, tenant_id, grant_id, generation, access_jti, access_expires_at) \
-         VALUES ($1, $2, $3, 0, $4, to_timestamp($5::double precision / 1000000))",
+        "INSERT INTO identity.grant_token (id, tenant_id, grant_id, generation, access_jti, access_expires_at, \
+         refresh_hash, refresh_expires_at) \
+         VALUES ($1, $2, $3, $4, $5, to_timestamp($6::double precision / 1000000), $7, \
+         to_timestamp($8::double precision / 1000000))",
     )
     .bind(Uuid::now_v7())
     .bind(tenant)
-    .bind(grant.id)
-    .bind(grant.access_jti)
-    .bind(expires)
+    .bind(grant)
+    .bind(generation)
+    .bind(access_jti)
+    .bind(micros_f64(access_expires_at))
+    .bind(refresh.map(|(hash, _)| hash.expose().to_vec()))
+    .bind(refresh.map(|(_, at)| micros_f64(at)))
     .execute(tx.conn())
     .await?;
     Ok(())
 }
 
-/// Revokes the grant of a redeemed code (reason `code-reuse`, C13), under the user lock.
-/// Answers whether a grant was revoked now.
-pub async fn revoke_grant_by_code(
+/// A refresh token's row and its grant, as the refresh grant and the revocation endpoint read
+/// them (spec 09b steps 4–6). Holds no token value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshRow {
+    /// The grant token's id.
+    pub token_id: Uuid,
+    /// Its generation.
+    pub generation: i32,
+    /// When it was spent, if it was.
+    pub rotated_at: Option<Timestamp>,
+    /// The token's own expiry.
+    pub expires_at: Option<Timestamp>,
+    /// The grant.
+    pub grant: GrantRow,
+}
+
+/// A grant, as the token paths read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantRow {
+    /// The grant id.
+    pub id: Uuid,
+    /// Its user.
+    pub user_id: Uuid,
+    /// Its client.
+    pub client_id: String,
+    /// The browser session's public id; none for direct login.
+    pub session_sid: Option<Uuid>,
+    /// The granted scopes.
+    pub scope: Vec<String>,
+    /// The sign-in time.
+    pub auth_time: Timestamp,
+    /// The `acr`, when asked.
+    pub acr: Option<String>,
+    /// The family's absolute end.
+    pub refresh_expires_at: Option<Timestamp>,
+    /// When it was revoked, if it was.
+    pub revoked_at: Option<Timestamp>,
+    /// When it was made (database clock).
+    pub created_at: Timestamp,
+}
+
+fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
+    Ok(GrantRow {
+        id: row.try_get("grant_id")?,
+        user_id: row.try_get("user_id")?,
+        client_id: row.try_get("client_id")?,
+        session_sid: row.try_get("session_sid")?,
+        scope: row.try_get("scope")?,
+        auth_time: ts(row.try_get("auth_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
+        acr: row.try_get("acr")?,
+        refresh_expires_at: ts(row.try_get("family_expires_us")?),
+        revoked_at: ts(row.try_get("revoked_us")?),
+        created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
+    })
+}
+
+fn refresh_row(row: &sqlx::postgres::PgRow) -> Result<RefreshRow, sqlx::Error> {
+    Ok(RefreshRow {
+        token_id: row.try_get("token_id")?,
+        generation: row.try_get("generation")?,
+        rotated_at: ts(row.try_get("rotated_us")?),
+        expires_at: ts(row.try_get("token_expires_us")?),
+        grant: grant_row(row)?,
+    })
+}
+
+/// Finds a refresh token by its hash, without a lock (refresh step 4; revocation step 3).
+pub async fn refresh_token(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Result<Option<RefreshRow>, sqlx::Error> {
+    const SQL: &str = "SELECT t.id AS token_id, t.generation, \
+         (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
+         (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, \
+         (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
+         (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
+         (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
+         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us \
+         FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
+         WHERE t.tenant_id = $1 AND t.refresh_hash = $2";
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(SQL)
+        .bind(tenant)
+        .bind(hash.expose().to_vec())
+        .fetch_optional(tx.conn())
+        .await?;
+    row.as_ref().map(refresh_row).transpose()
+}
+
+/// Re-reads a grant token and its grant `FOR UPDATE` under the user lock (refresh step 9).
+pub async fn refresh_token_for_update(
     tx: &mut TenantTx<'_>,
     lock: &UserLock,
-    code_hash: &Secret<[u8; 32]>,
-) -> Result<bool, sqlx::Error> {
+    token_id: Uuid,
+) -> Result<Option<RefreshRow>, sqlx::Error> {
+    const SQL: &str = "SELECT t.id AS token_id, t.generation, \
+         (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
+         (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, \
+         (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
+         (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
+         (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
+         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us \
+         FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
+         WHERE t.tenant_id = $1 AND t.id = $2 AND g.user_id = $3 FOR UPDATE OF t, g";
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
-    let done = sqlx::query(
-        "UPDATE identity.grant SET revoked_at = now(), revoke_reason = 'code-reuse', updated_at = now() \
-         WHERE tenant_id = $1 AND user_id = $2 AND code_hash = $3 AND revoked_at IS NULL",
+    let row = sqlx::query(SQL)
+        .bind(tenant)
+        .bind(token_id)
+        .bind(lock.user())
+        .fetch_optional(tx.conn())
+        .await?;
+    row.as_ref().map(refresh_row).transpose()
+}
+
+/// The next generation of a family (refresh step 9).
+#[derive(Debug)]
+pub struct NextGeneration {
+    /// The spent token's row id.
+    pub spent: Uuid,
+    /// The grant.
+    pub grant: Uuid,
+    /// The new generation number.
+    pub generation: i32,
+    /// The new access token's `jti`.
+    pub access_jti: Uuid,
+    /// Its expiry.
+    pub access_expires_at: Timestamp,
+    /// The new refresh token's hash.
+    pub refresh_hash: Secret<[u8; 32]>,
+    /// Its expiry.
+    pub refresh_expires_at: Timestamp,
+}
+
+/// Spends a refresh token and inserts the next generation, raising the grant's `expires_at`;
+/// under the user lock, after [`refresh_token_for_update`].
+pub async fn rotate(tx: &mut TenantTx<'_>, lock: &UserLock, next: &NextGeneration) -> Result<(), sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let spent = sqlx::query(
+        "UPDATE identity.grant_token SET rotated_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND rotated_at IS NULL",
     )
     .bind(tenant)
-    .bind(lock.user())
-    .bind(&code_hash.expose()[..])
+    .bind(next.spent)
     .execute(tx.conn())
     .await?;
-    Ok(done.rows_affected() == 1)
+    if spent.rows_affected() != 1 {
+        return Err(sqlx::Error::Protocol("the refresh token was spent concurrently".into()));
+    }
+    insert_token(
+        tx,
+        next.grant,
+        next.generation,
+        next.access_jti,
+        next.access_expires_at,
+        Some((&next.refresh_hash, next.refresh_expires_at)),
+    )
+    .await?;
+    let newest = next.refresh_expires_at.max(next.access_expires_at);
+    sqlx::query(
+        "UPDATE identity.grant SET expires_at = greatest(expires_at, to_timestamp($3::double precision / 1000000)), \
+         updated_at = now() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(next.grant)
+    .bind(micros_f64(newest))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The grant of an access token's `jti`, revoked or not (the revocation endpoint).
+pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<GrantRow>, sqlx::Error> {
+    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, \
+         (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
+         (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
+         (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
+         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us \
+         FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
+         WHERE t.tenant_id = $1 AND t.access_jti = $2";
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(SQL)
+        .bind(tenant)
+        .bind(jti)
+        .fetch_optional(tx.conn())
+        .await?;
+    row.as_ref().map(grant_row).transpose()
 }
 
 /// What userinfo needs of an access token's grant: when it was created, if it is not revoked.
@@ -531,6 +860,65 @@ pub async fn live_grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Optio
     .fetch_optional(tx.conn())
     .await?;
     Ok(ts(micros))
+}
+
+/// The live grant of an access token, as the password change reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveGrant {
+    /// The grant id (the caller's grant, which a self-service change keeps).
+    pub id: Uuid,
+    /// Its client.
+    pub client_id: String,
+    /// When it was made (database clock).
+    pub created_at: Timestamp,
+}
+
+/// The grant of an access token's `jti` whose user is `user`, if it is not revoked (spec p1/09b
+/// → Password change: "a grant token with that `jti` for this tenant and `sub`").
+pub async fn live_grant_of_access(
+    tx: &mut TenantTx<'_>,
+    jti: Uuid,
+    user: Uuid,
+) -> Result<Option<LiveGrant>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(
+        "SELECT g.id, g.client_id, (extract(epoch FROM g.created_at) * 1000000)::bigint \
+         FROM identity.grant_token t \
+         JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
+         WHERE t.tenant_id = $1 AND t.access_jti = $2 AND g.user_id = $3 AND g.revoked_at IS NULL",
+    )
+    .bind(tenant)
+    .bind(jti)
+    .bind(user)
+    .fetch_optional(tx.conn())
+    .await?;
+    row.map(|row| {
+        Ok(LiveGrant {
+            id: row.try_get(0)?,
+            client_id: row.try_get(1)?,
+            created_at: ts(row.try_get(2)?).unwrap_or(Timestamp::UNIX_EPOCH),
+        })
+    })
+    .transpose()
+}
+
+/// Whether `grant`, a grant of the locked user, is still not revoked, its row locked until the
+/// transaction ends: the password change re-reads the caller's grant under the user lock, so a
+/// revoke that committed after authentication answers `401` (spec p1/09b → Password change,
+/// review finding 2).
+pub async fn grant_is_live(tx: &mut TenantTx<'_>, lock: &UserLock, grant: Uuid) -> Result<bool, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM identity.grant \
+         WHERE tenant_id = $1 AND id = $2 AND user_id = $3 AND revoked_at IS NULL FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(grant)
+    .bind(lock.user())
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(found.is_some())
 }
 
 /// A confidential client's stored secret hash.

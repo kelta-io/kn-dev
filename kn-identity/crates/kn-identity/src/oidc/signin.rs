@@ -6,30 +6,35 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use jiff::Timestamp;
 use kn_config::Secret;
+use kn_db::{TenantScope, TenantTx};
 use tokio::time::Instant;
 use url::Url;
+use uuid::Uuid;
 
 use super::authorize::issue_code;
 use super::claims::Subject;
-use super::{Pending, pending_key};
+use super::{Grant, Pending, pending_key};
 use crate::core_client::{CoreError, LoginMatch};
 use crate::pages::{SignInForm, restart_location};
 use crate::password::pad_failure;
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, KvError};
-use crate::store::sql::{self, NO_USER};
+use crate::store::sql::{self, NO_USER, UserLock};
 use crate::util::random_token;
 use crate::web::{AppState, Identity, TenantCtx, pairs, redirect, resolve, set_cookie, single};
 
-/// The largest session value.
-pub const SESSION_MAX_BYTES: usize = 4096;
+pub use crate::session::SESSION_MAX_BYTES;
 
 /// The outcome of one password check.
 #[derive(Debug)]
-pub enum Checked {
-    /// The password matched: the user, and the database's `now()` of the check's write.
-    Ok(Box<LoginMatch>, Timestamp),
+pub enum Checked<'a> {
+    /// The password matched: the user, and the open transaction that proved it under the user
+    /// lock. The caller writes the session or grant under that lock, then commits.
+    Ok(Box<LoginMatch>, Proven<'a>),
+    /// The password matched a credential flagged `force_change` (spec p1/09b → Forced change at
+    /// sign-in): no session, no code and no token until the user changes it. Not a failure.
+    MustChange(Box<LoginMatch>),
     /// Any failure: unknown login, no credential, locked, wrong password.
     Failed,
     /// The check could not run (core, the database, a full hashing queue): `503`, counted
@@ -37,16 +42,113 @@ pub enum Checked {
     Unavailable,
 }
 
-/// The sign-in check of `login` and `password` in `ctx`'s tenant. Every attempt reads one
-/// credential row and runs one argon2id and one bcrypt computation; a failure of a user with a
-/// credential is counted (R12) before this answers; a success resets the count and rehashes.
-pub async fn check_password(
+/// A sign-in's proof (spec p1/09b, review finding 7): the open transaction that took the user
+/// lock, found the stored hash still the one verified, reset the failure count and rehashed. A
+/// password change or a sweep runs under the same lock, so the session or grant the caller
+/// writes before the commit is either seen and ended by it, or refused here. Dropping it rolls
+/// back and releases the lock.
+#[derive(Debug)]
+pub struct Proven<'a> {
+    /// The transaction.
+    pub tx: TenantTx<'a>,
+    /// The user lock it holds.
+    pub lock: UserLock,
+    /// Its `now()` (a new session's `createdAt`, a grant's `iat`).
+    pub db_now: Timestamp,
+}
+
+/// A credential whose password matched.
+#[derive(Debug)]
+pub struct Matched {
+    /// The credential as read: its `password_hash` is the guard of the next write.
+    pub credential: sql::Credential,
+    /// A new hash of current parameters, when the stored one is not.
+    pub rehash: Option<Secret<String>>,
+}
+
+/// The outcome of [`check_credential`].
+#[derive(Debug)]
+pub enum CredentialCheck {
+    /// The password matched; nothing is written yet.
+    Matched(Box<Matched>),
+    /// Wrong, locked or no credential (a wrong password of a usable credential is counted).
+    Failed,
+    /// The hashing queue is full: `503` with `Retry-After: 1`, counted nowhere.
+    Busy,
+    /// The database could not be reached: `503`, counted nowhere.
+    Unavailable,
+}
+
+/// One check of `password` against the credential of `user` (`None`: an unknown login, which
+/// reads [`NO_USER`]). Every attempt reads one credential row and runs one argon2id and one
+/// bcrypt computation; a wrong password of a credential that is not locked is counted (R12)
+/// before this answers. A match writes nothing: the caller decides (sign-in resets the count and
+/// rehashes; a password change writes the new hash).
+pub async fn check_credential(
     state: &Identity,
+    scope: &TenantScope,
+    values: &Values,
+    user: Option<Uuid>,
+    password: Secret<String>,
+) -> CredentialCheck {
+    let credential = async {
+        let mut tx = state.db.begin_tenant(scope).await.ok()?;
+        let credential = sql::credential(&mut tx, user.unwrap_or(NO_USER)).await.ok()?;
+        tx.commit().await.ok()?;
+        Some(credential)
+    }
+    .await;
+    let Some(credential) = credential else {
+        return CredentialCheck::Unavailable;
+    };
+    let now = state.clock.now();
+    let usable = credential.filter(|c| !c.is_locked(now) && user.is_some());
+    let stored = usable.as_ref().map(|c| Secret::new(c.password_hash.expose().clone()));
+    let checked = match state
+        .hasher
+        .check(password, stored, values.argon2(), values.hash_queue())
+        .await
+    {
+        Ok(checked) => checked,
+        Err(_) => return CredentialCheck::Busy,
+    };
+    let Some(credential) = usable else {
+        return CredentialCheck::Failed;
+    };
+    if checked.matched {
+        return CredentialCheck::Matched(Box::new(Matched {
+            credential,
+            rehash: checked.rehash,
+        }));
+    }
+    let counted = async {
+        let mut tx = state.db.begin_tenant(scope).await.ok()?;
+        let duration = values.lockout_duration().as_secs();
+        sql::count_failure(&mut tx, credential.id, values.lockout_threshold(), duration)
+            .await
+            .ok()?;
+        tx.commit().await.ok()
+    }
+    .await;
+    match counted {
+        Some(()) => CredentialCheck::Failed,
+        None => CredentialCheck::Unavailable,
+    }
+}
+
+/// The sign-in check of `login` and `password` in `ctx`'s tenant ([`check_credential`]). A
+/// match takes the user lock and re-reads the credential: a hash that changed since it was
+/// verified (a password change, a claim, another rehash) fails the attempt like a wrong password
+/// and counts nothing. Then the count is reset and the hash rehashed. A flagged credential
+/// commits that and answers [`Checked::MustChange`]; any other answers [`Checked::Ok`] with the
+/// transaction still open.
+pub async fn check_password<'a>(
+    state: &'a Identity,
     ctx: &TenantCtx,
     values: &Values,
     login: &str,
     password: Secret<String>,
-) -> Checked {
+) -> Checked<'a> {
     let Some(scope) = ctx.scope() else {
         return Checked::Unavailable;
     };
@@ -55,56 +157,50 @@ pub async fn check_password(
         Err(CoreError::NotFound) => None,
         Err(CoreError::Unavailable(_)) => return Checked::Unavailable,
     };
-    let user = found.as_ref().map_or(NO_USER, |m| m.user_id);
-    let credential = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
-        let credential = sql::credential(&mut tx, user).await.ok()?;
-        tx.commit().await.ok()?;
-        Some(credential)
-    }
-    .await;
-    let Some(credential) = credential else {
-        return Checked::Unavailable;
+    let user = found.as_ref().map(|m| m.user_id);
+    let matched = match check_credential(state, &scope, values, user, password).await {
+        CredentialCheck::Matched(matched) => matched,
+        CredentialCheck::Failed => return Checked::Failed,
+        CredentialCheck::Busy | CredentialCheck::Unavailable => return Checked::Unavailable,
     };
-    let now = state.clock.now();
-    let usable = credential.as_ref().filter(|c| !c.is_locked(now) && found.is_some());
-    let stored = usable.map(|c| Secret::new(c.password_hash.expose().clone()));
-    let checked = match state
-        .hasher
-        .check(password, stored, values.argon2(), values.hash_queue())
-        .await
-    {
-        Ok(checked) => checked,
-        Err(_) => return Checked::Unavailable,
-    };
-    let (Some(found), Some(credential)) = (found, usable) else {
+    let Some(found) = found else {
         return Checked::Failed;
     };
-    let write = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
-        if checked.matched {
-            sql::reset_failures(&mut tx, credential.id).await.ok()?;
-            if let Some(new) = &checked.rehash {
-                sql::rehash(&mut tx, credential.id, &credential.password_hash, new)
-                    .await
-                    .ok()?;
-            }
-        } else {
-            let duration = values.lockout_duration().as_secs();
-            sql::count_failure(&mut tx, credential.id, values.lockout_threshold(), duration)
+    let verified = &matched.credential;
+    let Ok(mut tx) = state.db.begin_tenant(&scope).await else {
+        return Checked::Unavailable;
+    };
+    let Ok(lock) = sql::lock_user(&mut tx, found.user_id).await else {
+        return Checked::Unavailable;
+    };
+    let current = match sql::credential_for_update(&mut tx, &lock).await {
+        Ok(Some(current)) => current,
+        Ok(None) => return Checked::Failed,
+        Err(_) => return Checked::Unavailable,
+    };
+    if current.id != verified.id || current.password_hash.expose() != verified.password_hash.expose() {
+        return Checked::Failed;
+    }
+    let written = async {
+        sql::reset_failures(&mut tx, current.id).await.ok()?;
+        if let Some(new) = &matched.rehash {
+            sql::rehash(&mut tx, current.id, &current.password_hash, new)
                 .await
                 .ok()?;
         }
-        let db_now = sql::now(&mut tx).await.ok()?;
-        tx.commit().await.ok()?;
-        Some(db_now)
+        sql::now(&mut tx).await.ok()
     }
     .await;
-    match (write, checked.matched) {
-        (None, _) => Checked::Unavailable,
-        (Some(db_now), true) => Checked::Ok(Box::new(found), db_now),
-        (Some(_), false) => Checked::Failed,
+    let Some(db_now) = written else {
+        return Checked::Unavailable;
+    };
+    if current.force_change {
+        return match tx.commit().await {
+            Ok(()) => Checked::MustChange(Box::new(found)),
+            Err(_) => Checked::Unavailable,
+        };
     }
+    Checked::Ok(Box::new(found), Proven { tx, lock, db_now })
 }
 
 /// The token subject of a lookup match.
@@ -119,13 +215,15 @@ pub fn subject_of_match(m: &LoginMatch) -> Subject {
     }
 }
 
-fn origin_of(uri: &str) -> String {
+/// The origin of `uri` (the `form-action` of the sign-in and change forms).
+pub(crate) fn origin_of(uri: &str) -> String {
     Url::parse(uri)
         .map(|u| u.origin().ascii_serialization())
         .unwrap_or_default()
 }
 
-fn cookie_spec(state: &Identity, ctx: &TenantCtx, values: &Values) -> CookieSpec {
+/// The browser cookie of `ctx`'s tenant.
+pub(crate) fn cookie_spec(state: &Identity, ctx: &TenantCtx, values: &Values) -> CookieSpec {
     CookieSpec::new(
         &values.cookie_name(),
         ctx.id(),
@@ -134,8 +232,23 @@ fn cookie_spec(state: &Identity, ctx: &TenantCtx, values: &Values) -> CookieSpec
     )
 }
 
-const NO_REQUEST: &str = "The sign-in request expired or is not valid.";
-const OTHER_BROWSER: &str = "This sign-in form belongs to another browser.";
+/// The "Sign-in error" text of a request that cannot restart.
+pub(crate) const NO_REQUEST: &str = "The sign-in request expired or is not valid.";
+/// The "Sign-in error" text of a form posted by another browser.
+pub(crate) const OTHER_BROWSER: &str = "This sign-in form belongs to another browser.";
+
+/// The restart of an expired or used form (R9): `303` to the checked `authorize_url` with the
+/// notice cookie, or the "Sign-in error" page when the URL fails the check.
+pub(crate) fn restart_sign_in(state: &Identity, ctx: &TenantCtx, spec: &CookieSpec, authorize_url: &str) -> Response {
+    match restart_location(&ctx.issuer, &ctx.issuer_path, authorize_url) {
+        Some(location) => {
+            let mut response = redirect(StatusCode::SEE_OTHER, &location);
+            set_cookie(&mut response, &spec.set_notice());
+            response
+        }
+        None => state.pages.sign_in_error(NO_REQUEST),
+    }
+}
 
 /// `GET I/login?auth_request=…`.
 pub async fn page(
@@ -207,14 +320,7 @@ pub async fn submit(
         Err(_) => return state.pages.unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
-    let restart = || match restart_location(&ctx.issuer, &ctx.issuer_path, &authorize_url) {
-        Some(location) => {
-            let mut response = redirect(StatusCode::SEE_OTHER, &location);
-            set_cookie(&mut response, &spec.set_notice());
-            response
-        }
-        None => state.pages.sign_in_error(NO_REQUEST),
-    };
+    let restart = || restart_sign_in(&state, &ctx, &spec, &authorize_url);
     let now = state.clock.now();
     let pending = if auth_request.is_empty() {
         None
@@ -247,7 +353,7 @@ pub async fn submit(
     let password = Secret::new(field("password"));
     let login = field("username");
     let checked = check_password(&state, &ctx, &tenant_values, &login, password).await;
-    let found = match checked {
+    let (found, proven) = match checked {
         Checked::Unavailable => return state.pages.unavailable(),
         Checked::Failed => {
             pad_failure(started, tenant_values.min_failure()).await;
@@ -264,9 +370,11 @@ pub async fn submit(
                 .pages
                 .sign_in(&form, &origin_of(&pending.value.grant.redirect_uri));
         }
-        Checked::Ok(found, db_now) => (found, db_now),
+        Checked::MustChange(found) => (found, None),
+        Checked::Ok(found, proven) => (found, Some(proven)),
     };
-    let (found, db_now) = found;
+    // Taken under the user lock when the password proved a sign-in; a restart or a failure
+    // rolls the proof back.
     match state
         .kv
         .take(Bucket::Pending, &pending_key(&auth_request), pending.revision)
@@ -276,18 +384,79 @@ pub async fn submit(
         Err(KvError::Conflict) => return restart(),
         Err(_) => return state.pages.unavailable(),
     }
-    let max_age = tenant_values.session_max_age();
+    match proven {
+        Some(Proven { tx, lock, db_now }) => {
+            let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now).await else {
+                return state.pages.unavailable();
+            };
+            if tx.commit().await.is_err() {
+                return state.pages.unavailable();
+            }
+            finish_sign_in(
+                &state,
+                &ctx,
+                &tenant_values,
+                &spec,
+                &pending.value.grant,
+                &found,
+                started,
+            )
+            .await
+        }
+        None => {
+            let cookie = cookie.as_deref().unwrap_or_default();
+            crate::password::forced::start(&state, &ctx, &values, &found, pending.value, cookie).await
+        }
+    }
+}
+
+/// A session written under the user lock, before its transaction commits ([`start_session`]).
+pub(crate) struct StartedSession {
+    id: String,
+    key: String,
+    session: Session,
+}
+
+/// Writes the new session of `found` while `tx` holds `lock` (spec p1/09b, review finding 7):
+/// `session::create` before the commit, so a password change or a sweep, which purges under the
+/// same lock, cannot miss it. `db_now` is the transaction's clock (the session's `createdAt`).
+/// A commit that then fails leaves a session no cookie names; its TTL removes it.
+pub(crate) async fn start_session(
+    state: &Identity,
+    ctx: &TenantCtx,
+    tenant_values: &Values,
+    found: &LoginMatch,
+    tx: &TenantTx<'_>,
+    lock: &UserLock,
+    db_now: Timestamp,
+) -> Result<StartedSession, session::LockedWriteError> {
+    let now = state.clock.now();
     let id = random_token();
     let key = session::session_key(ctx.id(), found.user_id, &id);
-    let new_session = Session::new(now, db_now, found.user_type.clone(), max_age);
-    if state
-        .kv
-        .create(Bucket::Sessions, &key, &new_session, max_age, SESSION_MAX_BYTES)
-        .await
-        .is_err()
-    {
-        return state.pages.unavailable();
-    }
+    let new_session = Session::new(now, db_now, found.user_type.clone(), tenant_values.session_max_age());
+    // The KV TTL is min(idle, expiresAt − now): cleanup only (spec 09b → Browser sessions).
+    let ttl = new_session.ttl(now, tenant_values.session_idle());
+    session::create(&state.kv, tx, lock, &key, &new_session, ttl).await?;
+    Ok(StartedSession {
+        id,
+        key,
+        session: new_session,
+    })
+}
+
+/// The end of every interactive sign-in (09a's, and the forced change's, C16), after the
+/// transaction that wrote `started` committed: the login recorded, a code, and `303` to the
+/// client with the session cookie.
+pub(crate) async fn finish_sign_in(
+    state: &Identity,
+    ctx: &TenantCtx,
+    tenant_values: &Values,
+    spec: &CookieSpec,
+    grant: &Grant,
+    found: &LoginMatch,
+    started: StartedSession,
+) -> Response {
+    let StartedSession { id, key, session } = started;
     if let Err(error) = state.core.record_login(ctx.id(), found.user_id).await {
         tracing::warn!(%error, "recording the login failed; the sign-in stands");
     }
@@ -298,20 +467,14 @@ pub async fn submit(
         user_id = %found.user_id,
         "sign-in"
     );
-    let location = match issue_code(
-        &state,
-        &ctx,
-        &pending.value.grant,
-        subject_of_match(&found),
-        &new_session,
-        key,
-    )
-    .await
-    {
+    let location = match issue_code(state, ctx, grant, subject_of_match(found), &session, key).await {
         Ok(location) => location,
         Err(_) => return state.pages.unavailable(),
     };
     let mut response = redirect(StatusCode::SEE_OTHER, &location);
-    set_cookie(&mut response, &spec.set(&format!("{}.{id}", found.user_id), max_age));
+    set_cookie(
+        &mut response,
+        &spec.set(&format!("{}.{id}", found.user_id), tenant_values.session_max_age()),
+    );
     response
 }

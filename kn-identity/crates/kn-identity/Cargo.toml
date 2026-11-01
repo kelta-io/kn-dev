@@ -34,10 +34,13 @@ jiff.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-revocation.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
 minijinja.workspace = true
+opentelemetry.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -54,6 +57,7 @@ insta.workspace = true
 kn-core.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }

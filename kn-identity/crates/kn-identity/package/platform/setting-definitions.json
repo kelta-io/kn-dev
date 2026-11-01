@@ -337,6 +337,22 @@
       "exposure": "platform"
     },
     {
+      "key": "identity.stream.kn-identity-tickets.max-bytes",
+      "label": "Change-ticket bucket size",
+      "description": "max_bytes of the KN_IDENTITY_TICKETS bucket.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "identity.kv.timeout-ms",
       "label": "KV call timeout",
       "description": "The timeout of every NATS KV call kn-identity makes.",
@@ -395,6 +411,63 @@
         "maximum": 2592000
       },
       "default": 28800,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.session.idle-timeout-seconds",
+      "label": "Session idle timeout",
+      "description": "How long a sign-in session lasts without use; each authorization request that uses it starts a new window, never past the session lifetime. Read when the session is used, so a change applies to live sessions at once. A tenant value may only shorten it: a tenant value above the platform or tier value is refused, and readers take the smaller of the two.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 86400
+      },
+      "default": 1800,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.refresh.idle-timeout-seconds",
+      "label": "Refresh idle timeout",
+      "description": "How long a refresh token stays valid without use; each refresh issues a token with a new window, never past the refresh family lifetime. Read when a refresh token is issued, so a change applies to tokens issued afterwards. A tenant value may only shorten it: a tenant value above the platform or tier value is refused, and readers take the smaller of the two.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 7776000
+      },
+      "default": 2592000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.refresh.max-age-seconds",
+      "label": "Refresh family lifetime",
+      "description": "The absolute lifetime of a refresh token family, from the sign-in; no refresh extends it. Read when a family's first refresh token is issued, so a change applies to sign-ins afterwards. A tenant value may only shorten it: a tenant value above the platform or tier value is refused, and readers take the smaller of the two.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 31536000
+      },
+      "default": 7776000,
       "allowedScopes": [
         "platform",
         "tier",
@@ -631,6 +704,102 @@
         "maximum": 30000
       },
       "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.outbox.relay.tasks",
+      "label": "Identity relay drain tasks",
+      "description": "kn-identity's outbox drain tasks per process.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.outbox.relay.batch-size",
+      "label": "Identity relay batch size",
+      "description": "kn-identity's outbox rows per drain iteration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.outbox.relay.poll-ms",
+      "label": "Identity relay poll interval",
+      "description": "How long an idle drain task of kn-identity's outbox waits before it looks again.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.outbox.relay.ack-timeout-ms",
+      "label": "Identity relay ack timeout",
+      "description": "The limit on each publish and each ack of kn-identity's relay.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.outbox.relay.idle-in-transaction-timeout-ms",
+      "label": "Identity relay transaction guard",
+      "description": "idle_in_transaction_session_timeout of a kn-identity relay transaction.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.outbox.stats-interval-ms",
+      "label": "Identity outbox stats interval",
+      "description": "How often the depth and oldest-age gauges of kn-identity's outbox are read.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 15000,
       "allowedScopes": [
         "platform"
       ],

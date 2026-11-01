@@ -1,5 +1,6 @@
 //! Passwords (spec p1/09a → Passwords): the stored-hash schemes ([`verify`]), the new-password
-//! rules ([`policy`]), the hashing pool and the sign-in check with lockout.
+//! rules ([`policy`]), the hashing pool and the sign-in check with lockout; the password change
+//! of spec p1/09b, self-service ([`change`]) and forced at sign-in ([`forced`]).
 //!
 //! **Equal work and equal timing** (R11, C7, finding 8). Every check runs exactly one argon2id
 //! and one bcrypt verification, whatever the outcome: an unknown login, a user without a
@@ -11,6 +12,8 @@
 //! with at most `identity.password.hash-queue` checks waiting. A full queue answers [`Busy`]
 //! (`503` with `Retry-After: 1`) at once, and nothing is counted.
 
+pub mod change;
+pub mod forced;
 pub mod policy;
 pub mod verify;
 

@@ -18,6 +18,7 @@ use crate::keys::Typ;
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, KvError};
+use crate::store::sql;
 use crate::util::random_token;
 use crate::web::{AppState, Identity, TenantCtx, found, pairs, resolve, set_cookie, single};
 
@@ -288,6 +289,17 @@ pub async fn user_check(
     Ok(UserCheck::Ok(Box::new(principal)))
 }
 
+/// Purges `key`, a session of `user` that failed the user check, in a transaction of its own
+/// under the user lock (`locking.md`). Only this rare branch of the authorization endpoint
+/// opens a transaction; the session read and touch take no lock.
+async fn purge_dead_session(state: &Identity, ctx: &TenantCtx, user: Uuid, key: &str) -> Result<(), ()> {
+    let scope = ctx.scope().ok_or(())?;
+    let mut tx = state.db.begin_tenant(&scope).await.map_err(drop)?;
+    let lock = sql::lock_user(&mut tx, user).await.map_err(drop)?;
+    session::purge(&state.kv, &tx, &lock, key).await.map_err(drop)?;
+    tx.commit().await.map_err(drop)
+}
+
 /// The token subject of a principal.
 pub fn subject_of(principal: &Principal) -> Subject {
     Subject {
@@ -421,14 +433,21 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         && !wants_form
     {
         let key = session::session_key(ctx.id(), user, &id);
-        let read = match state.kv.read::<Session>(Bucket::Sessions, &key, now).await {
+        // The tenant's idle limit, read when the session is used (spec 09b finding 22).
+        let Some(tenant_id) = ctx.tenant_id() else {
+            return state.pages.unavailable();
+        };
+        let idle = match state.settings.tenant(tenant_id).await {
+            Ok(values) => values.session_idle(),
+            Err(_) => return state.pages.unavailable(),
+        };
+        let read = match session::read(&state.kv, &key, now, idle).await {
             Ok(read) => read,
             Err(_) => return state.pages.unavailable(),
         };
         if let Some(read) = read {
-            let session = read.value;
             let fresh = request.max_age.is_none_or(|max| {
-                now.duration_since(session.auth_time).as_secs() <= i64::try_from(max).unwrap_or(i64::MAX)
+                now.duration_since(read.value.auth_time).as_secs() <= i64::try_from(max).unwrap_or(i64::MAX)
             });
             let hint_matches = request
                 .id_token_hint
@@ -444,20 +463,35 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                 );
             }
             if fresh && hint_matches {
-                match user_check(state, &ctx, user, &session).await {
+                match user_check(state, &ctx, user, &read.value).await {
                     Err(_) => return state.pages.unavailable(),
                     Ok(UserCheck::Ended) => {
-                        if state.kv.remove(Bucket::Sessions, &key).await.is_err() {
+                        if purge_dead_session(state, &ctx, user, &key).await.is_err() {
                             return state.pages.unavailable();
                         }
                     }
                     Ok(UserCheck::Ok(principal)) => {
-                        return match issue_code(state, &ctx, &request.grant, subject_of(&principal), &session, key)
-                            .await
-                        {
-                            Ok(location) => found(&location),
-                            Err(_) => state.pages.unavailable(),
-                        };
+                        // The throttled touch (spec 09b → Touch); a key gone meanwhile is no
+                        // session.
+                        match session::touch(&state.kv, &key, read, now, idle).await {
+                            Err(_) => return state.pages.unavailable(),
+                            Ok(None) => {}
+                            Ok(Some(session)) => {
+                                return match issue_code(
+                                    state,
+                                    &ctx,
+                                    &request.grant,
+                                    subject_of(&principal),
+                                    &session,
+                                    key,
+                                )
+                                .await
+                                {
+                                    Ok(location) => found(&location),
+                                    Err(_) => state.pages.unavailable(),
+                                };
+                            }
+                        }
                     }
                 }
             }
