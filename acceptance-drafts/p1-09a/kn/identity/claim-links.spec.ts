@@ -3,11 +3,12 @@
  * kn-dev/specs/p1/09a-identity-core.md, "Claim links", C19; spec 06 P2 and the review's
  * decisions 1 and 2).
  *
- * Kelta Next suite: runs on Kelta Next only, once slices 06, 09a and 10 land. Status: not yet
- * run. Every case creates users: it needs API_BASE_URL, API_TOKEN and ALLOW_MUTATION=1. The
- * grant-holder case also needs a platform admin. Created users are deactivated at the end
- * (Kelta Next has no user delete). Expiry is a kn-identity integration test with a test clock
- * (the setting's minimum is 300 s).
+ * Kelta Next suite: runs on Kelta Next only, once slices 06 and 09a land; before slice 10 on the
+ * test stack (spec §6). Status: not yet run. Every case creates users: it needs API_BASE_URL,
+ * API_TOKEN and ALLOW_MUTATION=1. The grant-holder case also needs a platform admin. Created
+ * users are deactivated at the end (Kelta Next has no user delete). Expiry is a kn-identity
+ * integration test with a test clock (the setting's minimum is 300 s). The "a real browser"
+ * case needs Playwright's Chromium.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
@@ -22,12 +23,15 @@ import {
   errorCodes,
   eventually,
   formWith,
+  inChromium,
   isRecord,
   mintClaimLink,
   need,
   newPassword,
   optional,
   platform,
+  randomToken,
+  reach,
   redeemClaimLink,
   runsWhen,
   setUserStatus,
@@ -35,6 +39,7 @@ import {
   slicesBuilt,
   uniqueEmail,
   type ApiClient,
+  type Form,
 } from '../../support';
 
 const SET_TEXT = 'Your password is set. Sign in with it.';
@@ -43,7 +48,8 @@ const EXPIRED_TITLE = 'Link expired';
 const created: string[] = [];
 
 test.beforeEach(() => {
-  test.skip(!slicesBuilt('06', '09a', '10'), runsWhen('06', '09a', '10'));
+  // review 2026-11-01, finding 11: the test stack stands in for slice 10
+  test.skip(!slicesBuilt('06', '09a'), runsWhen('06', '09a'));
   need(admin, WAITS.admin);
   test.skip(!ALLOW_MUTATION, WAITS.mutation);
 });
@@ -194,19 +200,93 @@ test('a tenant admin cannot mint for another tenant', async ({ request }) => {
 test('the claim page refuses a weak or mismatched password and keeps the link', async ({ playwright, request }) => {
   const user = await newUser(request);
   const url = claimUrlOf(await mintClaimLink(request, admin as ApiClient, user.id));
+  const token = new URL(url).hash.slice(1);
   const browser = await Browser.open(playwright);
   try {
     const mismatch = await redeemClaimLink(browser, url, newPassword(), newPassword());
     expect(mismatch.page.status).toBe(400);
-    expect(formWith(mismatch.page, 'newPassword'), 'the form again').not.toBeNull();
+    const again = formWith(mismatch.page, 'newPassword');
+    expect(again, 'the form again').not.toBeNull();
+    // review 2026-11-01, finding 15: the re-render puts the token back, so the user can retry
+    expect((again as Form).hidden.token).toBe(token);
+    expect(mismatch.page.headers['cache-control'] ?? '').toContain('no-store');
     const common = await redeemClaimLink(browser, url, 'password');
     expect(common.page.status).toBe(400);
     const short = await redeemClaimLink(browser, url, 'Ab1');
     expect(short.page.status).toBe(400);
+    // C32 (review 2026-11-01, finding 10): the seeded minimum is 15 characters
+    const fourteen = await redeemClaimLink(browser, url, newPassword().slice(0, 14));
+    expect(fourteen.page.status).toBe(400);
   } finally {
     await browser.dispose();
   }
-  expect((await redeem(playwright, url)).page.status).toBe(200);
+  // C32 (review 2026-11-01, finding 22): the list refuses a whole value only, so a passphrase
+  // that holds a listed word is accepted (the list itself is a kn-identity unit test)
+  expect((await redeem(playwright, url, 'password horse battery staple')).page.status).toBe(200);
+});
+
+test('a token in the query never redeems', async ({ playwright, request }) => {
+  const user = await newUser(request);
+  const url = new URL(claimUrlOf(await mintClaimLink(request, admin as ApiClient, user.id)));
+  const token = url.hash.slice(1);
+  // review 2026-11-01, finding 15: GET I/claim?token=… is the plain form; the query is ignored
+  const page = await request.get(reach(`${url.origin}${url.pathname}?token=${token}`), { failOnStatusCode: false, maxRedirects: 0 });
+  expect(page.status()).toBe(200);
+  const text = await page.text();
+  expect(text).not.toContain(token);
+  expect(text).not.toContain(SET_TEXT);
+  // the link is still open
+  expect((await redeem(playwright, url.toString())).page.status).toBe(200);
+});
+
+test('a real browser opens a claim link and sets a password', async ({ playwright, request }) => {
+  // review 2026-11-01, finding 5: the claim page's script and form work under its CSP in Chromium
+  const user = await newUser(request);
+  const url = claimUrlOf(await mintClaimLink(request, admin as ApiClient, user.id));
+  const password = newPassword();
+  const run = await inChromium(playwright, async (page) => {
+    await page.goto(url);
+    // the script copied the token into the form and cleared the fragment
+    await expect.poll(() => new URL(page.url()).hash).toBe('');
+    await page.locator('input[name="newPassword"]').fill(password);
+    await page.locator('input[name="confirmPassword"]').fill(password);
+    await page.locator('form [type="submit"]').first().click();
+    await page.getByText(SET_TEXT).waitFor({ timeout: 15_000 });
+    return page.url();
+  });
+  expect(run.cspReports).toEqual([]);
+  expect(run.result).not.toContain(new URL(url).hash.slice(1));
+  const browser = await Browser.open(playwright);
+  try {
+    await signIn(browser, {}, { username: user.email, password });
+  } finally {
+    await browser.dispose();
+  }
+});
+
+test('claim responses are not cached and send no referrer', async ({ playwright, request }) => {
+  const user = await newUser(request);
+  const minted = await mintClaimLink(request, admin as ApiClient, user.id);
+  // review 2026-11-01, finding 25: the mint's 201, and GET and POST I/claim
+  expect(minted.headers['cache-control'] ?? '').toContain('no-store');
+  expect(minted.headers['referrer-policy']).toBe('no-referrer');
+  const browser = await Browser.open(playwright);
+  try {
+    const failed = await redeemClaimLink(browser, claimUrlOf(minted), newPassword(), newPassword());
+    const done = await redeemClaimLink(browser, claimUrlOf(minted), newPassword());
+    const expired = await redeemClaimLink(browser, `${env.issuer}/claim#${randomToken(32)}`, newPassword());
+    for (const [label, page] of [
+      ['GET I/claim', failed.form],
+      ['POST I/claim, rule failure', failed.page],
+      ['POST I/claim, success', done.page],
+      ['POST I/claim, link expired', expired.page],
+    ] as const) {
+      expect(page.headers['cache-control'] ?? '', label).toContain('no-store');
+      expect(page.headers['referrer-policy'], label).toBe('no-referrer');
+    }
+  } finally {
+    await browser.dispose();
+  }
 });
 
 test('only a platform admin mints for a platform admin', async ({ request }) => {

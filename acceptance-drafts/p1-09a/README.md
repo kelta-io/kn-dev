@@ -1,11 +1,19 @@
 # Acceptance drafts — P1.09a identity core
 
-Spec: [`../../specs/p1/09a-identity-core.md`](../../specs/p1/09a-identity-core.md) (draft
+Spec: [`../../specs/p1/09a-identity-core.md`](../../specs/p1/09a-identity-core.md) (reviewed
 2026-11-01). The OIDC provider is external contract: `api/oidc.spec.ts` is `@contract` and must
 pass on today's Kelta first. Every other draft is a Kelta Next suite and runs on Kelta Next only
 (spec §6).
 
 **None of these has run yet.**
+
+Review 2026-11-01 (kn-dev#38): the Kelta Next suites no longer wait for slice 10. They run on
+the spec §6 test stack (kn-dev's `compose.test.yaml`: the all-in-one `kn` behind kn-identity's
+test edge), and after slice 10 on the real edge, unchanged (finding 11). New cases cover the
+review's negative paths: ID tokens and forged tokens as bearer tokens, query tokens, oversized
+and odd authorization parameters, the PKCE and redirect URI edges, a second tab, a deactivated
+user's session, the `__Host-` session cookie, and real-browser runs of sign-in and claim pages in
+Chromium (finding 5).
 
 ## Where each file goes
 
@@ -13,31 +21,35 @@ pass on today's Kelta first. Every other draft is a Kelta Next suite and runs on
 |---|---|---|---|
 | `support.ts` | none: each suite's own support (Landing) | shared environment, the OIDC browser driver, JWT checks, claim-link fixtures | — |
 | `api/oidc.spec.ts` | `api/tests/endpoints/oidc.spec.ts` | `@contract`: today's Kelta first, then Kelta Next | R1–R4, R7, R14–R16, R19, R25, C1 |
-| `kn/identity/oidc.spec.ts` | `kn/identity/` | Kelta Next suite | R6, R14, R17, R24, C1–C3, C9–C15, C24 |
-| `kn/identity/sign-in.spec.ts` | `kn/identity/` | Kelta Next suite | R8–R12, R20, C5, C7, C8, C25, C27 |
-| `kn/identity/direct-login.spec.ts` | `kn/identity/` | Kelta Next suite | R21, R22, C17 |
-| `kn/identity/claim-links.spec.ts` | `kn/identity/` | Kelta Next suite | C19, claim-link rules, grant holders |
-| `kn/platform/identity-bootstrap.sh` | `kn/platform/` | Kelta Next suite; bash + compose + psql, sources P1.02's [`lib.sh`](../p1-02/lib.sh) | R13, R23, C6, C16, C18, P3 |
+| `kn/identity/oidc.spec.ts` | `kn/identity/` | Kelta Next suite | R4, R6, R14, R17, R19, R24, C1–C3, C9–C15, C24, C28, C29, session user check |
+| `kn/identity/sign-in.spec.ts` | `kn/identity/` | Kelta Next suite | R8–R12, R20, C5, C7, C8, C25, C27, C30, Q18 |
+| `kn/identity/direct-login.spec.ts` | `kn/identity/` | Kelta Next suite | R21, R22, C17, C28 |
+| `kn/identity/claim-links.spec.ts` | `kn/identity/` | Kelta Next suite | C19, C32, claim-link rules, grant holders |
+| `kn/platform/identity-bootstrap.sh` | `kn/platform/` | Kelta Next suite; bash + compose + docker + psql, sources P1.02's [`lib.sh`](../p1-02/lib.sh) | R13, R23, C6, C16, C18, P3 |
 | `kn/platform/identity-startup.sh` | `kn/platform/` | Kelta Next suite; bash + compose + curl + node | R15, R22, C4, C17, Q8 |
 
 Rules covered elsewhere: R5 (redirect URI rules in detail), R18 (seeded lifetimes), C20–C24,
-C26 and the equal-work rule in full are kn-identity unit and integration tests (spec §6). The
-OIDF basic and config plans run in kn-identity CI (spec Q2), not here.
+C26, C31, C33, the KV rules, the hashing pool, the secrets tracing test and the equal-work and
+equal-timing rules in full are kn-identity unit and integration tests (spec §6). The OIDF basic
+and config plans run in kn-identity CI on the test stack (spec Q2), not here.
 
 ## When each one runs
 
 - **`@contract` (`api/oidc.spec.ts`)**:
   - On today's Kelta now, through kn-acceptance's `make contract-oracle`. It must pass twice in
     a row, each time on a fresh stack.
-  - On Kelta Next at the Phase 1 gate, once slices 06, 09a and 10 have landed.
+  - On Kelta Next once slices 06 and 09a have landed, on the test stack; at the Phase 1 gate
+    through slice 10's edge.
   - Its `/api/me` case needs `API_BASE_URL`; it skips without it.
-- **`kn/identity/*.spec.ts`**: when slices 09a and 10 land (`claim-links.spec.ts` also needs
-  06). Cases that need more skip with the reason, read from the environment (`support.ts`):
+- **`kn/identity/*.spec.ts`**: when slice 09a lands (`claim-links.spec.ts` also needs 06), on the
+  test stack until slice 10 lands, then on the real edge. Cases that need more skip with the
+  reason, read from the environment (`support.ts`):
 
   | Needs | Cases |
   |---|---|
-  | `API_BASE_URL`, `API_TOKEN`, `ALLOW_MUTATION=1` | every claim-link case; deactivated-user userinfo; lockout; the inactive and unclaimed parts of "every failure looks the same" |
-  | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION=1` | a client added to the setting; a public client without PKCE; only a platform admin mints for a platform admin |
+  | `API_BASE_URL`, `API_TOKEN`, `ALLOW_MUTATION=1` | every claim-link case; deactivated-user userinfo; a deactivated user's session; lockout; the inactive and unclaimed parts of "every failure looks the same" |
+  | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION=1` | a client added to the setting; a public client without PKCE; a redirect URI with a fragment, userinfo or wildcard; only a platform admin mints for a platform admin |
+  | Playwright's Chromium, no `AUTH_BASE_URL` | "a real browser signs in under the CSP"; "a real browser opens a claim link and sets a password" |
   | `TENANT_B_*` | another tenant's issuer, token and claim link |
   | `OIDC_SPA_CLIENT_ID`, `OIDC_SPA_REDIRECT_URI` | the SPA's ID token |
   | `CORS_ALLOWED_ORIGIN` | CORS |
@@ -46,6 +58,9 @@ OIDF basic and config plans run in kn-identity CI (spec Q2), not here.
 
 - **`kn/platform/identity-bootstrap.sh`** and **`identity-startup.sh`**: on a compose stack of
   the `kn` image once 09a lands. Their mutating cases need `ALLOW_MUTATION=1`.
+  `identity-bootstrap.sh` runs each command in a named one-off container without `--rm`, so it
+  can read the container's own log and copy out the `--claim-link-out` or `--out` file; it
+  removes the container afterwards. The client-secret cases need `CONFIDENTIAL_CLIENT_ID`.
 
 Output:
 
@@ -72,6 +87,10 @@ Output:
 - **Claim links.** `claimUser(playwright, request, admin, userId)` mints a link with
   `POST <issuer>/claim-links` and redeems it like a browser: the token is read from the URL
   fragment and posted, never sent in a query. The P1.06 drafts' `WAITS.claimLink` cases use it.
+  The bootstrap admin's first link comes only from `kn bootstrap --claim-link-out <path>`; it
+  is never printed (spec "Bootstrap", review finding 2).
+- **Passwords.** The seeded minimum is 15 characters (spec C32). `newPassword()` makes 27; a
+  dev stack's `KELTA_BOOTSTRAP_ADMIN_PASSWORD` must have at least 15.
 - **Users and settings.** Cases make their own users with unique `example.com` emails (RFC 2606)
   and deactivate them at the end; Kelta Next has no user delete. Setting changes are restored in
   `finally`. Locked test accounts stay locked until the lock runs out.
@@ -111,22 +130,24 @@ npx playwright test api/oidc.spec.ts
 ### Kelta Next
 
 ```bash
-export OIDC_ISSUER=http://<edge>/auth/<slug>          # <KELTA_AUTH_ISSUER_URI>/<slug>
+# the test stack (spec §6) until slice 10: kn-dev compose.yaml + compose.test.yaml
+export OIDC_ISSUER=http://<edge>/auth/<slug>          # <KELTA_AUTH_ISSUER_URI>/<slug>; the test edge before slice 10
 export OIDC_CLIENT_ID=<CLI client id> OIDC_REDIRECT_URI=http://127.0.0.1:53682/<slug>/auth/callback
 export OIDC_USERNAME=<email> OIDC_PASSWORD=<password> OIDC_LOGIN_NAME=<username>
 export API_BASE_URL=http://<edge>/<slug> API_TOKEN=<tenant admin token>
 export PLATFORM_BASE_URL=http://<edge>/<platform admin's slug> PLATFORM_TOKEN=<platform admin token>
 export OIDC_SPA_CLIENT_ID=<SPA client id> OIDC_SPA_REDIRECT_URI=http://localhost:5173/<slug>/auth/callback
-export CORS_ALLOWED_ORIGIN=http://localhost:5173 DIRECT_LOGIN=1
-export KN_SLICES=01,02,03,04,05,06,07,08,09a,10       # what the stack has built; unset at the gate
+export CORS_ALLOWED_ORIGIN=http://localhost:5173 DIRECT_LOGIN=1   # DIRECT_LOGIN=1 only with compose.test.yaml
+export KN_SLICES=01,02,03,04,05,06,07,08,09a          # what the stack has built; unset at the gate
 export ALLOW_MUTATION=1                               # throwaway stack only
+npx playwright install chromium                       # the "a real browser" cases
 npx playwright test api/oidc.spec.ts kn/identity/
 
 export PGHOST=postgres PGDATABASE=<db> ADMIN_USER=<superuser> ADMIN_PASSWORD=<pw>
-export ISSUER_BASE=http://<edge>/auth
+export ISSUER_BASE=http://<edge>/auth CONFIDENTIAL_CLIENT_ID=<a confidential client>
 kn/platform/identity-bootstrap.sh
 ISSUER=$OIDC_ISSUER USERNAME=$OIDC_USERNAME PASSWORD=$OIDC_PASSWORD STACK_DIRECT_LOGIN_ALLOWED=true \
-  kn/platform/identity-startup.sh
+  INFO_URL=http://<kn>/actuator/info kn/platform/identity-startup.sh
 ```
 
 Run each once per topology: split and all-in-one (`kn`).
@@ -141,8 +162,12 @@ Run each once per topology: split and all-in-one (`kn`).
 - `the account locks after the threshold` writes the tenant value of
   `identity.password.lockout-threshold`; it needs the tenant admin to hold `MANAGE_USERS` (the
   setting's `writePermission`, spec "Settings").
-- The equal-work timing check in `every failure looks the same` is deliberately loose (an
-  unknown login must take at least half the median time of a wrong password). The exact rule is
-  the counting-hasher unit test in kn-identity.
+- The timing check in `every failure looks the same` is deliberately loose: every failure takes
+  at least `MIN_FAILURE_MS` (the seeded `identity.sign-in.min-failure-ms`, 400), and the medians
+  of unknown and wrong-password logins differ by under 150 ms. The exact rules are kn-identity's
+  counting-hasher unit test and its 200-attempt timing integration test (review finding 8).
+- The real-browser cases fail on a CSP that blocks the form's redirect chain: Chromium applies
+  `form-action` to every redirect after a form post (review finding 5). Their failure message
+  lists the CSP reports the console printed.
 - `identity-bootstrap.sh` makes bcrypt hashes with `htpasswd` (`$2y$`, rewritten to `$2a$`,
   the same algorithm), so it needs apache2-utils on the runner.

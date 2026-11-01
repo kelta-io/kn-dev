@@ -2,14 +2,16 @@
  * P1.09a — direct login, the test-only token endpoint (spec:
  * kn-dev/specs/p1/09a-identity-core.md, "Direct login", R21, R22, C17).
  *
- * Kelta Next suite: runs on Kelta Next only, once slices 09a and 10 land. Status: not yet run.
- * DIRECT_LOGIN says which state the stack is in: "1" (both keys on: the acceptance stack) runs
- * the "on" cases, "0" runs the "off" case. `kn/platform/identity-startup.sh` checks both keys
- * on one stack.
+ * Kelta Next suite: runs on Kelta Next only, once slice 09a lands; before slice 10 on the test
+ * stack (spec §6). Status: not yet run. DIRECT_LOGIN says which state the stack is in: "1"
+ * (both keys on: only kn-dev's `compose.test.yaml` allows it, review 2026-11-01, finding 24)
+ * runs the "on" cases, "0" runs the "off" case. `kn/platform/identity-startup.sh` checks both
+ * keys on one stack.
  */
 import { expect, test } from '@playwright/test';
 import {
   DIRECT_LOGIN,
+  MIN_FAILURE_MS,
   UUID_PATTERN,
   WAITS,
   audiences,
@@ -25,7 +27,8 @@ import {
 } from '../../support';
 
 test.beforeEach(() => {
-  test.skip(!slicesBuilt('09a', '10'), runsWhen('09a', '10'));
+  // review 2026-11-01, finding 11: the test stack stands in for slice 10
+  test.skip(!slicesBuilt('09a'), runsWhen('09a'));
   test.skip(DIRECT_LOGIN === null, WAITS.directLogin);
 });
 
@@ -54,7 +57,10 @@ test.describe('on', () => {
   test('every credential failure answers the same 401', async ({ request }) => {
     // R21, R11
     const expected = { error: 'invalid_credentials', error_description: 'Authentication failed' };
+    const start = performance.now();
     const wrong = await directLogin(request, { username: env.username, password: `${env.password}-wrong` });
+    // review 2026-11-01, finding 8: the same minimum failure time as the form
+    expect(performance.now() - start).toBeGreaterThanOrEqual(MIN_FAILURE_MS);
     expect(wrong.status).toBe(401);
     expect(wrong.json).toEqual(expected);
     const unknown = await directLogin(request, { username: `acc-none-${randomToken(6).toLowerCase()}@example.com`, password: env.password });
@@ -76,6 +82,9 @@ test.describe('on', () => {
     const id = decodeJwt(String(answer.json.id_token));
     expect(verifiesWith(access, keys)).toBe(true);
     expect(verifiesWith(id, keys)).toBe(true);
+    // C28 (review 2026-11-01, finding 1)
+    expect(access.header.typ).toBe('at+jwt');
+    expect(id.header).not.toHaveProperty('typ');
     expect(access.claims.iss).toBe(env.issuer);
     expect(id.claims.iss).toBe(env.issuer);
     expect(String(access.claims.sub)).toMatch(UUID_PATTERN);

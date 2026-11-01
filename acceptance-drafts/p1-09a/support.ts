@@ -1,11 +1,20 @@
 /**
  * P1.09a — shared environment and helpers for the drafts in this folder
- * (spec: kn-dev/specs/p1/09a-identity-core.md, draft 2026-11-01). Not a test file.
+ * (spec: kn-dev/specs/p1/09a-identity-core.md, reviewed 2026-11-01). Not a test file.
  *
  * Status: not yet run.
  *
  * `api/oidc.spec.ts` is `@contract`: it runs on today's Kelta first, then on Kelta Next. Every
  * other draft here is a Kelta Next suite (spec §6) and runs on Kelta Next only.
+ *
+ * Until slice 10 lands, the Kelta Next suites run on the test stack of spec §6 (review
+ * 2026-11-01, finding 11): kn-dev's `compose.test.yaml`, with kn-identity's test edge in front of
+ * the all-in-one `kn`. Its KN_SLICES names "09a". No test names the test edge: after slice 10 the
+ * same suites run through the real edge.
+ *
+ * The cases named "a real browser …" drive Playwright's Chromium (a browser context, not an
+ * APIRequestContext), because only a browser applies the CSP (review 2026-11-01, finding 5).
+ * They reach the issuer at its own origin, so they skip when AUTH_BASE_URL is set.
  *
  * Nothing install-specific is written in a test: client ids, slugs, hosts and accounts come from
  * the environment (agent guide rule 0).
@@ -48,11 +57,28 @@
  *                      off. Unset: the direct-login cases skip.
  *   ALLOW_MUTATION     "1" runs the cases that lock accounts, create users or change a setting.
  *                      Kelta Next has no user delete: created users are deactivated at the end.
+ *   MIN_FAILURE_MS     the stack's identity.sign-in.min-failure-ms (default 400, the seeded value).
  *   KN_PHASE, KN_SLICES, SETTLE_MS
  *                      as in the P1.06 drafts.
  */
-import { createHash, createPublicKey, randomBytes, verify, type JsonWebKey } from 'node:crypto';
-import { expect, test, type APIRequestContext, type APIResponse, type PlaywrightWorkerArgs } from '@playwright/test';
+import {
+  createHash,
+  createHmac,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  verify,
+  type JsonWebKey,
+} from 'node:crypto';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type APIResponse,
+  type Page as BrowserPage,
+  type PlaywrightWorkerArgs,
+} from '@playwright/test';
 
 export function optional(name: string): string | null {
   const value = process.env[name];
@@ -97,6 +123,8 @@ export const env = {
 export const KN_PHASE = Number(optional('KN_PHASE') ?? '1');
 export const SETTLE_MS = Number(optional('SETTLE_MS') ?? '2000');
 export const ALLOW_MUTATION = optional('ALLOW_MUTATION') === '1';
+/** The stack's identity.sign-in.min-failure-ms (review 2026-11-01, finding 8). */
+export const MIN_FAILURE_MS = Number(optional('MIN_FAILURE_MS') ?? '400');
 /** True, false, or null when the stack's direct-login state is not given. */
 export const DIRECT_LOGIN: boolean | null =
   optional('DIRECT_LOGIN') === null ? null : optional('DIRECT_LOGIN') === '1';
@@ -136,6 +164,7 @@ export const WAITS = {
   cors: 'needs CORS_ALLOWED_ORIGIN: one origin of identity.cors.allowed-origins',
   directLogin: 'needs DIRECT_LOGIN: "1" when the stack has direct login on, "0" when off',
   mutation: 'locks accounts, creates users or changes a setting; set ALLOW_MUTATION=1 on a throwaway stack',
+  realBrowser: 'a real browser reaches the issuer at its own origin: unset AUTH_BASE_URL',
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -348,6 +377,12 @@ export function formWith(page: Page, field: string): Form | null {
   return null;
 }
 
+export type Cookie = Awaited<ReturnType<APIRequestContext['storageState']>>['cookies'][number];
+
+/** A session cookie's name (review 2026-11-01, findings 10 and 13). The notice cookie ends in `-notice`. */
+export const SESSION_COOKIE =
+  /^(?:__Host-)?[A-Za-z0-9_]{1,40}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export class Browser {
   private constructor(
     readonly request: APIRequestContext,
@@ -399,8 +434,18 @@ export class Browser {
   }
 
   /** Every cookie this browser holds, with its attributes. */
-  async cookies(): Promise<Awaited<ReturnType<APIRequestContext['storageState']>>['cookies']> {
+  async cookies(): Promise<Cookie[]> {
     return (await this.request.storageState()).cookies;
+  }
+
+  /**
+   * The session cookie of this browser's tenant, or null (spec Sessions, Q18): named
+   * `__Host-<cookie-name>-<tenant id>` on an https issuer, `<cookie-name>-<tenant id>` on http.
+   */
+  async sessionCookie(): Promise<Cookie | null> {
+    const matching = (await this.cookies()).filter((c) => SESSION_COOKIE.test(c.name));
+    expect(matching.length, `at most one session cookie: ${matching.map((c) => c.name).join(', ')}`).toBeLessThanOrEqual(1);
+    return matching[0] ?? null;
   }
 
   dispose(): Promise<void> {
@@ -669,6 +714,37 @@ export function audiences(claims: Record<string, unknown>): string[] {
   return Array.isArray(aud) ? aud.map(String) : typeof aud === 'string' ? [aud] : [];
 }
 
+function encodeJwt(header: Record<string, unknown>, claims: Record<string, unknown>, signer: (input: string) => Buffer): string {
+  const input = `${Buffer.from(JSON.stringify(header)).toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
+  return `${input}.${signer(input).toString('base64url')}`;
+}
+
+/**
+ * Forged copies of a real access token, each of which bearer verification must refuse (review
+ * 2026-11-01, finding 1): the same claims, re-signed in a way only an attacker could.
+ */
+export function forgedTokens(accessToken: string, keys: readonly JsonWebKey[]): Record<string, string> {
+  const real = decodeJwt(accessToken);
+  const kid = String(real.header.kid);
+  const key = keys.find((k) => k.kid === kid);
+  if (key === undefined) {
+    throw new Error(`the access token's kid ${kid} is not in the JWKS`);
+  }
+  // HS256 keyed with the public key's PEM: the classic algorithm-confusion attack
+  const pem = createPublicKey({ key, format: 'jwk' }).export({ type: 'spki', format: 'pem' }).toString();
+  const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return {
+    'alg none': encodeJwt({ alg: 'none', typ: 'at+jwt' }, real.claims, () => Buffer.alloc(0)),
+    HS256: encodeJwt({ kid, alg: 'HS256', typ: 'at+jwt' }, real.claims, (input) => createHmac('sha256', pem).update(input).digest()),
+    'unknown kid': encodeJwt({ kid: `acc-${randomToken(6)}`, alg: 'RS256', typ: 'at+jwt' }, real.claims, (input) =>
+      sign('RSA-SHA256', Buffer.from(input, 'ascii'), other.privateKey),
+    ),
+    'known kid, other key': encodeJwt({ kid, alg: 'RS256', typ: 'at+jwt' }, real.claims, (input) =>
+      sign('RSA-SHA256', Buffer.from(input, 'ascii'), other.privateKey),
+    ),
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Kelta Next API fixtures (JSON:API through the edge)
 // ---------------------------------------------------------------------------------------------
@@ -906,4 +982,62 @@ export async function directLogin(
       maxRedirects: 0,
     }),
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A real browser (review 2026-11-01, finding 5): Playwright's Chromium, which applies the CSP
+// ---------------------------------------------------------------------------------------------
+
+export interface RealBrowserRun<T> {
+  readonly result: T;
+  /** Every console message about the Content Security Policy, in order. */
+  readonly cspReports: readonly string[];
+}
+
+/** Runs `use` in a new Chromium page and collects its CSP reports. Skips when AUTH_BASE_URL is set. */
+export async function inChromium<T>(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  use: (page: BrowserPage) => Promise<T>,
+): Promise<RealBrowserRun<T>> {
+  test.skip(optional('AUTH_BASE_URL') !== null, WAITS.realBrowser);
+  const browser = await playwright.chromium.launch();
+  try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: optional('AUTH_INSECURE_TLS') === '1' });
+    const page = await context.newPage();
+    const cspReports: string[] = [];
+    page.on('console', (message) => {
+      if (/content security policy|securitypolicyviolation/i.test(message.text())) {
+        cspReports.push(message.text());
+      }
+    });
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        console.error(`securitypolicyviolation ${event.violatedDirective} ${event.blockedURI}`);
+      });
+    });
+    const result = await use(page);
+    return { result, cspReports };
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * Opens an authorization URL in a real browser, signs in through the form as a user does, and
+ * returns the URL the browser was sent to on the client. Nothing listens there: the request is
+ * caught, its failure ignored.
+ */
+export async function realBrowserSignIn(
+  page: BrowserPage,
+  url: string,
+  redirectUri: string,
+  credentials: Credentials,
+): Promise<URL | null> {
+  await page.goto(url);
+  await page.locator('#username').fill(credentials.username);
+  await page.locator('#password').fill(credentials.password);
+  const callback = page.waitForRequest((r) => isRedirectTo(r.url(), redirectUri), { timeout: 15_000 });
+  await page.locator('#submit').click();
+  const request = await callback.catch(() => null);
+  return request === null ? null : new URL(request.url());
 }
