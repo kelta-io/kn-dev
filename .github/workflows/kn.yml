@@ -1,0 +1,19 @@
+name: kn
+
+# The all-in-one binary in kn/ (spec p1/01), checked by the org Rust CI template.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/rust-ci.yml
+    with:
+      working-directory: kn
+      paths: '^(kn/|\.github/workflows/(kn|rust-ci)\.yml$)'
+    secrets: inherit

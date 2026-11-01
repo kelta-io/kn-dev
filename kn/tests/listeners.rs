@@ -1,0 +1,71 @@
+//! One process, several listeners: every listener tells the truth about the whole process
+//! (spec p1/01, C16).
+
+#![allow(clippy::unwrap_used, missing_docs)]
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use kn_config::Bootstrap;
+use kn_service::{Exit, Process, Signals, Timings};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
+
+async fn status(address: SocketAddr, path: &str) -> u16 {
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+    response.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+async fn readiness(addresses: &[SocketAddr]) -> Vec<u16> {
+    let mut codes = Vec::new();
+    for address in addresses {
+        codes.push(status(*address, "/actuator/health/readiness").await);
+    }
+    codes
+}
+
+#[tokio::test]
+async fn every_listener_reports_process_readiness() {
+    let bootstrap = Bootstrap::from_vars([
+        ("DATABASE_URL", "postgres://kelta@db/kelta"),
+        ("NATS_URL", "nats://nats:4222"),
+        ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
+    ])
+    .unwrap();
+    let mut process = Process::new(kn::BUILD).timings(Timings {
+        drain_delay: Duration::from_millis(400),
+        shutdown_deadline: Duration::from_secs(5),
+        ..Timings::default()
+    });
+    for service in kn::services(&bootstrap) {
+        process = process.service(service);
+    }
+    let readiness_handle = process.readiness();
+
+    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addresses = [first.local_addr().unwrap(), second.local_addr().unwrap()];
+    let (signals, rx) = Signals::channel();
+    let running = tokio::spawn(process.run(vec![first, second], rx));
+
+    for _ in 0..500 {
+        if readiness_handle.is_ready() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(readiness(&addresses).await, [200, 200]);
+    for address in addresses {
+        assert_eq!(status(address, "/actuator/info").await, 200);
+    }
+
+    signals.send();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(readiness(&addresses).await, [503, 503]);
+
+    assert_eq!(running.await.unwrap(), Exit::Clean);
+}
