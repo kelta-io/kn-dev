@@ -1,6 +1,6 @@
 /**
  * P1.09b — refresh and end-session, the external contract (spec:
- * kn-dev/specs/p1/09b-identity-sessions.md, R1–R3, R5, R7–R11).
+ * kn-dev/specs/p1/09b-identity-sessions.md, R1–R3, R5–R11, C9).
  *
  * @contract: runs on today's Kelta first (`make contract-oracle`, twice, fresh stacks), then on
  * Kelta Next. Status: not yet run.
@@ -11,6 +11,11 @@
  *
  * - Kelta Next also revokes on sign-out and on reuse (spec C1, C5); today's Kelta does not, so
  *   those checks are in `kn/identity/`.
+ * - (review 2026-11-01, finding 8) kn-acceptance's `identity/` suite already has the `@contract`
+ *   rotation cases (a refresh returns a new refresh token the gateway accepts; the replaced one
+ *   is refused). They are not copied here. Its two quarantined cases (reuse revokes the
+ *   successor; sign-out refuses the refresh token) are the C1 and C5 holes today's Kelta has: a
+ *   `@contract` case asserts only what today's Kelta passes.
  * - Error bodies are not compared beyond the RFC 6749 `error` code; end-session error pages only
  *   by status and by "no redirect to the requested URI".
  */
@@ -18,8 +23,9 @@ import { expect, test } from '@playwright/test';
 import {
   Browser,
   WAITS_09B,
-  decodeJwt,
   audiences,
+  cli,
+  decodeJwt,
   endSession,
   env,
   expectInvalidGrant,
@@ -34,6 +40,7 @@ import {
   randomToken,
   refresh,
   refreshOk,
+  revoke,
   showsForm,
   signInWith,
   silentCode,
@@ -51,7 +58,7 @@ test.describe('OIDC refresh and end-session', () => {
     expect(document.end_session_endpoint).toBe(`${env.issuer}/connect/logout`);
   });
 
-  test('a refresh returns new tokens and rotates the refresh token', contract, async ({ playwright, request }) => {
+  test('a refresh answer is a full token response with an ID token of the same user', contract, async ({ playwright, request }) => {
     const client = need(spa, WAITS_09B.spa);
     const browser = await Browser.open(playwright);
     try {
@@ -64,7 +71,7 @@ test.describe('OIDC refresh and end-session', () => {
       expect(String(body.token_type).toLowerCase()).toBe('bearer');
       expect(Number(body.expires_in)).toBeGreaterThan(0);
       expect(typeof body.access_token).toBe('string');
-      expect(next.refreshToken, 'a new refresh token (rotation)').not.toBe(first.refreshToken);
+      // (review 2026-11-01, finding 8) rotation itself is identity/'s @contract case
       expect(next.refreshToken.length).toBeGreaterThan(0);
       // R7: the refreshed ID token keeps iss, sub and aud
       expect(next.idToken, 'the refresh answer has an id_token').not.toBeNull();
@@ -90,14 +97,12 @@ test.describe('OIDC refresh and end-session', () => {
     }
   });
 
-  test('a rotated refresh token is refused', contract, async ({ playwright, request }) => {
-    const client = need(spa, WAITS_09B.spa);
+  test("the CLI's code redemption returns no refresh token", contract, async ({ playwright }) => {
     const browser = await Browser.open(playwright);
     try {
-      const first = await signInWith(browser, client);
-      await refreshOk(request, client.clientId, first.refreshToken as string);
-      // R3: a refresh token works once
-      expectInvalidGrant(await refresh(request, client.clientId, first.refreshToken as string));
+      // (review 2026-11-01, finding 8) R6: the CLI client has no refresh grant on either stack
+      const tokens = await signInWith(browser, cli());
+      expect(tokens.refreshToken, 'no refresh_token for the CLI').toBeNull();
     } finally {
       await browser.dispose();
     }
@@ -118,6 +123,22 @@ test.describe('OIDC refresh and end-session', () => {
       expect(answer.status, answer.text.slice(0, 300)).toBe(401);
       expect(oauthError(answer)).toBe('invalid_client');
       // ...and the refused request did not spend the token
+      await refreshOk(request, client.clientId, first.refreshToken as string);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('the revocation endpoint refuses a caller without client authentication', contract, async ({ playwright, request }) => {
+    const client = need(spa, WAITS_09B.spa);
+    const browser = await Browser.open(playwright);
+    try {
+      const first = await signInWith(browser, client);
+      // (review 2026-11-01, finding 8) C9: no client_id is 401 invalid_client on both stacks
+      const answer = await revoke(request, { token: first.refreshToken as string, token_type_hint: 'refresh_token' });
+      expect(answer.status, answer.text.slice(0, 300)).toBe(401);
+      expect(oauthError(answer)).toBe('invalid_client');
+      // ...and the refused request revoked nothing
       await refreshOk(request, client.clientId, first.refreshToken as string);
     } finally {
       await browser.dispose();

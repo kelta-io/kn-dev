@@ -1,6 +1,7 @@
 /**
  * P1.09b — refresh rotation, reuse, lifetimes and ending grants on status changes (spec:
- * kn-dev/specs/p1/09b-identity-sessions.md, R5, R7, R12, R15, C1, C4, C10, C12, C13, X9).
+ * kn-dev/specs/p1/09b-identity-sessions.md, R5, R7, R12, R15, C1, C4, C10, C12, C13, X9, and
+ * (review 2026-11-01, finding 9) tenant isolation).
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (P1.09a's test stack until slice 10;
  * the edge checks need slice 10, `edgeChecks()`). Status: not yet run.
@@ -13,11 +14,14 @@ import {
   WAITS,
   WAITS_09B,
   admin,
+  changePassword,
   claimUrlOf,
   cli,
   decodeJwt,
+  edgeBaseFor,
   edgeChecks,
   edgeStatus,
+  endSession,
   env,
   eventually,
   expectInvalidGrant,
@@ -29,11 +33,13 @@ import {
   newPassword,
   newUser,
   oauthError,
+  optional,
   platform,
   redeemClaimLink,
   refresh,
   refreshOk,
   refusedAtEdge,
+  revoke,
   runsWhen,
   setTenantStatus,
   setUserStatus,
@@ -149,17 +155,59 @@ test('a refresh may narrow the scope, never widen it', async ({ playwright, requ
   }
 });
 
-test('a client without refresh tokens gets none and cannot refresh', async ({ playwright, request }) => {
+test('a client without refresh tokens cannot refresh', async ({ request }) => {
+  // R5: the grant is refused before any token lookup. (review 2026-11-01, finding 8) R6, "the
+  // CLI gets no refresh token", is the @contract case in api/oidc-sessions.spec.ts.
+  const answer = await refresh(request, cli().clientId, fakeRefreshToken());
+  expect(answer.status, answer.text.slice(0, 300)).toBe(400);
+  expect(oauthError(answer)).toBe('unauthorized_client');
+});
+
+test("a refresh token sent with another client's id spends and revokes nothing", async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
   const browser = await Browser.open(playwright);
   try {
-    const signed = await signInWith(browser, cli());
-    // R6: the CLI gets no refresh token
-    expect(signed.refreshToken).toBeNull();
-    // R5: and the grant is refused before any token lookup
-    const answer = await refresh(request, cli().clientId, fakeRefreshToken());
+    const first = await signInWith(browser, client);
+    // (review 2026-11-01, finding 9) R5: the CLI has no refresh grant (step 2); a client with one
+    // would get invalid_grant (step 5). Either way the SPA's family stays live.
+    const answer = await refresh(request, cli().clientId, first.refreshToken as string);
     expect(answer.status, answer.text.slice(0, 300)).toBe(400);
-    expect(oauthError(answer)).toBe('unauthorized_client');
+    expect(['unauthorized_client', 'invalid_grant']).toContain(oauthError(answer));
+    await refreshOk(request, client.clientId, first.refreshToken as string);
   } finally {
+    await browser.dispose();
+  }
+});
+
+test('tokens of another tenant are refused everywhere', async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const issuerB = need(optional('TENANT_B_ISSUER'), WAITS.tenantB);
+  const browser = await Browser.open(playwright);
+  const browserB = await Browser.open(playwright, issuerB);
+  try {
+    const first = await signInWith(browser, client);
+    const refreshToken = first.refreshToken as string;
+    // (review 2026-11-01, finding 9) agent guide rule 4: tenant B's TenantTx never sees A's grant
+    expectInvalidGrant(await refresh(request, client.clientId, refreshToken, {}, issuerB));
+    const revoked = await revoke(request, { token: refreshToken, client_id: client.clientId }, issuerB);
+    expect(revoked.status, revoked.text.slice(0, 300)).toBe(200);
+    const revokedAccess = await revoke(request, { token: first.accessToken, client_id: client.clientId }, issuerB);
+    expect(revokedAccess.status, revokedAccess.text.slice(0, 300)).toBe(200);
+    // A's hint does not verify as B's (iss), so B shows the error page and ends nothing
+    const page = await endSession(browserB, [['id_token_hint', first.idToken]]);
+    expect(page.status, page.text.slice(0, 300)).toBe(400);
+    const changed = await changePassword(
+      request,
+      first.accessToken,
+      { currentPassword: env.password, newPassword: newPassword() },
+      issuerB,
+    );
+    expect(changed.status, JSON.stringify(changed.body)).toBe(401);
+    // ...and nothing at B touched A's grant
+    expect((await userinfo(request, first.accessToken)).status).toBe(200);
+    await refreshOk(request, client.clientId, refreshToken);
+  } finally {
+    await browserB.dispose();
     await browser.dispose();
   }
 });
@@ -240,6 +288,10 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
   try {
     const first = await signInWith(browser, tenantClient, { username: tenant.adminEmail, password });
     const second = await refreshOk(request, tenantClient.clientId, first.refreshToken as string, {}, issuer);
+    const edgeBase = edgeChecks() ? edgeBaseFor(tenant.slug) : null;
+    if (edgeBase !== null) {
+      expect(await edgeStatus(request, second.accessToken, edgeBase)).toBe(200);
+    }
     expect((await setTenantStatus(request, api, tenant.id, 'SUSPENDED')).status).toBe(200);
     // C13: while suspended the issuer is not routable
     await eventually('the suspended tenant is not routable', async () => {
@@ -253,6 +305,11 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
       return answer.status === 400;
     });
     expectInvalidGrant(await refresh(request, tenantClient.clientId, second.refreshToken, {}, issuer));
+    // (review 2026-11-01, finding 9) the access token from before is dead at userinfo and at the edge
+    expect((await userinfo(request, second.accessToken, 'GET', issuer)).status).toBe(401);
+    if (edgeBase !== null) {
+      expect(await edgeStatus(request, second.accessToken, edgeBase)).toBe(401);
+    }
   } finally {
     await browser.dispose();
   }
