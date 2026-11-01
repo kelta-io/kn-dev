@@ -1,0 +1,363 @@
+name: TypeScript CI
+
+# Org CI template for every kn-* TypeScript repo (spec p1/11, Q15 and §8; the same shape as
+# rust-ci.yml). A caller:
+#
+#   on: { pull_request: {}, push: { branches: [main], tags: ["v*"] } }
+#   permissions: { contents: read }       # packages: write too when it pushes an image
+#   jobs:
+#     ci:
+#       uses: kelta-io/kn-dev/.github/workflows/ts-ci.yml@main
+#       with:                              # all optional
+#         browser: true                    # Playwright: the repo's test:browser script
+#         image: true                      # build ./Dockerfile; push to ghcr.io on a v* tag
+#         route-literal-dirs: src/pages src/core
+#       secrets: inherit
+#
+# A caller repo has, in working-directory: `.node-version` (Node 24), `package.json` with
+# `packageManager` (pnpm 10) and the root scripts `typecheck`, `test` (vitest run --coverage),
+# `build`, and `test:browser` when it sets `browser: true`; `pnpm-lock.yaml`; `biome.json`.
+#
+# The one required check is "ci / Quality Gate". It is green only if every job that ran
+# passed: a skipped job passes, a failed or cancelled one (change detection included) fails it.
+# Jobs run on the homelab kn-runner pool, never on GitHub-hosted runners.
+#
+# No top-level permissions: every job but Image narrows its token to contents: read, and Image
+# inherits the caller's, so only a caller that grants packages: write can push an image (a
+# called workflow cannot ask for more than its caller grants).
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The pnpm workspace root, relative to the repository root.
+        type: string
+        default: "."
+      paths:
+        description: Extended regex; the jobs run when a changed path matches it.
+        type: string
+        default: "."
+      browser:
+        description: >-
+          Run the Browser job: `pnpm run test:browser` (Playwright: Ladle stories, axe, CSP and
+          visual checks) inside browser-image.
+        type: boolean
+        default: false
+      browser-image:
+        description: >-
+          The Playwright image of the Browser job, pinned by digest. Its Playwright version must
+          match the repo's @playwright/test.
+        type: string
+        default: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image:
+        description: >-
+          Build the Dockerfile in working-directory on every run; on a v* tag push
+          ghcr.io/<owner>/<repo>:<tag without v> and :<commit sha> (the caller grants
+          packages: write).
+        type: boolean
+        default: false
+      route-literal-dirs:
+        description: >-
+          Space-separated directories (relative to working-directory) of page code. A string
+          literal starting with `/` passed to navigate(), to= or href= there fails the build:
+          pages link by route name (spec p1/11, Router → Links). Empty: no check.
+        type: string
+        default: ""
+    secrets:
+      KN_DEPLOY_KEYS:
+        description: >-
+          Read-only deploy keys for the private kelta-io repos this repo depends on (pnpm git
+          dependencies). Format: a line with the repo name, then its OpenSSH private key, repeated.
+        required: false
+
+env:
+  # Corepack installs the pnpm version of `packageManager` without asking.
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: kn-runner
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ts: ${{ steps.diff.outputs.ts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Detect changed paths
+        timeout-minutes: 2
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PATTERN: ${{ inputs.paths }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "No usable base commit; running every job."
+            echo "ts=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq -- "$PATTERN"; then
+            echo "ts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No path matches '$PATTERN'; the TypeScript jobs are skipped."
+            echo "ts=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  typescript:
+    name: TypeScript
+    needs: changes
+    if: needs.changes.outputs.ts == 'true'
+    runs-on: kn-runner
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Private dependency access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            # pnpm fetches git dependencies with the git CLI, so every URL form a lockfile may
+            # hold goes through the repo's own key.
+            for form in "https://github.com/kelta-io/${repo}" "ssh://git@github.com/kelta-io/${repo}" "git@github.com:kelta-io/${repo}"; do
+              git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "$form"
+            done
+            echo "Deploy key configured for kelta-io/${repo}"
+          done
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: ${{ inputs.working-directory }}/.node-version
+      - name: Enable pnpm (packageManager)
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm --version
+      - name: Install
+        timeout-minutes: 10
+        run: pnpm install --frozen-lockfile
+      - name: Biome (lint and format)
+        timeout-minutes: 5
+        run: pnpm exec biome ci .
+      - name: Typecheck
+        timeout-minutes: 10
+        run: pnpm run typecheck
+      - name: Tests
+        timeout-minutes: 15
+        env:
+          CI: "true"
+        run: pnpm run test
+      - name: Build
+        timeout-minutes: 10
+        run: pnpm run build
+      - id: route-literals
+        name: Pages link by route name (spec p1/11, Router)
+        timeout-minutes: 2
+        env:
+          DIRS: ${{ inputs.route-literal-dirs }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DIRS//[[:space:]]/}" ]; then
+            echo "No route-literal-dirs; nothing to check."
+            exit 0
+          fi
+          # A string literal ('…', "…" or `…`) that starts with / as the first argument of
+          # navigate() or as the value of to= / href= (JSX, braces allowed).
+          pattern="(navigate\\([[:space:]]*|(^|[^[:alnum:]_])(to|href)=\\{?[[:space:]]*)[\"'\`]/"
+          found=0
+          for dir in $DIRS; do
+            if [ ! -d "$dir" ]; then
+              echo "::error::route-literal-dirs: '$dir' is not a directory"
+              exit 1
+            fi
+            if grep -rnE --include='*.ts' --include='*.tsx' --exclude='*.test.ts' --exclude='*.test.tsx' \
+                 --exclude='*.spec.ts' --exclude='*.spec.tsx' -- "$pattern" "$dir"; then
+              found=1
+            fi
+          done
+          if [ "$found" = 1 ]; then
+            echo "::error::A path literal in page code. Link by route name (useRoute(name, params)), never by path (spec p1/11, Router → Links)."
+            exit 1
+          fi
+          echo "No path literal in navigate(), to= or href=."
+      - name: Audit runtime dependencies
+        timeout-minutes: 5
+        run: pnpm audit --prod --audit-level high
+
+  browser:
+    name: Browser
+    needs: changes
+    if: needs.changes.outputs.ts == 'true' && inputs.browser
+    runs-on: kn-runner
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: browser
+        name: Playwright in the pinned image
+        timeout-minutes: 40
+        env:
+          IMAGE: ${{ inputs.browser-image }}
+          WD: ${{ inputs.working-directory }}
+        run: |
+          set -euo pipefail
+          # The runner shares its node's Docker daemon, which cannot see this checkout: stream
+          # it into the container. A per-job id keeps concurrent jobs apart; `timeout` ends the
+          # run after 35 min even if this job dies, and the last step removes the container.
+          id="kn-ci-browser-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          docker create --name "$id" -w "/work/$WD" -e CI=true -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+            --entrypoint timeout "$IMAGE" -s INT -k 60 2100 \
+            bash -c 'corepack enable && pnpm install --frozen-lockfile && pnpm run test:browser' > /dev/null
+          tar -c --exclude=./.git --transform='s,^\.,work,' -f - . | docker cp - "$id:/"
+          docker start -a "$id"
+      - name: Collect browser results
+        if: failure() && steps.browser.outputs.id != ''
+        timeout-minutes: 3
+        env:
+          ID: ${{ steps.browser.outputs.id }}
+          WD: ${{ inputs.working-directory }}
+        run: |
+          mkdir -p browser-results
+          for dir in test-results playwright-report; do
+            docker cp "$ID:/work/$WD/$dir" "browser-results/$dir" > /dev/null 2>&1 || echo "No $dir."
+          done
+      - name: Upload browser results
+        if: failure() && steps.browser.outputs.id != ''
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-results
+          path: browser-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove the browser container
+        if: always() && steps.browser.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.browser.outputs.id }}
+        run: |
+          docker rm -f "$ID" > /dev/null 2>&1 || true
+          echo "Removed $ID."
+
+  image:
+    name: Image
+    needs: changes
+    if: needs.changes.outputs.ts == 'true' && inputs.image
+    runs-on: kn-runner
+    timeout-minutes: 30
+    # No permissions key: the caller's grant applies (packages: write to push on a tag).
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: build
+        name: Build the image
+        timeout-minutes: 25
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          local_tag="kn-ci-image-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "tag=$local_tag" >> "$GITHUB_OUTPUT"
+          ssh_args=()
+          if [ -n "${KN_DEPLOY_KEYS:-}" ]; then
+            # The Dockerfile fetches private git dependencies with RUN --mount=type=ssh: the
+            # agent (default) holds every key, and each key is also its own id (<repo>).
+            keys=$(mktemp -d)
+            printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$keys" '
+              /^-----BEGIN / { in_key = 1 }
+              !in_key && NF  { repo = $1; file = dir "/" repo; printf "" > file; next }
+              in_key         { print >> file }
+              /^-----END /   { in_key = 0; close(file) }'
+            eval "$(ssh-agent -s)" > /dev/null
+            echo "agent=$SSH_AGENT_PID" >> "$GITHUB_OUTPUT"
+            for key in "$keys"/*; do
+              chmod 600 "$key"
+              ssh-add -q "$key"
+              ssh_args+=(--ssh "${key##*/}=$key")
+            done
+            ssh_args+=(--ssh default)
+          fi
+          DOCKER_BUILDKIT=1 docker build "${ssh_args[@]}" --pull -t "$local_tag" .
+          [ -z "${keys:-}" ] || rm -rf "$keys"
+      - name: Push on a v* tag
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        timeout-minutes: 10
+        env:
+          LOCAL: ${{ steps.build.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="ghcr.io/${REPOSITORY,,}"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          for tag in "${VERSION#v}" "$SHA"; do
+            docker tag "$LOCAL" "$name:$tag"
+            docker push "$name:$tag"
+            docker rmi "$name:$tag" > /dev/null
+          done
+          echo "Pushed $name:${VERSION#v} and $name:$SHA."
+      - name: Remove the local image
+        if: always() && steps.build.outputs.tag != ''
+        timeout-minutes: 2
+        env:
+          LOCAL: ${{ steps.build.outputs.tag }}
+          AGENT: ${{ steps.build.outputs.agent }}
+        run: |
+          docker rmi -f "$LOCAL" > /dev/null 2>&1 || true
+          [ -z "$AGENT" ] || kill "$AGENT" 2> /dev/null || true
+          echo "Removed $LOCAL."
+
+  gate:
+    name: Quality Gate
+    needs: [changes, typescript, browser, image]
+    if: always()
+    runs-on: kn-runner
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - id: gate
+        name: Every job that ran passed
+        timeout-minutes: 2
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::Quality Gate failed: ${failed}"
+            exit 1
+          fi
+          echo "Quality Gate passed."
