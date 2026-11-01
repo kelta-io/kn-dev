@@ -367,6 +367,22 @@
       "protected": true
     },
     {
+      "key": "edge.request.max-target-bytes",
+      "label": "Request target limit",
+      "description": "The longest request target (path and query) the edge accepts (414 above). The assertion carries the target, and its 8 KiB cap bounds the maximum; identity.authorize.max-request-bytes follows the same bound.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4096
+      },
+      "default": 4096,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "edge.request.max-header-bytes",
       "label": "Request header limit",
       "description": "The largest request head the edge accepts (431 above).",
