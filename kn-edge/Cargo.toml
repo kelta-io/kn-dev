@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-edge"
@@ -24,14 +24,14 @@ print_stdout = "warn"
 [workspace.dependencies]
 # kn-sdk-rust v0.11.1: kn-routes (the route types and the shared validator), kn-revocation (the
 # revocation view) and the Kn-Assertion verifier with htm/htu.
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.1" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
 
 kn-edge-core = { path = "crates/kn-edge-core" }
 
