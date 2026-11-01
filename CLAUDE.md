@@ -65,7 +65,9 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    read-after-write is allowed only in addition to the broadcast.
 4. **Tenant isolation by type.** Tenant DB access takes a `TenantTx` (a transaction that ran
    `SET LOCAL app.current_tenant_id`). Platform paths take a distinct `PlatformTx`. There is no
-   sentinel tenant and no "run as platform" helper. Cross-tenant work loops tenants explicitly.
+   sentinel tenant and no "run as platform" helper. Cross-tenant work loops tenants, one
+   `TenantTx` each; only platform infrastructure (`migrate`, the outbox relay) runs across
+   tenants in one labelled `PlatformTx`.
 5. **Secrets are `Secret<T>`.** Server-only values (ciphertext, credential hashes, tokens) use a
    type with no `Serialize` impl. Secrets are credentials in the vault, never settings.
 6. **No runtime magic.** No reflection, no conditional wiring, no native-image hints. Wiring is
