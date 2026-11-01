@@ -47,8 +47,17 @@ older than 300 s, from a purged session, or of a user whose status changed after
 ## Tokens and userinfo
 
 RS256 compact JWS. The access token has `typ: at+jwt`, `aud` `I/api` (client `apiAccess`) or
-`I/userinfo`, `client_id`, the scope as an array and today's tenant and user claims; the ID
-token adds the client's `idTokenClaims`. Userinfo verifies the bearer (`typ`, `alg`, `kid`, signature,
+`I/userinfo`, `client_id`, the scope as an array and today's tenant and user claims. The ID
+token has the ID-token claims (`iss`, `sub`, `aud`, `azp`, `auth_time`, `at_hash`, `iat`,
+`exp`, `jti`, `nonce` and `sid` when there are any, `acr` when `acr_values` asks for
+`password`) and the client's `idTokenClaims`, nothing else: the scope's claims are userinfo's
+(C12; claim decisions, Craig 2026-11-01). The `claims` request parameter is not supported
+(`claims_parameter_supported: false`): authorize checks that it is a JSON object (else
+`invalid_request`) and ignores it. Userinfo verifies the bearer (`typ`, `alg`, `kid`, signature,
 issuer, expiry, the grant still live in Postgres) and reads the user by email from core. It does
 not check `aud`: every access token of the issuer, `I/api` or `I/userinfo`, reaches it (spec
-→ Userinfo); the edge requires `I/api`.
+→ Userinfo); the edge requires `I/api`. Its answer (`userinfo::answer`) is `sub`, then for
+`email` the `email` and `email_verified` (`false`), and for `profile` `name`, `given_name` and
+`family_name` when held, `preferred_username` and `updated_at` (epoch seconds), from the lookup
+answer's `displayName`, `firstName`, `lastName` and `updatedAt`. The three name fields are
+optional, so an older core's answer still reads.

@@ -85,19 +85,17 @@ fn is_challenge(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Whether a `claims` parameter asks for `acr`; `Err` when it is malformed.
-fn claims_ask_acr(raw: &str) -> Result<bool, ()> {
-    let value: Value = serde_json::from_str(raw).map_err(|_| ())?;
-    let object = value.as_object().ok_or(())?;
-    let mut acr = false;
-    for (member, request) in object {
-        if !matches!(member.as_str(), "id_token" | "userinfo") {
-            continue;
-        }
-        let request = request.as_object().ok_or(())?;
-        acr |= request.contains_key("acr");
-    }
-    Ok(acr)
+/// Whether a `claims` parameter is well formed: a JSON object whose `id_token` and `userinfo`
+/// members, when present, are objects. The parameter is not supported (Claims, Craig
+/// 2026-11-01: `claims_parameter_supported: false`), so a well-formed one is ignored; a malformed
+/// one is still `invalid_request` (step 2).
+fn claims_well_formed(raw: &str) -> bool {
+    let Ok(Value::Object(object)) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    ["id_token", "userinfo"]
+        .iter()
+        .all(|member| object.get(*member).is_none_or(Value::is_object))
 }
 
 /// Steps 1 and 2: the request of `pairs` for tenant `slug`.
@@ -193,12 +191,9 @@ pub fn check(pairs: &[(String, String)], slug: &str, values: &Values) -> Result<
         }
         _ => {}
     }
-    let acr_from_claims = match get("claims") {
-        None => false,
-        Some(raw) => {
-            claims_ask_acr(raw).map_err(|_| fail(&state, "invalid_request", "The claims parameter is not valid."))?
-        }
-    };
+    if get("claims").is_some_and(|raw| !claims_well_formed(raw)) {
+        return Err(fail(&state, "invalid_request", "The claims parameter is not valid."));
+    }
     if challenge.is_some_and(|c| !is_challenge(c)) {
         return Err(fail(
             &state,
@@ -235,7 +230,7 @@ pub fn check(pairs: &[(String, String)], slug: &str, values: &Values) -> Result<
                 .map_err(|_| fail(&state, "invalid_request", "max_age is not a number."))?,
         ),
     };
-    let acr_requested = acr_from_claims || get("acr_values").is_some_and(|v| v.split(' ').any(|a| a == "password"));
+    let acr_requested = get("acr_values").is_some_and(|v| v.split(' ').any(|a| a == "password"));
     Ok(AuthRequest {
         grant: Grant {
             client_id: client.client_id.clone(),
@@ -688,8 +683,10 @@ mod tests {
         assert_eq!(error_of(p("bogus")), "invalid_request");
     }
 
+    /// Claims (Craig 2026-11-01): `acr` follows `acr_values` only; the `claims` parameter is
+    /// not supported, so asking for `acr` (or anything) there changes nothing.
     #[test]
-    fn acr_is_asked_by_acr_values_or_claims() {
+    fn acr_is_asked_by_acr_values_only() {
         let values = values_with(&[("identity.clients", spa())]);
         assert!(
             check(&with(ok_pairs(), "acr_values", Some("password")), "acme", &values)
@@ -698,16 +695,45 @@ mod tests {
                 .acr_requested
         );
         assert!(
-            check(
-                &with(ok_pairs(), "claims", Some(r#"{"id_token":{"acr":{"essential":true}}}"#)),
-                "acme",
-                &values
-            )
-            .unwrap()
-            .grant
-            .acr_requested
+            !check(&with(ok_pairs(), "acr_values", Some("mfa")), "acme", &values)
+                .unwrap()
+                .grant
+                .acr_requested
         );
+        for claims in [
+            r#"{"id_token":{"acr":{"essential":true}}}"#,
+            r#"{"userinfo":{"acr":null,"name":{"essential":true}}}"#,
+        ] {
+            let checked = check(&with(ok_pairs(), "claims", Some(claims)), "acme", &values).unwrap();
+            assert!(!checked.grant.acr_requested, "{claims}");
+        }
         assert!(!check(&ok_pairs(), "acme", &values).unwrap().grant.acr_requested);
+    }
+
+    /// Step 2: the unsupported `claims` parameter is still checked for form.
+    #[test]
+    fn malformed_claims_parameter_is_invalid_request() {
+        let values = values_with(&[("identity.clients", spa())]);
+        for bad in [
+            "not json",
+            "[]",
+            "\"x\"",
+            r#"{"id_token":[]}"#,
+            r#"{"userinfo":"name"}"#,
+        ] {
+            assert_eq!(
+                error_of(check(&with(ok_pairs(), "claims", Some(bad)), "acme", &values)),
+                "invalid_request",
+                "{bad}"
+            );
+        }
+        for good in ["{}", r#"{"id_token":{}}"#, r#"{"other":1}"#] {
+            assert_eq!(
+                error_of(check(&with(ok_pairs(), "claims", Some(good)), "acme", &values)),
+                "ok",
+                "{good}"
+            );
+        }
     }
 
     #[test]

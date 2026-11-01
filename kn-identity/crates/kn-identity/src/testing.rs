@@ -41,7 +41,11 @@ pub(crate) struct StubCore {
     failing_principals: Mutex<HashSet<Uuid>>,
     logins: Mutex<Vec<(Uuid, Uuid)>>,
     lookups: Mutex<HashMap<(Uuid, String), Option<Uuid>>>,
+    names: Mutex<HashMap<(Uuid, Uuid), Names>>,
 }
+
+/// A user's first and last name, as the lookup answers them.
+type Names = (Option<String>, Option<String>);
 
 impl StubCore {
     /// Adds an `ACTIVE` tenant; answers its id.
@@ -94,6 +98,14 @@ impl StubCore {
         };
         self.put_principal(principal.clone());
         principal
+    }
+
+    /// Sets a user's first and last name, as the lookup answers them.
+    pub(crate) fn set_names(&self, tenant: Uuid, user: Uuid, first: Option<&str>, last: Option<&str>) {
+        self.names
+            .lock()
+            .unwrap()
+            .insert((tenant, user), (first.map(str::to_owned), last.map(str::to_owned)));
     }
 
     /// A principal, changed by `change` (and its `statusChangedAt` set to now).
@@ -205,6 +217,13 @@ impl CoreApi for StubCore {
                     .find(|p| p.tenant_id == tenant && p.email.eq_ignore_ascii_case(login) && p.status == "ACTIVE")
                     .ok_or(CoreError::NotFound)?,
             };
+            let (first_name, last_name) = self
+                .names
+                .lock()
+                .unwrap()
+                .get(&(tenant, found.user_id))
+                .cloned()
+                .unwrap_or_default();
             Ok(LoginMatch {
                 user_id: found.user_id,
                 email: found.email.clone(),
@@ -212,6 +231,9 @@ impl CoreApi for StubCore {
                 profile_name: found.profile_name.clone(),
                 user_type: found.user_type.clone(),
                 display_name: found.name().to_owned(),
+                first_name,
+                last_name,
+                updated_at: Some(found.status_changed_at),
                 status_changed_at: found.status_changed_at,
             })
         })

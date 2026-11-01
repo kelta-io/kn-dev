@@ -2,8 +2,9 @@
 # Runs the OpenID Foundation conformance suite against one tenant issuer of kn-identity (spec
 # p1/09a Q2, p1/09b Q17): the Basic OP plan (discovery, static clients), the RP-Initiated Logout
 # OP plan (code flow, static clients) and the Config OP plan. Gate: the basic and logout plans
-# have no FAILURE and no WARNING condition (REVIEW passes, a SKIPPED module must be in
-# expected-skips.json), and every config module PASSED (summarize.py).
+# have no FAILURE condition and no WARNING condition but those accepted-warnings.json accepts by
+# name (REVIEW passes, a SKIPPED module must be in expected-skips.json), and every config module
+# PASSED (summarize.py).
 #
 #   conformance/run.sh <kn-identity-conformance binary> <output dir>
 #
@@ -244,7 +245,7 @@ docker create --name "$id-runner" --network "$id" --label "$LABEL=$expires" \
 docker cp "$work/suite/scripts/." "$id-runner:/scripts" > /dev/null
 docker start "$id-runner" > /dev/null
 docker exec "$id-runner" mkdir -p /cfg /export
-for f in "$here/expected-skips.json" "$here/summarize.py" "$here/first_sign_in.py"; do
+for f in "$here/expected-skips.json" "$here/accepted-warnings.json" "$here/summarize.py" "$here/first_sign_in.py"; do
   docker cp "$f" "$id-runner:/cfg/" > /dev/null
 done
 # shellcheck disable=SC2086 # RUNNER_PACKAGES is a list
@@ -323,7 +324,7 @@ run_plan() { # run_plan <kind> <plan>
     return
   fi
   if ! timeout 300 docker exec "$id-runner" python3 /cfg/summarize.py "$SUITE/api" "$plan_id" "$kind" \
-      /cfg/expected-skips.json "/export/$kind-summary.json"; then
+      /cfg/expected-skips.json /cfg/accepted-warnings.json "/export/$kind-summary.json"; then
     gate=1
   fi
   docker cp "$id-runner:/export/$kind-summary.json" "$out/$kind-summary.json" > /dev/null 2>&1 || gate=1

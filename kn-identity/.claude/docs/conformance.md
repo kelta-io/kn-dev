@@ -11,10 +11,23 @@ The OpenID Foundation conformance suite runs three plans against one tenant issu
 - the Config OP plan (`oidcc-config-certification-test-plan`).
 
 **Gate** (`conformance/summarize.py`). In the basic and logout plans, every module must finish
-with no FAILURE and no WARNING condition. REVIEW passes, because only a certification
-submission needs its screenshots. A SKIPPED module passes only if
-`conformance/expected-skips.json` lists it with its reason. In the config plan, every module
-must PASS.
+with no FAILURE condition and no WARNING condition but those `conformance/accepted-warnings.json`
+accepts by name (spec 09a Q2, Claims). REVIEW passes, because only a certification submission
+needs its screenshots. A SKIPPED module passes only if `conformance/expected-skips.json` lists
+it with its reason. In the config plan, every module must PASS.
+
+**Accepted warnings** (`conformance/accepted-warnings.json`: `condition`, `modules`, and
+optionally `missing-items-within`; each with its reason). A module whose result is WARNING
+passes only when each of its WARNING conditions is accepted.
+- `VerifyScopesReturnedInUserInfoClaims`, any module, only when every missing item is one of
+  the standard `profile` claims Kelta does not hold for the run's admin: `given_name` and
+  `family_name` (`kn bootstrap` sets no names), `middle_name`, `nickname`, `profile`,
+  `picture`, `website`, `gender`, `birthdate`, `zoneinfo`, `locale`. A missing `email`,
+  `email_verified`, `name`, `preferred_username` or `updated_at` still fails.
+- `EnsureUserInfoContainsName` in `oidcc-claims-essential` only: the module asks for `name` with
+  the `claims` parameter and scope `openid`; the parameter is not supported
+  (`claims_parameter_supported: false`), so userinfo answers `sub` only. The suite checks it
+  whatever discovery says (`OIDCCClaimsEssential` at the pinned commit).
 
 ## How it runs
 
@@ -193,22 +206,20 @@ Basic plan: 35 modules.
 - SKIPPED, expected (4):
   - `oidcc-unsigned-request-object-…`: no request objects.
   - `oidcc-scope-address`, `oidcc-scope-phone`, `oidcc-scope-all`: the scopes are not offered.
-- **WARNING (4): the basic gate fails on these only, until kn-identity builds Craig's claim
-  decisions (spec 09a → Claims, decided 2026-11-01).**
+- **WARNING (4)**, before the claim decisions were built (spec 09a → Claims, decided
+  2026-11-01). The table gives each cause and what changed.
 
-| Module | Condition | Cause in kn-identity |
-|---|---|---|
-| `oidcc-scope-profile` | `VerifyScopesReturnedInUserInfoClaims` | For `profile`, userinfo returns `name` and `preferred_username` only. The suite expects all 14 OIDC profile claims; the 12 missing ones (`given_name`, `family_name`, `middle_name`, `nickname`, `profile`, `picture`, `website`, `gender`, `birthdate`, `zoneinfo`, `locale`, `updated_at`) are attributes Kelta users do not have. |
-| `oidcc-scope-email` | `VerifyScopesReturnedInUserInfoClaims` | For `email`, userinfo returns `email` without `email_verified`. |
-| `oidcc-scope-email` | `EnsureIdTokenDoesNotContainEmailForScopeEmail` | The ID token carries the scope's claims (`oidc/claims.rs`: `email` for `email`; `name` and `preferred_username` for `profile`). The suite expects them only from userinfo when an access token is issued; a client's `idTokenClaims` list is the way to ask for them in the ID token. |
-| `oidcc-alternate-happy-flow` | both conditions above | the same causes as `oidcc-scope-email`. |
-| `oidcc-claims-essential` | `EnsureUserInfoContainsName` | userinfo ignores the `claims` request parameter (`{"userinfo": {"name": {"essential": true}}}` with scope `openid`), although discovery says `claims_parameter_supported: true`. Only `acr` is read from `claims`. |
+| Module | Condition | Cause then | Now |
+|---|---|---|---|
+| `oidcc-scope-profile` | `VerifyScopesReturnedInUserInfoClaims` | For `profile`, userinfo returned `name` and `preferred_username` only. The suite expects all 14 OIDC profile claims. | Userinfo adds `updated_at`, and `given_name` and `family_name` when held; the rest are accepted by name (above). |
+| `oidcc-scope-email` | `VerifyScopesReturnedInUserInfoClaims` | For `email`, userinfo returned `email` without `email_verified`. | `email_verified` (`false`) joins. |
+| `oidcc-scope-email` | `EnsureIdTokenDoesNotContainEmailForScopeEmail` | The ID token carried the scope's claims. | The code-flow ID token carries only the client's `idTokenClaims` (the suite's clients list none). |
+| `oidcc-alternate-happy-flow` | both conditions above | the same causes as `oidcc-scope-email`. | As above. |
+| `oidcc-claims-essential` | `EnsureUserInfoContainsName` | Userinfo ignored the `claims` parameter although discovery said `claims_parameter_supported: true`. | Discovery says `false`; the warning stays (the suite checks it regardless) and is accepted by name for this module only. |
 
-The decisions (spec 09a → Claims): `email_verified` (`false`) joins userinfo for `email`; scope
-claims stay out of the code-flow ID token (`idTokenClaims` adds them); the `claims` parameter is
-not supported (`claims_parameter_supported: false`); userinfo returns the `profile` claims
-Kelta holds (`name`, `given_name`, `family_name`, `preferred_username`, `updated_at`), and the
-job accepts `VerifyScopesReturnedInUserInfoClaims` for the rest by name. Each is a code change
-in kn-identity (Craig's review); the harness changes only for the last.
+`updated_at` comes from core's lookup answer (`updatedAt`, kn-protocol `user-lookup.v1`), which
+kn-core serves from the release after `v0.16.0`. Until kn-identity pins that release, the
+harness's core omits it, so `oidcc-scope-profile` and `oidcc-alternate-happy-flow` still fail
+the gate on `updated_at`.
 
 Not run: the 3 basic modules that need dynamic registration, which is not offered (spike e §2.4).

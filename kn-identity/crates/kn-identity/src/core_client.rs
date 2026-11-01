@@ -115,6 +115,16 @@ pub struct LoginMatch {
     pub user_type: String,
     /// The display name.
     pub display_name: String,
+    /// The first name, null when blank (userinfo's `given_name`). Absent from a core older than
+    /// the claim decisions, which reads as none.
+    #[serde(default)]
+    pub first_name: Option<String>,
+    /// The last name, null when blank (userinfo's `family_name`); as `first_name`.
+    #[serde(default)]
+    pub last_name: Option<String>,
+    /// The user's last change (userinfo's `updated_at`); as `first_name`.
+    #[serde(default)]
+    pub updated_at: Option<Timestamp>,
     /// When `status` last changed.
     pub status_changed_at: Timestamp,
 }

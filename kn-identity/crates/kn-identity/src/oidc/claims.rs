@@ -1,7 +1,8 @@
 //! The tokens (spec p1/09a → Tokens): an access token (`typ: at+jwt`, `aud` `I/api` with
 //! `apiAccess` else `I/userinfo`, `client_id`, the scope as a JSON array, today's tenant and user
 //! claims) and an ID token (`aud` = the client, `azp`, `auth_time`, `nonce`, `at_hash`, `sid`,
-//! `acr` when asked, the scope's claims plus the client's `idTokenClaims`).
+//! `acr` when `acr_values` asked, and the client's `idTokenClaims`). The scope's claims are not in
+//! the ID token: userinfo serves them (C12; claim decisions, Craig 2026-11-01).
 
 use std::time::Duration;
 
@@ -158,17 +159,10 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
     if let Some(acr) = issue.acr {
         id.insert("acr".into(), json!(acr));
     }
-    let mut names: Vec<&str> = Vec::new();
-    if issue.scope.iter().any(|x| x == "email") {
-        names.push("email");
-    }
-    if issue.scope.iter().any(|x| x == "profile") {
-        names.extend(["name", "preferred_username"]);
-    }
-    names.extend(client.id_token_claims.iter().map(String::as_str));
-    for name in names {
+    // C12: only the client's list; the scope's claims are userinfo's.
+    for name in &client.id_token_claims {
         if let Some(value) = claim_value(name, issue.tenant_id, s) {
-            id.insert(name.to_owned(), value);
+            id.insert(name.clone(), value);
         }
     }
     let id_token = keys.sign(Typ::None, &Value::Object(id));
@@ -271,13 +265,61 @@ pub(crate) mod tests {
         assert!(payload(&out.access_token)["tenant_id"].is_string());
     }
 
-    /// C12, R17.
+    /// The claims every ID token has, whatever the scope and the client's list.
+    const ID_TOKEN_CLAIMS: [&str; 9] = ["iss", "sub", "aud", "azp", "auth_time", "at_hash", "iat", "exp", "jti"];
+
+    /// C12 (claim decisions, Craig 2026-11-01): the code-flow ID token carries no scope claims,
+    /// for any scope; userinfo serves them.
+    #[test]
+    fn no_scope_claims_in_the_id_token() {
+        for scope in [
+            &["openid"][..],
+            &["openid", "email"],
+            &["openid", "profile"],
+            &["openid", "profile", "email"],
+        ] {
+            let (out, _) = issued(&client(true, &[]), scope);
+            let id = payload(&out.id_token);
+            let mut names: Vec<&str> = id.as_object().unwrap().keys().map(String::as_str).collect();
+            names.sort_unstable();
+            let mut expected: Vec<&str> = ID_TOKEN_CLAIMS.into_iter().chain(["nonce", "sid"]).collect();
+            expected.sort_unstable();
+            assert_eq!(names, expected, "{scope:?}");
+        }
+    }
+
+    /// Claim decisions: `acr` only when asked (by `acr_values`, which sets `Issue::acr`).
+    #[test]
+    fn acr_only_when_asked() {
+        let keys = SigningKeys::from_jwk_set(&jwk_set()).unwrap();
+        let c = client(true, &[]);
+        let s = subject();
+        let scope = vec!["openid".to_owned()];
+        let mut request = Issue {
+            issuer: "https://auth.test/acme",
+            tenant_id: Uuid::from_u128(9),
+            client: &c,
+            scope: &scope,
+            subject: &s,
+            auth_time: Timestamp::now(),
+            nonce: None,
+            sid: None,
+            acr: None,
+            issued_at: Timestamp::now(),
+        };
+        assert!(payload(&issue(&keys, &request).id_token).get("acr").is_none());
+        request.acr = Some("password");
+        assert_eq!(payload(&issue(&keys, &request).id_token)["acr"], "password");
+    }
+
+    /// C12, R17: the client's `idTokenClaims` list adds claims; the SPA lists today's 7.
     #[test]
     fn scope_driven_plus_client_list() {
-        let (plain, _) = issued(&client(true, &[]), &["openid", "email"]);
+        let (plain, _) = issued(&client(true, &["email"]), &["openid", "profile", "email"]);
         let id = payload(&plain.id_token);
         assert_eq!(id["email"], "a@x.test");
-        assert!(id.get("name").is_none() && id.get("tenant_id").is_none());
+        assert!(id.get("name").is_none() && id.get("preferred_username").is_none());
+        assert!(id.get("tenant_id").is_none());
         let spa = client(
             true,
             &[

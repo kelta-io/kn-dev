@@ -274,10 +274,15 @@ impl Stack {
 
     /// `GET authorize` with the jar's cookies.
     async fn authorize(&self, jar: &mut Jar) -> Answer {
+        self.authorize_with(jar, &[]).await
+    }
+
+    /// `GET authorize` with the jar's cookies and `extra` parameters.
+    async fn authorize_with(&self, jar: &mut Jar, extra: &[(&str, &str)]) -> Answer {
         let answer = self
             .send(
                 "GET",
-                &Self::authorize_path(&[]),
+                &Self::authorize_path(extra),
                 None,
                 &[("cookie", jar.header())],
                 None,
@@ -289,7 +294,12 @@ impl Stack {
 
     /// Authorize, then the sign-in form posted with `password`: the form post's answer.
     async fn sign_in(&self, jar: &mut Jar, email: &str, password: &str) -> Answer {
-        let answer = self.authorize(jar).await;
+        self.sign_in_with(jar, email, password, &[]).await
+    }
+
+    /// [`Self::sign_in`] with `extra` authorization parameters.
+    async fn sign_in_with(&self, jar: &mut Jar, email: &str, password: &str, extra: &[(&str, &str)]) -> Answer {
+        let answer = self.authorize_with(jar, extra).await;
         assert_eq!(answer.status, 302, "{}", answer.body);
         let login = answer.location().strip_prefix(ISSUER_BASE).unwrap().to_owned();
         let auth_request = answer.location_query()["auth_request"].clone();
@@ -301,7 +311,7 @@ impl Stack {
                 jar,
                 &[
                     ("auth_request", &auth_request),
-                    ("authorize_url", &Self::authorize_path(&[])),
+                    ("authorize_url", &Self::authorize_path(extra)),
                     ("username", email),
                     ("password", password),
                 ],
@@ -886,6 +896,8 @@ async fn full_flow_and_no_secret_reaches_tracing(pool: PgPoolOptions, connect: P
     )
     .await;
     let user = s.user_with_password("ada@example.test", PASSWORD).await;
+    s.h.core
+        .set_names(s.tenant, user.user_id, Some("Ada"), Some("Lovelace"));
     let mut jar = Jar::default();
     let posted = s.sign_in(&mut jar, "ada@example.test", PASSWORD).await;
     assert_eq!(posted.status, 303, "{}", posted.body);
@@ -909,6 +921,16 @@ async fn full_flow_and_no_secret_reaches_tracing(pool: PgPoolOptions, connect: P
     assert_eq!(info.status, 200, "{}", info.body);
     assert_eq!(info.json()["sub"], json!(user.user_id));
     assert_eq!(info.json()["email"], "ada@example.test");
+    // Claim decisions (Craig 2026-11-01): `email_verified` and the `profile` claims Kelta holds.
+    assert_eq!(info.json()["email_verified"], json!(false));
+    assert_eq!(info.json()["given_name"], "Ada");
+    assert_eq!(info.json()["family_name"], "Lovelace");
+    assert!(info.json()["updated_at"].is_i64(), "{}", info.body);
+    // The SPA client's `idTokenClaims` keep today's 7 in its ID token (R17).
+    let id_claims = claims_of(&id_token);
+    for name in ["email", "name", "preferred_username", "tenant_id", "user_type"] {
+        assert!(id_claims.get(name).is_some(), "{name}");
+    }
     assert_eq!(s.h.core.logins(), vec![(s.tenant, user.user_id)]);
 
     // A claim.
@@ -967,6 +989,71 @@ async fn full_flow_and_no_secret_reaches_tracing(pool: PgPoolOptions, connect: P
             assert!(!line.contains(secret.as_str()), "a secret reached tracing: {line}");
         }
     }
+}
+
+/// The seeded clients, with the SPA's `idTokenClaims` emptied.
+fn clients_without_id_token_claims() -> Value {
+    let file: Value = serde_json::from_str(crate::settings::DEFINITIONS_JSON).unwrap();
+    let mut clients = file["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "identity.clients")
+        .unwrap()["default"]
+        .clone();
+    for client in clients.as_array_mut().unwrap() {
+        client["idTokenClaims"] = json!([]);
+    }
+    clients
+}
+
+/// C12 and the claim decisions (Craig 2026-11-01), end to end: with scope `openid profile email`
+/// and a client without `idTokenClaims`, the code-flow ID token has no scope claim and userinfo
+/// serves them. A `claims` parameter asking for `acr` and `name` changes neither: the parameter
+/// is not supported.
+#[sqlx::test(migrations = false)]
+async fn scope_claims_come_from_userinfo_not_the_id_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(
+        pool,
+        connect,
+        vec![("identity.clients", clients_without_id_token_claims())],
+        false,
+    )
+    .await;
+    s.user_with_password("ada@example.test", PASSWORD).await;
+    let claims = r#"{"id_token":{"acr":{"essential":true},"name":null},"userinfo":{"name":{"essential":true}}}"#;
+    let posted = s
+        .sign_in_with(&mut Jar::default(), "ada@example.test", PASSWORD, &[("claims", claims)])
+        .await;
+    assert_eq!(posted.status, 303, "{}", posted.body);
+    let tokens = s.redeem(&posted.location_query()["code"]).await;
+    assert_eq!(tokens.status, 200, "{}", tokens.body);
+    let tokens = tokens.json();
+    let id = claims_of(tokens["id_token"].as_str().unwrap());
+    for name in [
+        "email",
+        "email_verified",
+        "name",
+        "given_name",
+        "family_name",
+        "preferred_username",
+        "updated_at",
+        "tenant_id",
+        "profile_id",
+        "profile_name",
+        "user_type",
+        "acr",
+    ] {
+        assert!(id.get(name).is_none(), "{name} in the ID token: {id}");
+    }
+    let info = s.userinfo(tokens["access_token"].as_str().unwrap()).await;
+    assert_eq!(info.status, 200, "{}", info.body);
+    let info = info.json();
+    assert_eq!(info["email"], "ada@example.test");
+    assert_eq!(info["email_verified"], json!(false));
+    assert_eq!(info["preferred_username"], "ada@example.test");
+    assert!(info["name"].is_string() && info["updated_at"].is_i64(), "{info}");
+    assert!(info.get("given_name").is_none(), "no first name held: {info}");
 }
 
 /// C13, spec 09b X5: reusing a code revokes its grant; the first access token stops working.

@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 """Summarise one plan run from the suite's API and apply the gate (spec p1/09a Q2, p1/09b Q17).
 
-Usage: summarize.py <api base> <plan id> <basic|logout|config> <expected-skips.json> <out.json>
+Usage: summarize.py <api base> <plan id> <basic|logout|config> <expected-skips.json>
+                    <accepted-warnings.json> <out.json>
 
 Writes the per-module result, its condition counts and every flagged condition to <out.json>,
 prints one line per module, and exits 1 when the gate fails:
 
-- basic, logout: every module FINISHED; no FAILURE or WARNING condition; no module FAILED,
-  WARNING, INTERRUPTED or UNKNOWN; a SKIPPED module only if expected-skips.json lists it. REVIEW
-  passes: only a certification submission needs its screenshots.
+- basic, logout: every module FINISHED; no FAILURE condition; no WARNING condition that
+  accepted-warnings.json does not accept; no module FAILED, INTERRUPTED or UNKNOWN; a module
+  WARNING only when each of its WARNING conditions is accepted; a SKIPPED module only if
+  expected-skips.json lists it. REVIEW passes: only a certification submission needs its
+  screenshots.
 - config: every module FINISHED and PASSED.
+
+accepted-warnings.json lists WARNING conditions by name (spec p1/09a Q2, Claims): each entry has
+`condition`, `modules` (module names, or "*") and, optionally, `missing-items-within`: then the
+condition's `missing_items` must all be in that list, so a claim that should be served still
+fails the gate.
 
 Runs inside the runner container, on the suite's network; the suite's certificate is
 self-signed, so it is not verified. Standard library only.
@@ -39,8 +47,24 @@ def details(entry):
     return out
 
 
+def accepted(rules, module, entry):
+    """Whether a WARNING log entry of `module` is accepted by one of `rules`."""
+    for rule in rules:
+        if entry.get("src") != rule["condition"]:
+            continue
+        if "*" not in rule["modules"] and module not in rule["modules"]:
+            continue
+        within = rule.get("missing-items-within")
+        if within is not None:
+            missing = entry.get("missing_items")
+            if not isinstance(missing, list) or not set(missing) <= set(within):
+                continue
+        return True
+    return False
+
+
 def main():
-    base, plan_id, kind, skips_file, out = sys.argv[1:6]
+    base, plan_id, kind, skips_file, accepted_file, out = sys.argv[1:7]
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -51,6 +75,8 @@ def main():
 
     with open(skips_file) as f:
         expected_skips = {s["test-name"] for s in json.load(f)}
+    with open(accepted_file) as f:
+        accepted_rules = json.load(f)
 
     plan = get(f"/plan/{plan_id}")
     modules, totals, problems = [], collections.Counter(), []
@@ -62,12 +88,16 @@ def main():
             info = get(f"/info/{inst}")
             log = get(f"/log/{inst}")
             conditions = collections.Counter(e.get("result") for e in log if e.get("result"))
+            name, status, result = m["testModule"], info.get("status"), info.get("result")
             flagged = [
-                {"result": e["result"], "condition": e.get("src"), "msg": e.get("msg"), "details": details(e)}
+                {
+                    "result": e["result"], "condition": e.get("src"), "msg": e.get("msg"),
+                    "accepted": e["result"] == "WARNING" and accepted(accepted_rules, name, e),
+                    "details": details(e),
+                }
                 for e in log
                 if e.get("result") in FLAGGED
             ]
-            name, status, result = m["testModule"], info.get("status"), info.get("result")
             modules.append({
                 "module": name, "variant": m.get("variant"), "id": inst, "status": status,
                 "result": result, "conditions": dict(conditions), "flagged": flagged,
@@ -79,10 +109,15 @@ def main():
                 if result != "PASSED":
                     problems.append(f"{name}: {result}")
                 continue
-            for c in ("FAILURE", "WARNING"):
-                if conditions.get(c):
-                    problems.append(f"{name}: {conditions[c]} {c} condition(s)")
-            if result in ("FAILED", "WARNING", "INTERRUPTED", "UNKNOWN", None):
+            if conditions.get("FAILURE"):
+                problems.append(f"{name}: {conditions['FAILURE']} FAILURE condition(s)")
+            accepted_warnings = sum(1 for f in flagged if f["accepted"])
+            unaccepted = conditions.get("WARNING", 0) - accepted_warnings
+            if unaccepted:
+                problems.append(f"{name}: {unaccepted} WARNING condition(s) not accepted")
+            if result in ("FAILED", "INTERRUPTED", "UNKNOWN", None) or (
+                result == "WARNING" and (unaccepted or not accepted_warnings)
+            ):
                 problems.append(f"{name}: {result}")
             if result == "SKIPPED" and name not in expected_skips:
                 problems.append(f"{name}: SKIPPED, not in expected-skips.json")
@@ -104,7 +139,8 @@ def main():
     for m in modules:
         for f in m["flagged"]:
             if f["result"] in ("FAILURE", "WARNING"):
-                print(f"  {f['result']} {m['module']}: {f['condition']}: {(f['msg'] or '')[:300]}")
+                label = f"{f['result']} (accepted)" if f["accepted"] else f["result"]
+                print(f"  {label} {m['module']}: {f['condition']}: {(f['msg'] or '')[:300]}")
     return 0 if not problems else 1
 
 

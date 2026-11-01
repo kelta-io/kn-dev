@@ -1,5 +1,6 @@
 //! Userinfo (spec p1/09a → Userinfo): bearer verification (finding 1), the grant check in
-//! Postgres (spec 09b X5), the lookup by email (C14) and the `statusChangedAt` rule.
+//! Postgres (spec 09b X5), the lookup by email (C14), the `statusChangedAt` rule, and the
+//! scope's claims (claim decisions, Craig 2026-11-01).
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
@@ -8,7 +9,7 @@ use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::core_client::CoreError;
+use crate::core_client::{CoreError, LoginMatch};
 use crate::keys::{SigningKeys, Typ};
 use crate::store::sql;
 use crate::web::{AppState, Identity, TenantCtx, cors, json_no_store, pairs, resolve, single};
@@ -121,16 +122,42 @@ pub async fn check(state: &Identity, ctx: &TenantCtx, bearer: &Bearer) -> Result
     if user.user_id != bearer.user || created < user.status_changed_at || created < tenant_changed {
         return Err(Refused::InvalidToken);
     }
+    Ok(answer(&bearer.scope, &user))
+}
+
+/// The userinfo answer for `scope` (claim decisions, Craig 2026-11-01): `sub`; for `email`,
+/// `email` and `email_verified` (`false`: Kelta does not verify addresses); for `profile`, the
+/// claims Kelta holds: `name`, `given_name` and `family_name` when set, `preferred_username` and
+/// `updated_at` (epoch seconds). No other claim, whatever the request asked.
+pub fn answer(scope: &[String], user: &LoginMatch) -> Value {
+    let has = |name: &str| scope.iter().any(|s| s == name);
     let mut answer = Map::new();
     answer.insert("sub".into(), json!(user.user_id));
-    if bearer.scope.iter().any(|s| s == "email") {
+    if has("email") {
         answer.insert("email".into(), json!(user.email));
+        answer.insert("email_verified".into(), json!(false));
     }
-    if bearer.scope.iter().any(|s| s == "profile") {
+    if has("profile") {
         answer.insert("name".into(), json!(user.display_name));
+        let held = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        if let Some(given) = held(&user.first_name) {
+            answer.insert("given_name".into(), json!(given));
+        }
+        if let Some(family) = held(&user.last_name) {
+            answer.insert("family_name".into(), json!(family));
+        }
         answer.insert("preferred_username".into(), json!(user.email));
+        if let Some(updated) = user.updated_at {
+            answer.insert("updated_at".into(), json!(updated.as_second()));
+        }
     }
-    Ok(Value::Object(answer))
+    Value::Object(answer)
 }
 
 /// `GET` and `POST I/userinfo`.
@@ -244,6 +271,117 @@ mod tests {
             verify_bearer(&keys(), "https://auth.test/acme", &access, later).unwrap_err(),
             Refused::InvalidToken
         );
+    }
+
+    fn user(first: Option<&str>, last: Option<&str>, updated: Option<Timestamp>) -> LoginMatch {
+        LoginMatch {
+            user_id: Uuid::from_u128(7),
+            email: "ada@example.test".into(),
+            profile_id: None,
+            profile_name: None,
+            user_type: "INTERNAL".into(),
+            display_name: "Ada Lovelace".into(),
+            first_name: first.map(str::to_owned),
+            last_name: last.map(str::to_owned),
+            updated_at: updated,
+            status_changed_at: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    fn scope(names: &[&str]) -> Vec<String> {
+        names.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn keys_of(value: &Value) -> Vec<&str> {
+        let mut keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    /// Claim decisions 1 and 4: `email` gives `email_verified` (`false`); `profile` gives the
+    /// claims Kelta holds, and no other standard `profile` claim.
+    #[test]
+    fn answer_has_the_scopes_claims_kelta_holds() {
+        let updated: Timestamp = "2026-11-01T09:30:00.5Z".parse().unwrap();
+        let ada = user(Some("Ada"), Some("Lovelace"), Some(updated));
+        let all = answer(&scope(&["openid", "profile", "email"]), &ada);
+        assert_eq!(
+            all,
+            json!({
+                "sub": Uuid::from_u128(7),
+                "email": "ada@example.test",
+                "email_verified": false,
+                "name": "Ada Lovelace",
+                "given_name": "Ada",
+                "family_name": "Lovelace",
+                "preferred_username": "ada@example.test",
+                "updated_at": updated.as_second(),
+            })
+        );
+        assert_eq!(
+            keys_of(&answer(&scope(&["openid", "email"]), &ada)),
+            ["email", "email_verified", "sub"]
+        );
+        assert_eq!(
+            keys_of(&answer(&scope(&["openid", "profile"]), &ada)),
+            [
+                "family_name",
+                "given_name",
+                "name",
+                "preferred_username",
+                "sub",
+                "updated_at"
+            ]
+        );
+        assert_eq!(keys_of(&answer(&scope(&["openid"]), &ada)), ["sub"]);
+    }
+
+    /// `given_name` and `family_name` only when held; `updated_at` only when core sends it.
+    #[test]
+    fn names_not_held_are_absent() {
+        for (first, last) in [(None, None), (Some(""), Some("  "))] {
+            let plain = answer(&scope(&["openid", "profile"]), &user(first, last, None));
+            assert_eq!(
+                keys_of(&plain),
+                ["name", "preferred_username", "sub"],
+                "{first:?} {last:?}"
+            );
+        }
+        let family_only = answer(&scope(&["openid", "profile"]), &user(None, Some("Lovelace"), None));
+        assert_eq!(family_only["family_name"], "Lovelace");
+        assert!(family_only.get("given_name").is_none());
+    }
+
+    /// The lookup answer's new fields are optional: an older core's answer still reads.
+    #[test]
+    fn lookup_answer_without_the_name_fields_reads() {
+        let old: LoginMatch = serde_json::from_value(json!({
+            "userId": Uuid::from_u128(7),
+            "email": "ada@example.test",
+            "profileId": null,
+            "profileName": null,
+            "userType": "INTERNAL",
+            "displayName": "Ada Lovelace",
+            "statusChangedAt": "2026-11-01T09:30:00.123456Z",
+        }))
+        .unwrap();
+        assert_eq!((old.first_name, old.last_name, old.updated_at), (None, None, None));
+        let new: LoginMatch = serde_json::from_value(json!({
+            "userId": Uuid::from_u128(7),
+            "email": "ada@example.test",
+            "profileId": null,
+            "profileName": null,
+            "userType": "INTERNAL",
+            "displayName": "Ada Lovelace",
+            "firstName": "Ada",
+            "lastName": null,
+            "updatedAt": "2026-11-01T09:30:00.123456Z",
+            "statusChangedAt": "2026-11-01T09:30:00.123456Z",
+        }))
+        .unwrap();
+        assert_eq!(new.first_name.as_deref(), Some("Ada"));
+        assert_eq!(new.last_name, None);
+        assert!(new.updated_at.is_some());
     }
 
     /// Finding 25: a token in the query is ignored; a form body counts.

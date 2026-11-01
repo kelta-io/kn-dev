@@ -1152,7 +1152,7 @@
       "files": [
         ".claude/docs/oidc.md"
       ],
-      "note": "Field level: ID-token and userinfo claims follow the granted scope and the client's idTokenClaims."
+      "note": "Field level: userinfo's claims follow the granted scope; the ID token carries only the ID-token claims and the client's idTokenClaims (spec 09a Claims)."
     },
     {
       "id": "V8.2.1",

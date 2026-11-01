@@ -47,7 +47,7 @@ pub struct Grant {
     pub nonce: Option<String>,
     /// The S256 challenge.
     pub code_challenge: Option<String>,
-    /// `acr_values` or `claims` asked for `acr`.
+    /// `acr_values` asked for `password` (the `claims` parameter is not supported).
     pub acr_requested: bool,
 }
 
@@ -148,10 +148,12 @@ pub fn discovery_document(issuer: &str) -> Value {
         "scopes_supported": ["openid", "profile", "email"],
         "claims_supported": [
             "iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "azp", "at_hash", "sid",
-            "email", "name", "preferred_username", "tenant_id", "profile_id", "profile_name", "user_type"
+            "email", "email_verified", "name", "given_name", "family_name", "preferred_username",
+            "updated_at", "tenant_id", "profile_id", "profile_name", "user_type"
         ],
         "acr_values_supported": ["password"],
-        "claims_parameter_supported": true,
+        // Claims (Craig 2026-11-01): the `claims` parameter is not supported.
+        "claims_parameter_supported": false,
         "request_parameter_supported": false,
         "request_uri_parameter_supported": false,
         "authorization_response_iss_parameter_supported": true,
@@ -286,6 +288,12 @@ mod tests {
         );
         assert_eq!(doc["code_challenge_methods_supported"], json!(["S256"]));
         assert_eq!(doc["authorization_response_iss_parameter_supported"], json!(true));
+        // Claims (Craig 2026-11-01): no `claims` parameter; userinfo's claims are listed.
+        assert_eq!(doc["claims_parameter_supported"], json!(false));
+        let supported = doc["claims_supported"].as_array().unwrap();
+        for claim in ["email_verified", "given_name", "family_name", "updated_at"] {
+            assert!(supported.contains(&json!(claim)), "{claim}");
+        }
         // Exactly the 09b additions (X9).
         assert_eq!(doc["revocation_endpoint"], "https://auth.test/acme/oauth2/revoke");
         assert_eq!(
