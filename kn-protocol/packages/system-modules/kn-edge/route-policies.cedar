@@ -2,10 +2,11 @@
 // edge_route_policy table and emits kn.config.edge-route-policies.changed; the edge loads it from
 // GET /internal/edge-route-policies. Cedar denies by default.
 
-// A route that names a permission needs it.
+// A route that names a permission needs it. (Strict validation tracks `has` through
+// if-then-else, not through `||`, so the condition is written this way.)
 @id("route-permission")
 permit (principal, action == Action::"route", resource)
-when { !(resource has permission) || principal.permissions.contains(resource.permission) };
+when { if resource has permission then principal.permissions.contains(resource.permission) else true };
 
 // Portal users never reach admin routes.
 @id("portal-not-admin")
