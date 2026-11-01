@@ -16,10 +16,13 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`fields`](#fields) | `field` | kernel | `config` |
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
+| [`profile-system-permissions`](#profile-system-permissions) | `profile_system_permission` | core package | `config` |
 
 ## `tenants`
 
-Tenants · table `tenant` · kernel · kind `config` · tenancy `self` · natural key `slug`
+Tenants · table `tenant` · kernel · kind `config` · tenancy `self` · read-only · natural key `slug`
+
+Immutable: `slug`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -46,9 +49,9 @@ Immutable: `tenantId`, `userType`.
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `tenantId` | `LOOKUP` → `tenants` | `tenant_id` |  | Tenant that owns this record. |
-| `email` | `STRING` | `email` | required, ≤ 320 chars | Email address. |
+| `email` | `STRING` | `email` | required, unique, ≤ 320 chars, pattern `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` | Email address. |
 | `userType` | `STRING` | `user_type` | required, default `"INTERNAL"`, one of INTERNAL, PORTAL, ≤ 20 chars | INTERNAL for staff users, PORTAL for external/portal users. |
-| `username` | `STRING` | `username` | ≤ 100 chars | Login name, when distinct from the email address. |
+| `username` | `STRING` | `username` | ≤ 100 chars, pattern `^[A-Za-z0-9._@+-]+$` | Login name, when distinct from the email address. |
 | `firstName` | `STRING` | `first_name` | ≤ 100 chars | Given name. |
 | `lastName` | `STRING` | `last_name` | ≤ 100 chars | Family name. |
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, INACTIVE, LOCKED, PENDING_ACTIVATION, ANONYMIZED, ≤ 20 chars | Account state: ACTIVE, INACTIVE, LOCKED, PENDING_ACTIVATION or ANONYMIZED (personal data erased, terminal; set only by POST /api/admin/users/{id}/anonymize). |
@@ -56,13 +59,13 @@ Immutable: `tenantId`, `userType`.
 | `timezone` | `STRING` | `timezone` | ≤ 50 chars | IANA timezone name (e.g. America/New_York). |
 | `profileId` | `LOOKUP` → `profiles` | `profile_id` |  | Profile this row applies to. |
 | `managerId` | `LOOKUP` → `users` | `manager_id` |  | This user's manager, used by role-hierarchy sharing and approvals. |
-| `lastLoginAt` | `DATETIME` | `last_login_at` |  | When the user last signed in. |
-| `loginCount` | `INTEGER` | `login_count` | default `0` | Number of successful sign-ins. |
-| `mfaEnabled` | `BOOLEAN` | `mfa_enabled` | default `false` | Whether multi-factor authentication is enrolled for this user. |
+| `lastLoginAt` | `DATETIME` | `last_login_at` | system-maintained | When the user last signed in. |
+| `loginCount` | `INTEGER` | `login_count` | system-maintained, default `0` | Number of successful sign-ins. |
+| `mfaEnabled` | `BOOLEAN` | `mfa_enabled` | system-maintained, default `false` | Whether multi-factor authentication is enrolled for this user. |
 
 ## `profiles`
 
-Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · natural key `name`
+Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · read-only · natural key `name`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -180,6 +183,24 @@ Immutable: `scope`, `key`.
 | `key` | `STRING` | `key` | required, ≤ 128 chars | The setting key: a defined key whose allowedScopes holds scope. |
 | `value` | `JSON` | `value` | required | The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON. |
 
+## `profile-system-permissions`
+
+Whether a profile holds one system permission (spec p1/06 X1). Read-only in Phase 1: the core package installs each profile's grants; Phase 2 adds the editor.
+
+Profile system permissions · table `profile_system_permission` · core package · kind `config` · tenancy `tenant` · read-only · natural key `profileId`, `permissionName`
+
+Immutable: `profileId`, `permissionName`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile that holds or lacks the permission. |
+| `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it. |
+| `granted` | `BOOLEAN` | `granted` | required | Whether the profile holds the permission. |
+
 # Platform resources
 
 ## `setting-definitions`
@@ -221,3 +242,15 @@ setting-platform-values · table `setting_platform_value` · platform resource �
 | `scope` | `STRING` | `scope` |  |  |
 | `key` | `STRING` | `key` |  |  |
 | `value` | `JSON` | `value` |  |  |
+
+## `platform-admins`
+
+platform-admins · table `platform_admin` · platform resource · kind `config` · tenancy `tenant` · read-only · natural key `granteeTenantId`, `granteeUserId`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `granteeTenantId` | `LOOKUP` → `tenants` | `grantee_tenant_id` |  |  |
+| `granteeUserId` | `LOOKUP` → `users` | `grantee_user_id` |  |  |
+| `grantedBy` | `LOOKUP` → `users` | `created_by` |  |  |
+| `revokedAt` | `DATETIME` | `revoked_at` |  |  |
+| `revokedBy` | `LOOKUP` → `users` | `revoked_by` |  |  |

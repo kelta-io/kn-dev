@@ -1,0 +1,301 @@
+//! Provisioning (spec p1/06 → Tenant lifecycle contract, Create): one `PlatformTx` labelled
+//! `tenant-provision` writes the tenant row, installs the core package and creates the first
+//! admin user; the caller commits it with the returned events. Any error leaves nothing: there is
+//! no `PROVISIONING` tenant to repair (C1).
+//!
+//! The platform tenant API (`POST /api/admin/tenants`) and slice p1/09a's bootstrap both call
+//! [`Provisioner::provision`]; the bootstrap passes its values from its own config (rule 0).
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use core_metadata::hooks::{EffectHook, HookContext};
+use core_metadata::loader::Loader;
+use core_metadata::messages::render;
+use core_metadata::store::{self, Record, Tx};
+use core_metadata::{Actor, FieldError, Pipeline, Request, WriteError};
+use core_model::kernel::{PROFILES, USERS};
+use futures::future::BoxFuture;
+use kn_db::{DbError, PlatformTx, TenantId};
+use kn_outbox::PendingReceipt;
+use kn_settings::Settings;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::TENANTS;
+
+/// The label of the provisioning transaction.
+pub const PROVISION_TX: &str = "tenant-provision";
+
+/// The error code of a create on a pod whose core package is not the installed one (C21).
+pub const PACKAGE_NOT_CURRENT: &str = "PACKAGE_NOT_CURRENT";
+
+/// The setting that names the first admin's profile (C8).
+pub const ADMIN_PROFILE_KEY: &str = "tenancy.admin-profile";
+
+/// The setting that adds reserved slugs (C6).
+pub const RESERVED_SLUGS_KEY: &str = "tenancy.reserved-slugs";
+
+/// The field error code of a reserved slug.
+pub const RESERVED: &str = "reserved";
+
+/// The constraint that keeps slugs unique (`0001_tenant.sql`).
+const SLUG_UNIQUE: &str = "tenant_slug_key";
+
+/// Every top-level path segment the edge serves (C6, Q7). Slice p1/10 implements it from its
+/// router and route registry; until then core's own routes give it. Never a hand-kept list.
+pub trait ReservedSegments: Send + Sync + 'static {
+    /// The segments, lower-cased.
+    fn segments(&self) -> BTreeSet<String>;
+}
+
+/// A tenant to create: the request's allow-list (finding 16). Everything else is set here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewTenant {
+    /// The slug as sent; trimmed and lower-cased here (R1).
+    pub slug: String,
+    /// The display name.
+    pub name: String,
+    /// The tier code; `tenancy.default-tier` when absent (spec p1/04 Q28).
+    pub edition: Option<String>,
+    /// The first admin's email (R12, R13).
+    pub admin_email: String,
+    /// The first admin's given name.
+    pub admin_first_name: Option<String>,
+    /// The first admin's family name.
+    pub admin_last_name: Option<String>,
+}
+
+/// A created tenant, not committed yet.
+#[derive(Debug)]
+pub struct ProvisionedTenant {
+    /// The tenant record as stored.
+    pub tenant: Record,
+    /// The first admin user.
+    pub admin_user_id: Uuid,
+    /// The events to commit with the transaction (`Outbox::commit_platform`).
+    pub pending: Vec<PendingReceipt>,
+}
+
+/// Why a tenant was not created. The transaction must be rolled back.
+#[derive(Debug, thiserror::Error)]
+pub enum ProvisionError {
+    /// `503` [`PACKAGE_NOT_CURRENT`] (retryable): this pod's embedded core package is not the
+    /// installed one (C21).
+    #[error("This server's core package is not current; retry the request")]
+    PackageNotCurrent,
+    /// The setting `tenancy.admin-profile` names a profile the new tenant does not have: a
+    /// configuration error, `500` (Q8).
+    #[error("{ADMIN_PROFILE_KEY} names {0}, which the core package did not install")]
+    AdminProfileMissing(String),
+    /// A write failed: its own status (`400` for a refused value).
+    #[error(transparent)]
+    Write(#[from] WriteError),
+    /// The database failed: `500`.
+    #[error("database: {0}")]
+    Db(#[from] DbError),
+}
+
+impl From<sqlx::Error> for ProvisionError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Write(WriteError::Database(error))
+    }
+}
+
+impl ProvisionError {
+    /// The HTTP status.
+    pub fn status(&self) -> u16 {
+        match self {
+            Self::PackageNotCurrent => 503,
+            Self::Write(e) => e.status(),
+            Self::AdminProfileMissing(_) | Self::Db(_) => 500,
+        }
+    }
+}
+
+/// The slug as stored: trimmed and lower-cased (R1).
+pub fn normalize_slug(slug: &str) -> String {
+    slug.trim().to_lowercase()
+}
+
+/// Creates tenants.
+#[derive(Clone)]
+pub struct Provisioner {
+    pipeline: Pipeline,
+    loader: Loader,
+    settings: Settings,
+    reserved: Arc<dyn ReservedSegments>,
+}
+
+impl std::fmt::Debug for Provisioner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Provisioner").finish_non_exhaustive()
+    }
+}
+
+impl Provisioner {
+    /// A provisioner writing through `pipeline` (with core's hooks), installing with `loader`,
+    /// reading `settings` and refusing `reserved` segments.
+    pub fn new(pipeline: Pipeline, loader: Loader, settings: Settings, reserved: Arc<dyn ReservedSegments>) -> Self {
+        Self {
+            pipeline,
+            loader,
+            settings,
+            reserved,
+        }
+    }
+
+    /// Every slug no new tenant may take: the edge's segments, then `tenancy.reserved-slugs`,
+    /// which only adds (C6).
+    pub fn reserved_slugs(&self) -> BTreeSet<String> {
+        let mut reserved = self.reserved.segments();
+        let added: Vec<String> = self.settings.platform().get(RESERVED_SLUGS_KEY).unwrap_or_default();
+        reserved.extend(added.iter().map(|s| normalize_slug(s)));
+        reserved
+    }
+
+    /// Steps 1 to 5 of the create, in `tx` (a `PlatformTx` labelled [`PROVISION_TX`]): the
+    /// package check, the tenant row, the core package, the first admin and their events. The
+    /// caller commits `tx` with [`ProvisionedTenant::pending`]; on an error it rolls back.
+    pub async fn provision(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        actor: &Actor,
+        correlation_id: Option<&str>,
+        new: NewTenant,
+    ) -> Result<ProvisionedTenant, ProvisionError> {
+        let registry = self.pipeline.registry();
+        let package = registry.package();
+        // 1. (C21)
+        let installed: Option<String> =
+            sqlx::query_scalar("SELECT package_hash FROM package_state WHERE package_key = $1")
+                .bind(package.key())
+                .fetch_optional(tx.conn())
+                .await?;
+        if installed.as_deref() != Some(package.hash.as_str()) {
+            return Err(ProvisionError::PackageNotCurrent);
+        }
+        // 2. (R1, R2, C6, C7)
+        let slug = normalize_slug(&new.slug);
+        if self.reserved_slugs().contains(&slug) {
+            return Err(WriteError::field(FieldError::new(
+                "slug",
+                RESERVED,
+                format!("The slug {slug} is reserved"),
+            ))
+            .into());
+        }
+        let id = TenantId::generate();
+        let request = Request { actor, correlation_id };
+        let collection = |name: &str| {
+            registry
+                .get(name)
+                .ok_or_else(|| WriteError::Internal(format!("the kernel has no {name}")))
+        };
+        let mut tenant = Record::new();
+        tenant.insert("slug".into(), json!(slug));
+        tenant.insert("name".into(), json!(new.name));
+        if let Some(edition) = &new.edition {
+            tenant.insert("edition".into(), json!(edition));
+        }
+        tenant.insert("status".into(), json!(kn_service::TenantStatus::Active.as_str()));
+        // 3. The package installs as an effect of the tenant's own create, so its definitions
+        // exist when the tenant row's first version is written.
+        let install = InstallPackage { loader: &self.loader };
+        let written = self
+            .pipeline
+            .create_with(
+                &mut Tx::PlatformFor(tx, id),
+                &request,
+                collection(TENANTS)?,
+                tenant,
+                &[&install],
+            )
+            .await
+            .map_err(|e| match e.unique_violation() {
+                // A concurrent create took the slug after the check (finding 16).
+                Some(SLUG_UNIQUE) => WriteError::field(FieldError::new("slug", "unique", render("unique", &[]))),
+                _ => e,
+            })?;
+        let mut pending = written.pending;
+        // 4. (C8, C9)
+        let profile_name: String = self
+            .settings
+            .platform()
+            .get(ADMIN_PROFILE_KEY)
+            .map_err(|e| WriteError::Internal(format!("{ADMIN_PROFILE_KEY}: {e}")))?;
+        let profiles = store::find_by(
+            &mut Tx::PlatformFor(tx, id),
+            collection(PROFILES)?,
+            "name",
+            &json!(profile_name),
+        )
+        .await?;
+        let Some(profile_id) = profiles.first().and_then(|p| p.get("id")).cloned() else {
+            tracing::error!(setting = ADMIN_PROFILE_KEY, profile = %profile_name, "no such profile after the install");
+            return Err(ProvisionError::AdminProfileMissing(profile_name));
+        };
+        let mut admin = Record::new();
+        admin.insert("email".into(), json!(new.admin_email));
+        admin.insert(
+            "firstName".into(),
+            new.admin_first_name.map_or(Value::Null, Value::String),
+        );
+        admin.insert(
+            "lastName".into(),
+            new.admin_last_name.map_or(Value::Null, Value::String),
+        );
+        admin.insert("profileId".into(), profile_id);
+        admin.insert("userType".into(), json!("INTERNAL"));
+        admin.insert("status".into(), json!("ACTIVE"));
+        let user = self
+            .pipeline
+            .create(&mut Tx::PlatformFor(tx, id), &request, collection(USERS)?, admin)
+            .await?;
+        let admin_user_id = user
+            .record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .ok_or_else(|| WriteError::Internal("a created user without an id".into()))?;
+        pending.extend(user.pending);
+        // C26: one security line per platform action, with the actor.
+        tracing::info!(
+            target: "security",
+            action = "tenant.create",
+            tenant_id = %id,
+            slug = %slug,
+            actor = ?actor,
+            admin_user_id = %admin_user_id,
+            "tenant provisioned"
+        );
+        Ok(ProvisionedTenant {
+            tenant: written.record,
+            admin_user_id,
+            pending,
+        })
+    }
+}
+
+/// Step 3 of the create: installs the core package into the tenant being created.
+struct InstallPackage<'l> {
+    loader: &'l Loader,
+}
+
+impl EffectHook for InstallPackage<'_> {
+    fn after_write<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _previous: Option<&'a Record>,
+        _stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async move {
+            let Tx::PlatformFor(tx, tenant) = tx else {
+                return Err(WriteError::Internal("provisioning needs a platform transaction".into()));
+            };
+            let tenant = *tenant;
+            self.loader.install(tx, tenant, &mut Vec::new()).await
+        })
+    }
+}

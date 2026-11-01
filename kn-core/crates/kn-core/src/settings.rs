@@ -1,14 +1,16 @@
 //! The core service's settings wiring (spec p1/04), explicit and in one place: the pool reads
-//! its timeouts from settings, the registry loads in a startup task after the config subscription
-//! exists, a critical background task applies `ConfigChanged` deliveries (and the backstop), and
-//! every live knob is a [`Live`] closure over the platform layer.
+//! its timeouts from settings, the registries (the tenant registry of spec p1/06, then settings)
+//! load in a startup task after the config subscription exists, a critical background task
+//! applies `ConfigChanged` deliveries (and the backstop), and every live knob is a [`Live`]
+//! closure over the platform layer.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use core_events::{ConfigDispatcher, ConfigSubscription};
 use core_outbox::Emitter;
-use core_settings::{DbLayers, SettingsTimeouts, TenantTable};
+use core_settings::{DbLayers, SettingsTimeouts};
+use core_tenancy::{TENANTS, TenantRegistry};
 use kn_config::{Database, Live};
 use kn_db::{Db, DbOptions};
 use kn_nats::streams::StreamValues;
@@ -27,18 +29,21 @@ pub const SETTINGS_EVENTS: &str = "settings events";
 /// The consumer name of core's config subscription.
 pub const CONFIG_CONSUMER: &str = "core-config";
 
-/// The pool on `database`, reading its timeouts from settings, and those settings over it.
-pub fn connect(database: &Database, options: DbOptions) -> Result<(Db, Settings), kn_db::DbError> {
+/// The pool on `database`, reading its timeouts from settings, the tenant registry over it (not
+/// loaded yet) and the settings, whose tenant scopes come from that registry.
+pub fn connect(database: &Database, options: DbOptions) -> Result<(Db, Settings, TenantRegistry), kn_db::DbError> {
     let timeouts = SettingsTimeouts::new(options.clone());
     let db = Db::connect(database, options)?.with_timeouts(Arc::new(timeouts.clone()));
-    let settings = over(&db);
+    let tenants = TenantRegistry::new(db.clone());
+    let settings = over(&db, &tenants);
     timeouts.bind(settings.clone());
-    Ok((db, settings))
+    Ok((db, settings, tenants))
 }
 
-/// Settings loaded from `db`'s settings tables, starting from the embedded definitions.
-pub fn over(db: &Db) -> Settings {
-    let source = DbLayers::new(db.clone(), Arc::new(TenantTable::new(db.clone())));
+/// Settings loaded from `db`'s settings tables, starting from the embedded definitions; a
+/// tenant's scope comes from `tenants` (spec p1/04 §9, spec p1/06).
+pub fn over(db: &Db, tenants: &TenantRegistry) -> Settings {
+    let source = DbLayers::new(db.clone(), Arc::new(tenants.clone()));
     Settings::new(Arc::new(source), core_settings::definitions::fallback_registry())
 }
 
@@ -146,10 +151,18 @@ pub fn push_telemetry(settings: &Settings) {
     }
 }
 
-/// The config dispatcher of core: the settings handler on every name settings follow, then the
-/// telemetry push. Later slices add their handlers here.
-pub fn dispatcher(settings: &Settings) -> ConfigDispatcher {
-    let mut dispatcher = ConfigDispatcher::new();
+/// The config dispatcher of core: the tenant registry on `tenants` (spec p1/06), then the
+/// settings handler on every name settings follow, then the telemetry push. Later slices add
+/// their handlers here.
+pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry) -> ConfigDispatcher {
+    let registry = tenants.clone();
+    let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
+        let registry = registry.clone();
+        async move {
+            registry.apply(&delivery).await?;
+            Ok(())
+        }
+    });
     for name in CONFIG_NAMES {
         let settings = settings.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
@@ -167,19 +180,25 @@ pub fn dispatcher(settings: &Settings) -> ConfigDispatcher {
 /// Holds the subscription between the startup task that makes it and the task that runs it.
 type Slot = Arc<Mutex<Option<ConfigSubscription>>>;
 
-/// The startup task and the critical background task of settings: subscribe to the config
-/// events, then load the registry (the process is not ready before); then deliver events and
-/// the backstop until shutdown.
-pub fn tasks(nats: Nats, settings: Settings, dispatcher: ConfigDispatcher) -> (StartupTask, BackgroundTask) {
+/// The startup task and the critical background task of the config registries: subscribe to the
+/// config events, then load the tenant registry and the settings registry (the process is not
+/// ready before); then deliver events and the backstop until shutdown.
+pub fn tasks(
+    nats: Nats,
+    settings: Settings,
+    tenants: TenantRegistry,
+    dispatcher: ConfigDispatcher,
+) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
     let subscribed = CancellationToken::new();
     let load = {
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
-            let (slot, subscribed, settings, nats, dispatcher) = (
+            let (slot, subscribed, settings, tenants, nats, dispatcher) = (
                 slot.clone(),
                 subscribed.clone(),
                 settings.clone(),
+                tenants.clone(),
                 nats.clone(),
                 dispatcher.clone(),
             );
@@ -193,6 +212,7 @@ pub fn tasks(nats: Nats, settings: Settings, dispatcher: ConfigDispatcher) -> (S
                     *slot.lock().unwrap_or_else(PoisonError::into_inner) =
                         Some(subscription.with_backstop(backstop(&settings)));
                 }
+                tenants.load().await?;
                 settings.load().await?;
                 push_telemetry(&settings);
                 Ok::<(), BoxError>(())

@@ -33,7 +33,14 @@ metadata/system/
 - `kind` decides what a write produces: `config` writes a version and a `ConfigChanged`;
   `data` and `log` write neither. Every kind emits the record event.
 - A record file's records are identified by the collection's natural key (plain field values;
-  the key's parts join with `naturalKeySeparator`). Phase 1 files: `field-types`, `profiles`.
+  the key's parts join with `naturalKeySeparator`). Phase 1 files: `field-types`, `profiles`,
+  `profile-system-permissions`.
+- A record never holds an id. A reference field's value is the target record's natural key (the
+  value of a one-field key, or the joined key), and the target must have a record file in the
+  same package. The loader resolves it to the target's id in each tenant, and installs record
+  files in reference order (a cycle is refused). A record whose target the tenant deleted is
+  left out, like a record the tenant deleted (spec p1/06: the profile grants name their
+  profile).
 - A platform file holds rows of a **platform resource**: a platform table declared in
   `kn_core::wiring::platform_resources()` (none yet; slice p1/04 adds `setting-definitions`,
   `setting-platform-values`, `tiers`). No tenant transaction reads it.
@@ -76,7 +83,9 @@ refuses the package and lists every problem. The build test is
 4. When every tenant succeeded: `package_state` (`core`, hash) in its own `PlatformTx`.
 
 On an up-to-date database the step writes nothing. Provisioning (slice p1/06) and the converter
-call `Loader::install` in the transaction that creates the tenant.
+call `Loader::install` in the transaction that creates the tenant: provisioning runs it as an
+effect of the tenant row's own create (`Pipeline::create_with`), so the tenant's definition rows
+exist when that row's first version is written.
 
 `serve` builds the registry from the kernel and the embedded package and reads no definition
 from the database. Its `package check` startup task keeps it not ready until `package_state`

@@ -101,6 +101,7 @@ mod tests {
             "package_resource",
             "platform_user",
             "profile",
+            "profile_system_permission",
             "record_version",
             "setting_value",
             "tenant",
@@ -171,10 +172,12 @@ mod tests {
             "package_platform_resource",
             "package_resource",
             "package_state",
+            "platform_admin",
             "platform_outbox",
             "platform_outbox_dead",
             "platform_user",
             "profile",
+            "profile_system_permission",
             "record_version",
             "setting_definition",
             "setting_platform_value",
@@ -197,8 +200,8 @@ mod tests {
         let mut admin = tdb.admin().await;
         sqlx::query(
             "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES \
-             ('00000000-0000-7000-8000-00000000000a', 'a', 'tenant_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()), \
-             ('00000000-0000-7000-8000-00000000000b', 'b', 'tenant_b', 'B', 'PROFESSIONAL', 'ACTIVE', now())",
+             ('00000000-0000-7000-8000-00000000000a', 'tenant-a', 'tenant_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()), \
+             ('00000000-0000-7000-8000-00000000000b', 'tenant-b', 'tenant_b', 'B', 'PROFESSIONAL', 'ACTIVE', now())",
         )
         .execute(&mut admin)
         .await
@@ -222,7 +225,7 @@ mod tests {
             .fetch_all(&mut conn)
             .await
             .unwrap();
-        assert_eq!(unbound, ["a"], "no binding");
+        assert_eq!(unbound, ["tenant-a"], "no binding");
 
         let b = TenantScope::new(
             TenantId::parse("00000000-0000-7000-8000-00000000000b").unwrap(),
@@ -234,7 +237,7 @@ mod tests {
             .fetch_all(tx.conn())
             .await
             .unwrap();
-        assert_eq!(bound, ["a"], "bound to b, the pin wins");
+        assert_eq!(bound, ["tenant-a"], "bound to b, the pin wins");
         tx.rollback().await.unwrap();
     }
 

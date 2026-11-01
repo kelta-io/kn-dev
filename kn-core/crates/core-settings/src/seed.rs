@@ -1,5 +1,6 @@
 //! The seeded definitions against the spec (spec p1/04 R10, C1): the tables below are copied
-//! from the spec's "Seeded definitions" table and Appendix A. A change to a default changes the
+//! from the spec's "Seeded definitions" table and Appendix A, and from the Settings tables of the
+//! later slices that seed core settings (spec p1/06). A change to a default changes the
 //! spec and this table in the same PR.
 
 #[cfg(test)]
@@ -100,6 +101,15 @@ mod tests {
             false,
         ),
         ("events.outbox.stats-interval-ms", r#"15000"#, "P", "platform", false),
+        // Spec p1/06 → Settings.
+        ("tenancy.reserved-slugs", r#"[]"#, "P", "platform", false),
+        (
+            "tenancy.admin-profile",
+            r#""System Administrator""#,
+            "P",
+            "platform",
+            false,
+        ),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

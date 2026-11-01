@@ -5,9 +5,14 @@
 //! - `"tier-code"`: a string that names a `tier` row (trimmed, any case). Code `enum`.
 //! - `"time-zone"`: an IANA time zone name. Code `format`.
 //! - `"log-filter"`: a `tracing` EnvFilter directive list. Code `format`.
+//! - `"core-profile"`: the name of a profile the core package installs (spec p1/06 C8,
+//!   `tenancy.admin-profile`). Code `enum`.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use kn_settings::{Definition, View};
 use serde_json::Value;
@@ -15,7 +20,25 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 4] = ["tier-code", "time-zone", "log-filter", "window-of"];
+pub const CHECKS: [&str; 5] = ["tier-code", "time-zone", "log-filter", "core-profile", "window-of"];
+
+/// The names of the profiles the core package installs (`records/profiles.json`).
+pub fn core_profiles() -> &'static BTreeSet<String> {
+    static NAMES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+        core_model::package::core()
+            .ok()
+            .and_then(|package| {
+                package.records_of(core_model::kernel::PROFILES).map(|file| {
+                    file.records
+                        .iter()
+                        .filter_map(|r| r.get("name").and_then(Value::as_str).map(str::to_owned))
+                        .collect()
+                })
+            })
+            .unwrap_or_default()
+    });
+    &NAMES
+}
 
 /// What a value check reads besides the value.
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +114,11 @@ fn annotated(definition: &Definition, value: &Value, view: &View) -> Option<Viol
                 jiff::tz::TimeZone::get(zone)
                     .is_err()
                     .then(|| Violation::new("", "format", format!("{zone} is not an IANA time zone")))
+            }
+            "core-profile" => {
+                let name = value.as_str()?;
+                (!core_profiles().contains(name))
+                    .then(|| Violation::new("", "enum", format!("{name} names no profile of the core package")))
             }
             "log-filter" => {
                 let filter = value.as_str()?;
@@ -224,6 +252,23 @@ mod tests {
         assert_eq!(codes(&tz, json!("Mars/Olympus"), &v), ["format"]);
         assert!(codes(&lf, json!("info,kn_core=debug"), &v).is_empty());
         assert_eq!(codes(&lf, json!("kn_core=[nope"), &v), ["format"]);
+    }
+
+    /// Spec p1/06 C8, Q8: the seeded `tenancy.admin-profile` names a profile of the core package,
+    /// and the check refuses any other name.
+    #[test]
+    fn admin_profile_setting_names_a_package_profile() {
+        let d = crate::definitions::embedded()
+            .into_iter()
+            .find(|d| d.key == "tenancy.admin-profile")
+            .unwrap();
+        let seeded = d.default.clone();
+        let name = seeded.as_str().unwrap();
+        assert!(core_profiles().contains(name), "{name} is not a core profile");
+        assert_eq!(d.schema[CHECK_ANNOTATION], "core-profile");
+        let v = view(vec![d.clone()], vec![]);
+        assert!(codes(&d, seeded, &v).is_empty());
+        assert_eq!(codes(&d, json!("Superuser"), &v), ["enum"]);
     }
 
     #[test]

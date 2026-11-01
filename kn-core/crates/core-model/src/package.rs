@@ -220,6 +220,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/records/profiles.json"),
     ),
     (
+        "collections/profile-system-permissions.json",
+        include_str!("../../../metadata/system/collections/profile-system-permissions.json"),
+    ),
+    (
+        "records/profile-system-permissions.json",
+        include_str!("../../../metadata/system/records/profile-system-permissions.json"),
+    ),
+    (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),
     ),

@@ -84,12 +84,24 @@ pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
 impl Running {
     /// The core process on `db`, with settings loaded from it.
     pub(crate) async fn start(db: Db, nats: Nats) -> Self {
-        let settings = crate::settings::over(&db);
-        Self::start_with(db, nats, settings).await
+        let tenants = core_tenancy::TenantRegistry::new(db.clone());
+        let settings = crate::settings::over(&db, &tenants);
+        Self::start_on(db, nats, settings, tenants).await
     }
 
     /// The core process on `db` with `settings`.
     pub(crate) async fn start_with(db: Db, nats: Nats, settings: kn_settings::Settings) -> Self {
+        let tenants = core_tenancy::TenantRegistry::new(db.clone());
+        Self::start_on(db, nats, settings, tenants).await
+    }
+
+    /// The core process on `db` with `settings` and `tenants`.
+    pub(crate) async fn start_on(
+        db: Db,
+        nats: Nats,
+        settings: kn_settings::Settings,
+        tenants: core_tenancy::TenantRegistry,
+    ) -> Self {
         let timings = Timings {
             drain_delay: Duration::ZERO,
             backoff_initial: Duration::from_millis(100),
@@ -101,6 +113,7 @@ impl Running {
             db,
             nats,
             settings,
+            tenants,
             kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
             crate::schema::MIGRATE_COMMAND,
             &hash,

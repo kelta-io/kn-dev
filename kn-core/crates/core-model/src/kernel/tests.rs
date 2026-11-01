@@ -56,6 +56,9 @@ fn kernel_matches_reference() {
                 let edition = field_mut(&mut expected, "edition");
                 edition.insert("enumValues".into(), Value::Null);
                 edition.insert("defaultValue".into(), Value::Null);
+                // Spec p1/06 X2: read-only (C2), slug immutable (C5).
+                expected["readOnly"] = json!(true);
+                expected["immutableFields"] = json!(["slug"]);
             }
             // C31, C32.
             "users" => {
@@ -63,6 +66,32 @@ fn kernel_matches_reference() {
                 for f in ["locale", "timezone"] {
                     field_mut(&mut expected, f).insert("defaultValue".into(), Value::Null);
                 }
+                // Spec p1/06 X2: email unique with a pattern (C13), username pattern (C14), login
+                // fields system-maintained (C15).
+                let actual = reference_shape(&kernel(&registry, "users"));
+                let rules = |name: &str| {
+                    actual["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|f| f["name"] == name)
+                        .unwrap()["validationRules"]
+                        .clone()
+                };
+                let (email_rules, username_rules) = (rules("email"), rules("username"));
+                assert_eq!(email_rules["pattern"], json!(crate::kernel::EMAIL_PATTERN));
+                assert_eq!(username_rules["pattern"], json!(crate::kernel::USERNAME_PATTERN));
+                let email = field_mut(&mut expected, "email");
+                email.insert("unique".into(), json!(true));
+                email.insert("validationRules".into(), email_rules);
+                field_mut(&mut expected, "username").insert("validationRules".into(), username_rules);
+                for f in ["lastLoginAt", "loginCount", "mfaEnabled"] {
+                    field_mut(&mut expected, f).insert("systemMaintained".into(), json!(true));
+                }
+            }
+            // Spec p1/06 X2: read-only in Phase 1 (C25).
+            "profiles" => {
+                expected["readOnly"] = json!(true);
             }
             // C23: system-maintained here.
             "collections" => {

@@ -28,6 +28,7 @@ use crate::actor::Actor;
 use crate::checks;
 use crate::error::WriteError;
 use crate::history::{self, ChangeType, NewVersion};
+use crate::natural_key::natural_key;
 use crate::pipeline::parents;
 use crate::provenance::{Action, Ownership, content_hash, decide};
 use crate::store::{self, Record, Tx, on_conn};
@@ -380,6 +381,65 @@ async fn update(
         .ok_or(WriteError::NotFound)
 }
 
+/// The natural keys and ids of the rows a record file references, in the tenant being installed
+/// (spec p1/06 X1): a record file names a referenced record by its natural key, never its id.
+#[derive(Debug, Default)]
+struct KeyIndex {
+    /// collection → natural key → id.
+    by_key: BTreeMap<String, BTreeMap<String, Uuid>>,
+    /// collection → id → natural key.
+    by_id: BTreeMap<String, BTreeMap<Uuid, String>>,
+}
+
+impl KeyIndex {
+    fn has(&self, collection: &str) -> bool {
+        self.by_key.contains_key(collection)
+    }
+
+    /// Indexes every row of `collection` in the transaction's tenant.
+    async fn add(&mut self, tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<(), WriteError> {
+        let mut by_key = BTreeMap::new();
+        let mut by_id = BTreeMap::new();
+        for row in store::list(tx, collection).await? {
+            let Some(key) = self.key_of(collection, &row) else {
+                continue;
+            };
+            let id = id_of(&row)?;
+            by_key.insert(key.clone(), id);
+            by_id.insert(id, key);
+        }
+        self.by_key.insert(collection.name().to_owned(), by_key);
+        self.by_id.insert(collection.name().to_owned(), by_id);
+        Ok(())
+    }
+
+    /// The natural key of a stored row: each reference part as its target's natural key.
+    fn key_of(&self, collection: &Collection, row: &Record) -> Option<String> {
+        natural_key(collection, row, &mut |target, value| {
+            let id = Uuid::parse_str(value.as_str()?).ok()?;
+            self.by_id.get(target)?.get(&id).cloned()
+        })
+    }
+
+    /// `record` with each reference value (a natural key) replaced by the id it names here.
+    fn resolve(&self, collection: &Collection, record: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let mut resolved = record.clone();
+        for field in collection.fields.iter().filter(|f| !is_tenant_column(f)) {
+            let (Some(target), Some(Value::String(key))) = (field.target(), record.get(field.name())) else {
+                continue;
+            };
+            let id = self.by_key.get(target).and_then(|keys| keys.get(key)).ok_or_else(|| {
+                format!(
+                    "{} names {key}, which this tenant has no {target} record of",
+                    field.name()
+                )
+            })?;
+            resolved.insert(field.name().to_owned(), json!(id.to_string()));
+        }
+        Ok(resolved)
+    }
+}
+
 /// Installs packages and applies their platform content.
 #[derive(Clone, Debug)]
 pub struct Loader {
@@ -579,20 +639,39 @@ impl Loader {
         changed: &mut Vec<Changed>,
     ) -> Result<(), WriteError> {
         let package = self.registry.package();
-        for file in &package.records {
+        let mut keys = KeyIndex::default();
+        for file in self.registry.record_files() {
             let collection = self.kernel_or_package(&file.collection)?;
             let name = collection.name();
+            for target in collection
+                .fields
+                .iter()
+                .filter(|f| !is_tenant_column(f))
+                .filter_map(Field::target)
+            {
+                if target != name && !keys.has(target) {
+                    let target = self.kernel_or_package(target)?;
+                    keys.add(tx, target).await?;
+                }
+            }
             let mut provenance = load_provenance(tx, tenant, package.key(), name).await?;
             let rows: BTreeMap<String, Record> = store::list(tx, collection)
                 .await?
                 .into_iter()
-                .filter_map(|row| Some((record_key(collection, &row)?, row)))
+                .filter_map(|row| Some((keys.key_of(collection, &row)?, row)))
                 .collect();
             for record in &file.records {
                 let key = record_key(collection, record).ok_or_else(|| {
                     WriteError::Internal(format!("records/{name}.json: a record without a natural key"))
                 })?;
-                let wanted = desired(collection, record);
+                let Ok(resolved) = keys.resolve(collection, record) else {
+                    // The tenant deleted the record this one hangs on (a cascade took this row
+                    // too): kept deleted, like a row the tenant deleted itself (C20).
+                    provenance.remove(&key);
+                    items.push(Item::tenant(tenant, name, key, Action::KeepDeleted));
+                    continue;
+                };
+                let wanted = desired(collection, &resolved);
                 let wanted_hash = content_hash(collection, &wanted);
                 let own = provenance.remove(&key);
                 let row = match &own {

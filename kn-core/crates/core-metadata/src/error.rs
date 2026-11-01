@@ -72,6 +72,15 @@ pub enum WriteError {
         /// The counts.
         meta: Map<String, Value>,
     },
+    /// `409` with its own code: a state the write may not move from (spec p1/06:
+    /// `INVALID_STATUS_TRANSITION`, `USER_ANONYMIZED`, `LAST_PLATFORM_ADMIN`).
+    #[error("{detail}")]
+    Conflict {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+    },
     /// A database failure: `500`.
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
@@ -93,7 +102,7 @@ impl WriteError {
             WriteError::ReadOnly(_) | WriteError::Forbidden(_) => 403,
             WriteError::Validation(_) => 400,
             WriteError::NotFound => 404,
-            WriteError::ConfirmationRequired { .. } => 409,
+            WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
             _ => 500,
         }
     }
@@ -106,7 +115,20 @@ impl WriteError {
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
+            WriteError::Conflict { code, .. } => code,
             _ => "INTERNAL_ERROR",
+        }
+    }
+
+    /// The constraint a unique violation (`23505`) names, when this is one: a concurrent write
+    /// passed the unique check first (spec p1/06: a duplicate is `400` `unique`, never `500`).
+    pub fn unique_violation(&self) -> Option<&str> {
+        match self {
+            WriteError::Database(e) => e
+                .as_database_error()
+                .filter(|d| d.code().as_deref() == Some("23505"))
+                .and_then(|d| d.constraint()),
+            _ => None,
         }
     }
 

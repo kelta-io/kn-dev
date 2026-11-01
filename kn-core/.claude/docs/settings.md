@@ -20,7 +20,7 @@ Resolution is `user → profile → tenant → tier → platform → default` (k
 - `kn_settings::Settings` holds the registry (definitions, tiers, platform and tier values) and
   a bounded cache of tenant snapshots. `core_settings::DbLayers` loads both: the registry in one
   `PlatformTx("settings.registry")`, a tenant in its own `TenantTx` (scope from
-  `TenantScopes`; `TenantTable` until slice p1/06's tenant registry replaces it).
+  `TenantScopes`: kn-core passes `core_tenancy::TenantRegistry`, spec p1/06).
 - Before the first load every lookup answers the embedded definitions' defaults
   (`core_settings::definitions::fallback_registry()`).
 - `migrate` and `streams sync` read `core_settings::layers::job_registry(db)`: the tables when

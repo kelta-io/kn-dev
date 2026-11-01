@@ -376,7 +376,7 @@ mod tests {
         let mut admin = tdb.admin().await;
         sqlx::raw_sql(
             "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
-             VALUES ('00000000-0000-7000-8000-00000000000a', 'a', 'tenant_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()) \
+             VALUES ('00000000-0000-7000-8000-00000000000a', 'tenant-a', 'tenant_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()) \
              ON CONFLICT DO NOTHING",
         )
         .execute(&mut admin)

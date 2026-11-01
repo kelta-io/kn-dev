@@ -5,6 +5,8 @@
 //!
 //! Kinds, by pipeline stage (spec p1/03 → Write-pipeline contract):
 //!
+//! - **normalize** (stage 6, create and update, after coercion; spec p1/06 R12): rewrite the
+//!   written values into their stored form before anything checks them, e.g. a lower-cased email.
 //! - **defaults** (stage 6, create): fill absent values from data, e.g. slice p1/04's
 //!   `tenancy.default-tier` for `tenants.edition` (C32).
 //! - **validator** (stage 8): field errors, or a refusal (`403`, C23).
@@ -18,7 +20,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use core_model::{Collection, SystemCollectionRegistry};
+use core_outbox::Emitter;
 use futures::future::BoxFuture;
+use kn_outbox::PendingReceipt;
 
 use crate::actor::Actor;
 use crate::error::{FieldError, WriteError};
@@ -33,6 +37,19 @@ pub struct HookContext<'a> {
     pub actor: &'a Actor,
     /// The system collections, to read related rows.
     pub registry: &'a SystemCollectionRegistry,
+    /// The write's emitter, for an effect hook's own events (spec p1/06: `kn.inval.principal`).
+    pub emitter: &'a Emitter,
+}
+
+/// Stage 6, create and update: rewrites written values into their stored form.
+pub trait NormalizeHook: Send + Sync {
+    /// Rewrites values of `body` (the attributes written); `before` on update.
+    fn normalize<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError>;
 }
 
 /// Stage 6: fills absent values of a created record.
@@ -58,16 +75,17 @@ pub trait ValidatorHook: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>>;
 }
 
-/// Stage 10b: runs after the store, in the same transaction.
+/// Stage 10b: runs after the store, in the same transaction. The events it enqueues (through
+/// [`HookContext::emitter`]) commit with the write.
 pub trait EffectHook: Send + Sync {
-    /// `stored` as written; `previous` on update.
+    /// `stored` as written; `previous` on update. Returns the events it enqueued.
     fn after_write<'a>(
         &'a self,
         context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         previous: Option<&'a Record>,
         stored: &'a Record,
-    ) -> BoxFuture<'a, Result<(), WriteError>>;
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>>;
 }
 
 /// Before a delete.
@@ -96,6 +114,8 @@ pub trait DeleteEffect: Send + Sync {
 /// The hooks of one collection, in registration order.
 #[derive(Clone, Default)]
 pub struct CollectionHooks {
+    /// Stage 6, create and update.
+    pub normalizers: Vec<(String, Arc<dyn NormalizeHook>)>,
     /// Stage 6.
     pub defaults: Vec<(String, Arc<dyn DefaultsHook>)>,
     /// Stage 8.
@@ -135,6 +155,7 @@ impl Hooks {
             let mut add = |kind: &str, names: Vec<&String>| {
                 lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
             };
+            add("normalize", hooks.normalizers.iter().map(|(n, _)| n).collect());
             add("defaults", hooks.defaults.iter().map(|(n, _)| n).collect());
             add("validator", hooks.validators.iter().map(|(n, _)| n).collect());
             add("effect", hooks.effects.iter().map(|(n, _)| n).collect());
@@ -154,6 +175,13 @@ pub struct HooksBuilder {
 impl HooksBuilder {
     fn entry(&mut self, collection: &str) -> &mut CollectionHooks {
         self.hooks.by_collection.entry(collection.to_owned()).or_default()
+    }
+
+    /// Binds a normalize hook named `name` to `collection`.
+    #[must_use]
+    pub fn normalize(mut self, collection: &str, name: &str, hook: Arc<dyn NormalizeHook>) -> Self {
+        self.entry(collection).normalizers.push((name.to_owned(), hook));
+        self
     }
 
     /// Binds a defaults hook named `name` to `collection`.

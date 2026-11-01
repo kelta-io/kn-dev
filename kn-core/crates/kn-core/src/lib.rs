@@ -16,6 +16,7 @@ pub mod routes;
 pub mod schema;
 pub mod settings;
 mod startup;
+pub mod tenancy;
 pub mod wiring;
 
 #[cfg(test)]
@@ -62,7 +63,7 @@ pub fn service(
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
-    let (db, settings) = settings::connect(&bootstrap.database, DbOptions::default())?;
+    let (db, settings, tenants) = settings::connect(&bootstrap.database, DbOptions::default())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
     // Slice p1/08 builds its write pipeline from these hooks; until then startup checks them.
@@ -72,6 +73,7 @@ pub fn service(
         db,
         nats,
         settings,
+        tenants,
         bootstrap.internal_token.clone(),
         migrate_command,
         &registry.package().hash,
@@ -81,13 +83,14 @@ pub fn service(
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
 /// is at head (spec p1/02 C16), the core package with hash `package_hash` is installed (spec
 /// p1/03 C2), the outbox partitions are loaded, the streams exist (spec p1/05 C15) and the
-/// settings registry has loaded (spec p1/04); then it relays the outbox and applies config
-/// events. `/internal/settings/layers` answers callers that present `internal_token`. Shutdown
+/// tenant and settings registries have loaded (spec p1/04, p1/06); then it relays the outbox and
+/// applies config events. `/internal/settings/layers` answers callers that present `internal_token`. Shutdown
 /// drains NATS, then closes the pool (R20).
 pub(crate) fn service_on(
     db: Db,
     nats: Nats,
     settings: Settings,
+    tenants: core_tenancy::TenantRegistry,
     internal_token: Secret<String>,
     migrate_command: &'static str,
     package_hash: &str,
@@ -99,8 +102,8 @@ pub(crate) fn service_on(
         Arc::new(nats.clone()),
         settings::relay(&settings),
     ));
-    let (settings_load, settings_events) =
-        settings::tasks(nats.clone(), settings.clone(), settings::dispatcher(&settings));
+    let dispatcher = settings::dispatcher(&settings, &tenants);
+    let (settings_load, settings_events) = settings::tasks(nats.clone(), settings.clone(), tenants, dispatcher);
     let state = routes::CoreState::new(settings.clone(), internal_token);
     let mut service = Service::new(SERVICE_NAME, routes::routes(state))
         .timings(settings::timings(&settings))

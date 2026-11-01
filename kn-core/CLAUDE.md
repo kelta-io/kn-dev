@@ -20,6 +20,9 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
 | `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
 | `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/api/me/settings`, `/api/admin/settings`; mounted by slice p1/06), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
+| `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
+| `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents) | p1/06 |
+| `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table; the `warn-tenants-on-edge-segments` migrate step) | p1/06 |
 | `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
@@ -46,8 +49,8 @@ each new crate stays small (Gate 0 build budget).
   process not ready until the schema is at head, the partitions are loaded and the streams exist.
   Then the `outbox relay` critical background task runs. Shutdown drains NATS (`Messaging`),
   then closes the pool (`Storage`). The `settings load` startup task subscribes to `KN_CONFIG`,
-  then loads the settings registry; the `settings events` critical background task applies
-  config events and the backstop reload. `/internal/settings/layers` answers callers that
+  then loads the tenant registry and the settings registry; the `settings events` critical
+  background task applies config events (the `tenants` handler first) and the backstop reload. `/internal/settings/layers` answers callers that
   present `KN_INTERNAL_TOKEN` (bootstrap).
 - `migrate` (`migrate::main()`) is the only schema and stream writer and reads only `DATABASE_*`
   and `NATS_*` (it reads the settings tables, when they exist, for its lock timeout and the
@@ -165,8 +168,21 @@ Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
   `v0.5.0`). Never log to stdout in a migrate step.
 - Pitfalls: a hook bound to a misspelled collection name refuses startup (`wiring::hooks`), so
   never "fix" it by dropping the check; a same-pod refresh of a registry without the broadcast
-  leaves the other pods stale; a package record with a reference id cannot be portable (Phase 1
-  record files hold plain values only).
+  leaves the other pods stale; a package record never holds an id: a reference value is the
+  target's natural key (a composite key's parts joined), resolved per tenant by the
+  loader, and record files install in reference order (spec p1/06, the profile grants).
+
+## Tenancy and users
+
+Deep dive: [`.claude/docs/tenancy.md`](.claude/docs/tenancy.md). Spec p1/06.
+
+- **Look up a tenant** through `core_tenancy::TenantRegistry` (`get`, `by_slug`, `snapshot`);
+  a transaction's scope comes from its `TenantScopes` impl. Never cache tenant rows elsewhere.
+- **Create a tenant** only with `Provisioner::provision` in one `PlatformTx` labelled
+  `tenant-provision`, then `Outbox::commit_platform` with its `pending`. Nothing else writes a
+  `tenant` row.
+- **A `users` rule** is a hook in `core_identity_data::users`, bound in `users::bind`, so every
+  write path keeps it. The permission and grant-holder stages are core-authz's (security path).
 
 ## Tests
 
@@ -185,6 +201,10 @@ port with a test `PrincipalSource` (`x-test-caller` header). `testing::Running` 
 installed). `store::tests::every_statement_carries_the_tenant` runs every store statement and
 history read both normally and under `predicate_only_tx`; a new statement joins it.
 
+`kn-core`'s `tenancy::it` tests (spec p1/06 §6) provision tenants with a `Fixture` (settings
+loaded, the pipeline with core's hooks, a `Provisioner`) and check the registry, the internal
+reads, the `users` hooks and the sign-in reads.
+
 `crates/kn-core/tests/process.rs` runs the real binary: exit codes, `migrate` (exit `0`, a second
 run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 s drain → exit `0`.
 
@@ -198,7 +218,7 @@ filter.
 ## Dependencies
 
 `kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-service`, `kn-settings` and `kn-telemetry` come
-from the private `kn-sdk-rust` repo by git tag (`v0.6.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+from the private `kn-sdk-rust` repo by git tag (`v0.7.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

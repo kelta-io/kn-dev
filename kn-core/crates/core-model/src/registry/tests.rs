@@ -26,7 +26,8 @@ fn built_from_embedded_package_without_db() {
             "collections",
             "fields",
             "field-types",
-            "setting-values"
+            "setting-values",
+            "profile-system-permissions"
         ]
     );
     assert_eq!(registry.package().key(), "core");

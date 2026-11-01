@@ -314,6 +314,44 @@
       "exposure": "platform"
     },
     {
+      "key": "tenancy.reserved-slugs",
+      "label": "Reserved tenant slugs",
+      "description": "Slugs no new tenant may take, in addition to every top-level path segment the edge serves (spec p1/06 C6). Operator additions only, for example brand words; the edge's own segments are never listed here.",
+      "category": "tenancy",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$",
+          "maxLength": 63
+        },
+        "uniqueItems": true,
+        "maxItems": 1000
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "tenancy.admin-profile",
+      "label": "First admin's profile",
+      "description": "The profile of the first admin user a new tenant gets (spec p1/06 C8). The name of a profile the core package installs.",
+      "category": "tenancy",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "x-kn-check": "core-profile"
+      },
+      "default": "System Administrator",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "users.locale.default",
       "label": "Default locale",
       "description": "The locale of a new user who names none.",

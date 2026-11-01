@@ -16,9 +16,12 @@ use kn_config::Live;
 use kn_settings::Settings;
 
 /// The platform resources the core declares (spec p1/03 → Terms): slice p1/04's
-/// `setting-definitions`, `tiers` and `setting-platform-values`.
+/// `setting-definitions`, `tiers` and `setting-platform-values`, and slice p1/06's
+/// `platform-admins`.
 pub fn platform_resources() -> Vec<PlatformResource> {
-    core_settings::resources::platform_resources()
+    let mut resources = core_settings::resources::platform_resources();
+    resources.extend(core_tenancy::resources::platform_resources());
+    resources
 }
 
 /// The first path segments under `/api/` of the core routes: no collection may take one
@@ -56,10 +59,11 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
 }
 
 /// Every hook binding of the core, in registration order: slice p1/03's guards, then slice
-/// p1/04's settings defaults and validators (C32), which read `settings`. Slice p1/07 adds its
-/// field and collection hooks.
+/// p1/04's settings defaults and validators (C32), which read `settings`, then slice p1/06's
+/// `users` rules. Slice p1/07 adds its field and collection hooks.
 pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
-    core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings)
+    let builder = core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings);
+    core_identity_data::users::bind(builder)
 }
 
 /// The core's hooks over `registry`: refused when a binding names neither a collection nor a

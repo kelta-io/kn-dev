@@ -36,10 +36,10 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
 }
 
 /// The steps that need only the database, each in its own `PlatformTx`s: slice p1/03's
-/// [`core_metadata::loader::STEP`], which installs the core package into every tenant. Later
-/// slices append theirs here.
+/// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
+/// slice p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`]. Later slices append theirs here.
 pub fn database_steps() -> Vec<Step> {
-    vec![load_core_metadata_package()]
+    vec![load_core_metadata_package(), crate::tenancy::warn_edge_segments()]
 }
 
 /// The step that applies the core package (spec p1/03 → Loader contract). Its report goes to
@@ -344,7 +344,14 @@ mod tests {
         let database = DatabaseBootstrap::from_vars(vars.clone()).unwrap().database;
         let nats = NatsBootstrap::from_vars(vars).unwrap().nats;
         let report = migrate(&database, &steps(nats, BUILD.name)).await.unwrap();
-        assert_eq!(report.steps, [PROVISION_STREAMS, core_metadata::loader::STEP]);
+        assert_eq!(
+            report.steps,
+            [
+                PROVISION_STREAMS,
+                core_metadata::loader::STEP,
+                crate::tenancy::WARN_EDGE_SEGMENTS
+            ]
+        );
     }
 
     async fn stream_max_age(nats: &Nats, name: &str) -> Duration {
@@ -361,7 +368,14 @@ mod tests {
         let report = migrate(&tdb.database(), &steps(server.config(), BUILD.name))
             .await
             .unwrap();
-        assert_eq!(report.steps, [PROVISION_STREAMS, core_metadata::loader::STEP]);
+        assert_eq!(
+            report.steps,
+            [
+                PROVISION_STREAMS,
+                core_metadata::loader::STEP,
+                crate::tenancy::WARN_EDGE_SEGMENTS
+            ]
+        );
         kn_nats::streams::check(&nats, &CORE_STREAMS, MIGRATE_COMMAND)
             .await
             .unwrap();

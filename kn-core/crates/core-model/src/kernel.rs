@@ -114,14 +114,22 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
     }
 }
 
+/// The `users.email` pattern (spec p1/06 C13).
+pub const EMAIL_PATTERN: &str = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$";
+/// The `users.username` pattern (spec p1/06 C14).
+pub const USERNAME_PATTERN: &str = "^[A-Za-z0-9._@+-]+$";
+
 const ACTIVE: &str = "Whether the record is active; inactive rows are ignored by the runtime.";
 const DESCRIPTION: &str = "Free-text description of what this record is for.";
 const DISPLAY_NAME: &str = "Label shown in the UI instead of the raw name.";
 
-/// `tenants` (table `tenant`, self-scoped). Kept fields: C31.
+/// `tenants` (table `tenant`, self-scoped). Kept fields: C31. Read-only through the generic API
+/// (spec p1/06 C2: the platform tenant API writes it) and its slug never changes (C5).
 fn tenants() -> CollectionSpec {
     CollectionSpec {
         tenancy: Tenancy::SelfScoped,
+        read_only: true,
+        immutable_fields: vec!["slug".into()],
         display_field: Some("slug".into()),
         natural_key: Some(vec!["slug".into()]),
         ..collection(
@@ -175,15 +183,25 @@ fn users() -> CollectionSpec {
                 field("tenantId", "LOOKUP")
                     .references(TENANTS, "Tenant")
                     .describe("Tenant that owns this record."),
-                field("email", "STRING").required().max(320).describe("Email address."),
+                // Unique per tenant and stored lower-cased (spec p1/06 R12, R13, C13): the users
+                // hooks trim and lower-case it before validation.
+                field("email", "STRING")
+                    .required()
+                    .unique()
+                    .max(320)
+                    .pattern(EMAIL_PATTERN)
+                    .describe("Email address."),
                 field("userType", "STRING")
                     .required()
                     .max(20)
                     .default_value(json!("INTERNAL"))
                     .one_of(&["INTERNAL", "PORTAL"])
                     .describe("INTERNAL for staff users, PORTAL for external/portal users."),
+                // ASCII only, so "ignoring case" means the same in Rust and in Postgres `lower()`
+                // (spec p1/06 C14).
                 field("username", "STRING")
                     .max(100)
+                    .pattern(USERNAME_PATTERN)
                     .describe("Login name, when distinct from the email address."),
                 field("firstName", "STRING").max(100).describe("Given name."),
                 field("lastName", "STRING").max(100).describe("Family name."),
@@ -208,11 +226,16 @@ fn users() -> CollectionSpec {
                 field("managerId", "LOOKUP")
                     .references(USERS, "Manager")
                     .describe("This user's manager, used by role-hierarchy sharing and approvals."),
-                field("lastLoginAt", "DATETIME").describe("When the user last signed in."),
+                // Written only by core's login recording and, later, MFA enrolment (spec p1/06 C15).
+                field("lastLoginAt", "DATETIME")
+                    .system_maintained()
+                    .describe("When the user last signed in."),
                 field("loginCount", "INTEGER")
+                    .system_maintained()
                     .default_value(json!(0))
                     .describe("Number of successful sign-ins."),
                 field("mfaEnabled", "BOOLEAN")
+                    .system_maintained()
                     .default_value(json!(false))
                     .describe("Whether multi-factor authentication is enrolled for this user."),
             ],
@@ -220,9 +243,11 @@ fn users() -> CollectionSpec {
     }
 }
 
-/// `profiles` (table `profile`).
+/// `profiles` (table `profile`). Read-only in Phase 1 (spec p1/06 C25): the core package installs
+/// them; Phase 2 adds the editor.
 fn profiles() -> CollectionSpec {
     CollectionSpec {
+        read_only: true,
         display_field: Some("name".into()),
         ..collection(
             PROFILES,

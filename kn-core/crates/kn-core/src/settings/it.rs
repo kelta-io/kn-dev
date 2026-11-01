@@ -46,6 +46,16 @@ const TENANT_TIMEOUT: &str = "db.tenant-tx.statement-timeout-ms";
 /// A platform-exposure setting.
 const VALUE_MAX: &str = "settings.value-max-bytes";
 
+/// Settings over `db`, their tenant scopes from a tenant registry of their own.
+fn over(db: &Db) -> Settings {
+    super::over(db, &core_tenancy::TenantRegistry::new(db.clone()))
+}
+
+/// Core's config dispatcher, with a tenant registry of its own.
+fn dispatcher(db: &Db, settings: &Settings) -> core_events::ConfigDispatcher {
+    super::dispatcher(settings, &core_tenancy::TenantRegistry::new(db.clone()))
+}
+
 /// Two tenants with core's package, settings loaded from the database, and the write service.
 struct Fixture {
     tdb: TestDatabase,
@@ -87,7 +97,7 @@ impl Fixture {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = migrated(pool, connect).await;
         let db = tdb.db();
-        let settings = super::over(&db);
+        let settings = over(&db);
         Self::with(tdb, db, settings).await
     }
 
@@ -107,7 +117,7 @@ impl Fixture {
             db.clone(),
             settings.clone(),
             pipeline(&db, &registry, &settings).await,
-            super::dispatcher(&settings),
+            dispatcher(&db, &settings),
         );
         Self {
             tdb,
@@ -403,7 +413,7 @@ async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOp
         .await
         .unwrap();
     let receipts = pipeline.emitter().outbox().commit(tx, written.pending).await.unwrap();
-    let dispatcher = super::dispatcher(&f.settings);
+    let dispatcher = dispatcher(&f.db, &f.settings);
     for receipt in &receipts {
         dispatcher.echo(receipt).await.unwrap();
     }
@@ -443,7 +453,7 @@ async fn ttl_backstop_reloads_after_lost_event(pool: PgPoolOptions, connect: PgC
     assert_eq!(f.view(&f.a).await.get::<String>(ZONE).unwrap(), "UTC", "cached");
 
     let cancel = CancellationToken::new();
-    let subscription = super::dispatcher(&f.settings)
+    let subscription = dispatcher(&f.db, &f.settings)
         .subscribe(&nats, "test-backstop", super::broadcast(&f.settings), &cancel)
         .await
         .unwrap()
@@ -469,7 +479,7 @@ async fn two_instances_see_write_within_budget(pool: PgPoolOptions, connect: PgC
     const BUDGET: Duration = Duration::from_secs(1);
     let f = Fixture::new(pool, connect).await;
     let (_server, nats) = crate::testing::nats().await;
-    let (one, two) = (super::over(&f.db), super::over(&f.db));
+    let (one, two) = (over(&f.db), over(&f.db));
     let first = Running::start_with(f.tdb.db(), nats.clone(), one.clone()).await;
     let second = Running::start_with(f.tdb.db(), nats.clone(), two.clone()).await;
     first.wait_ready().await;
@@ -525,7 +535,7 @@ async fn cold_load_p99(pool: PgPoolOptions, connect: PgConnectOptions) {
 
     let mut samples = Vec::with_capacity(SAMPLES);
     for _ in 0..SAMPLES {
-        let settings = super::over(&f.db);
+        let settings = over(&f.db);
         settings.load().await.unwrap();
         let started = Instant::now();
         let view = settings.tenant(f.a.id()).await.unwrap();
@@ -641,7 +651,7 @@ async fn registry_loads_through_platform_tx(pool: PgPoolOptions, connect: PgConn
     .execute(&mut admin)
     .await
     .unwrap();
-    let settings = super::over(&f.db);
+    let settings = over(&f.db);
     assert!(
         settings.registry().definition("query.test-only").is_none(),
         "not loaded yet"
@@ -655,7 +665,7 @@ async fn registry_loads_through_platform_tx(pool: PgPoolOptions, connect: PgConn
 #[sqlx::test(migrations = false)]
 async fn statement_timeout_follows_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = migrated(pool, connect).await;
-    let (db, settings) = super::connect(&tdb.database(), DbOptions::default()).unwrap();
+    let (db, settings, _tenants) = super::connect(&tdb.database(), DbOptions::default()).unwrap();
     let f = Fixture::with(tdb, db, settings).await;
     async fn shown<'c>(conn: impl sqlx::PgExecutor<'c>) -> String {
         sqlx::query_scalar("SHOW statement_timeout")
@@ -699,10 +709,13 @@ async fn statement_timeout_follows_setting(pool: PgPoolOptions, connect: PgConne
 }
 
 fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: &'a Actor) -> HookContext<'a> {
+    static EMITTER: std::sync::LazyLock<Emitter> =
+        std::sync::LazyLock::new(|| Emitter::new(kn_outbox::Outbox::new(), || None));
     HookContext {
         collection: registry.get(collection).unwrap(),
         actor,
         registry,
+        emitter: &EMITTER,
     }
 }
 
@@ -713,6 +726,7 @@ async fn fill(hooks: &Hooks, context: HookContext<'_>, tx: &mut Tx<'_, '_>, reco
                 collection: context.collection,
                 actor: context.actor,
                 registry: context.registry,
+                emitter: context.emitter,
             },
             tx,
             record,

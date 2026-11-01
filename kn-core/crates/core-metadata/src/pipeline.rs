@@ -8,7 +8,8 @@
 //! 3. Tenant column (C22).
 //! 4. System-maintained fields (API callers, R6).
 //! 5. Identity, audit and immutable fields (R3, R7, C8).
-//! 6. Coerce (R13), then defaults on create (defaults hooks, then field defaults, R14).
+//! 6. Coerce (R13), normalize hooks, then defaults on create (defaults hooks, then field
+//!    defaults, R14).
 //! 7. Validate (R8–R16).
 //! 8. Validator hooks (R11, C21).
 //! 9. Stamp (C25, C27).
@@ -39,7 +40,7 @@ use uuid::Uuid;
 use crate::actor::Actor;
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
-use crate::hooks::{HookContext, Hooks};
+use crate::hooks::{EffectHook, HookContext, Hooks};
 use crate::messages::render;
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
@@ -176,6 +177,7 @@ impl Pipeline {
             collection,
             actor,
             registry: &self.registry,
+            emitter: &self.emitter,
         }
     }
 
@@ -279,6 +281,25 @@ impl Pipeline {
         Ok(body)
     }
 
+    /// Stage 6's coercion, then the normalize hooks.
+    fn coerce_and_normalize(
+        &self,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        body: &mut Record,
+    ) -> Result<(), WriteError> {
+        for (name, value) in body.iter_mut() {
+            if let Some(field) = collection.field(name) {
+                *value = field.storage().coerce(&field.config(), value.take());
+            }
+        }
+        for (_, hook) in &self.hooks.of(collection.name()).normalizers {
+            hook.normalize(self.context(collection, request.actor), before, body)?;
+        }
+        Ok(())
+    }
+
     /// Stages 7 and 8.
     async fn check(
         &self,
@@ -326,13 +347,24 @@ impl Pipeline {
         collection: &Collection,
         body: Record,
     ) -> Result<Written, WriteError> {
+        self.create_with(tx, request, collection, body, &[]).await
+    }
+
+    /// [`Pipeline::create`] with `effects` of this one write, run after the collection's effect
+    /// hooks and before the version and the events (stage 10b). Provisioning installs the core
+    /// package there: the new tenant's definition rows must exist before its own row's first
+    /// version is written (spec p1/06 → Create).
+    pub async fn create_with(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+        effects: &[&dyn EffectHook],
+    ) -> Result<Written, WriteError> {
         let mut body = self.screen(tx, request, collection, body, None)?;
         // 6.
-        for (name, value) in &mut body {
-            if let Some(field) = collection.field(name) {
-                *value = field.storage().coerce(&field.config(), value.take());
-            }
-        }
+        self.coerce_and_normalize(request, collection, None, &mut body)?;
         for (_, hook) in &self.hooks.of(collection.name()).defaults {
             let context = self.context(collection, request.actor);
             hook.fill(context, tx, &mut body).await?;
@@ -350,7 +382,14 @@ impl Pipeline {
         let actor_id = tenant
             .and_then(|t| request.actor.stamp(t))
             .map_or(Value::Null, |u| Value::String(u.to_string()));
-        let id = Uuid::now_v7();
+        // A self-scoped record is its tenant: its id is the transaction's tenant (spec p1/06,
+        // provisioning writes the new tenant's row in a PlatformTx for that tenant).
+        let id = match collection.tenancy() {
+            Tenancy::SelfScoped => tenant
+                .map(|t| t.as_uuid())
+                .ok_or_else(|| WriteError::Internal(format!("{} needs a tenant transaction", collection.name())))?,
+            Tenancy::Tenant => Uuid::now_v7(),
+        };
         body.insert("id".into(), Value::String(id.to_string()));
         if collection.field("createdAt").is_some() {
             let now = now();
@@ -362,9 +401,15 @@ impl Pipeline {
         // 10.
         let stored = store::insert(tx, collection, &body).await?;
         // 10b.
+        let own = effects;
+        let mut effects = Vec::new();
         for (_, hook) in &self.hooks.of(collection.name()).effects {
             let context = self.context(collection, request.actor);
-            hook.after_write(context, tx, None, &stored).await?;
+            effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
+        for hook in own {
+            let context = self.context(collection, request.actor);
+            effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
         let changed = history::created_fields(collection, &stored);
         self.finish(
@@ -376,11 +421,14 @@ impl Pipeline {
             changed,
         )
         .await
-        .map(|(version, pending)| Written {
-            record: stored,
-            version,
-            pending,
-            changed: true,
+        .map(|(version, mut pending)| {
+            pending.extend(effects);
+            Written {
+                record: stored,
+                version,
+                pending,
+                changed: true,
+            }
         })
     }
 
@@ -401,11 +449,7 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         let mut body = self.screen(tx, request, collection, body, Some(&before))?;
         // 6.
-        for (name, value) in &mut body {
-            if let Some(field) = collection.field(name) {
-                *value = field.storage().coerce(&field.config(), value.take());
-            }
-        }
+        self.coerce_and_normalize(request, collection, Some(&before), &mut body)?;
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
             .await?;
         // 9.
@@ -422,9 +466,10 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         // 10b.
+        let mut effects = Vec::new();
         for (_, hook) in &self.hooks.of(collection.name()).effects {
             let context = self.context(collection, request.actor);
-            hook.after_write(context, tx, Some(&before), &stored).await?;
+            effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
         }
         let changed = history::changed_fields(collection, &before, &stored);
         if changed.is_empty() {
@@ -432,12 +477,12 @@ impl Pipeline {
             return Ok(Written {
                 record: stored,
                 version: None,
-                pending: Vec::new(),
+                pending: effects,
                 changed: false,
             });
         }
         let written: Vec<String> = body.keys().cloned().collect();
-        let (version, pending) = self
+        let (version, mut pending) = self
             .finish(
                 tx,
                 request,
@@ -451,6 +496,7 @@ impl Pipeline {
                 changed,
             )
             .await?;
+        pending.extend(effects);
         Ok(Written {
             record: stored,
             version,

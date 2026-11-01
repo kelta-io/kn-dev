@@ -308,12 +308,22 @@ async fn apply_never_deletes(pool: PgPoolOptions, connect: PgConnectOptions) {
         Vec::new(),
     );
     let items = install(&tdb.db(), registry, a).await;
+    let (grants, others): (Vec<_>, Vec<_>) = actions(&items)
+        .into_iter()
+        .partition(|(collection, _, _)| collection == "profile-system-permissions");
     assert_eq!(
-        actions(&items),
+        others,
         [
             ("collections".into(), "tools".into(), "ORPHANED"),
             ("profiles".into(), "Standard User".into(), "ORPHANED")
         ]
+    );
+    // The dropped profile's grants are orphaned with it (spec p1/06 X1).
+    assert_eq!(grants.len(), 15);
+    assert!(
+        grants
+            .iter()
+            .all(|(_, key, action)| key.starts_with("Standard User:") && *action == "ORPHANED")
     );
     assert_eq!(count(&tdb, "SELECT count(*) FROM collection").await, rows);
     assert_eq!(count(&tdb, "SELECT count(*) FROM field").await, fields);

@@ -473,14 +473,14 @@ async fn hooks_run_at_their_stages(pool: PgPoolOptions, connect: PgConnectOption
             _tx: &'a mut Tx<'_, '_>,
             previous: Option<&'a Record>,
             stored: &'a Record,
-        ) -> BoxFuture<'a, Result<(), WriteError>> {
+        ) -> BoxFuture<'a, Result<Vec<kn_outbox::PendingReceipt>, WriteError>> {
             let line = format!(
                 "effect {} -> {}",
                 previous.map_or(Value::Null, |p| p["name"].clone()),
                 stored["name"]
             );
             self.0.lock().unwrap().push(line);
-            Box::pin(async { Ok(()) })
+            Box::pin(async { Ok(Vec::new()) })
         }
     }
     impl DeleteGuard for Recorder {

@@ -338,14 +338,29 @@ impl SystemCollectionRegistry {
 
         // Check 9 and the record files.
         check_namespaces(&package, &mut problems);
+        let file_keys: BTreeMap<&str, BTreeSet<String>> = package
+            .records
+            .iter()
+            .filter_map(|file| {
+                let collection = &collections[*index.get(&file.collection)?];
+                let keys = file.records.iter().filter_map(|r| record_key(collection, r)).collect();
+                Some((file.collection.as_str(), keys))
+            })
+            .collect();
         for file in &package.records {
             match index.get(&file.collection) {
-                Some(&i) => check_record_file(&collections[i], file, &mut problems),
+                Some(&i) => check_record_file(&collections[i], file, &file_keys, &mut problems),
                 None => problems.push(format!(
                     "records/{}.json: {} is not a collection",
                     file.collection, file.collection
                 )),
             }
+        }
+        if let Err(cycle) = record_order(&package, &collections, &index) {
+            problems.push(format!(
+                "records/: the record files of {} reference each other in a cycle",
+                cycle.join(", ")
+            ));
         }
         for file in &package.platform {
             let Some((resource, collection)) = resolved_platform.iter().find(|(r, _)| r.name == file.resource) else {
@@ -431,6 +446,70 @@ impl SystemCollectionRegistry {
     pub fn package(&self) -> &Package {
         &self.package
     }
+
+    /// The package's record files in install order: a file after every file whose records its
+    /// reference values name (spec p1/06 X1: grants after their profiles); otherwise file order.
+    pub fn record_files(&self) -> Vec<&RecordFile> {
+        let order = record_order(&self.package, &self.collections, &self.index)
+            .unwrap_or_else(|_| (0..self.package.records.len()).collect());
+        order.into_iter().map(|i| &self.package.records[i]).collect()
+    }
+}
+
+/// The indexes of `package.records` in install order (Kahn, stable on file order), or the
+/// collections of the files left in a cycle.
+fn record_order(
+    package: &Package,
+    collections: &[Collection],
+    index: &BTreeMap<String, usize>,
+) -> Result<Vec<usize>, Vec<String>> {
+    let files = &package.records;
+    let position: BTreeMap<&str, usize> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.collection.as_str(), i))
+        .collect();
+    let depends_on: Vec<BTreeSet<usize>> = files
+        .iter()
+        .map(|file| {
+            index
+                .get(&file.collection)
+                .map(|&c| {
+                    collections[c]
+                        .fields
+                        .iter()
+                        .filter(|f| !is_tenant_column(f))
+                        .filter_map(|f| position.get(f.target()?).copied())
+                        .filter(|&target| files[target].collection != file.collection)
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut done = vec![false; files.len()];
+    let mut order = Vec::with_capacity(files.len());
+    while order.len() < files.len() {
+        let next = (0..files.len()).find(|&i| !done[i] && depends_on[i].iter().all(|&d| done[d]));
+        match next {
+            Some(i) => {
+                done[i] = true;
+                order.push(i);
+            }
+            None => {
+                return Err((0..files.len())
+                    .filter(|&i| !done[i])
+                    .map(|i| files[i].collection.clone())
+                    .collect());
+            }
+        }
+    }
+    Ok(order)
+}
+
+/// Whether `field` is the declared tenant column (`users.tenantId`), which a transaction sets
+/// and a package record never carries.
+fn is_tenant_column(field: &Field) -> bool {
+    field.column == "tenant_id"
 }
 
 /// The catalog of a `field-types` record file.
@@ -655,29 +734,46 @@ fn check_namespaces(package: &Package, problems: &mut Vec<String>) {
     }
 }
 
-fn check_record_file(collection: &Collection, file: &RecordFile, problems: &mut Vec<String>) {
+/// A record file's checks. A reference value is the natural key of a record of the target's own
+/// record file in the same package, never an id: ids differ per tenant (spec p1/06 X1). The
+/// loader resolves it in the tenant being installed.
+fn check_record_file(
+    collection: &Collection,
+    file: &RecordFile,
+    file_keys: &BTreeMap<&str, BTreeSet<String>>,
+    problems: &mut Vec<String>,
+) {
     let path = format!("records/{}.json", file.collection);
     let key = collection.natural_key();
-    // Phase 1: a record file's natural key is made of scalar fields (no reference part).
-    for f in &key {
-        if collection.field(f).is_some_and(|f| f.relationship().is_some()) {
-            problems.push(format!(
-                "{path}: the natural key part {f} is a reference; record files need a natural key of plain fields"
-            ));
-        }
-    }
     let mut keys = BTreeSet::new();
     for (i, record) in file.records.iter().enumerate() {
-        for attribute in record.keys() {
+        for (attribute, value) in record {
             match collection.field(attribute) {
                 None => problems.push(format!(
                     "{path} record {i}: {attribute} is not a field of {}",
                     file.collection
                 )),
-                Some(f) if f.audit || attribute == "id" => {
+                Some(f) if f.audit || attribute == "id" || is_tenant_column(f) => {
                     problems.push(format!("{path} record {i}: {attribute} is set by the platform"));
                 }
-                Some(_) => {}
+                Some(f) => {
+                    let Some(target) = f.target() else { continue };
+                    if value.is_null() {
+                        continue;
+                    }
+                    match (value.as_str(), file_keys.get(target)) {
+                        (Some(name), Some(names)) if names.contains(name) => {}
+                        (Some(name), Some(_)) => problems.push(format!(
+                            "{path} record {i}: {attribute} names {name}, which is no record of records/{target}.json"
+                        )),
+                        (Some(_), None) => problems.push(format!(
+                            "{path} record {i}: {attribute} references {target}, which has no record file in the package"
+                        )),
+                        (None, _) => problems.push(format!(
+                            "{path} record {i}: {attribute} must be the natural key of a {target} record"
+                        )),
+                    }
+                }
             }
         }
         match record_key(collection, record) {
@@ -688,7 +784,8 @@ fn check_record_file(collection: &Collection, file: &RecordFile, problems: &mut 
     }
 }
 
-/// The natural key of a package record (its key fields are plain values, Phase 1).
+/// The natural key of a package record. Its reference parts are already natural keys (the
+/// record file's form); a stored row's key resolves them first (core-metadata's loader).
 pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Option<String> {
     let key = collection.natural_key();
     if key.is_empty() {

@@ -202,14 +202,43 @@ pub(crate) async fn count(tdb: &TestDatabase, sql: &str) -> i64 {
 }
 
 /// The core package with `files` added or, at the same path, replaced, plus `platform`.
+/// A replaced `records/profiles.json` keeps only the grants of the profiles it still has.
 pub(crate) fn registry_of(files: &[(&str, &str)], platform: Vec<PlatformResource>) -> Arc<SystemCollectionRegistry> {
+    let grants = files
+        .iter()
+        .find(|(path, _)| *path == "records/profiles.json")
+        .map(|(_, profiles)| grants_of(profiles));
     let mut all: Vec<(&str, &str)> = core_files()
         .into_iter()
         .filter(|(path, _)| !files.iter().any(|(p, _)| p == path))
+        .filter(|(path, _)| grants.is_none() || *path != GRANTS)
         .collect();
     all.extend_from_slice(files);
+    if let Some(grants) = &grants {
+        all.push((GRANTS, grants.as_str()));
+    }
     let package = Package::parse(&all, &core_model::kernel::collections(), CORE_VERSION).unwrap();
     Arc::new(SystemCollectionRegistry::build(package, platform, &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap())
+}
+
+const GRANTS: &str = "records/profile-system-permissions.json";
+
+/// The core grants of the profiles `profiles` (a `records/profiles.json`) names.
+fn grants_of(profiles: &str) -> String {
+    let profiles: Value = serde_json::from_str(profiles).unwrap();
+    let names: Vec<&Value> = profiles["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["name"])
+        .collect();
+    let (_, text) = CORE_FILES.iter().find(|(p, _)| *p == GRANTS).unwrap();
+    let mut file: Value = serde_json::from_str(text).unwrap();
+    file["records"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| names.contains(&&r["profileId"]));
+    file.to_string()
 }
 
 /// The core `records/profiles.json` with `edit` applied to its records.

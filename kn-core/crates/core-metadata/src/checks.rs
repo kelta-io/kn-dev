@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 use crate::error::FieldError;
 use crate::validate::check_value;
 
-/// Coerces, then checks `value` as `field` (no unique or reference check: package records hold
-/// no references in Phase 1, and unique is checked by natural key).
+/// Coerces, then checks `value` as `field` (no unique or reference check: a package record's
+/// reference values are natural keys the registry checks, and unique is checked by natural key).
 fn value_problems(collection: &Collection, field_name: &str, value: &Value) -> Vec<FieldError> {
     let Some(field) = collection.field(field_name) else {
         return Vec::new();
@@ -41,6 +41,11 @@ fn record_problems(collection: &Collection, record: &Map<String, Value>) -> Vec<
             .get(field.name())
             .or(field.spec.default.as_ref())
             .unwrap_or(&Value::Null);
+        if field.target().is_some() && !value.is_null() {
+            // A reference value is a natural key, which the registry checks (spec p1/06 X1);
+            // only its required check runs here, on the id the loader resolves it to.
+            continue;
+        }
         errors.extend(value_problems(collection, field.name(), value));
     }
     errors
