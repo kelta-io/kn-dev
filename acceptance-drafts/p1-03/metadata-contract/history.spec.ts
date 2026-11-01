@@ -29,6 +29,12 @@ import {
 
 const API_USER_ID = process.env.API_USER_ID ?? '';
 
+/** A `record-versions` resource's attributes, 1:1 with `record_version` columns (history contract). */
+const RECORD_VERSION_ATTRIBUTES: readonly string[] = [
+  'collection', 'recordId', 'versionNumber', 'changeType', 'changeSource', 'changedBy',
+  'changedFields', 'snapshot', 'createdAt',
+];
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('P1.03 metadata history (Kelta Next)', () => {
@@ -64,6 +70,10 @@ test.describe('P1.03 metadata history (Kelta Next)', () => {
   test('a version names the caller and source API', async ({ request }) => {
     const [first] = await versions(request);
     expect(first.type).toBe('record-versions');
+    expect(Object.keys(first.attributes).sort()).toEqual([...RECORD_VERSION_ATTRIBUTES].sort());
+    expect(first.attributes.collection).toBe((await definitionRow(request, tenantA, 'collections')).id);
+    expect(first.attributes.recordId).toBe(id());
+    expect(Number.isNaN(Date.parse(String(first.attributes.createdAt)))).toBe(false);
     expect(first.attributes.versionNumber).toBe(1);
     expect(first.attributes.changeType).toBe('CREATED');
     expect(first.attributes.changeSource).toBe('API');
@@ -131,7 +141,7 @@ test.describe('P1.03 metadata history (Kelta Next)', () => {
       request,
       tenantA,
       'GET',
-      `/api/record-versions?filter[collectionId][eq]=${collectionsRow.id}`,
+      `/api/record-versions?filter[collection][eq]=${collectionsRow.id}`,
     );
     test.skip(result.status === 404, 'record-versions is not served yet (row core.audit.record-versions, Phase 2)');
     expect(result.status, JSON.stringify(result.body)).toBe(200);

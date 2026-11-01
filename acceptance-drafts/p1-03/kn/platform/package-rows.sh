@@ -28,7 +28,13 @@
 #   core records have provenance rows                                      C20
 #   a second migrate keeps every id                                        R22
 #   a second migrate writes nothing                                        C4
-#   a second migrate reads only package_install                            C30
+#   a second migrate reports nothing                                       C30
+#
+# The migrate report (spec Loader contract → Report format) is migrate's stdout, one JSON
+# object per line: `"kind": "item"` lines, then one `"kind": "summary"` line. Logs go to
+# stderr. A stdout line that is anything else fails the migrate case it belongs to. What the
+# second migrate reads (only `package_install`) is kn-core's
+# `core_model::loader::tests::second_run_reads_only_package_install`, not this script's.
 #
 # Environment: lib.sh's connection variables (PROBE_PASSWORD is not needed), plus
 #   MIGRATE_CMD           optional. Runs one migrate to completion (`kn-migrate`, P1.02
@@ -44,13 +50,10 @@
 #                         (slice 07).
 #   CORE_PROFILES         optional. Comma-separated names of the core package's profiles
 #                         (Q2). Default: the seven profiles today gives every new tenant.
-#   SCAN_CHECK            optional. "0" leaves out the table-scan half of the last case, which
-#                         needs a stack with no other reader of the definition tables during
-#                         the second migrate (default 1).
 #
-# Column names: the spec fixes kn's tables (Tables) and their attributes, and keeps today's
-# column names where they fit spec 02's conventions (R21). The script checks up front that the
-# columns it reads exist and stops with one FAIL naming those that do not.
+# Column names: the spec's Tables → Column names (R21's definition rows, `package_install`,
+# `package_state`). The script checks up front that the columns it reads exist and stops with
+# one FAIL naming those that do not.
 # shellcheck disable=SC2317  # cleanup helpers run indirectly, through on_exit
 set -euo pipefail
 shopt -s inherit_errexit
@@ -60,7 +63,6 @@ export TENANT_STATUS="${TENANT_STATUS:-ACTIVE}"
 source "${KN_PLATFORM_LIB:-$(dirname "$0")/../../../p1-02/lib.sh}"
 MIGRATE_CMD="${MIGRATE_CMD:-}"
 MIGRATE_TIMEOUT="${MIGRATE_TIMEOUT:-300}"
-SCAN_CHECK="${SCAN_CHECK:-1}"
 PACKAGE_COLLECTIONS="${PACKAGE_COLLECTIONS:-migration-runs:migration_run,migration-steps:migration_step}"
 CORE_PROFILES="${CORE_PROFILES:-System Administrator,Standard User,Read Only,Marketing User,Contract Manager,Solution Manager,Minimum Access}"
 WORK="$(mktemp -d)"
@@ -99,8 +101,8 @@ $(want_columns field_type tenant_id,id,key,active,updated_at),
 $(want_columns profile tenant_id,id,name,updated_at),
 $(want_columns package_resource tenant_id,package_id,resource_type,natural_key,resource_id,ownership,content_hash,package_version),
 $(want_columns record_version tenant_id),
-$(want_columns package_install tenant_id),
-$(want_columns package_state),
+$(want_columns package_install id,tenant_id,package_key,version,package_hash,installed_at),
+$(want_columns package_state id,package_key,version,package_hash,installed_at),
 $(want_columns package_platform_resource)"
 absent_columns="$(admin_sql "
   WITH want(tbl, col) AS (VALUES $wanted)
@@ -131,16 +133,46 @@ no_rows() {
   fi
 }
 
-# run_migrate <log>: runs MIGRATE_CMD once; prints its exit code (124 = timed out).
+# run_migrate <run>: runs MIGRATE_CMD once, its stdout (the report) to $WORK/<run>.out and its
+# stderr (the logs) to $WORK/<run>.err; prints its exit code (124 = timed out).
 run_migrate() {
   local rc=0
-  timeout "$MIGRATE_TIMEOUT" bash -c "$MIGRATE_CMD" >"$1" 2>&1 || rc=$?
+  timeout "$MIGRATE_TIMEOUT" bash -c "$MIGRATE_CMD" >"$WORK/$1.out" 2>"$WORK/$1.err" || rc=$?
   echo "$rc"
 }
 
-# report_items <log>: the loader's report lines (one JSON object with an `action` per item),
-# one per line, compact. Log lines that are not such objects are left out.
-report_items() { jq -R -c 'fromjson? | select(type == "object" and has("action"))' <"$1"; }
+# report_problems <stdout>: what breaks the report format, one problem per line. Nothing when
+# every non-empty line is a JSON object of kind "item" or "summary", there is exactly one
+# summary, it is the last line, and its `actions` counts equal the item lines per action.
+report_problems() {
+  jq -R -s -r '
+    [split("\n")[] | select(. != "")] as $lines
+    | [$lines[] | (fromjson? // null)] as $objs
+    | [$objs[] | select(type == "object" and .kind == "item")] as $items
+    | [$objs[] | select(type == "object" and .kind == "summary")] as $summaries
+    | ([range(0; $lines | length) as $i
+        | $objs[$i] as $o
+        | select(if ($o | type) != "object" then true else ($o.kind != "item" and $o.kind != "summary") end)
+        | "stdout line \($i + 1) is not a report line: \($lines[$i][0:80])"]
+       + if ($summaries | length) != 1 then ["\($summaries | length) summary lines, want 1"]
+         elif ($objs[-1] | if type == "object" then .kind else null end) != "summary" then ["the summary is not the last line"]
+         else ($items | group_by(.action) | map({key: (.[0].action | tostring), value: length}) | from_entries) as $n
+           | ($summaries[0].actions | if type == "object" then . else {} end) as $s
+           | [([$n, $s] | map(keys) | add | unique)[]
+              | select(($n[.] // 0) != ($s[.] // 0))
+              | "summary counts \(.) \($s[.] // 0), item lines \($n[.] // 0)"]
+         end)[]' "$1"
+}
+
+# report_items <stdout>: the item lines, compact, one per line.
+report_items() { jq -R -c 'fromjson? | select(type == "object" and .kind == "item")' <"$1"; }
+
+# report_summary <stdout>: the last summary line, compact; `{}` when there is none.
+report_summary() {
+  local summary
+  summary="$(jq -R -c 'fromjson? | select(type == "object" and .kind == "summary")' <"$1" | tail -n 1)"
+  printf '%s' "${summary:-"{}"}"
+}
 
 # plant_bare_tenant <var>: a tenant row with no package content, as the superuser, removed on
 # exit by lib.sh. It fills the columns spec 03 adds to `tenant` (name, edition) when present.
@@ -179,22 +211,32 @@ if [[ -z "$MIGRATE_CMD" ]]; then
 else
   plant_bare_tenant FIXTURE
   name="the migrate report names each tenant"
-  rc="$(run_migrate "$WORK/migrate-1.log")"
-  report_items "$WORK/migrate-1.log" >"$WORK/report-1.jsonl" || true
-  items="$(wc -l <"$WORK/report-1.jsonl")"
-  failed="$(jq -r 'select(.action == "FAILED") | "\(.tenant // .resource // "-") \(.collection // "-") \(.naturalKey // "-")"' "$WORK/report-1.jsonl")"
-  fixture_actions="$(jq -r --arg t "$FIXTURE" 'select(.tenant == $t) | .action' "$WORK/report-1.jsonl" | sort | uniq -c | tr -s ' \n' ' ')"
-  fixture_records="$(jq -r --arg t "$FIXTURE" 'select(.tenant == $t and .action == "CREATE") | .collection' "$WORK/report-1.jsonl" | sort -u | tr '\n' ' ')"
-  named="$(jq -r 'select(has("tenant")) | .tenant' "$WORK/report-1.jsonl" | sort -u)"
+  rc="$(run_migrate migrate-1)"
+  problems="$(report_problems "$WORK/migrate-1.out")"
+  report_items "$WORK/migrate-1.out" >"$WORK/items-1.jsonl" || true
+  summary="$(report_summary "$WORK/migrate-1.out")"
+  items="$(wc -l <"$WORK/items-1.jsonl")"
+  failed="$(jq -r 'select(.action == "FAILED") | "\(.tenant // .resource // "-") \(.collection // "-") \(.naturalKey // "-")"' "$WORK/items-1.jsonl")"
+  fixture_actions="$(jq -r --arg t "$FIXTURE" 'select(.tenant == $t) | .action' "$WORK/items-1.jsonl" | sort | uniq -c | tr -s ' \n' ' ')"
+  fixture_records="$(jq -r --arg t "$FIXTURE" 'select(.tenant == $t and .action == "CREATE") | .collection' "$WORK/items-1.jsonl" | sort -u | tr '\n' ' ')"
+  named="$(jq -r 'select(has("tenant")) | .tenant' "$WORK/items-1.jsonl" | sort -u)"
+  installed="$(jq -r '.tenants.installed // 0' <<<"$summary")"
+  tenants_failed="$(jq -r '.tenants.failed // 0' <<<"$summary")"
   unknown=""
   if [[ -n "$named" ]]; then
     unknown="$(admin_sql "SELECT coalesce(string_agg(n, ' '), '') FROM unnest(ARRAY[$(sql_list "${named//$'\n'/,}")]) AS n
                           WHERE NOT EXISTS (SELECT 1 FROM tenant t WHERE t.id::text = n)")"
   fi
+  # C30: the install is recorded, with the hash `package_state` holds for every tenant.
+  recorded="$(admin_sql "SELECT count(*) FROM package_install i
+                         JOIN package_state s ON s.package_key = i.package_key AND s.package_hash = i.package_hash
+                         WHERE i.tenant_id::text = $(sql_lit "$FIXTURE") AND i.package_key = 'core'")"
   if [[ "$rc" != 0 ]]; then
-    fail "$name" "migrate exited $rc: $(tail -n 3 "$WORK/migrate-1.log" | tr '\n' '|')"
+    fail "$name" "migrate exited $rc: $(tail -n 3 "$WORK/migrate-1.err" | tr '\n' '|')"
+  elif [[ -n "$problems" ]]; then
+    fail "$name" "report format: $(one_line "$problems")"
   elif ((items == 0)); then
-    fail "$name" "no report line (a JSON object with an action) in the migrate output"
+    fail "$name" "no item line in the report"
   elif [[ -n "$failed" ]]; then
     fail "$name" "FAILED items: $(one_line "$failed")"
   elif [[ -z "$fixture_actions" ]]; then
@@ -205,8 +247,12 @@ else
     fail "$name" "the bare tenant's items lack field-types or profiles records: $fixture_records"
   elif [[ -n "$unknown" ]]; then
     fail "$name" "lines name tenants that do not exist: $unknown"
+  elif ((installed < 1 || tenants_failed != 0)); then
+    fail "$name" "summary tenants: $(jq -c '.tenants' <<<"$summary")"
+  elif [[ "$recorded" != 1 ]]; then
+    fail "$name" "the bare tenant has no package_install row for core with package_state's hash"
   else
-    pass "$name" "$items items; tenants named: $(wc -l <<<"$named")"
+    pass "$name" "$items items; tenants named: $(wc -l <<<"$named"); summary tenants: $(jq -c '.tenants' <<<"$summary")"
   fi
 fi
 
@@ -306,7 +352,7 @@ else
     ORDER BY 1 LIMIT 20" "$PROFILES_DETAIL"
 fi
 
-# --- second migrate: keeps every id, writes nothing, reads only the install state -----------
+# --- second migrate: keeps every id, writes nothing, reports nothing ------------------------
 
 # Every definition row and field type, with its id.
 ids_snapshot() {
@@ -333,44 +379,31 @@ writes_snapshot() {
   for t in collection field field_type profile; do
     parts+=("SELECT '$t updated ' || coalesce(max(updated_at)::text, '-') FROM $t")
   done
-  for t in package_install package_state package_platform_resource package_resource; do
+  # The install state, by the spec's column names (Tables).
+  parts+=("SELECT 'package_install ' || count(*) || ' ' || md5(coalesce(string_agg(concat_ws('|', id, tenant_id, package_key, version, package_hash, installed_at), ',' ORDER BY tenant_id, package_key), '')) FROM package_install")
+  parts+=("SELECT 'package_state ' || count(*) || ' ' || md5(coalesce(string_agg(concat_ws('|', id, package_key, version, package_hash, installed_at), ',' ORDER BY package_key), '')) FROM package_state")
+  for t in package_platform_resource package_resource; do
     parts+=("SELECT '$t ' || count(*) || ' ' || md5(coalesce(string_agg(x::text, ',' ORDER BY x::text), '')) FROM $t x")
   done
   local IFS=$'\n'
   admin_sql "SELECT x FROM ($(sed 's/$/ UNION ALL/; $ s/ UNION ALL$//' <<<"${parts[*]}")) s(x) ORDER BY x"
 }
 
-# Reads of the tenant content tables by anyone: sequential plus index scans.
-scans_snapshot() {
-  admin_sql "SELECT relname || ' ' || (coalesce(seq_scan, 0) + coalesce(idx_scan, 0))
-             FROM pg_stat_user_tables
-             WHERE schemaname = 'public'
-               AND relname IN ('collection', 'field', 'field_type', 'profile', 'platform_user',
-                               'package_resource', 'record_version')
-             ORDER BY relname"
-}
-
 if [[ -z "$MIGRATE_CMD" ]]; then
   skip "a second migrate keeps every id" "needs MIGRATE_CMD"
   skip "a second migrate writes nothing" "needs MIGRATE_CMD"
-  skip "a second migrate reads only package_install" "needs MIGRATE_CMD"
+  skip "a second migrate reports nothing" "needs MIGRATE_CMD"
 else
   ids_before="$(ids_snapshot)"
   writes_before="$(writes_snapshot)"
-  # Statistics of a session are flushed when its backend exits: let the probe's own reads land.
-  sleep 2
-  scans_before="$(scans_snapshot)"
-  rc="$(run_migrate "$WORK/migrate-2.log")"
-  sleep 2
-  scans_after="$(scans_snapshot)"
+  rc="$(run_migrate migrate-2)"
   ids_after="$(ids_snapshot)"
   writes_after="$(writes_snapshot)"
-  report_items "$WORK/migrate-2.log" >"$WORK/report-2.jsonl" || true
 
   if [[ "$rc" != 0 ]]; then
     for name in "a second migrate keeps every id" "a second migrate writes nothing" \
-                "a second migrate reads only package_install"; do
-      fail "$name" "second migrate exited $rc: $(tail -n 3 "$WORK/migrate-2.log" | tr '\n' '|')"
+                "a second migrate reports nothing"; do
+      fail "$name" "second migrate exited $rc: $(tail -n 3 "$WORK/migrate-2.err" | tr '\n' '|')"
     done
   else
     name="a second migrate keeps every id"
@@ -388,25 +421,27 @@ else
       fail "$name" "moved: $(one_line "$(diff <(echo "$writes_before") <(echo "$writes_after") | grep '^[<>]' || true)")"
     fi
 
-    name="a second migrate reads only package_install"
-    tenant_lines="$(jq -r 'select(has("tenant")) | "\(.tenant) \(.collection // "-") \(.action)"' "$WORK/report-2.jsonl")"
-    not_keep="$(jq -r 'select(.action != "KEEP") | "\(.resource // .collection // "-") \(.naturalKey // "-") \(.action)"' "$WORK/report-2.jsonl")"
-    scans_moved=""
-    scan_note=""
-    if [[ "$SCAN_CHECK" != 0 ]]; then
-      scan_note=", no scan of tenant content tables"
-      scans_moved="$(awk 'NR == FNR { before[$1] = $2; next }
-                          ($1 in before) && before[$1] != $2 { printf "%s +%d ", $1, $2 - before[$1] }' \
-                       <(echo "$scans_before") <(echo "$scans_after"))"
-    fi
-    if [[ -n "$tenant_lines" ]]; then
-      fail "$name" "report names tenants: $(one_line "$tenant_lines")"
-    elif [[ -n "$not_keep" ]]; then
-      fail "$name" "platform items other than KEEP: $(one_line "$not_keep")"
-    elif [[ -n "$scans_moved" ]]; then
-      fail "$name" "tenant content tables were read: $scans_moved(another reader on the stack? SCAN_CHECK=0 leaves this out)"
+    # An empty item list, and a summary of zeros: every action count, and the installed and
+    # failed tenant counts. Every tenant not DECOMMISSIONED is skipped as current.
+    name="a second migrate reports nothing"
+    problems="$(report_problems "$WORK/migrate-2.out")"
+    report_items "$WORK/migrate-2.out" >"$WORK/items-2.jsonl" || true
+    summary="$(report_summary "$WORK/migrate-2.out")"
+    nonzero="$(jq -r '[(.actions // {} | to_entries[] | select(.value != 0) | "\(.key) \(.value)"),
+                       (.tenants // {} | to_entries[] | select(.key != "skipped" and .value != 0)
+                        | "tenants.\(.key) \(.value)")] | join(", ")' <<<"$summary")"
+    skipped="$(jq -r '.tenants.skipped // 0' <<<"$summary")"
+    live="$(admin_sql "SELECT count(*) FROM tenant WHERE $LIVE")"
+    if [[ -n "$problems" ]]; then
+      fail "$name" "report format: $(one_line "$problems")"
+    elif [[ -s "$WORK/items-2.jsonl" ]]; then
+      fail "$name" "item lines: $(one_line "$(head -n 5 "$WORK/items-2.jsonl")")"
+    elif [[ -n "$nonzero" ]]; then
+      fail "$name" "summary counts other than zero: $nonzero"
+    elif [[ "$skipped" != "$live" ]]; then
+      fail "$name" "summary skips $skipped tenants; $live are not DECOMMISSIONED"
     else
-      pass "$name" "no tenant item$scan_note"
+      pass "$name" "no item line; $skipped tenants skipped"
     fi
   fi
 fi
