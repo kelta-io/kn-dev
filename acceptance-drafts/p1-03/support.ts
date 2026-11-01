@@ -4,29 +4,23 @@
  *
  * Status: not yet run.
  *
+ * The same helpers serve the `@contract` draft (`api/`), which runs on today's Kelta and on
+ * Kelta Next, and the Kelta Next suites (`kn/api/`, `metadata-contract/`), which run on Kelta
+ * Next only. Nothing here branches on the stack. When a draft lands in kn-acceptance it uses
+ * that suite's own support instead (README.md → Landing).
+ *
  * Environment:
  *   API_BASE_URL        required. Base URL up to, not including, "/api", for tenant A. Through
- *                       the gateway that is "<gateway>/<tenant slug>".
+ *                       the gateway or edge that is "<host>/<tenant slug>".
  *   API_TOKEN           required. Bearer token (access token or PAT) of a tenant A admin.
  *   TENANT_B_BASE_URL   optional. Same for a second tenant B; the cross-tenant cases skip
  *   TENANT_B_TOKEN      without both.
- *   STACK               "today" (default) or "kn". "kn" runs the new-stack-only cases.
- *   SHOW_TODAY          optional. "1" runs the new-stack-only cases on today's stack as well,
- *                       so their expected failures show. Never set it in CI.
- *   READY_TIMEOUT_MS    optional. How long to wait for a new field or table to be usable
- *                       (default 30000).
+ *   READY_TIMEOUT_MS    optional. How long to wait for a new collection or field to be usable
+ *                       (default 60000).
  */
 import { expect, type APIRequestContext } from '@playwright/test';
 
-export const STACK: 'today' | 'kn' = process.env.STACK === 'kn' ? 'kn' : 'today';
-export const SHOW_TODAY = process.env.SHOW_TODAY === '1';
-export const READY_TIMEOUT_MS = Number(process.env.READY_TIMEOUT_MS ?? '30000');
-
-/** True when a new-stack-only case should run. */
-export const RUN_KN_ONLY = STACK === 'kn' || SHOW_TODAY;
-
-/** The system tenant that owns system definition rows (spec R33). */
-export const SYSTEM_TENANT_ID = '00000000-0000-0000-0000-000000000001';
+export const READY_TIMEOUT_MS = Number(process.env.READY_TIMEOUT_MS ?? '60000');
 
 export interface Client {
   readonly label: string;
@@ -65,35 +59,17 @@ export function listFromEnv(name: string, fallback: readonly string[]): string[]
     .filter((item) => item !== '');
 }
 
-/** Today's 95 system collections (spec Appendix A, rows 0–94). */
-export const TODAY_SYSTEM_COLLECTIONS: readonly string[] = [
-  'tenants', 'users', 'profiles', 'collections', 'fields', 'user-groups', 'group-memberships',
-  'profile-system-permissions', 'profile-object-permissions', 'profile-field-permissions',
-  'delegated-admin-scopes', 'page-layouts', 'layout-sections', 'layout-fields',
-  'layout-related-lists', 'layout-assignments', 'layout-rules', 'list-views',
-  'user-ui-preferences', 'ui-pages', 'ui-menus', 'ui-menu-items', 'ui-translations',
-  'global-picklists', 'picklist-values', 'picklist-dependencies', 'record-types',
-  'record-type-picklists', 'validation-rules', 'record-scripts', 'record-shares',
-  'quick-actions', 'scripts', 'script-triggers', 'flows', 'approval-processes', 'approval-steps',
-  'approval-instances', 'approval-step-instances', 'scheduled-jobs', 'email-templates',
-  'campaigns', 'campaign-recipients', 'email-suppressions', 'chat-queues', 'chat-conversations',
-  'chat-messages', 'chat-participants', 'mailboxes', 'mailbox-access', 'mailbox-threads',
-  'mailbox-messages', 'mailbox-attachments', 'mailbox-inbound-events', 'mailbox-templates',
-  'telehealth-availability', 'telehealth-appointments', 'video-sessions', 'telehealth-archives',
-  'watch-targets', 'watches', 'analytics-events', 'wins', 'seo-pages', 'connected-apps',
-  'connected-app-tokens', 'oidc-providers', 'saml-providers', 'credentials',
-  'credential-oauth-tokens', 'api-specs', 'api-operations', 'reports', 'report-folders',
-  'dashboards', 'dashboard-components', 'notes', 'attachments', 'bulk-jobs', 'packages',
-  'package-items', 'migration-runs', 'security-audit-logs', 'setup-audit-entries',
-  'field-history', 'record-versions', 'script-execution-logs', 'flow-executions',
-  'job-execution-logs', 'bulk-job-results', 'email-logs', 'login-history',
-  'collection-versions', 'field-versions', 'migration-steps',
+/** The six kernel collections (spec Terms). */
+export const KERNEL_COLLECTIONS: readonly string[] = [
+  'tenants', 'users', 'profiles', 'collections', 'fields', 'field-types',
 ];
 
-/** What kn serves at the Phase 1 gate: the kernel plus the Phase 1 core-package files (spec Q2). */
+/**
+ * What Kelta Next serves at the Phase 1 gate: the kernel plus the Phase 1 core-package files,
+ * which ship with slice 07 (spec Q2).
+ */
 export const KN_PHASE1_COLLECTIONS: readonly string[] = [
-  'tenants', 'users', 'profiles', 'collections', 'fields', 'field-types',
-  'migration-runs', 'migration-steps',
+  ...KERNEL_COLLECTIONS, 'migration-runs', 'migration-steps',
 ];
 
 /** The Phase 1 basic field types (spec Terms, Q5). */
@@ -101,6 +77,11 @@ export const BASIC_FIELD_TYPES: readonly string[] = [
   'STRING', 'TEXT', 'INTEGER', 'LONG', 'DOUBLE', 'BOOLEAN', 'DATE', 'DATETIME', 'JSON',
   'LOOKUP', 'MASTER_DETAIL',
 ];
+
+/** A canonical UUID that names no record (UUIDv7 shape). */
+export const UNKNOWN_ID = '01900000-0000-7000-8000-000000000000';
+
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface ApiResult {
   readonly status: number;
@@ -194,89 +175,156 @@ export function errorAt(result: ApiResult, field: string, code: string): ApiErro
   return match as ApiError;
 }
 
+/** A name no other run uses: `<prefix>_<time>_<random>`, lower-case letters, digits and `_`. */
 export function uniqueName(prefix: string): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Creates a user collection (a record of the `collections` system collection). */
-export async function createCollection(
-  request: APIRequestContext,
-  client: Client,
-  attributes: Record<string, unknown> = {},
-): Promise<Resource> {
-  const name = uniqueName('acc_p103');
-  const result = await call(request, client, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, active: true, ...attributes } },
-  });
-  expect(result.status, JSON.stringify(result.body)).toBe(201);
-  return resourceOf(result);
+/** Calls `check` every 250 ms until it returns true or READY_TIMEOUT_MS passes. */
+export async function eventually(what: string, check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (!(await check())) {
+    if (Date.now() > deadline) {
+      throw new Error(`${what}: not within ${READY_TIMEOUT_MS} ms`);
+    }
+    await sleep(250);
+  }
 }
 
-export async function deleteCollection(request: APIRequestContext, client: Client, id: string): Promise<void> {
-  await call(request, client, 'DELETE', `/api/collections/${id}`);
+// ------------------------------------------------------------------ User-collection fixtures
+//
+// Fixtures, not contract (spec §6): a user collection and its fields are made through the
+// `collections` and `fields` admin API, with the shapes kn-acceptance's `api/support/
+// collections.ts` and `errors-support.ts` use and that pass on today's Kelta: POST /api/fields
+// with `collectionId`, a LOOKUP's target as the `referenceCollectionId` relationship, and
+// DELETE with `?force=true`. Kelta Next keeps both kernel collections field for field (spec 03
+// kernel contract); if slice 07 changes their admin API, only this block changes.
+
+/** A field to create: POST /api/fields attributes, plus its JSON:API relationships if any. */
+export interface FieldInput {
+  readonly name: string;
+  readonly type: string;
+  readonly relationships?: Record<string, unknown>;
+  readonly [attribute: string]: unknown;
+}
+
+export interface UserCollection {
+  readonly id: string;
+  readonly name: string;
+  /** Field name to field id. */
+  readonly fieldIds: Record<string, string>;
+  /** The `collections` record as the create answered it. */
+  readonly record: Resource;
+}
+
+/** A LOOKUP field's relationship to the collection it references. */
+export function lookupTo(collectionId: string): Record<string, unknown> {
+  return { referenceCollectionId: { data: { type: 'collections', id: collectionId } } };
+}
+
+function schemaFields(result: ApiResult): Array<{ name: string; type: string }> {
+  const fields = result.body.fields ?? (isRecord(result.body.data) ? result.body.data.fields : undefined);
+  return Array.isArray(fields)
+    ? fields.filter(isRecord).map((field) => ({ name: String(field.name), type: String(field.type) }))
+    : [];
+}
+
+/** GET /api/collections/{name}/schema: field name to type. Empty when the schema is not served. */
+export async function schemaTypes(
+  request: APIRequestContext,
+  client: Client,
+  collection: string,
+): Promise<Map<string, string>> {
+  const schema = await call(request, client, 'GET', `/api/collections/${collection}/schema`);
+  expect(schema.status, JSON.stringify(schema.body)).toBe(200);
+  return new Map(schemaFields(schema).map((field) => [field.name, field.type]));
 }
 
 /**
- * Adds a field and waits until two reads in a row show it, because a field add reaches the
- * other replicas asynchronously (spec R25).
+ * Creates a user collection with `fields`, then waits until its record route answers and its
+ * schema lists every field, because a new collection or field reaches the other replicas
+ * asynchronously (spec R25).
  */
-export async function addField(
+export async function createUserCollection(
   request: APIRequestContext,
   client: Client,
-  collectionId: string,
-  attributes: Record<string, unknown>,
-): Promise<Resource> {
-  const result = await call(request, client, 'POST', `/api/collections/${collectionId}/fields`, {
-    data: { type: 'fields', attributes },
+  fields: readonly FieldInput[] = [],
+  attributes: Record<string, unknown> = {},
+): Promise<UserCollection> {
+  const name = uniqueName('acc_p103');
+  const created = await call(request, client, 'POST', '/api/collections', {
+    data: {
+      type: 'collections',
+      attributes: { name, displayName: `Acc ${name}`, tenantScoped: true, ...attributes },
+    },
   });
-  expect(result.status, JSON.stringify(result.body)).toBe(201);
-  const field = resourceOf(result);
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  let seen = 0;
-  while (Date.now() < deadline && seen < 2) {
-    const read = await call(request, client, 'GET', `/api/collections/${collectionId}?include=fields`);
-    const included = Array.isArray(read.body.included) ? read.body.included.filter(isRecord) : [];
-    const present = included.some(
-      (item) => item.type === 'fields' && isRecord(item.attributes) && item.attributes.name === attributes.name,
-    );
-    seen = present ? seen + 1 : 0;
-    if (seen < 2) {
-      await sleep(250);
+  expect(created.status, `create collection ${name}: ${JSON.stringify(created.body)}`).toBe(201);
+  const record = resourceOf(created);
+  const fieldIds: Record<string, string> = {};
+  for (const { relationships, ...fieldAttributes } of fields) {
+    const data: Record<string, unknown> = {
+      type: 'fields',
+      attributes: { collectionId: record.id, displayName: fieldAttributes.name, ...fieldAttributes },
+    };
+    if (relationships !== undefined) {
+      data.relationships = relationships;
     }
+    const added = await call(request, client, 'POST', '/api/fields', { data });
+    expect(added.status, `create field ${fieldAttributes.name}: ${JSON.stringify(added.body)}`).toBe(201);
+    fieldIds[fieldAttributes.name] = resourceOf(added).id;
   }
-  expect(seen, `field ${String(attributes.name)} visible`).toBeGreaterThanOrEqual(2);
-  return field;
+  await eventually(`record route /api/${name}`, async () => {
+    return (await call(request, client, 'GET', `/api/${name}?page[size]=1`)).status === 200;
+  });
+  if (fields.length > 0) {
+    await eventually(`schema of ${name} lists ${fields.map((field) => field.name).join(', ')}`, async () => {
+      const schema = await call(request, client, 'GET', `/api/collections/${name}/schema`);
+      const listed = schemaFields(schema).map((field) => field.name);
+      return schema.status === 200 && fields.every((field) => listed.includes(field.name));
+    });
+  }
+  return { id: record.id, name, fieldIds, record };
 }
 
-/** Creates a record, retrying while the collection's table is not yet routable (404). */
-export async function postRecord(
+/** Deletes a user collection with its table; any status is accepted (cleanup). */
+export async function deleteCollection(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
+  return call(request, client, 'DELETE', `/api/collections/${id}?force=true`);
+}
+
+/** POST /api/{collection} with JSON:API attributes. */
+export function postRecord(
   request: APIRequestContext,
   client: Client,
   collection: string,
   attributes: Record<string, unknown>,
 ): Promise<ApiResult> {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  let result = await call(request, client, 'POST', `/api/${collection}`, { data: { type: collection, attributes } });
-  while (result.status === 404 && Date.now() < deadline) {
-    await sleep(500);
-    result = await call(request, client, 'POST', `/api/${collection}`, { data: { type: collection, attributes } });
-  }
-  return result;
+  return call(request, client, 'POST', `/api/${collection}`, { data: { type: collection, attributes } });
 }
 
-/** The id of the system definition row for a system collection, read through the API. */
-export async function definitionRowId(
+// ------------------------------------------------------------------ System collections
+
+/** The id of the caller's tenant: the one row `/api/tenants` serves (spec R20). */
+export async function ownTenantId(request: APIRequestContext, client: Client): Promise<string> {
+  const result = await call(request, client, 'GET', '/api/tenants');
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  const rows = resourcesOf(result);
+  expect(rows, `tenant ${client.label} reads exactly its own tenant row`).toHaveLength(1);
+  return rows[0].id;
+}
+
+/** The caller's tenant's own definition row of a system collection, read through the API. */
+export async function definitionRow(
   request: APIRequestContext,
   client: Client,
   name: string,
-): Promise<string> {
+): Promise<Resource> {
   const result = await call(request, client, 'GET', `/api/collections?filter[name][eq]=${encodeURIComponent(name)}`);
   expect(result.status, JSON.stringify(result.body)).toBe(200);
-  const row = resourcesOf(result).find((item) => item.attributes.systemCollection === true);
-  expect(row, `system definition row for ${name}`).toBeDefined();
-  return (row as Resource).id;
+  const rows = resourcesOf(result).filter((item) => item.attributes.systemCollection === true);
+  expect(rows, `tenant ${client.label} has one definition row for ${name}`).toHaveLength(1);
+  return rows[0];
 }
