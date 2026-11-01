@@ -1589,12 +1589,38 @@ Follow-ups:
 - kn-core: `kn outbox dead` names no schema yet: kn-identity's dead rows
   (`identity.outbox_dead`) are reached through `kn_outbox::dead::*_in` until kn-core's
   `OutboxCommand`, which `kn` embeds, gains a `--schema` option.
-- The Kelta Next suites (kn-acceptance `kn/identity/`, `KN_SLICES` with `09b`) need their
+- ~~The Kelta Next suites (kn-acceptance `kn/identity/`, `KN_SLICES` with `09b`) need their
   refresh client, a body-refresh test client in `identity.clients` (that README's Fixtures),
   which can be written once kn-core installs kn-identity's setting definitions (kn-core#20). Their
   first run on the test stack of kelta-io/kn-dev#72 (kelta-io/kn-acceptance#20): 10
   passed, 19 failed, 13 skipped; 18 failures are that missing client, one the CORS preflight
-  below.
+  below.~~ Done in kelta-io/kn-acceptance#22: `kn/platform/identity-refresh-client.sh` signs the
+  stack's platform admin in with the CLI client, adds a copy of the SPA's entry with
+  `refreshTokens: true`, `refreshTokenCookie: false` and `postLogoutRedirectRule:
+  redirect-origin` through core's settings API (`PUT /api/admin/settings/identity.clients/platform`),
+  and prints `OIDC_REFRESH_CLIENT_ID` and `OIDC_REFRESH_REDIRECT_URI`. No client is seeded or
+  coded for the suites. Run on a fresh test stack (kn-identity `v0.2.0`): 28 passed, 1 failed (the
+  CORS preflight below), 19 skipped (8 need `API_TOKEN`, 6 are `09b-p4`, one each slice 10's
+  edge view, `FORCED_*`, `FORCED_LOCKOUT_*`, `PLATFORM_TOKEN`, `TENANT_B_*`).
+- **kn-core and kn-sdk-rust (stack finding, 2026-11-01): kn-identity can miss a platform
+  settings write until the next one.** kn-identity's config handler (`kn_settings` `apply`)
+  re-reads core's `GET /internal/settings/layers`, and core answers the platform layers from its
+  in-memory registry (no database read), which its own handler updates. Nothing orders the two:
+  on kn-dev's stack (all-in-one `kn`, kn-core `v0.14.1`, kn-sdk-rust `v0.11.3`) kn-identity
+  receives the `KN_CONFIG` event and reads the layers before core's echo has applied the write,
+  then skips core's later copy of the same event, so it keeps the old value. 8 of 9 client
+  additions reached kn-identity only at the next platform write; core's layers listed the client
+  while kn-identity's authorize answered `400`. Spec 09a C15's case
+  (`oidc.spec.ts › a client added to the setting works without a restart`) fails on it, also with
+  a 15 s window. A split install has the same race between pods (an identity or edge pod can
+  read a core pod that has not applied the event yet). Recommendation: core answers the platform
+  layers from the database. The event is published only after the commit (outbox), so a reader
+  that reacts to it reads the write, in every topology; the registry stays for core's own reads,
+  and rule 3 holds (each consumer still changes its registry only in its handler). The other
+  sound fix, a platform revision in the layers answer that the consumer waits for, needs a
+  revision in the event and a retry loop in every consumer. Until it lands,
+  `identity-refresh-client.sh` writes the value a second time when kn-identity has not accepted
+  the client after 5 s, and logs it.
 - kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
   password change.
 - **P4 (Craig, 2026-11-01): sign-out confirmation.** OIDF's `oidcc-rp-initiated-logout-no-params`
