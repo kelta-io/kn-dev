@@ -110,6 +110,15 @@ and metrics. Full library list: `ROADMAP.md` → Library picks.
 - Before pushing a follow-up commit, check the PR is still open: a push after a squash-merge
   never reaches `main`.
 
+## All-in-one binary (`kn/`)
+
+`kn/` is the cargo package of the all-in-one `kn` binary (spec p1/01): every service in one
+process for dev, CI and small installs. It wires the same `service()` values as the split
+binaries; `kn::services()` is the only list, and a test asserts it equals the union of
+`kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. Dependencies are
+pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
+with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust and kn-core).
+
 ## Cross-repo discipline
 
 Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The

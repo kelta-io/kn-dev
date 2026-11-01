@@ -15,6 +15,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`CLAUDE.md`](CLAUDE.md) | Agent guide for every `kn-*` repo: operating procedure, critical rules, pitfalls |
 | [`inventory/`](inventory/) | Feature inventory: one row per feature of today's Kelta, generated from its code |
 | [`specs/`](specs/) | Slice specs, one per slice, written just before the slice is built |
+| [`kn/`](kn/) | The all-in-one `kn` binary: every service in one process (dev, CI, small installs) |
 
 ## Status
 
