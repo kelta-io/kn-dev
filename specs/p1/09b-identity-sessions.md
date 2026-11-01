@@ -1,7 +1,7 @@
 # P1.09b — Identity sessions: refresh rotation, sign-out and revocation, password change
 
 > **Status:** ✅ Built (2026-11-01). kelta-io/kn-identity#7 merged after Craig's review (8ea0a23, tagged `v0.2.0`); every PR it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`), kelta-io/kn-acceptance#18. `kn` serves kn-identity `v0.2.0` from kelta-io/kn-dev#72 (C10, C18, X10; §9). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
-> **Follow-up (Craig, 2026-11-01):** P4, the sign-out confirmation (C20): 🔵 Building in kn-identity; the rest of the slice is unchanged.
+> **Follow-up (Craig, 2026-11-01):** P4, the sign-out confirmation (C20): 🟣 In review. kelta-io/kn-identity#9 waits for Craig's review (security path, no auto-merge); kelta-io/kn-protocol#20 is merged; kelta-io/kn-acceptance#21 auto-merges. §9 items 16–24 record what the build decided. The rest of the slice is unchanged.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It builds on spec 09a as reviewed (#42, 🟡 Spec reviewed) and carries spec 06's
 > review decisions that bind 09b (R17, findings 1 and 23). Where this spec changes 09a or another
@@ -1470,6 +1470,16 @@ What was built:
   who is not the platform admin. `kn/identity/README.md` → Fixtures uses it, and 09a's
   `oidc.spec.ts › discovery advertises exactly what is served` accepts 09b's additions (X9) when
   `KN_SLICES` lists `09b`. The Kelta Next suites' first run is in Follow-ups.
+- (P4, C20) kelta-io/kn-identity#9 (open; Craig's review, never auto-merged; version `0.3.0`):
+  the sign-out confirmation. End-session without a hint asks; `POST I/connect/logout/confirm`
+  spends the `l.` ticket and ends the browser's own session through End-session's effect
+  (`logout::end`, the revoke procedure, the KV purge under the user lock). Tests: C20's four
+  kn-identity rows and the secrets test; the route-table snapshot, `docs/asvs.json` (V10.6.2,
+  V3.5.1, V3.4.6, V7.4.1), `.claude/docs/` and the conformance expectations change with it.
+- (P4) kelta-io/kn-protocol#20 (merged): `oidc.yaml`'s `id_token_hint` is optional, the
+  confirmation answer, and `/{slug}/connect/logout/confirm` (not external contract).
+- (P4) kelta-io/kn-acceptance#21 (auto-merge): C20's six cases in `kn/identity/sign-out.spec.ts`,
+  gated on `KN_SLICES` listing `09b-p4`; R10's case leaves `@contract` (item 23).
 
 Where the build differs from the text above:
 
@@ -1532,6 +1542,43 @@ Where the build differs from the text above:
     distroless image runs as `nonroot`, and the link lives only until `down`. The setup step
     copies it out with `docker compose … cp` and posts the claim form as the page does (the
     token from the fragment), without a browser.
+16. **(P4) The confirmation's `form-action` adds the post-logout URI's origin** when the
+    request has one: `'self' <origin>`. Chromium checks `form-action` on the redirect that
+    answers a form post (finding 15), so `'self'` alone would block the return to the client.
+    Without a post-logout URI it is `'self'`.
+17. **(P4) Confirm errors are two fixed texts**, both `400` error pages that spend nothing: "The
+    sign-out request expired or is not valid." (an unknown, used or expired ticket, an empty or
+    repeated `logout_request`, another tenant's ticket) and "This sign-out request belongs to
+    another browser." (a binding mismatch, a cross-site post included). Without a hint, a
+    post-logout URI without `client_id` answers "A post-logout redirect URI without an
+    id_token_hint needs a client_id."
+18. **(P4) A KV failure while the page stores its ticket** answers `503` with End-session's
+    "Sign-out did not finish. Try again." page, not the sign-in pages' "unavailable" page. A
+    value over the bucket's size limit is a `400` error page.
+19. **(P4) Cookies on the page**: a browser without a parseable session cookie gets a new
+    anonymous id (as 09a's sign-in form); an existing anonymous id is kept and re-set for the
+    ticket's TTL; a session cookie is left alone. An empty `id_token_hint` counts as missing.
+20. **(P4) The confirm effect is `logout::end` with no hint `sid`**: the cookie session's user
+    and `sid` only, so another session of the same user is never ended. An anonymous cookie ends
+    nothing and still writes `end_session.completed` with `confirmed=true`, no user and 0 grants.
+    The hint path now logs `confirmed=false`.
+21. **(P4) Tests**: two test helpers, `Harness::call_with` (a call with headers) and
+    `MemoryKv::set_failing_session_purges` (a purge failure in `KN_IDENTITY_SESSIONS` only, so
+    the 503 case shows the ticket is spent while nothing ended). §6's
+    `identity_secrets::tests::new_route_bodies_are_not_logged` is
+    `it::secrets::new_route_bodies_are_not_logged` (item 11).
+22. **(P4) kn-acceptance gate id `09b-p4`**: the C20 cases skip until `KN_SLICES` lists it, so a
+    stack whose `kn` still pins kn-identity `v0.2.0` keeps running the rest of 09b.
+23. **(P4) The R10 case stays in `api/oidc-sessions.spec.ts`**, in its own describe "OIDC
+    end-session on today's Kelta" without `@contract` (the reference-only idiom of the apps-me
+    case); its body is unchanged. 109 `@contract` cases remain.
+24. **(P4) OIDF `-no-id-token-hint` still ends on the error page**: the suite sends a
+    post-logout URI without a hint or `client_id`, which the confirmation's checks refuse.
+    Local run of the RP-Initiated Logout plan (suite 5.3.4, kn-identity#9): 11 modules, 0
+    FAILURE, 0 WARNING; PASSED 3, REVIEW 8. `oidcc-rp-initiated-logout-no-params` and
+    `-only-state` are FINISHED, REVIEW: the browser confirms on "Do you want to sign out?", and
+    `ExpectSuccessfulLogoutPage` matches "You are signed out." (screenshot for certification
+    only).
 
 Follow-ups:
 
@@ -1554,4 +1601,8 @@ Follow-ups:
   and `-only-state` ended on REVIEW because end-session without `id_token_hint` answered the
   "Sign-out error" page (R10). Craig chose the confirmation RP-Initiated Logout §2 asks for
   (End-session → Sign-out confirmation, C20): a kn-identity PR (Craig's review) and the
-  kn-acceptance cases of §6's C20 row, with the R10 case no longer `@contract`.
+  kn-acceptance cases of §6's C20 row, with the R10 case no longer `@contract`. Built in
+  kelta-io/kn-identity#9 (waiting for Craig's review), kelta-io/kn-protocol#20 and
+  kelta-io/kn-acceptance#21 (items 16–24). Left: once #9 merges and is tagged, `kn` pins it and
+  the C20 cases run with `KN_SLICES` listing `09b-p4` (they also need the refresh client
+  above).
