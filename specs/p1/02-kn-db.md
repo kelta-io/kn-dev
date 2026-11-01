@@ -292,7 +292,7 @@ built until a tenant needs them. This closes the first draft's Q3 (in-place owne
 Q12 (`varchar(36)` ids). The first draft's Q2, Q5–Q7 and Q13 carry over below unchanged.
 
 **Accepted 2026-11-01:** Craig accepted every recommendation below (Q1–Q16) as written. The
-Q14 fix in today's Kelta runs in its own session; Q13's inventory edits landed with the review;
+Q14 fix was already on today's main (kelta-io/kelta#2118); Q13's inventory edits landed with the review;
 Q15's rewrite of the acceptance drafts and Q16's revisions of specs 03–05 follow in their own
 PRs.
 
@@ -354,7 +354,9 @@ PRs.
   (`MIG/V222__module_event_dead_letter.sql:40-52`) let a pinned role that has `SELECT` there set
   the binding to `''` and read every tenant. *Recommendation:* fix it upstream now, with
   `RowLevelSecurityIntegrationTest` extended to every policy. The frozen `platform_instance` id
-  matters only for new installs of today's Kelta; leave it.
+  matters only for new installs of today's Kelta; leave it. *Done before the review:*
+  kelta-io/kelta#2118 (`V224__rls_pin_late_policies.sql`, merged 2026-10-31, after the reference
+  SHA) re-pins every policy created after V201 and extends the integration test to every policy.
 - **Q15. Where the tests run.** Nothing here is the external contract (ROADMAP Guiding rule 1),
   so no test is `@contract` and none has to pass on today's Kelta. *Recommendation:* internal
   rules are kn-sdk-rust / kn-core integration tests on `sqlx::test` databases; the SQL probes
