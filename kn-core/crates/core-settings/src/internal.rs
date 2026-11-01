@@ -1,21 +1,33 @@
 //! `GET /internal/settings/layers` (spec p1/04 → Internal layers endpoint, C21; kn-protocol
-//! `openapi/internal/settings.yaml`): the platform layers from the registry (no database read),
-//! and a tenant's layer from its snapshot (loaded in that tenant's own `TenantTx`). Authenticated
-//! with `KN_INTERNAL_TOKEN` before anything else is read.
+//! `openapi/internal/settings.yaml`): the platform layers read in one `PlatformTx`, and a
+//! tenant's layer read in that tenant's own `TenantTx`, both from the database
+//! ([`DbLayers`]), never from core's registry or snapshot cache. Authenticated with
+//! `KN_INTERNAL_TOKEN` before anything else is read.
+//!
+//! A reader reacts to a `ConfigChanged` that the outbox published after the write committed, so
+//! a database read always sees that write, on every core pod and in every topology. Core's own
+//! registry is applied by its own handler for the same event, and nothing orders the two
+//! handlers: answering from the registry handed the reader the old value (spec p1/04 §9). The
+//! registry stays core's own: this endpoint only reads, so rule 3 is untouched.
+
+use std::time::Duration;
 
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use kn_config::Secret;
+use kn_config::{Live, Secret};
 use kn_db::TenantId;
 use kn_service::Routes;
-use kn_settings::{LAYERS_PATH, Settings};
+use kn_settings::{LAYERS_PATH, LayerSource as _, Layers, Registry, SettingsError, TenantSnapshot};
 use uuid::Uuid;
+
+use crate::layers::DbLayers;
 
 /// The handler's state.
 #[derive(Clone)]
 pub struct LayersState {
-    settings: Settings,
+    layers: DbLayers,
+    deadline: Live<Duration>,
     token: Secret<String>,
 }
 
@@ -26,9 +38,14 @@ impl std::fmt::Debug for LayersState {
 }
 
 impl LayersState {
-    /// Serves `settings` to callers that present `token`.
-    pub fn new(settings: Settings, token: Secret<String>) -> Self {
-        Self { settings, token }
+    /// Reads `layers` for callers that present `token`; each read is bounded by `deadline`, read
+    /// at every request (agent guide rule 8).
+    pub fn new(layers: DbLayers, deadline: impl Into<Live<Duration>>, token: Secret<String>) -> Self {
+        Self {
+            layers,
+            deadline: deadline.into(),
+            token,
+        }
     }
 }
 
@@ -59,6 +76,19 @@ fn parse_query(query: Option<&str>) -> Result<(Vec<String>, Option<TenantId>), &
     Ok((prefixes, tenant))
 }
 
+/// The answer under `prefixes`, read from the database. The platform layers pass through a
+/// [`Registry`] and the tenant layer through a [`TenantSnapshot`], as a consumer's would, so the
+/// answer has the shape the registry answered before: undefined keys and unknown tiers dropped,
+/// values in key order.
+async fn read(layers: &DbLayers, prefixes: &[String], tenant: Option<TenantId>) -> Result<Layers, SettingsError> {
+    let mut answer = Registry::from_layers(layers.platform().await?).to_layers(prefixes);
+    if let Some(tenant) = tenant {
+        let layer = layers.tenant(tenant).await?;
+        answer.tenant = Some(TenantSnapshot::new(tenant, layer).to_layer(prefixes));
+    }
+    Ok(answer)
+}
+
 /// `GET /internal/settings/layers`.
 pub async fn layers(State(state): State<LayersState>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     if !kn_service::is_internal_caller(&headers, &state.token) {
@@ -68,20 +98,17 @@ pub async fn layers(State(state): State<LayersState>, headers: HeaderMap, RawQue
         Ok(parsed) => parsed,
         Err(problem) => return (StatusCode::BAD_REQUEST, problem).into_response(),
     };
-    if !state.settings.is_loaded() {
-        return (StatusCode::SERVICE_UNAVAILABLE, "settings not loaded").into_response();
-    }
-    let mut answer = state.settings.registry().to_layers(&prefixes);
-    if let Some(tenant) = tenant {
-        match state.settings.tenant(tenant).await {
-            Ok(view) => answer.tenant = view.snapshot().map(|s| s.to_layer(&prefixes)),
-            Err(error) => {
-                tracing::warn!(%error, %tenant, "load a tenant's settings for the layers endpoint");
-                return (StatusCode::SERVICE_UNAVAILABLE, "tenant settings not available").into_response();
-            }
+    match tokio::time::timeout(state.deadline.get(), read(&state.layers, &prefixes, tenant)).await {
+        Ok(Ok(answer)) => axum::Json(answer).into_response(),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, tenant = ?tenant, "read the settings layers");
+            (StatusCode::SERVICE_UNAVAILABLE, "settings not available").into_response()
+        }
+        Err(_) => {
+            tracing::warn!(tenant = ?tenant, "read the settings layers: past the request deadline");
+            (StatusCode::SERVICE_UNAVAILABLE, "settings read timed out").into_response()
         }
     }
-    axum::Json(answer).into_response()
 }
 
 #[cfg(test)]

@@ -27,6 +27,11 @@ Resolution is `user → profile → tenant → tier → platform → default` (k
   they exist, plus every embedded definition the database lacks.
 - kn-edge and kn-identity read `/internal/settings/layers?prefix=…&tenantId=…` with
   `kn_settings::HttpLayers` and `KN_INTERNAL_TOKEN`; the same resolver runs on both sides.
+  Core answers it from the database (`DbLayers`: the platform layers in a `PlatformTx`, the
+  tenant's in its `TenantTx`), never from its registry or snapshot cache, under the request
+  deadline `api.request-timeout-seconds` (`503` past it). Those readers react to a
+  `ConfigChanged` the outbox sent after the commit, so the database has the write; core's
+  registry may not have applied the same event yet (spec p1/04 §9).
 
 ## Invalidation (agent guide rule 3)
 
@@ -72,13 +77,16 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
 
 Each is a `Live<T>` closure over `settings.platform()`, read at every use: `relay`
 (`events.outbox.relay.*`, `events.outbox.stats-interval-ms`), `broadcast`, `timings`
-(`service.*`), `regex_backtrack_limit`, `max_payload`, `backstop`; the pool's `TxTimeouts` is
+(`service.*`), `regex_backtrack_limit`, `max_payload`, `backstop`, `request_deadline`
+(`api.request-timeout-seconds`, the layers endpoint's bound); the pool's `TxTimeouts` is
 `SettingsTimeouts` (`db.*`). Values that cannot change while running stay bootstrap.
 
 ## Tests
 
 - Unit: `core-settings` (`schema`, `definitions`, `value`, `authz`, `tier`, `seed`).
-- Integration: `kn_core::settings::it` (database, NATS, two core processes, the API over HTTP).
+- Integration: `kn_core::settings::it` (database, NATS, two core processes, the API over HTTP;
+  the layers endpoint beside a core registry that has not applied a write:
+  `internal_layers_answer_a_write_core_has_not_applied`, `consumer_ahead_of_core_keeps_the_write`).
   Its timing tests (`cold_load_p99`, `two_instances_see_write_within_budget`) run with no other
   test beside them (`.config/nextest.toml`).
 - `seed::defaults_match_appendix_a` pins every seeded default to spec Appendix A: a new

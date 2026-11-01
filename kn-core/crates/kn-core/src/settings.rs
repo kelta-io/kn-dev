@@ -45,8 +45,16 @@ pub fn connect(database: &Database, options: DbOptions) -> Result<(Db, Settings,
 /// Settings loaded from `db`'s settings tables, starting from the embedded definitions; a
 /// tenant's scope comes from `tenants` (spec p1/04 §9, spec p1/06).
 pub fn over(db: &Db, tenants: &TenantRegistry) -> Settings {
-    let source = DbLayers::new(db.clone(), Arc::new(tenants.clone()));
-    Settings::new(Arc::new(source), core_settings::definitions::fallback_registry())
+    Settings::new(
+        Arc::new(layers(db, tenants)),
+        core_settings::definitions::fallback_registry(),
+    )
+}
+
+/// The layer source over `db`'s settings tables, a tenant's scope from `tenants`: the settings'
+/// loader, and what `/internal/settings/layers` reads (spec p1/04 §9).
+pub fn layers(db: &Db, tenants: &TenantRegistry) -> DbLayers {
+    DbLayers::new(db.clone(), Arc::new(tenants.clone()))
 }
 
 fn millis(view: &View, key: &str, fallback: Duration) -> Duration {
@@ -103,6 +111,20 @@ pub fn timings(settings: &Settings) -> Live<Timings> {
         }
     })
 }
+
+/// `api.request-timeout-seconds`, core's request deadline: a record request's (spec p1/08) and
+/// the `/internal/settings/layers` read's (spec p1/04 §9).
+pub fn request_deadline(settings: &Settings) -> Live<Duration> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        settings
+            .platform()
+            .seconds_or(core_api::records::REQUEST_TIMEOUT_SECONDS, REQUEST_DEADLINE_DEFAULT)
+    })
+}
+
+/// The compiled default of `api.request-timeout-seconds`, as its seeded definition's.
+const REQUEST_DEADLINE_DEFAULT: Duration = Duration::from_secs(25);
 
 /// `metadata.ddl.lock-timeout-ms`: every DDL session's `lock_timeout` (spec p1/07).
 pub fn ddl_lock_timeout(settings: &Settings) -> Live<Duration> {

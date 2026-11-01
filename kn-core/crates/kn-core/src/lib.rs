@@ -174,7 +174,11 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let dispatcher = settings::dispatcher(&settings, &tenants, &collections);
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone());
     let state = routes::CoreState::new(
-        LayersState::new(settings.clone(), internal_token.clone()),
+        LayersState::new(
+            settings::layers(&db, &tenants),
+            settings::request_deadline(&settings),
+            internal_token.clone(),
+        ),
         ApiState::new(
             SettingsService::new(db.clone(), settings.clone(), pipeline.clone(), dispatcher.clone()),
             Arc::new(auth.clone()),

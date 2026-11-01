@@ -16,14 +16,20 @@ use core_model::SystemCollectionRegistry;
 use core_outbox::Emitter;
 use core_settings::api::{ApiState, PrincipalSource, Refusal, RequestHead};
 use core_settings::authz::{Principal, VIEW_SETUP};
+use core_settings::internal::LayersState;
 use core_settings::{SettingsFailure, SettingsService, Target};
 use futures::future::BoxFuture;
 use kn_config::{Live, Secret};
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions, SchemaName, TenantId, TenantScope};
+use kn_nats::config::ConfigChange;
+use kn_nats::testing::config_delivery;
 use kn_outbox::Outbox;
+use kn_service::Routes;
 use kn_service::{Exit, Process, Service, SignalSender, Signals, Timings};
-use kn_settings::{DEFAULT_WRITE_PERMISSION, HttpLayers, Registry, Settings, SourceDoc, View};
+use kn_settings::{
+    DEFAULT_WRITE_PERMISSION, HttpLayers, Registry, SETTING_PLATFORM_VALUES, SETTING_VALUES, Settings, SourceDoc, View,
+};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -634,6 +640,166 @@ async fn internal_layers_requires_internal_auth(pool: PgPoolOptions, connect: Pg
         StatusCode::BAD_REQUEST
     );
     assert_eq!(running.stop().await, Exit::Clean);
+}
+
+/// `/internal/settings/layers` on a loopback port over a fixture's database, beside `core`:
+/// core's own settings on that pod, loaded once and then changed only by what a test applies, as
+/// on a pod whose config handler has not run yet (spec p1/04 §9).
+struct LayersEndpoint {
+    base: reqwest::Url,
+    stop: SignalSender,
+    task: JoinHandle<Exit>,
+}
+
+impl LayersEndpoint {
+    async fn serve(f: &Fixture, core: &Settings) -> Self {
+        let state = LayersState::new(
+            super::layers(&f.db, &core_tenancy::TenantRegistry::new(f.db.clone())),
+            super::request_deadline(core),
+            Secret::new(INTERNAL_TOKEN.to_owned()),
+        );
+        let routes = core_settings::internal::add(Routes::<LayersState>::new()).with_state(state);
+        let timings = Timings {
+            drain_delay: Duration::ZERO,
+            ..Timings::default()
+        };
+        let process = Process::new(crate::BUILD)
+            .timings(timings)
+            .service(Service::new("settings-layers", routes));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = reqwest::Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (stop, signals) = Signals::channel();
+        let task = tokio::spawn(process.run(vec![listener], signals));
+        Self { base, stop, task }
+    }
+
+    /// The answer for `query.` keys, with `tenant`'s layer when given.
+    async fn get(&self, tenant: Option<TenantId>) -> Value {
+        let mut url = self.base.join(kn_settings::LAYERS_PATH).unwrap();
+        url.query_pairs_mut().append_pair("prefix", "query.");
+        if let Some(tenant) = tenant {
+            url.query_pairs_mut().append_pair("tenantId", &tenant.to_string());
+        }
+        let response = reqwest::Client::new()
+            .get(url)
+            .bearer_auth(INTERNAL_TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&response.bytes().await.unwrap()).unwrap()
+    }
+
+    /// Settings over this endpoint, as kn-identity and kn-edge load theirs.
+    fn consumer(&self) -> Settings {
+        let layers = HttpLayers::new(
+            &self.base,
+            Secret::new(INTERNAL_TOKEN.to_owned()),
+            vec!["query.".to_owned()],
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        Settings::new(Arc::new(layers), Registry::fallback(Vec::new()))
+    }
+
+    async fn stop(self) {
+        self.stop.send();
+        assert_eq!(self.task.await.unwrap(), Exit::Clean);
+    }
+}
+
+/// Spec p1/04 §9 (2026-11-01): `/internal/settings/layers` reads the database. A platform and a
+/// tenant write are in its answer at once, on a core whose registry and tenant snapshot have not
+/// seen either event, and the answer has the shape an up-to-date registry gives.
+#[sqlx::test(migrations = false)]
+async fn internal_layers_answer_a_write_core_has_not_applied(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let core = over(&f.db);
+    core.load().await.unwrap();
+    assert_eq!(core.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 20);
+    let endpoint = LayersEndpoint::serve(&f, &core).await;
+
+    f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
+    f.put(&operator(&f.a), PAGE, Target::Tier("enterprise".into()), json!(40))
+        .await;
+    f.put(&f.user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
+        .await;
+    assert_eq!(core.platform().u64_or(PAGE, 0), 20, "core's registry is behind");
+    assert_eq!(
+        core.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0),
+        20,
+        "core's snapshot of a is behind"
+    );
+
+    let answer = endpoint.get(Some(f.a.id())).await;
+    // The writer's own settings applied its echoes (R9): the answer an up-to-date registry and
+    // snapshot give.
+    let prefixes = vec!["query.".to_owned()];
+    let mut current = f.settings.registry().to_layers(&prefixes);
+    current.tenant = f.view(&f.a).await.snapshot().map(|s| s.to_layer(&prefixes));
+    assert_eq!(answer, serde_json::to_value(&current).unwrap());
+    let values: Vec<(Value, Value)> = answer["values"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["key"] == PAGE)
+        .map(|v| (v["scope"].clone(), v["value"].clone()))
+        .collect();
+    assert_eq!(values, [(json!("platform"), json!(30)), (json!("tier"), json!(40))]);
+    assert_eq!(
+        answer["tenant"]["values"],
+        json!([{"scope": "tenant", "key": PAGE, "value": 50}])
+    );
+
+    let consumer = endpoint.consumer();
+    consumer.load().await.unwrap();
+    assert_eq!(consumer.platform().u64_or(PAGE, 0), 30);
+    assert_eq!(consumer.tenant(f.b.id()).await.unwrap().u64_or(PAGE, 0), 30);
+    assert_eq!(consumer.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 50);
+    endpoint.stop().await;
+}
+
+/// Spec p1/04 §9, the order measured on kn-dev's stack (spec p1/09b follow-up): a consumer
+/// applies a `ConfigChanged` before core's registry does, then skips core's later copy of the
+/// same event. It still holds the write, for a platform value and for a tenant value.
+#[sqlx::test(migrations = false)]
+async fn consumer_ahead_of_core_keeps_the_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let core = over(&f.db);
+    core.load().await.unwrap();
+    let endpoint = LayersEndpoint::serve(&f, &core).await;
+    let consumer = endpoint.consumer();
+    consumer.load().await.unwrap();
+    assert_eq!(consumer.platform().u64_or(PAGE, 0), 20);
+    assert_eq!(consumer.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 20);
+
+    f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
+    let event = config_delivery(SETTING_PLATFORM_VALUES, None, Uuid::now_v7(), ConfigChange::Updated);
+    consumer.apply(&event).await.unwrap();
+    assert_eq!(core.platform().u64_or(PAGE, 0), 20, "core's registry is behind");
+    assert_eq!(consumer.platform().u64_or(PAGE, 0), 30, "the consumer read the write");
+    core.apply(&event).await.unwrap();
+    // Core's later copy of the same event: skipped by its id, and nothing is lost.
+    consumer.apply(&event).await.unwrap();
+    assert_eq!(consumer.platform().u64_or(PAGE, 0), 30);
+    assert_eq!(core.platform().u64_or(PAGE, 0), 30);
+
+    assert_eq!(core.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 30);
+    f.put(&f.user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
+        .await;
+    let event = config_delivery(SETTING_VALUES, Some(f.a.id()), Uuid::now_v7(), ConfigChange::Updated);
+    consumer.apply(&event).await.unwrap();
+    assert_eq!(
+        core.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0),
+        30,
+        "core's snapshot of a is behind"
+    );
+    assert_eq!(consumer.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 50);
+    core.apply(&event).await.unwrap();
+    consumer.apply(&event).await.unwrap();
+    assert_eq!(consumer.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 50);
+    assert_eq!(core.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 50);
+    endpoint.stop().await;
 }
 
 /// C22: a tenant transaction reads no platform settings row and cannot write one.
