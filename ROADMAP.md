@@ -77,6 +77,12 @@ replacement each gets in protocol v2:
 
 ## Guiding rules
 
+**Same jobs, best design** (Craig, 2026-11-01). Kelta Next does every job today's Kelta does for
+its users: the jobs with real use, as the inventory records them. How it does each job is
+designed fresh, with best practice and judgement: the simplest sound design that does the job
+well. Today's code shows what users need done, not how to build it. The rules below follow from
+this.
+
 1. **Compatible only at the external contract.** Kelta Next keeps only what outside code
    depends on:
    - JSON:API record CRUD and its query grammar on tenant collections: filters, sort, include,
