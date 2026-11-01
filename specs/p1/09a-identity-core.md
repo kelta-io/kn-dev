@@ -189,8 +189,10 @@ Authorization Server's paths, as today (spike e decision 1).
 `refresh_token` and `revocation_endpoint`); `subject_types_supported: [public]`;
 `id_token_signing_alg_values_supported: [RS256]`; `token_endpoint_auth_methods_supported:
 [client_secret_basic, client_secret_post, none]`; `code_challenge_methods_supported: [S256]`;
-`scopes_supported: [openid, profile, email]`; `claims_supported` (the claims below);
-`acr_values_supported: [password]`; `claims_parameter_supported: true`;
+`scopes_supported: [openid, profile, email]`; `claims_supported` (the claims below, plus userinfo's `email_verified`, `given_name`,
+`family_name` and `updated_at`);
+`acr_values_supported: [password]`; `claims_parameter_supported: false` (claim decisions,
+Craig 2026-11-01);
 `request_parameter_supported: false`; `request_uri_parameter_supported: false`;
 `authorization_response_iss_parameter_supported: true`.
 
@@ -380,11 +382,11 @@ refresh JWT).
 | `client_id` | (spec 10 review 2026-11-01, C34) the client's id | — (`azp` and `aud` name it) |
 | `azp`, `auth_time`, `nonce` (when sent), `at_hash` | — | yes |
 | `sid` | — | the session's public id (a UUIDv7 stored in the session, never the cookie value; C24) |
-| `acr` | — | `password`, when `acr_values` or the `claims` parameter asks |
+| `acr` | — | `password`, when `acr_values` asks (the `claims` parameter is not supported) |
 | `iat`, `exp`, `jti` | yes (`nbf` too) | yes |
 | `scope` | JSON array of the granted scopes (today's code-flow shape) | — |
 | `email`, `preferred_username` (= email), `tenant_id`, `profile_id`, `profile_name`, `user_type`, `auth_method` (`internal`) | always (R16) | — |
-| `email`, `name`, `preferred_username`, `tenant_id`, `profile_id`, `user_type`, `profile_name` | — | the scope's standard claims, plus the client's `idTokenClaims` list (C12); the SPA client lists these 7 |
+| `email`, `name`, `preferred_username`, `tenant_id`, `profile_id`, `user_type`, `profile_name` | — | only the client's `idTokenClaims` list (C12): scope claims are served by userinfo (claim decisions, Craig 2026-11-01); the SPA client lists these 7 |
 
 No access token is issued without a tenant (R16). Lifetimes come from the client (C15). (spec 10
 review 2026-11-01, its finding 8) An access token's `exp` − `iat` is at most 86400 s: the edge
@@ -397,8 +399,11 @@ Userinfo does not check `aud`: every access token of the issuer, `I/api` or `I/u
 reaches it. kn-identity then calls
 `POST /internal/users/lookup {tenantId, login: <token email>}`; a `404` or a different `userId`
 than `sub` → `401` with `WWW-Authenticate: Bearer error="invalid_token"` (C14). The answer is
-`sub` plus the scope's claims from the lookup: `email` for `email`; `name` (display name) and
-`preferred_username` (email) for `profile`. Plain JSON, `Cache-Control: no-store`. (review
+`sub` plus the scope's claims from the lookup (claim decisions, Craig 2026-11-01): `email` and
+`email_verified` (`false`: Kelta does not verify addresses) for `email`; for `profile`, the
+claims Kelta holds: `name` (display name), `given_name` and `family_name` when the user has
+them, `preferred_username` (email) and `updated_at` (the user's last change, epoch seconds).
+The other standard `profile` claims are absent. Plain JSON, `Cache-Control: no-store`. (review
 2026-11-01, finding 7) When the revocation check or the lookup fails or times out, userinfo
 answers `503`; it never answers a token it could not check.
 (spec 09b review 2026-11-01, its X5 and finding 2) "Not revoked" is read in Postgres, in a
@@ -1132,7 +1137,7 @@ sends it on every `https` response, kn-identity's included.
 | C9 | Discovery advertises only what 09a serves. Today it also lists `client_credentials`, device code, token exchange, introspection, revocation and end-session. | yes | Advertise only what works; 09b adds refresh and revocation ((spec 09b review 2026-11-01, its X9) and end-session) |
 | C10 | An authorization request without `openid` answers `invalid_scope`; `request` and `request_uri` answer `*_not_supported`; a repeated parameter answers `invalid_request`; the authorization response carries `iss`; `acr` `password` is advertised. Today plain OAuth requests pass, and there is no `iss` or `acr`. | yes | Spike e decisions 2, 3, 5, 6, 9; Phase 1 has only OIDC clients |
 | C11 | `login_hint`, `prompt`, `max_age`, `id_token_hint`, `ui_locales`, `claims_locales`, `display` and the `claims` parameter are honored (OIDF basic plan). | yes | Spike e §2 |
-| C12 | ID-token claims follow the scope; a client's `idTokenClaims` adds claims. The SPA client lists today's 7, so its ID token is unchanged. Today every ID token carries the 7. (review 2026-11-01, finding 21) The CLI's ID token loses them; the CLI reads only `access_token` from the token answer (`kelta-web/packages/cli/src/auth/loginFlow.ts:105-116`), so nothing it does changes. | Only to clients other than the SPA: the CLI's ID token | Spike e decision 8; OIDF `EnsureIdTokenDoesNotContainNonRequestedClaims` |
+| C12 | The code-flow ID token carries no scope claims (userinfo serves them; claim decisions, Craig 2026-11-01); a client's `idTokenClaims` adds claims. The SPA client lists today's 7, so its ID token is unchanged. Today every ID token carries the 7. (review 2026-11-01, finding 21) The CLI's ID token loses them; the CLI reads only `access_token` from the token answer (`kelta-web/packages/cli/src/auth/loginFlow.ts:105-116`), so nothing it does changes. | Only to clients other than the SPA: the CLI's ID token | Spike e decision 8; OIDF `EnsureIdTokenDoesNotContainNonRequestedClaims` |
 | C13 | A reused code revokes the tokens issued from it: userinfo refuses them (`j.<jti>` markers). The edge's view of it is 09b's. (spec 09b review 2026-11-01, its X5 and finding 10) A reused code revokes its grant in Postgres (no markers in 09a), and userinfo reads the grant. Two concurrent redemptions of one code both end. | yes | OAuth 2.0 Security BCP; OIDF `oidcc-codereuse-30seconds` |
 | C14 | Userinfo answers `401` for a user who is no longer `ACTIVE` or whose email changed, and returns current values. Today it returns the ID token's claims. (review 2026-11-01, finding 21) The claims change too: today the ID token's 7 Kelta claims, now `sub` plus the scope's standard claims (`email`, `name`, `preferred_username`). | yes: status and claims | A deactivated user's token stops at userinfo |
 | C15 | Clients are data: the platform setting `identity.clients`. Today two Java registrars with ids, URIs and lifetimes in code (`A/config/ConnectedAppRegistrar.java:56-175`). | Operators: yes | Rule 1 |
@@ -1559,7 +1564,7 @@ input (X14).
 | Secrets (finding 18) | `identity_service::tests::no_secret_reaches_tracing` (captures every `tracing` event of a full flow, sign-in to userinfo plus a claim and a direct login, and asserts none of the values listed in Secrets appears) | kn-identity integration |
 | Topology | `identity_service::tests::route_table_snapshot` (rule 7; no wildcard under `/{slug}`; (review 2026-11-01, finding 22) no `/internal/**` route in 09a; (spec 10 review 2026-11-01) superseded: the public router has no `/internal/**` route, and the internal router has only `GET /internal/jwks`) | kn-identity unit |
 | Code location (finding 9) | kn-dev `.github/CODEOWNERS` names kn-identity's owners for `kn/src/identity_commands.rs`; the 09a build PR's review checks that file holds only argument parsing and calls into `kn-identity-admin` | kn-dev review |
-| Q2 | kn-identity CI `conformance` job on the test stack: basic plan 0 FAILURE, 0 WARNING; config plan PASSED; the REVIEW modules are asserted by the R4, C10 and C11 cases | kn-identity CI |
+| Q2 | kn-identity CI `conformance` job on the test stack: basic plan 0 FAILURE, and no WARNING but `VerifyScopesReturnedInUserInfoClaims` for the standard `profile` claims Kelta does not hold (Craig 2026-11-01); config plan PASSED; the REVIEW modules are asserted by the R4, C10 and C11 cases | kn-identity CI |
 | Q15 | `asvs-map` CI check: every ASVS 5.0.0 L2 id of the chapters in Q15 is in `docs/asvs.json`, each with a test that exists or an approved "not applicable" reason | kn-identity CI |
 | X14 | kn-dev `ci-template-selftest.yml` case for `nats: true` (added by the 09a build) | kn-dev CI |
 
@@ -1887,16 +1892,19 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
   (default 8192, up to 32768). *Recommendation:* the edge answers `414` above a URL length that
   still fits the assertion, and the setting's upper bound drops to that length (specs 09a and
   10; spec 10 owns the edge limit).
-- **Claims (Craig: product).** The four OIDF warnings: userinfo lacks standard claims of the
-  requested `profile` and `email` scopes (`VerifyScopesReturnedInUserInfoClaims`: `email_verified`
-  and the 12 standard `profile` claims Kelta does not hold); the ID token carries `email` for
-  scope `email` when the client did not ask for it there
-  (`EnsureIdTokenDoesNotContainEmailForScopeEmail`); userinfo has no `name` although the
-  `claims` parameter marked it essential (`EnsureUserInfoContainsName`). The decisions: add
-  `email_verified` to userinfo; keep scope claims out of the code-flow ID token (userinfo only);
-  honor the `claims` parameter or stop advertising `claims_parameter_supported`; add the
-  missing `profile` claims or approve their absence. Craig decides: these change the claim
-  contract. Until then the conformance job stays red.
+- **Claims (decided by Craig 2026-11-01).** The four OIDF warnings, and what changes:
+  1. `email_verified` joins userinfo for scope `email`, value `false` (Kelta does not verify
+     addresses).
+  2. Scope claims stay out of the code-flow ID token: userinfo serves them, and a client's
+     `idTokenClaims` adds claims (the SPA's list keeps today's 7). Clears
+     `EnsureIdTokenDoesNotContainEmailForScopeEmail`.
+  3. The `claims` parameter is not supported: discovery says `claims_parameter_supported: false`
+     and `acr` follows `acr_values` only. Clears `EnsureUserInfoContainsName`.
+  4. Userinfo returns the `profile` claims Kelta holds (`name`, `given_name`, `family_name`,
+     `preferred_username`, `updated_at`); the rest are absent, and the conformance job accepts
+     `VerifyScopesReturnedInUserInfoClaims` for them by name.
+  The text above (discovery, the claims table, userinfo, C12, Q2) is amended. kn-protocol's
+  `openapi/identity/oidc.yaml` and kn-identity's code follow (Craig's review).
 
 **Still open.**
 
