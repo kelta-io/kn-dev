@@ -1,6 +1,6 @@
 /**
  * P1.10 — access-token checks on Kelta Next (spec: kn-dev/specs/p1/10-edge.md, Credentials →
- * Access tokens, R5, C8, C9, C18; spec 09a review decision 1).
+ * Access tokens, R5, C8, C9, C18, C29; spec 09a review decision 1).
  *
  * Kelta Next suite for kn-acceptance `kn/edge/`. Every refusal answers `401` `UNAUTHORIZED` with
  * the one detail `Invalid or expired JWT token` and `WWW-Authenticate: Bearer
@@ -10,7 +10,10 @@
  * signature: these cases prove the token is refused, and kn-edge's unit tests
  * (`jwt::tests::requires_typ_at_jwt`, `::unknown_kid_refreshes_once_then_401`) prove which check
  * refuses it. The ID token is the black-box case with a real signature: kn-identity signed it, but
- * its `typ` is not `at+jwt`.
+ * its `typ` is not `at+jwt` (and its `aud` is the client, not the tenant API: check 6a).
+ * (review 2026-11-01, finding 12) The real access token names the tenant API audience
+ * `<OIDC_ISSUER>/api` and carries `client_id` (RFC 9068; spec 09a as amended). (finding 31) An
+ * `optional` route verifies a sent credential like a `required` one.
  * Status: not yet run. Environment: see ../../support.ts.
  */
 import { createHmac, createPublicKey, type webcrypto } from 'node:crypto';
@@ -18,6 +21,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
   WAITS,
   admin,
+  breakSignature,
   decodeJwt,
   encodeJwt,
   expectEdgeError,
@@ -50,7 +54,31 @@ test.describe('access tokens', () => {
     expect(jwt.header.typ).toBe('at+jwt');
     expect(jwt.header.alg).toBe('RS256');
     expect(typeof jwt.header.kid).toBe('string');
+    // (review 2026-11-01, finding 8) iat and jti are present; the lifetime is at most one day
+    expect(typeof jwt.claims.jti).toBe('string');
+    expect(Number(jwt.claims.exp) - Number(jwt.claims.iat)).toBeLessThanOrEqual(86_400);
     expect((await send(request, admin, 'GET', '/api/collections')).status).toBe(200);
+  });
+
+  test('the real access token names the tenant API audience and its client', async () => {
+    // spec check 6a, C29 (review 2026-11-01, finding 12): aud contains `{issuer base}/{slug}/api`,
+    // and the token carries the client it was issued to in `client_id` (RFC 9068 §2.2, §3)
+    const issuer = need(optional('OIDC_ISSUER'), WAITS.issuer).replace(/\/+$/, '');
+    const claims = adminJwt().claims;
+    const audiences = Array.isArray(claims.aud) ? claims.aud.map(String) : [String(claims.aud)];
+    expect(audiences, JSON.stringify(claims)).toContain(`${issuer}/api`);
+    expect(typeof claims.client_id, JSON.stringify(claims)).toBe('string');
+    expect(String(claims.client_id), JSON.stringify(claims)).not.toBe('');
+  });
+
+  test('an optional route with an invalid token is 401, not anonymous', async ({ request }) => {
+    // spec Credentials → Modes (review 2026-11-01, finding 31): the anonymous tenant view is
+    // `optional`; a sent credential is verified, and a bad one never falls back to anonymous
+    const anonymousView = await send(request, withToken(admin, null, 'anonymous'), 'GET', '/api/tenants');
+    expect(anonymousView.status, show(anonymousView)).toBe(200);
+    const reply = await send(request, withToken(admin, breakSignature(admin.token ?? ''), 'broken signature'), 'GET', '/api/tenants');
+    expectEdgeError(reply, 401, 'UNAUTHORIZED', JWT_REFUSED);
+    expect(reply.headers['www-authenticate'] ?? '', show(reply)).toContain('error="invalid_token"');
   });
 
   test('an ID token is refused', async ({ request }) => {

@@ -1,6 +1,6 @@
 /**
  * P1.10 — shared environment and helpers for the drafts in this folder
- * (spec: kn-dev/specs/p1/10-edge.md, draft 2026-11-01). Not a test file.
+ * (spec: kn-dev/specs/p1/10-edge.md, reviewed 2026-11-01). Not a test file.
  *
  * Status: not yet run.
  *
@@ -25,8 +25,10 @@
  *   ID_TOKEN            optional, Kelta Next. An ID token of a tenant A user, from the same
  *                       sign-in as an access token (spec R5, C8).
  *   OIDC_ISSUER         optional, Kelta Next. Tenant A's issuer, "<issuer base>/<slug>"; the
- *                       algorithm-confusion case reads its JWKS.
- *   EXPIRED_TOKEN       optional. An access token of tenant A that has expired.
+ *                       algorithm-confusion case reads its JWKS, the audience case expects
+ *                       "<OIDC_ISSUER>/api" in `aud` (spec check 6a).
+ *   EXPIRED_TOKEN       optional. An access token of tenant A that expired more than two
+ *                       minutes ago (the `@contract` and the Kelta Next expired cases).
  *   PLATFORM_BASE_URL   optional, with PLATFORM_TOKEN and ALLOW_MUTATION=1: the cases that
  *   PLATFORM_TOKEN      create and suspend a tenant (spec C3). Throwaway stack only: Kelta Next
  *   ALLOW_MUTATION      has no tenant delete.
@@ -238,6 +240,11 @@ function replyOf(status: number, headers: Record<string, string> | IncomingHttpH
 
 export interface RawOptions {
   readonly headers?: Record<string, string>;
+  /**
+   * (review 2026-11-01, finding 3) The whole request target, sent as given instead of the base's
+   * path plus `path`: for an absolute-form target (`http://host/…`) or another non-origin form.
+   */
+  readonly rawTarget?: string;
   /** The body, written chunk by chunk with `Transfer-Encoding: chunked` (no `Content-Length`). */
   readonly chunks?: readonly Buffer[];
 }
@@ -253,7 +260,7 @@ export async function sendRaw(client: Client, method: Method, path: string, opti
     throw new Error('API_BASE_URL is required (see README.md)');
   }
   const base = new URL(client.base);
-  const target = `${base.pathname.replace(/\/+$/, '')}${path}`;
+  const target = options.rawTarget ?? `${base.pathname.replace(/\/+$/, '')}${path}`;
   const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
   if (client.token !== null) {
     headers.Authorization = `Bearer ${client.token}`;

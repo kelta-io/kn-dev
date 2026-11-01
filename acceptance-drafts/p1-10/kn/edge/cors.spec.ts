@@ -5,7 +5,10 @@
  * Kelta Next suite for kn-acceptance `kn/edge/`. Needs CORS_ORIGIN, an origin the stack's
  * `edge.cors.allowed-origin-patterns` allows for tenant A. The disallowed origin is under
  * `.invalid` (RFC 2606), which no pattern may match. That a tenant value replaces the platform
- * value is a kn-edge unit test (it needs a settings write).
+ * value is a kn-edge unit test (it needs a settings write). (review 2026-11-01, finding 16) The
+ * edge never sends `Access-Control-Allow-Credentials`, and `Origin: null` is refused like any
+ * disallowed origin. (finding 31) That a preflight is never forwarded is a kn-edge integration
+ * test (`proxy_it::preflight_is_not_forwarded`): a black-box client cannot observe it.
  * Status: not yet run. Environment: see ../../support.ts.
  */
 import { test, expect } from '@playwright/test';
@@ -19,12 +22,13 @@ function allowedOrigin(): string {
 
 function expectCors(reply: Reply, origin: string): void {
   expect(reply.headers['access-control-allow-origin'], show(reply)).toBe(origin);
-  expect(reply.headers['access-control-allow-credentials'], show(reply)).toBe('true');
+  // (review 2026-11-01, finding 16) credentials grant nothing on bearer-only routes
+  expect(reply.headers['access-control-allow-credentials'], show(reply)).toBeUndefined();
   expect((reply.headers.vary ?? '').toLowerCase(), show(reply)).toContain('origin');
 }
 
 test.describe('CORS', () => {
-  test('a preflight needs no credential and is not forwarded', async ({ request }) => {
+  test('a preflight needs no credential', async ({ request }) => {
     // spec R14: answered by the edge with 204 before any credential is read
     const origin = allowedOrigin();
     const reply = await send(request, anonymous, 'OPTIONS', '/api/collections/x', {
@@ -43,9 +47,14 @@ test.describe('CORS', () => {
       expect(allowed, show(reply)).toContain(name);
     }
     expect(reply.headers['access-control-max-age'], show(reply)).toBe('3600');
+    // (review 2026-11-01, finding 16) the seeded allowed headers omit the tenant and correlation
+    // headers, which the edge strips or ignores
+    for (const name of ['x-tenant-id', 'x-tenant-slug', 'x-correlation-id']) {
+      expect(allowed, show(reply)).not.toContain(name);
+    }
   });
 
-  test('an allowed origin gets credentials and exposed headers', async ({ request }) => {
+  test('an allowed origin gets the origin and exposed headers, no credentials header', async ({ request }) => {
     const origin = allowedOrigin();
     const reply = await send(request, admin, 'GET', '/api/collections', { headers: { Origin: origin } });
     expect(reply.status, show(reply)).toBe(200);
@@ -81,6 +90,20 @@ test.describe('CORS', () => {
 
     const actual = await send(request, admin, 'GET', '/api/collections', { headers: { Origin: DISALLOWED } });
     expectEdgeError(actual, 403, 'FORBIDDEN', 'Invalid CORS request');
+  });
+
+  test('Origin null is 403', async ({ request }) => {
+    // spec CORS (review 2026-11-01, finding 16): sandboxed frames and file: pages send `null`;
+    // no pattern can allow it
+    const preflight = await send(request, anonymous, 'OPTIONS', '/api/collections', {
+      headers: { Origin: 'null', 'Access-Control-Request-Method': 'GET' },
+    });
+    expectEdgeError(preflight, 403, 'FORBIDDEN', 'Invalid CORS request');
+    expect(preflight.headers['access-control-allow-origin'], show(preflight)).toBeUndefined();
+
+    const actual = await send(request, admin, 'GET', '/api/collections', { headers: { Origin: 'null' } });
+    expectEdgeError(actual, 403, 'FORBIDDEN', 'Invalid CORS request');
+    expect(actual.headers['access-control-allow-origin'], show(actual)).toBeUndefined();
   });
 
   test("identity routes get kn-identity's CORS, not the edge's", async ({ request }) => {

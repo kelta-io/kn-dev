@@ -295,12 +295,13 @@ test.describe('tokens and userinfo', () => {
       const { accessToken, idToken } = await signIn(browser);
       const access = decodeJwt(accessToken);
       // spec Tokens, C28, Q12 as amended (review 2026-11-01, finding 1): the access token's
-      // header is {kid, alg, typ: at+jwt}, the ID token's {kid, alg}; scope a JSON array, aud the client
+      // header is {kid, alg, typ: at+jwt}, the ID token's {kid, alg}; scope a JSON array.
+      // (spec 10 review 2026-11-01, C34) The access token's aud is no longer the client: see
+      // `the access token's aud is the tenant API and it carries client_id`.
       expect(Object.keys(access.header).sort()).toEqual(['alg', 'kid', 'typ']);
       expect(access.header.typ).toBe('at+jwt');
       expect(Object.keys(decodeJwt(idToken).header).sort()).toEqual(['alg', 'kid']);
       expect(access.claims.scope).toEqual(expect.arrayContaining(['openid', 'profile', 'email']));
-      expect(audiences(access.claims)).toEqual([env.clientId]);
       expect(typeof access.claims.jti).toBe('string');
       const id = decodeJwt(idToken);
       expect(id.claims.azp).toBe(env.clientId);
@@ -310,6 +311,23 @@ test.describe('tokens and userinfo', () => {
       const cookie = await browser.sessionCookie();
       expect(typeof id.claims.sid).toBe('string');
       expect(cookie === null || !cookie.value.includes(String(id.claims.sid))).toBe(true);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('the access token\'s aud is the tenant API and it carries client_id', async ({ playwright }) => {
+    // spec C34, Q12 (spec 10 review 2026-11-01, its finding 12): RFC 9068 §2.2, §3. OIDC_CLIENT_ID
+    // is the seeded SPA or CLI client, both with `apiAccess` true, so `aud` is `I/api`; the ID
+    // token's `aud` stays the client. The lifetime is at most one day (spec 10 check 8a).
+    const browser = await Browser.open(playwright);
+    try {
+      const { accessToken, idToken } = await signIn(browser);
+      const access = decodeJwt(accessToken);
+      expect(audiences(access.claims)).toEqual([`${env.issuer}/api`]);
+      expect(access.claims.client_id).toBe(env.clientId);
+      expect(Number(access.claims.exp) - Number(access.claims.iat)).toBeLessThanOrEqual(86_400);
+      expect(audiences(decodeJwt(idToken).claims)).toEqual([env.clientId]);
     } finally {
       await browser.dispose();
     }
@@ -396,7 +414,8 @@ test.describe('tokens and userinfo', () => {
   test('an ID token is not a bearer token', async ({ playwright, request }) => {
     const browser = await Browser.open(playwright);
     try {
-      // C28 (review 2026-11-01, finding 1): same key, iss and aud, but no typ at+jwt
+      // C28 (review 2026-11-01, finding 1): same key and iss, but no typ at+jwt; (spec 10 review
+      // 2026-11-01, C34) and its aud is the client, not the tenant API
       const { idToken } = await signIn(browser);
       const answer = await userinfo(request, idToken);
       expect(answer.status).toBe(401);

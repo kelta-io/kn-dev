@@ -5,7 +5,9 @@
  * Kelta Next suite for kn-acceptance `kn/edge/`. Every edge error is spec 08's envelope with a
  * reason-phrase title and `meta {requestId, path}`; every response carries the edge's
  * `X-Request-Id`. The 502, 503 and 504 rows need a failing upstream: kn-edge integration tests
- * (`proxy_it`) and `kn/platform/edge-lifecycle.sh`.
+ * (`proxy_it`) and `kn/platform/edge-lifecycle.sh`. (review 2026-11-01) New rows: `400`
+ * `BAD_REQUEST` for a `Connection` header nominating an edge header (finding 2, R10), and the
+ * CORS `403` (finding 16); `INVALID_PATH` has one detail for every ambiguous path (finding 3).
  * Status: not yet run. Environment: see ../../support.ts.
  */
 import { test, expect } from '@playwright/test';
@@ -28,7 +30,16 @@ test.describe('edge errors', () => {
   test('every edge error is the envelope with requestId', async ({ request }) => {
     // One case per row of the spec's Edge errors table that a client can reach.
     const cases: [string, () => Promise<Reply>, number, string, string][] = [
+      // (review 2026-11-01, finding 3) every ambiguous path, dot segments included
       ['dot segment', () => sendRaw(admin, 'GET', '/api/%2e%2e/x'), 400, 'INVALID_PATH', 'Bad Request'],
+      // (review 2026-11-01, finding 2) a Connection header that nominates a header the edge sets
+      [
+        'Connection nominates an edge header',
+        () => sendRaw(admin, 'GET', '/api/collections', { headers: { Connection: 'Kn-Assertion' } }),
+        400,
+        'BAD_REQUEST',
+        'Bad Request',
+      ],
       ['no credential', () => send(request, anonymous, 'GET', '/api/collections'), 401, 'UNAUTHORIZED', 'Unauthorized'],
       [
         'other scheme',
@@ -38,6 +49,14 @@ test.describe('edge errors', () => {
         'Unauthorized',
       ],
       ['bad token', () => send(request, withToken(admin, 'abc.def.ghi'), 'GET', '/api/collections'), 401, 'UNAUTHORIZED', 'Unauthorized'],
+      // (review 2026-11-01, finding 16) any origin no pattern allows; `.invalid` never matches
+      [
+        'disallowed origin',
+        () => send(request, admin, 'GET', '/api/collections', { headers: { Origin: 'https://acc-p110.invalid' } }),
+        403,
+        'FORBIDDEN',
+        'Forbidden',
+      ],
       ['unknown tenant', () => send(request, at(unknownSlug()), 'GET', '/api/collections'), 404, 'TENANT_NOT_FOUND', 'Not Found'],
       ['no route', () => send(request, admin, 'GET', '/no-such-route'), 404, 'NOT_FOUND', 'Not Found'],
       ['TRACE', () => sendRaw(admin, 'TRACE', '/api/collections'), 405, 'METHOD_NOT_ALLOWED', 'Method Not Allowed'],
@@ -60,6 +79,12 @@ test.describe('edge errors', () => {
       const reply = await run();
       const error = expectEdgeError(reply, status, code);
       expect(error.title, `${label}: ${show(reply)}`).toBe(title);
+      if (code === 'INVALID_PATH') {
+        expect(error.detail, `${label}: ${show(reply)}`).toBe('The request path is not in canonical form');
+      }
+      if (code === 'BAD_REQUEST') {
+        expect(error.detail, `${label}: ${show(reply)}`).toBe('The request is malformed');
+      }
     }
   });
 
