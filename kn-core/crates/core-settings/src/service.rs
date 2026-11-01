@@ -127,9 +127,9 @@ pub fn scope_allowed(definition: &Definition, scope: Scope) -> Result<(), Settin
     }
 }
 
-/// Write check 6 for `value` of `definition`, read against `view`.
-pub fn value_ok(definition: &Definition, value: &Value, view: &View) -> Result<(), SettingsFailure> {
-    let violations = value::check(definition, value, view, Limits::of(view));
+/// Write check 6 for `value` of `definition` at `scope`, read against `view`.
+pub fn value_ok(definition: &Definition, value: &Value, scope: Scope, view: &View) -> Result<(), SettingsFailure> {
+    let violations = value::check(definition, value, scope, view, Limits::of(view));
     if violations.is_empty() {
         Ok(())
     } else {
@@ -214,7 +214,7 @@ impl SettingsService {
             Target::Tier(code) => Some(self.tier(key, code)?),
             _ => None,
         };
-        value_ok(&definition, &value, &view)?;
+        value_ok(&definition, &value, target.scope(), &view)?;
         let receipts = match target {
             Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, key, value).await?,
             _ => {

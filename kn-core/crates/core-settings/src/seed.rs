@@ -117,6 +117,8 @@ mod tests {
         ("query.cascade.max-records", r#"10000"#, "P T N", "platform", false),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
+        // Spec p1/09a X4e: the claim page's link, blank (no link) until Phase 2.
+        ("platform.ui-base-url", r#""""#, "P", "platform", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
@@ -126,9 +128,9 @@ mod tests {
         ("db.pool.acquire-timeout-ms", "P1·04", "P", "20000"),
         (
             "platform.ui-base-url",
-            "P2",
+            "P1·09a",
             "P",
-            "blank = `platform.public-base-url` (today `http://localhost:5173`)",
+            "blank = no link (P1); `platform.public-base-url` from P2 (today `http://localhost:5173`)",
         ),
         ("security.outbound.allowed-private-cidrs", "P3", "P", "`[]`"),
         ("service.log-filter", "P1·04", "P", "`info`"),

@@ -9,6 +9,7 @@ pub mod definitions;
 pub mod hooks;
 pub mod internal;
 pub mod layers;
+pub mod oidc_clients;
 pub mod resources;
 pub mod schema;
 mod seed;

@@ -205,6 +205,33 @@ its `ConfigChanged` handler (spec p1/04 C22).
 The exact table list is pinned by `core_tables_are_exactly`; a new table updates the snapshot in
 the PR that adds it.
 
+## Module schemas
+
+A module's tables live in its own schema, written by the module's migrations (history table
+`_kn_migrations_<repo>`) after core's, as `kn_platform`, under the same conventions and the same
+`kn_db::testing::check_catalog`. A module references core's rows by `(tenant_id, …)` and core
+never reads a module's tables; the module repo owns the DDL, and this section is the
+cross-repo view of it (spec p1/02 Q5, Q7). `kn migrate` applies them in dependency order.
+
+**`identity`** (kn-identity, `crates/kn-identity/migrations/`; spec p1/09a → Storage, spec
+p1/09b → Storage). Its `0001` creates the schema and grants the app role `USAGE`; table DML
+comes from `0001`'s default privileges here. A kn-identity `TenantTx` uses `identity` as its data
+schema (spec p1/09a §9 item 6); it reads no tenant data schema.
+
+| Table | Kind | Notes |
+|---|---|---|
+| `identity.password_credential` | tenant | A user's password: `user_id`, `password_hash` (argon2id PHC string), `failed_attempts`, `locked_until`, `password_set_at`, `force_change` (a bootstrap password must be changed at first sign-in), `created_at`, `updated_at`. Unique `(tenant_id, user_id)`: one credential per user. |
+| `identity.claim_link` | tenant | A one-time link that sets a first password: `user_id`, `token_hash` (SHA-256, 32 bytes, unique; the token itself is never stored), `login`, `expires_at`, `created_by_tenant_id`, `created_by_user_id`, `minted_by_platform_admin`, `redeemed_at`, `revoked_at`, `revoke_reason` (`superseded`, `user-changed`, `grant-holder`, `credential-reset`). Partial unique index `claim_link_one_open`: at most one open link per user. |
+| `identity.client_secret` | platform | A confidential client's secret: `client_id` (unique; a client of the platform setting `identity.clients`), `secret_hash` (HMAC-SHA-256 under `KN_IDENTITY_HASH_KEY`). RLS forced, no policy: only a `PlatformTx` reads it. |
+| `identity.grant` | tenant | One authorization of one client for one user: `user_id`, `client_id`, `session_sid`, `code_hash` (unique), `scope`, `auth_time`, `acr`, `refresh_expires_at`, `expires_at`, `revoked_at`, `revoke_reason` (`sign-out`, `refresh-reuse`, `code-reuse`, `client-revoke`, `password-change`, `user-inactive`, `tenant-inactive`). Indexes on open grants per user and per session, and on `expires_at`. |
+| `identity.grant_token` | tenant, child of `identity.grant` | One issue of tokens for a grant (generation 0: the code redemption or a direct login): `grant_id`, `generation` (unique per grant), `access_jti` (unique), `access_expires_at`, `refresh_hash` (unique), `refresh_expires_at`, `rotated_at`. `(tenant_id, grant_id)` → `identity.grant` `CASCADE`. |
+
+Every tenant table has `tenant_id` → `tenant` `RESTRICT`, `UNIQUE (tenant_id, id)`, the one
+`tenant_isolation` policy with RLS forced, and its user reference `(tenant_id, user_id)` →
+`platform_user (tenant_id, id)` `RESTRICT`: a user with a credential, a link or a grant is never
+deleted (users are anonymized). The identity settings are platform content of the kn-identity
+package, which `load-system-module-packages` installs (owner `module:kn-identity`).
+
 ## Migrations
 
 `crates/kn-core/migrations/NNNN_description.sql`, embedded by `sqlx::migrate!` and applied by

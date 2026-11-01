@@ -13,6 +13,13 @@
 //!   `{issuerOrigin}`). A header the edge owns is refused, in any case: framing and hop-by-hop
 //!   headers, `Host`, `Set-Cookie`, `Content-Type`, `Location`, `Proxy-*`, `Kn-*` and
 //!   `Access-Control-*` ([`FORBIDDEN_RESPONSE_HEADERS`]). Code `format`, one per problem.
+//! - `"oidc-clients"`: an `identity.clients` value (spec p1/09a → Clients): the client rules its
+//!   schema cannot say ([`crate::oidc_clients`]). Codes `unique`, `required`, `enum`, `maxValue`,
+//!   `format`, one per problem, at the member.
+//! - `"at-most-inherited"`: an integer that, at the tenant scope or a narrower one, is at most the
+//!   value the context would get without it: the first value set at a broader scope (its tier's,
+//!   else the platform's), else the default. A platform or tier value is free (spec p1/09b
+//!   finding 19: a tenant can only shorten a lifetime). Code `maxValue`.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
@@ -20,18 +27,20 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use kn_settings::{Definition, View};
+use kn_settings::{Definition, Scope, View};
 use serde_json::Value;
 
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 6] = [
+pub const CHECKS: [&str; 8] = [
     "tier-code",
     "time-zone",
     "log-filter",
     "core-profile",
     "response-header-profiles",
+    "oidc-clients",
+    "at-most-inherited",
     "window-of",
 ];
 
@@ -115,10 +124,10 @@ pub fn check_annotation(schema: &Value) -> Option<String> {
     }
 }
 
-/// Every problem of `value` for `definition`: the size first (alone when it fails), then every
-/// failing schema keyword, then the annotated check when the schema passed. `view` is the
-/// context the check reads (the tier list, a sibling's value).
-pub fn check(definition: &Definition, value: &Value, view: &View, limits: Limits) -> Vec<Violation> {
+/// Every problem of `value` for `definition`, written at `scope`: the size first (alone when it
+/// fails), then every failing schema keyword, then the annotated check when the schema passed.
+/// `view` is the context the check reads (the tier list, a sibling's value, the inherited value).
+pub fn check(definition: &Definition, value: &Value, scope: Scope, view: &View, limits: Limits) -> Vec<Violation> {
     let size = serde_json::to_vec(value).map(|b| b.len() as u64).unwrap_or(u64::MAX);
     if size > limits.max_bytes {
         return vec![Violation::new(
@@ -129,13 +138,30 @@ pub fn check(definition: &Definition, value: &Value, view: &View, limits: Limits
     }
     let mut violations = schema::validate(&definition.schema, value, limits.backtrack_limit);
     if violations.is_empty() {
-        if definition.schema.get(CHECK_ANNOTATION).and_then(Value::as_str) == Some("response-header-profiles") {
-            violations.extend(response_header_profiles(value));
-        } else if let Some(violation) = annotated(definition, value, view) {
-            violations.push(violation);
+        match definition.schema.get(CHECK_ANNOTATION).and_then(Value::as_str) {
+            Some("response-header-profiles") => violations.extend(response_header_profiles(value)),
+            Some("oidc-clients") => violations.extend(crate::oidc_clients::problems(value)),
+            _ => violations.extend(annotated(definition, value, scope, view)),
         }
     }
     violations
+}
+
+/// The value `view`'s context would get for `definition` without a value at `scope`, and the
+/// scope it comes from: the first value set at a broader scope, else the default. `None` at the
+/// platform or a tier scope, which `at-most-inherited` leaves free.
+fn inherited(definition: &Definition, scope: Scope, view: &View) -> Option<(Value, &'static str)> {
+    if scope >= Scope::Tier {
+        return None;
+    }
+    view.chain(&definition.key)
+        .ok()?
+        .into_iter()
+        .find(|entry| match Scope::parse(entry.scope) {
+            Some(broader) => broader > scope && entry.set == Some(true),
+            None => true,
+        })
+        .and_then(|entry| Some((entry.value?, entry.scope)))
 }
 
 /// A JSON pointer token (RFC 6901).
@@ -221,7 +247,7 @@ fn response_header_profiles(value: &Value) -> Vec<Violation> {
     violations
 }
 
-fn annotated(definition: &Definition, value: &Value, view: &View) -> Option<Violation> {
+fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) -> Option<Violation> {
     match definition.schema.get(CHECK_ANNOTATION)? {
         Value::String(name) => match name.as_str() {
             "tier-code" => {
@@ -248,6 +274,12 @@ fn annotated(definition: &Definition, value: &Value, view: &View) -> Option<Viol
                     .parse(filter)
                     .err()
                     .map(|e| Violation::new("", "format", format!("not a log filter: {e}")))
+            }
+            "at-most-inherited" => {
+                let v = value.as_f64()?;
+                let (limit, from) = inherited(definition, scope, view)?;
+                (v > limit.as_f64()?)
+                    .then(|| Violation::new("", "maxValue", format!("must be at most {limit}, the {from} value")))
             }
             _ => None,
         },
@@ -284,7 +316,7 @@ mod tests {
 
     use std::sync::Arc;
 
-    use kn_settings::{Exposure, Layers, PlatformValue, Registry, Scope, Tier};
+    use kn_settings::{Exposure, Layers, PlatformValue, Registry, TenantLayer, TenantSnapshot, TenantValue, Tier};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -335,7 +367,10 @@ mod tests {
     };
 
     fn codes(d: &Definition, value: Value, v: &View) -> Vec<&'static str> {
-        check(d, &value, v, LIMITS).into_iter().map(|v| v.code).collect()
+        check(d, &value, Scope::Platform, v, LIMITS)
+            .into_iter()
+            .map(|v| v.code)
+            .collect()
     }
 
     #[test]
@@ -412,7 +447,7 @@ mod tests {
             max_bytes: 65_536,
             backtrack_limit: 1_000_000,
         };
-        let mut problems: Vec<(String, &'static str)> = check(&d, &value, &v, limits)
+        let mut problems: Vec<(String, &'static str)> = check(&d, &value, Scope::Platform, &v, limits)
             .into_iter()
             .map(|v| (v.path, v.code))
             .collect();
@@ -511,6 +546,130 @@ mod tests {
             check_annotation(&json!({"x-kn-check": "response-header-profiles"})),
             None
         );
+    }
+
+    #[test]
+    fn module_checks_are_known() {
+        for name in ["oidc-clients", "at-most-inherited"] {
+            assert_eq!(check_annotation(&json!({"x-kn-check": name})), None, "{name}");
+        }
+    }
+
+    /// The `oidc-clients` check runs after the schema, at the member that breaks a rule.
+    #[test]
+    fn oidc_clients_runs_after_the_schema() {
+        let d = definition(
+            "t.clients",
+            json!({"type": "array", "x-kn-check": "oidc-clients"}),
+            json!([]),
+        );
+        let v = view(vec![d.clone()], vec![]);
+        let client = json!({
+            "clientId": "web",
+            "name": "Web",
+            "type": "public",
+            "redirectRule": "exact",
+            "redirectUris": ["https://app.example.test/cb"],
+            "scopes": ["openid"],
+            "accessTokenTtlSeconds": 300,
+            "idTokenTtlSeconds": 300
+        });
+        let limits = Limits {
+            max_bytes: 65_536,
+            backtrack_limit: 1_000_000,
+        };
+        assert!(check(&d, &json!([client.clone()]), Scope::Platform, &v, limits).is_empty());
+        let twice = check(&d, &json!([client.clone(), client]), Scope::Platform, &v, limits);
+        assert_eq!(
+            twice.iter().map(|v| (v.path.as_str(), v.code)).collect::<Vec<_>>(),
+            [("/1/clientId", "unique")]
+        );
+        assert_eq!(codes(&d, json!("web"), &v), ["type"], "the schema answers first");
+    }
+
+    /// Spec p1/09b finding 19: a tenant value may only shorten what the tenant inherits (its
+    /// tier's value, else the platform's, else the default); a platform or tier value is free.
+    #[test]
+    fn at_most_inherited_bounds_tenant_values_only() {
+        let d = Definition {
+            allowed_scopes: vec![Scope::Platform, Scope::Tier, Scope::Tenant],
+            ..definition(
+                "t.max-age-seconds",
+                json!({"type": "integer", "x-kn-check": "at-most-inherited"}),
+                json!(28_800),
+            )
+        };
+        let tier = Tier {
+            id: Uuid::now_v7(),
+            code: "PROFESSIONAL".into(),
+            label: "Professional".into(),
+        };
+        let tenant_view = |platform: Option<i64>, tiered: Option<i64>, edition: Option<&str>| {
+            let mut values = Vec::new();
+            if let Some(p) = platform {
+                values.push(PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: d.key.clone(),
+                    value: json!(p),
+                });
+            }
+            if let Some(t) = tiered {
+                values.push(PlatformValue {
+                    scope: Scope::Tier,
+                    tier_id: Some(tier.id),
+                    key: d.key.clone(),
+                    value: json!(t),
+                });
+            }
+            let registry = Registry::from_layers(Layers {
+                definitions: vec![d.clone()],
+                tiers: vec![tier.clone()],
+                values,
+                tenant: None,
+            });
+            let tenant = kn_db::TenantId::generate();
+            let snapshot = TenantSnapshot::new(
+                tenant,
+                TenantLayer {
+                    tenant_id: tenant.as_uuid(),
+                    edition: edition.map(str::to_owned),
+                    values: vec![TenantValue {
+                        scope: Scope::Tenant,
+                        key: d.key.clone(),
+                        value: json!(60),
+                    }],
+                },
+            );
+            View::new(Arc::new(registry), Some(Arc::new(snapshot)))
+        };
+        let at = |scope: Scope, value: i64, v: &View| -> Vec<&'static str> {
+            check(&d, &json!(value), scope, v, LIMITS)
+                .into_iter()
+                .map(|v| v.code)
+                .collect()
+        };
+        // The default bounds a tenant with no value above it; the tenant's own stored value
+        // does not.
+        let defaults = tenant_view(None, None, None);
+        assert!(at(Scope::Tenant, 28_800, &defaults).is_empty());
+        assert_eq!(at(Scope::Tenant, 28_801, &defaults), ["maxValue"]);
+        // The platform value bounds it, also when lower than the default.
+        let platform = tenant_view(Some(3_600), None, Some("professional"));
+        assert!(at(Scope::Tenant, 3_600, &platform).is_empty());
+        assert_eq!(at(Scope::Tenant, 3_601, &platform), ["maxValue"]);
+        // The tier's value wins over the platform's, also when higher.
+        let tiered = tenant_view(Some(3_600), Some(86_400), Some("professional"));
+        assert!(at(Scope::Tenant, 86_400, &tiered).is_empty());
+        assert_eq!(at(Scope::Tenant, 86_401, &tiered), ["maxValue"]);
+        let message = &check(&d, &json!(86_401), Scope::Tenant, &tiered, LIMITS)[0].message;
+        assert_eq!(message, "must be at most 86400, the tier value");
+        // A tier value of another tier does not apply.
+        let other_tier = tenant_view(Some(3_600), Some(86_400), Some("enterprise"));
+        assert_eq!(at(Scope::Tenant, 3_601, &other_tier), ["maxValue"]);
+        // Platform and tier values are free.
+        assert!(at(Scope::Platform, 2_592_000, &tiered).is_empty());
+        assert!(at(Scope::Tier, 2_592_000, &tiered).is_empty());
     }
 
     #[test]

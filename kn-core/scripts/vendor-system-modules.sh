@@ -18,7 +18,9 @@ files=(
   kn-edge/routes.json
   kn-edge/route-policies.cedar
   kn-edge/platform/setting-definitions.json
+  kn-identity/package.json
   kn-identity/routes.json
+  kn-identity/platform/setting-definitions.json
 )
 
 if [[ "$ref" == origin/* ]]; then

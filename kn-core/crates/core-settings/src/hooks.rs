@@ -206,7 +206,7 @@ impl ValidatorHook for ValueValidator {
             let value = after.get("value").cloned().unwrap_or(Value::Null);
             let checked = service::definition(&view, key)
                 .and_then(|d| service::scope_allowed(d, scope).map(|()| d))
-                .and_then(|d| service::value_ok(d, &value, &view));
+                .and_then(|d| service::value_ok(d, &value, scope, &view));
             Ok(match checked {
                 Ok(()) => Vec::new(),
                 Err(failure) => field_errors(&failure),

@@ -19,7 +19,7 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash | p1/03 |
 | `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
 | `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
-| `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/{slug}/api/me/settings`, `/{slug}/api/admin/settings`; the caller from a `PrincipalSource`, core-authz's in `serve`), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
+| `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `oidc_clients` (the `oidc-clients` check of `identity.clients`), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/{slug}/api/me/settings`, `/{slug}/api/admin/settings`; the caller from a `PrincipalSource`, core-authz's in `serve`), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
 | `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
 | `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents) | p1/06 |
 | `crates/core-authz` | **security path** (CODEOWNERS). `caller` (`Authenticator`: the `Kn-Assertion` check, the URL's tenant, the principal; the `PrincipalSource` of the settings API), `principal` (the principal read, the grant read), `grant` (`Grants`: grant, revoke, list, `LAST_PLATFORM_ADMIN`; `grant_platform_admin` for slice p1/09a), `users` (the `users` permission and grant-holder access stages), `api` (`/{slug}/api/me/**`, the platform tenant API), `collections` (`/{slug}/api/collections/_define` and `/{slug}/api/collections/{name}/schema`, spec p1/07), `internal` (`/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`), `error` (`ApiError`: field errors coded by constraint, `Retry-After` on a `503`) | p1/06, p1/07 |
@@ -155,12 +155,14 @@ data.
   package's edge files are `core_model::package::EDGE_FILES`, not metadata documents). The system
   modules: `metadata/system-modules/<id>/`, **copies** of kn-protocol's
   `packages/system-modules/<id>/`: kn-edge's `package.json`, `platform/setting-definitions.json`,
-  `routes.json`, `route-policies.cedar`; kn-identity's `routes.json`. Never edit a copy: change
+  `routes.json`, `route-policies.cedar`; kn-identity's `package.json`,
+  `platform/setting-definitions.json`, `routes.json`. Never edit a copy: change
   kn-protocol first, then run `scripts/vendor-system-modules.sh [<kn-protocol checkout>] [<ref>]`
   and commit the diff. `system_modules::MODULES` lists every file (`modules_are_the_directory`
   fails on a file it misses); a new module or file joins it.
 - **Migrate steps** (after `load-core-metadata-package`): `load-system-module-packages` applies
-  each module's platform content (owner `module:<id>`; Phase 1: the `edge` setting definitions),
+  each module's platform content (owner `module:<id>`; Phase 1: the `edge` and `identity`
+  setting definitions),
   `edge-routes` replaces each owner's routes in `edge_route` and validates the whole table with
   `kn_routes::validate` in one `PlatformTx` (a refused table commits nothing), and
   `edge-route-policies` compiles the Cedar set strictly and stores it. Each bumps its version and
@@ -189,7 +191,11 @@ Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
   its row to `core_settings::seed`'s Appendix A table, then regenerate the docs. `secret` and
   `restartRequired` are refused: secrets are credentials, and every setting is live.
 - **A check beyond JSON Schema** is data: the schema's `x-kn-check` names one of
-  `core_settings::value::CHECKS`. Add a new check there, never a per-key branch.
+  `core_settings::value::CHECKS`. Add a new check there (and to kn-protocol's
+  `definition-schema.v1` first), never a per-key branch. A module's rule is a named check too
+  (`response-header-profiles` for kn-edge, `oidc-clients` for kn-identity, in
+  `core_settings::oidc_clients`); `at-most-inherited` reads the write's scope, so every caller
+  of `value::check` passes it.
 - **Writes**: tenant values go through `SettingsService::put` (the pipeline on `setting-values`:
   a version and a `ConfigChanged`); platform and tier values are one `PlatformTx` with a
   platform `ConfigChanged`. The writer echoes its receipts; other processes apply the event.

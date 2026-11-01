@@ -58,7 +58,16 @@ pub const MODULES: [SystemModule; 2] = [
     },
     SystemModule {
         id: "kn-identity",
-        package: &[],
+        package: &[
+            (
+                "package.json",
+                include_str!("../../../metadata/system-modules/kn-identity/package.json"),
+            ),
+            (
+                "platform/setting-definitions.json",
+                include_str!("../../../metadata/system-modules/kn-identity/platform/setting-definitions.json"),
+            ),
+        ],
         routes: Some(include_str!("../../../metadata/system-modules/kn-identity/routes.json")),
         route_policies: None,
     },
@@ -234,23 +243,27 @@ mod tests {
         }
     }
 
-    /// Spec p1/04 Q5: kn-edge's package passes checks 9 and 7 against core's platform resources,
-    /// owns the `edge` namespace (core does not), and its definitions are owned by `module:kn-edge`.
+    /// Spec p1/04 Q5: each module's package passes checks 9 and 7 against core's platform
+    /// resources, owns its namespace (core does not), and its definitions are owned by
+    /// `module:<id>` (kn-edge: `edge`; kn-identity: `identity`, spec p1/09a §9 item 2).
     #[test]
     fn packages_pass_their_checks() {
         let registry = crate::wiring::registry().unwrap();
         let packages = packages(&registry).unwrap();
         let ids: Vec<&str> = packages.iter().map(Package::key).collect();
-        assert_eq!(ids, ["kn-edge"]);
-        let edge = &packages[0];
-        assert_eq!(edge.manifest.setting_namespaces, ["edge"]);
-        let definitions = core_settings::definitions::of_package(edge);
-        assert!(!definitions.is_empty());
-        assert!(
-            definitions
-                .iter()
-                .all(|d| d.owner == "module:kn-edge" && d.key.starts_with("edge."))
-        );
+        assert_eq!(ids, ["kn-edge", "kn-identity"]);
+        for (package, namespace) in packages.iter().zip(["edge", "identity"]) {
+            assert_eq!(package.manifest.setting_namespaces, [namespace]);
+            let definitions = core_settings::definitions::of_package(package);
+            assert!(!definitions.is_empty());
+            let owner = format!("module:{}", package.key());
+            let prefix = format!("{namespace}.");
+            assert!(
+                definitions
+                    .iter()
+                    .all(|d| d.owner == owner && d.key.starts_with(&prefix))
+            );
+        }
     }
 
     /// A module that claims a namespace core or another module owns is refused, and so is a
@@ -295,24 +308,43 @@ mod tests {
         );
     }
 
-    /// The seeded `edge.response-headers` passes its own `response-header-profiles` check.
+    /// Every module default passes its own value check at the platform scope: the seeded
+    /// `edge.response-headers` its `response-header-profiles`, the seeded `identity.clients` its
+    /// `oidc-clients`, and the identity lifetimes their `at-most-inherited`.
     #[test]
-    fn edge_response_headers_default_passes_its_check() {
+    fn module_defaults_pass_their_checks() {
         let registry = crate::wiring::registry().unwrap();
         let packages = packages(&registry).unwrap();
-        let definition = core_settings::definitions::of_package(&packages[0])
-            .into_iter()
-            .find(|d| d.key == "edge.response-headers")
-            .unwrap();
-        let view = kn_settings::View::new(
-            Arc::new(kn_settings::Registry::fallback(vec![definition.clone()])),
-            None,
-        );
+        let definitions: Vec<kn_settings::Definition> = packages
+            .iter()
+            .flat_map(core_settings::definitions::of_package)
+            .collect();
+        let view = kn_settings::View::new(Arc::new(kn_settings::Registry::fallback(definitions.clone())), None);
         let limits = core_settings::value::Limits {
             max_bytes: 65_536,
             backtrack_limit: 1_000_000,
         };
-        let violations = core_settings::value::check(&definition, &definition.default, &view, limits);
-        assert!(violations.is_empty(), "{violations:?}");
+        for key in [
+            "edge.response-headers",
+            "identity.clients",
+            "identity.session.max-age-seconds",
+            "identity.refresh.max-age-seconds",
+        ] {
+            let definition = definitions.iter().find(|d| d.key == key).unwrap();
+            assert!(
+                definition.schema.get("x-kn-check").is_some(),
+                "{key} carries a value check"
+            );
+        }
+        for definition in &definitions {
+            let violations = core_settings::value::check(
+                definition,
+                &definition.default,
+                kn_settings::Scope::Platform,
+                &view,
+                limits,
+            );
+            assert!(violations.is_empty(), "{}: {violations:?}", definition.key);
+        }
     }
 }

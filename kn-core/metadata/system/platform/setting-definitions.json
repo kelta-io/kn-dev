@@ -418,6 +418,22 @@
       "exposure": "platform"
     },
     {
+      "key": "platform.ui-base-url",
+      "label": "Web UI base URL",
+      "description": "The base URL of the web UI: `http` or `https`, no userinfo, query or fragment; a trailing slash is ignored. The claim page's \"Continue to sign in\" link goes to `<this>/<slug>` (spec p1/09a X4e). Blank: no link. Phase 2 derives a blank value from `platform.public-base-url`.",
+      "category": "platform",
+      "schema": {
+        "type": "string",
+        "maxLength": 2048,
+        "pattern": "^$|^https?://[^\\s/?#@]+(/[^\\s?#]*)?$"
+      },
+      "default": "",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "users.locale.default",
       "label": "Default locale",
       "description": "The locale of a new user who names none.",
