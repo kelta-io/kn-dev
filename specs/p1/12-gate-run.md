@@ -1,6 +1,7 @@
 # P1.12 — Gate run: the Phase 1 suites on both topologies, twice; parity report v1
 
-> **Status:** 🟡 Spec in review (2026-11-01). Craig reviews this spec; nothing is built yet.
+> **Status:** 🟡 Spec reviewed (2026-11-01). Q1–Q4 decided as recommended (§5) under Craig's
+> standing direction to make product calls and keep going; Craig may overturn any of them.
 > **Repos:** kn-dev (`distribution.yaml`, the split stack, the gate workflow, the parity report);
 > kn-acceptance (the gate list, the gate runner image, the fixtures, the verdict tool; Kelta Next
 > support in `identity/` and `platform/`; the `## Inventory rows` tables of the `kn/` suites);
@@ -543,17 +544,17 @@ Against today's gate practice (kn-acceptance `contract.yml`, `make contract`):
 
 - **Q1. The exclusions.** *Recommendation:* accept §The gate cases → Not gate cases as listed: the
   later-phase `@contract` cases (17), the setup-hub filter case, the topology-only cases, the
-  PROXY group. Any later exclusion needs your OK and shows in the parity report.
+  PROXY group. Any later exclusion needs your OK and shows in the parity report. **Decided (2026-11-01): as recommended.**
 - **Q2. The 11 `@contract` cases of `identity/` and `platform/`.** They are tagged but not in
   `CONTRACT_SUITES`, so no check has proven them on today's Kelta, and those suites cannot target
   Kelta Next yet. *Recommendation:* they gate Phase 1. P4 adds Kelta Next support and
   `CONTRACT_SUITES += identity platform` (proven twice on today's Kelta); a case that cannot pass
-  on today's Kelta loses its tag and moves to a `kn/` suite.
+  on today's Kelta loses its tag and moves to a `kn/` suite. **Decided (2026-11-01): as recommended. A case that loses its tag is listed in the parity report.**
 - **Q3. Where the report lives.** *Recommendation:* committed in kn-dev (`reports/p1-parity.md`,
   `reports/p1-gate.json`) with the merge commit tagged `phase-1`; the gate artifacts expire
-  after 90 days, the commit does not.
+  after 90 days, the commit does not. **Decided (2026-11-01): as recommended.**
 - **Q4. Flakes.** *Recommendation:* no flake allowance and no quarantine at the gate: a flaky
-  case fails its attempt. It is fixed, or excluded with your OK (Q1).
+  case fails its attempt. It is fixed, or excluded with your OK (Q1). **Decided (2026-11-01): as recommended.**
 
 ### Design calls (recommended; the reviewer may overturn)
 
