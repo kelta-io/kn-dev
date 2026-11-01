@@ -12,7 +12,8 @@ use crate::me::display_name;
 /// The one `ACTIVE`, non-`SERVICE` user whose email equals the normalized login or, failing
 /// that, whose username equals it ignoring case (`$2` is the login trimmed and lower-cased).
 const LOOKUP: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u.first_name, u.last_name, \
-     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint \
+     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, \
+     (extract(epoch FROM u.updated_at) * 1000000)::bigint \
      FROM platform_user u \
      LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
      WHERE u.tenant_id = $1 AND u.status = 'ACTIVE' AND u.user_type <> 'SERVICE' \
@@ -34,6 +35,7 @@ type LookupRow = (
     Option<String>,
     Option<String>,
     i64,
+    i64,
 );
 
 /// A user sign-in found.
@@ -51,6 +53,12 @@ pub struct LoginMatch {
     pub user_type: String,
     /// First and last name, or the email.
     pub display_name: String,
+    /// The first name; `None` when blank (userinfo's `given_name`, spec p1/09a → Claims).
+    pub first_name: Option<String>,
+    /// The last name; `None` when blank (userinfo's `family_name`).
+    pub last_name: Option<String>,
+    /// The user's last change (userinfo's `updated_at`).
+    pub updated_at: jiff::Timestamp,
     /// When `status` last changed (spec p1/09b X17).
     pub status_changed_at: jiff::Timestamp,
 }
@@ -65,6 +73,9 @@ impl LoginMatch {
             "profileName": self.profile_name,
             "userType": self.user_type,
             "displayName": self.display_name,
+            "firstName": self.first_name,
+            "lastName": self.last_name,
+            "updatedAt": self.updated_at.to_string(),
             "statusChangedAt": self.status_changed_at.to_string(),
         })
     }
@@ -88,16 +99,28 @@ pub async fn lookup(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<LoginMa
         .fetch_optional(tx.conn())
         .await?;
     Ok(row.map(
-        |(user_id, email, profile_id, profile_name, user_type, first, last, changed)| LoginMatch {
+        |(user_id, email, profile_id, profile_name, user_type, first, last, changed, updated)| LoginMatch {
             display_name: display_name(first.as_deref(), last.as_deref(), &email),
+            first_name: held(first),
+            last_name: held(last),
             user_id,
             email,
             profile_id,
             profile_name,
             user_type,
-            status_changed_at: jiff::Timestamp::from_microsecond(changed).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
+            updated_at: micros(updated),
+            status_changed_at: micros(changed),
         },
     ))
+}
+
+/// A name part as userinfo serves it: trimmed, `None` when blank.
+fn held(value: Option<String>) -> Option<String> {
+    value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+fn micros(value: i64) -> jiff::Timestamp {
+    jiff::Timestamp::from_microsecond(value).unwrap_or(jiff::Timestamp::UNIX_EPOCH)
 }
 
 /// Records a successful sign-in of `user` in `tx`'s tenant (R20): `false` when the user is

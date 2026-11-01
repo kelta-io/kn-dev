@@ -835,6 +835,11 @@ async fn lookup_matches_email_then_username(pool: PgPoolOptions, connect: PgConn
     let doc = found.doc();
     assert_eq!(doc["userType"], "INTERNAL");
     assert!(doc["statusChangedAt"].is_string());
+    // Spec p1/09a → Claims: userinfo's given_name, family_name and updated_at.
+    assert_eq!(doc["firstName"], "Test");
+    assert_eq!(doc["lastName"], "User");
+    assert!(found.updated_at > found.status_changed_at - std::time::Duration::from_secs(60));
+    assert_eq!(doc["updatedAt"], found.updated_at.to_string());
     assert_eq!(signin::lookup(&mut tx, "cj").await.unwrap().unwrap().user_id, carol);
     assert_eq!(signin::lookup(&mut tx, "DAN.w").await.unwrap().unwrap().user_id, dan);
     let first = signin::lookup(&mut tx, "admin@signin.example.com")
@@ -844,6 +849,9 @@ async fn lookup_matches_email_then_username(pool: PgPoolOptions, connect: PgConn
     assert_eq!(first.user_id, admin);
     assert_eq!(first.profile_name.as_deref(), Some("System Administrator"));
     assert_eq!(first.display_name, "Ada");
+    assert_eq!(first.first_name.as_deref(), Some("Ada"));
+    assert_eq!(first.last_name, None, "a blank last name is not held");
+    assert!(first.doc()["lastName"].is_null());
     assert!(signin::lookup(&mut tx, "nobody").await.unwrap().is_none());
     assert!(signin::lookup(&mut tx, "   ").await.unwrap().is_none());
     tx.rollback().await.unwrap();
