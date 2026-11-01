@@ -1886,6 +1886,32 @@ Design calls where the spec is silent (recorded; none changes a job):
   `route-policies.cedar` texts joined (Phase 1: kn-edge's only); `CoreSegments` comes from the
   vendored route files plus the issuer segment, with no database read.
 
+### Fixes after the build (2026-11-01)
+
+1. **Core's body limit (X13), as built.** The slice 10/11 acceptance run found core answering a
+   body over 2 MiB with axum's plain-text `413` (`kn/edge/tests/limits.spec.ts › a chunked body
+   over the limit is 413`): neither kn-service nor kn-core set `DefaultBodyLimit`. Fixed in
+   kelta-io/kn-sdk-rust#19 (`v0.11.5`) and kelta-io/kn-core#31 (`v0.19.2`):
+   - **kn-service**: every service route drops axum's fixed default; one body-limit layer
+     bounds the body at a limit read for each request (`Service::body_limit`: a fixed value, a
+     `Live<u64>`, or `BodyLimit::per_request`; 10 MiB when a process sets none). A
+     `Content-Length` over it is answered before the route runs; a chunked body as soon as it
+     passes the limit, whatever the route answered.
+   - **The answer is the service's** (`Service::payload_too_large`, an axum handler taking
+     `PayloadTooLarge`), else a bare `413`. Each service renders its own envelope today (core
+     strips the tenant prefix from `meta.path`, kn-identity keeps it, the edge has its own
+     renderer; Q11's shared renderer is Follow-up 6), so kn-service renders none.
+   - **Core** reads `edge.request.max-body-bytes` itself, the edge's setting, so there is no
+     second knob: on a `/{slug}/api` path of a known tenant, that tenant's effective value
+     (tenant and tier values, as the edge reads it); on any other path, or when the tenant's
+     settings cannot be read, the platform value. Core already holds kn-edge's definitions
+     (`load-system-module-packages`). Over it, core answers its envelope `413
+     PAYLOAD_TOO_LARGE` `The request body is larger than <n> bytes` (kn-core `docs/errors.md`).
+     A route's `maxBodyBytes` is not read by core; no Phase 1 route sets one, and the first
+     route that raises it must raise core's limit too (Follow-ups 14).
+   - kn-identity and kn-edge get the 10 MiB default and a bare `413` when they move to
+     kn-sdk-rust `v0.11.5`, with no code change; kn-identity's own envelope is Follow-ups 15.
+
 ### Follow-ups (build 2026-11-01)
 
 1. **`kn` wiring** (kelta-io/kn-dev#81; as built above): kn-edge `v0.1.3` (fork tag `0.9.0-kn.3`:
@@ -1925,3 +1951,8 @@ Design calls where the spec is silent (recorded; none changes a job):
     M1's `kn` guard runs on current tokio.
 13. **The allocator** (Q13, finding 30): `kn` keeps musl's default until the bench's result is
     recorded in kn-dev.
+14. (fix 2026-11-01) **A route `maxBodyBytes` above the setting** passes the edge but not the
+    upstream's kn-service limit. The slice that adds the first such route gives that service a
+    `BodyLimit::per_request` that reads the route's value.
+15. (fix 2026-11-01) **kn-identity's `413`** is kn-service's bare one until kn-identity passes
+    its own envelope to `Service::payload_too_large` (a security-path change).

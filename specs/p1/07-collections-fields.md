@@ -673,3 +673,8 @@ Where the build differs from the text above:
     constraint in `meta.constraint`.
 16. **The `displayFieldId` relationship pointer (C22) moves to slice 08**: only the generic
     record router reaches `/data/relationships/displayFieldId`.
+17. (fix 2026-11-01) **A collection without user fields is valid and served.** A collection
+    created with a name only (or `_define` with `fields: []`) has its four audit fields and no
+    other. Its records answered `500` "a collection needs at least one field" until
+    kelta-io/kn-core#30 (`v0.19.1`): that rule is spec 03's package-file check, and
+    `resolve_user` no longer applies it (spec 08 §9 item 18).
