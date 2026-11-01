@@ -310,6 +310,13 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   identity's buckets present, and identity's settings loaded from core over the loopback
   listener. `stop_grace_period` covers the
   30 s shutdown deadline.
+- **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
+  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.1.0}` with the same
+  `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
+  git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
+  `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: `kn`'s edge reaches it at
+  `KN_SHELL_URL`. For now it is in the profile `shell` (`docker compose --profile shell up
+  --build --wait`): kn-shell has no `v0.1.0` tag yet and `kn` does not run the edge yet.
 - Dev values only (passwords, encryption key, internal token, identity's RSA signing key
   `JWK_SET` and `KN_IDENTITY_HASH_KEY`, an assertion public key whose private key nobody holds, so
   signed-in routes and every identity route answer 401 until the edge joins). The issuer base

@@ -1,13 +1,14 @@
 # P1.11 — Catalog v0 + shell: runtime router fed by seeded `ui-routes` (read-only), login pages, setup hub, collection + record pages, resource browser, end-user shell
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 23 findings accepted as amended. kn-shell auth/boot/entry paths and kn-sdk-web's HTTP client are security paths (rule 10): those PRs need Craig's review and never auto-merge.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-shell#1 and #2 (scaffold; sign-in, session and boot), kelta-io/kn-sdk-web#1 and #2 (scaffold; the HTTP client). Merged: kelta-io/kn-sdk-web#3 and #4 (catalog v0; tagged `v0.1.0`), kelta-io/kn-protocol#16 and #18, kelta-io/kn-core#22 and #24 (`v0.15.0`, `v0.16.0`), kelta-io/kn-dev#66 and #68 (the TypeScript CI template), kelta-io/kn-acceptance#19, #23 and #24 (the `kn/ui/` suite). Open: kelta-io/kn-shell#3 (the `@kn/*` dependencies; security path, Craig's review) and #4 (the pages; stacked on #3, auto-merges after it). Not ✅ Built until both merge, kn-shell tags `v0.1.0` and the `kn/ui/` suite passes against `kn` running the edge. §9 "As built" lists every deviation and design call. kn-shell auth/boot/entry paths, its manifests and kn-sdk-web's HTTP client are security paths (rule 10): those PRs need Craig's review and never auto-merge. (Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 23 findings accepted as amended.)
 > **Repos:** kn-shell (new; security paths, Q6); kn-sdk-web (new; its HTTP client is a security
 > path, Q6); kn-core (the `ui-routes` and `ui-setup-categories`
 > collections and their seed rows, the `field-types` renderer keys); kn-protocol (UI schemas,
 > `kn-shell.routes.json`, the generated `@kn/protocol` package); kn-edge (the `kn-shell` upstream,
 > the `shell` header profile and its `{issuerOrigin}` placeholder, X1, X15); kn-dev (the
 > TypeScript CI template, the dev stack); kn-acceptance (the `kn/ui/` suite) · **Extractor
-> session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of
+> kn-dev orchestrator session, 2026-11-01 (with its own subagents for kn-core, kn-protocol, kn-sdk-web and kn-shell)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -1512,3 +1513,125 @@ differences from `ui/`), `@axe-core/playwright` as a dev dependency, the `kn/ui`
 project. (review 2026-11-01) The drafts in `acceptance-drafts/p1-11/` follow this review.
 
 **This spec:** the status line when reviewed, built and verified.
+
+## 9. As built (build 2026-11-01)
+
+What was built (security PRs merged after Craig's review, the rest auto-merged):
+
+1. kelta-io/kn-protocol#16 (merged): the UI schemas (`schemas/ui/ui-route.v1.schema.json`,
+   `ui-route-target.v1.schema.json`, `ui-setup-category.v1.schema.json`,
+   `shell-config.v1.schema.json`), `packages/system-modules/kn-shell.routes.json`, the `shell`
+   header profile, and `packages/protocol` (`@kn/protocol`, generated types). #18 (merged): the
+   collection schema's new members (item 7).
+2. kelta-io/kn-core#22 (merged, `v0.15.0`): `ui-routes` and `ui-setup-categories` as core package
+   data (22 routes, 2 categories, as §ui-routes lists), the package checks, the renderer keys and
+   `ui.http.timeout-ms`. #24 (merged, `v0.16.0`): the collection schema read (item 7).
+3. kelta-io/kn-dev#66 (merged): the org TypeScript CI template `ts-ci.yml` (Q15), covered by the
+   self-test and the agent guide's CI section; #68 (merged): its Browser job installs pnpm with
+   npm (item 10).
+4. kelta-io/kn-sdk-web (new, private; `delete_branch_on_merge`, `allow_auto_merge`, ruleset
+   `protect-main` requiring `ci / Quality Gate`): #1 scaffold and #2 the HTTP client (security,
+   merged after Craig's review), #3 catalog v0 and #4 optional `new`/`edit` routes plus
+   `.claude/docs` (auto-merged). Tagged `v0.1.0`.
+5. kelta-io/kn-shell (new, private; same settings): #1 scaffold and #2 sign-in, session and boot
+   (security, merged after Craig's review). Open: #3 the `@kn/*` git dependencies at kn-sdk-web
+   `v0.1.0` (security, Craig's review); #4 the router, the chromes, the shell pages and the core
+   screens (stacked on #3; no security path; rebased onto `main` and auto-merged after #3).
+6. kelta-io/kn-acceptance#19 (merged): `acceptance-drafts/p1-11/` ported as the `kn/ui/` suite
+   (its own npm package like the other `kn/` suites); #23 (merged) the first-access note (the
+   admin's password comes from 09b's claim link); #24 (merged) the `## Inventory rows` table.
+7. This PR: `compose.yaml` gains the `kn-shell` service (profile `shell`, item 13) and
+   `KN_SHELL_URL` on `kn`; this section, the status line, the inventory rows and README row 11.
+
+What differs from the text above:
+
+1. **Q10: no GitHub Packages.** The token that runs the build has no packages scopes, so
+   kn-sdk-web publishes nothing. Its packages ship TypeScript source (`exports` →
+   `src/index.ts`) and kn-shell installs them as pnpm git dependencies at a pinned tag
+   (`git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.1.0&path:/packages/<pkg>`); the lockfile
+   pins the commit. CI reads them with a read-only deploy key of kn-sdk-web held in kn-shell's
+   `KN_DEPLOY_KEYS`; the image build reads them with the BuildKit secret `github_token` (dev) or
+   a forwarded SSH agent (CI). `@kn/blocks` declares `@kn/ui` and `@kn/sdk` as peers.
+2. **`@kn/protocol` is vendored, not published:** kn-sdk-web `scripts/vendor-protocol.sh` copies
+   the generated types into `packages/sdk/src/protocol.ts` and records the kn-protocol SHA.
+3. **Renovate never automerges**, dev dependencies included (§Build said they may): every bump
+   changes `package.json` and `pnpm-lock.yaml`, which are CODEOWNERS paths, and the rulesets do
+   not require a code-owner review, so an automerge would skip rule 10.
+4. **CODEOWNERS lists exactly the rule-10 paths** (§8); `onlyBuiltDependencies: []` lives in
+   `package.json`'s `pnpm` field, so `pnpm-workspace.yaml` is not a security path.
+5. **The CSP, Trusted Types, axe and visual checks run on a story harness**, not on Ladle's own
+   UI (which is not CSP-clean): `harness/` renders every `*.stories.tsx` under the `shell` CSP
+   (`{issuerOrigin}` as `'self'`) with the same Trusted Types list, served by `vite preview`;
+   Playwright checks each story. Ladle stays the docs tool.
+6. **The image** (kn-shell): nginx listens on IPv4 only (an IPv6 `listen` stops nginx where the
+   runtime has no IPv6, Docker's default); a missing asset's `404` carries no `Cache-Control`;
+   the access log writes the path without its query; methods other than `GET` and `HEAD` answer
+   `403`; `/ui/shell/index.html` itself is `404`. The entrypoint's issuer check is stricter on
+   spelling than `Url::parse` (an ASCII host, a plain path without `.`, `..` or empty segments):
+   a value it refuses stops the container.
+7. **The collection schema read grew** (kn-protocol#18, kn-core#24): `readOnly` and
+   `displayField` per collection; `displayName`, `unique`, `immutable` and the optional checks
+   `minLength`, `maxLength`, `pattern`, `minimum`, `maximum` per field. The blocks needed them and
+   this spec assumed them. A system collection's `readOnly` and `displayField` come from its
+   registry definition.
+8. **kn-core seed** (kn-core#22): schema files are named `*.v1.schema.json`; `ui.http.timeout-ms`
+   has scopes platform and tier; the package checks also run in `SystemCollectionRegistry::build`
+   and add `bindings_name_path_parameters` and `core_package_passes_every_check`; "passes the
+   schema" is checked through a typed serde mirror; `params.routes` names are not checked and
+   `setupCategory` has no foreign key; `ui` is a reserved tenant slug.
+9. **Sign-in and boot** (kn-shell#2):
+   - A new `sessionStorage` key `kelta_auth_return_to:<slug>`: boot and `unauthorized()` store
+     the return path and load `/{slug}/login`; the login page makes the automatic trip and counts
+     it only after discovery succeeds, so a discovery failure costs no trip.
+   - Sign-in, sign-out, a callback failure and a cross-tab sign-out are full page loads.
+   - The PKCE challenge uses `crypto.subtle` directly; the verifier is 48 random bytes (64
+     characters).
+   - A missing or foreign transaction is `state_mismatch`; a reload after the exchange is
+     `exchange_failed`.
+   - Remembered workspaces and the slug check live in `src/workspaces/`, outside the security
+     paths: they store no credential and read the session only through `peekSession`.
+   - The only fixed shell paths come from `src/boot/tenant.ts` `shellPaths`, so CI's
+     route-literal check runs over all of `src`.
+10. **CI template:** the Browser job installs pnpm with npm (the Playwright image's Node has no
+    corepack); Biome leaves Markdown out (it rewrites tables).
+11. **Blocks** (kn-sdk-web#3, #4):
+    - `BlocksNavigation.recordRoute?(collection, id)`: a reference value links to its record
+      when the shell names one.
+    - `RouteNames.new` and `.edit` are optional: the seeded `users` pages have no edit page
+      (status is an inline edit) and `core.collections.edit` names neither; without one the
+      block shows no New or Edit control.
+    - Blocks render their own `h1`.
+    - The list sends no `page[size]` (the server's `query.page-size.default` applies), and a
+      delete from the list sends no `If-Match` (list rows carry no `ETag`).
+    - Filter labels are plain text from route params, not message keys.
+    - The cascade confirmation reuses `confirm-dialog-confirm`.
+    - Inline edit of a TEXT field commits with Ctrl+Enter (Enter is a new line); the edit form
+      leaves out immutable fields; the reference combobox has no portal.
+    - `ApiSession.refresh()` may reject (a transient failure): the client rethrows the `401`
+      without `unauthorized()`.
+12. **Shell pages** (kn-shell#4):
+    - The workspace switcher is a dialog opened from the user menu (the menu has no submenu).
+    - The skip links are plain `#main` and `#main-navigation` anchors.
+    - The sign-in link is minted once when its dialog opens.
+    - The field dialog marks required controls with `aria-required` and text, not a "(required)"
+      suffix in the label (the ported cases match `getByLabel('Name', { exact: true })`).
+    - At Ready the shell builds the full `@kn/sdk` client on the session (boot only holds its
+      port).
+    - The entry chunk is about 500 kB minified (React, React Router, TanStack Query, Radix and
+      the blocks); each route page is its own lazy chunk.
+13. **Dev stack:** `kn-shell` builds from its pinned tag through a private git build context
+    (`https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.1.0}`, BuildKit's
+    `GIT_AUTH_TOKEN` from the same `GH_TOKEN`) and takes the stack's issuer base. It sits in the
+    profile `shell` until kn-shell tags `v0.1.0` and `kn` runs the edge: before both, the
+    default stack would fail to build it or could not reach it.
+
+Open after this slice:
+
+- **kn-shell#3 and #4**: Craig reviews #3; #4 is then rebased onto `main` and auto-merges;
+  kn-shell is tagged `v0.1.0`, and the `profiles: [shell]` line leaves `compose.yaml`.
+- **The `kn/ui/` suite has not run.** `kn` pins kn-core `v0.14.1` on `main` (no `ui-routes`;
+  kelta-io/kn-dev#78 moves it to `v0.17.0`) and does not run the edge yet (slice 10's `kn`
+  wiring). Then the dev stack's setup step must write the stack's origin to the SPA client's
+  redirect URIs and `identity.cors.allowed-origins` (X4).
+- `distribution.yaml` does not exist yet; it will list the kn-shell image and kn-sdk-web's tag.
+- The gate's split topology (slice 12).
