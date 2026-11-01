@@ -161,6 +161,25 @@ fn the_issuer_base_is_under_a_path_on_the_one_published_port() {
 }
 
 /// The `command` of a service, as strings (empty when the file does not set one).
+/// Spec p1/11 → Serving, X1: the edge in `kn` serves the shell on the stack's one origin. The
+/// shell is in the default stack (no profile), unpublished, on the same issuer base as `kn`.
+#[test]
+fn the_edge_serves_the_shell_on_the_stack_origin() {
+    let dev = load("compose.yaml");
+    let shell = &dev["services"]["kn-shell"];
+    assert!(shell.is_object(), "compose.yaml has no kn-shell service");
+    assert!(
+        shell.get("profiles").is_none(),
+        "kn-shell is in a profile: the default stack skips it"
+    );
+    assert!(
+        shell.get("ports").is_none(),
+        "kn-shell is published: only the edge reaches it"
+    );
+    assert_eq!(env(&dev, "kn-shell", ISSUER), env(&dev, "kn", ISSUER));
+    assert_eq!(env(&dev, "kn", "KN_SHELL_URL"), "http://kn-shell:8080");
+}
+
 fn command(file: &Value, service: &str) -> Vec<String> {
     file["services"][service]["command"]
         .as_array()

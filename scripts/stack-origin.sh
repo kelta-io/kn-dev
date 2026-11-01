@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# The stack origin in the shell's sign-in client (spec p1/11 X4): a setup step of the dev stack
+# (compose.yaml) and the test stack (compose.test.yaml), run once per stack.
+#
+# The shipped seed lists only Vite's dev origin, http://localhost:5173, in the SPA client's
+# `redirectUris` and in `identity.cors.allowed-origins` (spec p1/09a → Clients), so the shell
+# that the edge serves on the stack's own origin cannot sign in until that origin is added. This
+# script adds it as an operator would, through core's settings API:
+#
+#   1. Signs the platform admin in with the CLI client (code flow and PKCE, as a native app does:
+#      authorize, the sign-in form, the code, the tokens). When the admin's password must be
+#      changed at this first sign-in (the dev stack's `KN_DEV_ADMIN_PASSWORD`, spec p1/09b →
+#      Forced change at sign-in), NEW_PASSWORD answers the change form; without it the script
+#      stops and says so.
+#   2. Adds "<STACK_ORIGIN>/auth/callback" to the SPA client's `redirectUris` (its redirect rule
+#      `origin-tenant-callback` takes the origin and adds `/<slug>/auth/callback`) and writes
+#      `identity.clients` as the platform value.
+#   3. Adds STACK_ORIGIN to `identity.cors.allowed-origins` and writes it as the platform value.
+#   4. Waits until kn-identity's authorize endpoint accepts the SPA client with a callback on
+#      STACK_ORIGIN. When it does not within NUDGE_SECONDS, writes `identity.clients` once more
+#      and says so: kn-identity can miss a platform write until the next one (spec p1/09b §9).
+#
+# A value that already holds the origin is not written, so a rerun changes nothing. Nothing is
+# printed on stdout. It never prints a password or a token: they reach curl on stdin or in a
+# header file in a private temporary directory.
+#
+# Environment:
+#   ADMIN_PASSWORD   required. The platform admin's password. Read from the environment only.
+#   NEW_PASSWORD     the admin's new password, when the sign-in asks for a change (at least 15
+#                    characters, not the email). Read from the environment only.
+#   ADMIN_EMAIL      the platform admin (default KN_DEV_ADMIN_EMAIL, else admin@example.test:
+#                    compose.yaml's bootstrap admin, whom the first bootstrap made platform admin).
+#   TENANT_SLUG      the admin's tenant (default KN_DEV_TENANT_SLUG, else dev).
+#   STACK_ORIGIN     the stack's origin (default http://localhost:${KN_DEV_HTTP_PORT:-8080}).
+#   ISSUER           the admin's tenant issuer (default "$STACK_ORIGIN/auth/$TENANT_SLUG").
+#   SPA_CLIENT_ID    the shell's client (default kelta-platform, the seeded SPA client).
+#   CLI_CLIENT_ID    the client to sign in with (default kelta-cli, the seeded CLI client).
+#   NUDGE_SECONDS    how long to wait before writing the clients again (default 5).
+#   SETTLE_SECONDS   how long the second write may take to reach kn-identity (default 30).
+#   HTTP_TIMEOUT     seconds per request (default 30).
+#
+# Needs bash 4.4+, curl, jq, openssl, GNU sed.
+set -euo pipefail
+
+ADMIN_EMAIL="${ADMIN_EMAIL:-${KN_DEV_ADMIN_EMAIL:-admin@example.test}}"
+TENANT_SLUG="${TENANT_SLUG:-${KN_DEV_TENANT_SLUG:-dev}}"
+STACK_ORIGIN="${STACK_ORIGIN:-http://localhost:${KN_DEV_HTTP_PORT:-8080}}"
+STACK_ORIGIN="${STACK_ORIGIN%/}"
+ISSUER="${ISSUER:-$STACK_ORIGIN/auth/$TENANT_SLUG}"
+ISSUER="${ISSUER%/}"
+SPA_CLIENT_ID="${SPA_CLIENT_ID:-kelta-platform}"
+CLI_CLIENT_ID="${CLI_CLIENT_ID:-kelta-cli}"
+NUDGE_SECONDS="${NUDGE_SECONDS:-5}"
+SETTLE_SECONDS="${SETTLE_SECONDS:-30}"
+HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
+
+die() { printf 'stack-origin: %s\n' "$1" >&2; exit 1; }
+say() { printf 'stack-origin: %s\n' "$1" >&2; }
+
+[[ -n "${ADMIN_PASSWORD:-}" ]] || die "set ADMIN_PASSWORD: the platform admin's password"
+[[ "$STACK_ORIGIN" =~ ^https?://[^/?#*@]+$ ]] || die "STACK_ORIGIN '$STACK_ORIGIN' is not an origin"
+[[ "$ISSUER" =~ ^(https?://[^/]+)(/.*)?/([a-z0-9][a-z0-9-]*[a-z0-9])$ ]] || die "ISSUER '$ISSUER' is not a tenant issuer"
+issuer_origin="${BASH_REMATCH[1]}"
+api_base="$STACK_ORIGIN/$TENANT_SLUG"
+cli_redirect="http://127.0.0.1:53682/$TENANT_SLUG/auth/callback"
+spa_redirect_uri="$STACK_ORIGIN/auth/callback"
+spa_callback="$STACK_ORIGIN/$TENANT_SLUG/auth/callback"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# absolute <location>: a Location header on the issuer's origin.
+absolute() {
+  if [[ "$1" == /* ]]; then printf '%s%s' "$issuer_origin" "$1"; else printf '%s' "$1"; fi
+}
+
+# query_param <url> <name>: one query parameter, percent-decoded.
+query_param() {
+  local value
+  value="$(printf '%s' "$1" | sed -n "s/.*[?&]$2=\([^&#]*\).*/\1/p" | head -n 1)"
+  value="${value//+/ }"
+  printf '%b' "${value//%/\\x}"
+}
+
+# The HTML entities kn-identity's templates escape in an attribute (minijinja: & < > " ' /).
+decode_entities() {
+  sed -e 's/&#x2[fF];/\//g; s/&#47;/\//g; s/&quot;/"/g; s/&#x27;/'"'"'/g; s/&#39;/'"'"'/g' \
+    -e 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
+}
+
+# http <out> <method> <url> [curl args…]: the status; the body in <out>, headers in <out>.h.
+http() {
+  local out="$1" method="$2" url="$3"
+  shift 3
+  curl -sS -o "$out" -D "$out.h" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" -X "$method" "$@" "$url"
+}
+
+header() { sed -n "s/^$2: *//Ip" "$1.h" | tr -d '\r' | tail -n 1; }
+title_of() { sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$1" | head -n 1; }
+action_of() { sed -n 's/.*<form method="post" action="\([^"]*\)".*/\1/p' "$1" | head -n 1 | decode_entities; }
+# Every hidden field of a form page, as JSON, as the browser posts them.
+hidden_of() {
+  sed -n 's/.*<input type="hidden" name="\([^"]*\)" value="\([^"]*\)".*/\1\t\2/p' "$1" | decode_entities \
+    | jq -Rnc '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}'
+}
+# post_form <out> <url> <json>: posts a JSON object as a form, with the issuer's Origin.
+post_form() {
+  local out="$1" url="$2" json="$3"
+  FORM="$json" jq -rnj 'env.FORM | fromjson | to_entries | map("\(.key|@uri)=\(.value|@uri)") | join("&")' \
+    | http "$out" POST "$url" "${jar[@]}" -H 'Accept: text/html' \
+        -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $issuer_origin" --data-binary @-
+}
+
+# PKCE (RFC 7636 S256): 32 random bytes, base64url.
+b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+verifier="$(head -c 32 /dev/urandom | b64url)"
+challenge="$(printf '%s' "$verifier" | openssl dgst -sha256 -binary | b64url)"
+state="$(head -c 16 /dev/urandom | b64url)"
+authorize_query() {
+  CLIENT="$1" REDIRECT="$2" CHALLENGE="$challenge" STATE="$state" jq -rnj '
+    [["response_type","code"],["client_id",env.CLIENT],["redirect_uri",env.REDIRECT],
+     ["scope","openid profile email"],["state",env.STATE],["nonce",env.STATE],
+     ["code_challenge",env.CHALLENGE],["code_challenge_method","S256"]]
+    | map("\(.[0])=\(.[1]|@uri)") | join("&")'
+}
+jar=(-b "$WORK/jar" -c "$WORK/jar")
+: >"$WORK/jar"
+
+# 1. The platform admin's access token.
+status="$(http "$WORK/authorize" GET "$ISSUER/oauth2/authorize?$(authorize_query "$CLI_CLIENT_ID" "$cli_redirect")" "${jar[@]}")"
+[[ "$status" == 302 ]] || die "authorize with $CLI_CLIENT_ID answered $status at $ISSUER (is the stack up?)"
+status="$(http "$WORK/login" GET "$(absolute "$(header "$WORK/authorize" location)")" "${jar[@]}" -H 'Accept: text/html')"
+[[ "$status" == 200 ]] || die "GET the sign-in page answered $status"
+grep -q 'name="password"' "$WORK/login" || die "the sign-in page has no password field"
+status="$(post_form "$WORK/signed-in" "$(absolute "$(action_of "$WORK/login")")" \
+  "$(HIDDEN="$(hidden_of "$WORK/login")" USERNAME="$ADMIN_EMAIL" PASSWORD="$ADMIN_PASSWORD" \
+     jq -nc '(env.HIDDEN | fromjson) + {username: env.USERNAME, password: env.PASSWORD}')")"
+if [[ "$status" == 200 ]] && grep -q 'name="currentPassword"' "$WORK/signed-in"; then
+  # The forced change at sign-in: the new password continues the sign-in.
+  [[ -n "${NEW_PASSWORD:-}" ]] \
+    || die "$ADMIN_EMAIL must change the password at this first sign-in: set NEW_PASSWORD, or give first access by claim link"
+  status="$(post_form "$WORK/changed" "$(absolute "$(action_of "$WORK/signed-in")")" \
+    "$(HIDDEN="$(hidden_of "$WORK/signed-in")" CURRENT="$ADMIN_PASSWORD" NEW="$NEW_PASSWORD" \
+       jq -nc '(env.HIDDEN | fromjson) + {currentPassword: env.CURRENT, newPassword: env.NEW, confirmPassword: env.NEW}')")"
+  mv "$WORK/changed" "$WORK/signed-in"
+  mv "$WORK/changed.h" "$WORK/signed-in.h"
+  [[ "$status" == 303 ]] && say "$ADMIN_EMAIL changed the password (NEW_PASSWORD from now on)"
+fi
+callback="$(header "$WORK/signed-in" location)"
+if [[ "$status" != 303 || "$callback" != "$cli_redirect"* ]]; then
+  errors="$(grep -o '<li>[^<]*</li>' "$WORK/signed-in" | sed 's/<[^>]*>//g' | tr '\n' ';' || true)"
+  die "signing $ADMIN_EMAIL in answered $status \"$(title_of "$WORK/signed-in")\"${errors:+ ($errors)}"
+fi
+[[ "$(query_param "$callback" state)" == "$state" ]] || die "the callback's state is not the request's"
+code="$(query_param "$callback" code)"
+[[ -n "$code" ]] || die "the callback carries no code ($(query_param "$callback" error))"
+status="$(CODE="$code" REDIRECT="$cli_redirect" CLIENT="$CLI_CLIENT_ID" VERIFIER="$verifier" jq -rnj '
+    [["grant_type","authorization_code"],["code",env.CODE],["redirect_uri",env.REDIRECT],
+     ["client_id",env.CLIENT],["code_verifier",env.VERIFIER]] | map("\(.[0])=\(.[1]|@uri)") | join("&")' \
+  | http "$WORK/tokens" POST "$ISSUER/oauth2/token" -H 'Accept: application/json' \
+      -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @-)"
+[[ "$status" == 200 ]] || die "the token request answered $status ($(jq -r '.error // empty' "$WORK/tokens" 2>/dev/null))"
+jq -rj '"Authorization: Bearer \(.access_token)\n"' "$WORK/tokens" >"$WORK/auth.h"
+rm -f "$WORK/tokens"
+api=(-H @"$WORK/auth.h" -H 'Accept: application/vnd.api+json')
+
+# read_setting <key> <out>: the setting's value as the platform admin reads it.
+read_setting() {
+  status="$(http "$2" GET "$api_base/api/admin/settings/$1" "${api[@]}")"
+  [[ "$status" == 200 ]] \
+    || die "GET $1 answered $status ($(jq -c '.errors // empty' "$2" 2>/dev/null)): is $ADMIN_EMAIL a platform admin?"
+}
+# write_setting <key> <value file>: the platform value.
+write_setting() {
+  status="$(jq -c '{data: {type: "setting-values", attributes: {value: .}}}' "$2" \
+    | http "$WORK/written" PUT "$api_base/api/admin/settings/$1/platform" "${api[@]}" \
+        -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
+  [[ "$status" == 200 ]] || die "PUT $1/platform answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+}
+
+# 2. The SPA client's redirect URIs.
+read_setting identity.clients "$WORK/clients"
+SPA="$SPA_CLIENT_ID" URI="$spa_redirect_uri" jq -c '
+  .data.attributes.value
+  | if any(.[]; .clientId == env.SPA) then . else error("no client \(env.SPA) in identity.clients") end
+  | map(if .clientId == env.SPA and (.redirectUris | index(env.URI) | not)
+        then .redirectUris += [env.URI] else . end)' \
+  "$WORK/clients" >"$WORK/clients.next" 2>"$WORK/clients.err" || die "$(sed 's/^jq: error[^:]*: //' "$WORK/clients.err")"
+if jq -e --slurpfile next "$WORK/clients.next" '.data.attributes.value == $next[0]' "$WORK/clients" >/dev/null; then
+  say "$SPA_CLIENT_ID already redirects to $spa_redirect_uri"
+else
+  write_setting identity.clients "$WORK/clients.next"
+  say "added $spa_redirect_uri to $SPA_CLIENT_ID's redirect URIs"
+fi
+
+# 3. The CORS origins.
+read_setting identity.cors.allowed-origins "$WORK/origins"
+ORIGIN="$STACK_ORIGIN" jq -c '.data.attributes.value | if index(env.ORIGIN) then . else . + [env.ORIGIN] end' \
+  "$WORK/origins" >"$WORK/origins.next"
+if jq -e --slurpfile next "$WORK/origins.next" '.data.attributes.value == $next[0]' "$WORK/origins" >/dev/null; then
+  say "identity.cors.allowed-origins already lists $STACK_ORIGIN"
+else
+  write_setting identity.cors.allowed-origins "$WORK/origins.next"
+  say "added $STACK_ORIGIN to identity.cors.allowed-origins"
+fi
+
+# 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.
+probe="$ISSUER/oauth2/authorize?$(authorize_query "$SPA_CLIENT_ID" "$spa_callback")"
+accepted_within() {
+  local deadline=$((SECONDS + $1))
+  until status="$(http "$WORK/probe" GET "$probe")" && [[ "$status" == 302 ]]; do
+    (( SECONDS < deadline )) || return 1
+    sleep 1
+  done
+}
+if ! accepted_within "$NUDGE_SECONDS"; then
+  say "warning: kn-identity does not accept $spa_callback after ${NUDGE_SECONDS}s (it read core's settings layers before core applied the write); writing identity.clients again"
+  write_setting identity.clients "$WORK/clients.next"
+  accepted_within "$SETTLE_SECONDS" || die "authorize with $SPA_CLIENT_ID still answers $status after ${SETTLE_SECONDS}s more"
+fi
+say "the shell at $STACK_ORIGIN signs in to $TENANT_SLUG"

@@ -5,6 +5,7 @@
 # The stack is compose.yaml's: `kn serve` runs the edge (spec p1/10) on its one published port,
 # KN_DEV_HTTP_PORT, which clients use for everything:
 #
+#   shell   http://localhost:${KN_DEV_HTTP_PORT:-8080}/<slug>/…
 #   issuer  http://localhost:${KN_DEV_HTTP_PORT:-8080}/auth/<slug>
 #   API     http://localhost:${KN_DEV_HTTP_PORT:-8080}/<slug>/api/…
 #
@@ -23,6 +24,10 @@
 # suites use. The link lives as long as the container: `down` removes it. Once the admin has a
 # password, a rerun keeps it; an `up` before the link is redeemed finds the file and fails, so
 # `down` (a new container mints a new link, which supersedes the old one) and `up` again.
+#
+# The shell (spec p1/11) signs in on the stack's origin once scripts/stack-origin.sh has added
+# that origin to the SPA client (X4): run it after first access, with the admin's new password as
+# ADMIN_PASSWORD.
 
 services:
   kn-migrate:

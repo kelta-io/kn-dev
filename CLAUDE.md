@@ -393,8 +393,9 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
 runs the dev stack as kn-acceptance's `kn/` suites need it: the real edge in `kn serve` (spec
 p1/10; the test edge of spec p1/09a §6 is retired).
 
-- Clients use the dev stack's one port, `KN_DEV_HTTP_PORT` (default 8080): issuer
-  `http://localhost:8080/auth/<slug>`, API `http://localhost:8080/<slug>/api/…`. A second stack
+- Clients use the dev stack's one port, `KN_DEV_HTTP_PORT` (default 8080): shell
+  `http://localhost:8080/<slug>/…`, issuer `http://localhost:8080/auth/<slug>`, API
+  `http://localhost:8080/<slug>/api/…`. A second stack
   next to the dev stack needs its own project name (`-p`) and its own three `KN_DEV_*_PORT`s.
 - The override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn` and gives the admin first
   access by claim link on `kn-bootstrap` (below). It signs nothing and trusts no other key: core
@@ -412,12 +413,15 @@ p1/10; the test edge of spec p1/09a §6 is retired).
   `kn/platform/identity-refresh-client.sh` signs the stack admin in and adds a body-refresh copy
   of the SPA client to `identity.clients` through core's settings API, then prints
   `OIDC_REFRESH_CLIENT_ID` and `OIDC_REFRESH_REDIRECT_URI`. No stack file seeds a test client.
+- **The shell's origin** (spec p1/11 X4): after first access, `ADMIN_PASSWORD=<the admin's new
+  password> scripts/stack-origin.sh` (with the stack's `KN_DEV_HTTP_PORT`) adds the stack origin
+  to the SPA client and `identity.cors.allowed-origins`, as on the dev stack (above).
 - Only this override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml`, which small
   installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge
   signs with the dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key,
-  that the issuer base is under `/auth` on the one published port, and that the test stack's
-  bootstrap writes a claim link with the password variable empty; `kn.yml` runs on changes to
-  either compose file or `compose/kn/`.
+  that the issuer base is under `/auth` on the one published port, that `kn-shell` is in the
+  default stack behind the edge, and that the test stack's bootstrap writes a claim link with the
+  password variable empty; `kn.yml` runs on changes to either compose file or `compose/kn/`.
 
 ## Cross-repo discipline
 
