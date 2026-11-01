@@ -1849,7 +1849,9 @@ and 13 above as marked; items 5 to 8 and 10 to 12 stand.
   screenshots a human checks), 5 SKIPPED as expected (unsigned request object, `scope-address`,
   `scope-phone`, `scope-all`, `refresh-token` until 09b), 4 WARNING (`oidcc-scope-profile`,
   `oidcc-scope-email`, `oidcc-alternate-happy-flow`, `oidcc-claims-essential`). The pins name
-  the suite's public hosts (`registry.gitlab.com`, `gitlab.com`, `gcr.io`).
+  the suite's public hosts (`registry.gitlab.com`, `gitlab.com`, `gcr.io`). The first run on
+  `kn-runner` (dispatched, run 41338790614) gave the same counts and is red: the job's gate
+  fails on a WARNING, and the four warnings wait for the claim decision below.
 
 **Test stack results** (kn on kn-identity `v0.1.0`, before kn-core#20): `api` OIDC contract 9
 passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 2 skipped;
@@ -1885,11 +1887,16 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
   (default 8192, up to 32768). *Recommendation:* the edge answers `414` above a URL length that
   still fits the assertion, and the setting's upper bound drops to that length (specs 09a and
   10; spec 10 owns the edge limit).
-- **Claims (Craig: product).** The OIDF warnings ask four claim decisions: add `email_verified`
-  to userinfo; return scope claims (`profile`, `email`) only from userinfo, not in the code-flow
-  ID token; honor the `claims` request parameter or stop advertising
-  `claims_parameter_supported`; add the 12 standard `profile` claims Kelta does not hold, or
-  approve their absence. Craig decides: these change the claim contract.
+- **Claims (Craig: product).** The four OIDF warnings: userinfo lacks standard claims of the
+  requested `profile` and `email` scopes (`VerifyScopesReturnedInUserInfoClaims`: `email_verified`
+  and the 12 standard `profile` claims Kelta does not hold); the ID token carries `email` for
+  scope `email` when the client did not ask for it there
+  (`EnsureIdTokenDoesNotContainEmailForScopeEmail`); userinfo has no `name` although the
+  `claims` parameter marked it essential (`EnsureUserInfoContainsName`). The decisions: add
+  `email_verified` to userinfo; keep scope claims out of the code-flow ID token (userinfo only);
+  honor the `claims` parameter or stop advertising `claims_parameter_supported`; add the
+  missing `profile` claims or approve their absence. Craig decides: these change the claim
+  contract. Until then the conformance job stays red.
 
 **Still open.**
 
@@ -1906,4 +1913,6 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
   `[kn_identity::config::VARS]` (item 1); `kn` moves to kn-core `v0.14.0` (items 2, 3, 9).
 - The test stack: `tenancy.reserved-slugs` gets the issuer base's segment (`auth`), which core
   does not reserve itself (spec 06 Q7); `tools/test-edge`'s image is published, not only built.
-- The first OIDF run on `kn-runner`; refresh-token test plans after 09b.
+- The OIDF job goes green after the claim decision; the refresh-token test plan runs after 09b.
+  `seed-clients` gives way to core's settings API once `kn-identity-conformance` links kn-core
+  `v0.14.0`.
