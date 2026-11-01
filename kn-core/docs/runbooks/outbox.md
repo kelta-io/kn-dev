@@ -1,13 +1,16 @@
 # Runbook: the transactional outbox
 
 Every event leaves through `outbox` (tenant events) or `platform_outbox` (platform events). The
-relay in each `kn-core serve` process drains them to NATS JetStream: one `PlatformTx` labelled
-`outbox-relay` per iteration, which claims one `outbox_partition` row with `FOR UPDATE SKIP
-LOCKED`, publishes up to `events.outbox.relay.batch-size` rows in `seq` order, awaits the acks
-and deletes them. Background: [`../events.md`](../events.md); contract: spec p1/05.
+relay in each `kn-core serve` process (or `kn serve`, the all-in-one binary) drains them to NATS
+JetStream: one `PlatformTx` labelled `outbox-relay` per iteration, which claims one
+`outbox_partition` row with `FOR UPDATE SKIP LOCKED`, publishes up to
+`events.outbox.relay.batch-size` rows in `seq` order, awaits the acks and deletes them. Background: [`../events.md`](../events.md); contract: spec p1/05.
 
 In steady state both queues are near-empty. Run the queries below as `kn_platform` (or a
 superuser) on the primary; the app role sees nothing outside a transaction that binds it.
+
+The commands below are `kn-core`'s. On an all-in-one install run the same ones with `kn`
+(`kn outbox dead list`, `kn streams sync`): same arguments, same config, same exit codes.
 
 ## Alerts
 
@@ -69,7 +72,8 @@ partition; the others keep draining.
 
 2. The oldest row's subject: `SELECT kind FROM outbox WHERE partition = <p> ORDER BY seq LIMIT 1;`
    - **No stream captures the subject** (`no responders` / `no stream` in the relay log): the
-     streams are missing or changed. Run `kn-core streams sync` (or `kn-core migrate`), and check
+     streams are missing or changed. Run `kn-core streams sync` (or `kn-core migrate`; `kn
+     streams sync` or `kn migrate` on an all-in-one install), and check
      the subject against [`../events.md`](../events.md) → Streams.
    - **NATS unreachable**: `/actuator/health` reports `nats` down on every pod. Fix NATS; the
      backlog drains in per-record order once it is back. Writes keep succeeding meanwhile.

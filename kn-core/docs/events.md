@@ -40,9 +40,10 @@ other event over the limit, or a slim one still over it, fails the write (`500 I
 ## Streams
 
 Declared in `kn_nats::streams` and provisioned by `kn-core migrate` (`provision-streams`) or
-`kn-core streams sync`; `serve` only checks them and stays not ready until they exist. The max
-age and duplicate window are the seeded defaults of the settings named in the last column
-(compiled defaults until slice p1/04 serves them). A duplicate window below 2 minutes (or the
+`kn-core streams sync` (`kn migrate`, `kn streams sync` in the all-in-one binary); `serve` only
+checks them and stays not ready until they exist. The max age and duplicate window are the
+seeded defaults of the settings named in the last column (compiled defaults until slice p1/04
+serves them). A duplicate window below 2 minutes (or the
 max age, when shorter) is refused.
 
 <!-- generated: streams (crates/kn-core/tests/events_doc.rs) -->

@@ -2,7 +2,9 @@
 //! `outbox dead` and `streams sync`.
 //!
 //! Subcommands replace profiles and toggles (spec p1/01, C19): `serve` never migrates, and
-//! `migrate` is the one schema writer.
+//! `migrate` is the one schema writer. kn-dev's all-in-one `kn` embeds [`OutboxCommand`] and
+//! [`StreamsCommand`] in its own command line and runs them with [`outbox`] and [`streams`], so
+//! both binaries share one implementation of each operator command.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -118,9 +120,16 @@ pub fn main() -> ExitCode {
             })
         }
         Command::Migrate => crate::migrate::main(),
-        Command::Outbox {
-            command: OutboxCommand::Dead { command },
-        } => {
+        Command::Outbox { command } => outbox(command),
+        Command::Streams { command } => streams(crate::BUILD.name, command),
+    }
+}
+
+/// `outbox …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when it failed or
+/// found nothing to act on, `78` on a config problem.
+pub fn outbox(command: OutboxCommand) -> ExitCode {
+    match command {
+        OutboxCommand::Dead { command } => {
             let config = match DatabaseBootstrap::from_env() {
                 Ok(config) => config,
                 Err(errors) => return config_errors(&errors),
@@ -132,9 +141,16 @@ pub fn main() -> ExitCode {
                 found
             })
         }
-        Command::Streams {
-            command: StreamsCommand::Sync,
-        } => {
+    }
+}
+
+/// `streams …`: reads the `NATS_*` values, and the `DATABASE_*` values for the stream settings
+/// (spec p1/04). `binary` names the NATS connection (spec p1/05 C23: `kn-core`, or `kn` in the
+/// all-in-one binary). Exit `0` when done, `1` when it failed, `78` on a config problem (every
+/// bad value of both at once).
+pub fn streams(binary: &'static str, command: StreamsCommand) -> ExitCode {
+    match command {
+        StreamsCommand::Sync => {
             let (nats, database) = match (NatsBootstrap::from_env(), DatabaseBootstrap::from_env()) {
                 (Ok(nats), Ok(database)) => (nats, database),
                 (nats, database) => {
@@ -152,7 +168,7 @@ pub fn main() -> ExitCode {
                 let registry = core_settings::layers::job_registry(&db).await;
                 db.close().await;
                 let values = crate::settings::stream_values(registry);
-                sync_streams(&nats.nats, crate::BUILD.name, values, &mut std::io::stdout().lock()).await?;
+                sync_streams(&nats.nats, binary, values, &mut std::io::stdout().lock()).await?;
                 Ok(true)
             })
         }
@@ -188,7 +204,7 @@ fn run_command(command: impl Future<Output = Result<bool, BoxError>>) -> ExitCod
 
 /// `outbox dead list|replay|discard` in one `PlatformTx` labelled `outbox-dead`, writing its
 /// report to `out`. `false` when the id names no dead row.
-pub(crate) async fn dead(db: &Db, command: DeadCommand, out: &mut dyn Write) -> Result<bool, BoxError> {
+pub async fn dead(db: &Db, command: DeadCommand, out: &mut dyn Write) -> Result<bool, BoxError> {
     let mut tx = db.begin_platform("outbox-dead").await?;
     let found = match command {
         DeadCommand::List { limit } => {
@@ -232,8 +248,9 @@ fn report(out: &mut dyn Write, found: bool, done: &str, id: Uuid) -> std::io::Re
     }
 }
 
-/// `streams sync`: [`crate::migrate::provision`] with `values`, one line per stream.
-pub(crate) async fn sync_streams(
+/// `streams sync`: [`crate::migrate::provision`] as `binary` with `values`, writing one line
+/// per stream to `out`.
+pub async fn sync_streams(
     nats: &kn_config::Nats,
     binary: &'static str,
     values: impl Fn(&kn_nats::StreamDecl) -> kn_nats::streams::StreamValues,

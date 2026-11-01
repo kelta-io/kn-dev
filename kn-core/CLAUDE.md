@@ -62,7 +62,11 @@ each new crate stays small (Gate 0 build budget).
   `kn migrate` calls it with every service's migrations and `kn::steps`.
 - Operator commands: `kn-core outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and
   `kn-core streams sync` (`NATS_*`, and `DATABASE_*` for the stream settings). Exit `0` done, `1` failed or nothing found, `78`
-  config.
+  config. The clap types (`cli::OutboxCommand`, `DeadCommand`, `StreamsCommand`) and the runners
+  (`cli::outbox(command)`, `cli::streams(binary, command)`; `cli::dead`, `cli::sync_streams`
+  below them) are public: kn-dev's `kn` embeds the types in its own command line and calls the
+  runners with `"kn"`, so `kn outbox dead …` and `kn streams sync` are these commands, not
+  copies. A change to them is a change to `kn`'s command line too.
 
 ## Database
 
