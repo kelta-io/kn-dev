@@ -61,11 +61,13 @@ mod tests {
 
     #[tokio::test]
     async fn all_in_one_runs_the_union_of_split_services() {
+        let key = kn_service::assertion::testing::TestSigner::new().public_key_pem();
         let bootstrap = Bootstrap::from_vars([
             ("DATABASE_URL", "postgres://kelta@db/kelta"),
             ("NATS_URL", "nats://nats:4222"),
             ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
             ("KN_INTERNAL_TOKEN", "dev-internal-token-0123456789abcdef"),
+            ("KN_ASSERTION_PUBLIC_KEYS", key.as_str()),
         ])
         .unwrap();
         let all_in_one: Vec<&str> = services(&bootstrap).unwrap().iter().map(Service::name).collect();

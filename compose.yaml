@@ -82,6 +82,14 @@ services:
       KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
       # What kn-edge and kn-identity present to core's /internal/settings/layers (spec p1/04).
       KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+      # The key core verifies Kn-Assertion with (spec p1/06). Nobody holds its private key, so
+      # every signed-in route answers 401 until slice p1/10 puts the edge in front of `kn serve`
+      # and derives this value from the edge's dev signing key.
+      KN_ASSERTION_PUBLIC_KEYS: |
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2y/ZHE8lKO7skSdXIx0Gtbfunznx
+        LCiYukS6c/q8gt17WlDIJG6oCwu+U2wsEYyVsN1dETpbZpahnbnKoaig6w==
+        -----END PUBLIC KEY-----
     ports:
       - 127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080
     depends_on:

@@ -67,7 +67,9 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    `SET LOCAL app.current_tenant_id`). Platform paths take a distinct `PlatformTx`. There is no
    sentinel tenant and no "run as platform" helper. Cross-tenant work loops tenants, one
    `TenantTx` each; only platform infrastructure (`migrate`, the outbox relay) runs across
-   tenants in one labelled `PlatformTx`.
+   tenants in one labelled `PlatformTx`. The one scoped elevation is kn-db's DDL session
+   (`TenantTx::ddl`, spec p1/07 Q4): a closed set of DDL operations on the transaction's own
+   data schema, as `kn_platform`, under the tenant's DDL lock; nothing else sets a role.
 5. **Secrets are `Secret<T>`.** Server-only values (ciphertext, credential hashes, tokens) use a
    type with no `Serialize` impl. Secrets are credentials in the vault, never settings.
 6. **No runtime magic.** No reflection, no conditional wiring, no native-image hints. Wiring is
@@ -182,7 +184,9 @@ with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust and kn-core).
 
 `kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
 `kn::migrations()` (core first, then each module in dependency order) and runs
-`kn::steps(nats)` in the same order (core's `provision-streams` first), reading only the
+`kn::steps(nats)` in the same order (core's `provision-streams`, then
+`load-core-metadata-package`, `reconcile-collection-tables` and
+`warn-tenants-on-edge-segments`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
 `kn migrate`".
@@ -224,10 +228,11 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
 - **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
   head, the outbox partitions loaded and the streams present. `stop_grace_period` covers the
   30 s shutdown deadline.
-- Dev values only (passwords, encryption key, internal token); ports bind to 127.0.0.1 and move with
-  `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and `KN_DEV_NATS_PORT`. These are compose
-  variables, never read by a kn binary. kn-acceptance's `kn/platform/` suite reads the streams
-  through the published NATS port. Later slices add their services here.
+- Dev values only (passwords, encryption key, internal token, an assertion public key whose
+  private key nobody holds, so signed-in routes answer 401 until the edge joins); ports bind to
+  127.0.0.1 and move with `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and `KN_DEV_NATS_PORT`.
+  These are compose variables, never read by a kn binary. kn-acceptance's `kn/platform/` suite
+  reads the streams through the published NATS port. Later slices add their services here.
 
 ## Cross-repo discipline
 

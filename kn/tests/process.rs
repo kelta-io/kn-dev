@@ -103,6 +103,10 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         .env("NATS_URL", nats.url())
         .env("KELTA_ENCRYPTION_KEY", KEY)
         .env("KN_INTERNAL_TOKEN", INTERNAL_TOKEN)
+        .env(
+            "KN_ASSERTION_PUBLIC_KEYS",
+            kn_service::assertion::testing::TestSigner::new().public_key_pem(),
+        )
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
         .stdout(Stdio::piped())
