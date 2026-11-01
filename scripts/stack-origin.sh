@@ -17,8 +17,8 @@
 #      `identity.clients` as the platform value.
 #   3. Adds STACK_ORIGIN to `identity.cors.allowed-origins` and writes it as the platform value.
 #   4. Waits until kn-identity's authorize endpoint accepts the SPA client with a callback on
-#      STACK_ORIGIN. When it does not within NUDGE_SECONDS, writes `identity.clients` once more
-#      and says so: kn-identity can miss a platform write until the next one (spec p1/09b §9).
+#      STACK_ORIGIN. One write is enough: core broadcasts it after the commit, and kn-identity
+#      reads the layers back from core's database (kn-core v0.19.0, spec p1/04 §9 item 14).
 #
 # A value that already holds the origin is not written, so a rerun changes nothing. Nothing is
 # printed on stdout. It never prints a password or a token: they reach curl on stdin or in a
@@ -35,8 +35,7 @@
 #   ISSUER           the admin's tenant issuer (default "$STACK_ORIGIN/auth/$TENANT_SLUG").
 #   SPA_CLIENT_ID    the shell's client (default kelta-platform, the seeded SPA client).
 #   CLI_CLIENT_ID    the client to sign in with (default kelta-cli, the seeded CLI client).
-#   NUDGE_SECONDS    how long to wait before writing the clients again (default 5).
-#   SETTLE_SECONDS   how long the second write may take to reach kn-identity (default 30).
+#   SETTLE_SECONDS   how long the writes may take to reach kn-identity (default 30).
 #   HTTP_TIMEOUT     seconds per request (default 30).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
@@ -50,7 +49,6 @@ ISSUER="${ISSUER:-$STACK_ORIGIN/auth/$TENANT_SLUG}"
 ISSUER="${ISSUER%/}"
 SPA_CLIENT_ID="${SPA_CLIENT_ID:-kelta-platform}"
 CLI_CLIENT_ID="${CLI_CLIENT_ID:-kelta-cli}"
-NUDGE_SECONDS="${NUDGE_SECONDS:-5}"
 SETTLE_SECONDS="${SETTLE_SECONDS:-30}"
 HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
 
@@ -206,16 +204,9 @@ fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.
 probe="$ISSUER/oauth2/authorize?$(authorize_query "$SPA_CLIENT_ID" "$spa_callback")"
-accepted_within() {
-  local deadline=$((SECONDS + $1))
-  until status="$(http "$WORK/probe" GET "$probe")" && [[ "$status" == 302 ]]; do
-    (( SECONDS < deadline )) || return 1
-    sleep 1
-  done
-}
-if ! accepted_within "$NUDGE_SECONDS"; then
-  say "warning: kn-identity does not accept $spa_callback after ${NUDGE_SECONDS}s (it read core's settings layers before core applied the write); writing identity.clients again"
-  write_setting identity.clients "$WORK/clients.next"
-  accepted_within "$SETTLE_SECONDS" || die "authorize with $SPA_CLIENT_ID still answers $status after ${SETTLE_SECONDS}s more"
-fi
+deadline=$((SECONDS + SETTLE_SECONDS))
+until status="$(http "$WORK/probe" GET "$probe")" && [[ "$status" == 302 ]]; do
+  (( SECONDS < deadline )) || die "authorize with $SPA_CLIENT_ID still answers $status after ${SETTLE_SECONDS}s: kn-identity has not applied the identity.clients write"
+  sleep 1
+done
 say "the shell at $STACK_ORIGIN signs in to $TENANT_SLUG"
