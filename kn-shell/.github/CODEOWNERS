@@ -1,0 +1,12 @@
+# Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10;
+# spec p1/11 Q6): sign-in, tokens and boot; what the browser loads and where it sends
+# credentials (index.html, the config entrypoint, nginx); the dependency manifests and the
+# lockfile (every runtime dependency runs with the tokens in reach); CI.
+/src/auth/                @cklinker
+/src/boot/                @cklinker
+/index.html               @cklinker
+/docker/entrypoint.sh     @cklinker
+/nginx.conf               @cklinker
+/package.json             @cklinker
+/pnpm-lock.yaml           @cklinker
+/.github/                 @cklinker

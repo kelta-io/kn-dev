@@ -1,0 +1,27 @@
+/* Loaded by index.html as its own stylesheet, so it applies even when the entry module fails
+   (spec p1/11, Serving → Start-up notice; Theming → Mode). No Tailwind, no tokens: plain CSS. */
+body {
+  margin: 0;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #0f172a;
+    color: #f1f5f9;
+  }
+}
+
+.kn-start-notice {
+  visibility: hidden;
+  margin: 2rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  animation: kn-start-notice-reveal 0s linear 15s forwards;
+}
+
+@keyframes kn-start-notice-reveal {
+  to {
+    visibility: visible;
+  }
+}
