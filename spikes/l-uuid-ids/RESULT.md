@@ -9,6 +9,14 @@ risk is real: 14 columns hold non-UUID values, a non-UUID now raises an error in
 returning no rows, every RLS policy needs a hand rewrite, and today's Java services cannot
 bind a `String` to a `uuid` column, so a rollback to Java would need a reverse conversion.
 
+**Production half (§11, 2026-11-01): the estimate holds.** The runs used copies of a production
+clone with the production image, settings and storage class. Strategy A took 110–119 s, held a
+54–62 s exclusive lock on `flow_step_log`, and wrote 5.1–5.4 GB of WAL. All five runs verified
+clean. Production has two shapes the synthetic half lacked, and both broke the harness until
+fixed: 6 cross-schema FKs from tenant tables to `public.platform_user`, and tables owned by an
+application role. The scan found no non-UUID values beyond the known ones. The decision stays:
+keep `varchar(36)`.
+
 Re-run (about 35 minutes; starts `kn-spike-l-pg` and removes it at the end):
 
 ```bash
@@ -252,6 +260,8 @@ What the table says:
 1. **Hidden non-UUIDs in production.** Every unexpected value aborts its table's ALTER. That
    fails closed (a whole-table rollback), but it stops the cutover. The prod scan covered only
    `varchar(36)`. The 35 actor FK columns and the 6 kelta-ai `tenant_id` columns were never scanned.
+   **Retired for today's data (§11):** the clone conversion scanned every converted column and
+   found only the known values.
 2. **Writes that work today start failing** (§5 #10–11). They are invisible in today's data,
    because nothing such has been written yet.
 3. **Policy rewrite by text substitution.** The 4 shapes here are covered (pinned, unpinned,
@@ -305,7 +315,11 @@ What the table says:
    - Add FKs `NOT VALID` + `VALIDATE`.
    - Finish with `VACUUM (ANALYZE)`, which is mandatory because the visibility map resets.
    - Budget, on this host: about 95 s + 18 s VACUUM per 7 GB with a 5.9 GB TOAST share;
-     6.4 GB of WAL; peak extra disk = the largest table.
+     6.4 GB of WAL; peak extra disk = the largest table. On production storage (§11): about
+     115 s per 6.5 GB, 5.2 GB of WAL, and peak extra disk = the largest table's *live* size.
+   - Find FKs by catalog, not by schema: drop every FK that points into the converted scope
+     from another schema, and recreate it after its referencing side converts (§11: 6 tenant →
+     `platform_user` FKs). A copy-and-swap strategy must also copy the table owner.
 10. Revisit `uuid` when id-heavy, TOAST-light tables grow by about 10×. Index savings (31–47 %)
     then matter for cache. The conversion cost tracks bytes rewritten, mostly TOAST, not the
     number of ids.
@@ -315,6 +329,112 @@ What the table says:
 - Strategy B with change capture (copy before the freeze) and the add-column/backfill strategy
   were not built. Both are only needed if a conversion must fit a shorter window.
 - No replica or WAL archive was in the path, so WAL shipping time is not measured.
-- Prod index bloat was not reproduced; indexes were rebuilt on both sides.
+- Prod index bloat was not reproduced; indexes were rebuilt on both sides. (§11 runs on
+  production's own bloat.)
 - `mailbox_escalation` (80 rows in prod) stayed empty because of its dedupe key. That has no
   effect on the cost.
+
+## 11. Production half (prod clone, 2026-11-01)
+
+**Verdict: the synthetic estimate holds.** Compared with the synthetic half, time is 15–26 %
+higher, the lock is the same within ±7 %, and WAL is 15–20 % lower. Every `verify.sql` check
+passed on all 5 runs. The decision stays: keep `varchar(36)`.
+
+Setup:
+
+- **Clone.** A CNPG cluster restored from the shared cluster's Barman backups (homelab-argo
+  `kelta-next/`, whose README also records the restore drill). It uses the production image
+  (Postgres 18.6), production settings, 8 Gi with `shared_buffers` 4 GB, and
+  `microk8s-hostpath` storage on a cluster node. It has no replica.
+- **Source copy.** `scripts/run-clone.sh` prepares one `FILE_COPY` of the control-plane
+  database. It renames the tenant schemas `tn_001…` and installs the harness. It runs no REINDEX
+  or VACUUM, so production's bloat stays. Each run converts a fresh `FILE_COPY` of that source.
+- **Data handling.** The outputs name real tables, so they stay in `prod/` (git-ignored). Only
+  aggregates are copied here. The data never left the cluster and worker-01.
+- **Load.** Spikes b, c and k queried the same clone during these runs (2–4 concurrent active
+  backends). That is part of the ±10 % spread between runs.
+
+Re-run (the clone and a port-forward must be up; see homelab-argo `kelta-next/README.md`):
+
+```bash
+# once: psql -c "CREATE DATABASE kn_l_src TEMPLATE emf_control_plane STRATEGY FILE_COPY"
+KN_CLONE_ENV=<file exporting PGHOST/PGPORT/PGUSER/PGPASSWORD of the clone superuser> \
+  KN_SRC=kn_l_src ./scripts/run-clone.sh          # KN_RUNS="A:1" / KN_APPEND=1
+KN_WORK=prod/.work ./scripts/summarize.sh > prod/summary.md
+```
+
+### Shape
+
+| | Prod clone | Synthetic (§1) |
+|---|---|---|
+| Database | 6,450 MB | 7,129 MB |
+| `public`: tables / `varchar(36)` columns / converted columns (FK closure) | 153 / 495 / 536 | 154 / 497 / 538 |
+| `flow_step_log`: total / heap / TOAST / indexes | 5,228 / 648 / 4,235 / 344 MB | 5,906 / 128 / — / 76 MB |
+| `public` indexes | 552 MB | 165 MB |
+| Non-public schemas with tables / their tables / converted columns | 27 / 1,255 / 5,281 | 10 / 1,255 / 5,280 |
+| FKs / policies / tables with forced RLS / indexes | 490 / 293 / 145 / 1,970 | 479 / 295 / 146 / 1,797 |
+| **Cross-schema FKs** (tenant schema → `public.platform_user.id`) | **6** | 0 |
+| Table owner | one application role, not the migrating superuser | the superuser |
+| Data checksums | on (Postgres 18 default) | off (Postgres 15 default) |
+| `max_wal_size` / `wal_level` | 4 GB / `logical` | 64 GB / `replica` |
+
+### Numbers
+
+All times in seconds. Same method as §3.
+
+| Run | `public` s | tenant s | Total s | WAL `public` MB | WAL tenant MB | Peak extra disk MB | Longest exclusive lock |
+|---|---|---|---|---|---|---|---|
+| A-r1 | 92.8 | 26.6 | 119.4 | 4,882 | 320 | 3,486 | 61.6 s, `ALTER flow_step_log` |
+| A-r2 | 83.6 | 26.0 | 109.6 | 5,116 | 317 | 3,486 | 54.3 s, `ALTER flow_step_log` |
+| Aplain-r1 | 86.5 | 25.7 | 112.2 | 4,779 | 321 | 3,478 | 56.2 s, `ALTER flow_step_log` |
+| B-r1 | 99.8 | 57.2 | 157.0 | 5,554 | 1,017 | 3,867 | 41.5 ms swap; the copy needs the write freeze |
+| B-r2 | 86.3 | 48.0 | 134.3 | 4,475 | 606 | 3,866 | 40.5 ms swap; the copy needs the write freeze |
+| *Synthetic A (§3)* | *76–77* | *19* | *95* | *5,906* | *466* | *5,835* | *57–58 s* |
+
+Where the time goes in A (A-r1 and A-r2):
+
+| Step | `public` | Tenant schemas |
+|---|---|---|
+| Plan + preflight non-UUID scan | 9.6–10.0 s (synthetic 6.1 s) | 9.0–9.2 s (synthetic 3.8 s) |
+| ALTER all tables | 66–75 s, of which `flow_step_log` 54–62 s and 3.3–3.5 GB WAL | 13.9–14.3 s; longest table 1.6–1.7 s |
+| FKs back `NOT VALID` + `VALIDATE` | 0.08 + 2.0–2.3 s; longest `VALIDATE` 1.4–1.5 s (`flow_step_log`), 0.6–0.7 GB WAL | 0.08 + 0.23 s |
+| Plain `ADD FK` instead (Aplain) | 2.2 s; longest 1.5 s | 0.3 s |
+| Recreate policies (rewritten) | 0.3–1.1 s | none |
+| `ANALYZE` | 3.9–4.8 s | 2.3 s |
+
+### What production changes
+
+1. **Cross-schema FKs.** Six tenant-schema reference fields carry an FK to
+   `public.platform_user.id`. The synthetic shape had none. The harness converted `public` with
+   those FKs still in place, and the first run failed: "foreign key constraint … cannot be
+   implemented … character varying and uuid". A conversion that goes schema by schema must drop
+   every FK that points into its scope from another schema. It recreates each one after its
+   referencing side converts. `lib.sql` now does that (`spike.saved_xfk`). The Phase 7
+   migrator's preflight must find these FKs from the catalog, not by schema.
+2. **Table owner.** Every production table belongs to one application role, not to the
+   migrating superuser. B's staging copy was owned by the superuser, so the swap failed
+   ("sequence must have same owner as table it is linked to"). B now copies the owner. That adds
+   to B's extra surface (§2).
+3. **Bloat.** A rewrite rebuilds every table and index from live rows. The database shrank from
+   6,450 MB to about 4,360 MB: −32 % with A, −34 % with B. The synthetic half shrank by 2 %. This
+   gain comes from the rewrite, not from `uuid`: `VACUUM FULL` or `pg_repack` give the same
+   without a type change. Bloat also explains the peak extra disk. It was 3.5 GB, the live size
+   of `flow_step_log`, not its 5.2 GB on disk.
+4. **Data checksums.** With checksums on, the first read after A's rewrite sets hint bits and
+   logs full-page images. So the public `VALIDATE` wrote 0.6–0.7 GB of WAL and took 2 s. After
+   B it wrote none and took 0.4 s. B's index build probably set the hint bits already, inside
+   "copy + indexes". Either way the totals are small.
+5. **Non-UUID inventory confirmed.** The plan scans every converted column. That includes the 35
+   actor FK columns and the 6 kelta-ai `tenant_id` columns, which the production scan never
+   covered (§8 risk 1). The scan found the same 5 id-map entries (§5 #1–5) and the same 28
+   legacy actor values (§5 #6) as the synthetic seed, and every ALTER succeeded. Today's
+   production data holds no other non-UUIDs. The migrator must still scan again at the cutover.
+6. **Time.** A took 110–119 s against 95 s synthetic. The tenant phase is 40 % slower (26 s
+   against 19 s) on the same 1,255 tables, which are spread over 27 schemas instead of 10. The
+   clone's storage is slower and other spikes were running; this spike did not separate those
+   causes. The `flow_step_log` lock (54–62 s against 58 s) comes from a smaller table that has
+   5× the heap. Production adds replicas and a WAL archive, which this clone did not have. The
+   5.1–5.4 GB of WAL must reach them before the window can close (§8 risk 4).
+
+Not measured on the clone: `VACUUM (ANALYZE)` after the conversion, the latency benchmark
+(§4, §6), and WAL shipping to replicas.

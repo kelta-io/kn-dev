@@ -169,6 +169,12 @@ END $fn$;
 
 CREATE TABLE IF NOT EXISTS spike.saved_policy (nsp text, rel text, name text, permissive text, roles text, cmd text, qual text, with_check text);
 CREATE TABLE IF NOT EXISTS spike.saved_fk (nsp text, rel text, name text, def text);
+-- FKs that point INTO a phase's scope from outside it (production: tenant-schema reference
+-- fields to public.platform_user.id; the synthetic shape has none). The phase that converts
+-- the referenced side drops them; the phase that converts the referencing side re-adds them.
+CREATE TABLE IF NOT EXISTS spike.saved_xfk (nsp text, rel text, name text, def text);
+CREATE OR REPLACE VIEW spike.fk_to_restore AS
+  SELECT nsp, rel, name, def FROM spike.saved_fk UNION ALL SELECT nsp, rel, name, def FROM spike.saved_xfk;
 
 CREATE OR REPLACE FUNCTION spike.policy_sql(p spike.saved_policy, p_mode text) RETURNS text LANGUAGE sql AS $$
   SELECT format('CREATE POLICY %I ON %I.%I AS %s FOR %s TO %s%s%s', p.name, p.nsp, p.rel, p.permissive, p.cmd, p.roles,
@@ -221,6 +227,15 @@ BEGIN
   FOR r IN SELECT * FROM spike.saved_fk WHERE nsp LIKE p_like LOOP
     EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', r.nsp, r.rel, r.name);
   END LOOP;
+  INSERT INTO spike.saved_xfk
+  SELECT n.nspname, c.relname, k.conname, pg_get_constraintdef(k.oid)
+  FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_class fc ON fc.oid = k.confrelid JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+  WHERE k.contype = 'f' AND n.nspname NOT LIKE p_like AND fn.nspname LIKE p_like
+    AND EXISTS (SELECT 1 FROM spike.conv_col x WHERE x.nsp = fn.nspname AND x.rel = fc.relname);
+  FOR r IN SELECT * FROM spike.saved_xfk WHERE nsp NOT LIKE p_like LOOP
+    EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT IF EXISTS %I', r.nsp, r.rel, r.name);
+  END LOOP;
   PERFORM spike.log(p_run, p_strategy, p_phase, 'drop FKs', NULL, t0, l0);
   COMMIT;
 END $pr$;
@@ -233,13 +248,13 @@ DECLARE t0 timestamptz; l0 pg_lsn; r record; sp spike.saved_policy; tall timesta
 BEGIN
   IF p_fk_mode = 'notvalid' THEN
     t0 := clock_timestamp(); l0 := pg_current_wal_lsn();
-    FOR r IN SELECT * FROM spike.saved_fk WHERE nsp LIKE p_like LOOP
+    FOR r IN SELECT * FROM spike.fk_to_restore WHERE nsp LIKE p_like LOOP
       EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I %s NOT VALID', r.nsp, r.rel, r.name, r.def);
     END LOOP;
     PERFORM spike.log(p_run, p_strategy, p_phase, 'add FKs NOT VALID', NULL, t0, l0);
     COMMIT;
     tall := clock_timestamp(); lall := pg_current_wal_lsn();
-    FOR r IN SELECT * FROM spike.saved_fk WHERE nsp LIKE p_like LOOP
+    FOR r IN SELECT * FROM spike.fk_to_restore WHERE nsp LIKE p_like LOOP
       t0 := clock_timestamp(); l0 := pg_current_wal_lsn();
       EXECUTE format('ALTER TABLE %I.%I VALIDATE CONSTRAINT %I', r.nsp, r.rel, r.name);
       PERFORM spike.log(p_run, p_strategy, p_phase, 'validate FK', r.nsp || '.' || r.rel || '.' || r.name, t0, l0);
@@ -249,7 +264,7 @@ BEGIN
     COMMIT;
   ELSE
     tall := clock_timestamp(); lall := pg_current_wal_lsn();
-    FOR r IN SELECT * FROM spike.saved_fk WHERE nsp LIKE p_like LOOP
+    FOR r IN SELECT * FROM spike.fk_to_restore WHERE nsp LIKE p_like LOOP
       t0 := clock_timestamp(); l0 := pg_current_wal_lsn();
       EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I %s', r.nsp, r.rel, r.name, r.def);
       PERFORM spike.log(p_run, p_strategy, p_phase, 'add FK plain', r.nsp || '.' || r.rel || '.' || r.name, t0, l0);
@@ -258,6 +273,8 @@ BEGIN
     PERFORM spike.log(p_run, p_strategy, p_phase, 'add FKs plain (all)', NULL, tall, lall);
     COMMIT;
   END IF;
+  DELETE FROM spike.saved_xfk WHERE nsp LIKE p_like;
+  COMMIT;
 
   t0 := clock_timestamp(); l0 := pg_current_wal_lsn();
   FOR sp IN SELECT * FROM spike.saved_policy WHERE nsp LIKE p_like LOOP
@@ -398,6 +415,10 @@ BEGIN
                FROM pg_class c2, aclexplode(c2.relacl) a WHERE c2.oid = r.oid AND a.grantee <> c2.relowner AND a.grantee <> 0 LOOP
       EXECUTE format('GRANT %s ON %I.%I TO %I', trg.privilege_type, stage, r.rel, trg.grantee);
     END LOOP;
+    -- production tables belong to the application role, not the migrating superuser; the copy
+    -- must too (a sequence can only be OWNED BY a table with the same owner, and FORCE RLS is
+    -- about the owner)
+    EXECUTE format('ALTER TABLE %I.%I OWNER TO %s', stage, r.rel, (SELECT relowner::regrole::text FROM pg_class WHERE oid = r.oid));
     EXECUTE format('DROP TABLE %I.%I', r.nsp, r.rel);
     EXECUTE format('ALTER TABLE %I.%I SET SCHEMA %I', stage, r.rel, r.nsp);
     FOR k IN 1..coalesce(cardinality(seqs), 0) LOOP EXECUTE seqs[k]; END LOOP;
