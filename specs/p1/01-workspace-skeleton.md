@@ -77,6 +77,7 @@ dependencies or error text. Health routes need no token and ignore one if sent.
 | `DATABASE_PASSWORD` | no | — | text; when set, replaces the URL's password | kn-db |
 | `DATABASE_POOL_MAX` | no | `10` | integer 1–200 (Q3) | kn-db |
 | `NATS_URL` | yes | — | one or more `nats://` / `tls://` URLs, comma-separated | kn-nats (slice 05) |
+| `NATS_CREDS_FILE` | no | unset = no NATS authentication | path to a readable NATS credentials file (user JWT and NKey seed); the path is checked at startup, the contents are never printed (spec 05 Q12) | kn-nats (slice 05) |
 | `KELTA_ENCRYPTION_KEY` | yes | — | Base64 that decodes to exactly 32 bytes | crypto (spike g) |
 | `KELTA_MODULE_SIGNING_KEY` | no | blank | blank, or one or more PKCS#8 PEM P-256 private keys; blank = external modules cannot be installed | module host (Phase 4) |
 | `SERVER_PORT` | no | `8080` | integer 1–65535 | kn-service |
