@@ -10,7 +10,13 @@
 > token's audience and `client_id` (C34), the lifetime bound the edge enforces, the claim-link
 > redeem check for a new grant holder, the reserved issuer segment, and `GET /internal/jwks` on
 > an internal listener, which slice 09a's build adds. Each change is marked "(spec 10 review
-> 2026-11-01)".
+> 2026-11-01)". (spec 09b review 2026-11-01) Amended by spec 09b's review (kn-dev#43, comment
+> 6556827919) before 09a is built: grants live in Postgres from 09a on (the `KN_IDENTITY_REVOKED`
+> bucket is gone and code reuse revokes the grant), the user lock and the session re-read at
+> code redemption, the `statusChangedAt` checks, the clients' refresh and post-logout fields
+> with a 3600 s access-token cap for a client that can refresh, a tenant value that can only
+> shorten the session's lifetime, and discovery's 09b entries. Each change is marked "(spec 09b
+> review 2026-11-01)"; "its finding N" and "its X N" there are spec 09b's.
 > **Repos:** kn-identity (the provider, and the logic of `kn bootstrap` and
 > `kn identity-client-secret`; review 2026-11-01, finding 9); kn-core (the internal-API changes
 > of X1); kn-protocol; kn-dev (the wiring of those two subcommands, the dev and test stacks, the
@@ -52,7 +58,9 @@ This slice makes a person able to sign in to a tenant. It delivers:
   Its logic is kn-identity library code; kn-dev's `kn/` only wires the subcommand.
 - **Storage**: kn-identity's private schema `identity` (credentials, claim links, client
   secrets) and (review 2026-11-01, finding 6) four NATS KV buckets: pending requests, codes,
-  revocation markers, sessions.
+  revocation markers, sessions. (spec 09b review 2026-11-01, its X5) Also the grants
+  (`identity.grant`, `identity.grant_token`), and three buckets: the revocation-marker bucket is
+  gone, since code reuse revokes the grant in Postgres.
 - **Conformance**: the OIDF basic and config plans in kn-identity CI, and (review 2026-11-01,
   finding 10) the ASVS 5.0 L2 checklist with a test or an approved N/A reason per item.
 
@@ -95,6 +103,8 @@ signer. `specs/p1/README.md` lists 06, 04, 05 (X11).
 | claim link | A one-time URL that lets a user with no credential set a password (spec 06 P2, the review decision 1). |
 | equal work | Every password check runs the same hash computations, whatever the outcome (C7). |
 | grant holder | A user with an active `platform_admin` row (spec 06). |
+| grant | (spec 09b review 2026-11-01, its X5) One authorization of one client for one user: a row of `identity.grant`, made at code redemption or a direct login, with one `identity.grant_token` row per issue of tokens (generation 0 in 09a). Spec 09b defines both tables. |
+| user lock | (spec 09b review 2026-11-01, its finding 1) `pg_advisory_xact_lock` on a 64-bit key derived from (tenant id, user id), taken first in a `TenantTx`, before any row lock. In 09a, code redemption, code-reuse revocation and direct login take it; every 09b path that ends a session or revokes a grant takes it too. A `UserLock` value proves it is held. |
 
 ### Topology: who serves what
 
@@ -178,6 +188,11 @@ Authorization Server's paths, as today (spike e decision 1).
 `request_parameter_supported: false`; `request_uri_parameter_supported: false`;
 `authorization_response_iss_parameter_supported: true`.
 
+(spec 09b review 2026-11-01, its X9) 09b adds exactly: `refresh_token` in
+`grant_types_supported`, `revocation_endpoint`, `revocation_endpoint_auth_methods_supported:
+[client_secret_basic, client_secret_post, none]` and `end_session_endpoint`. 09a advertises none
+of them; each joins when 09b serves it.
+
 **Authorization endpoint.** Checks run in this order (spike e §1.3):
 
 0. (review 2026-11-01, finding 6) A request (the query, or a POST's form body) longer than
@@ -215,6 +230,10 @@ Authorization Server's paths, as today (spike e decision 1).
      handles the request as having no session (`login_required` for `prompt=none`). The code's
      user snapshot comes from this answer (X1). A core failure or timeout answers the `503` page
      below; it never issues a code.
+     (spec 09b review 2026-11-01, its finding 2) The same handling for a session whose
+     `createdAt` is earlier than the principal's `statusChangedAt` or the tenant's (the tenant
+     registry): the user or the tenant changed status since this sign-in. A database trigger
+     stamps both values and spec 06's answers carry them (spec 09b X17).
 
 The success redirect carries `code`, `state` and `iss` (RFC 9207). `ui_locales`,
 `claims_locales`, `display` and `acr_values` are accepted; `login_hint` pre-fills `#username`.
@@ -307,6 +326,31 @@ and revokes the tokens issued from it (C13). The response: `access_token`, `toke
 Every error is RFC 6749 JSON (`error`, `error_description`). (review 2026-11-01, finding 7) A KV
 failure or timeout answers `503` `{"error":"temporarily_unavailable"}`; it never issues tokens.
 
+(spec 09b review 2026-11-01, its findings 1, 2 and 10; spec 09b "Code redemption") **Redemption.**
+After the checks above, in one `TenantTx` of the code's tenant:
+
+1. Take the user lock.
+2. Re-read the browser session whose key hash the code holds (Storage). A missing key, a value
+   past `expiresAt`, or a `publicSid` other than the code's → `400` `invalid_grant`, and nothing
+   is issued.
+3. The user check of the authorization endpoint (step 3), `statusChangedAt` included. A failure
+   purges the session key and answers `400` `invalid_grant`; a core failure or timeout answers
+   `503` `temporarily_unavailable` and leaves the code unused.
+4. Insert the grant (client, user, `session_sid` from the code, scope, `auth_time`, `acr`,
+   `code_hash` = the code's SHA-256) and its generation-0 grant token (the access token's `jti`
+   and expiry). The tokens' `iat` is the transaction's `now()`, the clock of `statusChangedAt`.
+5. Mark the code redeemed with the `grantId` (the compare-and-swap of Storage).
+6. Commit.
+
+A sign-out or a status change that ends the session (09b) takes the same lock before its purge,
+so a redemption either commits first, and the revoke then finds its grant, or runs after the
+purge and finds no session. A second use of a redeemed code revokes its grant (`revoked_at`,
+reason `code-reuse`, under the user lock), which covers every token issued from it, those 09b
+refreshes from it included (C13). Two redemptions of one code at once: the loser's insert hits
+`code_hash`'s unique index or its compare-and-swap fails; it rolls back, revokes the grant with
+that `code_hash` in a new `TenantTx` under the user lock, and answers `invalid_grant`, so both
+end (RFC 6749 §4.1.2). 09b's revoke procedure adds the edge's markers to every revocation.
+
 **Tokens.** Both are compact JWS, RS256. (review 2026-11-01, finding 1; Q12 as amended) The
 access token's header is `{"kid","alg","typ":"at+jwt"}` (RFC 9068 §2.1, header only); the ID
 token's is `{"kid","alg"}` with no `typ` (spike e §3.1). The two tokens share the key, `iss` and
@@ -351,6 +395,10 @@ than `sub` → `401` with `WWW-Authenticate: Bearer error="invalid_token"` (C14)
 `preferred_username` (email) for `profile`. Plain JSON, `Cache-Control: no-store`. (review
 2026-11-01, finding 7) When the revocation check or the lookup fails or times out, userinfo
 answers `503`; it never answers a token it could not check.
+(spec 09b review 2026-11-01, its X5 and finding 2) "Not revoked" is read in Postgres, in a
+`TenantTx`: the token's `jti` names a grant token of this tenant whose grant has no
+`revoked_at`; there is no KV marker. A grant whose `created_at` is earlier than the lookup
+answer's `statusChangedAt` (the user's, spec 09b X17) or the tenant's (the registry) → `401`.
 
 ### Keys
 
@@ -393,7 +441,9 @@ answers `503`; it never answers a token it could not check.
 - Sign-in replaces the cookie value with `<userId>.<new 256-bit id>` (a new id on every sign-in:
   no fixation, R20) and writes the KV key `u.<tenantId>.<userId>.<sha256 of the id>` with
   `{publicSid, authTime, acr, userType, createdAt, expiresAt}` (review 2026-11-01, findings 3
-  and 7) and a TTL of `identity.session.max-age-seconds`.
+  and 7) and a TTL of `identity.session.max-age-seconds`. (spec 09b review 2026-11-01, its
+  finding 2) `createdAt` is the database's `now()`, read in the sign-in's transaction, so it
+  compares with `statusChangedAt` on one clock.
 - The authorization endpoint reads the session from that key. A cookie whose key is missing,
   whose user id does not match, or (review 2026-11-01, finding 7) whose value is past its
   `expiresAt`, is no session. A session gets a code only after the user check (Authorization
@@ -479,7 +529,10 @@ answers `503`; it never answers a token it could not check.
   `Cache-Control: no-store`, issued as if the client named by `identity.direct-login.client-id`
   ran the code flow with scope `openid profile email`: its `aud`, its lifetimes, its ID-token
   claims, `iss` = `I`, `auth_method` `internal`. No refresh token (C17). One `security` line per
-  success (`direct_login.succeeded`, tenant and user ids).
+  success (`direct_login.succeeded`, tenant and user ids). (spec 09b review 2026-11-01, its
+  finding 1) Under the user lock it records a grant (no `session_sid`, no `code_hash`) and its
+  generation-0 grant token, so revocation and the `statusChangedAt` rule cover its access token
+  as they cover the code flow's.
 
 ### Claim links
 
@@ -654,7 +707,9 @@ validated by its JSON Schema and a validator hook (unique ids, at least one redi
 fragment, userinfo or `*`. Every effective change of the setting writes one `security` line
 (`clients.changed`: the actor, and the client ids added, removed or changed; never a secret).
 Phase 2 config health flags a `localhost` redirect origin in an install whose issuer base is
-not on a loopback host.
+not on a loopback host. (spec 09b review 2026-11-01, its findings 5 and 16) The validator also
+caps `accessTokenTtlSeconds` at 3600 for a client with `refreshTokens`, refuses `exact` without
+a `postLogoutRedirectUris` entry, and checks `postLogoutRedirectUris` like `redirectUris`.
 
 | Field | Meaning |
 |---|---|
@@ -667,6 +722,9 @@ not on a loopback host.
 | `accessTokenTtlSeconds`, `idTokenTtlSeconds` | lifetimes; (review 2026-11-01, finding 7) each 60–86400, so every token and the code bucket's `max_age` are bounded. (spec 10 review 2026-11-01, its finding 8) 86400 is the upper bound of `accessTokenTtlSeconds` and may not be raised: the edge refuses an access token whose `exp` − `iat` exceeds it (spec 10 check 8a), and the revocation bucket's `max_age` (86520 s, spec 09b) is sized on it |
 | `apiAccess` | (spec 10 review 2026-11-01, its finding 12; C34) boolean, default `false`: the client's access tokens get `aud` `I/api` and reach the tenant API through the edge. A client without it gets `aud` `I/userinfo`, which the edge refuses |
 | `idTokenClaims` | extra ID-token claims beyond the scope's (C12) |
+| `refreshTokens` | (spec 09b review 2026-11-01, its X8 and finding 5) boolean, default `false`: the code grant also returns a refresh token and the client may use the refresh grant (both 09b's). With `true`, `accessTokenTtlSeconds` is at most 3600: a client that can refresh never needs a longer access token, and the cap bounds how long a token revoked during a NATS outage still passes the edge (spec 09b "Revocation reaches the edge"). The 86400 cap stays for clients without refresh |
+| `postLogoutRedirectRule` | (spec 09b review 2026-11-01, its X8 and finding 16) absent (no post-logout redirect), `exact` (equal to one of `postLogoutRedirectUris`, raw string compare), or `redirect-origin` (any path and query on the origin of one of `redirectUris` or `postLogoutRedirectUris`). The URI is absolute `http` or `https` with no userinfo or fragment, and the refusal list of the redirect URI rules (finding 19) applies. 09b's end-session reads it |
+| `postLogoutRedirectUris` | (spec 09b review 2026-11-01, its X8 and finding 16) the URIs of `exact`, or extra origins of `redirect-origin`; `exact` needs at least one. Validated like `redirectUris` |
 
 Seeded default: today's two system clients with today's ids
 (`A/config/ConnectedAppRegistrar.java:57`, `:149`), scopes `openid profile email`, PKCE
@@ -677,9 +735,12 @@ required, no consent:
 - the CLI: `loopback-tenant-callback`, access 900 s, ID token 1800 s, no extra claims.
 
 (spec 10 review 2026-11-01) Both seeded clients have `apiAccess` `true`: they call the API
-today.
+today. (spec 09b review 2026-11-01) The SPA gets `refreshTokens: true` and
+`postLogoutRedirectRule: redirect-origin`; the CLI gets neither (today the CLI gets no refresh
+token).
 
-Refresh lifetimes join in 09b. A secret for a confidential client is set only with
+Refresh lifetimes join in 09b ((spec 09b review 2026-11-01) as the `identity.refresh.*`
+settings, not client fields). A secret for a confidential client is set only with
 `kn identity-client-secret <clientId> --out <path>`, which needs only the `DATABASE_*` values
 and `KN_IDENTITY_HASH_KEY` and calls `kn_identity_admin::clients::set_secret` (Bootstrap,
 finding 9). It generates 32 random bytes (base64url), stores their keyed hash in a
@@ -709,6 +770,7 @@ business data). Its migrations run in `kn migrate` after core's, with history ta
 | `identity.password_credential` | tenant | `id`, `tenant_id`, `user_id`, `password_hash text NOT NULL CHECK (password_hash <> '')` (read as `Secret<String>`), `failed_attempts integer NOT NULL DEFAULT 0`, `locked_until timestamptz`, `password_set_at timestamptz NOT NULL`, (review 2026-11-01, finding 17) `force_change boolean NOT NULL DEFAULT false` (set by `kn bootstrap`'s password; 09b enforces it), `created_at`, `updated_at`; `UNIQUE (tenant_id, user_id)`; `FOREIGN KEY (tenant_id, user_id) REFERENCES platform_user (tenant_id, id) ON DELETE RESTRICT` |
 | `identity.claim_link` | tenant | `id`, `tenant_id`, `user_id`, `token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32)` (`Secret`), `login text NOT NULL`, `expires_at`, `created_by_tenant_id uuid`, `created_by_user_id uuid` (no FK, null for `kn bootstrap`), (spec 10 review 2026-11-01) `minted_by_platform_admin boolean NOT NULL` (true for a platform admin and for `kn bootstrap`), `redeemed_at`, `revoked_at`, `revoke_reason text`, `created_at`, `updated_at`; one open link per user: `UNIQUE (tenant_id, user_id) WHERE redeemed_at IS NULL AND revoked_at IS NULL`; same FK as above |
 | `identity.client_secret` | platform | `id`, `client_id text NOT NULL UNIQUE`, (review 2026-11-01, finding 6) `secret_hash bytea NOT NULL CHECK (octet_length(secret_hash) = 32)` (the HMAC-SHA-256, read as `Secret<[u8; 32]>`), `created_at`, `updated_at` |
+| `identity.grant`, `identity.grant_token` | tenant | (spec 09b review 2026-11-01, its X5 and findings 1, 10 and 20) As spec 09b's Storage defines them (`code_hash bytea UNIQUE`, read as `Secret`), created by 09a's migrations so that code reuse and userinfo work on grants from the start. 09a writes the grant and generation 0 at code redemption and direct login; 09b adds refresh generations and the revoke procedure |
 
 NATS KV buckets (NATS ≥ 2.11, `allow_msg_ttl`, history 1, file storage, replicas 3 in
 production; spike h decisions 1 and 5). They are declared next to spec 05's streams and created
@@ -720,8 +782,8 @@ the buckets that code redemption, revocation and sessions write to.
 | Bucket | Key | Value | TTL | Bucket `max_age` |
 |---|---|---|---|---|
 | `KN_IDENTITY_PENDING` | `p.<sha256(request id)>` | the pending request (tenant, client, redirect URI, scope, state, nonce, PKCE challenge, `claims`, prompt, `max_age`, `acr_values`, browser binding, `authorize_url`) | `identity.authorize.pending-ttl-seconds` | 3600 s |
-| `KN_IDENTITY_CODES` | `c.<sha256(code)>` | the code: request data, user snapshot (email, profile id and name, user type, display name), `auth_time`, public sid, state `issued` or `redeemed`, issued `jti`s | 300 s while issued; on redemption, the client's longest token lifetime | 86400 s |
-| `KN_IDENTITY_REVOKED` | `j.<jti>` | revoked marker (C13) | the token's remaining lifetime | 86400 s |
+| `KN_IDENTITY_CODES` | `c.<sha256(code)>` | the code: request data, user snapshot (email, profile id and name, user type, display name), `auth_time`, public sid, state `issued` or `redeemed`, issued `jti`s. (spec 09b review 2026-11-01, its X5 and finding 1) No `jti`s: the hash of the session key it was issued from, and on redemption the `grantId` | 300 s while issued; on redemption, the client's longest token lifetime | 86400 s |
+| `KN_IDENTITY_REVOKED` (removed) | — | (spec 09b review 2026-11-01, its X5) Removed before it is built: code reuse revokes the grant in Postgres, and 09b writes the edge's markers to `KN_REVOCATIONS` | — | — |
 | `KN_IDENTITY_SESSIONS` | `u.<tenantId>.<userId>.<sha256(id)>` | the session (above) | `identity.session.max-age-seconds` | 2592000 s |
 
 Each bucket's `max_age` is the largest TTL its settings allow, so it bounds every per-key TTL
@@ -738,7 +800,8 @@ and every marker. (review 2026-11-01, findings 6 and 7) Rules for every KV call:
   libraries' `update` takes no TTL, so it is a raw JetStream publish to
   `$KV.KN_IDENTITY_CODES.c.<hash>` with the headers `Nats-Expected-Last-Subject-Sequence` (the
   revision read) and `Nats-TTL`. A wrong-sequence answer means another request won: the token
-  request answers `invalid_grant`.
+  request answers `invalid_grant` ((spec 09b review 2026-11-01, its finding 10) and revokes the
+  grant with the code's `code_hash`: Token endpoint, Redemption).
 - **Size.** Each bucket's `max_bytes` is the platform setting
   `identity.stream.<slug>.max-bytes` (`<slug>` = the bucket name in lower case with `-` for
   `_`, spec 05 Q33's pattern), applied by the migrate step that provisions the buckets and by
@@ -748,7 +811,9 @@ and every marker. (review 2026-11-01, findings 6 and 7) Rules for every KV call:
 - **Timeouts** (rule 8). Every KV call has a timeout of `identity.kv.timeout-ms`. A KV failure or
   timeout answers `503` (the "temporarily unavailable" page at authorize and sign-in,
   `temporarily_unavailable` at token, `503` at userinfo). It never signs anyone in, never issues
-  a token, and never treats a revocation marker it could not read as absent.
+  a token, and never treats a revocation marker it could not read as absent. (spec 09b review
+  2026-11-01, its X5) Userinfo's grant check is a Postgres read; a failure there answers `503`
+  too.
 
 These are the protocol's own ephemeral state, not a projection of a database change, so they
 are written directly and not through the outbox (X8).
@@ -764,9 +829,9 @@ build adds it (last row).
 
 | From → to | Call | For | Timeout |
 |---|---|---|---|
-| kn-identity → core | `GET /internal/tenants`, `GET /internal/tenants/{id}` | the tenant registry: slug ↔ id and status (spec 06 finding 20) | `identity.core-call.timeout-ms` |
-| kn-identity → core | `GET /internal/principals/{tenantId}/{userId}` | mint authorization (caller and target), the redeem check, (review 2026-11-01, finding 3) the user check before a session gets a code | same |
-| kn-identity → core | `POST /internal/users/lookup` `{tenantId, login}` | sign-in, userinfo | same |
+| kn-identity → core | `GET /internal/tenants`, `GET /internal/tenants/{id}` | the tenant registry: slug ↔ id and status (spec 06 finding 20); (spec 09b review 2026-11-01, its X17) `statusChangedAt` | `identity.core-call.timeout-ms` |
+| kn-identity → core | `GET /internal/principals/{tenantId}/{userId}` | mint authorization (caller and target), the redeem check, (review 2026-11-01, finding 3) the user check before a session gets a code; (spec 09b review 2026-11-01) and at code redemption, with `statusChangedAt` (its X17) | same |
+| kn-identity → core | `POST /internal/users/lookup` `{tenantId, login}` | sign-in, userinfo ((spec 09b review 2026-11-01, its X17) the answer's `statusChangedAt`) | same |
 | kn-identity → core | `POST /internal/users/{userId}/logins` `{tenantId}`; core stamps the time | sign-in success | same |
 | kn-identity → core | `GET /internal/settings/layers` (spec 04 C21) | its settings | the kn-settings client's |
 | (spec 10 review 2026-11-01) kn-edge → kn-identity | `GET /internal/jwks` on the internal listener (`KN_IDENTITY_INTERNAL_PORT`), `KN_INTERNAL_TOKEN` compared in constant time; answers the public set of Keys, `Cache-Control: no-store` | the edge's key cache (spec 10 Keys) | the edge's |
@@ -794,7 +859,8 @@ and counted.
   or reads `$KV.KN_IDENTITY_*.>` or those buckets' JetStream API; spec 05 Q12's `$KV.>` grant
   to kn-core excludes them (X7). kn-identity's own migrate step provisions them (spec 05 C15:
   a module's streams are provisioned by its own migrate job; `kn migrate` runs it in the
-  all-in-one binary).
+  all-in-one binary). (spec 09b review 2026-11-01, its X5) Three buckets:
+  `$KV.KN_IDENTITY_REVOKED.>` is gone.
 - **Consumes:** the settings deliveries spec 04 C10 names; `kn.config.tenants.>` (its tenant
   registry, like the edge's); and `kn.inval.principal.>` on `KN_INVAL` (claim-link revocation; a
   durable work consumer, so one replica handles each event). A reconnect or a sequence gap
@@ -802,6 +868,9 @@ and counted.
   review's rule needs no missed event to leave a link open). (review 2026-11-01, finding 16)
   The sweep also runs at start: `KN_INVAL` keeps events only 5 minutes.
 - **Writes no core table and no outbox row** in 09a, and runs no relay (spec 05 Q4, X6).
+  (spec 09b review 2026-11-01, its finding 4) 09b adds kn-identity's own outbox in schema
+  `identity` and its own relay, built on spec 05's `kn-outbox` (spec 09b Q4, O2); it still
+  writes no core table.
 
 ### Settings (spec 04 definitions, owner `module:kn-identity`, in kn-protocol's identity package)
 
@@ -821,11 +890,11 @@ password and lockout bounds are chosen so that no allowed value fails ASVS 5.0 L
 | `identity.authorize.pending-ttl-seconds` | integer 60–3600 (review 2026-11-01, finding 7) | 1800 (today's anonymous session timeout, `AY:50`) | P | pending requests |
 | `identity.authorize.max-request-bytes` | (review 2026-11-01, finding 6) integer 2048–32768 | 8192 | P | authorization requests (step 0) |
 | `identity.authorize.max-parameter-bytes` | (review 2026-11-01, finding 6) integer 128–2048 | 512 | P | authorization requests (step 2) |
-| `identity.stream.<slug>.max-bytes` | (review 2026-11-01, finding 6) integer 1048576–4294967296, one per KV bucket | 67108864 (64 MiB); `kn-identity-sessions` 268435456 (256 MiB) | P | the bucket's `max_bytes` (Storage) |
+| `identity.stream.<slug>.max-bytes` | (review 2026-11-01, finding 6) integer 1048576–4294967296, one per KV bucket ((spec 09b review 2026-11-01) no `kn-identity-revoked`) | 67108864 (64 MiB); `kn-identity-sessions` 268435456 (256 MiB) | P | the bucket's `max_bytes` (Storage) |
 | `identity.kv.timeout-ms` | (review 2026-11-01, finding 7) integer 50–10000 | 1000 | P | every KV call (rule 8) |
 | `identity.session.cookie-name` | string `^[A-Za-z0-9_]{1,40}$` | `kelta_auth_session` | P | sessions (spec 04 A.2, X4, Q18) |
 | `identity.session.cookie-same-site` | (review 2026-11-01, finding 13) enum `Lax`, `Strict`; `None` joins with SAML (Phase 5) | `Lax` | P | sessions (X4) |
-| `identity.session.max-age-seconds` | integer 300–2592000 | 28800 | P T N | sessions (X4) |
+| `identity.session.max-age-seconds` | integer 300–2592000 | 28800 | P T N | sessions (X4); (spec 09b review 2026-11-01, its finding 19) a tenant value may only shorten it (below) |
 | `identity.password.lockout-threshold` | (review 2026-11-01, finding 10) integer 3–10 | 5 | P T N | lockout (X4) |
 | `identity.password.lockout-duration-seconds` | (review 2026-11-01, finding 10) integer 600–86400; with the threshold's bounds, at most 60 failed attempts per hour per account | 1800 | P T N | lockout (X4) |
 | `identity.password.min-length` | (review 2026-11-01, finding 10) integer 12–64 | 15 (NIST SP 800-63B-4 for a single-factor password, ASVS 5.0's recommendation) | P T N | new passwords (X4) |
@@ -842,6 +911,13 @@ password and lockout bounds are chosen so that no allowed value fails ASVS 5.0 L
 (review 2026-11-01) Removed from the draft: `identity.session.cookie-secure` (finding 13:
 `Secure` follows the issuer base's scheme) and `identity.password.common-passwords` (finding
 22: a data file).
+
+(spec 09b review 2026-11-01, its finding 19) **A tenant can only shorten a lifetime.** A
+validator hook refuses a tenant value of `identity.session.max-age-seconds` above the value the
+tenant would get without it (the platform value, or its tier's), whoever writes it, a grant
+holder included. The reader takes the smaller of the two, so a platform value lowered later
+wins over an older, longer tenant value. Spec 09b applies the same rule to its idle and
+refresh limits.
 
 ### Bootstrap config (spec 01's `kn-config` schema; Appendix A of spec 04)
 
@@ -865,6 +941,8 @@ parsed to its last use, and appears in no log line, trace attribute, metric labe
 
 - **Stored:** password hashes, claim-token hashes, client-secret hashes, the `JWK_SET` private
   key's DER, `KN_IDENTITY_HASH_KEY`, `KN_INTERNAL_TOKEN`, `KELTA_BOOTSTRAP_ADMIN_PASSWORD`.
+  (spec 09b review 2026-11-01) Also the code hash `identity.grant.code_hash`. Spec 09b X19
+  extends this list with 09b's values and routes when 09b is built.
 - **In transit:** the submitted password (sign-in, claim, direct login); the session cookie's
   value and the anonymous id; the `auth_request` id; the authorization code; the
   `code_verifier`; a client secret in a request; the claim token (in the mint's `url`, the claim
@@ -913,6 +991,13 @@ sends it on every `https` response, kn-identity's included.
     for 09a only). (review 2026-11-01, finding 7) 09b's KV state follows Storage's KV rules:
     `expiresAt` in every value, purge for single use, a bounded TTL and bucket `max_age`, a
     timeout on every call, and `503` on failure.
+    (spec 09b review 2026-11-01, its X5, X6 and finding 4) As decided there: no
+    `KN_IDENTITY_REVOKED`; 09a records grants and generation 0 in `identity.grant` and
+    `identity.grant_token`, and code reuse revokes the grant; 09b adds refresh families, the
+    revoke procedure, the `KN_REVOCATIONS` markers, and kn-identity's own outbox and relay on
+    `kn-outbox`. 09a's code redemption already takes the user lock and re-reads the session
+    (Token endpoint), and its user check, redemption and userinfo apply the `statusChangedAt`
+    rule. The clients already carry 09b's fields (Clients).
   - **From spec 06's review (its finding 23; spec 06 "What other slices get → 09b"):** refuse refresh for
     a tenant that is not routable, and end every session of a tenant when it leaves `ACTIVE`.
     09a's tenant registry (`/internal/tenants` plus `kn.config.tenants.>`) already knows each
@@ -972,6 +1057,9 @@ sends it on every `https` response, kn-identity's included.
   uses spec 06's internal routes as they are, and core never calls kn-identity. (review
   2026-11-01, findings 9 and 17) `kn bootstrap`'s logic calls `provision_tenant` and
   `grant_platform_admin` as library functions under spec 06 C10's advisory lock (X2).
+  (spec 09b review 2026-11-01, its X17) The principal, lookup and tenant answers add
+  `statusChangedAt`, which a database trigger stamps whenever `status` changes; 09a's user
+  check, code redemption and userinfo read it. Spec 06's build PR applies it.
 - **Slice 11 (shell):** the SPA discovers `{issuer base}/{slug}` and uses
   `/{slug}/auth/callback`; no authenticated call during bootstrap (agent guide pitfall).
 - **kn-acceptance:** `claimUser()` (the p1-06 drafts' fixture) is `POST I/claim-links` then
@@ -1020,11 +1108,11 @@ sends it on every `https` response, kn-identity's included.
 | C6 | A successful check of a bcrypt hash rewrites it as `{argon2}` argon2id with the `identity.password.argon2` parameters. | no | Spike g §4; Kelta Next writes argon2id only |
 | C7 | Equal work: every attempt runs one argon2id and one bcrypt computation; a locked account and a user with no credential are checked too. (review 2026-11-01, finding 8) Equal timing: every attempt reads a credential row, and every failure answers no earlier than `identity.sign-in.min-failure-ms` plus jitter. Today a missing or locked user skips the hash (`A/service/KeltaUserDetailsService.java`, Spring pre-authentication checks). | Timing only | The review, decision 3; spec 06 P2 ("same body and timing") |
 | C8 | Lockout and password rules are settings (`identity.password.*`), not a per-tenant table with built-in defaults (`A/service/PasswordPolicyService.java:82-99`). (review 2026-11-01, finding 10) Their bounds keep every allowed value within ASVS 5.0 L2: lockout at most 10 attempts per at least 600 s. | Operators: yes | Rule 1; spec 04 B.4 names these keys |
-| C9 | Discovery advertises only what 09a serves. Today it also lists `client_credentials`, device code, token exchange, introspection, revocation and end-session. | yes | Advertise only what works; 09b adds refresh and revocation |
+| C9 | Discovery advertises only what 09a serves. Today it also lists `client_credentials`, device code, token exchange, introspection, revocation and end-session. | yes | Advertise only what works; 09b adds refresh and revocation ((spec 09b review 2026-11-01, its X9) and end-session) |
 | C10 | An authorization request without `openid` answers `invalid_scope`; `request` and `request_uri` answer `*_not_supported`; a repeated parameter answers `invalid_request`; the authorization response carries `iss`; `acr` `password` is advertised. Today plain OAuth requests pass, and there is no `iss` or `acr`. | yes | Spike e decisions 2, 3, 5, 6, 9; Phase 1 has only OIDC clients |
 | C11 | `login_hint`, `prompt`, `max_age`, `id_token_hint`, `ui_locales`, `claims_locales`, `display` and the `claims` parameter are honored (OIDF basic plan). | yes | Spike e §2 |
 | C12 | ID-token claims follow the scope; a client's `idTokenClaims` adds claims. The SPA client lists today's 7, so its ID token is unchanged. Today every ID token carries the 7. (review 2026-11-01, finding 21) The CLI's ID token loses them; the CLI reads only `access_token` from the token answer (`kelta-web/packages/cli/src/auth/loginFlow.ts:105-116`), so nothing it does changes. | Only to clients other than the SPA: the CLI's ID token | Spike e decision 8; OIDF `EnsureIdTokenDoesNotContainNonRequestedClaims` |
-| C13 | A reused code revokes the tokens issued from it: userinfo refuses them (`j.<jti>` markers). The edge's view of it is 09b's. | yes | OAuth 2.0 Security BCP; OIDF `oidcc-codereuse-30seconds` |
+| C13 | A reused code revokes the tokens issued from it: userinfo refuses them (`j.<jti>` markers). The edge's view of it is 09b's. (spec 09b review 2026-11-01, its X5 and finding 10) A reused code revokes its grant in Postgres (no markers in 09a), and userinfo reads the grant. Two concurrent redemptions of one code both end. | yes | OAuth 2.0 Security BCP; OIDF `oidcc-codereuse-30seconds` |
 | C14 | Userinfo answers `401` for a user who is no longer `ACTIVE` or whose email changed, and returns current values. Today it returns the ID token's claims. (review 2026-11-01, finding 21) The claims change too: today the ID token's 7 Kelta claims, now `sub` plus the scope's standard claims (`email`, `name`, `preferred_username`). | yes: status and claims | A deactivated user's token stops at userinfo |
 | C15 | Clients are data: the platform setting `identity.clients`. Today two Java registrars with ids, URIs and lifetimes in code (`A/config/ConnectedAppRegistrar.java:56-175`). | Operators: yes | Rule 1 |
 | C16 | A confidential client's secret is (review 2026-11-01, finding 6) an HMAC-SHA-256 under `KN_IDENTITY_HASH_KEY` in `identity.client_secret`, set by `kn identity-client-secret --out`. | Operators: yes | Rule 5; the OIDF plans need confidential clients (Q2); a fast keyed hash for a high-entropy secret (Clients) |
@@ -1145,6 +1233,8 @@ fixes, with the choices recorded where each is applied.
   at the revision read, never a plain delete; the code's update is a raw publish with
   `Nats-Expected-Last-Subject-Sequence` and `Nats-TTL`. Every call has a timeout, and a failure
   answers `503` (Storage).
+  (spec 09b review 2026-11-01, its X5) Three buckets: revocation is a column of `identity.grant`
+  in Postgres, which must outlive a NATS outage anyway.
 - **Q4. Signing keys: bootstrap now, vault later.** The task brief says signing keys live in
   vault credentials; the vault is Phase 3 and spec 04 A.2 classifies `JWK_SET` as bootstrap.
   *Recommendation:* `JWK_SET` stays bootstrap in Phases 1–2 (refused at start when invalid), and
@@ -1310,6 +1400,8 @@ fixes, with the choices recorded where each is applied.
 - **X5. Spec 04 Q20.** Decided here: two keys (Q8).
 - **X6. Spec 05 Q4.** Closed for 09a: kn-identity writes no core table and no outbox row, and
   runs no relay. 09b decides kn-identity's own outbox for revocation writes.
+  (spec 09b review 2026-11-01) Decided there as O2: kn-identity's own outbox in schema
+  `identity` and its own relay, on `kn-outbox`.
 - **X7. Spec 05 Q12.** kn-identity's NATS permissions are the "NATS use" list above.
   (review 2026-11-01, finding 22) Spec 05 Q12 lets kn-core publish to `$KV.>`, which includes
   `$KV.KN_IDENTITY_*`. *Recommendation:* Q12 is amended so that only kn-identity publishes to or
@@ -1324,7 +1416,7 @@ fixes, with the choices recorded where each is applied.
   declared list and the same migrate step. (review 2026-11-01, finding 6) Four buckets now; their
   `max-bytes` settings follow spec 05 Q33's per-stream settings pattern in kn-identity's
   namespace (`identity.stream.<slug>.max-bytes`), applied by the provisioning step and
-  `streams sync`.
+  `streams sync`. (spec 09b review 2026-11-01) Three: `KN_IDENTITY_REVOKED` is removed.
 - **X10. Spec 02 Q7.** kn-identity's migrations reference core's `platform_user` (allowed:
   module migrations may reference core tables). The schema `identity` is the first module
   schema; `check_catalog` runs on it in kn-identity's tests.
@@ -1416,16 +1508,18 @@ input (X14).
 | C8 | `kn/identity/sign-in.spec.ts › the account locks after the threshold` (sets the tenant value) | Kelta Next suite |
 | C9, C29 | `kn/identity/oidc.spec.ts › discovery advertises exactly what is served` ((review 2026-11-01, finding 21) it also reads the path-inserted metadata URL) | Kelta Next suite |
 | C10, C11 | `kn/identity/oidc.spec.ts › request objects, repeated parameters and non-openid scopes are refused`, `› the authorization response carries iss`, `› prompt=none without a session answers login_required`, `› a signed-in browser gets a code at once, and max_age=0 asks again`; (review 2026-11-01, findings 6 and 25) `› prompt values are checked and handled`, `› oversized parameters are refused`; `identity_oidc::authorize::tests::oversized_parameters_are_refused`, `::challenge_must_be_43_base64url`, `::prompt_values`; the OIDF basic and config plans | Kelta Next suite; kn-identity unit; kn-identity CI |
-| C13 | `kn/identity/oidc.spec.ts › reusing a code revokes its tokens at userinfo` | Kelta Next suite |
+| C13 | `kn/identity/oidc.spec.ts › reusing a code revokes its tokens at userinfo`; (spec 09b review 2026-11-01, its X5 and finding 10) `identity_oidc::it::code_reuse_revokes_the_grant`, `::concurrent_redemptions_one_wins_then_both_end`; `identity_userinfo::it::unknown_jti_is_401`, `::revoked_grant_is_401` | Kelta Next suite; kn-identity integration |
+| (spec 09b review 2026-11-01) User lock, session re-read, `statusChangedAt` (its findings 1 and 2) | `identity_oidc::it::code_from_a_purged_session_is_invalid_grant`, `::user_check_failure_at_redemption_purges_and_is_invalid_grant`; `identity_oidc::tests::session_older_than_status_change_gets_no_code`; `identity_userinfo::it::grant_older_than_status_change_is_401`; `identity_direct_login::it::records_a_grant_under_the_user_lock`; `trybuild` `identity_store::ui::revoke_needs_a_user_lock` | kn-identity unit, integration and compile-fail |
+| (spec 09b review 2026-11-01) A tenant only shortens (its finding 19) | `identity_settings::tests::tenant_session_max_age_above_platform_is_refused`, `::grant_holder_cannot_lengthen_either`, `::reader_takes_the_smaller_value` | kn-identity unit |
 | C14 | `kn/identity/oidc.spec.ts › userinfo refuses a deactivated user's token` | Kelta Next suite |
-| C15, Q1 | `identity_settings::tests::clients_schema_refuses_public_without_pkce`, `::refuses_duplicate_ids`; (review 2026-11-01, finding 20) `::require_pkce_defaults_true`, `::clients_refuse_non_https_fragment_userinfo_wildcard`, `::clients_change_logs_a_security_line`, `::platform_only_keys_have_platform_exposure`; (spec 10 review 2026-11-01, its finding 8) `::access_token_ttl_above_86400_is_refused`, `identity_oidc::claims::tests::access_token_lifetime_is_at_most_one_day`; `identity_oidc::token::tests::unlisted_method_public_secret_or_other_client_id_is_invalid_client`; `kn/identity/oidc.spec.ts › a client added to the setting works without a restart`, `› a public client without PKCE is refused by the setting`, `› a redirect URI with a fragment, userinfo or wildcard is refused by the setting` | kn-identity unit; Kelta Next suite |
+| C15, Q1 | `identity_settings::tests::clients_schema_refuses_public_without_pkce`, `::refuses_duplicate_ids`; (review 2026-11-01, finding 20) `::require_pkce_defaults_true`, `::clients_refuse_non_https_fragment_userinfo_wildcard`, `::clients_change_logs_a_security_line`, `::platform_only_keys_have_platform_exposure`; (spec 10 review 2026-11-01, its finding 8) `::access_token_ttl_above_86400_is_refused`, `identity_oidc::claims::tests::access_token_lifetime_is_at_most_one_day`; (spec 09b review 2026-11-01, its findings 5 and 16) `identity_settings::tests::refresh_client_access_ttl_above_3600_is_refused`, `::client_schema_post_logout_fields`, `::post_logout_uris_are_validated`; `identity_oidc::token::tests::unlisted_method_public_secret_or_other_client_id_is_invalid_client`; `kn/identity/oidc.spec.ts › a client added to the setting works without a restart`, `› a public client without PKCE is refused by the setting`, `› a redirect URI with a fragment, userinfo or wildcard is refused by the setting` | kn-identity unit; Kelta Next suite |
 | C16 | `identity_oidc::token::tests::client_secret_basic_and_post`, `::two_auth_methods_is_invalid_request`, `::bad_secret_is_401_with_www_authenticate`, (review 2026-11-01, finding 6) `::client_secret_check_is_a_constant_time_hmac`; `identity-bootstrap.sh › a client secret is written only to its --out file and stored only as an HMAC`, `› identity-client-secret without --out exits 2`, (finding 25) `› a second run replaces the secret` | kn-identity unit; `kn/platform/` |
 | C19, Q5 | `kn/identity/claim-links.spec.ts › *`; `identity_claim::mint::tests::authz_matrix` (stub principals: platform admin, `MANAGE_USERS` own and other tenant, member, grant-holder target, inactive and portal targets, non-routable tenant, no `sub`, caller not `ACTIVE`, core timeout); (review 2026-11-01, finding 16) `::concurrent_mints_leave_one_open_link` (and `409` on a second collision) | Kelta Next suite; kn-identity unit and integration |
 | Claim-link token, hash, expiry, single use | `kn/identity/claim-links.spec.ts › a tenant admin mints a link and the user sets a password`, `› a link works once` (replay), `› a newer link revokes the older`, `› a link stops working when the user changes` (after deactivation, after an email change), `› a link of another tenant is refused`, `› a mint for a user who is not ACTIVE is refused`, `› the claim page refuses a weak or mismatched password and keeps the link` ((review 2026-11-01, finding 15) the token comes back in the hidden field), (finding 15) `› a token in the query never redeems`, (finding 5) `› a real browser opens a claim link and sets a password` (Chromium), (finding 25) `› claim responses are not cached and send no referrer`; `identity-bootstrap.sh › no claim token or password is stored or logged in clear`; `identity_claim::tests::token_has_256_bits`, `::stored_hash_is_not_serializable` (trybuild), `::expired_link_is_refused` (test clock), `::ttl_setting_bounds`, `::inval_event_revokes_open_links`, `::gap_sweep_revokes_links_of_changed_users`, `::concurrent_redeems_store_one_credential`, (finding 16) `::inval_older_than_the_link_keeps_it`, `::sweep_runs_at_start` | Kelta Next suite; `kn/platform/`; kn-identity unit and integration |
 | Claim-link audit | `identity_claim::tests::every_mint_redeem_and_revoke_logs_one_security_line` (captured `tracing` output, no token) | kn-identity unit |
 | Grant holders, who may mint | `kn/identity/claim-links.spec.ts › only a platform admin mints for a platform admin`, `› a tenant admin cannot mint for another tenant` | Kelta Next suite |
 | Grant holders, at redeem (spec 10 review 2026-11-01) | `identity_claim::redeem::tests::new_grant_holder_with_a_tenant_admin_link_is_refused` (revoked, reason `grant-holder`, "Link expired" page, no credential written), `::grant_holder_with_a_platform_admin_link_redeems`, `::bootstrap_link_counts_as_platform_admin`; `kn/identity/claim-links.spec.ts › a link minted by a tenant admin stops working when the user becomes a platform admin` (needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`) | kn-identity unit and integration; Kelta Next suite |
-| C20, Q3 | `identity_store::kv::tests::pending_request_taken_once`, `::code_redeemed_once_under_race`, `::ttl_expires_keys`; (review 2026-11-01, finding 7) `::expired_but_present_entry_is_refused` (test clock), `::single_use_leaves_no_permanent_marker`, `::code_update_sends_expected_sequence_and_ttl`, `::kv_unavailable_fails_closed`, `::every_call_has_a_timeout`; (finding 6) `::pending_flood_does_not_block_codes`, `::value_size_is_checked_before_write`; `kn migrate` integration `provisions_identity_buckets` (four buckets, each `max_age`, `max_bytes` from its setting) | kn-identity integration (NATS 2.11, `nats: true`) |
+| C20, Q3 | `identity_store::kv::tests::pending_request_taken_once`, `::code_redeemed_once_under_race`, `::ttl_expires_keys`; (review 2026-11-01, finding 7) `::expired_but_present_entry_is_refused` (test clock), `::single_use_leaves_no_permanent_marker`, `::code_update_sends_expected_sequence_and_ttl`, `::kv_unavailable_fails_closed`, `::every_call_has_a_timeout`; (finding 6) `::pending_flood_does_not_block_codes`, `::value_size_is_checked_before_write`; `kn migrate` integration `provisions_identity_buckets` (four buckets ((spec 09b review 2026-11-01) three), each `max_age`, `max_bytes` from its setting) | kn-identity integration (NATS 2.11, `nats: true`) |
 | Hashing pool (finding 6) | `identity_password::tests::saturated_pool_answers_503_and_counts_nothing` | kn-identity unit |
 | C21, C23 | `identity_core_client::tests::calls_only_spec_06_routes` (the client's route list equals the Internal calls table); `::every_call_has_a_timeout` (a stub that never answers); `::logins_sends_tenant_id_only` | kn-identity unit |
 | C22, Topology 3 | `identity_service::assertion::tests::missing_expired_wrong_audience_or_unknown_key_is_401`, `::tid_other_than_the_url_tenant_is_401`, `::identity_headers_are_ignored`, `::unknown_or_unroutable_slug_is_404`; `identity_service::registry::tests::mutates_only_in_the_config_changed_handler`, `::not_ready_before_first_load` | kn-identity unit |
@@ -1474,6 +1568,8 @@ input (X14).
   except loopback, fragment, userinfo and `*`; token lifetimes bounded 60–86400). (spec 10 review
   2026-11-01) `apiAccess` (boolean, default `false`; the seeded SPA and CLI clients `true`), and
   the 86400 upper bound of `accessTokenTtlSeconds` noted as fixed by the edge's check 8a.
+  (spec 09b review 2026-11-01, its X8) `refreshTokens`, `postLogoutRedirectRule` and
+  `postLogoutRedirectUris`, and the 3600 s cap on `accessTokenTtlSeconds` with `refreshTokens`.
 - The route registry entries of kn-identity's public routes and of `POST I/claim-links`
   (authenticated), in the form slice 10 defines. (review 2026-11-01, findings 21 and 22) Also
   the RFC 8414 path-inserted metadata URL, and the issuer base's first path segment as a
@@ -1490,6 +1586,8 @@ input (X14).
   runs (finding 11); `data/common-passwords.txt` and its source (finding 22); `secrets.md`, the
   Secrets list and its tracing test (finding 18); `kv.md`, the bucket and KV rules (finding 7).
 - kn-core `docs/schema.md`: the `identity` schema and its foreign keys to `platform_user`.
+  (spec 09b review 2026-11-01) With `identity.grant` and `identity.grant_token`; kn-identity's
+  `oidc.md` and `kv.md` describe the redemption under the user lock and the three buckets.
 - kn-dev `CLAUDE.md` → All-in-one binary: `kn bootstrap` and `kn identity-client-secret`; Dev
   stack: a `kn-bootstrap` one-shot service with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (dev value) and
   the NATS 2.11 requirement. (review 2026-11-01, findings 2, 9 and 10) The commands' logic is

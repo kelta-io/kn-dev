@@ -6,9 +6,10 @@
 > review decisions that bind 09b (R17, findings 1 and 23). Where this spec changes 09a or another
 > merged spec, §5 "Mismatches" names the section; the other spec is not edited here.
 > (review 2026-11-01, finding 23) Two exceptions, made in the PR that marks this spec reviewed:
-> spec 09a is amended now (X5, X8, X9 and the amendments of findings 1, 2 and 5, each marked
+> spec 09a is amended now (X5, X8, X9 and the amendments of findings 1, 2, 5, 10 and 19, each marked
 > "(spec 09b review 2026-11-01)" there), because 09a is not built yet and would otherwise build
-> what this slice deletes; and spec 10 gets one X item with this slice's handoffs (X20).
+> what this slice deletes; and spec 10 gets one X item with this slice's handoffs (X20, spec 10's
+> X19).
 > **Repos:** kn-identity; kn-sdk-rust (`kn-revocation`); kn-protocol; kn-dev (the test and dev
 > stacks' first access, X10) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
@@ -333,7 +334,10 @@ A rolled-back transaction leaves no marker and revokes nothing (spec 05 C1). Rea
   access-token lifetime 09a allows (`accessTokenTtlSeconds` ≤ 86400) plus the markers' 120 s
   margin. So the bucket bounds every key, as 09a's KV rules ask, and never cuts a marker short;
   a shorter bucket age would revive a revoked token. Declared in `kn-nats`'s
-  list and created by `kn migrate` (spec 05 Streams contract).
+  list and created by `kn migrate` (spec 05 Streams contract). (review 2026-11-01) Spec 10's
+  review (its X17) makes slice 10 the owner of the declaration, with these parameters; if 09b
+  is built first, its build adds the same declaration and slice 10 keeps it. Either way this
+  slice only writes to the bucket.
   (review 2026-11-01, finding 3) The `max_age` is computed in code from 09a's upper bound on
   `accessTokenTtlSeconds` plus 120 s, and is **not a setting**: the declaration opts out of
   spec 05's `events.stream.<slug>.max-age-ms`, and `provision-streams` and `streams sync` set
@@ -1169,6 +1173,9 @@ where each is applied; finding 18 is moot under O2.
   setting `edge.revocation.max-stale-seconds` (platform scope, seeded `0` = disabled; above 0, a
   staler view makes the edge answer `503` on authenticated routes, an operator's opt-in to fail
   closed); and no logged query string on kn-identity's routes.
+  (review 2026-11-01) Recorded in spec 10 as its X19 in the review PR, with the writer change
+  of O2 (kn-identity's markers come from its own relay, not the shared outbox spec 10 names).
+  Spec 10's other X items stay as its own review left them.
 
 ## 6. Test map
 
@@ -1229,7 +1236,7 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
 | Secrets (finding 6) | `identity_secrets::tests::new_route_bodies_are_not_logged` (a capture layer over one request to each route, with marker values); `identity_store::tests::passwords_and_ticket_have_no_serialize` | kn-identity unit |
 | Tenant isolation (rule 4; finding 9) | `kn/identity/refresh.spec.ts › tokens of another tenant are refused everywhere`; `identity_store::it::grant_rows_are_tenant_isolated` | Kelta Next suite; kn-identity integration |
 | `expires_at` (finding 20) | `identity_store::it::expires_at_covers_the_refresh_family` | kn-identity integration |
-| The edge (X20; findings 2, 3, 5, 17) | slice 10's tests for the `iat` rule, the view's local expiry, the staleness gauge and its alert, `edge.revocation.max-stale-seconds`, and no query string in the access log; spec 10's test map names them | kn-edge |
+| The edge (X20; findings 2, 3, 5, 17) | slice 10's tests for the `iat` rule, the view's local expiry, the staleness gauge and its alert, `edge.revocation.max-stale-seconds`, and no query string in the access log; spec 10 X19 names them and slice 10's build adds them to its test map | kn-edge |
 | Discovery (X9) | `kn/identity/refresh.spec.ts › discovery advertises exactly the 09b additions` | Kelta Next suite |
 | Q17 | kn-identity CI `conformance` job: basic plan with `oidcc-refresh-token` PASSED; RP-Initiated Logout plan 0 FAILURE, 0 WARNING | kn-identity CI |
 | P1, P3, ASVS | `asvs-map` CI check (09a Q15) with ASVS 5.0.0 rows V6.2.2, V6.2.3, V7.3.1, V7.3.2 ((review 2026-11-01, finding 19) mapped to both the browser session's and the refresh family's lifetimes), V7.4.1–V7.4.3, V7.5.1, V10.4.5, V10.4.8, V10.6.2 mapped to tests, and V7.4.5, V7.5.2, V10.4.9 planned (P3) | kn-identity CI |
@@ -1299,5 +1306,6 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
 - Spec 04 (X1, X2), spec 05 (X3, X4), spec 06 (X11, X17), spec 09a (X6, X7, X10, X13, X14,
   X19), spec 10 (X12, X18): each by the PR that builds the change, as the X items say.
   (review 2026-11-01) Done in the review PR: spec 09a (X5, X8, X9 and the amendments of
-  findings 1, 2, 5 and 19), spec 10's X item (X20), and `specs/p1/README.md` (X16).
+  findings 1, 2, 5, 10 and 19), spec 10's X item (X20, spec 10 X19), and `specs/p1/README.md`
+  (X16).
 - This status line.
