@@ -1109,6 +1109,21 @@ Where the build differs from the text above:
 17. **Test fixtures write as real users.** The `collection-permission` stage reads the writer's
     profile, so kn-core's `settings::it` and `collections::it` fixtures write as an `ACTIVE`
     System Administrator of the tenant they write in.
+18. (fix 2026-11-01) **A user collection without fields of its own** answered `500` "a
+    collection needs at least one field" on every record route (kn-core `v0.14.1` to `v0.19.0`;
+    found by the slice 10/11 acceptance run in most `kn/api` P1.07 cases). The engine resolves a
+    user collection with `SystemCollectionRegistry::resolve_user`, which ran the package rule
+    that a collection lists a field; a user collection's spec leaves its audit fields out.
+    kelta-io/kn-core#30 (`v0.19.1`): the rule is a package-file check only (spec 03), and such a
+    collection serves list, get, create, update and delete
+    (`records_it::collection_without_fields_serves_crud`, with the negative paths).
+19. (fix 2026-11-01) **Body limit and `413 PAYLOAD_TOO_LARGE`** (spec 10 X13; this spec stated
+    no core limit, so axum's 2 MiB default applied with a plain-text `413`). Core bounds every
+    body at `edge.request.max-body-bytes` (the tenant's effective value on a `/{slug}/api`
+    path) and answers over it with the envelope: `413` `PAYLOAD_TOO_LARGE` `The request body is
+    larger than <n> bytes`, `meta.requestId` and `meta.path`. A body is read before the request
+    contract's steps, so the limit answers first, as the edge's step 9 does. Spec 10 §9 → Fixes
+    after the build has the design (kelta-io/kn-sdk-rust#19, kelta-io/kn-core#31).
 
 Not built, and why:
 
