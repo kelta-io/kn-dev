@@ -26,10 +26,10 @@ print_stdout = "warn"
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.17.0" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.2.0" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.2.0" }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.3.1" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.3.1" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
 url = "2.5"
 
@@ -39,7 +39,7 @@ base64 = "0.22"
 form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3", features = ["testing"] }
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.2.0", features = ["testing"] }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.3.1", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3", features = ["testing"] }
 # The test signer of Kn-Assertion: a public key for KN_ASSERTION_PUBLIC_KEYS.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3", features = ["testing"] }

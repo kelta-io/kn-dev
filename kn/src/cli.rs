@@ -77,7 +77,8 @@ pub fn main() -> ExitCode {
             kn_service::serve(crate::BUILD, &bootstrap, |b| crate::services(b, &identity))
         }
         Command::Migrate => crate::migrate(),
-        Command::Outbox { command } => kn_core::cli::outbox(command),
+        // `outbox dead` also covers kn-identity's own outbox in schema `identity` (spec p1/09b X3).
+        Command::Outbox { command } => kn_core::cli::outbox_with(command, &[], &[kn_identity::store::outbox_schema()]),
         Command::Streams { command } => kn_core::cli::streams(crate::BUILD.name, command),
         Command::Identity(command) => command.run(),
     }

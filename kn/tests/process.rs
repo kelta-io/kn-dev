@@ -199,7 +199,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     let port = free_port();
     let mut serve = Serve::start(&url, &nats, port, &TestSigner::new(), "warn");
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008)";
     serve.wait_for_log("a schema check failure", Duration::from_secs(10), |lines| {
         lines.iter().any(|line| line.contains(behind))
     });
@@ -216,8 +216,8 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     serve.stop();
 }
 
-/// `kn outbox dead` reads only the `DATABASE_*` values: `list` prints the header of an empty
-/// dead table, an unknown id exits `1`, and no `DATABASE_URL` exits `78`.
+/// `kn outbox dead` reads only the `DATABASE_*` values: `list` prints the header of the empty
+/// dead tables (core's and kn-identity's), an unknown id exits `1`, and no `DATABASE_URL` exits `78`.
 #[sqlx::test(migrations = false)]
 async fn outbox_dead_needs_only_database_values(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
@@ -237,7 +237,7 @@ async fn outbox_dead_needs_only_database_values(pool: PgPoolOptions, connect: Pg
     assert!(status.success(), "{status}\n{}", String::from_utf8_lossy(&stderr));
     assert_eq!(
         String::from_utf8_lossy(&stdout),
-        "id\tqueue\ttenant\tsubject\tbytes\tdead_at\treason\n"
+        "id\tschema\tqueue\ttenant\tsubject\tbytes\tdead_at\treason\n"
     );
 
     let id = "019a3f6e-0000-7000-8000-000000000001";
