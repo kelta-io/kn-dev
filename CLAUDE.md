@@ -229,7 +229,17 @@ kn-config would refuse them as unknown `KN_*` variables), then kn-identity's `Id
 `warn-tenants-on-edge-segments`, then identity's `provision-identity-buckets`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
-`kn migrate`".
+`kn migrate`". `provision-streams` also creates the revocation bucket `KN_REVOCATIONS` (spec p1/10,
+p1/09b); identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+`KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
+
+kn-identity has its own transactional outbox in schema `identity` (its migration
+`0002_identity_outbox.sql`, spec p1/09b C18): a revocation enqueues the access tokens' markers in
+the revoking `TenantTx`, and kn-identity's own relay (the background task `identity outbox
+relay` of its `service()`, on `kn-outbox`) publishes them to `$KV.KN_REVOCATIONS.j.<jti>`, beside
+core's relay. Serve is not ready without `KN_REVOCATIONS` (the startup task `revocations bucket
+check`); a bucket failure stalls only identity's relay. `kn/tests/process.rs` checks both in the
+all-in-one binary (`missing_revocations_bucket_is_not_ready`, `identity_markers_are_relayed`).
 
 `kn outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and `kn streams sync`
 (`NATS_*`, and `DATABASE_*` for the stream settings) are kn-core's operator commands (spec p1/05,
@@ -238,7 +248,10 @@ runbook kn-core `docs/runbooks/outbox.md`): `kn::cli::Command` embeds kn-core's 
 (`kn_core::cli::outbox`, `kn_core::cli::streams(BUILD.name, …)`), so they take the same
 arguments, read the same config, exit the same way (`0`, `1`, `78`) and connect to NATS as `kn`.
 A service's command joins `kn` the same way: its crate makes the types and runner public, and
-`kn` embeds them; never copy one.
+`kn` embeds them; never copy one. `kn outbox dead` reads core's queue (`public.outbox_dead`)
+only: kn-identity's dead rows (`identity.outbox_dead`) are reached through
+`kn_outbox::dead::{list_in, replay_in, discard_in}` until the command gains a `--schema` option
+(a kn-core follow-up, spec p1/09b §9).
 
 `kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
 <client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).
@@ -272,7 +285,8 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   monitor port 8222, not published).
 - **`kn-migrate`**: a one-shot service running `kn migrate` with only `DATABASE_URL`,
   `DATABASE_PASSWORD` and `NATS_URL`: it applies the schema, then provisions the streams (spec
-  p1/05, C15) and identity's KV buckets. `kn` (serve) depends on it with `condition:
+  p1/05, C15), the revocation bucket `KN_REVOCATIONS` and identity's KV buckets
+  (`KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`, `_TICKETS`). `kn` (serve) depends on it with `condition:
   service_completed_successfully`, so serve never starts against a schema migrate refused, and
   serve itself never migrates or creates a stream. Rerun it with `docker compose run --rm
   kn-migrate`; a second run applies nothing. The operator commands run in a one-off container
@@ -282,13 +296,19 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   until kn-identity declares its variables.)
 - **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
   `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
-  grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters, changed at the
-  first sign-in). `kn` depends on it like on `kn-migrate`. A rerun changes nothing. A claim link
-  instead of a password: `kn bootstrap --claim-link-out <path>` on a path in a mounted volume,
-  for an admin without a credential; the link is never printed.
+  grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters). It is stored
+  with `force_change`: the first sign-in shows the change form, and the new password continues
+  the sign-in (spec p1/09b → Forced change at sign-in); direct login with it answers `403
+  credentials_expired`. `kn` depends on it like on `kn-migrate`. A rerun changes nothing, and
+  keeps the credential the admin has. A claim link instead of a password: `kn bootstrap
+  --claim-link-out <path>` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty (with a password,
+  bootstrap writes no link), for an admin without a credential; the link is written only to that
+  file in the container (copy it out with `docker compose cp`), never printed. The test stack
+  does this (below).
 - **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
-  head, the outbox partitions loaded, the streams and identity's buckets present, and identity's
-  settings loaded from core over the loopback listener. `stop_grace_period` covers the
+  head, core's and identity's outbox partitions loaded, the streams, `KN_REVOCATIONS` and
+  identity's buckets present, and identity's settings loaded from core over the loopback
+  listener. `stop_grace_period` covers the
   30 s shutdown deadline.
 - Dev values only (passwords, encryption key, internal token, identity's RSA signing key
   `JWK_SET` and `KN_IDENTITY_HASH_KEY`, an assertion public key whose private key nobody holds, so
@@ -311,11 +331,22 @@ it does and does not do (no PATs, no revocation). Its CI is `.github/workflows/t
   `http://localhost:8090/auth/<slug>`, API `http://localhost:8090/<slug>/api/…`.
 - The override adds `test-edge` and overrides `kn` (the issuer base, `KN_ASSERTION_PUBLIC_KEYS` =
   the public half of the edge's well-known **test** signing key, and
-  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) and `kn-bootstrap` (the issuer base). It needs the
-  slice p1/09a build of `compose.yaml` (identity in `kn`, the `kn-bootstrap` service).
+  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) and `kn-bootstrap` (the issuer base, and first access
+  by claim link, below). It needs the slice p1/09a build of `compose.yaml` (identity in `kn`, the
+  `kn-bootstrap` service).
+- **First access by claim link** (spec p1/09b Q9, X10): a bootstrap password must be changed at
+  the first sign-in, so the suites cannot use one. The override runs `kn bootstrap
+  --claim-link-out /tmp/kn-claim-link` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty: the admin
+  gets a link, never a password. kn-acceptance's `kn/platform/identity-first-access.sh` copies
+  the link out of the exited `kn-bootstrap` container (`docker compose … cp
+  kn-bootstrap:/tmp/kn-claim-link -`), redeems it with `OIDC_PASSWORD` and prints `OIDC_ISSUER`
+  and `OIDC_USERNAME`; with `TENANT_SLUG` it bootstraps a second tenant whose admin is not the
+  platform admin. Run it once after `up`: an `up` before the link is redeemed fails at
+  `kn-bootstrap` (the file exists) until `down`.
 - Only this override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml`, which small
-  installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, and that the edge's
-  key and internal token match what `kn` trusts; `kn.yml` runs on changes to either compose file.
+  installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge's
+  key and internal token match what `kn` trusts, and that the test stack's bootstrap writes a
+  claim link with the password variable empty; `kn.yml` runs on changes to either compose file.
 
 ## Cross-repo discipline
 

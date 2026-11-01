@@ -1,6 +1,6 @@
 # P1.09b — Identity sessions: refresh rotation, sign-out and revocation, password change
 
-> **Status:** ✅ Built (2026-11-01). kelta-io/kn-identity#7 merged after Craig's review (8ea0a23, tagged `v0.2.0`); every PR it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`), kelta-io/kn-acceptance#18. `kn`'s move to kn-identity `v0.2.0` is the follow-up in §9. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** ✅ Built (2026-11-01). kelta-io/kn-identity#7 merged after Craig's review (8ea0a23, tagged `v0.2.0`); every PR it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`), kelta-io/kn-acceptance#18. `kn` serves kn-identity `v0.2.0` from kelta-io/kn-dev#72 (C10, C18, X10; §9). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > **Follow-up (Craig, 2026-11-01):** P4, the sign-out confirmation (C20): 🔵 Building in kn-identity; the rest of the slice is unchanged.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It builds on spec 09a as reviewed (#42, 🟡 Spec reviewed) and carries spec 06's
@@ -1398,7 +1398,9 @@ public test client that keeps refresh tokens in the body (the drafts' README, Fi
   finding 1), `outbox.md` (its own outbox and relay, operations, finding 4), `secrets.md` (the
   new secrets, finding 6).
 - kn-dev `CLAUDE.md` → Dev stack: first access by claim link (Q9, X10); the `KN_REVOCATIONS`
-  and `KN_IDENTITY_TICKETS` buckets.
+  and `KN_IDENTITY_TICKETS` buckets. (build 2026-11-01) Done in kelta-io/kn-dev#72: the test
+  stack gives first access by claim link, the dev stack keeps its flagged dev password (§9 item
+  15).
 - `inventory/features.yaml`: `identity.refresh-rotation` (owns `/oauth2/revoke` from
   `identity.oidc-provider`; tests: the `@contract` rows), `identity.sessions-signout` (owns:
   `/connect/logout`; the not-ported routes noted), `identity.password-change` (owns:
@@ -1454,8 +1456,20 @@ What was built:
   stacks: 99/99 twice, then 109/110 twice after slice 10's cases joined; the one skip is slice
   10's `an expired token is 401` without `EXPIRED_TOKEN`), with all nine `oidc-sessions` cases.
   Today's Kelta answers a refresh with an unknown client `401` with an empty body, so those
-  `@contract` cases assert the status only; `invalid_client` is checked on Kelta Next. The Kelta
-  Next suites run once `kn` serves kn-identity `v0.2.0`.
+  `@contract` cases assert the status only; `invalid_client` is checked on Kelta Next.
+- kelta-io/kn-dev#72: `kn` on kn-identity `v0.2.0` (kn-core `v0.14.1` and kn-sdk-rust `v0.11.3`
+  stay: kn-identity `v0.2.0` pins the same, so the binary has one copy of each). C10's
+  `missing_revocations_bucket_is_not_ready` and C18's `identity_markers_are_relayed` run the real
+  `kn` binary (item 14). The test stack gives first access by claim link (X10, item 15);
+  `kn/tests/compose.rs` checks that its `kn-bootstrap` runs `--claim-link-out` with the password
+  variable empty. `CLAUDE.md` names `KN_REVOCATIONS`, identity's four buckets, kn-identity's
+  outbox and relay, and what `kn outbox dead` does not reach yet. Spec 09a §6 gets X10.
+- kelta-io/kn-acceptance#20: `kn/platform/identity-first-access.sh`, the test stack's setup
+  step (X10): it copies the claim link out of the exited `kn-bootstrap` container, redeems it with
+  `OIDC_PASSWORD` and prints `OIDC_ISSUER` and `OIDC_USERNAME`; `TENANT_SLUG` makes a tenant admin
+  who is not the platform admin. `kn/identity/README.md` → Fixtures uses it, and 09a's
+  `oidc.spec.ts › discovery advertises exactly what is served` accepts 09b's additions (X9) when
+  `KN_SLICES` lists `09b`. The Kelta Next suites' first run is in Follow-ups.
 
 Where the build differs from the text above:
 
@@ -1500,14 +1514,40 @@ Where the build differs from the text above:
     the four 09a claim warnings it had before (`scope-profile`, `scope-email`,
     `alternate-happy-flow`, `claims-essential`). The RP-Initiated Logout plan has 0 FAILURE and
     0 WARNING.
+14. **`kn`'s two tests** are in `kn/tests/process.rs` (nextest `kn::process <name>`), with the
+    real binary like the other `kn migrate` and `kn serve` tests, not unit tests `kn::tests::*`.
+    C10's deletes `KN_REVOCATIONS` after `kn migrate`, starts `kn serve`, and waits until every
+    other startup task is done and the `revocations bucket check` has failed twice naming `kn
+    migrate`: readiness is `503`; after a second `kn migrate`, `200` without a restart. C18's
+    bootstraps with `--claim-link-out`, redeems the link, signs in with the code flow through
+    the listener (a test signer stands in for the edge's assertion), revokes the access token at
+    `/oauth2/revoke`, and reads the marker at `j.<jti>` (spec 10's `expiresAtMs`, `revokedAtMs`)
+    with `identity.outbox` and `identity.outbox_dead` empty.
+15. **X10: only the test stack moves to the claim link.** The dev stack keeps
+    `KN_DEV_ADMIN_PASSWORD`, stored flagged: a human signs in once, gets the change form and
+    continues to the client (C16), and no step is needed to fetch a link. The test stack's
+    `kn-bootstrap` runs `kn bootstrap --claim-link-out /tmp/kn-claim-link` with
+    `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty (with both, bootstrap stores the password and writes
+    no link: one way in). The file stays in the exited container, not a mounted volume: the
+    distroless image runs as `nonroot`, and the link lives only until `down`. The setup step
+    copies it out with `docker compose … cp` and posts the claim form as the page does (the
+    token from the fragment), without a browser.
 
 Follow-ups:
 
-- kn-dev: `kn` on kn-identity `v0.2.0` with `kn::tests::missing_revocations_bucket_is_not_ready`
+- ~~kn-dev: `kn` on kn-identity `v0.2.0` with `kn::tests::missing_revocations_bucket_is_not_ready`
   and `kn::tests::identity_markers_are_relayed` (C10, C18); the dev and test stacks give first
   access by claim link instead of a bootstrap password (X10), and `CLAUDE.md` → Dev stack names
-  `KN_REVOCATIONS` and `KN_IDENTITY_TICKETS`. `kn outbox dead` names no schema yet: kn-identity's
-  dead rows are reached through `kn_outbox::dead::*_in` until it gains a `--schema`.
+  `KN_REVOCATIONS` and `KN_IDENTITY_TICKETS`.~~ Done in kelta-io/kn-dev#72 (items 14, 15).
+- kn-core: `kn outbox dead` names no schema yet: kn-identity's dead rows
+  (`identity.outbox_dead`) are reached through `kn_outbox::dead::*_in` until kn-core's
+  `OutboxCommand`, which `kn` embeds, gains a `--schema` option.
+- The Kelta Next suites (kn-acceptance `kn/identity/`, `KN_SLICES` with `09b`) need their
+  refresh client, a body-refresh test client in `identity.clients` (that README's Fixtures),
+  which can be written once kn-core installs kn-identity's setting definitions (kn-core#20). Their
+  first run on the test stack of kelta-io/kn-dev#72 (kelta-io/kn-acceptance#20): 10
+  passed, 19 failed, 13 skipped; 18 failures are that missing client, one the CORS preflight
+  below.
 - kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
   password change.
 - **P4 (Craig, 2026-11-01): sign-out confirmation.** OIDF's `oidcc-rp-initiated-logout-no-params`

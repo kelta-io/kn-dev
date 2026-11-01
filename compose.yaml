@@ -5,9 +5,10 @@
 # Postgres starts with the role contract (compose/postgres/10-kelta-next.sh): `kn_platform`,
 # the app role `kn_app` and the new database `kelta_next`. NATS runs JetStream on a volume.
 # `kn-migrate` runs `kn migrate` once with only the database and NATS values: it applies the
-# schema and provisions the streams and identity's KV buckets (spec p1/05, C15; spec p1/09a).
-# `kn-bootstrap` then runs `kn bootstrap` once: the first tenant, its admin's platform-admin grant
-# and the admin's dev password (spec p1/09a → Bootstrap). `kn` serves after both exited 0, and is
+# schema and provisions the streams, the revocation bucket KN_REVOCATIONS and identity's KV
+# buckets (spec p1/05, C15; spec p1/09a, p1/09b). `kn-bootstrap` then runs `kn bootstrap` once:
+# the first tenant, its admin's platform-admin grant and the admin's dev password, which the first
+# sign-in must change (spec p1/09a → Bootstrap, p1/09b). `kn` serves after both exited 0, and is
 # healthy once ready.
 # Later slices add their services here (Garage, Mailpit, Keycloak, …; ROADMAP → Repos).
 #

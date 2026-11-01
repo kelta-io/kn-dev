@@ -1,6 +1,7 @@
 //! The stacks' compose files (spec p1/09a Q8 and §6): only the test override `compose.test.yaml`
 //! allows direct login, and its test edge signs with the key `kn` trusts there and calls `kn`
-//! with the dev stack's internal token. No database needed.
+//! with the dev stack's internal token. The test stack's admin gets first access by claim link,
+//! the dev stack's by its dev password (spec p1/09b Q9, X10). No database needed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -11,6 +12,8 @@ use p256::pkcs8::DecodePrivateKey as _;
 use serde_json::Value;
 
 const DIRECT_LOGIN: &str = "KN_IDENTITY_DIRECT_LOGIN_ALLOWED";
+const BOOTSTRAP_PASSWORD: &str = "KELTA_BOOTSTRAP_ADMIN_PASSWORD";
+const CLAIM_LINK_OUT: &str = "--claim-link-out";
 
 /// A compose file of the repo root, its anchors resolved and `<<` merge keys applied.
 fn load(name: &str) -> Value {
@@ -118,5 +121,51 @@ fn the_test_edge_shares_the_stack_values() {
     assert_eq!(
         test["services"]["test-edge"]["ports"][0].as_str(),
         Some("127.0.0.1:${KN_TEST_EDGE_PORT:-8090}:8090")
+    );
+}
+
+/// The `command` of a service, as strings (empty when the file does not set one).
+fn command(file: &Value, service: &str) -> Vec<String> {
+    file["services"][service]["command"]
+        .as_array()
+        .map(|items| items.iter().map(|i| i.as_str().unwrap().to_owned()).collect())
+        .unwrap_or_default()
+}
+
+/// Exactly one first credential per stack (spec p1/09b Q9, X10): the test override runs
+/// `kn bootstrap --claim-link-out <path>` with the password variable empty (unset: with a
+/// password, bootstrap stores it and writes no link), so the setup step can redeem the link with
+/// the suites' password; the dev stack keeps its dev password, changed at the first sign-in, and
+/// mints no link.
+#[test]
+fn the_test_stack_gives_first_access_by_claim_link() {
+    let test = load("compose.test.yaml");
+    let args = command(&test, "kn-bootstrap");
+    assert_eq!(args.first().map(String::as_str), Some("bootstrap"), "{args:?}");
+    let flag = args.iter().position(|a| a == CLAIM_LINK_OUT);
+    let path = flag.and_then(|i| args.get(i + 1));
+    assert!(
+        path.is_some_and(|p| p.starts_with('/')),
+        "compose.test.yaml's kn-bootstrap runs `bootstrap {CLAIM_LINK_OUT} <absolute path>`: {args:?}"
+    );
+    assert_eq!(
+        env(&test, "kn-bootstrap", BOOTSTRAP_PASSWORD),
+        "",
+        "compose.test.yaml's kn-bootstrap must unset {BOOTSTRAP_PASSWORD}, or no link is written"
+    );
+    let elsewhere: Vec<_> = settings_of(&test, BOOTSTRAP_PASSWORD)
+        .into_iter()
+        .filter(|(path, _)| path != &format!("services.kn-bootstrap.environment.{BOOTSTRAP_PASSWORD}"))
+        .collect();
+    assert!(
+        elsewhere.is_empty(),
+        "compose.test.yaml sets {BOOTSTRAP_PASSWORD} elsewhere: {elsewhere:?}"
+    );
+
+    let dev = load("compose.yaml");
+    assert_eq!(command(&dev, "kn-bootstrap"), vec!["bootstrap".to_owned()]);
+    assert!(
+        !env(&dev, "kn-bootstrap", BOOTSTRAP_PASSWORD).is_empty(),
+        "the dev stack's admin signs in with its dev password"
     );
 }

@@ -28,25 +28,32 @@ clap = { version = "4.6", default-features = false, features = ["derive", "error
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
 kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.1.2" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.1.2" }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.2.0" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.2.0" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
 url = "2.5"
 
 [dev-dependencies]
+# tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.
+base64 = "0.22"
+form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3", features = ["testing"] }
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.1.2", features = ["testing"] }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.2.0", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3", features = ["testing"] }
 # The test signer of Kn-Assertion: a public key for KN_ASSERTION_PUBLIC_KEYS.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3", features = ["testing"] }
 # tests/compose.rs: the test stack's assertion key pair, and the compose files as YAML.
 p256 = { version = "0.14", features = ["pem", "pkcs8"] }
+# tests/process.rs: HTTP to `kn serve` (no TLS: a loopback listener).
+reqwest = { version = "0.13", default-features = false }
 serde-saphyr = "2"
 serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
 # Held below 1.54 for Pingora, like every kn crate.
 tokio = { version = ">=1.48, <1.54", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+# tests/process.rs: the tenant id of a Kn-Assertion.
+uuid = "1"
 
 # kn-identity's password hashing at full speed in test builds too (as in kn-identity's workspace):
 # an unoptimized argon2id takes seconds per hash.

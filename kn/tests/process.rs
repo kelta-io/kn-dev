@@ -1,23 +1,30 @@
 //! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema, stream and
 //! bucket writer, and `kn serve` stays not ready, naming `kn migrate`, until it has run (spec
-//! p1/02, C15, C16, R16; spec p1/05, C15; spec p1/09a). `kn bootstrap` is kn-identity's
-//! (spec p1/09a → Bootstrap); kn-identity tests what it does, these tests that `kn` wires it.
-//! Compose runs the same two commands as the `kn-migrate` and `kn` services. The operator
-//! commands `kn outbox dead` and `kn streams sync` are kn-core's, run as `kn` (spec p1/05, C12,
-//! C15, C23); kn-core tests what they do, these tests that `kn` wires them.
+//! p1/02, C15, C16, R16; spec p1/05, C15; spec p1/09a), `KN_REVOCATIONS` included (spec p1/09b,
+//! C10). `kn bootstrap` is kn-identity's (spec p1/09a → Bootstrap); kn-identity tests what it
+//! does, these tests that `kn` wires it. Compose runs the same two commands as the `kn-migrate`
+//! and `kn` services. The operator commands `kn outbox dead` and `kn streams sync` are kn-core's,
+//! run as `kn` (spec p1/05, C12, C15, C23); kn-core tests what they do, these tests that `kn`
+//! wires them. kn-identity's own outbox and relay run in `kn serve` next to core's: a revocation
+//! reaches `KN_REVOCATIONS` (spec p1/09b, C18).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Command, Output, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use kn_db::migrate::check_schema;
 use kn_db::testing::TestDatabase;
+use kn_nats::buckets::KN_REVOCATIONS;
 use kn_nats::testing::NatsServer;
+use kn_service::Service;
+use kn_service::assertion::testing::TestSigner;
+use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use uuid::Uuid;
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 const INTERNAL_TOKEN: &str = "dev-internal-token-0123456789abcdef";
@@ -69,6 +76,97 @@ fn wait_for(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// Every value `kn serve` needs on `port`, trusting `signer`'s assertions: the issuer base is
+/// the listener's own origin.
+fn serve_vars(url: &str, nats: &NatsServer, port: u16, signer: &TestSigner) -> Vec<(&'static str, String)> {
+    vec![
+        ("DATABASE_URL", url.to_owned()),
+        ("NATS_URL", nats.url()),
+        ("KELTA_ENCRYPTION_KEY", KEY.to_owned()),
+        ("KN_INTERNAL_TOKEN", INTERNAL_TOKEN.to_owned()),
+        ("KN_ASSERTION_PUBLIC_KEYS", signer.public_key_pem()),
+        ("KELTA_AUTH_ISSUER_URI", format!("http://localhost:{port}")),
+        ("JWK_SET", kn_identity::keys::testing::jwk_set()),
+        ("KN_IDENTITY_HASH_KEY", HASH_KEY.to_owned()),
+        ("SERVER_PORT", port.to_string()),
+    ]
+}
+
+/// A `kn serve` child process; its stdout (the log) is read line by line. Dropping it kills a
+/// child that is still running, so a failed test leaves no process behind.
+struct Serve {
+    child: Option<Child>,
+    logged: mpsc::Receiver<String>,
+    seen: Vec<String>,
+}
+
+impl Serve {
+    /// `kn serve` with [`serve_vars`] and the log filter `log`.
+    fn start(url: &str, nats: &NatsServer, port: u16, signer: &TestSigner, log: &str) -> Self {
+        let mut child = kn()
+            .arg("serve")
+            .envs(serve_vars(url, nats, port, signer))
+            .env("KN_LOG", log)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (lines, logged) = mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if lines.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            child: Some(child),
+            logged,
+            seen: Vec::new(),
+        }
+    }
+
+    /// Reads the log until `done` holds for every line logged so far.
+    fn wait_for_log(&mut self, what: &str, timeout: Duration, done: impl Fn(&[String]) -> bool) {
+        let started = Instant::now();
+        while !done(&self.seen) {
+            match self.logged.recv_timeout(Duration::from_millis(100)) {
+                Ok(line) => self.seen.push(line),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!("serve exited before {what}:\n{}", self.seen.join("\n"))
+                }
+            }
+            assert!(
+                started.elapsed() < timeout,
+                "timed out waiting for {what}; serve logged:\n{}",
+                self.seen.join("\n")
+            );
+        }
+    }
+
+    /// SIGTERM: serve shuts down and exits `0`.
+    fn stop(mut self) {
+        let mut child = self.child.take().unwrap();
+        let ok = Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "kill -TERM failed");
+        assert_eq!(child.wait().unwrap().code(), Some(0));
+    }
+}
+
+impl Drop for Serve {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn migrate_needs_only_database_and_nats_values_and_reaches_head(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
@@ -99,44 +197,12 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     let url = database_url(&tdb);
     let nats = NatsServer::start();
     let port = free_port();
-    let mut serve = kn()
-        .arg("serve")
-        .env("DATABASE_URL", &url)
-        .env("NATS_URL", nats.url())
-        .env("KELTA_ENCRYPTION_KEY", KEY)
-        .env("KN_INTERNAL_TOKEN", INTERNAL_TOKEN)
-        .env(
-            "KN_ASSERTION_PUBLIC_KEYS",
-            kn_service::assertion::testing::TestSigner::new().public_key_pem(),
-        )
-        .env("KELTA_AUTH_ISSUER_URI", format!("http://localhost:{port}"))
-        .env("JWK_SET", kn_identity::keys::testing::jwk_set())
-        .env("KN_IDENTITY_HASH_KEY", HASH_KEY)
-        .env("SERVER_PORT", port.to_string())
-        .env("KN_LOG", "warn")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let (lines, logged) = mpsc::channel();
-    let stdout = serve.stdout.take().unwrap();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if lines.send(line).is_err() {
-                break;
-            }
-        }
-    });
+    let mut serve = Serve::start(&url, &nats, port, &TestSigner::new(), "warn");
 
     let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007)";
-    let started = Instant::now();
-    loop {
-        let line = logged
-            .recv_timeout(Duration::from_secs(10).saturating_sub(started.elapsed()))
-            .expect("serve logged no schema check failure");
-        if line.contains(behind) {
-            break;
-        }
-    }
+    serve.wait_for_log("a schema check failure", Duration::from_secs(10), |lines| {
+        lines.iter().any(|line| line.contains(behind))
+    });
     wait_for("the listener", Duration::from_secs(10), || {
         status(port, "/actuator/health/liveness").is_some()
     });
@@ -147,14 +213,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     wait_for("readiness after kn migrate", Duration::from_secs(60), || {
         status(port, "/actuator/health/readiness") == Some(200)
     });
-
-    let ok = Command::new("kill")
-        .args(["-TERM", &serve.id().to_string()])
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "kill -TERM failed");
-    assert_eq!(serve.wait().unwrap().code(), Some(0));
+    serve.stop();
 }
 
 /// `kn outbox dead` reads only the `DATABASE_*` values: `list` prints the header of an empty
@@ -263,4 +322,361 @@ async fn bootstrap_provisions_once_and_prints_no_password(pool: PgPoolOptions, c
 
     let unconfigured = kn().arg("bootstrap").env("DATABASE_URL", &url).output().unwrap();
     assert_eq!(unconfigured.status.code(), Some(78));
+}
+
+/// Spec p1/09b C10 (finding 4): kn-identity's relay has nowhere to put its markers without
+/// `KN_REVOCATIONS`, so `kn serve` stays not ready while the bucket is missing, with the schema
+/// at head and every other stream and bucket present: every other startup task finishes, the
+/// revocations check keeps failing and names `kn migrate`, and readiness answers `503`. Once
+/// `kn migrate` provisions the bucket again, serve is ready without a restart.
+#[sqlx::test(migrations = false)]
+async fn missing_revocations_bucket_is_not_ready(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    let client = kn_nats::Nats::connect(&nats.config(), "kn-test", kn_nats::NatsOptions::default()).unwrap();
+    client.wait_connected(Duration::from_secs(10)).await.unwrap();
+    client.jetstream().delete_key_value(KN_REVOCATIONS.name).await.unwrap();
+
+    let port = free_port();
+    let signer = TestSigner::new();
+    // Every startup task of the process but the revocations check.
+    let others = {
+        let vars = serve_vars(&url, &nats, port, &signer);
+        let (bootstrap, identity) = kn::config_from(vars).unwrap();
+        let tasks: Vec<&str> = kn::services(&bootstrap, &identity)
+            .unwrap()
+            .iter()
+            .flat_map(Service::startup_task_names)
+            .collect();
+        let check = kn_identity::wiring::REVOCATIONS_CHECK;
+        assert_eq!(tasks.iter().filter(|t| **t == check).count(), 1, "{tasks:?}");
+        tasks.len() - 1
+    };
+    let mut serve = Serve::start(&url, &nats, port, &signer, "info");
+    let field = |line: &str, name: &str| -> Option<String> {
+        let json: Value = serde_json::from_str(line).ok()?;
+        let fields = json.get("fields").unwrap_or(&json);
+        fields.get(name)?.as_str().map(str::to_owned)
+    };
+    serve.wait_for_log(
+        "every other startup task done, the revocations check failed twice",
+        Duration::from_secs(60),
+        |lines| {
+            let done = lines
+                .iter()
+                .filter(|l| field(l, "message").as_deref() == Some("startup task done"))
+                .count();
+            let failed = lines
+                .iter()
+                .filter(|l| {
+                    field(l, "message").as_deref() == Some("startup task failed")
+                        && field(l, "task").as_deref() == Some(kn_identity::wiring::REVOCATIONS_CHECK)
+                })
+                .collect::<Vec<_>>();
+            done == others
+                && failed.len() >= 2
+                && failed.iter().all(|l| {
+                    field(l, "error").is_some_and(|e| e.contains("KN_REVOCATIONS") && e.contains("run `kn migrate`"))
+                })
+        },
+    );
+    assert_eq!(status(port, "/actuator/health/readiness"), Some(503));
+
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    wait_for("readiness once KN_REVOCATIONS exists", Duration::from_secs(60), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+    serve.stop();
+}
+
+/// The seeded platform SPA client and a callback it accepts for the tenant `acme` (spec p1/09a →
+/// Clients), with RFC 7636's example PKCE pair.
+const SLUG: &str = "acme";
+const CLIENT: &str = "kelta-platform";
+const REDIRECT: &str = "http://localhost:5173/acme/auth/callback";
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const ADMIN_EMAIL: &str = "admin@example.test";
+const ADMIN_PASSWORD: &str = "orbit lantern meadow cobalt 42";
+
+/// One answer of [`Edge::send`].
+struct Answer {
+    status: u16,
+    location: Option<String>,
+    cookies: Vec<String>,
+    body: String,
+}
+
+impl Answer {
+    /// A query parameter of the `Location` header.
+    fn location_param(&self, name: &str) -> String {
+        let location = self
+            .location
+            .as_deref()
+            .unwrap_or_else(|| panic!("no Location: {}", self.body));
+        let query = location.split_once('?').map_or("", |(_, q)| q);
+        form_urlencoded::parse(query.as_bytes())
+            .find(|(key, _)| key == name)
+            .unwrap_or_else(|| panic!("no {name} in {location}"))
+            .1
+            .into_owned()
+    }
+}
+
+/// What slice p1/10's edge does for a request to kn-identity, as kn-identity's own tests do it:
+/// the request goes straight to `kn serve`'s listener with a `Kn-Assertion` for the tenant.
+struct Edge {
+    http: reqwest::Client,
+    origin: String,
+    signer: TestSigner,
+    tenant: Uuid,
+}
+
+impl Edge {
+    /// One request with the assertion, the cookies of `jar`, and the issuer's `Origin` on a form
+    /// post, as a browser on the sign-in page sends it.
+    async fn send(&self, method: &str, path: &str, jar: &[String], form: Option<&[(&str, &str)]>) -> Answer {
+        let assertion = self
+            .signer
+            .for_request(kn_identity::AUDIENCE, self.tenant, None, method, path);
+        let mut request = self
+            .http
+            .request(method.parse().unwrap(), format!("{}{path}", self.origin))
+            .header("kn-assertion", assertion);
+        if !jar.is_empty() {
+            request = request.header("cookie", jar.join("; "));
+        }
+        if let Some(pairs) = form {
+            let body = form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(pairs)
+                .finish();
+            request = request
+                .header("origin", &self.origin)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(body);
+        }
+        let response = request.send().await.unwrap();
+        let header = |name: &str| -> Vec<String> {
+            response
+                .headers()
+                .get_all(name)
+                .iter()
+                .filter_map(|v| v.to_str().ok().map(str::to_owned))
+                .collect()
+        };
+        let location = header("location").into_iter().next();
+        // `name=value` of every Set-Cookie, for the next request's Cookie header.
+        let cookies = header("set-cookie")
+            .iter()
+            .filter_map(|c| c.split(';').next().map(str::to_owned))
+            .collect();
+        let status = response.status().as_u16();
+        let body = response.text().await.unwrap();
+        Answer {
+            status,
+            location,
+            cookies,
+            body,
+        }
+    }
+}
+
+/// Spec p1/09b C18 (finding 4) in the all-in-one binary: a revoked grant's access token gets its
+/// marker at `$KV.KN_REVOCATIONS.j.<jti>` through kn-identity's own outbox and relay, which `kn
+/// serve` runs next to core's. The admin gets first access by claim link (Q9), signs in with the
+/// code flow and revokes the access token at `/oauth2/revoke`; the marker arrives with spec 10's
+/// values and kn-identity's outbox drains with no dead row.
+#[sqlx::test(migrations = false)]
+async fn identity_markers_are_relayed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    let port = free_port();
+    let origin = format!("http://localhost:{port}");
+
+    // `kn bootstrap --claim-link-out`: the tenant, its admin, and the admin's claim link.
+    let link_file = std::env::temp_dir().join(format!("kn-claim-link-{}", Uuid::now_v7()));
+    let bootstrapped = kn()
+        .arg("bootstrap")
+        .arg("--claim-link-out")
+        .arg(&link_file)
+        .env("DATABASE_URL", &url)
+        .env("KELTA_AUTH_ISSUER_URI", &origin)
+        .env("KN_BOOTSTRAP_TENANT_SLUG", SLUG)
+        .env("KN_BOOTSTRAP_TENANT_NAME", "Acme")
+        .env("KN_BOOTSTRAP_ADMIN_EMAIL", ADMIN_EMAIL)
+        .output()
+        .unwrap();
+    assert!(
+        bootstrapped.status.success(),
+        "{}\n{}",
+        bootstrapped.status,
+        String::from_utf8_lossy(&bootstrapped.stderr)
+    );
+    let link = std::fs::read_to_string(&link_file).unwrap();
+    std::fs::remove_file(&link_file).unwrap();
+    let token = link
+        .trim()
+        .strip_prefix(&format!("{origin}/{SLUG}/claim#"))
+        .expect("a claim link of the tenant issuer")
+        .to_owned();
+    let tenant: String = sqlx::query_scalar("SELECT id::text FROM tenant WHERE slug = $1")
+        .bind(SLUG)
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .unwrap();
+
+    let signer = TestSigner::new();
+    let serve = Serve::start(&url, &nats, port, &signer, "warn");
+    wait_for("readiness", Duration::from_secs(60), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+    let edge = Edge {
+        http: reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap(),
+        origin: origin.clone(),
+        signer,
+        tenant: tenant.parse().unwrap(),
+    };
+
+    // First access: the claim page's form, posted with the token from the link's fragment.
+    let claim = format!("/{SLUG}/claim");
+    let claimed = edge
+        .send(
+            "POST",
+            &claim,
+            &[],
+            Some(&[
+                ("token", &token),
+                ("newPassword", ADMIN_PASSWORD),
+                ("confirmPassword", ADMIN_PASSWORD),
+            ]),
+        )
+        .await;
+    assert_eq!(claimed.status, 200, "{}", claimed.body);
+
+    // The code flow: authorize, the sign-in form, the code, the tokens.
+    let authorize = format!(
+        "/{SLUG}/oauth2/authorize?{}",
+        form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("response_type", "code"),
+                ("client_id", CLIENT),
+                ("redirect_uri", REDIRECT),
+                ("scope", "openid profile email"),
+                ("state", "s1"),
+                ("nonce", "n1"),
+                ("code_challenge", CHALLENGE),
+                ("code_challenge_method", "S256"),
+            ])
+            .finish()
+    );
+    let mut jar = Vec::new();
+    let started = edge.send("GET", &authorize, &jar, None).await;
+    assert_eq!(started.status, 302, "{}", started.body);
+    jar.extend(started.cookies.iter().cloned());
+    let auth_request = started.location_param("auth_request");
+    let login = started
+        .location
+        .as_deref()
+        .unwrap()
+        .strip_prefix(&origin)
+        .unwrap()
+        .to_owned();
+    let page = edge.send("GET", &login, &jar, None).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    jar.extend(page.cookies.iter().cloned());
+    let signed_in = edge
+        .send(
+            "POST",
+            &format!("/{SLUG}/login"),
+            &jar,
+            Some(&[
+                ("auth_request", &auth_request),
+                ("authorize_url", &authorize),
+                ("username", ADMIN_EMAIL),
+                ("password", ADMIN_PASSWORD),
+            ]),
+        )
+        .await;
+    assert_eq!(signed_in.status, 303, "{}", signed_in.body);
+    let code = signed_in.location_param("code");
+    let token_path = format!("/{SLUG}/oauth2/token");
+    let redeemed = edge
+        .send(
+            "POST",
+            &token_path,
+            &[],
+            Some(&[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", REDIRECT),
+                ("client_id", CLIENT),
+                ("code_verifier", VERIFIER),
+            ]),
+        )
+        .await;
+    assert_eq!(redeemed.status, 200, "{}", redeemed.body);
+    let tokens: Value = serde_json::from_str(&redeemed.body).unwrap();
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let claims: Value = {
+        use base64::Engine as _;
+        let payload = access.split('.').nth(1).unwrap();
+        serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(payload)
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let jti = claims["jti"].as_str().unwrap().to_owned();
+
+    // Revocation ends the grant; kn-identity's relay publishes the access token's marker.
+    let revoked = edge
+        .send(
+            "POST",
+            &format!("/{SLUG}/oauth2/revoke"),
+            &[],
+            Some(&[("client_id", CLIENT), ("token", &access)]),
+        )
+        .await;
+    assert_eq!(revoked.status, 200, "{}", revoked.body);
+    let client = kn_nats::Nats::connect(&nats.config(), "kn-test", kn_nats::NatsOptions::default()).unwrap();
+    client.wait_connected(Duration::from_secs(10)).await.unwrap();
+    let bucket = client.jetstream().get_key_value(KN_REVOCATIONS.name).await.unwrap();
+    let key = format!("j.{jti}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let marker = loop {
+        if let Some(value) = bucket.get(&key).await.unwrap() {
+            break serde_json::from_slice::<Value>(&value).unwrap();
+        }
+        assert!(Instant::now() < deadline, "no marker at {key}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let exp_ms = claims["exp"].as_i64().unwrap() * 1000;
+    assert!(
+        (marker["expiresAtMs"].as_i64().unwrap() - (exp_ms + 120_000)).abs() < 1000,
+        "{marker}"
+    );
+    assert!(marker["revokedAtMs"].as_i64().is_some(), "{marker}");
+
+    // kn-identity's own outbox (schema `identity`) drained, with no dead row.
+    let mut admin = tdb.admin().await;
+    for (table, sql) in [
+        ("identity.outbox", "SELECT count(*) FROM identity.outbox"),
+        ("identity.outbox_dead", "SELECT count(*) FROM identity.outbox_dead"),
+    ] {
+        let rows: i64 = sqlx::query_scalar(sql).fetch_one(&mut admin).await.unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+    serve.stop();
 }
