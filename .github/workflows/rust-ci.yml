@@ -187,9 +187,12 @@ jobs:
           docker network create "$id" > /dev/null
           gateway=$(docker network inspect "$id" -f '{{(index .IPAM.Config 0).Gateway}}')
           # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
-          # cleanup step, and --rm then removes the container.
+          # cleanup step, and --rm then removes the container. initdb uses collation and ctype
+          # C (spec p1/08 X10), so every sqlx::test database, created from template1, matches
+          # the database contract that `migrate` checks.
           docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
             -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
+            -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
             --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
             -s INT -k 60 7200 docker-entrypoint.sh postgres \
             -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
