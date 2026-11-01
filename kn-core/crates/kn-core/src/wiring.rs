@@ -28,16 +28,21 @@ pub fn platform_resources() -> Vec<PlatformResource> {
 
 /// The reserved collection names (spec p1/08 → Routing contract, finding 22): the first path
 /// segments under a tenant's `/{slug}/api/` of the core routes that are not collection routes,
-/// plus kn-protocol's contract prefixes (`core_api::routes::reserved_names`). No collection may
-/// take one (package check 2, spec p1/07 C14). A route under a kernel collection's own segment
-/// (`/api/collections/_define`) is that collection's route: the name already reserves it.
+/// kn-protocol's contract prefixes, and the `/api/` prefixes the edge's route registry gives to
+/// another target ([`crate::edge::module_api_prefixes`], empty in Phase 1), as
+/// `core_api::routes::reserved_names` joins them. No collection may take one (package check 2,
+/// spec p1/07 C14). A route under a kernel collection's own segment (`/api/collections/_define`)
+/// is that collection's route: the name already reserves it.
 pub fn reserved_segments() -> Vec<String> {
     let kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
     let table = crate::routes::route_table();
-    // Module prefixes join from the edge's route registry in Phase 6.
-    core_api::routes::reserved_names(table.iter().map(|route| route.path), &kernel, Vec::new())
-        .into_iter()
-        .collect()
+    core_api::routes::reserved_names(
+        table.iter().map(|route| route.path),
+        &kernel,
+        crate::edge::module_api_prefixes(),
+    )
+    .into_iter()
+    .collect()
 }
 
 /// The registry of the kernel and the embedded core package, checked (package checks 1 to 7
@@ -154,6 +159,10 @@ mod tests {
             reserved.iter().all(|s| !s.is_empty() && !s.starts_with('{')),
             "{reserved:?}"
         );
+        // Spec p1/08 finding 22: the registry's prefixes of other targets join the union.
+        for prefix in crate::edge::module_api_prefixes() {
+            assert!(reserved.contains(&prefix), "{prefix} is not reserved");
+        }
     }
 
     /// The embedded core package passes every check the build can run (C10).

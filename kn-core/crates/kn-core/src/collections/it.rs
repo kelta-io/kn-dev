@@ -129,7 +129,7 @@ impl Fixture {
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter(&db).await);
         let loader = Loader::new(registry.clone(), emitter(&db).await);
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments));
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
         let emitter = emitter(&db).await;
         let (scope, admin) = provision(&db, &provisioner, &emitter, "acme").await;
         Self {

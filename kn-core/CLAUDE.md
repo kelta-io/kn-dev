@@ -23,8 +23,8 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
 | `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents) | p1/06 |
 | `crates/core-authz` | **security path** (CODEOWNERS). `caller` (`Authenticator`: the `Kn-Assertion` check, the URL's tenant, the principal; the `PrincipalSource` of the settings API), `principal` (the principal read, the grant read), `grant` (`Grants`: grant, revoke, list, `LAST_PLATFORM_ADMIN`; `grant_platform_admin` for slice p1/09a), `users` (the grant-holder access stage), `records` (`RecordGate`, the record routes' gate; `CollectionPermission`, the permission rule as a stage 1a hook of every collection, spec p1/08), `api` (`/{slug}/api/me/**`, the platform tenant API, the `/{slug}/api/tenants` view), `collections` (`/{slug}/api/collections/_define` and `/{slug}/api/collections/{name}/schema`, spec p1/07), `internal` (`/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`), `error` (`ApiError`: field errors coded by constraint, `Retry-After` on a `503`; `enveloped`: `meta.requestId` and `meta.path` on every error of a `/{slug}/api` route) | p1/06, p1/07, p1/08 |
-| `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table and the edge route registry; the `warn-tenants-on-edge-segments` migrate step) | p1/06, p1/10 |
-| `crates/kn-core` | `edge` (the route registry and route policies: the declared routes files, `top_level_segments`, the `edge-routes` and `edge-route-policies` migrate steps), `edge::internal` (`GET /internal/edge-routes`, `GET /internal/edge-route-policies`) | p1/10 |
+| `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table, the edge route registry and the issuer base's path; the `warn-tenants-on-edge-segments` migrate step), `config` (the optional bootstrap value `KELTA_AUTH_ISSUER_URI`, `IssuerBase`) | p1/06, p1/10 |
+| `crates/kn-core` | `edge` (the route registry and route policies: the declared routes files, `top_level_segments`, `module_api_prefixes`, the `edge-routes` and `edge-route-policies` migrate steps), `edge::internal` (`GET /internal/edge-routes`, `GET /internal/edge-route-policies`) | p1/10 |
 | `crates/kn-core` | `system_modules` (the vendored system-module packages `metadata/system-modules/<id>/`, the `load-system-module-packages` migrate step) | p1/04 Q5, p1/10 |
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collections/_define`), `collection_schema` (`GET /api/collections/{name}/schema`), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
@@ -55,11 +55,21 @@ each new crate stays small (Gate 0 build budget).
 ## Binaries and wiring
 
 - `main()` (`src/main.rs`) → `cli::main()`: parse arguments (exit `2`), read the bootstrap config
-  with `kn_service::read_bootstrap()` (exit `78`), then `serve` or `migrate`.
-- `serve` runs `kn_service::serve(BUILD, &bootstrap, |b| Ok(vec![service(b, BUILD.name, MIGRATE_COMMAND)?]))`.
-  kn-dev's all-in-one `kn` calls the same `kn_core::service` with `"kn"` and `"kn migrate"`, so
-  nothing differs between topologies but the list, the NATS connection name and the command the
-  startup checks name. `service()` builds the lazy pool and the NATS client (both connect in the
+  (`kn_config::Bootstrap`) and the optional issuer base (`config::issuer_from_env()`), every
+  problem of both at once (exit `78`), then `serve` or `migrate`.
+- **`KELTA_AUTH_ISSUER_URI`** (optional; spec p1/10 Q7) is kn-core's one bootstrap value outside
+  `kn_config::Bootstrap`, which ignores a non-`KN_*` variable it does not list. `config::IssuerBase`
+  checks spec p1/09a's rules (kn-identity's `IssuerBase`, copied: absolute; `https`, or `http`
+  on a loopback host only; no userinfo, query, fragment or trailing slash). Core reads it only
+  for `CoreSegments`: the first segment of its path is reserved as a slug. Unset, blank or
+  without a path: nothing is added. Malformed: exit `78`, naming the variable, never the value.
+  `serve` logs once which segment it reserves.
+- `serve` runs `kn_service::serve(BUILD, &bootstrap, |b| Ok(vec![service(b, segments, BUILD.name, MIGRATE_COMMAND)?]))`
+  with `segments = CoreSegments::new(issuer.map(IssuerBase::path))`.
+  kn-dev's all-in-one `kn` calls the same `kn_core::service` with the `CoreSegments` of its
+  issuer base (kn-identity's `IssuerBase::path`), `"kn"` and `"kn migrate"`, so nothing differs
+  between topologies but the list, the NATS connection name and the command the startup checks
+  name. `service()` builds the lazy pool and the NATS client (both connect in the
   background); its `schema check`, `outbox partitions` and `stream check` startup tasks keep the
   process not ready until the schema is at head, the partitions are loaded and the streams exist.
   Then the `outbox relay` critical background task runs. Shutdown drains NATS (`Messaging`),
@@ -71,10 +81,12 @@ each new crate stays small (Gate 0 build budget).
   reads anything (spec p1/06 C22). `service_on` builds the write pipeline with core's hooks, the
   `Provisioner`, the `Grants` and the `Authenticator` once, and hands them to the routes.
 - `migrate` (`migrate::main()`) is the only schema, stream and KV-bucket writer and reads only `DATABASE_*`
-  and `NATS_*` (it reads the settings tables, when they exist, for its lock timeout and the
+  and `NATS_*`, plus the optional `KELTA_AUTH_ISSUER_URI` for `warn-tenants-on-edge-segments`
+  (it reads the settings tables, when they exist, for its lock timeout and the
   stream values); `serve` never migrates, creates no stream and writes nothing at start (spec
   p1/01, C19; p1/02, C15, C22; p1/05, C15; tested). `migrate::run()` is the job itself: kn-dev's
-  `kn migrate` calls `migrate::run_with()` with every service's migrations, `kn::steps` and the
+  `kn migrate` calls `migrate::run_with()` with every service's migrations, `kn::steps` (a
+  `FnOnce(Nats, CoreSegments)`: the `CoreSegments` of the issuer base the job read) and the
   other services' `ServiceVars` (spec p1/09a §9 item 1: their `KN_*` names are accepted, every
   other unknown one is still refused).
 - Operator commands: `kn-core outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and
@@ -180,9 +192,15 @@ their package data.
   something changed.
 - **Feeds**: `edge::internal` serves both tables to `KN_INTERNAL_TOKEN` callers (401, no body
   otherwise), read in one statement of a `PlatformTx`; `503` until `migrate` first wrote a table.
-- **Reserved segments**: `CoreSegments` adds `edge::top_level_segments()` (the tenantless `root`
-  routes' first segments: `actuator`, `api`, `internal`, `robots.txt`) from the declared files,
-  the same data `edge-routes` writes. When the module host writes routes (Phase 3), read the table.
+- **Reserved segments**: `CoreSegments` adds `edge::top_level_segments(issuer_path)` (kn-routes'
+  rule, the edge's: the tenantless `root` routes' first segments, `actuator`, `api`, `internal`,
+  `robots.txt`, `ui`, plus the first segment of the issuer base's path when it has one) from the
+  declared files, the same data `edge-routes` writes. Never list a segment by hand, in code or
+  in `tenancy.reserved-slugs` (operator additions only). When the module host writes routes
+  (Phase 3), read the table.
+- **Reserved collection names**: `edge::module_api_prefixes()` (the `<segment>` of each tenant
+  `root` route under `/api/<segment>` whose target is not kn-core; empty in Phase 1) joins
+  `wiring::reserved_segments()`, the union of spec p1/08 finding 22.
 - Pitfall: `kn-routes` pulls in `cedar-policy`, which turns on serde_json's `preserve_order` for
   the whole workspace build (not for `cargo test -p <lower crate>`). Never depend on a JSON
   object's key order: sort keys in generated files and test assertions (`core_model::canonical`

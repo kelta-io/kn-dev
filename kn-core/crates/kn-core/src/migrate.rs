@@ -1,5 +1,6 @@
 //! `kn-core migrate`: the one schema and stream writer (spec p1/02, migrate contract; spec
-//! p1/05, C15). It reads only the `DATABASE_*` and `NATS_*` values, checks the role contract,
+//! p1/05, C15). It reads only the `DATABASE_*` and `NATS_*` values, and the optional issuer base
+//! `KELTA_AUTH_ISSUER_URI` for the reserved slugs (spec p1/10 Q7), checks the role contract,
 //! applies `migrations/` as `kn_platform` and runs the post-migrate steps: `provision-streams`
 //! (the core streams and KV buckets), then the database steps. It never binds a listener. Compose runs it as a one-shot service that
 //! `serve` waits for; Kubernetes runs it as the PreSync Job.
@@ -16,6 +17,7 @@ use kn_nats::streams::{CORE_STREAMS, Provisioned, StreamValues};
 use kn_nats::{Nats, NatsError, NatsOptions, StreamDecl};
 use kn_service::BuildInfo;
 
+use crate::tenancy::CoreSegments;
 use crate::{BUILD, schema};
 
 /// Name of the step that creates or updates the core streams.
@@ -28,11 +30,11 @@ const NATS_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const NATS_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The post-migrate steps, in order, on the NATS servers of `nats` with a connection named
-/// `binary`: [`PROVISION_STREAMS`], then [`database_steps`]. Spec p1/03's
+/// `binary`: [`PROVISION_STREAMS`], then [`database_steps`] with `segments`. Spec p1/03's
 /// `load-core-metadata-package` runs after the streams exist.
-pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
+pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments) -> Vec<Step> {
     let mut steps = vec![provision_streams(nats, binary)];
-    steps.extend(database_steps());
+    steps.extend(database_steps(segments));
     steps
 }
 
@@ -42,8 +44,9 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
-/// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`]. Later slices append theirs here.
-pub fn database_steps() -> Vec<Step> {
+/// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`] over `segments` (with the issuer base `migrate`
+/// read, spec p1/10 Q7). Later slices append theirs here.
+pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
         load_core_metadata_package(),
         crate::system_modules::load_step(Arc::new(print_line)),
@@ -51,7 +54,7 @@ pub fn database_steps() -> Vec<Step> {
         crate::edge::policies_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
-        crate::tenancy::warn_edge_segments(),
+        crate::tenancy::warn_edge_segments(segments),
     ]
 }
 
@@ -139,18 +142,22 @@ fn failure(error: &impl Display) -> Failures {
 }
 
 /// The `migrate` subcommand: exit `0` when everything succeeded, `1` otherwise, `78` on a
-/// config problem (every bad `DATABASE_*` and `NATS_*` value at once).
+/// config problem (every bad `DATABASE_*`, `NATS_*` and `KELTA_AUTH_ISSUER_URI` value at once).
 pub fn main() -> ExitCode {
-    run(BUILD, vec![schema::migrations()], |nats| steps(nats, BUILD.name))
+    run(BUILD, vec![schema::migrations()], |nats, segments| {
+        steps(nats, BUILD.name, segments)
+    })
 }
 
-/// A migrate job that reads the `DATABASE_*` and `NATS_*` values, applies `migrations` and runs
-/// the steps `steps` builds on the NATS servers read. `kn-core migrate` runs it; a binary that
-/// also runs other services (the all-in-one `kn migrate`) calls [`run_with`].
+/// A migrate job that reads the `DATABASE_*` and `NATS_*` values and the optional issuer base
+/// `KELTA_AUTH_ISSUER_URI` ([`crate::config`], for the reserved slugs only: spec p1/10 Q7),
+/// applies `migrations` and runs the steps `steps` builds on the NATS servers read and the
+/// [`CoreSegments`] of that issuer base. `kn-core migrate` runs it; a binary that also runs other
+/// services (the all-in-one `kn migrate`) calls [`run_with`].
 pub fn run(
     binary: BuildInfo,
     migrations: Vec<Migrations>,
-    steps: impl FnOnce(kn_config::Nats) -> Vec<Step>,
+    steps: impl FnOnce(kn_config::Nats, CoreSegments) -> Vec<Step>,
 ) -> ExitCode {
     run_with(binary, migrations, steps, &[])
 }
@@ -162,28 +169,30 @@ pub fn run(
 pub fn run_with(
     binary: BuildInfo,
     migrations: Vec<Migrations>,
-    steps: impl FnOnce(kn_config::Nats) -> Vec<Step>,
+    steps: impl FnOnce(kn_config::Nats, CoreSegments) -> Vec<Step>,
     declared: &[ServiceVars],
 ) -> ExitCode {
-    let nats = match NatsBootstrap::from_env() {
-        Ok(bootstrap) => bootstrap.nats,
-        Err(nats_errors) => {
+    let (nats, issuer) = match (NatsBootstrap::from_env(), crate::config::issuer_from_env()) {
+        (Ok(bootstrap), Ok(issuer)) => (bootstrap.nats, issuer),
+        (nats, issuer) => {
             if let Err(database_errors) = DatabaseBootstrap::from_env_with(declared) {
-                for line in database_errors.to_string().lines() {
-                    eprintln!("config error: {line}");
-                }
+                crate::cli::config_errors(&database_errors);
             }
-            for line in nats_errors.to_string().lines() {
-                eprintln!("config error: {line}");
+            if let Err(nats_errors) = nats {
+                crate::cli::config_errors(&nats_errors);
+            }
+            if let Err(issuer_errors) = issuer {
+                crate::cli::config_errors(&issuer_errors);
             }
             return ExitCode::from(EXIT_CONFIG);
         }
     };
+    let segments = CoreSegments::new(issuer.as_ref().map(crate::config::IssuerBase::path));
     kn_db::migrate::main_with_declared(
         binary.name,
         binary.version,
         migrations,
-        steps(nats),
+        steps(nats, segments),
         Box::new(|database| Box::pin(core_settings::timeouts::migrate_options(database))),
         declared,
     )
@@ -217,7 +226,9 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn empty_database_migrates_to_head(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
-        let report = migrate(&tdb.database(), &database_steps()).await.unwrap();
+        let report = migrate(&tdb.database(), &database_steps(CoreSegments::new(None)))
+            .await
+            .unwrap();
         let applied: Vec<i64> = report.applied.iter().map(|(_, v, _)| *v).collect();
         assert_eq!(applied, embedded_versions());
         assert!(report.applied.iter().all(|(repo, _, _)| *repo == "core"));
@@ -225,7 +236,9 @@ mod tests {
             .await
             .unwrap();
 
-        let again = migrate(&tdb.database(), &database_steps()).await.unwrap();
+        let again = migrate(&tdb.database(), &database_steps(CoreSegments::new(None)))
+            .await
+            .unwrap();
         assert!(
             again.applied.is_empty(),
             "a second run applies nothing (R16): {again:?}"
@@ -305,7 +318,9 @@ mod tests {
             .execute(&mut admin)
             .await
             .unwrap();
-        let error = migrate(&tdb.database(), &database_steps()).await.unwrap_err();
+        let error = migrate(&tdb.database(), &database_steps(CoreSegments::new(None)))
+            .await
+            .unwrap_err();
         assert!(
             matches!(
                 &error,
@@ -338,7 +353,9 @@ mod tests {
         .execute(&mut admin)
         .await
         .unwrap();
-        let report = migrate(&tdb.database(), &database_steps()).await.unwrap();
+        let report = migrate(&tdb.database(), &database_steps(CoreSegments::new(None)))
+            .await
+            .unwrap();
         assert!(report.applied.is_empty(), "{report:?}");
         check_schema(&tdb.db(), &schema::migrations(), MIGRATE_COMMAND)
             .await
@@ -355,7 +372,9 @@ mod tests {
             .await
             .unwrap();
         for _ in 0..2 {
-            let error = migrate(&tdb.database(), &database_steps()).await.unwrap_err();
+            let error = migrate(&tdb.database(), &database_steps(CoreSegments::new(None)))
+                .await
+                .unwrap_err();
             assert!(
                 matches!(
                     &error,
@@ -383,7 +402,9 @@ mod tests {
         );
         let database = DatabaseBootstrap::from_vars(vars.clone()).unwrap().database;
         let nats = NatsBootstrap::from_vars(vars).unwrap().nats;
-        let report = migrate(&database, &steps(nats, BUILD.name)).await.unwrap();
+        let report = migrate(&database, &steps(nats, BUILD.name, CoreSegments::new(None)))
+            .await
+            .unwrap();
         assert_eq!(
             report.steps,
             [
@@ -411,9 +432,12 @@ mod tests {
     async fn provision_streams_creates_and_updates(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
         let (server, nats) = bare_nats().await;
-        let report = migrate(&tdb.database(), &steps(server.config(), BUILD.name))
-            .await
-            .unwrap();
+        let report = migrate(
+            &tdb.database(),
+            &steps(server.config(), BUILD.name, CoreSegments::new(None)),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             report.steps,
             [
@@ -475,9 +499,12 @@ mod tests {
             })
             .await
             .unwrap();
-        let error = migrate(&tdb.database(), &steps(server.config(), BUILD.name))
-            .await
-            .unwrap_err();
+        let error = migrate(
+            &tdb.database(),
+            &steps(server.config(), BUILD.name, CoreSegments::new(None)),
+        )
+        .await
+        .unwrap_err();
         let lines = error.lines().join("\n");
         assert!(matches!(error, MigrateError::Step { .. }), "{lines}");
         assert!(

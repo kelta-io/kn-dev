@@ -16,7 +16,7 @@ platform-admin grant are security paths: crate `core-authz` (CODEOWNERS, never a
 | Users | `platform_user` (collection `users`, kind `data`) | the pipeline, with the `users` hooks; `signin::record_login` for `lastLoginAt` and `loginCount` |
 | Profile grants | `profile_system_permission` (collection `profile-system-permissions`, read-only) | the core package (`records/profile-system-permissions.json`) |
 | Platform-admin grant | `platform_admin` (platform resource `platform-admins`; RLS forced, no policy: `PlatformTx` only) | `core_authz::Grants` (the platform API) and `grant_platform_admin` (slice p1/09a's bootstrap) |
-| Reserved slugs | `CoreSegments` (the served route table) plus `tenancy.reserved-slugs` | code (mechanism) and the setting (operator additions) |
+| Reserved slugs | `CoreSegments` (the served route table, the edge route registry, and the first segment of the optional issuer base `KELTA_AUTH_ISSUER_URI`'s path, spec p1/10 Q7) plus `tenancy.reserved-slugs` | code and bootstrap (mechanism) and the setting (operator additions) |
 
 ## The tenant registry
 

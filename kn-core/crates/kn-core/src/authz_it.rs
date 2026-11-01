@@ -112,7 +112,7 @@ impl Harness {
         let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
         let loader = Loader::new(registry.clone(), emitter.clone());
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments));
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
         let a = provision(&db, &provisioner, &emitter, "tenant-a").await;
         let b = provision(&db, &provisioner, &emitter, "tenant-b").await;
         let mut tx = db.begin_platform("test-bootstrap").await.unwrap();

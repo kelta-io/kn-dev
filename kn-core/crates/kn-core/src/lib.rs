@@ -11,6 +11,7 @@
 
 pub mod cli;
 pub mod collections;
+pub mod config;
 pub mod edge;
 mod lifecycle;
 pub mod migrate;
@@ -69,10 +70,13 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 /// names the target service, whichever binary runs it.
 pub const AUDIENCE: &str = "kn-core";
 
-/// The core service. `binary` names the NATS connection (spec p1/05 C23: `kn-core`, or `kn`
-/// in the all-in-one binary). `migrate_command` is the command that migrates this binary's
-/// schema and streams, which the startup checks name while either is behind:
-/// [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the all-in-one binary.
+/// The core service. `segments` are the top-level path segments no tenant slug may take
+/// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
+/// p1/10 Q7); the segment the issuer base adds is logged once here. `binary` names the NATS
+/// connection (spec p1/05 C23: `kn-core`, or `kn` in the all-in-one binary). `migrate_command` is
+/// the command that migrates this binary's schema and streams, which the startup checks name
+/// while either is behind: [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the
+/// all-in-one binary.
 ///
 /// The pool and the NATS client connect in the background, so call it inside a tokio runtime
 /// (`kn_service::serve` does). It refuses to start on a bad `DATABASE_URL`, an unreadable
@@ -83,9 +87,14 @@ pub const AUDIENCE: &str = "kn-core";
 /// filter, the sample ratio and the pattern backtrack limit.
 pub fn service(
     bootstrap: &Bootstrap,
+    segments: tenancy::CoreSegments,
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
+    match segments.issuer_segment() {
+        Some(segment) => tracing::info!(%segment, "the issuer base's first path segment is reserved as a tenant slug"),
+        None => tracing::info!("no issuer base path (KELTA_AUTH_ISSUER_URI): no issuer segment is reserved"),
+    }
     let (db, settings, tenants) = settings::connect(&bootstrap.database, DbOptions::default())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
@@ -100,6 +109,7 @@ pub fn service(
             registry: Arc::new(registry),
             verifier: Verifier::new(keys, AUDIENCE),
             internal_token: bootstrap.internal_token.clone(),
+            segments,
         },
         migrate_command,
     )
@@ -121,6 +131,8 @@ pub(crate) struct Wiring {
     pub(crate) verifier: Verifier,
     /// `KN_INTERNAL_TOKEN`.
     pub(crate) internal_token: Secret<String>,
+    /// The segments no tenant slug may take.
+    pub(crate) segments: tenancy::CoreSegments,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -139,6 +151,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         registry,
         verifier,
         internal_token,
+        segments,
     } = wiring;
     let outbox = Outbox::new();
     let emitter = settings::emitter(outbox.clone(), &nats, &settings);
@@ -149,7 +162,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         pipeline.clone(),
         Loader::new(registry.clone(), emitter),
         settings.clone(),
-        Arc::new(tenancy::CoreSegments),
+        Arc::new(segments),
     );
     let relay = Arc::new(Relay::new(
         &db,

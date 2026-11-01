@@ -25,7 +25,7 @@ use tokio::task::JoinHandle;
 /// NATS step) on `tdb`.
 pub(crate) async fn migrate(tdb: &TestDatabase) {
     let sets = [crate::schema::migrations()];
-    let steps = crate::migrate::database_steps();
+    let steps = crate::migrate::database_steps(crate::tenancy::CoreSegments::new(None));
     if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }
@@ -156,6 +156,7 @@ impl Running {
                 registry,
                 verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
                 internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
+                segments: crate::tenancy::CoreSegments::new(None),
             },
             crate::schema::MIGRATE_COMMAND,
         );

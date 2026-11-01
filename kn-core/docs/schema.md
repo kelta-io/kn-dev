@@ -259,7 +259,7 @@ in `_kn_migrations_core`. There is no templating: `${…}` is stored as written.
   ``schema behind: run `kn-core migrate` (missing …)``, until every embedded version is applied
   with a matching checksum.
 
-Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
+Post-migrate steps (`kn_core::migrate::steps(nats, binary, segments)`), in order:
 
 1. `provision-streams` (spec p1/05 C15): connects to NATS (`NATS_*` values, the connection named
    after the binary) and creates or updates the core streams, then the KV buckets
@@ -309,5 +309,6 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
      a new name cannot ship over a tenant's collection of that name.
    - `warn-tenants-on-edge-segments` (spec p1/06 C6): logs a warning naming each tenant whose
      slug equals a top-level path segment (`kn_core::tenancy::CoreSegments`: the core listener's
-     route table and the edge route registry's declared routes). It fails only when the tenants
-     cannot be read.
+     route table, the edge route registry's declared routes, and the first segment of the issuer
+     base's path when `migrate` reads a `KELTA_AUTH_ISSUER_URI` with one, spec p1/10 Q7). It
+     fails only when the tenants cannot be read.

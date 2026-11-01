@@ -15,7 +15,10 @@ kn-core migrate   # apply the core's schema migrations, then exit; needs only DA
 
 Exit codes: `0` clean, `1` fatal or forced shutdown, `2` usage error, `78` bad bootstrap config.
 The environment variables, health endpoints and shutdown sequence are the `kn-sdk-rust`
-contracts ([README](https://github.com/kelta-io/kn-sdk-rust#readme)).
+contracts ([README](https://github.com/kelta-io/kn-sdk-rust#readme)). Besides them, `serve` and
+`migrate` read the optional issuer base `KELTA_AUTH_ISSUER_URI` (kn-identity's value and rules,
+spec p1/09a): the first segment of its path, if it has one, is reserved as a tenant slug (spec
+p1/10 Q7). A malformed value exits `78`.
 
 ## Run locally
 

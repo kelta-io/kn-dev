@@ -11,11 +11,14 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap, ServiceVars};
+use kn_config::{Bootstrap, DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap, ServiceVars};
 use kn_db::{Db, DbOptions};
 use kn_outbox::QueueSchema;
 use kn_service::BoxError;
 use uuid::Uuid;
+
+use crate::config::IssuerBase;
+use crate::tenancy::CoreSegments;
 
 /// Kelta Next core service.
 #[derive(Debug, Parser)]
@@ -96,9 +99,11 @@ impl Cli {
 }
 
 /// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
-/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, `migrate` the
-/// `DATABASE_*` and `NATS_*` values (spec p1/02, C15), `outbox dead` the `DATABASE_*` values and
-/// `streams sync` the `NATS_*` and `DATABASE_*` values (it reads the stream settings, spec p1/04).
+/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap and the optional
+/// issuer base `KELTA_AUTH_ISSUER_URI` ([`crate::config`], spec p1/10 Q7), `migrate` the
+/// `DATABASE_*` and `NATS_*` values (spec p1/02, C15) and the same issuer base, `outbox dead` the
+/// `DATABASE_*` values and `streams sync` the `NATS_*` and `DATABASE_*` values (it reads the
+/// stream settings, spec p1/04).
 pub fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -110,13 +115,23 @@ pub fn main() -> ExitCode {
     };
     match cli.command() {
         Command::Serve => {
-            let bootstrap = match kn_service::read_bootstrap() {
-                Ok(bootstrap) => bootstrap,
-                Err(code) => return code,
+            let (bootstrap, issuer) = match (Bootstrap::from_env(), crate::config::issuer_from_env()) {
+                (Ok(bootstrap), Ok(issuer)) => (bootstrap, issuer),
+                (bootstrap, issuer) => {
+                    if let Err(errors) = bootstrap {
+                        config_errors(&errors);
+                    }
+                    if let Err(errors) = issuer {
+                        config_errors(&errors);
+                    }
+                    return ExitCode::from(EXIT_CONFIG);
+                }
             };
+            let segments = CoreSegments::new(issuer.as_ref().map(IssuerBase::path));
             kn_service::serve(crate::BUILD, &bootstrap, |b| {
                 Ok(vec![crate::service(
                     b,
+                    segments,
                     crate::BUILD.name,
                     crate::schema::MIGRATE_COMMAND,
                 )?])
@@ -219,7 +234,8 @@ pub fn streams_with(binary: &'static str, command: StreamsCommand, declared: &[S
     }
 }
 
-fn config_errors(errors: &impl std::fmt::Display) -> ExitCode {
+/// Prints one `config error:` line per problem (never a value); exit `78`.
+pub(crate) fn config_errors(errors: &impl std::fmt::Display) -> ExitCode {
     for line in errors.to_string().lines() {
         eprintln!("config error: {line}");
     }
@@ -339,7 +355,6 @@ mod tests {
 
     use std::time::Duration;
 
-    use kn_config::Bootstrap;
     use kn_db::testing::TestDatabase;
     use kn_service::Exit;
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -374,7 +389,13 @@ mod tests {
             Cli::try_parse_from(["kn-core", "migrate"]).unwrap().command(),
             Command::Migrate
         );
-        let service = crate::service(&bootstrap(), crate::BUILD.name, crate::schema::MIGRATE_COMMAND).unwrap();
+        let service = crate::service(
+            &bootstrap(),
+            CoreSegments::new(None),
+            crate::BUILD.name,
+            crate::schema::MIGRATE_COMMAND,
+        )
+        .unwrap();
         let wired: Vec<&str> = service
             .startup_task_names()
             .into_iter()
@@ -668,6 +689,7 @@ mod tests {
             .env("NATS_URL", "nats://127.0.0.1:1")
             .env("KN_MODULE_SECRET", "module-only")
             .env("KN_LOG", "warn")
+            .env("KELTA_AUTH_ISSUER_URI", "https://example.test/login-base")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&child.stdout);
@@ -694,14 +716,21 @@ mod tests {
         assert!(stream_config(&[]).is_err());
         assert!(stream_config(&[MODULE_VARS]).is_ok());
         assert_eq!(streams(crate::BUILD.name, StreamsCommand::Sync), refused);
+        let mut segments = None;
         let applied = crate::migrate::run_with(
             crate::BUILD,
             vec![crate::schema::migrations()],
-            |_| Vec::new(),
+            |_, read| {
+                segments = Some(read);
+                Vec::new()
+            },
             &[MODULE_VARS],
         );
         assert_eq!(applied, ExitCode::SUCCESS, "migrate accepts the declared name");
-        let refused_migrate = crate::migrate::run(crate::BUILD, vec![crate::schema::migrations()], |_| Vec::new());
+        // Spec p1/10 Q7: migrate hands the steps the issuer base's segment it read.
+        let issuer_segment = segments.and_then(|s| s.issuer_segment());
+        assert_eq!(issuer_segment.as_deref(), Some("login-base"));
+        let refused_migrate = crate::migrate::run(crate::BUILD, vec![crate::schema::migrations()], |_, _| Vec::new());
         assert_eq!(refused_migrate, refused);
     }
 

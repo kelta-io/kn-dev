@@ -1,6 +1,6 @@
 //! The real `kn-core` binary as a child process: exit codes and SIGTERM handling end to end
 //! (spec p1/01, lifecycle contract; C1, C8, R13), and the migrate job (spec p1/02, R14–R16,
-//! C15; spec p1/05, C15).
+//! C15; spec p1/05, C15), and the optional issuer base (spec p1/10 Q7).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -116,6 +116,7 @@ fn bad_config_exits_78_names_every_variable_and_prints_no_value() {
         .env("DATABASE_URL", "jdbc:postgresql://db/sekrit-database")
         .env("KELTA_ENCRYPTION_KEY", "sekrit-key")
         .env("KN_LOOG", "debug")
+        .env("KELTA_AUTH_ISSUER_URI", "http://sekrit.example.test/auth")
         .output()
         .unwrap();
     let stderr = String::from_utf8(stderr).unwrap();
@@ -126,6 +127,7 @@ fn bad_config_exits_78_names_every_variable_and_prints_no_value() {
         "KELTA_ENCRYPTION_KEY",
         "KN_ASSERTION_PUBLIC_KEYS",
         "KN_LOOG",
+        "KELTA_AUTH_ISSUER_URI",
     ] {
         assert!(
             stderr
@@ -171,6 +173,26 @@ async fn migrate_exits_0_and_a_second_run_changes_nothing(pool: PgPoolOptions, c
     assert_eq!(again, applied);
 }
 
+/// Spec p1/10 Q7: a malformed optional issuer base alone refuses to start, naming the variable
+/// and never the value.
+#[test]
+fn a_malformed_issuer_base_alone_exits_78() {
+    let mut command = kn_core();
+    valid_env(&mut command, free_port()).env("KELTA_AUTH_ISSUER_URI", "https://sekrit.example.test/auth/");
+    let Output { status, stderr, .. } = command.output().unwrap();
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert_eq!(status.code(), Some(78), "{stderr}");
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|l| l.starts_with("config error: "))
+            .collect::<Vec<_>>(),
+        ["config error: KELTA_AUTH_ISSUER_URI: must not end with a slash"],
+        "{stderr}"
+    );
+    assert!(!stderr.contains("sekrit"), "printed a value:\n{stderr}");
+}
+
 /// R15: a failure (here, a wrong password) exits non-zero; a config problem exits 78.
 #[sqlx::test(migrations = false)]
 async fn migrate_failure_exits_1(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -185,12 +207,32 @@ async fn migrate_failure_exits_1(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(output.status.code(), Some(1));
     assert!(!String::from_utf8_lossy(&output.stdout).contains("wrong-password"));
 
-    let output = kn_core().arg("migrate").env("DATABASE_POOL_MAX", "0").output().unwrap();
+    let output = kn_core()
+        .arg("migrate")
+        .env("DATABASE_POOL_MAX", "0")
+        .env("KELTA_AUTH_ISSUER_URI", "ftp://sekrit.example.test")
+        .output()
+        .unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(78), "{stderr}");
     assert!(stderr.contains("config error: DATABASE_URL: "), "{stderr}");
     assert!(stderr.contains("config error: DATABASE_POOL_MAX: "), "{stderr}");
     assert!(stderr.contains("config error: NATS_URL: "), "{stderr}");
+    assert!(stderr.contains("config error: KELTA_AUTH_ISSUER_URI: "), "{stderr}");
+    assert!(!stderr.contains("sekrit"), "printed a value:\n{stderr}");
+
+    // The issuer base alone is enough to refuse (spec p1/10 Q7).
+    let output = kn_core()
+        .arg("migrate")
+        .env("DATABASE_URL", database_url(&tdb))
+        .env("NATS_URL", "nats://127.0.0.1:1")
+        .env("KELTA_AUTH_ISSUER_URI", "http://sekrit.example.test")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(78), "{stderr}");
+    assert!(stderr.contains("config error: KELTA_AUTH_ISSUER_URI: "), "{stderr}");
+    assert!(!stderr.contains("sekrit"), "printed a value:\n{stderr}");
     assert!(
         !stderr.contains("KELTA_ENCRYPTION_KEY"),
         "migrate reads only DATABASE_* and NATS_*:\n{stderr}"

@@ -15,7 +15,9 @@
 //!
 //! kn-edge reads both through [`internal`] (`GET /internal/edge-routes`,
 //! `GET /internal/edge-route-policies`). The top-level segments of the declared routes are
-//! reserved: no tenant slug may take one ([`top_level_segments`], spec p1/06 C6).
+//! reserved: no tenant slug may take one ([`top_level_segments`], spec p1/06 C6); so are the
+//! `/api/` prefixes they give to another target: no collection may take one
+//! ([`module_api_prefixes`], spec p1/08 finding 22).
 
 pub mod internal;
 
@@ -28,7 +30,7 @@ use kn_db::migrate::{Failures, Step};
 use kn_db::{Db, PlatformTx};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, Outbox};
-use kn_routes::{ApiPrefixes, Route, RoutesFile};
+use kn_routes::{ApiPrefixes, Base, Pattern, Route, RoutesFile, Segment, Service, Target};
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -98,13 +100,38 @@ pub fn declared_routes() -> Result<Vec<Route>, Vec<String>> {
 }
 
 /// The top-level path segments of the declared routes (spec p1/10 → Reserved top-level
-/// segments): the first literal segment of every tenantless `root` route. Core does not know the
-/// issuer base (spec p1/06 Q7), so its segment is not among them. Empty when the files do not
-/// parse (a test keeps them parsing).
-pub fn top_level_segments() -> BTreeSet<String> {
+/// segments): the first literal segment of every tenantless `root` route, plus the first segment
+/// of `issuer_path` (the issuer base's path, spec p1/10 Q7) when it has one, by kn-routes' rule,
+/// the one the edge runs. Without the routes when the files do not parse (a test keeps them
+/// parsing).
+pub fn top_level_segments(issuer_path: Option<&str>) -> BTreeSet<String> {
+    let routes = declared_routes().unwrap_or_default();
+    kn_routes::top_level_segments(&routes, issuer_path)
+}
+
+/// The `/api/` prefixes the declared routes give to a target other than kn-core (spec p1/08
+/// finding 22; spec p1/10 → Validation): the second segment of every tenant `root` route under
+/// `/api/<segment>` that kn-core does not serve. Core never sees those requests, so no collection
+/// may take the name ([`crate::wiring::reserved_segments`]). Empty in Phase 1, and when the files
+/// do not parse (a test keeps them parsing).
+pub fn module_api_prefixes() -> BTreeSet<String> {
     declared_routes()
-        .map(|routes| kn_routes::top_level_segments(&routes, None))
+        .map(|routes| api_prefixes(&routes))
         .unwrap_or_default()
+}
+
+/// The prefixes [`module_api_prefixes`] reads from `routes`.
+fn api_prefixes(routes: &[Route]) -> BTreeSet<String> {
+    routes
+        .iter()
+        .filter(|r| r.base == Base::Root && r.tenant && r.target != Target::Service(Service::Core))
+        .filter_map(|r| Pattern::parse(&r.path).ok())
+        .filter(|p| p.first_literal() == Some("api"))
+        .filter_map(|p| match p.segments().get(1) {
+            Some(Segment::Literal(segment)) => Some(segment.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The platform route policies: every system module's `route-policies.cedar`, in module order
@@ -510,7 +537,7 @@ mod it;
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use kn_routes::{Auth, Base, Service, Target};
+    use kn_routes::Auth;
 
     use super::*;
 
@@ -550,13 +577,74 @@ mod tests {
     }
 
     /// Spec p1/06 C6: the edge's segments, `api` and `robots.txt` included; spec p1/11: the
-    /// shell's `ui` (`/ui/shell/**`).
+    /// shell's `ui` (`/ui/shell/**`); spec p1/10 Q7: the issuer base path's first segment.
     #[test]
     fn top_level_segments_are_the_edge_routes() {
+        let routes = BTreeSet::from(["actuator", "api", "internal", "robots.txt", "ui"].map(str::to_owned));
+        assert_eq!(top_level_segments(None), routes);
+        let mut with_issuer = routes.clone();
+        with_issuer.insert("login-base".to_owned());
+        assert_eq!(top_level_segments(Some("/login-base/v1")), with_issuer);
+        assert_eq!(top_level_segments(Some("")), routes);
+    }
+
+    fn route(owner: &str, id: &str, tenant: bool, path: &str, target: Target) -> Route {
+        let mut route: Route = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "owner": owner,
+            "base": "root",
+            "tenant": tenant,
+            "path": path,
+            "target": {"service": "kn-core"},
+            "auth": "required",
+        }))
+        .unwrap();
+        route.target = target;
+        route
+    }
+
+    /// Spec p1/08 finding 22: a tenant `root` route under `/api/<segment>` that kn-core does not
+    /// serve reserves `<segment>` as a collection name; core's own, tenantless, issuer-based and
+    /// non-`/api/` routes reserve nothing. Phase 1 declares none.
+    #[test]
+    fn module_api_prefixes_are_the_routes_core_does_not_serve() {
+        let identity = Target::Service(Service::Identity);
+        let mut issuer_based = route("kn-test", "test.issuer", true, "/api/signin/**", identity);
+        issuer_based.base = Base::Issuer;
+        let routes = [
+            route("kn-test", "test.shop", true, "/api/shop/**", identity),
+            route(
+                "kn-test",
+                "test.pages",
+                true,
+                "/api/pages",
+                Target::Service(Service::Shell),
+            ),
+            route(
+                "kn-test",
+                "test.gone",
+                true,
+                "/api/gone",
+                Target::Handler(kn_routes::Handler::NotFound),
+            ),
+            route(
+                "core",
+                "core.api.admin",
+                true,
+                "/api/admin/**",
+                Target::Service(Service::Core),
+            ),
+            route("kn-test", "test.tenantless", false, "/api/global/**", identity),
+            route("kn-test", "test.other", true, "/other/api/**", identity),
+            route("kn-test", "test.any", true, "/api/*/x", identity),
+            route("kn-test", "test.rest", true, "/**", Target::Service(Service::Shell)),
+            issuer_based,
+        ];
         assert_eq!(
-            top_level_segments(),
-            BTreeSet::from(["actuator", "api", "internal", "robots.txt", "ui"].map(str::to_owned))
+            api_prefixes(&routes),
+            BTreeSet::from(["gone", "pages", "shop"].map(str::to_owned))
         );
+        assert!(module_api_prefixes().is_empty(), "{:?}", module_api_prefixes());
     }
 
     /// The declared policy set compiles strictly against the route-check schema.

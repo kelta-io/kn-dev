@@ -108,6 +108,16 @@ impl Fixture {
 
     /// The fixture after `sql` ran as the platform, before the settings load.
     async fn with(pool: PgPoolOptions, connect: PgConnectOptions, sql: Option<&str>) -> Self {
+        Self::with_segments(pool, connect, sql, CoreSegments::new(None)).await
+    }
+
+    /// [`Fixture::with`], the provisioner refusing `segments`.
+    async fn with_segments(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        sql: Option<&str>,
+        segments: CoreSegments,
+    ) -> Self {
         let tdb = migrated(pool, connect).await;
         if let Some(sql) = sql {
             tdb.run_as_platform(sql).await;
@@ -119,7 +129,7 @@ impl Fixture {
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter(&db).await);
         let loader = Loader::new(registry.clone(), emitter(&db).await);
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments));
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(segments));
         let emitter = emitter(&db).await;
         Self {
             tdb,
@@ -339,7 +349,7 @@ async fn reserved_slugs_setting_only_adds(pool: PgPoolOptions, connect: PgConnec
     )
     .await;
     let reserved = f.provisioner.reserved_slugs();
-    assert!(reserved.is_superset(&CoreSegments.segments()));
+    assert!(reserved.is_superset(&CoreSegments::new(None).segments()));
     assert!(reserved.contains("brand-word"));
     for slug in ["brand-word", "actuator", "internal"] {
         let error = f.provision(new_tenant(slug)).await.unwrap_err();
@@ -349,6 +359,30 @@ async fn reserved_slugs_setting_only_adds(pool: PgPoolOptions, connect: PgConnec
             "{slug}"
         );
     }
+}
+
+/// C6, spec p1/10 Q7: with an issuer base that has a path, its first segment is refused like a
+/// route's, whatever the case sent; other slugs still pass.
+#[sqlx::test(migrations = false)]
+async fn a_slug_equal_to_the_issuer_segment_is_reserved(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let issuer = crate::config::issuer_from(Some("https://example.test/login-base/next-part")).unwrap();
+    let segments = CoreSegments::new(issuer.as_ref().map(crate::config::IssuerBase::path));
+    let f = Fixture::with_segments(pool, connect, None, segments).await;
+    assert!(f.provisioner.reserved_slugs().contains("login-base"));
+    for slug in ["login-base", " Login-Base "] {
+        let error = f.provision(new_tenant(slug)).await.unwrap_err();
+        assert_eq!(error.status(), 400, "{slug}");
+        assert_eq!(
+            provision_fields(&error),
+            [("slug".to_owned(), RESERVED.to_owned())],
+            "{slug}"
+        );
+    }
+    assert!(
+        f.provision(new_tenant("next-part")).await.is_ok(),
+        "only the first segment"
+    );
+    assert!(f.provision(new_tenant("login-other")).await.is_ok());
 }
 
 /// C21: a pod whose core package is not the installed one refuses to create (`503`).
@@ -571,10 +605,27 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
              VALUES ('00000000-0000-7000-8000-0000000000c6', 'internal', 'Before the route', 'PROFESSIONAL', 'ACTIVE', now())",
         )
         .await;
-    let on = tenants_on_segments(&f.db, &CoreSegments.segments()).await.unwrap();
+    let on = tenants_on_segments(&f.db, &CoreSegments::new(None).segments())
+        .await
+        .unwrap();
     assert_eq!(on, ["internal"]);
     let sets = [crate::schema::migrations()];
-    let report = kn_db::migrate::run(&f.tdb.database(), &sets, &[warn_edge_segments()], &Default::default()).await;
+    let step = warn_edge_segments(CoreSegments::new(None));
+    let report = kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &Default::default()).await;
+    assert!(report.is_ok(), "a warning, not a failure");
+
+    // Spec p1/10 Q7: the issuer base's segment, once `migrate` reads one.
+    f.tdb
+        .run_as_platform(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ('00000000-0000-7000-8000-0000000000c7', 'login-base', 'Before the issuer', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .await;
+    let with_issuer = CoreSegments::new(Some("/login-base"));
+    let on = tenants_on_segments(&f.db, &with_issuer.segments()).await.unwrap();
+    assert_eq!(on, ["internal", "login-base"]);
+    let step = warn_edge_segments(with_issuer);
+    let report = kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &Default::default()).await;
     assert!(report.is_ok(), "a warning, not a failure");
 }
 

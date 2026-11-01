@@ -1,5 +1,6 @@
 //! The core service's part of tenancy (spec p1/06): the path segments provisioning refuses as
-//! slugs, and the `migrate` step that warns about an existing tenant on one (C6, Q7).
+//! slugs, and the `migrate` step that warns about an existing tenant on one (C6, Q7; spec p1/10
+//! Q7 for the issuer base's segment).
 
 use std::collections::BTreeSet;
 
@@ -13,20 +14,46 @@ use kn_service::{Process, RouteEntry};
 pub const WARN_EDGE_SEGMENTS: &str = "warn-tenants-on-edge-segments";
 
 /// The top-level path segments no slug may take (spec p1/06 C6, Q7), never a hand-kept list:
-/// those of every route the core listener serves, from its route table (rule 7), and those of
-/// the edge's route registry ([`crate::edge::top_level_segments`]: `actuator`, `api`, `internal`,
-/// `robots.txt` in Phase 1). The registry's are the declared routes files `migrate` writes to
+/// those of every route the core listener serves, from its route table (rule 7), and the edge's
+/// ([`crate::edge::top_level_segments`]: the declared routes' `actuator`, `api`, `internal`,
+/// `robots.txt` and `ui` in Phase 1, plus the first segment of the issuer base's path when it has
+/// one, spec p1/10 Q7). The registry's are the declared routes files `migrate` writes to
 /// `edge_route`, its only writer in Phase 1; when the module host writes routes (Phase 3) this
-/// reads the table. The issuer base's segment is not known to core (Q7).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CoreSegments;
+/// reads the table. The issuer base is the optional bootstrap value `KELTA_AUTH_ISSUER_URI`
+/// ([`crate::config`]); `main()` hands its path in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoreSegments {
+    /// The issuer base's path (`/auth`), when it has one.
+    issuer_path: Option<String>,
+}
+
+impl CoreSegments {
+    /// The segments, with the first segment of `issuer_path` (the issuer base's path,
+    /// [`crate::config::IssuerBase::path`]; `None` or `""` when it has none).
+    pub fn new(issuer_path: Option<&str>) -> Self {
+        Self {
+            issuer_path: issuer_path.filter(|p| !p.is_empty()).map(str::to_owned),
+        }
+    }
+
+    /// The segment the issuer base's path adds, lower-cased; `None` when it has no path.
+    pub fn issuer_segment(&self) -> Option<String> {
+        kn_routes::top_level_segments(&[], self.issuer_path.as_deref())
+            .pop_first()
+            .map(|segment| segment.to_lowercase())
+    }
+}
 
 impl ReservedSegments for CoreSegments {
     fn segments(&self) -> BTreeSet<String> {
         let mut table = Process::new(crate::BUILD).route_table();
         table.extend(crate::routes::route_table());
         let mut segments = segments_of(&table);
-        segments.extend(crate::edge::top_level_segments());
+        segments.extend(
+            crate::edge::top_level_segments(self.issuer_path.as_deref())
+                .into_iter()
+                .map(|segment| segment.to_lowercase()),
+        );
         segments
     }
 }
@@ -55,11 +82,14 @@ pub async fn tenants_on_segments(db: &Db, segments: &BTreeSet<String>) -> Result
 }
 
 /// The `migrate` step that logs a warning naming each tenant on a served segment (C6): a new
-/// route can land after the tenant was created. It fails only when the tenants cannot be read.
-pub fn warn_edge_segments() -> Step {
-    Step::new(WARN_EDGE_SEGMENTS, |db| {
+/// route can land after the tenant was created, and the issuer base can change. `segments` is
+/// [`CoreSegments`] with the issuer base `migrate` read. It fails only when the tenants cannot be
+/// read.
+pub fn warn_edge_segments(segments: CoreSegments) -> Step {
+    Step::new(WARN_EDGE_SEGMENTS, move |db| {
+        let segments = segments.segments();
         Box::pin(async move {
-            let slugs = tenants_on_segments(db, &CoreSegments.segments()).await.map_err(|e| {
+            let slugs = tenants_on_segments(db, &segments).await.map_err(|e| {
                 let mut failures = Failures::new();
                 failures.push(e.to_string());
                 failures
@@ -85,7 +115,7 @@ mod tests {
     /// C6, Q7: the segments are those of the served route table, whatever it holds.
     #[test]
     fn reserved_segments_come_from_the_route_registry() {
-        let segments = CoreSegments.segments();
+        let segments = CoreSegments::new(None).segments();
         let mut table = Process::new(crate::BUILD).route_table();
         table.extend(crate::routes::route_table());
         for route in &table {
@@ -100,7 +130,7 @@ mod tests {
             "{segments:?}"
         );
         // The edge's registry adds its own (spec p1/10 → Reserved top-level segments).
-        for edge in crate::edge::top_level_segments() {
+        for edge in crate::edge::top_level_segments(None) {
             assert!(segments.contains(&edge), "{edge} is not reserved");
         }
         assert!(
@@ -112,5 +142,32 @@ mod tests {
             path: "/{slug}/api/me",
         }];
         assert!(segments_of(&parameter).is_empty(), "a path parameter is not a segment");
+    }
+
+    /// Spec p1/10 Q7: the first segment of the issuer base's path joins the set; without an
+    /// issuer base, or with one without a path, nothing does.
+    #[test]
+    fn the_issuer_base_adds_its_first_path_segment() {
+        let without = CoreSegments::new(None);
+        assert_eq!(without.issuer_segment(), None);
+        assert!(!without.segments().contains("login-base"), "{:?}", without.segments());
+        assert_eq!(CoreSegments::new(Some("")).segments(), without.segments());
+        assert_eq!(CoreSegments::new(Some("")).issuer_segment(), None);
+
+        for path in ["/login-base", "/login-base/v1", "/Login-Base"] {
+            let with = CoreSegments::new(Some(path));
+            assert_eq!(with.issuer_segment().as_deref(), Some("login-base"), "{path}");
+            let mut expected = without.segments();
+            expected.insert("login-base".to_owned());
+            assert_eq!(with.segments(), expected, "{path}");
+        }
+
+        // From the bootstrap value, as `main()` reads it.
+        let base = crate::config::issuer_from(Some("https://example.test/login-base")).unwrap();
+        let from_config = CoreSegments::new(base.as_ref().map(crate::config::IssuerBase::path));
+        assert!(from_config.segments().contains("login-base"));
+        let origin_only = crate::config::issuer_from(Some("https://login.example.test")).unwrap();
+        let no_path = CoreSegments::new(origin_only.as_ref().map(crate::config::IssuerBase::path));
+        assert_eq!(no_path.segments(), without.segments());
     }
 }
