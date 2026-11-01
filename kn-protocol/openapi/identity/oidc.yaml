@@ -1,5 +1,7 @@
-# The OIDC provider (spec p1/09a → OIDC contract). EXTERNAL CONTRACT (ROADMAP Guiding rule 1):
-# relying parties, the CLI and the SPA depend on it; a change needs Craig.
+# The OIDC provider (spec p1/09a → OIDC contract; spec p1/09b → OIDC contract additions). EXTERNAL
+# CONTRACT (ROADMAP Guiding rule 1): relying parties, the CLI and the SPA depend on it; a change
+# needs Craig. Marked "Not external contract" below: the refresh cookie of a client with
+# `refreshTokenCookie` and the forced-change form post `/{slug}/change-password`.
 #
 # Each tenant has its own issuer `I = {KELTA_AUTH_ISSUER_URI}/{slug}`. The paths below are
 # relative to the issuer base: the edge strips the base's path and kn-identity serves
@@ -16,6 +18,14 @@ info:
     JOSE header has `typ: at+jwt` (RFC 9068); its `aud` is `{I}/api` for a client with `apiAccess`
     and `{I}/userinfo` otherwise, and it carries `client_id` and `scope` (an array). Every verifier
     checks `iss`, `aud`, `typ`, `exp` and the signature, and refuses `alg` other than RS256.
+
+    Slice p1/09b adds the `refresh_token` grant (rotation on every use; a reused refresh token
+    revokes its whole grant), RFC 7009 revocation at `{I}/oauth2/revoke`, and RP-Initiated Logout
+    1.0 at `{I}/connect/logout`. Every token belongs to a grant (one sign-in of one client); a
+    revoked grant's refresh tokens answer `invalid_grant` at once and its live access tokens are
+    refused at the edge within 1 s. Refresh tokens, `/oauth2/revoke`'s `token`, `id_token_hint`
+    and the refresh cookie are secrets: the bodies and query strings of the token, revocation,
+    end-session and change-password routes are never logged or traced.
 paths:
   /{slug}/.well-known/openid-configuration:
     get:
@@ -115,39 +125,85 @@ paths:
                 password: { type: string }
       responses:
         '303': { description: "To `redirect_uri` with `code`, `state` and `iss`; sets the tenant's session cookie." }
-        '200': { description: "The form again with the one failure message." }
+        '200': { description: "The form again with the one failure message. (slice p1/09b) Or, for the right password of a credential flagged `force_change`, the change-password form (posted to `/{slug}/change-password`): no session and no code yet." }
         '503': { description: "Unavailable (hashing queue full, KV or core down)." }
   /{slug}/oauth2/token:
     post:
       operationId: token
       description: |
-        `grant_type=authorization_code`. Client authentication: `none` (public clients), or the
-        confidential client's `client_secret_basic` / `client_secret_post` as it lists; two methods
-        in one request is `invalid_request`. A code is single use: a second redemption is
-        `invalid_grant` and revokes every token of the grant.
+        `grant_type=authorization_code`, or (slice p1/09b) `grant_type=refresh_token`. Client
+        authentication: `none` (public clients), or the confidential client's
+        `client_secret_basic` / `client_secret_post` as it lists; two methods in one request is
+        `invalid_request`. A public client sends `client_id` and no secret. No `client_id` and no
+        credentials, or an unknown client, is `401` `invalid_client`; a repeated parameter is
+        `400` `invalid_request`.
+
+        **Code.** A code is single use: a second redemption is `invalid_grant` and revokes the
+        code's grant, every token refreshed from it included. A client with `refreshTokens` also
+        gets a refresh token.
+
+        **Refresh** (RFC 6749 §6; slice p1/09b). Checks in this order: client authentication; a
+        client without `refreshTokens` → `400` `unauthorized_client`; `refresh_token` missing or
+        empty → `400` `invalid_request`; a refresh token that is unknown, issued to another
+        client, of a revoked grant, already rotated, or past its expiry or its family's absolute
+        end → `400` `invalid_grant`, all with the same body. A rotated token presented again is
+        reuse: the whole grant is revoked, the newer refresh token and every live access token
+        included. A `scope` that is not a subset of the grant's → `400` `invalid_scope`; a subset
+        narrows only the new access token. A user or tenant that is not `ACTIVE`, or whose status
+        changed after the sign-in → `400` `invalid_grant`, and the grant is revoked. Core
+        unreachable or too slow → `503` `temporarily_unavailable` with `Retry-After: 1`, and
+        nothing is spent. A refresh token works exactly once (no grace window): each success
+        rotates it. The new one expires at the earlier of now +
+        `identity.refresh.idle-timeout-seconds` and the family's absolute end
+        (`identity.refresh.max-age-seconds` after the sign-in). The access token's claims are
+        re-read from current data. The ID token keeps `iss`, `sub`, `aud`, `azp`, `auth_time`,
+        `acr` and `sid` of the sign-in, has a new `iat`, `exp` and `at_hash`, and no `nonce`.
+        Only `401` and `400` `invalid_grant` mean the refresh token is dead; every transient
+        failure answers `5xx`.
+
+        **Refresh cookie** (a client with `refreshTokenCookie`; not external contract: a client
+        without the flag keeps the refresh token in the body). Code redemption and every refresh
+        set the token in the cookie `__Secure-kn_rt` (`HttpOnly`, `Secure`, `SameSite=Strict`,
+        `Path=<path of I>/oauth2/`, no `Domain`, `Max-Age` = the seconds until the token's
+        refresh expiry; on an `http` loopback issuer base the name is `kn_rt` and `Secure` is left
+        out), and the body has `refresh_expires_in` in place of `refresh_token`. One cookie per
+        tenant and browser: a new one replaces the old. The refresh grant reads the token from
+        the cookie only: a `refresh_token` parameter, or no cookie, is `400` `invalid_request`.
+        Once client authentication names such a client, a request whose `Origin` is neither `I`'s
+        own origin nor listed in `identity.cors.allowed-origins` is `400` `invalid_request`, and
+        nothing is read, redeemed or spent. A refresh answering `400` `invalid_grant` (reuse
+        included) clears the cookie (same name and path, `Max-Age=0`).
+
+        **CORS.** A listed origin (`identity.cors.allowed-origins`) gets
+        `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Credentials: true` and
+        `Vary: Origin`, preflights included.
       parameters: [{ $ref: '#/components/parameters/slug' }]
       requestBody:
         required: true
         content:
           application/x-www-form-urlencoded:
             schema:
-              type: object
-              required: [grant_type, code, redirect_uri]
-              properties:
-                grant_type: { const: authorization_code }
-                code: { type: string }
-                redirect_uri: { type: string }
-                client_id: { type: string }
-                client_secret: { type: string }
-                code_verifier: { type: string }
+              oneOf:
+                - { $ref: '#/components/schemas/AuthorizationCodeGrant' }
+                - { $ref: '#/components/schemas/RefreshTokenGrant' }
       responses:
         '200':
-          description: 'The tokens (`Cache-Control: no-store`).'
+          description: 'The tokens (`Cache-Control: no-store`, `Pragma: no-cache`).'
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+            Pragma: { schema: { const: no-cache } }
+            Set-Cookie:
+              description: 'A client with `refreshTokenCookie` only: the refresh cookie holding the new refresh token (see the description). Never logged.'
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TokenResponse' }
         '400':
-          description: '`invalid_request`, `invalid_grant`, `unsupported_grant_type`, `invalid_scope`.'
+          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`.'
+          headers:
+            Set-Cookie:
+              description: 'A refresh of a client with `refreshTokenCookie` answering `invalid_grant`: the refresh cookie cleared (`Max-Age=0`).'
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthError' }
@@ -157,10 +213,204 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthError' }
         '503':
-          description: '`temporarily_unavailable`.'
+          description: '`temporarily_unavailable`. On a refresh, with `Retry-After: 1`; nothing was spent.'
+          headers:
+            Retry-After: { schema: { const: '1' } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthError' }
+  /{slug}/oauth2/revoke:
+    post:
+      operationId: revoke
+      description: |
+        RFC 7009 token revocation (slice p1/09b). `Cache-Control: no-store` on every answer.
+        Client authentication as at the token endpoint: a public client sends `client_id`
+        (method `none`), a confidential client authenticates with its secret. A `token` of three
+        dot-separated parts is read as an access token (header `typ` `at+jwt`, RS256 with a
+        published key, `iss` = `I`, expiry ignored) and found by its `jti`; any other value is
+        read as a refresh token and found by its SHA-256. `token_type_hint` is ignored: the two
+        shapes cannot be confused. Revoking either token revokes its whole grant: every refresh
+        token of the family, and every live access token (refused at the edge within 1 s).
+
+        Answers, in this order: no `client_id` and no credentials, or an unknown client → `401`
+        `invalid_client`; `token` missing → `400` `invalid_request`; a token that is not found,
+        does not verify, is an ID token or is already revoked → `200`; a token issued to another
+        client → nothing is revoked, and a confidential client that authenticated with its secret
+        gets `400` `invalid_request` ("token was issued to another client") while a public caller
+        gets `200` (on purpose, against RFC 7009 §2.1: anyone can send a public `client_id`, so a
+        different answer would tell a token holder whether its family is live); otherwise the
+        grant is revoked → `200`.
+
+        **Refresh cookie** (a client with `refreshTokenCookie`; not external contract). The token
+        endpoint's `Origin` rule applies. No `token` revokes the cookie's grant; a `token` that is
+        an access token works as above; any other `token` → `400` `invalid_request`. A revocation
+        that read the cookie clears it (`Max-Age=0`), whatever it answers.
+
+        **CORS** as at the token endpoint: a listed origin gets
+        `Access-Control-Allow-Credentials: true`, preflights included.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                token: { type: string, description: "Required, except for a client with `refreshTokenCookie`, where leaving it out names the cookie's refresh token. A secret: never logged." }
+                token_type_hint: { type: string, description: Accepted and ignored. }
+                client_id: { type: string }
+                client_secret: { type: string }
+      responses:
+        '200':
+          description: 'Revoked, or nothing to revoke (RFC 7009 §2.2). Empty body.'
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+            Set-Cookie:
+              description: 'When the revocation read the refresh cookie: the cookie cleared (`Max-Age=0`).'
+              schema: { type: string }
+        '400':
+          description: '`invalid_request`: no `token`, a confidential client revoking another client''s token, or a refresh-cookie rule (see the description). Nothing is revoked.'
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+            Set-Cookie:
+              description: 'When the revocation read the refresh cookie: the cookie cleared (`Max-Age=0`).'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '401':
+          description: '`invalid_client` (with `WWW-Authenticate: Basic` for `client_secret_basic`).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '503':
+          description: '`temporarily_unavailable` (RFC 7009 §2.2.1): the database is unavailable, nothing was revoked; retry.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+  /{slug}/connect/logout:
+    get:
+      operationId: endSession
+      description: |
+        OpenID Connect RP-Initiated Logout 1.0 (slice p1/09b). Every check runs before any
+        effect, and each failure answers the error page: a repeated parameter; `id_token_hint`
+        missing; a hint that does not verify with the tenant's published keys, whose `iss` is not
+        `I`, or whose header `typ` is `at+jwt` (an access token is not a hint; an expired hint,
+        and a hint whose grant is already revoked, are accepted); a `client_id` that is not in
+        the hint's `aud`; a `post_logout_redirect_uri` that the client's post-logout rule
+        (`postLogoutRedirectRule` of `identity.clients`) refuses. The client is `client_id`, else
+        the hint's `azp`; a client with no rule refuses every URI.
+
+        Effect, in one transaction: the hint's `sid` session of the hint's `sub` ends, and so does
+        the browser's own session when it belongs to the same `sub`. No live session is needed,
+        and the cookie's session is never compared with the hint's `sid`. Every grant bound to
+        those sessions is revoked: its refresh tokens at once, its access tokens at the edge
+        within 1 s. The tenant's session cookie and its refresh cookie are cleared (`Max-Age=0`)
+        only when the session cookie holds an anonymous id or a session of the hint's `sub`; a
+        session cookie of another user is left alone, with no `Set-Cookie`.
+
+        The `GET` form puts `id_token_hint` in the query string, which is never logged; prefer a
+        `POST` form (kn-shell signs out with one). Every page carries the sign-in pages' security
+        headers, with `form-action 'none'`.
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { name: id_token_hint, in: query, required: true, description: "An ID token this issuer issued. A secret: never logged.", schema: { type: string } }
+        - { name: client_id, in: query, schema: { type: string } }
+        - { name: post_logout_redirect_uri, in: query, schema: { type: string, format: uri } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: ui_locales, in: query, description: Accepted and ignored., schema: { type: string } }
+        - { name: logout_hint, in: query, description: Accepted and ignored., schema: { type: string } }
+      responses:
+        '302':
+          description: 'Signed out: to `post_logout_redirect_uri`, with `state` added to its query when sent.'
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Set-Cookie:
+              description: 'The session cookie and the refresh cookie cleared, under the condition in the description.'
+              schema: { type: string }
+        '200':
+          description: 'Signed out, without a `post_logout_redirect_uri`: the "Signed out" page (title "Signed out — Kelta Platform", text "You are signed out.").'
+          headers:
+            Set-Cookie:
+              description: 'The session cookie and the refresh cookie cleared, under the condition in the description.'
+              schema: { type: string }
+          content:
+            text/html: { schema: { type: string } }
+        '400':
+          description: 'The error page (title "Sign-out error", the message in `p#error`). Never a redirect; nothing ended.'
+          content:
+            text/html: { schema: { type: string } }
+        '503':
+          description: 'A session purge or the commit failed: the error page with "Sign-out did not finish. Try again." A retry with the same hint finishes it.'
+          content:
+            text/html: { schema: { type: string } }
+    post:
+      operationId: endSessionPost
+      description: The same request as a form body (`application/x-www-form-urlencoded`). A cross-site `POST`, which a `SameSite=Lax` session cookie does not join, still ends the hint's session.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [id_token_hint]
+              properties:
+                id_token_hint: { type: string }
+                client_id: { type: string }
+                post_logout_redirect_uri: { type: string, format: uri }
+                state: { type: string }
+                ui_locales: { type: string }
+                logout_hint: { type: string }
+      responses:
+        '302': { description: "As GET." }
+        '200': { description: "As GET." }
+        '400': { description: "As GET." }
+        '503': { description: "As GET." }
+  /{slug}/change-password:
+    post:
+      operationId: forcedChangePassword
+      description: |
+        Not external contract. The post of the forced-change form (slice p1/09b). `POST {I}/login`
+        with the right password of a credential flagged `force_change` (every password
+        `kn bootstrap` sets) answers the change form (title "Change Password — Kelta Platform")
+        instead of a code. The form is bound to a single-use change ticket (`change_request`) and
+        to the browser's cookie.
+
+        A ticket that is unknown, used or expired restarts `authorize_url` like an expired
+        sign-in form (a `303`), or answers the "Sign-in error" page when that URL fails the
+        restart check. A browser whose cookie does not match the ticket's binding gets the
+        "Sign-in error" page (`400`), and nothing is checked. Then each failure re-renders the
+        form with the same ticket and one message (in `.alert-error`): `newPassword` ≠
+        `confirmPassword` ("New passwords do not match."); the current password check, with
+        sign-in's equal work, failure floor and lockout, where wrong, locked and missing look
+        alike ("Current password is incorrect."); new equal to current ("Password was recently
+        used"); the password rules (their messages joined with "; "); the hash changed since it
+        was read ("Your password changed meanwhile. Try again.", counts nothing).
+
+        Success spends the ticket, stores the new password, clears the flag, revokes every grant
+        of the user and ends every session of the user, then finishes the sign-in: a new session
+        and its cookie, and a `303` to `redirect_uri` with `code`, `state` and `iss`. The body is
+        never logged.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [change_request, authorize_url, currentPassword, newPassword, confirmPassword]
+              properties:
+                change_request: { type: string, description: "The change ticket. A secret: never logged." }
+                authorize_url: { type: string, description: "The restart URL of the authorization request (`I/oauth2/authorize?…`)." }
+                currentPassword: { type: string }
+                newPassword: { type: string }
+                confirmPassword: { type: string }
+      responses:
+        '303': { description: "Changed: to `redirect_uri` with `code`, `state` and `iss`, setting the tenant's session cookie. Or the restart of `authorize_url` for a ticket that is unknown, used or expired." }
+        '200': { description: "The form again with one failure message (HTML, `no-store`, CSP with `form-action 'self'` and the origin of the ticket's `redirect_uri`)." }
+        '400': { description: 'The "Sign-in error" page: a browser the ticket is not bound to, or a restart URL that fails the check.' }
+        '503': { description: "Unavailable (hashing queue full, with `Retry-After: 1`; KV, the database or core down)." }
   /{slug}/userinfo:
     get:
       operationId: userinfo
@@ -219,6 +469,11 @@ paths:
                   expires_in: { type: integer }
         '400': { description: "A missing field or a `tenantSlug` that is not the issuer's." }
         '401': { description: '`invalid_credentials`, for every failure alike.' }
+        '403':
+          description: '(slice p1/09b) The right password of a credential flagged `force_change`: `{"error":"credentials_expired","error_description":"Password must be changed before this account can authenticate"}`. No tokens; not counted as a failure. The change form exists only inside a browser sign-in.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
         '404': { description: "Direct login is off." }
   /{slug}/claim:
     get:
@@ -270,7 +525,7 @@ components:
         userinfo_endpoint: { type: string, format: uri }
         response_types_supported: { type: array, items: { const: code } }
         response_modes_supported: { type: array, items: { const: query } }
-        grant_types_supported: { type: array, items: { type: string } }
+        grant_types_supported: { type: array, description: "`[authorization_code, refresh_token]` (slice p1/09b adds `refresh_token`).", items: { enum: [authorization_code, refresh_token] } }
         subject_types_supported: { type: array, items: { const: public } }
         id_token_signing_alg_values_supported: { type: array, items: { const: RS256 } }
         token_endpoint_auth_methods_supported: { type: array, items: { enum: [client_secret_basic, client_secret_post, none] } }
@@ -282,6 +537,31 @@ components:
         request_parameter_supported: { const: false }
         request_uri_parameter_supported: { const: false }
         authorization_response_iss_parameter_supported: { const: true }
+        revocation_endpoint: { type: string, format: uri, description: "`{I}/oauth2/revoke` (slice p1/09b)." }
+        revocation_endpoint_auth_methods_supported: { type: array, description: "`[client_secret_basic, client_secret_post, none]` (slice p1/09b).", items: { enum: [client_secret_basic, client_secret_post, none] } }
+        end_session_endpoint: { type: string, format: uri, description: "`{I}/connect/logout` (slice p1/09b)." }
+      examples:
+        - issuer: https://auth.example.com/acme
+          authorization_endpoint: https://auth.example.com/acme/oauth2/authorize
+          token_endpoint: https://auth.example.com/acme/oauth2/token
+          jwks_uri: https://auth.example.com/acme/oauth2/jwks
+          userinfo_endpoint: https://auth.example.com/acme/userinfo
+          revocation_endpoint: https://auth.example.com/acme/oauth2/revoke
+          end_session_endpoint: https://auth.example.com/acme/connect/logout
+          response_types_supported: [code]
+          response_modes_supported: [query]
+          grant_types_supported: [authorization_code, refresh_token]
+          subject_types_supported: [public]
+          id_token_signing_alg_values_supported: [RS256]
+          token_endpoint_auth_methods_supported: [client_secret_basic, client_secret_post, none]
+          revocation_endpoint_auth_methods_supported: [client_secret_basic, client_secret_post, none]
+          code_challenge_methods_supported: [S256]
+          scopes_supported: [openid, profile, email]
+          acr_values_supported: [password]
+          claims_parameter_supported: true
+          request_parameter_supported: false
+          request_uri_parameter_supported: false
+          authorization_response_iss_parameter_supported: true
     Jwks:
       type: object
       required: [keys]
@@ -303,15 +583,43 @@ components:
                 - { required: [d] }
                 - { required: [p] }
                 - { required: [q] }
+    AuthorizationCodeGrant:
+      type: object
+      required: [grant_type, code, redirect_uri]
+      properties:
+        grant_type: { const: authorization_code }
+        code: { type: string }
+        redirect_uri: { type: string }
+        client_id: { type: string }
+        client_secret: { type: string }
+        code_verifier: { type: string }
+    RefreshTokenGrant:
+      type: object
+      description: RFC 6749 §6 (slice p1/09b). `refresh_token` is required, except for a client with `refreshTokenCookie`, which must not send it (the refresh cookie carries the token).
+      required: [grant_type]
+      properties:
+        grant_type: { const: refresh_token }
+        refresh_token: { type: string, description: "As issued: opaque, 43 base64url characters. A secret: never logged." }
+        scope: { type: string, description: "Space-separated. A subset of the grant's scope narrows only the new access token; anything else is `invalid_scope`." }
+        client_id: { type: string }
+        client_secret: { type: string }
     TokenResponse:
       type: object
-      required: [access_token, token_type, expires_in, id_token, scope]
+      description: |
+        Code redemption always has `id_token` (the request's scope holds `openid`); a refresh has
+        it when the new access token's scope holds `openid`. (slice p1/09b) A client with
+        `refreshTokens` also gets `refresh_token`, or, with `refreshTokenCookie`,
+        `refresh_expires_in` and the token in the refresh cookie; never both.
+      required: [access_token, token_type, expires_in, scope]
+      not: { required: [refresh_token, refresh_expires_in] }
       properties:
         access_token: { type: string }
         token_type: { const: Bearer }
         expires_in: { type: integer, minimum: 60, maximum: 86400 }
         id_token: { type: string }
         scope: { type: string }
+        refresh_token: { type: string, description: "Opaque: 32 bytes from the OS CSPRNG, base64url (43 characters). Works exactly once; only its SHA-256 is stored." }
+        refresh_expires_in: { type: integer, minimum: 1, description: "A client with `refreshTokenCookie` only: the seconds until the refresh token in the cookie expires." }
     UserInfo:
       type: object
       required: [sub]

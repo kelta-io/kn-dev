@@ -115,7 +115,7 @@ codes:
     title: Unauthorized
     detail: "Missing Authorization header"
     since: p1/10
-    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`. Core answers it too on every core route, the record routes included, with the detail `Authentication required`: a `Kn-Assertion` that is missing, bad or expired, or whose `tid` is not the URL's tenant; a principal missing or not `ACTIVE`; an anonymous caller on a record route that no access hook of the collection admits (spec p1/06 C22, C24; spec p1/08 Request contract steps 2, 4 and 7)."
+    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`. Core answers it too on every core route, the record routes included, with the detail `Authentication required`: a `Kn-Assertion` that is missing, bad or expired, or whose `tid` is not the URL's tenant; a principal missing or not `ACTIVE`; an anonymous caller on a record route that no access hook of the collection admits (spec p1/06 C22, C24; spec p1/08 Request contract steps 2, 4 and 7). kn-identity answers it on the self-service password change with `WWW-Authenticate: Bearer error=\"invalid_token\"` and the detail `Invalid or expired JWT token` for every failed bearer, grant or user check (spec p1/09b → Password change (self-service))."
   - code: FORBIDDEN
     status: 403
     title: Forbidden
@@ -157,7 +157,7 @@ codes:
     title: Service Unavailable
     detail: "The service is unavailable"
     since: p1/10
-    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors)."
+    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors). kn-identity answers it on the self-service password change when core is unreachable or too slow, or its hashing queue is full (then with `Retry-After: 1`) (spec p1/09b)."
   - code: UPSTREAM_TIMEOUT
     status: 504
     title: Gateway Timeout
@@ -176,7 +176,7 @@ codes:
     detail: "<the validator hook's message>"
     source: pointer
     since: p1/03
-    description: "A validator hook error with no code. Its pointer is `/data/attributes/<field>`, or `/data/attributes/_record` when it names no field (spec p1/03 R11)."
+    description: "A validator hook error with no code. Its pointer is `/data/attributes/<field>`, or `/data/attributes/_record` when it names no field (spec p1/03 R11). kn-identity's self-service password change answers it for a new password that equals the current one (`Password was recently used`) and once per failed password rule (the rule's message), pointer `/data/attributes/newPassword` (spec p1/09b)."
   - code: INVALID_PAYLOAD
     status: 400
     title: Bad Request
@@ -239,6 +239,19 @@ codes:
     detail: "The database is busy; retry shortly"
     since: p1/08
     description: "Retryable, with `Retry-After` from the setting `api.retry-after-seconds`: no database connection within the pool's acquire timeout, a deadlock (`40P01`), a serialization failure (`40001`), or a collection definition that changed again during the request's one retry. Nothing was written (spec p1/08 C21, C23, Q4)."
+  - code: CONFLICT
+    status: 409
+    title: Conflict
+    detail: "<what changed meanwhile>"
+    since: p1/09a
+    description: "kn-identity's JSON:API routes. The claim-link mint (`openapi/identity/admin.yaml`): a concurrent mint for the same user won twice, or the user has a credential (spec p1/09a → Claim links). (spec p1/09b, finding 14) The self-service password change (`openapi/identity/account.yaml`): the stored hash changed after it was read (a concurrent change, claim or rehash), detail `Your password changed meanwhile. Try again.`; nothing is changed or counted."
+  - code: CURRENT_PASSWORD_INVALID
+    status: 400
+    title: Bad Request
+    detail: "Current password is incorrect."
+    source: pointer
+    since: p1/09b
+    description: "The self-service password change (`openapi/identity/account.yaml`): the current password is wrong, the account is locked, or the user has no credential, one answer for all three after the same work and time (spec p1/09b → Password change (self-service)). A wrong password counts toward lockout; a locked account is not counted. Pointer `/data/attributes/currentPassword`."
 constraints:
   - code: maxBytes
     since: p1/04

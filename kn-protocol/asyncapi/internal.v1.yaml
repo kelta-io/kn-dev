@@ -4,8 +4,8 @@
 # the subject they are read from is not. The one public NATS subject, `kelta.availability.event.>`,
 # goes into asyncapi/public.v1.yaml with kn-alerting (Phase 6).
 #
-# Later slices add their channels here: `kelta.trigger.>` and `kelta.event.>` (Phase 3 flows),
-# KV bucket streams (slice 09b).
+# Later slices add their channels here: `kelta.trigger.>` and `kelta.event.>` (Phase 3 flows).
+# The `kv` family (KV bucket writes through an outbox) starts with `KN_REVOCATIONS` (slices 10, 09b).
 asyncapi: 3.0.0
 info:
   title: Kelta Next internal events
@@ -91,12 +91,16 @@ channels:
       p1/09b). Declared by slice p1/10 in kn-sdk-rust `kn_nats::streams::KN_REVOCATIONS` and
       provisioned by `kn migrate`: per-key TTL (`allow_msg_ttl`, NATS >= 2.11), delete markers on
       expiry, history 1, file storage, `max_age` 86520 s (the longest access-token lifetime,
-      86400 s, plus a 120 s margin), duplicate window 2 min. Each marker's `Nats-TTL` is its
-      token's `exp` + 120 s − now. Written only by outbox relays (kn-identity's for `j.`, core's
-      for `pat.` with the PAT slice); kn-edge only watches it (`watch_with_history`).
+      86400 s, plus a 120 s margin; fixed in code, not a setting), `max_bytes` and `max_msgs` -1,
+      discard `new`, duplicate window 2 min. Each marker's `Nats-TTL` is its token's `exp` +
+      120 s − now, in whole seconds and at least 1 (spec p1/09b finding 3). Written only by
+      outbox relays (kn-identity's own relay for `j.`, core's for `pat.` with the PAT slice); kn-edge
+      only watches it (`watch_with_history`). The `kv` family (spec p1/05 → Event families
+      contract): the value is the marker itself, no envelope; partition key
+      (`KN_REVOCATIONS`, key).
     parameters:
       key:
-        description: '`j.<jti>` (an access token, slice p1/09b) or `pat.<sha256>` (a PAT, the PAT slice, Phase 2). Any other family is ignored by the edge.'
+        description: 'The key grammar of `schemas/internal/revocation-marker.v1.schema.json#/$defs/key`: `j.<jti>` (an access token, slice p1/09b; `<jti>` a UUID, lower-case hyphenated) or `pat.<sha256>` (a PAT, 64 lower-case hex digits, the PAT slice, Phase 2). Any other family is ignored by the edge.'
     messages:
       revocationMarker:
         $ref: '#/components/messages/revocationMarker'
@@ -121,6 +125,18 @@ operations:
     channel:
       $ref: '#/channels/cacheInvalidated'
     description: kn-core's outbox relay.
+  publishRevocationMarker:
+    action: send
+    channel:
+      $ref: '#/channels/revocationMarker'
+    description: |
+      kn-identity's own outbox relay (spec p1/09b → kn-identity's outbox): kn-outbox's `Relay`
+      over the outbox tables in schema `identity`, publishing on kn-identity's NATS connection.
+      The revoke procedure enqueues one row per live access token of each revoked grant, in the
+      revoking `TenantTx` (a tenant event: `X-Tenant-Id` is the grant's tenant), so a rolled-back
+      revocation publishes nothing. kn-identity's NATS permissions allow it to publish only
+      `$KV.KN_REVOCATIONS.j.>` besides its own KV buckets: a missing bucket or permission stalls
+      only this relay, never core's. Core's relay publishes the `pat.` markers of Phase 2.
 components:
   messageTraits:
     outbox:
@@ -180,5 +196,24 @@ components:
     revocationMarker:
       name: revocationMarker
       title: KN_REVOCATIONS marker
+      headers:
+        description: The outbox headers (spec p1/05 → Headers contract, `kv` family) and `Nats-TTL`.
+        allOf:
+          - $ref: '#/components/messageTraits/outbox/headers'
+          - type: object
+            required: [X-Tenant-Id, Nats-TTL]
+            properties:
+              Nats-Msg-Id:
+                type: string
+                format: uuid
+                description: For the `kv` family, a UUIDv7 made at enqueue (the value has no envelope).
+              X-Tenant-Id:
+                type: string
+                format: uuid
+                description: The revoking transaction's tenant (the outbox row's tenant).
+              Nats-TTL:
+                type: string
+                pattern: '^[1-9][0-9]*s$'
+                description: The marker's own TTL, `<n>s` with n = max(1, ceil(exp + 120 s − now)) whole seconds, where `exp` is the access token's expiry and `now` the revoking transaction's database `now()`. Never `0s` or negative, which the server refuses.
       payload:
         $ref: '../schemas/internal/revocation-marker.v1.schema.json'
