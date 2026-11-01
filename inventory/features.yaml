@@ -279,7 +279,6 @@
   notes: |
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
     finding: `/map-settings` has no setup-hub entry; it is reachable only by URL or the search modal.
-    planned: ui/ — map-provider settings page saves and reloads
 
 - id: core.settings.platform-properties
   name: "Platform configuration properties (application.yml, env)"
@@ -1387,7 +1386,6 @@
   docs: []
   tests: []
   notes: |
-    planned: platform/ — end-to-end flow run on a cron schedule
     planned: slice p3
 
 - id: core.flows.webhook-triggers
@@ -1428,7 +1426,6 @@
   tests: []
   notes: |
     External publishers use `kelta.trigger.<tenantId>.<topic>`; keep the subject (black-box rule 2).
-    planned: platform/ — end-to-end flow run started by an event-topic trigger
     planned: slice p3
 
 - id: core.flows.member-launchable
@@ -1446,7 +1443,6 @@
   tests: []
   notes: |
     SCREEN flows (or `trigger_config.memberLaunchable`) may be started by members without MANAGE_WORKFLOWS.
-    planned: platform/ — end-to-end flow run launched by a portal member
 
 - id: core.flows.wait-resume
   name: "Wait states and durable resume"
@@ -1562,7 +1558,6 @@
   tests: []
   notes: |
     Publishes `kelta.event.<tenantId>.<topic>` outside `kelta.trigger.>` so flows cannot loop; custom topics join the `event-types` catalog.
-    planned: platform/ — end-to-end flow run publishes to an external event topic
 
 - id: core.flows.sql-query
   name: "SQL query action"
@@ -1579,7 +1574,6 @@
   tests: []
   notes: |
     Registered only conditionally in IntegrationModule (the extractor does not capture the condition).
-    planned: platform/ — end-to-end flow run with the SQL query action, tenant-scoped
     planned: slice p3
 
 - id: core.flows.retired-actions
@@ -1752,8 +1746,7 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: 0 }
   docs: []
   tests: []
-  notes: |
-    planned: platform/ — script trigger fires on its event
+  notes: ""
 
 - id: core.scripts.record-scripts
   name: "Record-event scripts and client layout rules"
@@ -1773,7 +1766,6 @@
   tests: []
   notes: |
     Security — RecordScriptHook is the enforced server gate.
-    planned: platform/ — record-event script runs on save
 
 - id: core.scripts.invoke-script-action
   name: "Invoke-script flow action"
@@ -1788,8 +1780,7 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: platform/ — end-to-end flow run with the invoke-script action
+  notes: ""
 
 - id: core.events.record-change-events
   name: "Record change events"
@@ -2299,8 +2290,7 @@
     - ".claude/docs/specs/_archive/app-platform/1-conditional-visibility.md"
     - ".claude/docs/specs/_archive/unified-record/6-client-event-rules.md"
   tests: []
-  notes: |
-    planned: ui/ — conditional layout rule hides and shows a section
+  notes: ""
 
 - id: core.ui-meta.list-views
   name: "Saved list views (shared)"
@@ -2569,7 +2559,6 @@
     ES256 assertions with body_sha256 + htm/htu; security path (never auto-merge).
     A flow step's actor carries `act.source` (initiator, run-as, owner fallback; kelta#2135).
     The JAR signing-key endpoints and `tenant_module_signing_key` went with the JAR path (slice 9g, kelta#2128/#2134); see `core.modules.jar-runtime`.
-    planned: modules/ — a stub external module verifies the platform's ES256 assertion against the JWKS
     planned: slice p4
 
 - id: core.modules.invocation
@@ -3534,7 +3523,6 @@
   tests: []
   notes: |
     `EMAIL_ALERT transactional:false` checks suppression and sends List-Unsubscribe; plain `queueEmail` does not.
-    planned: platform/ — suppression list and one-click unsubscribe
     planned: slice p5
 
 - id: notify.ses-feedback
@@ -3552,7 +3540,6 @@
   docs: []
   tests: []
   notes: |
-    planned: platform/ — SES bounce and complaint webhook suppresses the address (stub SNS signer)
     planned: platform/ @contract — a signed SES bounce posted to the webhook URL suppresses the address
 
 - id: notify.email-alert-action
@@ -3735,7 +3722,6 @@
   notes: |
     finding: zero e2e coverage of AI (ROADMAP gap list); acceptance needs a stub Anthropic server.
     finding: kelta-ai keeps its own Flyway migrations (ai_agent, ai_conversation, ai_message, ai_token_usage, ai_config, ai_agent_execution); the tables extractor reads only kelta-worker's, so these 6 tables are missing from sources/tables.json.
-    planned: modules/ — AI against the stub Anthropic server: SSE chat stream, history, length guard
 
 - id: ai.config
   name: "AI settings (model, enablement)"
@@ -3755,7 +3741,6 @@
   tests: []
   notes: |
     finding: `/ai-settings` has no setup-hub entry.
-    planned: modules/ — AI settings read/write and enablement gate, stub Anthropic server
 
 - id: ai.usage
   name: "AI token usage ledger"
@@ -3773,7 +3758,6 @@
   tests: []
   notes: |
     Reads `aiTokensPerMonth` / `aiEnabled` quotas.
-    planned: modules/ — token usage ledger after stub Anthropic calls
 
 - id: ai.proposals
   name: "AI proposals and AI page generation"
@@ -3791,7 +3775,6 @@
   tests: []
   notes: |
     finding: the widget allow-list is duplicated between the UI and `ProposalService.ALLOWED_WIDGET_TYPES`. Page generation creates unpublished drafts only.
-    planned: modules/ — AI proposals and page generation against the stub Anthropic server, apply and reject
 
 - id: ai.agents
   name: "Governed AI agents"
@@ -3818,7 +3801,6 @@
   tests: []
   notes: |
     Bounded tool-use runtime, audited executions, PII masking of tool results; becomes the `AI_AGENT` flow tool too.
-    planned: modules/ — AI against the stub Anthropic server: agent CRUD, governed run, tool allow-list
 
 - id: ai.flow-generation
   name: "AI flow generation"
@@ -3833,8 +3815,7 @@
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — AI flow generation against the stub Anthropic server returns a valid flow definition
+  notes: ""
 
 - id: ai.semantic-search
   name: "Semantic search / RAG over VECTOR fields"
@@ -3852,7 +3833,6 @@
   tests: []
   notes: |
     Embeddings move to kn-ai (local fastembed default); VECTOR stays a core storage type. Prod Postgres needs pgvector.
-    planned: modules/ — semantic search over a VECTOR field with stub embeddings
 
 - id: mcp.transport
   name: "MCP server endpoints and sessions"
@@ -3968,7 +3948,6 @@
   docs: []
   tests: []
   notes: |
-    planned: modules/ — MCP client: flow tools
     planned: slice p5
 
 - id: mcp.admin-package-tools
@@ -4006,8 +3985,7 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — MCP client: API spec import and materialize tools
+  notes: ""
 
 - id: mcp.user-record-tools
   name: "MCP user tools: records and schema"
@@ -4053,7 +4031,6 @@
   docs: []
   tests: []
   notes: |
-    planned: modules/ — MCP client: flow, approval and notification tools
     planned: slice p5
 
 - id: mcp.user-search-tools
@@ -4071,7 +4048,6 @@
   docs: []
   tests: []
   notes: |
-    planned: modules/ — MCP client: full-text and semantic search tools
     planned: slice p5
 
 - id: mcp.resources
@@ -4090,7 +4066,6 @@
   tests: []
   notes: |
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
-    planned: modules/ — MCP client: resources list and read
     planned: slice p5
 
 - id: observability.request-log
@@ -4276,8 +4251,7 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: platform/ — browser trace ingest proxy forwards OTLP to a stub collector and refuses oversize
+  notes: ""
 
 - id: observability.legacy-redirects
   name: "Legacy monitoring URL redirects"
@@ -4301,7 +4275,6 @@
   tests: []
   notes: |
     Seed as `ui-routes` rows of kind redirect so old links keep working (black-box rule 2).
-    planned: ui/ — legacy monitoring URLs redirect to the current pages
 
 - id: observability.platform-telemetry
   name: "Platform telemetry (traces, metrics, tenant-tagged spans)"
@@ -4525,7 +4498,6 @@
   tests: []
   notes: |
     finding: reminder offset is not configurable per tenant.
-    planned: modules/ — telehealth: appointment reminder sweep sends via Mailpit
     planned: slice p6
 
 - id: telehealth.video
@@ -4562,7 +4534,6 @@
   tests: []
   notes: |
     TURN-TLS is the patient-network release gate; recording egress not started. Acceptance needs LiveKit dev.
-    planned: modules/ — telehealth against LiveKit dev: token, webhook, consent
     planned: slice p6
 
 - id: telehealth.archival
@@ -4598,7 +4569,6 @@
   tests: []
   notes: |
     Purge is dry-run by default and destructive when armed; arm only after backup sign-off.
-    planned: modules/ — telehealth: archival, legal hold and retention purge
 
 - id: alerting.watch-model
   name: "Watch targets, watches and alert dedupe model"
@@ -4648,7 +4618,6 @@
   tests: []
   notes: |
     Foreign id → 404. Security — not auto-merged.
-    planned: modules/ — alerting: member watch CRUD is self-scoped (portal member A cannot read B's watches)
     planned: slice p6
 
 - id: alerting.availability-matcher
@@ -4672,7 +4641,6 @@
   tests: []
   notes: |
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
-    planned: modules/ — alerting: injected availability event fans out to matching member watches
     planned: modules/ @contract — a poller-shaped JSON body published on `kelta.availability.event.<tenant>.<source>` is accepted and fans out to matching watches
 
 - id: alerting.alert-latency
@@ -4689,8 +4657,7 @@
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — alerting: latency metric after an injected availability event
+  notes: ""
 
 - id: alerting.synthetic-events
   name: "Synthetic availability event injector (admin)"
@@ -4705,8 +4672,7 @@
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — alerting: admin synthetic event injector, admin-only
+  notes: ""
 
 - id: alerting.wins
   name: "Win tracking and live ticker"
@@ -4856,8 +4822,7 @@
   usage: { requests30d: 1, tenantsUsing: 2, rowCount: 124 }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — support: SLA sweep escalates an overdue conversation
+  notes: ""
 
 - id: support.auto-reply
   name: "Reply templates and auto-reply policy"
@@ -4878,7 +4843,6 @@
   tests: []
   notes: |
     Shadow mode on by default; live auto-send needs shadow-mode=false and per-mailbox autoReplyEnabled. finding: no template-authoring UI.
-    planned: modules/ — support: reply template matches and auto-reply in shadow mode
 
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"
@@ -4934,7 +4898,6 @@
   tests: []
   notes: |
     Public HMAC-signed links; URLs are a black-box contract (links in sent mail).
-    planned: modules/ — campaigns: open/click tracking redirect and one-click unsubscribe
 
 - id: campaigns.suppressions
   name: "Campaign suppression list admin"
@@ -4951,8 +4914,7 @@
   usage: { requests30d: 5, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — campaigns: suppression list admin CRUD
+  notes: ""
 
 - id: analytics.reports
   name: "Reports: define, run, export (CSV/PDF)"
@@ -5054,7 +5016,6 @@
   docs: []
   tests: []
   notes: |
-    planned: platform/ — embedded-analytics guest token and dashboard list against a stubbed Superset (the controllers are not registered without one)
     planned: slice p6
 
 - id: analytics.capture
@@ -5095,7 +5056,6 @@
   tests: []
   notes: |
     finding: no test asserts PDF output today.
-    planned: platform/ — report PDF export returns a PDF
 
 - id: scim.users
   name: "SCIM 2.0 Users"
@@ -5207,8 +5167,7 @@
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: modules/ — environments: snapshot, diff and test
+  notes: ""
 
 - id: environments.promotions
   name: "Four-eyes metadata promotion"
@@ -5345,7 +5304,6 @@
   tests: []
   notes: |
     UI over bulk jobs; no owned endpoint.
-    planned: ui/ — mass edit from a list updates the selected records
 
 - id: external-data.api-specs
   name: "API spec library (import, validate, browse operations)"
@@ -5409,7 +5367,6 @@
   tests: []
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
-    planned: platform/ — call-API flow action against WireMock, idempotent on retry
 
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"
@@ -5603,7 +5560,6 @@
   tests: []
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
-    planned: ui/ — record activity timeline shows a field change
     planned: slice p2
 
 - id: shell.offline-sync
@@ -5623,7 +5579,6 @@
   tests: []
   notes: |
     finding: no Playwright offline e2e; offline list reads are best-effort.
-    planned: ui/ — offline edit syncs from the outbox on reconnect
 
 - id: shell.pwa-native
   name: "PWA and native (Capacitor) shell"
@@ -5843,7 +5798,6 @@
   tests: []
   notes: |
     finding: no CLI smoke test covers the 13 flow commands.
-    planned: ui/ — extend the copied `admin/cli-smoke.spec.ts`: flow list, run, status
     planned: slice p5
 
 - id: cli.record-commands
@@ -5904,7 +5858,6 @@
   tests: []
   notes: |
     finding: no CLI smoke test covers users/token/limits/tenants/audit commands.
-    planned: ui/ — extend the copied `admin/cli-smoke.spec.ts`: users, tokens, limits, tenants, audit, notifications
     planned: slice p5
 
 - id: cli.metadata-commands

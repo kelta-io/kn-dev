@@ -478,16 +478,14 @@ Rows that state why they cannot be tested black-box (4):
 
 ## Reference suites
 
-kn-acceptance tests without `@contract` describe today's Kelta. 45 port/change rows with no test yet name the suite that will describe them (`planned: <suite>/ — …`):
+kn-acceptance tests without `@contract` describe today's Kelta. 26 port/change rows with no test yet name the suite that will describe them (`planned: <suite>/ — …`):
 
 | Suite | Rows |
 |---|---:|
 | `api/` | 6 |
 | `authz/` | 3 |
 | `identity/` | 11 |
-| `platform/` | 12 |
-| `modules/` | 9 |
-| `ui/` | 4 |
+| `platform/` | 6 |
 
 ### Endpoints with no UI route and no test
 
