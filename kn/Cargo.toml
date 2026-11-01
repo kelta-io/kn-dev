@@ -28,10 +28,16 @@ clap = { version = "4.6", default-features = false, features = ["derive", "error
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
 kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.10.0" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
+# kn-identity is pinned by the commit of kelta-io/kn-identity#1 until its first tag (v0.1.0).
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "418a20c1d3ec2113c8fb16b9cb5dfbb0ecd816e9" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "418a20c1d3ec2113c8fb16b9cb5dfbb0ecd816e9" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
+url = "2.5"
 
 [dev-dependencies]
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1", features = ["testing"] }
+# The test signing keys of JWK_SET.
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "418a20c1d3ec2113c8fb16b9cb5dfbb0ecd816e9", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1", features = ["testing"] }
 # The test signer of Kn-Assertion: a public key for KN_ASSERTION_PUBLIC_KEYS.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1", features = ["testing"] }
@@ -42,3 +48,14 @@ serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
 # Held below 1.54 for Pingora, like every kn crate.
 tokio = { version = ">=1.48, <1.54", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+# kn-identity's password hashing at full speed in test builds too (as in kn-identity's workspace):
+# an unoptimized argon2id takes seconds per hash.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.bcrypt]
+opt-level = 3
+[profile.dev.package.blowfish]
+opt-level = 3

@@ -1,5 +1,6 @@
-//! The `kn` command line: `serve` (the default) and `migrate`, as in every split binary, and the
-//! core's operator commands `outbox dead` and `streams sync`.
+//! The `kn` command line: `serve` (the default) and `migrate`, as in every split binary, the
+//! core's operator commands `outbox dead` and `streams sync`, and kn-identity's one-shot commands
+//! `bootstrap` and `identity-client-secret` ([`crate::identity_commands`]).
 //!
 //! The operator commands are kn-core's own clap types and runners (`kn_core::cli`), embedded
 //! here, not copies: `kn outbox dead …` and `kn streams sync` take the same arguments, read the
@@ -9,6 +10,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use kn_core::cli::{OutboxCommand, StreamsCommand};
+
+use crate::identity_commands::IdentityCommand;
 
 /// Kelta Next, every service in one process.
 #[derive(Debug, Parser)]
@@ -20,7 +23,7 @@ pub struct Cli {
 }
 
 /// A `kn` subcommand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum Command {
     /// Serve every service on SERVER_PORT until SIGTERM (the default).
     Serve,
@@ -38,20 +41,24 @@ pub enum Command {
         #[command(subcommand)]
         command: StreamsCommand,
     },
+    /// kn-identity's `bootstrap` and `identity-client-secret`.
+    #[command(flatten)]
+    Identity(IdentityCommand),
 }
 
 impl Cli {
     /// The subcommand to run.
     pub fn command(&self) -> Command {
-        self.command.unwrap_or(Command::Serve)
+        self.command.clone().unwrap_or(Command::Serve)
     }
 }
 
 /// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
-/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, `migrate` only
-/// the `DATABASE_*` and `NATS_*` values (spec p1/02, C15; spec p1/05), `outbox dead` only the
-/// `DATABASE_*` values and `streams sync` the `NATS_*` and `DATABASE_*` values (it reads the
-/// stream settings, spec p1/04).
+/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap and kn-identity's
+/// values ([`crate::read_config`]), `migrate` only the `DATABASE_*` and `NATS_*` values (spec
+/// p1/02, C15; spec p1/05), `outbox dead` only the `DATABASE_*` values, `streams sync` the
+/// `NATS_*` and `DATABASE_*` values (it reads the stream settings, spec p1/04), and the identity
+/// commands theirs (spec p1/09a).
 pub fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -63,15 +70,16 @@ pub fn main() -> ExitCode {
     };
     match cli.command() {
         Command::Serve => {
-            let bootstrap = match kn_service::read_bootstrap() {
-                Ok(bootstrap) => bootstrap,
+            let (bootstrap, identity) = match crate::read_config() {
+                Ok(config) => config,
                 Err(code) => return code,
             };
-            kn_service::serve(crate::BUILD, &bootstrap, crate::services)
+            kn_service::serve(crate::BUILD, &bootstrap, |b| crate::services(b, &identity))
         }
         Command::Migrate => crate::migrate(),
         Command::Outbox { command } => kn_core::cli::outbox(command),
         Command::Streams { command } => kn_core::cli::streams(crate::BUILD.name, command),
+        Command::Identity(command) => command.run(),
     }
 }
 

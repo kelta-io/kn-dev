@@ -1,0 +1,5 @@
+# Security paths of kn-dev (CLAUDE.md rule 10): a PR that touches one needs Craig's review and is
+# never auto-merged. Every other kn-dev path has no owner here.
+#
+# kn bootstrap and kn identity-client-secret (spec p1/09a finding 9): owned like kn-identity.
+/kn/src/identity_commands.rs @cklinker
