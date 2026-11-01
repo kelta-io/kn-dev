@@ -1,6 +1,6 @@
 # P1.09b — Identity sessions: refresh rotation, sign-out and revocation, password change
 
-> **Status:** 🔵 Building (2026-11-01). The service is in the open security PR kelta-io/kn-identity#7 (Craig's review); everything it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`). Then `kn` moves to kn-identity `v0.2.0` (§9 → Follow-ups). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** ✅ Built (2026-11-01). kelta-io/kn-identity#7 merged after Craig's review (8ea0a23, tagged `v0.2.0`); every PR it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`), kelta-io/kn-acceptance#18. `kn`'s move to kn-identity `v0.2.0` is the follow-up in §9. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It builds on spec 09a as reviewed (#42, 🟡 Spec reviewed) and carries spec 06's
 > review decisions that bind 09b (R17, findings 1 and 23). Where this spec changes 09a or another
@@ -1400,15 +1400,19 @@ What was built:
   "a tenant may only shorten" (finding 19).
 - kelta-io/kn-identity#5 (merged after Craig's review: the conformance seed test holds on both
   cores) and #6 (merged, pin-only; tagged `v0.1.2`: kn-sdk-rust `v0.11.3`, kn-core `v0.14.1`).
-- kelta-io/kn-identity#7 (**open, security; Craig's review**): the slice. Refresh grant and
+- kelta-io/kn-identity#7 (merged after Craig's review, 8ea0a23, tagged `v0.2.0`): the slice. Refresh grant and
   cookie, revocation endpoint, the revoke procedure, kn-identity's outbox (`0002`) and relay,
   browser-session idle and touch, end-session, the status sweeps and the consumer
   `kn-identity-tenant-sweep`, self-service and forced password change with
   `KN_IDENTITY_TICKETS`, direct login's `credentials_expired`, the counters, the docs, the ASVS
-  rows and the two conformance plans. Version `0.2.0`; tag `v0.2.0` after merge.
-- kelta-io/kn-acceptance#18: the drafts of `acceptance-drafts/p1-09b/` ported and gated on `KN_SLICES`
-  listing `09b`; the `@contract` cases pass on today's Kelta (two fresh runs, 99/99 each). The
-  Kelta Next suites run once `kn` serves kn-identity `v0.2.0`.
+  rows and the two conformance plans.
+- kelta-io/kn-acceptance#18 (merged, 1df1eeb): the drafts of `acceptance-drafts/p1-09b/` ported
+  and gated on `KN_SLICES` listing `09b`. The `@contract` suite passes on today's Kelta (fresh
+  stacks: 99/99 twice, then 109/110 twice after slice 10's cases joined; the one skip is slice
+  10's `an expired token is 401` without `EXPIRED_TOKEN`), with all nine `oidc-sessions` cases.
+  Today's Kelta answers a refresh with an unknown client `401` with an empty body, so those
+  `@contract` cases assert the status only; `invalid_client` is checked on Kelta Next. The Kelta
+  Next suites run once `kn` serves kn-identity `v0.2.0`.
 
 Where the build differs from the text above:
 
@@ -1456,7 +1460,6 @@ Where the build differs from the text above:
 
 Follow-ups:
 
-- Craig reviews kelta-io/kn-identity#7; tag `v0.2.0` after merge.
 - kn-dev: `kn` on kn-identity `v0.2.0` with `kn::tests::missing_revocations_bucket_is_not_ready`
   and `kn::tests::identity_markers_are_relayed` (C10, C18); the dev and test stacks give first
   access by claim link instead of a bootstrap password (X10), and `CLAUDE.md` → Dev stack names
