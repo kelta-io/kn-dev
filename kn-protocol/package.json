@@ -1,0 +1,19 @@
+{
+  "name": "kn-protocol",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Kelta Next contracts: validation tooling only. The contracts themselves are the YAML and JSON files.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "check": "npm run validate"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "yaml": "2.9.1"
+  }
+}

@@ -6,7 +6,23 @@ OpenAPI or JSON Schema before any code exists. Rust and TypeScript types are gen
 Plan: [`kn-dev/ROADMAP.md`](https://github.com/kelta-io/kn-dev/blob/main/ROADMAP.md), sections
 "Module protocol v2" and "Repos".
 
-## Contents (planned)
+## Contents
+
+Built so far:
+
+| Path | What |
+|---|---|
+| `schemas/events/platform-event.v1.schema.json` | The Kelta Next event envelope `PlatformEvent<T>` (spec p1/05): key order, UUIDv7 `eventId`, `tenantId` null only on a platform event, `userId` a UUID or null |
+| `schemas/events/record-changed.v1.schema.json` | `record.created` / `.updated` / `.deleted` payload, slim form included |
+| `schemas/events/config-changed.v1.schema.json` | `kn.config.changed` payload (spec p1/03 item 6): ids only |
+| `schemas/events/cache-invalidated.v1.schema.json` | `kn.cache.invalidated` payload |
+| `schemas/events/event-types.v1.yaml` | The event-types catalog: each `eventType`, its payload schema, subject, stream and golden examples (`schemas/events/examples/`, one line each, as producers write them) |
+| `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees. None is public |
+
+`npm ci && npm run check` validates every schema, its embedded examples, the catalog and its
+golden files (`scripts/validate.mjs`); CI runs it on `kn-runner`.
+
+Planned:
 
 | Path | What |
 |---|---|

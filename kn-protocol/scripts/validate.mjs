@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// Validates every JSON Schema contract in this repo:
+//
+//   1. every *.schema.json compiles (JSON Schema 2020-12, ajv strict mode) and has an $id;
+//   2. every `examples` entry inside a schema validates against that schema;
+//   3. schemas/events/event-types.v1.yaml validates against its schema, names payload schemas
+//      that exist, and each example file it names validates against the envelope and its
+//      payload schema, with the envelope's keys in the contract's order and the eventType
+//      the catalog entry names;
+//   4. every relative file $ref in asyncapi/*.yaml points at a file that exists.
+
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
+import { join, relative, dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import Ajv2020 from 'ajv/dist/2020.js'
+import addFormats from 'ajv-formats'
+import YAML from 'yaml'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const failures = []
+const counts = { schemas: 0, examples: 0, catalogEntries: 0, asyncapiRefs: 0 }
+const fail = (where, message) => failures.push(`${where}: ${message}`)
+const rel = (p) => relative(root, p)
+const readData = (p) => (p.endsWith('.json') ? JSON.parse(readFileSync(p, 'utf8')) : YAML.parse(readFileSync(p, 'utf8')))
+
+function walk(dir, predicate, out = []) {
+  if (!existsSync(dir)) return out
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name.startsWith('.')) continue
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) walk(p, predicate, out)
+    else if (predicate(p)) out.push(p)
+  }
+  return out
+}
+
+const ajv = new Ajv2020({ allErrors: true, strict: true, strictTypes: false, strictRequired: false })
+addFormats(ajv)
+const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')
+
+// 1 + 2.
+const schemaFiles = walk(join(root, 'schemas'), (p) => p.endsWith('.schema.json'))
+const byFile = new Map()
+for (const file of schemaFiles) {
+  const schema = readData(file)
+  if (!schema.$id) {
+    fail(rel(file), 'a schema needs an $id')
+    continue
+  }
+  ajv.addSchema(schema)
+  byFile.set(file, schema)
+}
+for (const [file, schema] of byFile) {
+  let validate
+  try {
+    validate = ajv.getSchema(schema.$id)
+    counts.schemas++
+  } catch (e) {
+    fail(rel(file), `does not compile: ${e.message}`)
+    continue
+  }
+  for (const [i, example] of (schema.examples ?? []).entries()) {
+    counts.examples++
+    if (!validate(example)) fail(`${rel(file)} examples[${i}]`, formatErrors(validate.errors))
+  }
+}
+
+// 3.
+const eventsDir = join(root, 'schemas/events')
+const envelopeFile = join(eventsDir, 'platform-event.v1.schema.json')
+const envelope = byFile.get(envelopeFile)
+const envelopeKeys = ['eventId', 'eventType', 'tenantId', 'correlationId', 'userId', 'timestamp', 'payload']
+const catalogFile = join(eventsDir, 'event-types.v1.yaml')
+const catalog = readData(catalogFile)
+const catalogSchema = byFile.get(join(eventsDir, 'event-types.v1.schema.json'))
+const checkCatalog = ajv.getSchema(catalogSchema.$id)
+if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.errors))
+const validateEnvelope = ajv.getSchema(envelope.$id)
+const seen = new Set()
+for (const entry of catalog.eventTypes ?? []) {
+  const where = `${rel(catalogFile)} ${entry.eventType}`
+  counts.catalogEntries++
+  if (seen.has(entry.eventType)) fail(where, 'listed twice')
+  seen.add(entry.eventType)
+  const payloadSchema = byFile.get(join(eventsDir, entry.payload))
+  if (!payloadSchema) {
+    fail(where, `payload schema ${entry.payload} does not exist`)
+    continue
+  }
+  const validatePayload = ajv.getSchema(payloadSchema.$id)
+  for (const name of entry.examples ?? []) {
+    const file = join(eventsDir, name)
+    if (!existsSync(file)) {
+      fail(where, `example ${name} does not exist`)
+      continue
+    }
+    const text = readFileSync(file, 'utf8')
+    const event = JSON.parse(text)
+    counts.examples++
+    if (!validateEnvelope(event)) fail(rel(file), `envelope: ${formatErrors(validateEnvelope.errors)}`)
+    if (!validatePayload(event.payload)) fail(rel(file), `payload: ${formatErrors(validatePayload.errors)}`)
+    if (event.eventType !== entry.eventType) fail(rel(file), `eventType ${event.eventType}, catalog says ${entry.eventType}`)
+    if (JSON.stringify(Object.keys(event)) !== JSON.stringify(envelopeKeys)) {
+      fail(rel(file), `envelope keys out of order: ${Object.keys(event).join(', ')}`)
+    }
+    if (text !== `${JSON.stringify(event)}\n`) fail(rel(file), 'a golden example is one line of compact JSON, as producers write it')
+  }
+}
+
+// 4.
+for (const file of walk(join(root, 'asyncapi'), (p) => p.endsWith('.yaml'))) {
+  const refs = []
+  const collect = (node) => {
+    if (Array.isArray(node)) node.forEach(collect)
+    else if (node && typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        if (k === '$ref' && typeof v === 'string' && !v.startsWith('#')) refs.push(v)
+        else collect(v)
+      }
+    }
+  }
+  collect(readData(file))
+  for (const ref of refs) {
+    counts.asyncapiRefs++
+    const target = resolve(dirname(file), ref.split('#')[0])
+    if (!existsSync(target)) fail(rel(file), `$ref ${ref} does not exist`)
+  }
+}
+
+if (failures.length > 0) {
+  for (const f of failures) console.error(`FAIL ${f}`)
+  process.exit(1)
+}
+console.log(
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs`,
+)

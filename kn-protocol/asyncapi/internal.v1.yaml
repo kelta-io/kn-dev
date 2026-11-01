@@ -1,0 +1,163 @@
+# Kelta Next internal NATS contract (spec p1/05 §7, Q32). Only Kelta processes publish or
+# subscribe to these subjects; none is part of the external contract (ROADMAP → Guiding rule 1).
+# The realtime record-change events kn-edge sends to clients are contract (`edge.realtime`);
+# the subject they are read from is not. The one public NATS subject, `kelta.availability.event.>`,
+# goes into asyncapi/public.v1.yaml with kn-alerting (Phase 6).
+#
+# Later slices add their channels here: `kelta.trigger.>` and `kelta.event.>` (Phase 3 flows),
+# KV bucket streams (slice 09b).
+asyncapi: 3.0.0
+info:
+  title: Kelta Next internal events
+  version: 1.0.0
+  description: |
+    Every message below is written to the transactional outbox in the transaction of the write
+    that caused it and relayed to JetStream after commit (spec p1/05 → Outbox contract).
+
+    Delivery guarantees:
+
+    - **Exactly once in the stream.** An event exists if and only if its write committed. The
+      relay sets `Nats-Msg-Id` to the `eventId`; every stream that takes outbox messages has a
+      duplicate window of 2 minutes (or its max age, if shorter), so a re-publish after a relay
+      crash between ack and delete is dropped by the server.
+    - **Per-key order.** Messages with one partition key reach their stream in commit order. The
+      key is (tenant, collection, recordId) for record and tenant config events, (resource,
+      recordId) for platform config events, (cache, key) for invalidations. Nothing is promised
+      across keys.
+    - **At least once to a consumer.** Consumers de-duplicate by `eventId`; a state-applying
+      consumer drops an event whose `Kelta-Outbox-Seq` is lower than one it already applied for
+      the same record (`kn_nats::StaleFilter`).
+
+    Headers on every outbox message:
+
+    | Header | Value | On |
+    |---|---|---|
+    | `Nats-Msg-Id` | the `eventId` | every message |
+    | `X-Tenant-Id` | the outbox row's tenant | every tenant event; absent on a platform event |
+    | `Kelta-Outbox-Seq` | the outbox row's `seq`, decimal | every message. Compare two values for the same record only: it increases with commit order per record |
+    | `traceparent`, `tracestate` | W3C trace context of the writing request | when a trace is active |
+
+    Tenant check: a consumer accepts an envelope message only when `X-Tenant-Id` equals the
+    envelope `tenantId`, or when both are absent on a channel that takes platform events.
+    Anything else is acknowledged, discarded and counted.
+defaultContentType: application/json
+channels:
+  recordChanged:
+    address: kelta.record.changed.{tenantId}.{collectionName}
+    description: Record create, update and delete, one per committed write through the write pipeline. Stream `KELTA_RECORDS` (24 h, duplicate window 2 min). Tenant events only. Name kept from today's Kelta; internal.
+    parameters:
+      tenantId:
+        description: The writing transaction's tenant.
+      collectionName:
+        description: The collection's `name`.
+    messages:
+      recordChanged:
+        $ref: '#/components/messages/recordChanged'
+  configChangedTenant:
+    address: kn.config.{collection}.changed.{tenantId}
+    description: One per committed write to a tenant's `config` collection row. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
+    parameters:
+      collection:
+        description: The collection name.
+      tenantId:
+        description: The tenant whose row changed.
+    messages:
+      configChanged:
+        $ref: '#/components/messages/configChanged'
+  configChangedPlatform:
+    address: kn.config.{resource}.changed
+    description: One per committed change to a platform resource (a platform table spec p1/03 declares). Stream `KN_CONFIG`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`.
+    parameters:
+      resource:
+        description: The platform resource name (for example `tiers` for the table `tier`).
+    messages:
+      configChanged:
+        $ref: '#/components/messages/configChanged'
+  cacheInvalidated:
+    address: kn.inval.{cache}.{key}
+    description: Drop one cache entry on every process that holds it. Stream `KN_INVAL` (5 min, 2 min). Tenant or platform events.
+    parameters:
+      cache:
+        description: The cache name.
+      key:
+        description: The entry key.
+    messages:
+      cacheInvalidated:
+        $ref: '#/components/messages/cacheInvalidated'
+operations:
+  publishRecordChanged:
+    action: send
+    channel:
+      $ref: '#/channels/recordChanged'
+    description: kn-core's outbox relay. Emitted only by the write pipeline (spec p1/05 C5).
+  publishConfigChangedTenant:
+    action: send
+    channel:
+      $ref: '#/channels/configChangedTenant'
+    description: kn-core's outbox relay.
+  publishConfigChangedPlatform:
+    action: send
+    channel:
+      $ref: '#/channels/configChangedPlatform'
+    description: kn-core's outbox relay.
+  publishCacheInvalidated:
+    action: send
+    channel:
+      $ref: '#/channels/cacheInvalidated'
+    description: kn-core's outbox relay.
+components:
+  messageTraits:
+    outbox:
+      headers:
+        type: object
+        required: [Nats-Msg-Id, Kelta-Outbox-Seq]
+        properties:
+          Nats-Msg-Id:
+            type: string
+            description: The envelope `eventId`.
+          X-Tenant-Id:
+            type: string
+            format: uuid
+            description: The envelope `tenantId`; absent on a platform event.
+          Kelta-Outbox-Seq:
+            type: string
+            pattern: '^[0-9]+$'
+            description: Internal. Increases with commit order for one record; compare two values for the same record only.
+          traceparent:
+            type: string
+          tracestate:
+            type: string
+  messages:
+    recordChanged:
+      name: recordChanged
+      title: record.created, record.updated, record.deleted
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/record-changed.v1.schema.json'
+    configChanged:
+      name: configChanged
+      title: kn.config.changed
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/config-changed.v1.schema.json'
+    cacheInvalidated:
+      name: cacheInvalidated
+      title: kn.cache.invalidated
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/cache-invalidated.v1.schema.json'

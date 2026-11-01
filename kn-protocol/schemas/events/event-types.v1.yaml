@@ -1,0 +1,41 @@
+# The event-types catalog (spec p1/05 §7, spec p1/03 §7): every `eventType` a Kelta Next
+# platform-event.v1 envelope may carry, with its payload schema and where it is published.
+# Checked by scripts/validate.mjs against event-types.v1.schema.json; every example named here
+# validates against the envelope and its payload schema.
+version: 1
+eventTypes:
+  - eventType: record.created
+    payload: record-changed.v1.schema.json
+    subject: kelta.record.changed.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    since: p1/05
+    examples: [examples/record-changed.created.json]
+  - eventType: record.updated
+    payload: record-changed.v1.schema.json
+    subject: kelta.record.changed.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    since: p1/05
+    examples: [examples/record-changed.updated.json, examples/record-changed.omitted.json]
+  - eventType: record.deleted
+    payload: record-changed.v1.schema.json
+    subject: kelta.record.changed.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    since: p1/05
+    examples: [examples/record-changed.deleted.json]
+  - eventType: kn.config.changed
+    payload: config-changed.v1.schema.json
+    subject: kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform)
+    stream: KN_CONFIG
+    scope: tenant-or-platform
+    since: p1/03
+    examples: [examples/config-changed.tenant.json, examples/config-changed.platform.json]
+  - eventType: kn.cache.invalidated
+    payload: cache-invalidated.v1.schema.json
+    subject: kn.inval.<cache>.<key>
+    stream: KN_INVAL
+    scope: tenant-or-platform
+    since: p1/05
+    examples: [examples/cache-invalidated.tenant.json]
