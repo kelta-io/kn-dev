@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-identity"
@@ -22,23 +22,23 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-# kn-sdk-rust v0.8.1 (the Kn-Assertion verifier): the release kn-core v0.10.0 builds on, so
-# kn-core and kn-identity link one kn_service.
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.1" }
-# kn-core v0.11.0 (core-authz: grant_platform_admin and the internal tenancy API; v0.9.0 has
+# kn-sdk-rust v0.11.3: the release kn-core v0.14.1 builds on, so kn-core and kn-identity link
+# one kn_service and one kn_db.
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.3" }
+# kn-core v0.14.1 (core-authz: grant_platform_admin and the internal tenancy API; v0.9.0 has
 # no authz). Only kn-identity-admin links it, and kn-identity's tests (core's schema).
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.11.0" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.11.0" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.11.0" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.11.0" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.11.0" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.11.0" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.14.1" }
 
 kn-identity = { path = "crates/kn-identity" }
 
