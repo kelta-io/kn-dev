@@ -1976,15 +1976,20 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
 
 **Still open.**
 
-- kelta-io/kn-identity#11 waits for Craig's review; then kn-identity is tagged.
-- `kn` (kn-dev, `kn/src/identity_commands.rs` untouched): pin kn-core `v0.18.1`, kn-sdk-rust
+- ~~kelta-io/kn-identity#11 waits for Craig's review; then kn-identity is tagged.~~ Merged after
+  Craig's review; tagged `v0.4.0` with kn-core `v0.19.0` (kelta-io/kn-identity#13, pin-only).
+- ~~`kn` (kn-dev, `kn/src/identity_commands.rs` untouched): pin kn-core `v0.18.1`, kn-sdk-rust
   `v0.11.4` and that kn-identity tag. `kn::read_config` reads `Bootstrap::from_env_with(&[VARS])`
   and `IdentityConfig::from_env` (no `split_vars`); `kn migrate` calls kn-core's `run_with` with
   `&[VARS]` and hands the `CoreSegments` it gets on to `kn_core::migrate::steps`; `kn outbox`
   calls `outbox_with(command, &[VARS], &[kn_identity::store::outbox_schema()])`; `kn streams`
   calls `streams_with`; `kn_core::service` gets `CoreSegments::new(Some(issuer.path()))`. Then
   the operator commands run in the `kn` container too, and `CLAUDE.md` → All-in-one binary and
-  Dev stack drop their notes on kn-sdk-rust `v0.8.1` refusing `KN_IDENTITY_HASH_KEY`.
+  Dev stack drop their notes on kn-sdk-rust `v0.8.1` refusing `KN_IDENTITY_HASH_KEY`.~~ Done
+  in kn-dev (`kn` on kn-core `v0.19.0`, kn-sdk-rust `v0.11.4`, kn-identity `v0.4.0`), with
+  `config_from` reading `Bootstrap::from_vars_with(…, &[VARS])` and `IdentityConfig::from_vars`
+  on the same variables, `kn-migrate` given the issuer base, and a `kn::process` check that
+  `outbox dead` accepts `KN_IDENTITY_HASH_KEY` and still refuses an undeclared `KN_*` name.
 - The test stack: `tools/test-edge`'s image is published, not only built. (The issuer base's
   segment is reserved by core itself since kn-core `v0.18.0`, kelta-io/kn-core#27.)
 - The OIDF job has not run since the claim decision merged (last run before kelta-io/kn-identity#8);

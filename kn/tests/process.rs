@@ -217,7 +217,8 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
 }
 
 /// `kn outbox dead` reads only the `DATABASE_*` values: `list` prints the header of the empty
-/// dead tables (core's and kn-identity's), an unknown id exits `1`, and no `DATABASE_URL` exits `78`.
+/// dead tables (core's and kn-identity's), an unknown id exits `1`, kn-identity's declared `KN_*`
+/// values are accepted while an undeclared one exits `78`, and no `DATABASE_URL` exits `78`.
 #[sqlx::test(migrations = false)]
 async fn outbox_dead_needs_only_database_values(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
@@ -244,6 +245,28 @@ async fn outbox_dead_needs_only_database_values(pool: PgPoolOptions, connect: Pg
     let Output { status, stdout, .. } = dead(&["discard", id]);
     assert_eq!(status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&stdout), format!("no dead row {id}\n"));
+
+    // In the `kn` container, which also holds kn-identity's `KN_*` values (its declared
+    // variables): accepted, while an undeclared `KN_*` name is still refused.
+    let in_kn_container = kn()
+        .args(["outbox", "dead", "list"])
+        .env("DATABASE_URL", &url)
+        .env("KN_IDENTITY_HASH_KEY", HASH_KEY)
+        .output()
+        .unwrap();
+    assert!(
+        in_kn_container.status.success(),
+        "{}\n{}",
+        in_kn_container.status,
+        String::from_utf8_lossy(&in_kn_container.stderr)
+    );
+    let undeclared = kn()
+        .args(["outbox", "dead", "list"])
+        .env("DATABASE_URL", &url)
+        .env("KN_NOT_A_VARIABLE", "x")
+        .output()
+        .unwrap();
+    assert_eq!(undeclared.status.code(), Some(78));
 
     let unconfigured = kn().args(["outbox", "dead", "list"]).output().unwrap();
     assert_eq!(unconfigured.status.code(), Some(78));

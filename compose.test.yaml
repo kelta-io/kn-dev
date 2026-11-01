@@ -31,6 +31,11 @@
 # `down` (a new container mints a new link, which supersedes the old one) and `up` again.
 
 services:
+  kn-migrate:
+    environment:
+      # The test issuer base: migrate reserves its path's first segment, `auth`, as a tenant slug.
+      KELTA_AUTH_ISSUER_URI: http://localhost:${KN_TEST_EDGE_PORT:-8090}/auth
+
   kn-bootstrap:
     command: [bootstrap, --claim-link-out, /tmp/kn-claim-link]
     environment:
