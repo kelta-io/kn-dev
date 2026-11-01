@@ -234,6 +234,24 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   These are compose variables, never read by a kn binary. kn-acceptance's `kn/platform/` suite
   reads the streams through the published NATS port. Later slices add their services here.
 
+## Test stack (`compose.test.yaml`)
+
+`GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
+runs the dev stack behind **`test-edge`** (`tools/test-edge`, spec p1/09a §6): a test-only proxy
+that stands in for slice p1/10's edge until it lands, so kn-identity and kn-core get a signed
+`Kn-Assertion`. It is never deployed and never in `distribution.yaml`; its `README.md` lists what
+it does and does not do (no PATs, no revocation). Its CI is `.github/workflows/test-edge.yml`.
+
+- Clients use only the edge's port (`KN_TEST_EDGE_PORT`, default 8090): issuer
+  `http://localhost:8090/auth/<slug>`, API `http://localhost:8090/<slug>/api/…`.
+- The override adds `test-edge` and overrides `kn` (the issuer base, `KN_ASSERTION_PUBLIC_KEYS` =
+  the public half of the edge's well-known **test** signing key, and
+  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) and `kn-bootstrap` (the issuer base). It needs the
+  slice p1/09a build of `compose.yaml` (identity in `kn`, the `kn-bootstrap` service).
+- Only this override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml`, which small
+  installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, and that the edge's
+  key and internal token match what `kn` trusts; `kn.yml` runs on changes to either compose file.
+
 ## Cross-repo discipline
 
 Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The

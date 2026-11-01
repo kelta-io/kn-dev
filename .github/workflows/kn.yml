@@ -15,6 +15,7 @@ jobs:
     uses: ./.github/workflows/rust-ci.yml
     with:
       working-directory: kn
-      paths: '^(kn/|\.github/workflows/(kn|rust-ci)\.yml$)'
+      # compose(.test).yaml: kn/tests/compose.rs reads them (spec p1/09a Q8).
+      paths: '^(kn/|compose(\.test)?\.yaml$|\.github/workflows/(kn|rust-ci)\.yml$)'
       postgres: true
     secrets: inherit
