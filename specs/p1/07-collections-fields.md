@@ -1,6 +1,11 @@
 # P1.07 — Collections, fields (basic types), relationships, DDL + reconcile, wizard API
 
-> **Status:** ⚪ Draft
+> **Status:** 🟡 Spec reviewed 2026-11-01 by the main Claude session under Craig's delegation
+> ("use your best judgement"): every §5 recommendation accepted as written, the product
+> decisions Q1–Q3 included. The spec 03 parts of Q5, Q6, Q8 and Q9 (effect and delete hooks,
+> the kernel `fields` attributes `immutable` and `columnName`, `UNIQUE (tenant_id, id)` on every
+> tenant table, `step` on the migrate report lines) are built by slice 03 and amended in spec 03
+> by its build PR. The spec 02 parts of Q4, Q7 and Q9 are built by this slice (spec 02 §9).
 > **Repos:** kn-core; kn-sdk-rust `kn-db` (the DDL session, Q4) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
