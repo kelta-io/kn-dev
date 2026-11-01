@@ -1592,8 +1592,8 @@ Follow-ups:
   `OutboxCommand`, which `kn` embeds, gains a `--schema` option.~~ Done in kelta-io/kn-core#25
   (`v0.17.0`) without a flag: `cli::outbox_with` takes the module outboxes the binary links,
   `list` shows them all with a `schema` column, and `replay` / `discard` take the id alone
-  (kn-core `docs/runbooks/outbox.md`). `kn` passes `kn_identity::store::outbox_schema()` once it
-  moves to kn-core `v0.18.1`.
+  (kn-core `docs/runbooks/outbox.md`). `kn` passes `kn_identity::store::outbox_schema()` from
+  kn-core `v0.17.0` and kn-identity `v0.3.1` on.
 - ~~The Kelta Next suites (kn-acceptance `kn/identity/`, `KN_SLICES` with `09b`) need their
   refresh client, a body-refresh test client in `identity.clients` (that README's Fixtures),
   which can be written once kn-core installs kn-identity's setting definitions (kn-core#20). Their

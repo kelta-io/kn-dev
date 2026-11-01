@@ -248,10 +248,9 @@ runbook kn-core `docs/runbooks/outbox.md`): `kn::cli::Command` embeds kn-core's 
 (`kn_core::cli::outbox`, `kn_core::cli::streams(BUILD.name, …)`), so they take the same
 arguments, read the same config, exit the same way (`0`, `1`, `78`) and connect to NATS as `kn`.
 A service's command joins `kn` the same way: its crate makes the types and runner public, and
-`kn` embeds them; never copy one. `kn outbox dead` reads core's queue (`public.outbox_dead`)
-only: kn-identity's dead rows (`identity.outbox_dead`) are reached through
-`kn_outbox::dead::{list_in, replay_in, discard_in}` until the command gains a `--schema` option
-(a kn-core follow-up, spec p1/09b §9).
+`kn` embeds them; never copy one. `kn outbox dead` covers core's queue (`public.outbox_dead`)
+and kn-identity's own (`identity.outbox_dead`): `kn` runs `kn_core::cli::outbox_with` with
+`kn_identity::store::outbox_schema()`, and `list` prints each row's `schema` (spec p1/09b X3).
 
 `kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
 <client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).
