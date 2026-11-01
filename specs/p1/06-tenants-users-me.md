@@ -1087,7 +1087,7 @@ Where the build differs from the text above:
     - the atomic-operations permission test.
 
     The `users` stages already run for every pipeline write.
-18. **Slice 08 as built (kn-core #21, security path, awaiting Craig):**
+18. **Slice 08 as built (kn-core #21, security path, reviewed by Craig; kn-core `v0.14.1`):**
     - `users::may_read` and the `users-permission` stage are gone. `users`' `readPermission`
       `[VIEW_ALL_DATA, MODIFY_ALL_DATA, MANAGE_USERS]` and `writePermission` `[MANAGE_USERS,
       MODIFY_ALL_DATA]` are data, checked by core-authz's record gate and by the stage 1a hook
