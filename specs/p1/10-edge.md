@@ -1,6 +1,6 @@
 # P1.10 — Edge (security): Pingora; tenant resolution, JWT auth (the PAT path for Phase 2), routing from the registry, Cedar route check, security headers
 
-> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-edge#1 (`kn-edge-core`, the pipeline) and #2 (the Pingora adapter, the binary, the integration tests; tagged `v0.1.0`). Merged: kelta-io/kn-sdk-rust#12 (`v0.9.0`: `kn-routes`, `kn-revocation`'s view, `KN_REVOCATIONS`, kn-service intakes, no tokio cap), kelta-io/kn-core#15 (`v0.12.0`: the registry tables, feeds and migrate steps) and #27 (`v0.18.0`: the issuer segment reserved, the kn-edge package re-vendored), kelta-io/kn-protocol#9, #11, #17 (contracts), kelta-io/kn-acceptance#17 (suites). Merged as pin-only: kelta-io/kn-edge#3 (kn-sdk-rust `v0.11.3`, tagged `v0.1.1`). Open: kelta-io/pingora#1 (the fork's patches; Craig's review), the `kn` wiring (§9 → Follow-ups 1). Not ✅ Built until the edge runs in `kn` and the `kn/edge` suites pass. §9 "As built" lists every deviation and design call. Security slice: Craig reviews this spec and every kn-edge code PR; none auto-merges.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-edge#1 (`kn-edge-core`, the pipeline) and #2 (the Pingora adapter, the binary, the integration tests; tagged `v0.1.0`). Merged: kelta-io/kn-sdk-rust#12 (`v0.9.0`: `kn-routes`, `kn-revocation`'s view, `KN_REVOCATIONS`, kn-service intakes, no tokio cap), kelta-io/kn-core#15 (`v0.12.0`: the registry tables, feeds and migrate steps) and #27 (`v0.18.0`: the issuer segment reserved, the kn-edge package re-vendored), kelta-io/kn-protocol#9, #11, #17 (contracts), kelta-io/kn-acceptance#17 (suites). Merged as pin-only: kelta-io/kn-edge#3 (kn-sdk-rust `v0.11.3`, tagged `v0.1.1`) and #4 (kn-sdk-rust `v0.11.4`, tagged `v0.1.2`). Merged: kelta-io/pingora#1 (the fork's patches (a)–(d)); (build 2026-11-01, §9 difference 13) kelta-io/pingora#2 (patch (e), tag `0.9.0-kn.3`) and kelta-io/kn-edge#5 (Pingora's early refusals answer the edge's envelope, tagged `v0.1.3`) under rule 10's Phase 1 exception, kelta-io/kn-acceptance#26 (their cases). Open: the `kn` wiring (§9 → Follow-ups 1, kn-dev#81). Not ✅ Built until the edge runs in `kn` and the `kn/edge` suites pass. §9 "As built" lists every deviation and design call. Security slice: Craig reviews this spec. kn-edge code PRs needed his review until rule 10's Phase 1 exception (kn-dev#83), under which they auto-merge once green until the p1/12 gate passes.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot and Craig's review. It carries three decisions of the spec 09a
 > review that bind the edge (relayed by the orchestrator, 2026-11-01): the bearer-token header
@@ -121,8 +121,9 @@ delivery), slice 05 (NATS, `ConfigChanged`, `KN_INVAL`, KV writes through the ou
 For every request on the public listener, in this order. The first step that answers ends the
 request. Every answer, edge errors included, gets step 14. (review 2026-11-01, findings 6 and
 15) Two kinds of answer skip the pipeline: spec 01's health and info routes, which are built in
-ahead of it (Listeners and trust), and the few answers Pingora writes before any filter runs
-(Responses → Edge errors, pre-filter answers).
+ahead of it (Listeners and trust), and (build 2026-11-01, §9 difference 13) the requests Pingora
+refuses before any filter runs, which still get the edge's envelope and step 14's headers
+(Responses → Edge errors, Pingora's early refusals).
 
 1. **Connection.** PROXY header handling and the connection cap (Listeners and trust). (review
    2026-11-01, findings 1 and 4) HTTP/1.1 framing and the downstream deadlines (Limits).
@@ -133,8 +134,9 @@ ahead of it (Listeners and trust), and the few answers Pingora writes before any
 4. **Client address.** Resolve the client IP (Listeners and trust).
 5. **Method and path hygiene.** `TRACE` answers `405`. (review 2026-11-01, findings 3 and 15) A
    request target that is not origin-form, or a path that fails path hygiene (Matching 6),
-   answers `400` `INVALID_PATH`. `CONNECT` never reaches this step (Pingora answers it). The
-   header bytes over `edge.request.max-header-bytes` answer `431`.
+   answers `400` `INVALID_PATH`. `CONNECT` never reaches this step: Pingora refuses it before any
+   filter, and the edge answers `405` (Edge errors). The header bytes over
+   `edge.request.max-header-bytes` answer `431`.
 6. **Base and tenant.** Pick the base; resolve the tenant from the slug (Tenant resolution).
 7. **Route.** Match the route table (Route registry contract → Matching).
 8. **CORS.** On an `edge`-CORS route, a request from a disallowed origin answers `403`, and a
@@ -680,8 +682,8 @@ it. One renderer serves the edge and core (Q11).
 
 | Status | `code` | `detail` | When |
 |---|---|---|---|
-| 400 | `INVALID_PATH` | (review 2026-11-01, finding 3) `The request path is not in canonical form` | pipeline step 5: a target that is not origin-form, or a path that fails path hygiene (Matching 6) |
-| 400 | `BAD_REQUEST` | (review 2026-11-01, findings 1 and 2) `The request is malformed` | a framing rule (Limits → Framing) that the edge's code checks; a `Connection` header that nominates an edge header. The connection is closed after the answer. |
+| 400 | `INVALID_PATH` | (review 2026-11-01, finding 3) `The request path is not in canonical form` | pipeline step 5: a target that is not origin-form, or a path that fails path hygiene (Matching 6); (build 2026-11-01, §9) an absolute-form target whose authority differs from `Host`, which Pingora refuses before any filter |
+| 400 | `BAD_REQUEST` | (review 2026-11-01, findings 1 and 2) `The request is malformed` | a framing rule (Limits → Framing), (build 2026-11-01, §9) whether the edge's code or the fork checks it; a `Connection` header that nominates an edge header; (§9) a head Pingora cannot parse or validate (a malformed line, several `Host` headers, userinfo in `Host`). The connection is closed after the answer. |
 | 401 | `UNAUTHORIZED` | `Missing Authorization header` | `required` route, no header |
 | 401 | `UNAUTHORIZED` | `Invalid Authorization header format. Expected 'Bearer <token>'` | other scheme |
 | 401 | `UNAUTHORIZED` | `Invalid or expired JWT token` | any access-token check |
@@ -691,10 +693,10 @@ it. One renderer serves the edge and core (Q11).
 | 403 | `FORBIDDEN` | `Invalid CORS request` | CORS |
 | 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | Tenant resolution |
 | 404 | `NOT_FOUND` | `No route for <METHOD> <path>` | Matching 4; the `not-found` handler |
-| 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not allowed` | (review 2026-11-01, finding 15) `TRACE`, Matching 7 |
+| 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not allowed` | (review 2026-11-01, finding 15) `TRACE`, Matching 7; (build 2026-11-01, §9) `CONNECT`, without `Allow`, and the connection is closed |
 | 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | Limits |
 | (build 2026-11-01, §9) 414 | `URI_TOO_LONG` | `The request target is longer than <n> bytes` | pipeline step 5: the target passes `edge.request.max-target-bytes` |
-| 431 | `REQUEST_HEADERS_TOO_LARGE` | `The request headers are larger than <n> bytes` | pipeline step 5 |
+| 431 | `REQUEST_HEADERS_TOO_LARGE` | `The request headers are larger than <n> bytes` | pipeline step 5; (build 2026-11-01, §9) a head that passes the fork's 64 KiB cap before it is complete, and the connection is closed |
 | 502 | `UPSTREAM_UNAVAILABLE` | `The service is unavailable` | upstream refused or reset before a response; (review 2026-11-01, finding 2) a `101` on a route whose `kind` is not `ws` |
 | 503 | `SERVICE_UNAVAILABLE` | `The service is unavailable` | not ready; a key refresh, principal or PAT call failed; (spec 11 review 2026-11-01, X20) a route whose target is `kn-shell` when `KN_SHELL_URL` is unset |
 | 504 | `UPSTREAM_TIMEOUT` | `The service did not answer in time` | an upstream timeout |
@@ -705,11 +707,16 @@ when a token was sent (C6). No edge error names an upstream, a host or an intern
 (review 2026-11-01, finding 15) **Pingora's own answers.** The adapter overrides Pingora's
 `fail_to_proxy` and `error_while_proxy` so that every answer they would write goes through the
 edge's renderer: the envelope, the profile headers and `X-Request-Id`, never `Server: Pingora`
-or Pingora's placeholder `Date`. Two answers come before any filter runs and are listed
-exceptions: `CONNECT` (`405`) and a head Pingora cannot parse or that passes its 64 KiB cap
-(`400`). Each is a bare status
-from Pingora, and the connection is closed. A downstream that stalls before its head is complete
-gets no answer at all (Limits → Downstream deadlines).
+or Pingora's placeholder `Date`. (build 2026-11-01, §9 difference 13; replaces "two listed
+exceptions") **Pingora's early refusals.** Pingora refuses some requests before any filter
+runs: `CONNECT`, and a head it cannot parse or validate or that passes its 64 KiB cap. The
+fork's `early_error_response` hook hands each to the edge, which answers with the same
+renderer, the `api` profile and `X-Request-Id`, then closes the connection: `CONNECT` is `405`
+`METHOD_NOT_ALLOWED`; a head over the cap is `431` `REQUEST_HEADERS_TOO_LARGE`; any other head is
+`400`, in the pipeline's order (a framing rule `BAD_REQUEST`, then a target that is not
+origin-form `INVALID_PATH`, else `BAD_REQUEST`). So no answer of the edge is Pingora's bare one.
+A downstream that stalls or closes before its head is complete gets no answer at all (Limits →
+Downstream deadlines).
 
 ### Security headers
 
@@ -807,7 +814,7 @@ and is forwarded: a preflight never carries a credential. The upstream answers i
 |---|---|---|---|
 | Request body | 10 MiB (`GY:46-48`) | `edge.request.max-body-bytes`; route `maxBodyBytes` | `413` at once when `Content-Length` is over; a chunked body is counted and the request ends with `413` when it passes the limit; (review 2026-11-01, finding 1) then both connections close (Framing) |
 | (build 2026-11-01, §9) Request target bytes (path and query) | 4096 | `edge.request.max-target-bytes` | `414` `URI_TOO_LONG`: the assertion carries the target as `htu`, and its 8 KiB cap (kn-service) bounds the setting's maximum |
-| Request header bytes | 16384 (`GY:52`) | `edge.request.max-header-bytes` | `431`; (review 2026-11-01, finding 4) Pingora's own head cap is patched to the setting's maximum, 65536 (Downstream deadlines) |
+| Request header bytes | 16384 (`GY:52`) | `edge.request.max-header-bytes` | `431`; (review 2026-11-01, finding 4) Pingora's own head cap is patched to the setting's maximum, 65536 (Downstream deadlines); (build 2026-11-01, §9) a head over that cap is `431` too, with the setting's value |
 | (review 2026-11-01, finding 4) Request head, total | 10000 ms | `edge.downstream.header-read-timeout-ms` | connection closed, no answer |
 | (finding 4) Request body, idle between reads | 30000 ms | `edge.downstream.body-read-idle-timeout-ms` | connection closed; the upstream connection is discarded |
 | (finding 4) Response write to the client, idle | 30000 ms | `edge.downstream.write-idle-timeout-ms` | connection closed; the upstream connection is discarded |
@@ -944,8 +951,10 @@ kn-edge, kn-edge's own workspace and `kn`, declare it under `[patch.crates-io]`,
 `[patch]` applies only in the workspace root. CI in both checks `cargo tree -i pingora-core`
 for the fork's source. Each patch gets an upstream PR or issue, and the fork is dropped once
 upstream releases every patch. Phase 1 patches: M1's one-line fix, the framing check that
-Pingora's head rewrite hides (Limits → Framing), and `MAX_HEADER_SIZE` (Limits → Downstream
-deadlines). kn-edge `docs/pingora.md` lists each patch, its upstream link and its test.
+Pingora's head rewrite hides (Limits → Framing), `MAX_HEADER_SIZE` (Limits → Downstream
+deadlines), and (build 2026-11-01, §9) the `early_error_response` hook for the requests Pingora
+refuses before any filter (Responses → Edge errors). kn-edge `docs/pingora.md` lists each patch,
+its upstream link and its test.
 
 | # | Risk (spike i) | Mitigation in this slice |
 |---|---|---|
@@ -1525,7 +1534,7 @@ unless noted; integration tests run the real Pingora server against stub upstrea
 | C2 | `kn/edge/tenant-resolution.spec.ts › X-Tenant-ID selects nothing` | Kelta Next |
 | C3 | `kn/edge/tenant-resolution.spec.ts › an unknown slug is 404 TENANT_NOT_FOUND with or without a token`, `› a suspended tenant is 404 within SETTLE_MS`, `› a decommissioned tenant is 404` | Kelta Next |
 | C4 | `kn/edge/routing.spec.ts › a slug-less /api path is 404 NOT_FOUND`, `› a first segment that is not slug-shaped is 404`; (review 2026-11-01, finding 20) `routing::tests::api_is_a_tenantless_segment` | Kelta Next; unit |
-| C5 | `kn/edge/errors.spec.ts › every edge error is the envelope with requestId` (one case per row of the Edge errors table that a client can reach); (review 2026-11-01, finding 15) `proxy_it::no_response_carries_server_pingora`, `::connect_is_a_bare_405_and_closes` | Kelta Next; integration |
+| C5 | `kn/edge/errors.spec.ts › every edge error is the envelope with requestId` (one case per row of the Edge errors table that a client can reach); (review 2026-11-01, finding 15) `proxy_it::no_response_carries_server_pingora`, `::connect_is_405_with_the_envelope_and_closes`; (build 2026-11-01, §9) `proxy_it::early_refusals_are_edge_errors`, `::head_over_64_kib_is_refused_before_buffering`, `::smuggling_corpus` (every `400` the envelope), `kn/edge/routing.spec.ts › an absolute-form target is 400`, `› a head the edge cannot parse or validate is 400 BAD_REQUEST`, `› CONNECT is 405 METHOD_NOT_ALLOWED`, `limits.spec.ts › a head over 64 KiB is 431 before the edge reads the rest`; `expectEdgeError` asserts no `Server` header | Kelta Next; integration |
 | C6 | `kn/edge/errors.spec.ts › 401 carries WWW-Authenticate` | Kelta Next |
 | C7 | `proxy_it::authorization_and_cookie_removed_unless_forward_credentials` (a stub upstream records the headers it got), `assertion::tests::claims_and_lifetime`, `::kid_is_rfc7638_thumbprint`, `::tid_only_on_public_routes`, `::aud_is_the_route_service`; (review 2026-11-01, finding 11) `::htm_and_htu_match_the_forwarded_request`, `bootstrap::tests::signing_key_file_or_value_exactly_one`, kn-sdk-rust `kn_service::assertion::tests::htm_or_htu_mismatch_is_401` (spec 06 X12); (spec 09a review decision 2) `assertion_e2e::real_signer_passes_kn_service_verifier` (kn-edge's signer, `kn_service::assertion` verifier with the derived public key) and `kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user` (all-in-one, real edge, real core, real database); `kn/edge/caller-identity.spec.ts › a token's user is the caller core sees` | kn-edge integration; unit; `kn` integration; Kelta Next |
 | C8 | see R5 (`kn/edge/jwt.spec.ts › an ID token is refused`) | Kelta Next |
@@ -1640,8 +1649,9 @@ What was built:
 - kelta-io/pingora (new fork of Pingora): tag `0.9.0-kn.1` carries patches (a)–(c) of kn-edge
   `docs/pingora.md` (BufStream read capacity 1 for tokio 1.54, a 64 KiB head cap, strict
   framing); tag `0.9.0-kn.2` adds (d), `flate2` on its pure-Rust backend (no cmake, no C build),
-  and fixes two fork tests that asserted read capacity 0. Fork PR kelta-io/pingora#1 is open for
-  Craig's review.
+  and fixes two fork tests that asserted read capacity 0. Fork PR kelta-io/pingora#1 is merged.
+  kelta-io/pingora#2 (tag `0.9.0-kn.3`) adds (e), the `early_error_response` hook (difference
+  13).
 - kelta-io/kn-edge (new repo: private, `.github/CODEOWNERS` `* @cklinker`, ruleset requiring
   `ci / Quality Gate`, `Pingora fork` and a code-owner review, auto-merge disallowed; secret
   `KN_DEPLOY_KEYS` with a read-only deploy key on kn-sdk-rust):
@@ -1653,7 +1663,11 @@ What was built:
     integration tests (`proxy_it`, `assertion_e2e`, `smoke`, `shutdown_it`), `docs/routes.md`,
     `docs/pingora.md`, `docs/operations.md`.
   - #3 (merged as pin-only, tagged `v0.1.1`): kn-sdk-rust `v0.11.3`, the release kn-core and
-    kn-identity build on, so `kn` links one kn-sdk-rust.
+    kn-identity build on, so `kn` links one kn-sdk-rust. #4 (pin-only, tagged `v0.1.2`):
+    kn-sdk-rust `v0.11.4`.
+  - #5 (tagged `v0.1.3`; merged under rule 10's Phase 1 exception, which turned
+    `allow_auto_merge` on): Pingora's early refusals answer the edge's envelope (difference 13),
+    on the fork's `0.9.0-kn.3`.
 - kelta-io/kn-sdk-rust#12 (tagged `v0.9.0`): `kn-routes` (the route types, `Pattern`,
   `validate`, `top_level_segments`, the Cedar schema and policy loading), `kn-revocation` (keys,
   `Marker`, `RevocationView`; kn-sdk-rust#15 of slice 09b later added the writer),
@@ -1729,14 +1743,38 @@ Where the build differs from the text above:
     confirmed by a delivered change or a probe of the bucket's last revision every 2 s.
 11. **Pingora residuals** (kn-edge `docs/pingora.md` → Residuals): R1 a client closing mid-head
     is logged at `ERROR`; R2 a write timeout answers `504` only after the response timeout too;
-    R3 `CONNECT` and an unparsable or over-64-KiB head are Pingora's bare `405`/`400` (C5's two
-    listed exceptions); R4 a raw control byte arrives percent-encoded (still `400`
-    `INVALID_PATH`, `meta.path` shows the encoded form). M6: no Pingora `Server` runs;
-    kn-service's drain delay and deadline drive the intake, and `ServerConf`'s grace fields are
-    `0`.
+    R3 is closed by the fork's patch (e) (difference 13); R4 a raw control byte arrives
+    percent-encoded (still `400` `INVALID_PATH`, `meta.path` shows the encoded form). M6: no
+    Pingora `Server` runs; kn-service's drain delay and deadline drive the intake, and
+    `ServerConf`'s grace fields are `0`.
 12. **`deny.toml`** ignores five advisories in the fork's tree, each with its reason: three zstd
     ones (`pingora-cache`, never enabled), `derivative` (build time only), `unsafe-libyaml`
     (kn-edge never loads a Pingora YAML file; `ServerConf` is built in code).
+13. **Pingora's early refusals** (the slice 10 acceptance run, 2026-11-01). Pingora refuses some
+    requests before any `ProxyHttp` filter. It used to answer them with a bare `400` or `405`,
+    with `Server: Pingora` and no envelope. kn-acceptance's `kn/edge` absolute-form case got
+    this answer for an authority that differs from `Host`. The fork's patch (e)
+    (kelta-io/pingora#2, tag `0.9.0-kn.3`) adds `ProxyHttp::early_error_response` and
+    `ServerSession::req_header_opt`. kn-edge (#5, `v0.1.3`) answers each refusal with
+    `Edge::early_reply`: the envelope, the `api` profile, `X-Request-Id` and `Connection: close`,
+    with no `Server` header. The answers, using codes the spec already has (no new `errors.yaml`
+    code):
+    - an absolute-form target whose authority differs from `Host` (or an ambiguous or userinfo
+      one): `400` `INVALID_PATH`, as step 5 answers any non-origin-form target;
+    - a framing rule the fork checks, a head httparse cannot parse, several `Host` headers,
+      userinfo in `Host`: `400` `BAD_REQUEST`. A parsed head is checked in the pipeline's order:
+      framing first, then the target's form;
+    - a head over the fork's 64 KiB cap: `431` `REQUEST_HEADERS_TOO_LARGE` with
+      `edge.request.max-header-bytes`, not `400`, because such a head is over every value the
+      setting allows. Pingora reports it as one more `InvalidHTTPHeader`, so the adapter
+      recognises it by Pingora's message. A test fails if a Pingora bump changes the message;
+    - `CONNECT`: `405` `METHOD_NOT_ALLOWED` without `Allow`, at every phase. Readiness is not
+      consulted, as for the framing step.
+
+    `Content-Type` follows the parsed head's `Accept`. `meta.path` is the target without its
+    query, or empty when no head was parsed. A malformed or oversized head is a
+    `request.refused` security event. C5 now has no listed exceptions. A client that closes
+    mid-head still gets no answer (R1).
 
 Design calls where the spec is silent (recorded; none changes a job):
 
@@ -1780,8 +1818,9 @@ Design calls where the spec is silent (recorded; none changes a job):
 
 ### Follow-ups (build 2026-11-01)
 
-1. **`kn` wiring** (kn-dev, draft PR): kn-edge `v0.1.1` joins `kn` beside the kn-core and
-   kn-identity tags `kn` pins (all on kn-sdk-rust `v0.11.3`; kn-edge depends on no kn-core
+1. **`kn` wiring** (kn-dev#81): kn-edge (now `v0.1.3`, whose fork tag is `0.9.0-kn.3`: `kn`'s
+   `[patch.crates-io]` table moves with it) joins `kn` beside the kn-core and
+   kn-identity tags `kn` pins (all on kn-sdk-rust `v0.11.4`; kn-edge depends on no kn-core
    crate); kn-edge's `[patch.crates-io]` table (the Pingora fork) and the fork check in `kn`'s
    CI; `EdgeConfig` with `Topology::AllInOne` and the loopback upstreams;
    `edge.signer().public_key_pem()` handed to the in-process verifiers; a dev signing key in
@@ -1802,8 +1841,8 @@ Design calls where the spec is silent (recorded; none changes a job):
 7. **The `shell` response-header profile** is seeded by slice 11.
 8. **A CI check** that kn-edge's package copy equals kn-protocol's `packages/system-modules/kn-edge/`
    (byte-identical today).
-9. **The fork**: Craig's review of kelta-io/pingora#1; candidate patches for R1, R2 and R4; a
-   fork bump that clears the zstd advisories.
+9. **The fork**: candidate patches for R1, R2 and R4 (R3 is closed by patch (e)); an upstream PR
+   or issue for patch (e); a fork bump that clears the zstd advisories.
 10. **Replicas** for `KN_REVOCATIONS` and the streams in production (difference 10).
 11. kn-sdk-rust: `kn_service`'s `TestProcess` is `pub(crate)` (the edge's startup tests drive
     `Process` directly); `kn_telemetry` has no `check_log_filter`.
