@@ -1036,7 +1036,7 @@ What was built:
   goldens; `docs/query.md` and `docs/errors.md`.
 - kelta-io/kn-core #19: spec 03's `_history`, `_history/{version}`, `_diff` and `_revert` on the
   record routes; the relationship pointer of spec 07 C22.
-- kelta-io/kn-core #21 (security path, open for Craig's review): `core_authz::RecordGate` (the
+- kelta-io/kn-core #21 (security path, reviewed by Craig; released in `v0.14.1`): `core_authz::RecordGate` (the
   gate `serve` mounts the record routes with), the `collection-permission` stage, the `users`
   permissions as data, `_define` on the `collections` collection's `writePermission`, the
   `/api/tenants` view, `meta.requestId` on core-authz's errors.
@@ -1130,7 +1130,7 @@ Not built, and why:
   `router-golden.spec.ts`, #15) run once slices 09a and 10 give the stack an edge and an
   identity provider. The `@contract` cases passed on today's Kelta in kn-acceptance #15.
 - **The CNPG database resource with `C`/`C`** (X10.3): no Kelta Next database is deployed yet.
-- **`kn` on kn-core `v0.13.0`:** kn-identity `v0.1.1` links kn-core `v0.11.0` and kn-sdk-rust
-  `v0.8.1`, and `kn` must link one of each. `kn` moves when kn-identity's 09b release pins kn-core
-  `v0.13.1` (kn-core #16: kn-sdk-rust `v0.11.1`).
+- **`kn` on kn-core `v0.14.1`:** kn-identity `v0.1.1` links kn-core `v0.11.0` and kn-sdk-rust
+  `v0.8.1`, and `kn` must link one of each. `kn` moves when kn-identity's next release pins kn-core
+  `v0.14.1` (kn-core #16: kn-sdk-rust `v0.11.3`).
 - **Atomic operations** (`core.query.atomic-operations`) are a later row.
