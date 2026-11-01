@@ -12,9 +12,12 @@ use kn_service::{Process, RouteEntry};
 /// Name of the `migrate` step that warns about a tenant whose slug is a served path segment.
 pub const WARN_EDGE_SEGMENTS: &str = "warn-tenants-on-edge-segments";
 
-/// The top-level path segments of every route the core listener serves, from its route table
-/// (rule 7), never a hand-kept list. Slice p1/10 replaces it with the edge's route registry,
-/// which holds these and the edge's own segments (spec p1/06 C6, Q7).
+/// The top-level path segments no slug may take (spec p1/06 C6, Q7), never a hand-kept list:
+/// those of every route the core listener serves, from its route table (rule 7), and those of
+/// the edge's route registry ([`crate::edge::top_level_segments`]: `actuator`, `api`, `internal`,
+/// `robots.txt` in Phase 1). The registry's are the declared routes files `migrate` writes to
+/// `edge_route`, its only writer in Phase 1; when the module host writes routes (Phase 3) this
+/// reads the table. The issuer base's segment is not known to core (Q7).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoreSegments;
 
@@ -22,7 +25,9 @@ impl ReservedSegments for CoreSegments {
     fn segments(&self) -> BTreeSet<String> {
         let mut table = Process::new(crate::BUILD).route_table();
         table.extend(crate::routes::route_table());
-        segments_of(&table)
+        let mut segments = segments_of(&table);
+        segments.extend(crate::edge::top_level_segments());
+        segments
     }
 }
 
@@ -92,6 +97,14 @@ mod tests {
         }
         assert!(
             segments.contains("actuator") && segments.contains("internal"),
+            "{segments:?}"
+        );
+        // The edge's registry adds its own (spec p1/10 → Reserved top-level segments).
+        for edge in crate::edge::top_level_segments() {
+            assert!(segments.contains(&edge), "{edge} is not reserved");
+        }
+        assert!(
+            segments.contains("api") && segments.contains("robots.txt"),
             "{segments:?}"
         );
         let parameter = [RouteEntry {

@@ -51,7 +51,8 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
 - Value checks (`core_settings::value::check`): the size (`settings.value-max-bytes`, alone when
   it fails, code `maxBytes`), every failing schema keyword (codes `type`, `nullable`, `enum`,
   `minValue`, `maxValue`, `minLength`, `maxLength`, `pattern`, `format`, …), then the check the
-  schema names in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`, `window-of`).
+  schema names in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`, `window-of`,
+  `response-header-profiles`).
 - Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
   `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
   and 6 for generic CRUD too.

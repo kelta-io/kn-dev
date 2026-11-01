@@ -641,7 +641,24 @@ async fn tenant_tx_reads_no_platform_setting_rows(pool: PgPoolOptions, connect: 
 async fn registry_loads_through_platform_tx(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let layers = core_settings::layers::load_platform(&f.db).await.unwrap();
-    assert_eq!(layers.definitions.len(), core_settings::definitions::embedded().len());
+    // The core package's definitions and the system modules' (kn-edge's, spec p1/04 Q5).
+    let modules: usize = crate::system_modules::packages(&crate::wiring::registry().unwrap())
+        .unwrap()
+        .iter()
+        .map(|p| core_settings::definitions::of_package(p).len())
+        .sum();
+    assert!(modules > 0);
+    assert_eq!(
+        layers.definitions.len(),
+        core_settings::definitions::embedded().len() + modules
+    );
+    assert!(
+        layers
+            .definitions
+            .iter()
+            .filter(|d| d.key.starts_with("edge."))
+            .all(|d| d.owner == "module:kn-edge")
+    );
     assert_eq!(layers.tiers.len(), 4);
 
     // A definition only the database holds (a module's) is in the loaded registry.

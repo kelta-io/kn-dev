@@ -7,6 +7,12 @@
 //! - `"log-filter"`: a `tracing` EnvFilter directive list. Code `format`.
 //! - `"core-profile"`: the name of a profile the core package installs (spec p1/06 C8,
 //!   `tenancy.admin-profile`). Code `enum`.
+//! - `"response-header-profiles"`: an object of response-header profiles (spec p1/10 → Security
+//!   headers): profile name (`^[a-z][a-z0-9-]{0,63}$`) to an object of header name (an RFC 7230
+//!   token) to value (visible ASCII, space and tab, no `{` or `}` but the placeholder
+//!   `{issuerOrigin}`). A header the edge owns is refused, in any case: framing and hop-by-hop
+//!   headers, `Host`, `Set-Cookie`, `Content-Type`, `Location`, `Proxy-*`, `Kn-*` and
+//!   `Access-Control-*` ([`FORBIDDEN_RESPONSE_HEADERS`]). Code `format`, one per problem.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
@@ -20,7 +26,38 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 5] = ["tier-code", "time-zone", "log-filter", "core-profile", "window-of"];
+pub const CHECKS: [&str; 6] = [
+    "tier-code",
+    "time-zone",
+    "log-filter",
+    "core-profile",
+    "response-header-profiles",
+    "window-of",
+];
+
+/// The response headers a `response-header-profiles` value may not set (compared lowercased):
+/// the framing and hop-by-hop headers (RFC 9110 §7.6.1, RFC 9112), `Host`, and the headers the
+/// edge or the upstream owns (spec p1/10 → Security headers).
+pub const FORBIDDEN_RESPONSE_HEADERS: [&str; 11] = [
+    "connection",
+    "content-length",
+    "content-type",
+    "host",
+    "keep-alive",
+    "location",
+    "set-cookie",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+/// The prefixes of the response headers a `response-header-profiles` value may not set
+/// (compared lowercased).
+pub const FORBIDDEN_RESPONSE_HEADER_PREFIXES: [&str; 3] = ["proxy-", "kn-", "access-control-"];
+
+/// The one placeholder a response-header value may hold.
+pub const ISSUER_ORIGIN_PLACEHOLDER: &str = "{issuerOrigin}";
 
 /// The names of the profiles the core package installs (`records/profiles.json`).
 pub fn core_profiles() -> &'static BTreeSet<String> {
@@ -91,10 +128,95 @@ pub fn check(definition: &Definition, value: &Value, view: &View, limits: Limits
         )];
     }
     let mut violations = schema::validate(&definition.schema, value, limits.backtrack_limit);
-    if violations.is_empty()
-        && let Some(violation) = annotated(definition, value, view)
-    {
-        violations.push(violation);
+    if violations.is_empty() {
+        if definition.schema.get(CHECK_ANNOTATION).and_then(Value::as_str) == Some("response-header-profiles") {
+            violations.extend(response_header_profiles(value));
+        } else if let Some(violation) = annotated(definition, value, view) {
+            violations.push(violation);
+        }
+    }
+    violations
+}
+
+/// A JSON pointer token (RFC 6901).
+fn pointer_token(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+/// `^[a-z][a-z0-9-]{0,63}$`.
+fn is_profile_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    (1..=64).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// An RFC 7230 `token`: one or more `tchar`.
+fn is_token(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c))
+}
+
+/// Visible ASCII, space and tab, with `{` and `}` only in [`ISSUER_ORIGIN_PLACEHOLDER`].
+fn is_header_value(value: &str) -> bool {
+    value
+        .replace(ISSUER_ORIGIN_PLACEHOLDER, "")
+        .bytes()
+        .all(|c| c == b'\t' || ((0x20..=0x7e).contains(&c) && c != b'{' && c != b'}'))
+}
+
+/// The `response-header-profiles` check: every problem of `value`, code `format`.
+fn response_header_profiles(value: &Value) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    let Some(profiles) = value.as_object() else {
+        return vec![Violation::new("", "format", "must be an object of profiles")];
+    };
+    for (profile, headers) in profiles {
+        let at = format!("/{}", pointer_token(profile));
+        if !is_profile_name(profile) {
+            violations.push(Violation::new(
+                &at,
+                "format",
+                format!("profile {profile} must match ^[a-z][a-z0-9-]{{0,63}}$"),
+            ));
+        }
+        let Some(headers) = headers.as_object() else {
+            violations.push(Violation::new(&at, "format", "must be an object of headers"));
+            continue;
+        };
+        for (name, header_value) in headers {
+            let at = format!("{at}/{}", pointer_token(name));
+            let lower = name.to_ascii_lowercase();
+            if !is_token(name) {
+                violations.push(Violation::new(&at, "format", format!("{name} is not a header name")));
+            } else if FORBIDDEN_RESPONSE_HEADERS.contains(&lower.as_str())
+                || FORBIDDEN_RESPONSE_HEADER_PREFIXES.iter().any(|p| lower.starts_with(p))
+            {
+                violations.push(Violation::new(
+                    &at,
+                    "format",
+                    format!("{name} is a header the edge or the upstream sets; a profile cannot set it"),
+                ));
+            }
+            match header_value.as_str() {
+                Some(v) if is_header_value(v) => {}
+                Some(_) => violations.push(Violation::new(
+                    &at,
+                    "format",
+                    format!(
+                        "the value of {name} must be visible ASCII, without {{ or }} but {ISSUER_ORIGIN_PLACEHOLDER}"
+                    ),
+                )),
+                None => violations.push(Violation::new(
+                    &at,
+                    "format",
+                    format!("the value of {name} must be a string"),
+                )),
+            }
+        }
     }
     violations
 }
@@ -269,6 +391,126 @@ mod tests {
         let v = view(vec![d.clone()], vec![]);
         assert!(codes(&d, seeded, &v).is_empty());
         assert_eq!(codes(&d, json!("Superuser"), &v), ["enum"]);
+    }
+
+    fn header_profiles() -> Definition {
+        definition(
+            "t.response-headers",
+            json!({
+                "type": "object",
+                "additionalProperties": {"type": "object", "additionalProperties": {"type": "string"}},
+                "x-kn-check": "response-header-profiles"
+            }),
+            json!({}),
+        )
+    }
+
+    fn header_problems(value: Value) -> Vec<(String, &'static str)> {
+        let d = header_profiles();
+        let v = view(vec![d.clone()], vec![]);
+        let limits = Limits {
+            max_bytes: 65_536,
+            backtrack_limit: 1_000_000,
+        };
+        let mut problems: Vec<(String, &'static str)> = check(&d, &value, &v, limits)
+            .into_iter()
+            .map(|v| (v.path, v.code))
+            .collect();
+        // Object key order depends on serde_json's `preserve_order`.
+        problems.sort();
+        problems
+    }
+
+    /// Spec p1/10 → Security headers: profiles of token header names and field values; the
+    /// placeholder `{issuerOrigin}` is the only brace.
+    #[test]
+    fn response_header_profiles_accepts_profiles() {
+        let value = json!({
+            "api": {
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+                "Strict-Transport-Security": "max-age=31536000;\tincludeSubDomains"
+            },
+            "shell": {"Content-Security-Policy": "connect-src 'self' {issuerOrigin}; form-action {issuerOrigin}"},
+            "empty": {}
+        });
+        assert_eq!(header_problems(value), []);
+        assert_eq!(header_problems(json!({})), []);
+    }
+
+    #[test]
+    fn response_header_profiles_refuses_names_and_values() {
+        assert_eq!(
+            header_problems(json!({"Api": {"X-A": "a"}, "-x": {}})),
+            [("/-x".to_owned(), "format"), ("/Api".to_owned(), "format")]
+        );
+        assert_eq!(
+            header_problems(json!({"api": {"X A": "a", "X(B)": "b", "": "c"}})),
+            [
+                ("/api/".to_owned(), "format"),
+                ("/api/X A".to_owned(), "format"),
+                ("/api/X(B)".to_owned(), "format")
+            ]
+        );
+        for bad in ["{issuer}", "a}b", "{issuerOrigin", "new\nline", "caf\u{e9}", "\u{7f}"] {
+            assert_eq!(
+                header_problems(json!({"api": {"X-A": bad}})),
+                [("/api/X-A".to_owned(), "format")],
+                "{bad:?}"
+            );
+        }
+        // The schema answers a value of the wrong type before the check runs.
+        assert_eq!(
+            header_problems(json!({"api": {"X-A": 1}})),
+            [("/api/X-A".to_owned(), "type")]
+        );
+        assert_eq!(header_problems(json!(["api"])), [(String::new(), "type")]);
+        let mut direct: Vec<(String, &str)> = response_header_profiles(&json!({"api": {"X-A": 1}, "web": "x"}))
+            .into_iter()
+            .map(|v| (v.path, v.code))
+            .collect();
+        direct.sort();
+        assert_eq!(
+            direct,
+            [("/api/X-A".to_owned(), "format"), ("/web".to_owned(), "format")]
+        );
+        assert_eq!(response_header_profiles(&json!(["api"])).len(), 1);
+    }
+
+    /// Framing, hop-by-hop and edge-owned headers are refused in any case.
+    #[test]
+    fn response_header_profiles_refuses_owned_headers() {
+        for name in [
+            "Connection",
+            "keep-alive",
+            "Transfer-Encoding",
+            "CONTENT-LENGTH",
+            "Upgrade",
+            "TE",
+            "Trailer",
+            "Proxy-Authenticate",
+            "proxy-connection",
+            "Set-Cookie",
+            "Host",
+            "Content-Type",
+            "Location",
+            "Kn-Assertion",
+            "Access-Control-Allow-Origin",
+        ] {
+            assert_eq!(
+                header_problems(json!({"api": {name: "x"}})),
+                [(format!("/api/{name}"), "format")],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn response_header_profiles_is_a_known_check() {
+        assert_eq!(
+            check_annotation(&json!({"x-kn-check": "response-header-profiles"})),
+            None
+        );
     }
 
     #[test]

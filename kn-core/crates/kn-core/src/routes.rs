@@ -12,6 +12,8 @@ use axum::extract::FromRef;
 use core_authz::{AuthzState, InternalState};
 use core_settings::api::ApiState;
 use core_settings::internal::LayersState;
+
+use crate::edge::internal::EdgeState;
 use kn_service::{RouteEntry, Routes};
 
 /// The state core's handlers share: one part per route module.
@@ -21,6 +23,7 @@ pub struct CoreState {
     settings: ApiState,
     authz: AuthzState,
     internal: InternalState,
+    edge: EdgeState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -31,12 +34,19 @@ impl std::fmt::Debug for CoreState {
 
 impl CoreState {
     /// The state of every core route.
-    pub fn new(layers: LayersState, settings: ApiState, authz: AuthzState, internal: InternalState) -> Self {
+    pub fn new(
+        layers: LayersState,
+        settings: ApiState,
+        authz: AuthzState,
+        internal: InternalState,
+        edge: EdgeState,
+    ) -> Self {
         Self {
             layers,
             settings,
             authz,
             internal,
+            edge,
         }
     }
 }
@@ -65,16 +75,23 @@ impl FromRef<CoreState> for InternalState {
     }
 }
 
+impl FromRef<CoreState> for EdgeState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.edge.clone()
+    }
+}
+
 fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::internal::add(routes);
     let routes = core_authz::internal::add(routes);
+    let routes = crate::edge::internal::add(routes);
     let routes = core_authz::api::add(routes);
     core_settings::api::add(routes)
 }
 
-/// The core service's routes: the internal settings layers (spec p1/04) and tenancy reads (spec
-/// p1/06), `/api/me/**`, the platform tenant API and the settings API (spec p1/04, p1/06).
-/// Slice p1/08 adds record CRUD.
+/// The core service's routes: the internal settings layers (spec p1/04), tenancy reads (spec
+/// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
+/// (spec p1/04, p1/06). Slice p1/08 adds record CRUD.
 pub fn routes(state: CoreState) -> Routes {
     table(Routes::new()).with_state(state)
 }

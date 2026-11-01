@@ -5,6 +5,9 @@ expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
 collection
+edge_route
+edge_route_policy
+edge_route_version
 field
 field_type
 outbox

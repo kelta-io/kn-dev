@@ -31,7 +31,7 @@ fn check_generated(relative: &str, generated: &str) {
     );
 }
 
-/// The embedded list is exactly `metadata/system/`.
+/// The embedded list is exactly `metadata/system/`, but the edge's files (kn-core reads those).
 #[test]
 fn core_files_are_the_directory() {
     let root = repo_root().join("metadata/system");
@@ -47,6 +47,7 @@ fn core_files_are_the_directory() {
             }
         }
     }
+    on_disk.retain(|path| !EDGE_FILES.contains(&path.as_str()));
     let embedded: BTreeSet<String> = CORE_FILES.iter().map(|(p, _)| (*p).to_owned()).collect();
     assert_eq!(embedded, on_disk, "CORE_FILES lists every file of metadata/system/");
 }

@@ -160,9 +160,13 @@ mod tests {
         // Spec p1/03's tables likewise: RLS scopes its tenant tables, and its platform tables
         // (`package_state`, `package_platform_resource`) have no policy, so a TenantTx reads none.
         // Spec p1/04's: `setting_value` is a tenant table; `tier`, `setting_definition` and
-        // `setting_platform_value` are platform tables.
+        // `setting_platform_value` are platform tables. Spec p1/10's `edge_route`,
+        // `edge_route_version` and `edge_route_policy` are platform tables.
         let tables = [
             "collection",
+            "edge_route",
+            "edge_route_policy",
+            "edge_route_version",
             "field",
             "field_type",
             "outbox",
@@ -244,7 +248,9 @@ mod tests {
     /// Slice 02 seeds nothing (C14), nor does slice 03: with no tenant, migrate writes only the
     /// `package_state` row of the core package (spec p1/03 C30), which `serve` readiness reads,
     /// and the package's platform content (spec p1/04: the tiers and the setting definitions),
-    /// each with its provenance row and one platform event.
+    /// each with its provenance row and one platform event. Slice p1/10 adds the system modules'
+    /// platform content (kn-edge's setting definitions, spec p1/04 Q5) the same way, and the
+    /// route table and policies with their versions and one platform event each.
     #[sqlx::test(migrations = false)]
     async fn fresh_install_has_no_seed_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;
@@ -272,10 +278,21 @@ mod tests {
                 .map(|f| f.records.len() as i64)
                 .sum::<i64>()
         };
-        let (definitions, tiers) = (count("setting-definitions"), count("tiers"));
+        let (core_definitions, tiers) = (count("setting-definitions"), count("tiers"));
+        let module_definitions: i64 = crate::system_modules::packages(&crate::wiring::registry().unwrap())
+            .unwrap()
+            .iter()
+            .map(|p| core_settings::definitions::of_package(p).len() as i64)
+            .sum();
+        assert!(module_definitions > 0, "kn-edge's definitions");
+        let definitions = core_definitions + module_definitions;
+        let routes = crate::edge::declared_routes().unwrap().len() as i64;
         let platform_content = [
+            ("edge_route".to_owned(), routes),
+            ("edge_route_policy".to_owned(), 1),
+            ("edge_route_version".to_owned(), 1),
             ("package_platform_resource".to_owned(), definitions + tiers),
-            ("platform_outbox".to_owned(), definitions + tiers),
+            ("platform_outbox".to_owned(), definitions + tiers + 2),
             ("setting_definition".to_owned(), definitions),
             ("tier".to_owned(), tiers),
         ];

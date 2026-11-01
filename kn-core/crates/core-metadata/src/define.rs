@@ -129,7 +129,7 @@ pub fn check(registry: &SystemCollectionRegistry, body: &Value) -> Result<Map<St
                     ));
                 } else {
                     match fields::column_of(&name, &at("name")) {
-                        Err(error) => errors.push(error),
+                        Err(error) => errors.push(*error),
                         Ok(column) => {
                             let clash = if core_storage::naming::is_system_column(&column) {
                                 Some("the platform".to_owned())

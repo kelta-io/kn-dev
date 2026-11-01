@@ -152,6 +152,9 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 | `setting_platform_value` | platform | `0004` | Platform and tier values: `scope` (`platform`/`tier`), `tier_id` (→ `tier`; set exactly when `scope = 'tier'`), `key`, `value` (`jsonb`), audit columns; unique `(scope, tier_id, key)` with `NULLS NOT DISTINCT`. Written only by the settings write path in one `PlatformTx` with its platform `ConfigChanged` (Q24, Q25). No `key` foreign key: a value whose definition is gone is ignored by the resolver. |
 | `setting_value` | tenant | `0004` | Tenant values (`setting-values`, kind `config`): `scope` (`tenant` only in Phase 1, Q29), `key`, `value` (`jsonb`), audit columns; unique `(tenant_id, scope, key)`. Written only through the write pipeline (a version and a `ConfigChanged` per write). Profile and user values add `profile_id` / `user_id` with composite foreign keys when the first setting needs them (Q26). |
 | `platform_admin` | platform | `0005` | The platform-admin grant (spec p1/06 C10; platform resource `platform-admins`): `grantee_tenant_id`, `grantee_user_id` → `platform_user (tenant_id, id)` `RESTRICT`, `created_at`, `created_by`, `updated_at`, `revoked_at`, `revoked_by` (`CHECK`: no `revoked_by` without `revoked_at`). A revoke keeps the row (C26); the partial unique index `platform_admin_in_effect` keeps one grant in effect per user. Its columns are not named `tenant_id` (a platform table has none). |
+| `edge_route` | platform | `0007` | The edge's route table (spec p1/10 → Route registry contract; platform resource `edge-routes`): `route_id` (unique, `^[a-z0-9][a-z0-9.-]{0,127}$`), `owner` (the declaring package: `core`, `kn-edge`, `kn-identity`; indexed), `route` (`jsonb`: the whole kn-protocol `edge-route.v1` entry, its `id` and `owner` included; `CHECK`s that they equal the columns), `created_at`, `updated_at`. Written only by `migrate`'s `edge-routes` step in Phase 1 (the module host in Phase 3); read by `GET /internal/edge-routes`. |
+| `edge_route_version` | platform | `0007` | At most one row (unique index on `(true)`): `version` (`> 0`), the route table's version, bumped in the transaction of every change to `edge_route`. No row: version 0, never written. |
+| `edge_route_policy` | platform | `0007` | At most one row (unique index on `(true)`): `version` (`> 0`) and `policies` (the platform Cedar text of the route check, 1 to 1 MiB; spec p1/10 → Route check; platform resource `edge-route-policies`). Written only by `migrate`'s `edge-route-policies` step; read by `GET /internal/edge-route-policies`. |
 | `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it and revokes every app-role privilege on it on each run. |
 
 The outbox tables are kn-sdk-rust's `kn-outbox/sql/outbox.sql`, written out once as `0002` (its
@@ -173,7 +176,9 @@ platform write stamps `NULL`; users are anonymized, never deleted). A kernel fie
 snake_case of its name with its storage type's column type; `migrate` checks both (package check
 8). The full mapping from today's tables, and what the converter does with each, is spec p1/03 →
 Tables. Nothing is seeded by a migration: the `load-core-metadata-package` step installs the core
-package and applies its platform content (the tiers and the setting definitions, spec p1/04).
+package and applies its platform content (the tiers and the setting definitions, spec p1/04);
+`load-system-module-packages`, `edge-routes` and `edge-route-policies` write the system modules'
+definitions, the route table and the route policies (spec p1/10).
 
 **User tables** (spec p1/07 → Storage contract). Each tenant's user collections live in its
 data schema (`tenant.data_schema`, `t_` and the id's 32 hex digits), one table per collection,
@@ -224,8 +229,10 @@ in `_kn_migrations_core`. There is no templating: `${…}` is stored as written.
 Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
 
 1. `provision-streams` (spec p1/05 C15): connects to NATS (`NATS_*` values, the connection named
-   after the binary) and creates or updates the core streams; an immutable mismatch fails the
-   job. `serve`'s `stream check` startup task keeps the process not ready until they exist.
+   after the binary) and creates or updates the core streams, then the KV buckets
+   (`kn_nats::buckets::CORE_BUCKETS`: `KN_REVOCATIONS`, spec p1/10 → Revocation view; values
+   fixed in code); an immutable mismatch fails the job. `serve`'s `stream check` startup task
+   keeps the process not ready until the streams exist.
 2. `database_steps()`: each gets the `Db` and opens its own transactions (a `PlatformTx`, or a
    `TenantTx` per tenant).
    - `load-core-metadata-package` (spec p1/03): runs the package checks (including check 8, the
@@ -234,6 +241,26 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
      hash differs (one `PlatformTx` per tenant; a failed tenant rolls back alone), then writes
      `package_state`. Its report is JSON lines on stdout; see
      [`metadata-package.md`](metadata-package.md).
+   - `load-system-module-packages` (spec p1/04 Q5; spec p1/10): checks each vendored system
+     module's package (`metadata/system-modules/<id>/`: platform content only; checks 9 and 7
+     against core's platform resources; no setting namespace owned twice), then applies its
+     platform content by the same rule (one `PlatformTx` per resource, provenance under the
+     module's `package_key`, owner `module:<id>`). Phase 1: kn-edge's setting definitions
+     (namespace `edge`). Report: the loader's JSON lines with this step's name.
+   - `edge-routes` (spec p1/10 → Sources, Validation, Feed): in one `PlatformTx` that first
+     takes `SHARE ROW EXCLUSIVE` on `edge_route` and `edge_route_version` (a concurrent
+     `migrate` waits; readers do not), replaces each declared owner's set (`core`'s
+     `metadata/system/routes.json`, each module's `routes.json`) with its file, runs
+     `kn_routes::validate` on the whole resulting table, and when a route was created, updated
+     or deleted bumps `edge_route_version` and enqueues `kn.config.edge-routes.changed` (record
+     id: the version row, `version`: the new version). A refused table fails the step naming the
+     route ids and commits nothing. A rerun with nothing changed writes and emits nothing.
+     Report: one JSON line per changed route, then a summary with the version.
+   - `edge-route-policies` (spec p1/10 → Route check): compiles the modules'
+     `route-policies.cedar` strictly against the route-check schema (`kn_routes::policies`;
+     refused: the step fails), then in one `PlatformTx` (`SHARE ROW EXCLUSIVE` on
+     `edge_route_policy`) stores it with a new version and `kn.config.edge-route-policies.changed`
+     when the text changed. Report: one summary line.
    - `reconcile-collection-tables` (spec p1/07 → Reconcile contract): for every tenant not
      `DECOMMISSIONED`, one `TenantTx` and one DDL session (lock timeout
      `metadata.ddl.lock-timeout-ms`), it creates what the definitions name and the database
@@ -243,5 +270,6 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
      key, index, policy) is `FAILED`: that tenant rolls back alone and the step fails. Its report
      is JSON lines on stdout, each with `"step"`; a second run creates nothing.
    - `warn-tenants-on-edge-segments` (spec p1/06 C6): logs a warning naming each tenant whose
-     slug equals a top-level path segment the listener serves (`kn_core::tenancy::CoreSegments`,
-     from the route table). It fails only when the tenants cannot be read.
+     slug equals a top-level path segment (`kn_core::tenancy::CoreSegments`: the core listener's
+     route table and the edge route registry's declared routes). It fails only when the tenants
+     cannot be read.

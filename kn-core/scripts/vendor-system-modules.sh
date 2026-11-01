@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Refreshes metadata/system-modules/ from kn-protocol (spec p1/10, spec p1/04 Q5): the system-module
+# package files kn-core's migrate applies. They are copies; kn-protocol is the source. Run it from
+# the repo root after a kn-protocol change, then commit the diff with the change that needs it.
+#
+#   scripts/vendor-system-modules.sh [<kn-protocol checkout>] [<ref>]
+#
+# Defaults: ../kn-protocol and origin/main (fetched first).
+set -euo pipefail
+
+protocol="${1:-../kn-protocol}"
+ref="${2:-origin/main}"
+dest="metadata/system-modules"
+
+# Every vendored file, as a path below kn-protocol's packages/system-modules/.
+files=(
+  kn-edge/package.json
+  kn-edge/routes.json
+  kn-edge/route-policies.cedar
+  kn-edge/platform/setting-definitions.json
+  kn-identity/routes.json
+)
+
+if [[ "$ref" == origin/* ]]; then
+  git -C "$protocol" fetch --quiet origin
+fi
+for file in "${files[@]}"; do
+  mkdir -p "$dest/$(dirname "$file")"
+  git -C "$protocol" show "$ref:packages/system-modules/$file" > "$dest/$file"
+done
+echo "copied ${#files[@]} files from kn-protocol $(git -C "$protocol" rev-parse --short "$ref")"

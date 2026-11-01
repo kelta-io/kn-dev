@@ -70,9 +70,24 @@ fn render<T: JsonSchema>(file: &str, examples: Vec<Value>) -> String {
     if !examples.is_empty() {
         ordered.insert("examples".to_owned(), Value::Array(examples));
     }
-    let mut text = serde_json::to_string_pretty(&Value::Object(ordered)).unwrap_or_default();
+    let mut text = serde_json::to_string_pretty(&sorted(Value::Object(ordered))).unwrap_or_default();
     text.push('\n');
     text
+}
+
+/// `value` with every object's keys in code-point order, so the published text is the same
+/// whether serde_json keeps insertion order (its `preserve_order` feature, which a dependency may
+/// turn on in a build) or not.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
 }
 
 fn strip_formats(value: &mut Value) {

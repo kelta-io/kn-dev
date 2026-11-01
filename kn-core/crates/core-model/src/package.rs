@@ -10,6 +10,10 @@
 //!
 //! Parsing is package check 1: each file must be one of the four documents, with no unknown
 //! key. The other checks run when a registry is built ([`crate::registry`]).
+//!
+//! A package directory may also hold the edge's files ([`EDGE_FILES`], spec p1/10): its
+//! `routes.json` and `route-policies.cedar`. They are not metadata documents: kn-core's `edge`
+//! module reads and checks them with kn-sdk-rust's `kn-routes`, so [`CORE_FILES`] leaves them out.
 
 use std::collections::BTreeMap;
 
@@ -203,8 +207,13 @@ impl Package {
     }
 }
 
+/// The files of a package directory that are the edge's, not metadata documents (spec p1/10 →
+/// Route registry contract): `routes.json` (kn-protocol `edge-route.v1` `$defs.routesFile`) and
+/// `route-policies.cedar` (the route check's Cedar policies).
+pub const EDGE_FILES: [&str; 2] = ["routes.json", "route-policies.cedar"];
+
 /// The core package's files, in apply order, embedded in the binary. A test checks that the
-/// list is exactly the contents of `metadata/system/`.
+/// list is exactly the contents of `metadata/system/` but its [`EDGE_FILES`].
 pub const CORE_FILES: &[(&str, &str)] = &[
     ("package.json", include_str!("../../../metadata/system/package.json")),
     (

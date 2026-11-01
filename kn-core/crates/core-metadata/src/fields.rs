@@ -93,14 +93,15 @@ pub fn type_error(input: &str, field: &str) -> FieldError {
     invalid(field, format!("Invalid field type: '{input}'"))
 }
 
-/// The column of field `name` and, when it is longer than an identifier, its error (C6, C8).
-pub fn column_of(name: &str, field: &str) -> Result<String, FieldError> {
+/// The column of field `name` and, when it is longer than an identifier, its error (C6, C8),
+/// boxed: a `FieldError` is large (its `meta` map).
+pub fn column_of(name: &str, field: &str) -> Result<String, Box<FieldError>> {
     let column = column_name(name);
     if column.len() > MAX_IDENTIFIER_BYTES {
-        return Err(invalid(
+        return Err(Box::new(invalid(
             field,
             format!("Field name '{name}' is too long: its column '{column}' exceeds 63 bytes"),
-        ));
+        )));
     }
     Ok(column)
 }
@@ -289,7 +290,7 @@ impl DefaultsHook for FieldRules {
                 Ok(column) => {
                     record.insert("columnName".into(), json!(column));
                 }
-                Err(error) => errors.push(error),
+                Err(error) => errors.push(*error),
             }
             // R11, R12.
             let entry = match record.get("type") {

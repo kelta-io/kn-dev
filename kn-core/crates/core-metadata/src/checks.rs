@@ -6,11 +6,12 @@
 //! - check 8: at migrate only, every table exists in `public` and every field's column exists
 //!   with its storage type's column type.
 //!
-//! Both report every problem, one line each.
+//! Both report every problem, one line each. [`platform_package_problems`] runs checks 9 and 7 on a
+//! system module's package (spec p1/04 Q5), which carries platform content only.
 
 use std::collections::BTreeMap;
 
-use core_model::{Collection, SystemCollectionRegistry};
+use core_model::{Collection, Package, SystemCollectionRegistry};
 use kn_db::PlatformTx;
 use serde_json::{Map, Value};
 
@@ -91,6 +92,12 @@ pub fn package_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
             }
         }
     }
+    platform_record_problems(registry, package, &mut problems);
+    problems
+}
+
+/// Check 7 of `package`'s platform files: every record passes its resource's field validation.
+fn platform_record_problems(registry: &SystemCollectionRegistry, package: &Package, problems: &mut Vec<String>) {
     for file in &package.platform {
         let Some((_, collection)) = registry.platform_resource(&file.resource) else {
             continue;
@@ -105,6 +112,23 @@ pub fn package_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
             }
         }
     }
+}
+
+/// Every problem of a system module's package (spec p1/04 Q5) before `migrate` applies it
+/// against `registry`'s declared platform resources: it carries platform content only (no
+/// collection, no record file), its key is not `core`, and checks 9 and 7 pass on its platform
+/// files ([`SystemCollectionRegistry::platform_problems`]).
+pub fn platform_package_problems(registry: &SystemCollectionRegistry, package: &Package) -> Vec<String> {
+    let mut problems = Vec::new();
+    if package.key() == core_model::package::CORE {
+        problems.push("package.json: the id core is the core package's".to_owned());
+    }
+    if !package.collections.is_empty() || !package.records.is_empty() {
+        problems
+            .push("a system module's package carries platform content only (no collections/, no records/)".to_owned());
+    }
+    problems.extend(registry.platform_problems(package));
+    platform_record_problems(registry, package, &mut problems);
     problems
 }
 

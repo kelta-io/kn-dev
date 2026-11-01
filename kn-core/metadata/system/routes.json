@@ -1,0 +1,61 @@
+{
+  "formatVersion": 1,
+  "owner": "core",
+  "routes": [
+    {
+      "id": "core.api",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "id": "core.api.admin",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ]
+    },
+    {
+      "id": "core.api.tenants",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenants",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "optional",
+      "permission": "API_ACCESS"
+    },
+    {
+      "id": "core.api.tenants.one",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenants/*",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "optional",
+      "permission": "API_ACCESS"
+    }
+  ]
+}

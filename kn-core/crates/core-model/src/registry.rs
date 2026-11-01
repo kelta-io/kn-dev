@@ -362,47 +362,7 @@ impl SystemCollectionRegistry {
                 cycle.join(", ")
             ));
         }
-        for file in &package.platform {
-            let Some((resource, collection)) = resolved_platform.iter().find(|(r, _)| r.name == file.resource) else {
-                problems.push(format!(
-                    "platform/{}.json: {} is not a declared platform resource",
-                    file.resource, file.resource
-                ));
-                continue;
-            };
-            let mut keys = BTreeSet::new();
-            for (i, record) in file.records.iter().enumerate() {
-                for attribute in record.keys() {
-                    if resource.owner_field.as_deref() == Some(attribute.as_str()) {
-                        problems.push(format!(
-                            "platform/{}.json record {i}: {attribute} is system-maintained: the loader sets it",
-                            file.resource
-                        ));
-                    } else if collection.field(attribute).is_none() {
-                        problems.push(format!(
-                            "platform/{}.json record {i}: {attribute} is not a field of {}",
-                            file.resource, file.resource
-                        ));
-                    }
-                }
-                match resource.natural_key_of(record) {
-                    Some(key) if !keys.insert(key.clone()) => {
-                        problems.push(format!("platform/{}.json: {key} is listed twice", file.resource))
-                    }
-                    Some(_) => {}
-                    None => problems.push(format!(
-                        "platform/{}.json record {i}: no natural key ({})",
-                        file.resource,
-                        resource.natural_key.join(", ")
-                    )),
-                }
-            }
-            if let Some(check) = resource.check {
-                for problem in check(&package, &file.records) {
-                    problems.push(format!("platform/{}.json: {problem}", file.resource));
-                }
-            }
-        }
+        check_platform_files(&package, &resolved_platform, &mut problems);
 
         if problems.is_empty() {
             Ok(Self {
@@ -435,6 +395,17 @@ impl SystemCollectionRegistry {
     /// The declared platform resources.
     pub fn platform_resources(&self) -> impl Iterator<Item = (&PlatformResource, &Collection)> {
         self.platform.iter().map(|(r, c)| (r, c))
+    }
+
+    /// The problems of another package's platform content against this registry's declared
+    /// platform resources: its setting namespaces and check 9 of its platform files, as
+    /// [`SystemCollectionRegistry::build`] checks the registry's own package. A system module's
+    /// package (spec p1/04 Q5) is checked this way before `migrate` applies it.
+    pub fn platform_problems(&self, package: &Package) -> Vec<String> {
+        let mut problems = Vec::new();
+        check_namespaces(package, &mut problems);
+        check_platform_files(package, &self.platform, &mut problems);
+        problems
     }
 
     /// The catalog the fields resolved against: the package's `field-types` records.
@@ -718,6 +689,53 @@ fn resolve(
         }
     }
     collection
+}
+
+/// Check 9 of `package`'s platform files against the declared `platform` resources: each file is a
+/// declared resource, each record sets only its fields (never the system-maintained owner field)
+/// and has a natural key listed once, and the resource's own check passes.
+fn check_platform_files(package: &Package, platform: &[(PlatformResource, Collection)], problems: &mut Vec<String>) {
+    for file in &package.platform {
+        let Some((resource, collection)) = platform.iter().find(|(r, _)| r.name == file.resource) else {
+            problems.push(format!(
+                "platform/{}.json: {} is not a declared platform resource",
+                file.resource, file.resource
+            ));
+            continue;
+        };
+        let mut keys = BTreeSet::new();
+        for (i, record) in file.records.iter().enumerate() {
+            for attribute in record.keys() {
+                if resource.owner_field.as_deref() == Some(attribute.as_str()) {
+                    problems.push(format!(
+                        "platform/{}.json record {i}: {attribute} is system-maintained: the loader sets it",
+                        file.resource
+                    ));
+                } else if collection.field(attribute).is_none() {
+                    problems.push(format!(
+                        "platform/{}.json record {i}: {attribute} is not a field of {}",
+                        file.resource, file.resource
+                    ));
+                }
+            }
+            match resource.natural_key_of(record) {
+                Some(key) if !keys.insert(key.clone()) => {
+                    problems.push(format!("platform/{}.json: {key} is listed twice", file.resource))
+                }
+                Some(_) => {}
+                None => problems.push(format!(
+                    "platform/{}.json record {i}: no natural key ({})",
+                    file.resource,
+                    resource.natural_key.join(", ")
+                )),
+            }
+        }
+        if let Some(check) = resource.check {
+            for problem in check(package, &file.records) {
+                problems.push(format!("platform/{}.json: {problem}", file.resource));
+            }
+        }
+    }
 }
 
 fn check_namespaces(package: &Package, problems: &mut Vec<String>) {

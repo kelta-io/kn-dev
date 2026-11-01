@@ -1,0 +1,318 @@
+//! The system modules' packages (spec p1/04 Q5; spec p1/10 → Sources, Settings): kn-edge and
+//! kn-identity have no `migrate` of their own in Phase 1, so kn-core's carries their package files
+//! and is their one writer. Phase 4's module manifests replace this.
+//!
+//! The files under `metadata/system-modules/<id>/` are copies of kn-protocol's
+//! `packages/system-modules/<id>/` (`scripts/vendor-system-modules.sh` refreshes them); kn-protocol
+//! is the source. A module's metadata package (`package.json` and `platform/*.json`) carries
+//! platform content only: the [`LOAD_STEP`] step applies it with the loader's platform-content
+//! rule, owner `module:<id>`. Its edge files (`routes.json`, `route-policies.cedar`) are read by
+//! [`crate::edge`].
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use core_metadata::loader::{Loader, Report};
+use core_model::package::{CORE_VERSION, EDGE_FILES};
+use core_model::{Package, SystemCollectionRegistry};
+use core_outbox::Emitter;
+use kn_db::migrate::{Failures, Step};
+use kn_outbox::Outbox;
+
+/// Name of the `migrate` step that applies the system modules' platform content.
+pub const LOAD_STEP: &str = "load-system-module-packages";
+
+/// One system module's vendored package.
+#[derive(Clone, Copy, Debug)]
+pub struct SystemModule {
+    /// The module id: its package key and its routes' owner.
+    pub id: &'static str,
+    /// Its metadata package files (path below the package root, contents), in apply order; empty
+    /// when it ships no metadata package.
+    pub package: &'static [(&'static str, &'static str)],
+    /// Its `routes.json`, if it declares routes.
+    pub routes: Option<&'static str>,
+    /// Its `route-policies.cedar`, if it ships route policies.
+    pub route_policies: Option<&'static str>,
+}
+
+/// Every vendored system module, in apply order. A test checks that the files are exactly the
+/// contents of `metadata/system-modules/`.
+pub const MODULES: [SystemModule; 2] = [
+    SystemModule {
+        id: "kn-edge",
+        package: &[
+            (
+                "package.json",
+                include_str!("../../../metadata/system-modules/kn-edge/package.json"),
+            ),
+            (
+                "platform/setting-definitions.json",
+                include_str!("../../../metadata/system-modules/kn-edge/platform/setting-definitions.json"),
+            ),
+        ],
+        routes: Some(include_str!("../../../metadata/system-modules/kn-edge/routes.json")),
+        route_policies: Some(include_str!(
+            "../../../metadata/system-modules/kn-edge/route-policies.cedar"
+        )),
+    },
+    SystemModule {
+        id: "kn-identity",
+        package: &[],
+        routes: Some(include_str!("../../../metadata/system-modules/kn-identity/routes.json")),
+        route_policies: None,
+    },
+];
+
+impl SystemModule {
+    /// Its metadata package, parsed (package check 1); `None` when it ships none. Its version is
+    /// kn-core's: the vendored copy ships with this release.
+    pub fn package(&self) -> Option<Result<Package, Vec<String>>> {
+        (!self.package.is_empty()).then(|| {
+            Package::parse(self.package, &[], CORE_VERSION).map_err(|problems| {
+                problems
+                    .into_iter()
+                    .map(|p| format!("system module {}: {p}", self.id))
+                    .collect()
+            })
+        })
+    }
+
+    /// Its files as `metadata/system-modules/` lists them: the package files, then the edge
+    /// files it has.
+    pub fn files(&self) -> Vec<String> {
+        let mut files: Vec<String> = self.package.iter().map(|(p, _)| (*p).to_owned()).collect();
+        let edge = [self.routes, self.route_policies];
+        for (name, text) in EDGE_FILES.iter().zip(edge) {
+            if text.is_some() {
+                files.push((*name).to_owned());
+            }
+        }
+        files
+    }
+}
+
+/// The modules' metadata packages, each checked against `registry`'s declared platform resources
+/// (checks 9 and 7, `core_metadata::checks::platform_package_problems`), and no setting namespace
+/// owned twice (by core or by two modules). Every problem is listed.
+pub fn packages(registry: &SystemCollectionRegistry) -> Result<Vec<Package>, Vec<String>> {
+    packages_of(registry, &MODULES)
+}
+
+fn packages_of(registry: &SystemCollectionRegistry, modules: &[SystemModule]) -> Result<Vec<Package>, Vec<String>> {
+    let mut problems = Vec::new();
+    let mut packages = Vec::new();
+    let mut owners: BTreeMap<String, String> = registry
+        .package()
+        .manifest
+        .setting_namespaces
+        .iter()
+        .map(|n| (n.clone(), registry.package().key().to_owned()))
+        .collect();
+    for module in modules {
+        let package = match module.package() {
+            None => continue,
+            Some(Ok(package)) => package,
+            Some(Err(mut parse)) => {
+                problems.append(&mut parse);
+                continue;
+            }
+        };
+        if package.key() != module.id {
+            problems.push(format!(
+                "system module {}: package.json names the package {}",
+                module.id,
+                package.key()
+            ));
+        }
+        for problem in core_metadata::checks::platform_package_problems(registry, &package) {
+            problems.push(format!("system module {}: {problem}", module.id));
+        }
+        for namespace in &package.manifest.setting_namespaces {
+            if let Some(owner) = owners.insert(namespace.clone(), module.id.to_owned()) {
+                problems.push(format!(
+                    "system module {}: setting namespace {namespace} is already {owner}'s",
+                    module.id
+                ));
+            }
+        }
+        packages.push(package);
+    }
+    if problems.is_empty() {
+        Ok(packages)
+    } else {
+        Err(problems)
+    }
+}
+
+/// The `migrate` step [`LOAD_STEP`] (spec p1/04 Q5): checks every module's package, then applies
+/// each one's platform content (one `PlatformTx` per resource and package; create, update when
+/// changed, mark `ORPHANED`, never adopt) with one platform `ConfigChanged` per changed row. Its
+/// report goes to `out` as the loader's JSON lines (`"step": "load-system-module-packages"`).
+/// After the core package's step: core's definitions and tiers are in place first.
+pub fn load_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    Step::new(LOAD_STEP, move |db| {
+        let out = out.clone();
+        Box::pin(async move {
+            let registry = crate::wiring::registry().map_err(failures)?;
+            let packages = packages(&registry).map_err(failures)?;
+            let outbox = Outbox::connect(db)
+                .await
+                .map_err(|e| failures(vec![format!("outbox: {e}")]))?;
+            let loader = Loader::new(Arc::new(registry), Emitter::new(outbox, || None));
+            let mut report = Report::default();
+            for package in &packages {
+                loader
+                    .apply_package_platform_content(db, package, &mut report.items)
+                    .await
+                    .map_err(|e| failures(vec![format!("system module {}: {e}", package.key())]))?;
+            }
+            for line in report.lines_of(LOAD_STEP) {
+                out(&line);
+            }
+            let failed = report.failures();
+            if failed.iter().next().is_some() {
+                return Err(failed);
+            }
+            Ok(())
+        })
+    })
+}
+
+fn failures(problems: Vec<String>) -> Failures {
+    let mut failures = Failures::new();
+    for problem in problems {
+        failures.push(problem);
+    }
+    failures
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use super::*;
+
+    /// The vendored files are exactly the contents of `metadata/system-modules/`.
+    #[test]
+    fn modules_are_the_directory() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../metadata/system-modules");
+        let mut on_disk = BTreeSet::new();
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    on_disk.insert(path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let embedded: BTreeSet<String> = MODULES
+            .iter()
+            .flat_map(|m| m.files().into_iter().map(move |f| format!("{}/{f}", m.id)))
+            .collect();
+        assert_eq!(
+            embedded, on_disk,
+            "MODULES lists every file of metadata/system-modules/"
+        );
+        for module in MODULES {
+            let edge = EDGE_FILES.iter().zip([module.routes, module.route_policies]);
+            let files = module
+                .package
+                .iter()
+                .copied()
+                .chain(edge.filter_map(|(path, text)| Some((*path, text?))));
+            for (path, text) in files {
+                let on_disk = std::fs::read_to_string(root.join(module.id).join(path)).unwrap();
+                assert_eq!(on_disk, text, "{}/{path}", module.id);
+            }
+        }
+    }
+
+    /// Spec p1/04 Q5: kn-edge's package passes checks 9 and 7 against core's platform resources,
+    /// owns the `edge` namespace (core does not), and its definitions are owned by `module:kn-edge`.
+    #[test]
+    fn packages_pass_their_checks() {
+        let registry = crate::wiring::registry().unwrap();
+        let packages = packages(&registry).unwrap();
+        let ids: Vec<&str> = packages.iter().map(Package::key).collect();
+        assert_eq!(ids, ["kn-edge"]);
+        let edge = &packages[0];
+        assert_eq!(edge.manifest.setting_namespaces, ["edge"]);
+        let definitions = core_settings::definitions::of_package(edge);
+        assert!(!definitions.is_empty());
+        assert!(
+            definitions
+                .iter()
+                .all(|d| d.owner == "module:kn-edge" && d.key.starts_with("edge."))
+        );
+    }
+
+    /// A module that claims a namespace core or another module owns is refused, and so is a
+    /// package whose id is not the module's.
+    #[test]
+    fn a_namespace_has_one_owner() {
+        let registry = crate::wiring::registry().unwrap();
+        assert!(
+            !registry
+                .package()
+                .manifest
+                .setting_namespaces
+                .contains(&"edge".to_owned()),
+            "core does not own edge"
+        );
+        const TAKES_EVENTS: SystemModule = SystemModule {
+            id: "kn-test",
+            package: &[(
+                "package.json",
+                r#"{"formatVersion": 1, "id": "kn-test", "settingNamespaces": ["events", "test"]}"#,
+            )],
+            routes: None,
+            route_policies: None,
+        };
+        const TAKES_TEST: SystemModule = SystemModule {
+            id: "kn-other",
+            package: &[(
+                "package.json",
+                r#"{"formatVersion": 1, "id": "kn-another", "settingNamespaces": ["test"]}"#,
+            )],
+            routes: None,
+            route_policies: None,
+        };
+        let problems = packages_of(&registry, &[TAKES_EVENTS, TAKES_TEST]).unwrap_err();
+        assert_eq!(
+            problems,
+            [
+                "system module kn-test: setting namespace events is already core's",
+                "system module kn-other: package.json names the package kn-another",
+                "system module kn-other: setting namespace test is already kn-test's",
+            ]
+        );
+    }
+
+    /// The seeded `edge.response-headers` passes its own `response-header-profiles` check.
+    #[test]
+    fn edge_response_headers_default_passes_its_check() {
+        let registry = crate::wiring::registry().unwrap();
+        let packages = packages(&registry).unwrap();
+        let definition = core_settings::definitions::of_package(&packages[0])
+            .into_iter()
+            .find(|d| d.key == "edge.response-headers")
+            .unwrap();
+        let view = kn_settings::View::new(
+            Arc::new(kn_settings::Registry::fallback(vec![definition.clone()])),
+            None,
+        );
+        let limits = core_settings::value::Limits {
+            max_bytes: 65_536,
+            backtrack_limit: 1_000_000,
+        };
+        let violations = core_settings::value::check(&definition, &definition.default, &view, limits);
+        assert!(violations.is_empty(), "{violations:?}");
+    }
+}

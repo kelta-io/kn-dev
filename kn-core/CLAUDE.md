@@ -23,7 +23,9 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
 | `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents) | p1/06 |
 | `crates/core-authz` | **security path** (CODEOWNERS). `caller` (`Authenticator`: the `Kn-Assertion` check, the URL's tenant, the principal; the `PrincipalSource` of the settings API), `principal` (the principal read, the grant read), `grant` (`Grants`: grant, revoke, list, `LAST_PLATFORM_ADMIN`; `grant_platform_admin` for slice p1/09a), `users` (the `users` permission and grant-holder access stages), `api` (`/{slug}/api/me/**`, the platform tenant API), `collections` (`/{slug}/api/collections/_define` and `/{slug}/api/collections/{name}/schema`, spec p1/07), `internal` (`/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`), `error` (`ApiError`: field errors coded by constraint, `Retry-After` on a `503`) | p1/06, p1/07 |
-| `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table; the `warn-tenants-on-edge-segments` migrate step) | p1/06 |
+| `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table and the edge route registry; the `warn-tenants-on-edge-segments` migrate step) | p1/06, p1/10 |
+| `crates/kn-core` | `edge` (the route registry and route policies: the declared routes files, `top_level_segments`, the `edge-routes` and `edge-route-policies` migrate steps), `edge::internal` (`GET /internal/edge-routes`, `GET /internal/edge-route-policies`) | p1/10 |
+| `crates/kn-core` | `system_modules` (the vendored system-module packages `metadata/system-modules/<id>/`, the `load-system-module-packages` migrate step) | p1/04 Q5, p1/10 |
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collections/_define`), `collection_schema` (`GET /api/collections/{name}/schema`), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
 | `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
@@ -59,7 +61,7 @@ each new crate stays small (Gate 0 build budget).
   `Kn-Assertion` against `KN_ASSERTION_PUBLIC_KEYS` (bootstrap, audience `kn-core`) before it
   reads anything (spec p1/06 C22). `service_on` builds the write pipeline with core's hooks, the
   `Provisioner`, the `Grants` and the `Authenticator` once, and hands them to the routes.
-- `migrate` (`migrate::main()`) is the only schema and stream writer and reads only `DATABASE_*`
+- `migrate` (`migrate::main()`) is the only schema, stream and KV-bucket writer and reads only `DATABASE_*`
   and `NATS_*` (it reads the settings tables, when they exist, for its lock timeout and the
   stream values); `serve` never migrates, creates no stream and writes nothing at start (spec
   p1/01, C19; p1/02, C15, C22; p1/05, C15; tested). `migrate::run()` is the job itself: kn-dev's
@@ -135,6 +137,37 @@ Everything goes through `service()` in `src/lib.rs`, explicitly:
 - **Health check** (aggregate `/actuator/health` only, 2 s timeout):
   `.health_check(HealthCheck::new("name", || async { … }))`.
 - **Shutdown step:** `.shutdown_step(ShutdownStep::new("name", ShutdownPhase::Storage, …))`.
+
+## Edge routes and system modules
+
+Spec p1/10 (X1). kn-edge and kn-identity have no `migrate` of their own in Phase 1, so
+`kn-core migrate` (and `kn migrate`, which runs these steps) is the one writer of their package
+data.
+
+- **Where the data lives.** Core's own routes: `metadata/system/routes.json` (owner `core`; a
+  package's edge files are `core_model::package::EDGE_FILES`, not metadata documents). The system
+  modules: `metadata/system-modules/<id>/`, **copies** of kn-protocol's
+  `packages/system-modules/<id>/`: kn-edge's `package.json`, `platform/setting-definitions.json`,
+  `routes.json`, `route-policies.cedar`; kn-identity's `routes.json`. Never edit a copy: change
+  kn-protocol first, then run `scripts/vendor-system-modules.sh [<kn-protocol checkout>] [<ref>]`
+  and commit the diff. `system_modules::MODULES` lists every file (`modules_are_the_directory`
+  fails on a file it misses); a new module or file joins it.
+- **Migrate steps** (after `load-core-metadata-package`): `load-system-module-packages` applies
+  each module's platform content (owner `module:<id>`; Phase 1: the `edge` setting definitions),
+  `edge-routes` replaces each owner's routes in `edge_route` and validates the whole table with
+  `kn_routes::validate` in one `PlatformTx` (a refused table commits nothing), and
+  `edge-route-policies` compiles the Cedar set strictly and stores it. Each bumps its version and
+  emits `kn.config.edge-routes.changed` / `kn.config.edge-route-policies.changed` only when
+  something changed.
+- **Feeds**: `edge::internal` serves both tables to `KN_INTERNAL_TOKEN` callers (401, no body
+  otherwise), read in one statement of a `PlatformTx`; `503` until `migrate` first wrote a table.
+- **Reserved segments**: `CoreSegments` adds `edge::top_level_segments()` (the tenantless `root`
+  routes' first segments: `actuator`, `api`, `internal`, `robots.txt`) from the declared files,
+  the same data `edge-routes` writes. When the module host writes routes (Phase 3), read the table.
+- Pitfall: `kn-routes` pulls in `cedar-policy`, which turns on serde_json's `preserve_order` for
+  the whole workspace build (not for `cargo test -p <lower crate>`). Never depend on a JSON
+  object's key order: sort keys in generated files and test assertions (`core_model::canonical`
+  for hashes).
 
 ## Settings
 
@@ -268,8 +301,9 @@ filter.
 
 ## Dependencies
 
-`kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-service`, `kn-settings` and `kn-telemetry` come
-from the private `kn-sdk-rust` repo by git tag (`v0.8.1`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+`kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-routes`, `kn-service`, `kn-settings` and
+`kn-telemetry` come from the private `kn-sdk-rust` repo by git tag (`v0.9.0`, the same tag for
+every crate); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

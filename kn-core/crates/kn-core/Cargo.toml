@@ -29,11 +29,14 @@ core-tenancy.workspace = true
 futures.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
+kn-routes.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -41,7 +44,6 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 async-nats.workspace = true
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }

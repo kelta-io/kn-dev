@@ -1,0 +1,557 @@
+//! The edge's route registry and route policies in core (spec p1/10 → Route registry contract,
+//! Route check; X1).
+//!
+//! Routes are package data: core's own `metadata/system/routes.json` (owner `core`) and each
+//! system module's `routes.json` ([`crate::system_modules`]); the platform Cedar policy set is the
+//! modules' `route-policies.cedar` (Phase 1: kn-edge's). `migrate` is the one writer in Phase 1:
+//!
+//! - [`ROUTES_STEP`] replaces each owner's set in `edge_route`, validates the whole resulting table
+//!   with kn-routes' validator (the one kn-edge runs on every table it fetches), and, when anything
+//!   changed, bumps `edge_route_version` and enqueues the platform event
+//!   `kn.config.edge-routes.changed`, all in one `PlatformTx`. A refused table commits nothing.
+//! - [`POLICIES_STEP`] compiles the policy set strictly against the route-check schema, then
+//!   stores it in `edge_route_policy` with a new version and `kn.config.edge-route-policies.changed`
+//!   when the text changed.
+//!
+//! kn-edge reads both through [`internal`] (`GET /internal/edge-routes`,
+//! `GET /internal/edge-route-policies`). The top-level segments of the declared routes are
+//! reserved: no tenant slug may take one ([`top_level_segments`], spec p1/06 C6).
+
+pub mod internal;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
+use core_outbox::Emitter;
+use kn_db::migrate::{Failures, Step};
+use kn_db::{Db, PlatformTx};
+use kn_nats::EventContext;
+use kn_outbox::{EventScope, Outbox};
+use kn_routes::{ApiPrefixes, Route, RoutesFile};
+use serde::Serialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+/// Name of the `migrate` step that writes the route table.
+pub const ROUTES_STEP: &str = "edge-routes";
+
+/// Name of the `migrate` step that writes the route policies.
+pub const POLICIES_STEP: &str = "edge-route-policies";
+
+/// The platform resource of the route table: its events are `kn.config.edge-routes.changed`.
+pub const ROUTES_RESOURCE: &str = "edge-routes";
+
+/// The platform resource of the route policies: `kn.config.edge-route-policies.changed`.
+pub const POLICIES_RESOURCE: &str = "edge-route-policies";
+
+/// Core's own routes (owner `core`).
+pub const CORE_ROUTES: &str = include_str!("../../../metadata/system/routes.json");
+
+/// The owner of core's routes.
+pub const CORE_OWNER: &str = core_model::package::CORE;
+
+/// Every declared routes file: (its source, its text), core's first, then the modules' in
+/// [`crate::system_modules::MODULES`] order.
+pub fn route_sources() -> Vec<(String, &'static str)> {
+    let mut sources = vec![("metadata/system/routes.json".to_owned(), CORE_ROUTES)];
+    for module in crate::system_modules::MODULES {
+        if let Some(text) = module.routes {
+            sources.push((format!("metadata/system-modules/{}/routes.json", module.id), text));
+        }
+    }
+    sources
+}
+
+/// The declared routes files, parsed. A file must parse, name its package as its owner (`core`
+/// for core's, the module id for a module's), and no owner may have two files. Every problem is
+/// listed.
+pub fn routes_files() -> Result<Vec<RoutesFile>, Vec<String>> {
+    let mut owners = vec![CORE_OWNER.to_owned()];
+    owners.extend(
+        crate::system_modules::MODULES
+            .iter()
+            .filter(|m| m.routes.is_some())
+            .map(|m| m.id.to_owned()),
+    );
+    let mut problems = Vec::new();
+    let mut files = Vec::new();
+    let mut seen = BTreeSet::new();
+    for ((source, text), expected) in route_sources().into_iter().zip(owners) {
+        match RoutesFile::parse(text.as_bytes()) {
+            Ok(file) if file.owner != expected => {
+                problems.push(format!("{source}: owner {} is not its package {expected}", file.owner));
+            }
+            Ok(file) if !seen.insert(file.owner.clone()) => {
+                problems.push(format!("{source}: owner {} has another routes file", file.owner));
+            }
+            Ok(file) => files.push(file),
+            Err(e) => problems.push(format!("{source}: {e}")),
+        }
+    }
+    if problems.is_empty() { Ok(files) } else { Err(problems) }
+}
+
+/// Every declared route, with its owner.
+pub fn declared_routes() -> Result<Vec<Route>, Vec<String>> {
+    Ok(routes_files()?.into_iter().flat_map(RoutesFile::into_routes).collect())
+}
+
+/// The top-level path segments of the declared routes (spec p1/10 → Reserved top-level
+/// segments): the first literal segment of every tenantless `root` route. Core does not know the
+/// issuer base (spec p1/06 Q7), so its segment is not among them. Empty when the files do not
+/// parse (a test keeps them parsing).
+pub fn top_level_segments() -> BTreeSet<String> {
+    declared_routes()
+        .map(|routes| kn_routes::top_level_segments(&routes, None))
+        .unwrap_or_default()
+}
+
+/// The platform route policies: every system module's `route-policies.cedar`, in module order
+/// (Phase 1: kn-edge's alone).
+pub fn route_policies() -> String {
+    crate::system_modules::MODULES
+        .iter()
+        .filter_map(|m| m.route_policies)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What [`apply_routes`] did to one route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum RouteAction {
+    /// A new route.
+    Create,
+    /// A changed route.
+    Update,
+    /// A route its owner no longer declares.
+    Delete,
+}
+
+/// One report item of [`ROUTES_STEP`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RouteItem {
+    /// The route id.
+    pub route: String,
+    /// Its owner after the change (before it, on a delete).
+    pub owner: String,
+    /// What happened.
+    pub action: RouteAction,
+}
+
+/// What [`apply_routes`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoutesOutcome {
+    /// Every route created, updated or deleted, by route id.
+    pub items: Vec<RouteItem>,
+    /// The table's version after the run.
+    pub version: i64,
+}
+
+/// A failure of a step, one line.
+fn one(line: impl Into<String>) -> Failures {
+    let mut failures = Failures::new();
+    failures.push(line.into());
+    failures
+}
+
+fn all(lines: impl IntoIterator<Item = String>) -> Failures {
+    let mut failures = Failures::new();
+    for line in lines {
+        failures.push(line);
+    }
+    failures
+}
+
+/// A row of `edge_route`.
+struct StoredRoute {
+    id: Uuid,
+    owner: String,
+    route: Value,
+}
+
+/// Locks the route table against another writer (a concurrent `migrate`; readers go on) and reads
+/// it, by route id.
+async fn lock_routes(tx: &mut PlatformTx<'_>) -> Result<BTreeMap<String, StoredRoute>, Failures> {
+    sqlx::query("LOCK TABLE edge_route, edge_route_version IN SHARE ROW EXCLUSIVE MODE")
+        .execute(tx.conn())
+        .await
+        .map_err(|e| one(format!("lock the route table: {e}")))?;
+    let rows: Vec<(Uuid, String, String, String)> =
+        sqlx::query_as("SELECT id, route_id, owner, route::text FROM edge_route")
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| one(format!("read the route table: {e}")))?;
+    rows.into_iter()
+        .map(|(id, route_id, owner, route)| {
+            let route = serde_json::from_str(&route).map_err(|e| one(format!("edge_route {route_id}: {e}")))?;
+            Ok((route_id, StoredRoute { id, owner, route }))
+        })
+        .collect()
+}
+
+/// The version row of `table` (`edge_route_version` or `edge_route_policy`): its id and version.
+async fn version_row(tx: &mut PlatformTx<'_>, select: &'static str) -> Result<Option<(Uuid, i64)>, Failures> {
+    sqlx::query_as(select)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| one(format!("read the version: {e}")))
+}
+
+/// Replaces each file's owner's set in `edge_route` with the file's routes, in one `PlatformTx`
+/// (spec p1/10 → Sources): the whole resulting table (every other owner's routes included) must
+/// pass `kn_routes::validate` first, or nothing is written and every problem fails the step,
+/// naming the route ids. When a route was created, updated or deleted, the table's version grows
+/// by one and `kn.config.edge-routes.changed` is enqueued in the same transaction. A run that
+/// changes nothing writes nothing and emits nothing.
+pub async fn apply_routes(db: &Db, files: &[RoutesFile]) -> Result<RoutesOutcome, Failures> {
+    let outbox = Outbox::connect(db).await.map_err(|e| one(format!("outbox: {e}")))?;
+    let emitter = Emitter::new(outbox, || None);
+    let mut tx = db.begin_platform(ROUTES_STEP).await?;
+    let stored = lock_routes(&mut tx).await?;
+    let written: BTreeSet<&str> = files.iter().map(|f| f.owner.as_str()).collect();
+
+    // The resulting table: every other owner's stored routes, then the files' routes.
+    let mut table = Vec::new();
+    let mut problems = Vec::new();
+    for (route_id, row) in &stored {
+        if written.contains(row.owner.as_str()) {
+            continue;
+        }
+        match serde_json::from_value::<Route>(row.route.clone()) {
+            Ok(route) => table.push(route),
+            Err(e) => problems.push(format!("edge_route {route_id} (owner {}): {e}", row.owner)),
+        }
+    }
+    let declared: Vec<Route> = files.iter().cloned().flat_map(RoutesFile::into_routes).collect();
+    table.extend(declared.iter().cloned());
+    if let Err(refused) = kn_routes::validate(&table, &ApiPrefixes::default()) {
+        problems.extend(refused.to_string().lines().map(|l| format!("route table refused: {l}")));
+    }
+    if !problems.is_empty() {
+        tx.rollback().await?;
+        return Err(all(problems));
+    }
+
+    let mut items = Vec::new();
+    let wanted: BTreeSet<&str> = declared.iter().map(|r| r.id.as_str()).collect();
+    for (route_id, row) in &stored {
+        if written.contains(row.owner.as_str()) && !wanted.contains(route_id.as_str()) {
+            sqlx::query("DELETE FROM edge_route WHERE id = $1")
+                .bind(row.id)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| one(format!("delete route {route_id}: {e}")))?;
+            items.push(RouteItem {
+                route: route_id.clone(),
+                owner: row.owner.clone(),
+                action: RouteAction::Delete,
+            });
+        }
+    }
+    for route in &declared {
+        let document = serde_json::to_value(route).map_err(|e| one(format!("route {}: {e}", route.id)))?;
+        let text = document.to_string();
+        let action = match stored.get(&route.id) {
+            Some(row) if row.owner == route.owner && row.route == document => continue,
+            Some(row) => {
+                sqlx::query("UPDATE edge_route SET owner = $2, route = $3::jsonb, updated_at = now() WHERE id = $1")
+                    .bind(row.id)
+                    .bind(&route.owner)
+                    .bind(&text)
+                    .execute(tx.conn())
+                    .await
+                    .map_err(|e| one(format!("update route {}: {e}", route.id)))?;
+                RouteAction::Update
+            }
+            None => {
+                sqlx::query(
+                    "INSERT INTO edge_route (id, route_id, owner, route, updated_at) VALUES ($1, $2, $3, $4::jsonb, now())",
+                )
+                .bind(Uuid::now_v7())
+                .bind(&route.id)
+                .bind(&route.owner)
+                .bind(&text)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| one(format!("insert route {}: {e}", route.id)))?;
+                RouteAction::Create
+            }
+        };
+        items.push(RouteItem {
+            route: route.id.clone(),
+            owner: route.owner.clone(),
+            action,
+        });
+    }
+
+    let current = version_row(&mut tx, "SELECT id, version FROM edge_route_version").await?;
+    if items.is_empty() {
+        tx.rollback().await?;
+        return Ok(RoutesOutcome {
+            items,
+            version: current.map_or(0, |(_, v)| v),
+        });
+    }
+    let (record_id, version, change) = match current {
+        Some((id, version)) => {
+            sqlx::query("UPDATE edge_route_version SET version = $2, updated_at = now() WHERE id = $1")
+                .bind(id)
+                .bind(version + 1)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| one(format!("bump the route table's version: {e}")))?;
+            (id, version + 1, ConfigChange::Updated)
+        }
+        None => {
+            let id = Uuid::now_v7();
+            sqlx::query("INSERT INTO edge_route_version (id, version, updated_at) VALUES ($1, 1, now())")
+                .bind(id)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| one(format!("write the route table's version: {e}")))?;
+            (id, 1, ConfigChange::Created)
+        }
+    };
+    let event = ConfigChanged {
+        collection: ROUTES_RESOURCE.to_owned(),
+        record_id,
+        change,
+        version: Some(version),
+        changed_fields: if change == ConfigChange::Updated {
+            vec!["version".to_owned()]
+        } else {
+            Vec::new()
+        },
+        parents: BTreeMap::new(),
+    };
+    let pending =
+        emit_platform_config_changed(&emitter, &mut tx, EventScope::Platform, &EventContext::default(), event)
+            .await
+            .map_err(|e| one(format!("enqueue {ROUTES_RESOURCE}: {e}")))?;
+    emitter
+        .outbox()
+        .commit_platform(tx, vec![pending])
+        .await
+        .map_err(|e| one(format!("commit the route table: {e}")))?;
+    Ok(RoutesOutcome { items, version })
+}
+
+/// What [`apply_policies`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoliciesOutcome {
+    /// Whether the stored text changed.
+    pub changed: bool,
+    /// The set's version after the run.
+    pub version: i64,
+}
+
+/// Compiles `text` strictly against the route-check schema (`kn_routes::policies::compile`;
+/// refused: every diagnostic fails the step) and stores it in `edge_route_policy`, in one
+/// `PlatformTx`: when the text differs from the stored one, the version grows by one and
+/// `kn.config.edge-route-policies.changed` is enqueued in the same transaction.
+pub async fn apply_policies(db: &Db, text: &str) -> Result<PoliciesOutcome, Failures> {
+    if let Err(refused) = kn_routes::policies::compile(text) {
+        return Err(all(refused
+            .0
+            .into_iter()
+            .map(|l| format!("route policies refused: {l}"))));
+    }
+    let outbox = Outbox::connect(db).await.map_err(|e| one(format!("outbox: {e}")))?;
+    let emitter = Emitter::new(outbox, || None);
+    let mut tx = db.begin_platform(POLICIES_STEP).await?;
+    sqlx::query("LOCK TABLE edge_route_policy IN SHARE ROW EXCLUSIVE MODE")
+        .execute(tx.conn())
+        .await
+        .map_err(|e| one(format!("lock the route policies: {e}")))?;
+    let current: Option<(Uuid, i64, String)> = sqlx::query_as("SELECT id, version, policies FROM edge_route_policy")
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| one(format!("read the route policies: {e}")))?;
+    let (record_id, version, change) = match current {
+        Some((_, version, stored)) if stored == text => {
+            tx.rollback().await?;
+            return Ok(PoliciesOutcome {
+                changed: false,
+                version,
+            });
+        }
+        Some((id, version, _)) => {
+            sqlx::query("UPDATE edge_route_policy SET version = $2, policies = $3, updated_at = now() WHERE id = $1")
+                .bind(id)
+                .bind(version + 1)
+                .bind(text)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| one(format!("update the route policies: {e}")))?;
+            (id, version + 1, ConfigChange::Updated)
+        }
+        None => {
+            let id = Uuid::now_v7();
+            sqlx::query("INSERT INTO edge_route_policy (id, version, policies, updated_at) VALUES ($1, 1, $2, now())")
+                .bind(id)
+                .bind(text)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| one(format!("write the route policies: {e}")))?;
+            (id, 1, ConfigChange::Created)
+        }
+    };
+    let event = ConfigChanged {
+        collection: POLICIES_RESOURCE.to_owned(),
+        record_id,
+        change,
+        version: Some(version),
+        changed_fields: if change == ConfigChange::Updated {
+            vec!["policies".to_owned(), "version".to_owned()]
+        } else {
+            Vec::new()
+        },
+        parents: BTreeMap::new(),
+    };
+    let pending =
+        emit_platform_config_changed(&emitter, &mut tx, EventScope::Platform, &EventContext::default(), event)
+            .await
+            .map_err(|e| one(format!("enqueue {POLICIES_RESOURCE}: {e}")))?;
+    emitter
+        .outbox()
+        .commit_platform(tx, vec![pending])
+        .await
+        .map_err(|e| one(format!("commit the route policies: {e}")))?;
+    Ok(PoliciesOutcome { changed: true, version })
+}
+
+/// The `migrate` step [`ROUTES_STEP`] over `files` (the declared files in `kn-core migrate`;
+/// tests pass their own). Its report goes to `out` as JSON lines: one `item` per route created,
+/// updated or deleted, then a `summary` with the table's version.
+pub fn routes_step_with(files: Result<Vec<RoutesFile>, Vec<String>>, out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    Step::new(ROUTES_STEP, move |db| {
+        let files = files.clone();
+        let out = out.clone();
+        Box::pin(async move {
+            let files = files.map_err(all)?;
+            let outcome = apply_routes(db, &files).await?;
+            #[derive(Serialize)]
+            struct Line<'a> {
+                kind: &'static str,
+                step: &'static str,
+                #[serde(flatten)]
+                item: &'a RouteItem,
+            }
+            #[derive(Serialize)]
+            struct Summary {
+                kind: &'static str,
+                step: &'static str,
+                changed: usize,
+                version: i64,
+            }
+            for item in &outcome.items {
+                out(&serde_json::to_string(&Line {
+                    kind: "item",
+                    step: ROUTES_STEP,
+                    item,
+                })
+                .unwrap_or_default());
+            }
+            out(&serde_json::to_string(&Summary {
+                kind: "summary",
+                step: ROUTES_STEP,
+                changed: outcome.items.len(),
+                version: outcome.version,
+            })
+            .unwrap_or_default());
+            Ok(())
+        })
+    })
+}
+
+/// [`routes_step_with`] the declared routes files.
+pub fn routes_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    routes_step_with(routes_files(), out)
+}
+
+/// The `migrate` step [`POLICIES_STEP`] over `text` (the declared [`route_policies`] in
+/// `kn-core migrate`). Its report is one `summary` line: whether the set changed, and its version.
+pub fn policies_step_with(text: String, out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    Step::new(POLICIES_STEP, move |db| {
+        let text = text.clone();
+        let out = out.clone();
+        Box::pin(async move {
+            let outcome = apply_policies(db, &text).await?;
+            #[derive(Serialize)]
+            struct Summary {
+                kind: &'static str,
+                step: &'static str,
+                changed: bool,
+                version: i64,
+            }
+            out(&serde_json::to_string(&Summary {
+                kind: "summary",
+                step: POLICIES_STEP,
+                changed: outcome.changed,
+                version: outcome.version,
+            })
+            .unwrap_or_default());
+            Ok(())
+        })
+    })
+}
+
+/// [`policies_step_with`] the declared [`route_policies`].
+pub fn policies_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    policies_step_with(route_policies(), out)
+}
+
+#[cfg(test)]
+mod it;
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_routes::{Auth, Base, Service, Target};
+
+    use super::*;
+
+    /// The declared tables pass the validator the edge runs, and core's routes are the four of
+    /// spec p1/10 → Sources.
+    #[test]
+    fn declared_routes_pass_the_validator() {
+        let routes = declared_routes().unwrap();
+        kn_routes::validate(&routes, &ApiPrefixes::default()).unwrap();
+        let core: Vec<&Route> = routes.iter().filter(|r| r.owner == CORE_OWNER).collect();
+        let ids: Vec<&str> = core.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["core.api", "core.api.admin", "core.api.tenants", "core.api.tenants.one"]
+        );
+        for route in core {
+            assert_eq!(route.base, Base::Root);
+            assert!(route.tenant);
+            assert_eq!(route.target, Target::Service(Service::Core));
+            assert_eq!(route.permission.as_deref(), Some("API_ACCESS"));
+            let anonymous = route.id.starts_with("core.api.tenants");
+            assert_eq!(route.auth, if anonymous { Auth::Optional } else { Auth::Required });
+        }
+        let owners: BTreeSet<&str> = routes.iter().map(|r| r.owner.as_str()).collect();
+        assert_eq!(owners, BTreeSet::from(["core", "kn-edge", "kn-identity"]));
+    }
+
+    /// Spec p1/06 C6: the edge's segments, `api` and `robots.txt` included.
+    #[test]
+    fn top_level_segments_are_the_edge_routes() {
+        assert_eq!(
+            top_level_segments(),
+            BTreeSet::from(["actuator", "api", "internal", "robots.txt"].map(str::to_owned))
+        );
+    }
+
+    /// The declared policy set compiles strictly against the route-check schema.
+    #[test]
+    fn declared_policies_compile() {
+        let text = route_policies();
+        assert!(text.contains("@id(\"route-permission\")"), "{text}");
+        kn_routes::policies::compile(&text).unwrap();
+    }
+}

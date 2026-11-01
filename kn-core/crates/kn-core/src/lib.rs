@@ -11,12 +11,14 @@
 
 pub mod cli;
 pub mod collections;
+pub mod edge;
 mod lifecycle;
 pub mod migrate;
 pub mod routes;
 pub mod schema;
 pub mod settings;
 mod startup;
+pub mod system_modules;
 pub mod tenancy;
 pub mod wiring;
 
@@ -170,7 +172,8 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             settings: settings.clone(),
             dispatcher: dispatcher.clone(),
         }),
-        InternalState::new(db.clone(), internal_token),
+        InternalState::new(db.clone(), internal_token.clone()),
+        edge::internal::EdgeState::new(db.clone(), internal_token),
     );
     let package_hash = registry.package().hash.clone();
     let (settings_load, settings_events) =

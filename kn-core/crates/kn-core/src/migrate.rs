@@ -1,7 +1,7 @@
 //! `kn-core migrate`: the one schema and stream writer (spec p1/02, migrate contract; spec
 //! p1/05, C15). It reads only the `DATABASE_*` and `NATS_*` values, checks the role contract,
-//! applies `migrations/` as `kn_platform` and runs the post-migrate steps: `provision-streams`,
-//! then the database steps. It never binds a listener. Compose runs it as a one-shot service that
+//! applies `migrations/` as `kn_platform` and runs the post-migrate steps: `provision-streams`
+//! (the core streams and KV buckets), then the database steps. It never binds a listener. Compose runs it as a one-shot service that
 //! `serve` waits for; Kubernetes runs it as the PreSync Job.
 
 use std::fmt::Display;
@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
 use kn_db::migrate::{Failures, Migrations, Step};
+use kn_nats::buckets::CORE_BUCKETS;
 use kn_nats::streams::{CORE_STREAMS, Provisioned, StreamValues};
 use kn_nats::{Nats, NatsError, NatsOptions, StreamDecl};
 use kn_service::BuildInfo;
@@ -37,11 +38,16 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
 
 /// The steps that need only the database, each in its own transactions: slice p1/03's
 /// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
+/// slice p1/10's [`crate::system_modules::LOAD_STEP`] (the system modules' platform content),
+/// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`]. Later slices append theirs here.
 pub fn database_steps() -> Vec<Step> {
     vec![
         load_core_metadata_package(),
+        crate::system_modules::load_step(Arc::new(print_line)),
+        crate::edge::routes_step(Arc::new(print_line)),
+        crate::edge::policies_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(),
     ]
@@ -75,8 +81,9 @@ fn print_line(line: &str) {
     }
 }
 
-/// Creates the missing core streams and updates the mutable fields of the others; an immutable
-/// mismatch (storage, retention) fails the job, naming the stream and both values (C15).
+/// Creates the missing core streams and KV buckets and updates the mutable fields of the others;
+/// an immutable mismatch (storage, retention) fails the job, naming the stream or bucket and both
+/// values (C15; spec p1/10 → Revocation view: the bucket `KN_REVOCATIONS`).
 pub fn provision_streams(nats: kn_config::Nats, binary: &'static str) -> Step {
     Step::new(PROVISION_STREAMS, move |db| {
         let nats = nats.clone();
@@ -90,9 +97,11 @@ pub fn provision_streams(nats: kn_config::Nats, binary: &'static str) -> Step {
     })
 }
 
-/// Connects as `binary`, provisions `CORE_STREAMS` with `values` and closes the connection.
-/// `migrate` and `kn-core streams sync` run it with the platform values of
-/// `events.stream.<slug>.*` (spec p1/04, Q33: [`crate::settings::stream_values`]).
+/// Connects as `binary`, provisions `CORE_STREAMS` with `values`, then `CORE_BUCKETS` (their
+/// values are fixed in code), and closes the connection. The outcomes name each stream, then each
+/// bucket. `migrate` and `kn-core streams sync` run it with the platform values of
+/// `events.stream.<slug>.*` (spec p1/04, Q33: [`crate::settings::stream_values`]). A failed
+/// stream still lets the buckets be provisioned; every failure is reported.
 pub async fn provision(
     nats: &kn_config::Nats,
     binary: &'static str,
@@ -100,14 +109,24 @@ pub async fn provision(
 ) -> Result<Vec<Provisioned>, NatsError> {
     let connection = Nats::connect(nats, binary, NatsOptions::default())?;
     connection.wait_connected(NATS_CONNECT_TIMEOUT).await?;
-    let result = kn_nats::streams::provision(&connection, &CORE_STREAMS, values).await;
+    let streams = kn_nats::streams::provision(&connection, &CORE_STREAMS, values).await;
+    let buckets = kn_nats::buckets::provision(&connection, &CORE_BUCKETS).await;
     if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
         tracing::warn!(%error, "NATS drain failed");
     }
-    let done = result?;
-    for outcome in &done {
+    let (streams, buckets) = match (streams, buckets) {
+        (Ok(streams), Ok(buckets)) => (streams, buckets),
+        (Err(error), Ok(_)) | (Ok(_), Err(error)) => return Err(error),
+        (Err(streams), Err(buckets)) => return Err(NatsError::Stream(format!("{streams}; {buckets}"))),
+    };
+    for outcome in &streams {
         tracing::info!(?outcome, "stream provisioned");
     }
+    for outcome in &buckets {
+        tracing::info!(?outcome, "bucket provisioned");
+    }
+    let mut done = streams;
+    done.extend(buckets);
     Ok(done)
 }
 
@@ -354,6 +373,9 @@ mod tests {
             [
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
+                crate::system_modules::LOAD_STEP,
+                crate::edge::ROUTES_STEP,
+                crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS
             ]
@@ -365,8 +387,9 @@ mod tests {
         stream.info().await.unwrap().config.max_age
     }
 
-    /// Spec p1/05 C15: `provision-streams` creates the core streams, and a second run puts a
-    /// stream changed by hand back to its declared values.
+    /// Spec p1/05 C15: `provision-streams` creates the core streams and the KV bucket
+    /// `KN_REVOCATIONS` (spec p1/10 → Revocation view), and a second run puts a stream changed by
+    /// hand back to its declared values and names the bucket unchanged.
     #[sqlx::test(migrations = false)]
     async fn provision_streams_creates_and_updates(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
@@ -379,6 +402,9 @@ mod tests {
             [
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
+                crate::system_modules::LOAD_STEP,
+                crate::edge::ROUTES_STEP,
+                crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS
             ]
@@ -386,6 +412,10 @@ mod tests {
         kn_nats::streams::check(&nats, &CORE_STREAMS, MIGRATE_COMMAND)
             .await
             .unwrap();
+        kn_nats::buckets::check(&nats, &CORE_BUCKETS, MIGRATE_COMMAND)
+            .await
+            .unwrap();
+        assert!(nats.jetstream().get_key_value("KN_REVOCATIONS").await.is_ok());
 
         let mut stream = nats.jetstream().get_stream("KN_INVAL").await.unwrap();
         let mut changed = stream.info().await.unwrap().config.clone();
@@ -403,6 +433,11 @@ mod tests {
         assert!(
             outcome.contains(&Provisioned::Unchanged("KN_CONFIG".into())),
             "{outcome:?}"
+        );
+        assert_eq!(
+            outcome.last(),
+            Some(&Provisioned::Unchanged("KN_REVOCATIONS".into())),
+            "the bucket comes after the streams"
         );
         assert_eq!(stream_max_age(&nats, "KN_INVAL").await, Duration::from_secs(300));
     }

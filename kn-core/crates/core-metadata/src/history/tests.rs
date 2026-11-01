@@ -40,7 +40,10 @@ async fn snapshot_without_server_only(pool: PgPoolOptions, connect: PgConnectOpt
     .await
     .unwrap();
     let [version] = versions.try_into().unwrap();
-    let keys: Vec<&str> = version.snapshot.keys().map(String::as_str).collect();
+    // Sorted: a JSON object's key order depends on serde_json's `preserve_order`, which a
+    // dependency (cedar-policy) turns on in the workspace build.
+    let mut keys: Vec<&str> = version.snapshot.keys().map(String::as_str).collect();
+    keys.sort_unstable();
     assert_eq!(
         keys,
         [

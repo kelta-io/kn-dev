@@ -13,7 +13,7 @@ use std::sync::Arc;
 use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_model::registry::record_key;
-use core_model::{Collection, Field, PlatformResource, SystemCollectionRegistry};
+use core_model::{Collection, Field, Package, PlatformResource, SystemCollectionRegistry};
 use core_outbox::Emitter;
 use kn_db::migrate::{Failures, Step};
 use kn_db::{Db, PlatformTx, TenantId};
@@ -131,17 +131,22 @@ impl Serialize for Actions<'_> {
 impl Report {
     /// The report as JSON lines (Report format): one per item, then the summary.
     pub fn lines(&self) -> Vec<String> {
+        self.lines_of(STEP)
+    }
+
+    /// [`Report::lines`] of the step named `step`.
+    pub fn lines_of(&self, step: &str) -> Vec<String> {
         #[derive(Serialize)]
         struct Line<'a> {
             kind: &'static str,
-            step: &'static str,
+            step: &'a str,
             #[serde(flatten)]
             item: &'a Item,
         }
         #[derive(Serialize)]
         struct Summary<'a> {
             kind: &'static str,
-            step: &'static str,
+            step: &'a str,
             actions: Actions<'a>,
             tenants: TenantCounts,
         }
@@ -151,7 +156,7 @@ impl Report {
             .map(|item| {
                 serde_json::to_string(&Line {
                     kind: "item",
-                    step: STEP,
+                    step,
                     item,
                 })
                 .unwrap_or_default()
@@ -160,7 +165,7 @@ impl Report {
         lines.push(
             serde_json::to_string(&Summary {
                 kind: "summary",
-                step: STEP,
+                step,
                 actions: Actions(&self.items),
                 tenants: self.tenants,
             })
@@ -170,7 +175,7 @@ impl Report {
     }
 
     /// The `FAILED` items, as step failures.
-    fn failures(&self) -> Failures {
+    pub fn failures(&self) -> Failures {
         let mut failures = Failures::new();
         for item in self.items.iter().filter(|i| i.action == Action::Failed) {
             let place = match (&item.tenant, &item.collection, &item.resource) {
@@ -822,12 +827,12 @@ impl Loader {
     async fn apply_resource(
         &self,
         tx: &mut PlatformTx<'_>,
+        package: &Package,
         resource: &PlatformResource,
         collection: &Collection,
         records: &[Map<String, Value>],
         items: &mut Vec<Item>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
-        let package = self.registry.package();
         let name = resource.name.as_str();
         let rows: Vec<(String, String, Uuid, String, String)> = sqlx::query_as(
             "SELECT package_key, natural_key, id, content_hash, state FROM package_platform_resource \
@@ -972,7 +977,21 @@ impl Loader {
     /// Applies every platform file once, one `PlatformTx` per resource. A resource with a
     /// `FAILED` item is rolled back and reports only its `FAILED` items.
     pub async fn apply_platform_content(&self, db: &Db, items: &mut Vec<Item>) -> Result<(), WriteError> {
-        for file in &self.registry.package().platform {
+        self.apply_package_platform_content(db, self.registry.package(), items)
+            .await
+    }
+
+    /// [`Loader::apply_platform_content`] of another package: a system module's package (spec
+    /// p1/04 Q5), which carries platform content only, applied to the registry's declared platform
+    /// resources with its own provenance (`package_key` = its id) and owner (`module:<id>`). Run
+    /// [`crate::checks::platform_package_problems`] on it first.
+    pub async fn apply_package_platform_content(
+        &self,
+        db: &Db,
+        package: &Package,
+        items: &mut Vec<Item>,
+    ) -> Result<(), WriteError> {
+        for file in &package.platform {
             let Some((resource, collection)) = self.registry.platform_resource(&file.resource) else {
                 items.push(
                     Item::platform(&file.resource, "", Action::Failed).failed("not a declared platform resource"),
@@ -982,7 +1001,14 @@ impl Loader {
             let mut tx = db.begin_platform(PLATFORM_CONTENT).await?;
             let mut resource_items = Vec::new();
             let result = self
-                .apply_resource(&mut tx, resource, collection, &file.records, &mut resource_items)
+                .apply_resource(
+                    &mut tx,
+                    package,
+                    resource,
+                    collection,
+                    &file.records,
+                    &mut resource_items,
+                )
                 .await;
             match result {
                 Ok(pending) if !resource_items.iter().any(|i| i.action == Action::Failed) => {

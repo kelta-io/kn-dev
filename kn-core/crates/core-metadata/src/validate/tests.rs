@@ -165,7 +165,9 @@ async fn messages_match_reference() {
                 e.pointer(),
                 e.code(),
                 e.message,
-                Value::Object(e.meta.clone())
+                // Keys sorted, whatever serde_json's `preserve_order` (cedar-policy turns it on
+                // in the workspace build).
+                core_model::canonical::to_canonical_string(&Value::Object(e.meta.clone()))
             )
         })
         .collect();
