@@ -1607,7 +1607,7 @@ Follow-ups:
   coded for the suites. Run on a fresh test stack (kn-identity `v0.2.0`): 28 passed, 1 failed (the
   CORS preflight below), 19 skipped (8 need `API_TOKEN`, 6 are `09b-p4`, one each slice 10's
   edge view, `FORCED_*`, `FORCED_LOCKOUT_*`, `PLATFORM_TOKEN`, `TENANT_B_*`).
-- **kn-core and kn-sdk-rust (stack finding, 2026-11-01): kn-identity can miss a platform
+- ~~**kn-core and kn-sdk-rust (stack finding, 2026-11-01): kn-identity can miss a platform
   settings write until the next one.** kn-identity's config handler (`kn_settings` `apply`)
   re-reads core's `GET /internal/settings/layers`, and core answers the platform layers from its
   in-memory registry (no database read), which its own handler updates. Nothing orders the two:
@@ -1625,7 +1625,15 @@ Follow-ups:
   sound fix, a platform revision in the layers answer that the consumer waits for, needs a
   revision in the event and a retry loop in every consumer. Until it lands,
   `identity-refresh-client.sh` writes the value a second time when kn-identity has not accepted
-  the client after 5 s, and logs it.
+  the client after 5 s, and logs it.~~ Done in kelta-io/kn-core#29 (`v0.19.0`, spec 04 §9
+  item 14): core answers `/internal/settings/layers` from the database (the platform layers in a
+  `PlatformTx`, a tenant's layer in its `TenantTx`) under `api.request-timeout-seconds`, with the
+  same answer shape, so kn-identity and kn-sdk-rust need no change. Tests:
+  `kn_core::settings::it::internal_layers_answer_a_write_core_has_not_applied` and
+  `::consumer_ahead_of_core_keeps_the_write` (this order: the consumer applies the event before
+  core's registry, skips core's later copy, and keeps the write). Left: `kn` pins kn-core
+  `v0.14.1`, so the stack gets the fix with its next kn-core bump; then
+  `identity-refresh-client.sh` can drop its second write.
 - ~~kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
   password change.~~ Built in kelta-io/kn-identity#11 (Craig's review), item 12.
 - **P4 (Craig, 2026-11-01): sign-out confirmation.** OIDF's `oidcc-rp-initiated-logout-no-params`

@@ -9,6 +9,9 @@
 > Revised 2026-11-01 for spec 02's new database and schema conventions
 > (no system tenant, no shared rows, platform tables, `uuid` ids; spec 02 Q16). Text changed by
 > the review is marked "(review 2026-11-01)".
+> Fixed 2026-11-01 (§9 item 14, kelta-io/kn-core#29 `v0.19.0`): the internal layers
+> endpoint reads the database, not core's registry, so a reader that reacts to a `ConfigChanged`
+> always reads the write.
 > **Repos:** kn-core, kn-sdk-rust, kn-protocol · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** subagent of the "Kelta Rust rewrite plan" session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
@@ -389,7 +392,8 @@ events, idempotency, local echo); this section adds what is specific to settings
   (`db.begin_platform("settings.registry")`) at startup and again in its config-event handler
   when a platform `ConfigChanged` for one of its resources arrives (Q24; spec 05 C27); that
   handler is the only code that replaces it (agent guide rule 3). kn-edge and kn-identity fill
-  theirs through the internal layers endpoint, which core answers from its own registry.
+  theirs through the internal layers endpoint, which core answers (fix 2026-11-01, §9 item 14)
+  from the database, not from its own registry.
 - **Registry.** Definitions, platform values, tier values and the tier list, in one immutable
   map held by a `ConfigRegistry` (slice 03). A slice 01 startup task subscribes, then loads it
   (core: under `PlatformTx`; kn-edge and kn-identity: through the internal layers endpoint); the
@@ -554,9 +558,14 @@ endpoint. They load through core:
 - `GET /internal/settings/users/{userId}?tenantId=<id>&prefix=…` → that user's values (not in
   Phase 1, Q29).
 
-(revised 2026-11-01) Core answers the platform layers from its registry, with no database read,
-and a tenant's layers from that tenant's snapshot, loaded in a `TenantTx` for the tenant named
-in the request. The calling process never touches core's tables.
+(fix 2026-11-01, §9 item 14; was: the platform layers from core's registry and a tenant's from
+its snapshot) Core answers from the database: the platform layers in one `PlatformTx`
+(`settings.registry`), a tenant's layer in a `TenantTx` for the tenant named in the request,
+never from its registry or snapshot cache. A caller reads the layers when a `ConfigChanged`
+reaches it, and the outbox sends that event only after the write committed, so the database
+always has the write; core's registry may not have applied the same event yet. The read runs
+under core's request deadline `api.request-timeout-seconds` (`503` past it, agent guide rule 8).
+The calling process never touches core's tables.
 
 The endpoint is internal only (never routed by the edge) and authenticated as every internal call
 (Q6). `kn-settings` loads through it, caches exactly as core does, subscribes to the same
@@ -1008,7 +1017,7 @@ unauthenticated back door. It takes a list of replica base URLs (`POD_URLS`) and
 | C18 | `settings-api.spec.ts › map settings are client settings` (kn, `KN_PHASE=2`); the Phase 2 shell e2e for the map component | `kn-acceptance` `kn/platform/` (not yet run); Phase 2 |
 | C19 | `settings-api.spec.ts › oversized value is 400 maxBytes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
 | C20 | (revised 2026-11-01) `settings-api.spec.ts › no setting-definitions route`, `› admin read carries the definition`, `› generic CRUD refuses platform and tier scopes` (kn) | `kn-acceptance` `kn/platform/` (not yet run) |
-| C21 | (build 2026-11-01) `kn_core::settings::it::internal_layers_requires_internal_auth` (the `kn-settings` client over a running core resolves the same chain), `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver) | kn-core integration; kn-sdk-rust integration |
+| C21 | (build 2026-11-01) `kn_core::settings::it::internal_layers_requires_internal_auth` (the `kn-settings` client over a running core resolves the same chain), `kn_settings::client::resolves_like_core` (same inputs, same output as core's resolver); (fix 2026-11-01, §9 item 14) `kn_core::settings::it::internal_layers_answer_a_write_core_has_not_applied` (a platform, a tier and a tenant write, then a layers read beside a core registry and snapshot that have not applied them: the new values, in the shape an up-to-date registry gives), `::consumer_ahead_of_core_keeps_the_write` (the measured order: the consumer applies the event before core's registry, then skips core's later copy of it, and keeps the write; platform and tenant values) | kn-core integration |
 | C22 | (new 2026-11-01) spec 02's `check_catalog` on kn-core's schema (`kn_core::schema::tests::catalog_follows_conventions` covers the four tables); (build 2026-11-01) `kn_core::settings::it::tenant_tx_reads_no_platform_setting_rows`, `::registry_loads_through_platform_tx`, `::profile_value_of_other_tenants_profile_fails_23503` (when profile values land, Q29) | kn-core integration |
 | C3 | (review 2026-11-01) metadata contract item 1 on `setting-values`: spec 03's generic validator cases (a violation is 400, `code` = the constraint, with `source.pointer`; spec 03 R10) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
 | C20 | (review 2026-11-01) metadata contract item 2 on `setting-values`: spec 03's generic CRUD cases (list, read, create, update, delete as JSON:API) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet written) |
@@ -1186,6 +1195,29 @@ kn-dev (`kn` pinned to both). Where the build differs from the text above:
     On a stack migrated up from `v0.5.0`, `kn migrate` applies `0004` and the core package's 38
     definitions and four tiers. `kn` is then ready, and `/internal/settings/layers` answers 401
     without the token and 200 with it.
+14. **The layers endpoint reads the database** (fix 2026-11-01, kelta-io/kn-core#29
+    `v0.19.0`; found on kn-dev's stack, spec 09b's follow-up). It answered the platform layers
+    from core's registry and a tenant's from core's snapshot cache. A consumer's config handler
+    (`kn_settings::Settings::apply`) reads the layers when the `ConfigChanged` reaches it, and
+    core's own handler applies the same event to core's registry; nothing orders the two. On the
+    all-in-one stack kn-identity often read first, kept the old value, then skipped core's later
+    copy of the same event by its id: 8 of 9 `identity.clients` additions arrived one write late
+    (spec 09a C15 failed). A split install races the same way between pods. Now
+    `core_settings::internal` reads through `DbLayers` (`kn_core::settings::layers`): the
+    platform layers in one `PlatformTx("settings.registry")`, a tenant's layer in its own
+    `TenantTx` (its scope from the tenant registry, which falls back to the `tenant` row). The
+    platform layers pass through `Registry::from_layers(…).to_layers(prefixes)` and the tenant
+    layer through `TenantSnapshot::new(…).to_layer(prefixes)`, so the answer keeps its shape
+    (undefined keys and unknown tiers dropped, values in key order) and kn-edge and kn-identity
+    need no change. The read runs under core's request deadline `api.request-timeout-seconds`
+    (`kn_core::settings::request_deadline`, a `Live` read at each request; `503` past it; the
+    definition's description still names record requests only). The "settings not loaded"
+    `503` is gone, since the registry is no longer read. Rule 3 holds: core's registry still
+    changes only in its config handler; the endpoint only reads. Spec 06's internal tenant reads
+    already work this way (C3, `tenant_read_is_current_before_the_registry_applies`). The other
+    sound fix, a platform revision in the answer that a consumer waits for, needs a revision in
+    the event and a retry loop in every consumer. The cost is one platform read per layers call:
+    a consumer calls only at startup, on an event, on the backstop and on a tenant snapshot miss.
 
 ## Appendix A — every `property:*` item
 
