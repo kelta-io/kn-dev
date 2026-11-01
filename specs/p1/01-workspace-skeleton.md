@@ -1,7 +1,7 @@
 # P1.01 — Workspace skeleton: bootstrap config, explicit wiring, health + graceful shutdown, all-in-one and split binaries, CI template, route-table snapshot test
 
-> **Status:** ⚪ Draft
-> **Repos:** kn-core, kn-dev, kn-sdk-rust (see Q1) · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
+> **Status:** 🔵 Building — Craig reviewed the spec on 2026-10-31 and accepted every recommendation in §5 as written. The acceptance drafts have not run on today's Kelta yet (they wait for kn-acceptance's `platform/` suite, kelta-io/kn-acceptance#5).
+> **Repos:** kn-core, kn-dev, kn-sdk-rust · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** Claude Code session in kn-dev, 2026-10-31
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Paths that
@@ -185,9 +185,9 @@ config (`EX_CONFIG`).
 | `/health` alias in the request-log exclude list | No such route exists; nothing to keep | `kelta-worker/src/main/resources/application.yml:305` |
 | `TenantAwareDataSourcePostProcessor` (bean post-processor that wraps the `DataSource`) | Slice 02's `TenantTx` replaces it | `kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/context/TenantAwareDataSourcePostProcessor.java:23-46` |
 
-## 5. Open questions
+## 5. Decisions (were open questions)
 
-For Craig. Each with the extractor's recommendation.
+Decided by Craig on 2026-10-31: every recommendation below is accepted as written.
 
 - **Q1. Where do `kn-config` and `kn-service` live?** Every service (core, identity, edge,
   first-party modules) needs the bootstrap parser, health endpoints and shutdown runner.
@@ -269,7 +269,7 @@ stack.
 | R10 | `kn_service::router::tests::health_routes_skip_tenant_logging_and_tracing_layers` | kn-sdk-rust unit (captures spans and log lines) |
 | R11 | `shutdown-drain.sh › readiness stops answering 200 within 2 s` (judges the status code alone; a refused connection counts as not ready) + `readiness-startup.sh › readiness stays 503 while Postgres is down` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
 | R12 | `shutdown-drain.sh › accepted requests complete` and `› process exits within the deadline` | `kn-acceptance` `platform/` (not yet run) |
-| R12 | `kn_service::shutdown::tests::in_flight_request_finishes_before_exit` (test-only slow route) | kn-sdk-rust integration |
+| R12 | `kn_service::shutdown::tests::in_flight_request_finishes_before_exit` (test-only slow route, loopback listener) | kn-sdk-rust unit |
 | R13 | `shutdown-drain.sh › readiness stops answering 200 within 2 s` | `kn-acceptance` `platform/` (not yet run) |
 | R14 | `kn_service::shutdown::tests::steps_run_in_order` (fake HTTP, background, NATS and DB steps record their order) | kn-sdk-rust unit |
 | R15 | `bootstrap-refusal.sh › blank encryption key refuses start and names the variable` and `› malformed key refuses start without printing it` | `kn-acceptance` `platform/` (not yet run) |
@@ -285,9 +285,9 @@ stack.
 | C5 | `cargo deny check bans` + CI grep for `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice` | kn-core and kn-dev CI |
 | C6 | `kn_core::routes::tests::route_table` (insta) + `::no_wildcard_under_api` | kn-core unit |
 | C7 | `shutdown-drain.sh › readiness answers 503 during the drain delay` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
-| C7 | `kn_service::shutdown::tests::listener_serves_during_drain_delay` | kn-sdk-rust integration |
+| C7 | `kn_service::shutdown::tests::listener_serves_during_drain_delay` (loopback listener) | kn-sdk-rust unit |
 | C8 | `shutdown-drain.sh › exit code is 0` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
-| C8 | `kn_service::shutdown::tests::deadline_forces_exit_1`, `::second_signal_exits_at_once` | kn-sdk-rust integration (child process) |
+| C8 | `kn_service::shutdown::tests::deadline_forces_exit_1`, `::second_signal_exits_at_once` (in-process, signals from a channel) + `kn-core` `tests/process.rs › sigterm_drains_then_exits_0` (child process, real SIGTERM) | kn-sdk-rust unit; kn-core integration |
 | C9 | `readiness-startup.sh › readiness stays 503 while Postgres is down` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
 | C9 | `kn_service::startup::tests::failed_task_keeps_process_not_ready` | kn-sdk-rust unit |
 | C10 | `readiness-startup.sh › liveness stays 200 and the process keeps running`, `› process keeps running and becomes ready when Postgres returns` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
@@ -301,6 +301,11 @@ stack.
 | C17 | `kn::tests::all_in_one_runs_the_union_of_split_services` | kn-dev unit |
 | C18 | `kn_service::tasks::tests::critical_task_exit_starts_shutdown_with_exit_1`, `::non_critical_task_restarts` | kn-sdk-rust unit |
 | C19 | `kn_core::cli::tests::serve_is_default_and_never_migrates` (trybuild-free: asserts `serve` wiring has no migrator) | kn-core unit |
+
+Changed while building (2026-10-31): the C8 deadline and second-signal tests run in-process with
+signals from a channel, which tests the same `Process::run` code without a child process; a real
+SIGTERM is covered once, end to end, by kn-core's child-process test. R12 and C7 are unit tests on
+a loopback listener rather than separate integration tests.
 | C20 | `ci-template-selftest.yml › gate fails when change detection fails`, `› every job has timeout-minutes` (actionlint + yq check) | kn-dev workflow self-test |
 
 Totals: 18 rules, 20 changes, 48 test-map rows (22 name a kn-acceptance draft, 27 name an internal test; C2 names both).

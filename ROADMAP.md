@@ -175,8 +175,10 @@ constants:
   NATS-invalidated.
 - Every setting is editable in the UI (schema-rendered `JsonSchemaForm`), through API, MCP and
   CLI. Secrets are never settings; they are credentials in the vault.
-- Only bootstrap values stay in environment variables: DB URL, NATS URL, the encryption master
-  key, the module signing key.
+- Only bootstrap values stay in environment variables: the values a process needs before the
+  settings service is reachable. Required: DB URL, NATS URL, the encryption master key. Optional:
+  the module signing key, DB password, pool size, listen port, OTLP endpoint and service name,
+  and the log filter. The list and its checks live in `kn-sdk-rust` `kn-config` (spec p1/01).
 
 ### Catalogs (registries are data)
 

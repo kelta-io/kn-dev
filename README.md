@@ -17,6 +17,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`specs/`](specs/) | Slice specs, one per slice, written just before the slice is built |
 | [`spikes/`](spikes/) | Phase 0 spikes a–l: code, results and the verdict in each `RESULT.md` |
 | [`gate0/`](gate0/) | Phase 0 gate reviews, starting with the 9f review (step 1) |
+| [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) | Org CI template every `kn-*` Rust repo calls (one required check, `Quality Gate`) |
 
 ## Status
 
