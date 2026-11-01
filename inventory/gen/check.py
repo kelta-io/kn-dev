@@ -38,7 +38,9 @@ non-test kind, and identifiers (emails, UUIDs) anywhere in the file.
 
 Pattern syntax (`owns` and `tests`): an exact source id, or a glob where `*` matches any run of
 characters (including `/`, spaces and `:`). No other character is special, so ids such as
-`ui-route:/:tenantSlug/app [index]` are written as-is.
+`ui-route:/:tenantSlug/app [index]` are written as-is. In `owns`, a pattern starting with `!`
+removes what it matches from the row's other patterns (e.g. `property:*` with
+`!property:*:kelta.telehealth.*`), so another row can own those items.
 
 Notes conventions: a line starting with `finding:` is collected into the "Findings in today's
 Kelta" section of the report; a line starting with `untestable:` satisfies rule 3; a line
@@ -393,13 +395,23 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
         if not isinstance(owns, list):
             res.errors.append(f"{where}: owns must be a list")
             owns = []
+        excluded: set[str] = set()
+        for pattern in owns:
+            if isinstance(pattern, str) and pattern.startswith("!"):
+                hits = matcher.resolve(pattern[1:])
+                if not hits:
+                    res.errors.append(f"{where}: owns `{pattern}` — exclusion matches nothing")
+                excluded.update(hits)
         for pattern in owns:
             if not isinstance(pattern, str):
                 res.errors.append(f"{where}: owns entry {pattern!r} is not a string")
                 continue
-            hits = matcher.resolve(pattern)
+            if pattern.startswith("!"):
+                continue
+            hits = [h for h in matcher.resolve(pattern) if h not in excluded]
             if not hits:
-                what = "glob matches nothing" if "*" in pattern else "unknown id"
+                what = ("everything it matches is excluded" if matcher.resolve(pattern)
+                        else "glob matches nothing" if "*" in pattern else "unknown id")
                 res.errors.append(f"{where}: owns `{pattern}` — {what}")
                 continue
             for item_id in hits:

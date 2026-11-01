@@ -291,6 +291,7 @@
   status: complete
   owns:
     - "property:*"
+    - "!property:*:kelta.telehealth.*"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
@@ -716,6 +717,7 @@
   owns:
     - "permission:*"
     - "profile:*"
+    - "!permission:MANAGE_CHAT"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
@@ -1940,6 +1942,8 @@
     - "audit-event:security-audit-log:*"
     - "audit-event:gateway:*"
     - "audit-event:*-log-line:*"
+    - "!audit-event:*:CHAT_*"
+    - "!audit-event:*:VIDEO_*"
   usage: { requests30d: null, tenantsUsing: 23, rowCount: 54616 }
   docs: []
   tests:
@@ -2023,6 +2027,11 @@
     - "route:gateway:governor-limits"
     - "ui-route:/:tenantSlug/governor-limits"
     - "quota:*"
+    - "!quota:telehealthEnabled"
+    - "!quota:videoMinutesPerMonth"
+    - "!quota:archiveAfterDays"
+    - "!quota:purgeLiveAfterDays"
+    - "!quota:retentionYears"
   usage: { requests30d: 22, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
@@ -2355,6 +2364,7 @@
     - "route:gateway:ui-menus"
     - "ui-route:/:tenantSlug/menus"
     - "ui-nav-grammar:*"
+    - "!ui-nav-grammar:chat"
   usage: { requests30d: 1, tenantsUsing: 25, rowCount: 273 }
   docs:
     - "docs/authoring/ui-menus.md"
@@ -2384,6 +2394,9 @@
     - "ui-route:/:tenantSlug/pages"
     - "ui-registry:page-widgets:*"
     - "status-row:page-builder"
+    - "!ui-registry:page-widgets:appointment-scheduler"
+    - "!ui-registry:page-widgets:chat-panel"
+    - "!ui-registry:page-widgets:video-visit"
   usage: { requests30d: 103, tenantsUsing: 23, rowCount: 23 }
   docs:
     - ".claude/docs/specs/page-builder-parity.md"
@@ -2752,7 +2765,8 @@
     - "harness:TenantIsolationScenarioTest#tokenForTenantARejectedOnTenantBSlug"
     - "harness:TenantIsolationScenarioTest#tokenGrantsAccessToOwnTenantSlug"
     - "harness:TenantIsolationScenarioTest#unauthenticatedRequestRejectedOnBothSlugs"
-  notes: ""
+  notes: |
+    finding: the public-path list (`kelta.gateway.security.unauthenticated-paths`) hardcodes `/api/telehealth/visits` and `/api/telehealth/webhooks`; in Kelta Next a module declares its public routes in its manifest and the edge hardcodes none.
 
 - id: edge.pat-auth
   name: "PAT authentication and revocation"
@@ -4426,6 +4440,12 @@
     - "nats-stream:KELTA_CHAT"
     - "ui-route:/:tenantSlug/app/chat"
     - "status-row:telehealth-chat"
+    - "audit-event:*:CHAT_*"
+    - "permission:MANAGE_CHAT"
+    - "sdk-export:@kelta/components:Chat*"
+    - "sdk-export:@kelta/components:Conversation*"
+    - "ui-nav-grammar:chat"
+    - "ui-registry:page-widgets:chat-panel"
   usage: { requests30d: 12311, tenantsUsing: 1, rowCount: 2 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/2-chat-backend.md"
@@ -4457,6 +4477,8 @@
     - "route:gateway:telehealth"
     - "ui-route:/:tenantSlug/app/appointments"
     - "status-row:telehealth-scheduling"
+    - "quota:telehealthEnabled"
+    - "ui-registry:page-widgets:appointment-scheduler"
   usage: { requests30d: 0, tenantsUsing: 1, rowCount: 9 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/4-scheduling.md"
@@ -4497,6 +4519,7 @@
   status: partial
   owns:
     - "scheduled-job:worker:AppointmentReminderSweep.sweep"
+    - "property:*:kelta.telehealth.reminders.*"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
@@ -4512,7 +4535,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-telehealth, phase: 6 }
-  contract: true
   status: partial
   owns:
     - "system-collection:video-sessions"
@@ -4528,6 +4550,11 @@
     - "ui-route:/:tenantSlug/app/visits/:appointmentId"
     - "sdk-export:@kelta/components/video:*"
     - "status-row:telehealth-video"
+    - "audit-event:*:VIDEO_*"
+    - "quota:videoMinutesPerMonth"
+    - "property:*:kelta.telehealth.livekit.*"
+    - "property:*:kelta.telehealth.visit-secret"
+    - "ui-registry:page-widgets:video-visit"
   usage: { requests30d: 0, tenantsUsing: 1, rowCount: 27 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/5-video-backend.md"
@@ -4536,7 +4563,7 @@
   notes: |
     TURN-TLS is the patient-network release gate; recording egress not started. Acceptance needs LiveKit dev.
     planned: modules/ — telehealth against LiveKit dev: token, webhook, consent
-    planned: platform/ @contract — a signed LiveKit webhook posted to its URL is accepted; a bad signature is refused
+    planned: slice p6
 
 - id: telehealth.archival
   name: "Encounter archival, legal hold and retention purge"
@@ -4559,6 +4586,12 @@
     - "scheduled-job:worker:RetentionPurgeSweep.sweep"
     - "ui-route:/:tenantSlug/telehealth-settings"
     - "status-row:telehealth-archival-retention"
+    - "quota:archiveAfterDays"
+    - "quota:purgeLiveAfterDays"
+    - "quota:retentionYears"
+    - "property:*:kelta.telehealth.retention.*"
+    - "property:*:kelta.telehealth.auto-archive.*"
+    - "ui-setup-entry:integration:/telehealth-settings"
   usage: { requests30d: 0, tenantsUsing: 0, rowCount: 0 }
   docs:
     - ".claude/docs/specs/_archive/telehealth/7-archival-retention.md"
@@ -5448,6 +5481,7 @@
   owns:
     - "ui-route:/:tenantSlug/setup"
     - "ui-setup-entry:*"
+    - "!ui-setup-entry:integration:/telehealth-settings"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
@@ -5983,6 +6017,8 @@
   status: complete
   owns:
     - "sdk-export:@kelta/components:*"
+    - "!sdk-export:@kelta/components:Chat*"
+    - "!sdk-export:@kelta/components:Conversation*"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/api-components.md"

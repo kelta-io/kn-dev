@@ -30,7 +30,7 @@ parity report counts green inventory rows, not only passing tests. Background:
   target: { repo: kn-core, phase: 2 }   # phase may be null on a later row (built when a tenant needs it)
   contract: true                    # optional: outside code depends on it; only @contract tests gate it
   status: complete                  # from the reference status.md: complete | partial | stub | planned
-  owns:                             # source item ids or glob patterns this feature owns
+  owns:                             # source item ids or glob patterns this feature owns; `!pattern` excludes
     - "endpoint:worker:* /api/list-views*"
     - "system-collection:list-views"
     - "ui-route:*/list-views*"
@@ -50,8 +50,10 @@ keeps it unchanged (decided 2026-10-31): JSON:API record CRUD and its query gram
 collections; OIDC discovery, auth code + PKCE and refresh; PAT auth; magic-link and portal sign-in;
 OIDC federation with JIT provisioning; tenant resolution by slug; `/api/me`; realtime
 record-change events; pass-through of module routes at `/api/modules/{id}/...`; the inbound
-Stripe, SES and LiveKit webhook URLs; and the NATS subject external availability pollers publish
-to (`kelta.availability.event.*` and its JSON body). Only kn-acceptance tests tagged `@contract` gate both
+Stripe and SES webhook URLs; and the NATS subject external availability pollers publish to
+(`kelta.availability.event.*` and its JSON body). Telehealth and LiveKit are not in the core or the
+contract (2026-10-31): every telehealth row targets `kn-telehealth` and owns its own quotas,
+properties, audit events, NATS subjects and UI registry entries. Only kn-acceptance tests tagged `@contract` gate both
 stacks. Every other kn-acceptance test is a reference suite that describes today's Kelta; Kelta
 Next's tests for every other row come with the slice spec that builds it. Cutover is a
 per-tenant migration gate, so a `later` row a tenant uses holds back only that tenant.
