@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json",
+  "title": "Collection definition v1 (POST /api/collections/_define)",
+  "description": "The request document of `_define` (spec p1/07 → Wizard API contract, C20): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one.",
+  "type": "object",
+  "required": ["data"],
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": ["type", "attributes"],
+      "properties": {
+        "type": { "const": "collection-definitions" },
+        "attributes": { "$ref": "#/$defs/collection" }
+      }
+    }
+  },
+  "$defs": {
+    "collection": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 63,
+          "description": "Immutable. Not a reserved name: a system collection or the first segment of a core `/api/` route (`RESERVED_COLLECTION_NAME`)."
+        },
+        "displayName": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "active": { "type": "boolean" },
+        "displayField": { "type": "string", "description": "The name of one of its fields, or an audit field." },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships` or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+        },
+        "type": {
+          "type": "string",
+          "description": "A key of the field-type catalog or one of its aliases (`number`, `object`, `array`, `reference`, …); stored as the key."
+        },
+        "displayName": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "required": { "type": "boolean" },
+        "unique": { "type": "boolean" },
+        "default": {},
+        "enum": { "type": "array" },
+        "validation": { "type": "object" },
+        "reference": {
+          "type": "object",
+          "required": ["collection"],
+          "additionalProperties": false,
+          "description": "Required on a `LOOKUP` or `MASTER_DETAIL` field, refused on any other.",
+          "properties": {
+            "collection": { "type": "string", "description": "The target collection's name: an active user collection, or a system collection a tenant may reference." },
+            "relationshipName": { "type": ["string", "null"] }
+          }
+        },
+        "immutable": { "type": "boolean" },
+        "systemMaintained": { "type": "boolean" },
+        "typeConfig": { "type": "object" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "data": {
+        "type": "collection-definitions",
+        "attributes": {
+          "name": "projects",
+          "displayName": "Projects",
+          "description": "Every project",
+          "active": true,
+          "displayField": "title",
+          "fields": [
+            { "name": "title", "type": "STRING", "required": true, "validation": { "maxLength": 200 } },
+            { "name": "budget", "type": "number" },
+            { "name": "owner", "type": "LOOKUP", "reference": { "collection": "users", "relationshipName": "Owner" } },
+            { "name": "account", "type": "MASTER_DETAIL", "reference": { "collection": "accounts" } }
+          ]
+        }
+      }
+    }
+  ]
+}

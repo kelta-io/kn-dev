@@ -45,6 +45,50 @@ codes:
     detail: "The user already holds the platform-admin grant"
     since: p1/06
     description: A platform-admin grant names a user that already holds a grant that is not revoked (spec p1/06 → Platform tenant API).
+  - code: CONFIRMATION_REQUIRED
+    status: 409
+    title: Conflict
+    detail: "Deleting this collection would permanently destroy <n> records. Retry with ?force=true to confirm."
+    since: p1/07
+    description: A delete would destroy data and the request lacks `?force=true`. A collection with records (C12) or a field with values (detail `Deleting field '<name>' would permanently destroy its values in <n> records. …`, C11). `meta.records` is the count.
+  - code: COLLECTION_REFERENCED
+    status: 409
+    title: Conflict
+    detail: "Collection '<name>' is referenced by <collection>.<field>, …; delete or change those fields first"
+    since: p1/07
+    description: A collection delete while fields of other collections reference it (C13); `?force=true` does not override it. `meta.fields` lists the referencing field ids.
+  - code: COLUMN_NAME_CONFLICT
+    status: 400
+    title: Validation Error
+    detail: "Field '<name>' would use column '<column>', which <field '<other>' | the platform> already uses; choose another name"
+    source: pointer
+    since: p1/07
+    description: A new field's column (the snake case of its name) equals another field's column or a system column (C7). Pointer `/data/attributes/name`, or `/data/attributes/fields/<i>/name` on `_define`.
+  - code: RESERVED_COLLECTION_NAME
+    status: 400
+    title: Validation Error
+    detail: "Collection name '<name>' is reserved by the platform API (/api/<name>); choose another name"
+    source: pointer
+    since: p1/07
+    description: A collection name equals a system collection's name or the first segment of a core `/api/` route that is not a collection route (R6, C14). Pointer `/data/attributes/name`.
+  - code: TOO_MANY_COLUMNS
+    status: 400
+    title: Validation Error
+    detail: "Collection '<name>' has reached PostgreSQL's column limit; dropped fields count until the table is rewritten"
+    since: p1/07
+    description: A field add would exceed PostgreSQL's 1600 columns per table, dropped columns included (Q16).
+  - code: SCHEMA_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "The collection's table is busy; retry the change"
+    since: p1/07
+    description: "Retryable, `Retry-After: 1`. A definition write did not get the tenant's DDL lock or a table lock within `metadata.ddl.lock-timeout-ms` (DDL engine contract). Nothing was written."
+  - code: COLLECTION_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "Collection not found: <name>"
+    since: p1/07
+    description: "`GET /api/collections/{name}/schema` names no active collection (R23)."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -74,6 +118,12 @@ constraints:
     since: p1/06
     description: A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`.
 meta:
+  - key: records
+    since: p1/07
+    description: The records a confirmed delete would destroy (`CONFIRMATION_REQUIRED`).
+  - key: fields
+    since: p1/07
+    description: The ids of the fields that reference a collection (`COLLECTION_REFERENCED`).
   - key: setting
     since: p1/04
     description: The setting key a settings error is about.

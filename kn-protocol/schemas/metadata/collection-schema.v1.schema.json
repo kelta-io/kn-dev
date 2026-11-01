@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-schema.v1.schema.json",
+  "title": "Collection schema v1 (GET /api/collections/{name}/schema)",
+  "description": "Today's plain-JSON shape (spec p1/07 → Schema endpoint contract, R23): the active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them.",
+  "type": "object",
+  "required": ["name", "displayName", "systemCollection", "fields"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string" },
+    "displayName": { "type": ["string", "null"] },
+    "systemCollection": { "type": "boolean" },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "required", "isRelationship", "description", "systemMaintained"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "required": { "type": "boolean" },
+          "isRelationship": { "type": "boolean" },
+          "description": { "type": ["string", "null"] },
+          "systemMaintained": { "type": "boolean" },
+          "default": {},
+          "enum": { "type": "array" },
+          "reference": {
+            "type": "object",
+            "required": ["target", "targetField", "relationshipType", "relationshipName"],
+            "additionalProperties": false,
+            "properties": {
+              "target": { "type": "string" },
+              "targetField": { "const": "id" },
+              "relationshipType": { "enum": ["LOOKUP", "MASTER_DETAIL"] },
+              "relationshipName": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "name": "projects",
+      "displayName": "Projects",
+      "systemCollection": false,
+      "fields": [
+        { "name": "createdAt", "type": "DATETIME", "required": false, "isRelationship": false, "description": "When the record was created", "systemMaintained": true },
+        { "name": "createdBy", "type": "LOOKUP", "required": false, "isRelationship": true, "description": "Who created the record", "systemMaintained": true, "reference": { "target": "users", "targetField": "id", "relationshipType": "LOOKUP", "relationshipName": null } },
+        { "name": "title", "type": "STRING", "required": true, "isRelationship": false, "description": null, "systemMaintained": false },
+        { "name": "status", "type": "STRING", "required": false, "isRelationship": false, "description": null, "systemMaintained": false, "default": "open", "enum": ["open", "done"] }
+      ]
+    }
+  ]
+}
