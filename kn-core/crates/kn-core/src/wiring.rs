@@ -25,14 +25,17 @@ pub fn platform_resources() -> Vec<PlatformResource> {
     resources
 }
 
-/// The first path segments under a tenant's `/{slug}/api/` of the core routes: no collection may
-/// take one (package check 2).
+/// The first path segments under a tenant's `/{slug}/api/` of the core routes that are not
+/// collection routes: no collection may take one (package check 2). A route under a kernel
+/// collection's own segment (`/api/collections/_define`) is that collection's route: the name
+/// already reserves it.
 pub fn reserved_segments() -> Vec<String> {
+    let kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
     let segments: BTreeSet<String> = crate::routes::route_table()
         .iter()
         .filter_map(|route| route.path.strip_prefix("/{slug}/api/"))
         .filter_map(|rest| rest.split('/').next())
-        .filter(|segment| !segment.starts_with('{'))
+        .filter(|segment| !segment.starts_with('{') && !kernel.contains(*segment))
         .map(str::to_owned)
         .collect();
     segments.into_iter().collect()
@@ -122,16 +125,27 @@ mod tests {
     #[test]
     fn reserved_names_come_from_the_router() {
         let reserved = reserved_segments();
+        let registry = registry().unwrap();
+        let mut tenant_routes = 0;
         for route in crate::routes::route_table() {
-            if let Some(rest) = route.path.strip_prefix("/api/") {
+            if let Some(rest) = route.path.strip_prefix("/{slug}/api/") {
+                tenant_routes += 1;
                 let segment = rest.split('/').next().unwrap_or_default();
                 assert!(
-                    segment.starts_with('{') || reserved.iter().any(|r| r == segment),
-                    "{} is not reserved",
+                    segment.starts_with('{')
+                        || reserved.iter().any(|r| r == segment)
+                        || registry.get(segment).is_some(),
+                    "{} is neither reserved nor a collection's route",
                     route.path
                 );
             }
         }
+        assert!(tenant_routes > 0, "the table has tenant routes");
+        assert!(reserved.iter().any(|s| s == "admin"), "{reserved:?}");
+        assert!(
+            !reserved.iter().any(|s| s == "collections"),
+            "a collection's own routes reserve nothing more"
+        );
         assert!(
             reserved.iter().all(|s| !s.is_empty() && !s.starts_with('{')),
             "{reserved:?}"

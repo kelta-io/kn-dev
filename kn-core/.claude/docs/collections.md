@@ -1,9 +1,10 @@
 # User collections in kn-core (spec p1/07)
 
 The contract is kn-dev `specs/p1/07-collections-fields.md`. This page maps it onto the code. The
-HTTP routes (`POST /api/collections/_define`, `GET /api/collections/{name}/schema`, and the
-generic `collections`/`fields` CRUD of slice p1/08) run the functions below behind core-authz's
-permission stage: they are mounted in their own PR.
+HTTP routes `POST /{slug}/api/collections/_define` and `GET /{slug}/api/collections/{name}/schema`
+are core-authz's (`core_authz::collections`, a security path): they verify the caller, and
+`_define` needs `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` before its body is parsed. The
+generic `collections`/`fields` CRUD is slice p1/08's.
 
 ## Data
 
@@ -47,6 +48,12 @@ pipeline. A later error is moved under its element's pointer (`at`). The caller 
 `core_metadata::collection_schema::schema(tx, registry, name)` returns today's plain-JSON shape:
 active fields in field order, the audit fields first, server-only fields of a system collection
 left out; `None` for an unknown or inactive collection (`404 COLLECTION_NOT_FOUND`).
+
+The `_define` route answers `201` with `Location: /{slug}/api/collections/<id>`, `data` and
+`included` rendered by `core_metadata::resource::resource` (spec p1/08 R7: served fields in
+`attributes`, references also in `relationships`). Errors go through `core_authz::ApiError`:
+a field error's code is its constraint (spec p1/03 R10, title `Validation Error`), and
+`SCHEMA_BUSY` is a `503` with `Retry-After`.
 
 ## The registry
 

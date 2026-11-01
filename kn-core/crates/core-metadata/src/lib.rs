@@ -19,6 +19,7 @@ pub mod messages;
 pub mod natural_key;
 pub mod pipeline;
 pub mod provenance;
+pub mod resource;
 pub mod store;
 pub mod validate;
 

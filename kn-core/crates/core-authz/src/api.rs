@@ -4,7 +4,9 @@
 //!   built from the principal read for this request (C18);
 //! - the platform tenant API (C2; `openapi/core/platform-admin.yaml`): `/api/admin/tenants/**`
 //!   and `/api/admin/platform-admins/**`, for a platform admin only (`403`, checked before the
-//!   body is read, from the grant row re-read for this request).
+//!   body is read, from the grant row re-read for this request);
+//! - spec p1/07's collection definitions ([`crate::collections`]; `openapi/core/collections.yaml`):
+//!   `POST /api/collections/_define` and `GET /api/collections/{name}/schema`.
 //!
 //! Every route verifies the caller first ([`Authenticator::signed_in`]: `401`, `404`
 //! `TENANT_NOT_FOUND`).
@@ -32,6 +34,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::caller::{Authenticator, Caller};
+use crate::collections;
 use crate::error::{ApiError, document, json};
 use crate::grant::{self, Grants};
 
@@ -64,11 +67,11 @@ type TenantRow = (Uuid, String, String, String, String, Option<Uuid>, i64, i64);
 /// The state of these routes.
 #[derive(Clone)]
 pub struct AuthzState {
-    auth: Authenticator,
+    pub(crate) auth: Authenticator,
     grants: Grants,
     provisioner: Provisioner,
-    pipeline: Pipeline,
-    db: Db,
+    pub(crate) pipeline: Pipeline,
+    pub(crate) db: Db,
     tenants: TenantRegistry,
     settings: Settings,
     dispatcher: ConfigDispatcher,
@@ -132,7 +135,7 @@ impl AuthzState {
         }
     }
 
-    async fn echo(&self, receipts: &[OutboxReceipt]) {
+    pub(crate) async fn echo(&self, receipts: &[OutboxReceipt]) {
         for receipt in receipts {
             if let Err(error) = self.dispatcher.echo(receipt).await {
                 // The NATS delivery of the same event applies it shortly.
@@ -167,6 +170,8 @@ where
         .get("/{slug}/api/admin/platform-admins", list_grants)
         .post("/{slug}/api/admin/platform-admins", create_grant)
         .delete("/{slug}/api/admin/platform-admins/{id}", revoke_grant)
+        .post("/{slug}/api/collections/_define", collections::define)
+        .get("/{slug}/api/collections/{name}/schema", collections::schema)
 }
 
 /// The actor of a platform tenant API write (spec p1/03 Actor): stamps `NULL` in the target

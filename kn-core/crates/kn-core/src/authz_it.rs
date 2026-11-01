@@ -1,7 +1,8 @@
 //! Integration tests of slice p1/06's security paths (spec p1/06 §6) on the core process as
 //! `serve` wires it: the caller check (C22, C24), `/api/me` (R22–R28, C18), the platform tenant
 //! API and the grant (C2, C4, C10, C26), the `users` access stages (R15, C23) and the internal
-//! tenancy API. Callers sign with `kn_service::assertion::testing::TestSigner`.
+//! tenancy API; spec p1/07's collection definition routes behind the caller check. Callers sign
+//! with `kn_service::assertion::testing::TestSigner`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -143,6 +144,18 @@ impl Harness {
         user: Option<Uuid>,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        read(self.send(method, path, tenant, user, body).await).await
+    }
+
+    /// [`Self::call`]'s response, headers included.
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        tenant: &T,
+        user: Option<Uuid>,
+        body: Option<Value>,
+    ) -> reqwest::Response {
         let assertion = self.running.assertion(tenant.uuid(), user, method.as_str(), path);
         let mut request = self
             .http
@@ -153,7 +166,7 @@ impl Harness {
                 .header("content-type", "application/vnd.api+json")
                 .body(body.to_string());
         }
-        read(request.send().await.unwrap()).await
+        request.send().await.unwrap()
     }
 
     async fn get(&self, path: &str, tenant: &T, user: Uuid) -> (StatusCode, Value) {
@@ -534,7 +547,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
         "slug": "internal", "name": "Reserved", "adminEmail": "admin@reserved.example.com"}}});
     let (status, body) = call(Method::POST, "tenants".into(), Some(reserved)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["errors"][0]["meta"]["constraint"], json!("reserved"));
+    assert_eq!(code(&body), "reserved", "{body}");
     let missing = json!({"data": {"type": "tenants", "attributes": {"slug": "tenant-d", "name": "D"}}});
     let (status, body) = call(Method::POST, "tenants".into(), Some(missing)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -562,7 +575,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     );
     let (status, body) = call(Method::PATCH, one.clone(), patch(json!({"slug": "tenant-z"}))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(body["errors"][0]["meta"]["constraint"], json!("immutable"));
+    assert_eq!(code(&body), "immutable", "{body}");
     // C26: the platform admin is never stamped into the target tenant.
     let mut admin = h.tdb.admin().await;
     let stamped: Option<Uuid> = sqlx::query_scalar("SELECT updated_by FROM tenant WHERE id = $1")
@@ -1079,4 +1092,235 @@ async fn principal_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnec
             .is_some()
     );
     tx.rollback().await.unwrap();
+}
+
+// --- Collection definitions (spec p1/07 Wizard API and Schema endpoint contracts) ---
+
+fn collections_path(tenant: &T, rest: &str) -> String {
+    format!("/{}/api/collections/{rest}", tenant.slug)
+}
+
+fn definition(name: &str, fields: Value) -> Value {
+    json!({"data": {"type": "collection-definitions", "attributes": {
+        "name": name, "displayName": "Projects", "displayField": "title", "fields": fields}}})
+}
+
+fn names(resources: &Value) -> Vec<String> {
+    resources
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["attributes"]["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// C20 through the router: `201` with `Location`, the `collections` resource and its `fields`
+/// in field order (audit fields first), `displayFieldId` as a relationship; the table exists
+/// at once; the schema read serves the new collection; R23's `404`.
+#[sqlx::test(migrations = false)]
+async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING", "required": true},
+        {"name": "budget", "type": "number"}
+    ]);
+    let response = h
+        .send(
+            Method::POST,
+            &collections_path(&h.b, "_define"),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("projects", fields)),
+        )
+        .await;
+    let location = response
+        .headers()
+        .get("location")
+        .map(|v| v.to_str().unwrap().to_owned());
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let data = &body["data"];
+    let id = data["id"].as_str().unwrap();
+    assert_eq!(location.as_deref(), Some(collections_path(&h.b, id).as_str()));
+    assert_eq!(data["type"], json!("collections"));
+    assert_eq!(data["attributes"]["name"], json!("projects"));
+    assert_eq!(data["attributes"]["currentVersion"], json!(1));
+    let included = &body["included"];
+    let field_names = names(included);
+    assert_eq!(field_names.len(), 6, "{field_names:?}");
+    assert_eq!(field_names[4..], ["title".to_owned(), "budget".to_owned()]);
+    assert!(
+        included
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["type"] == json!("fields"))
+    );
+    assert!(
+        included.as_array().unwrap()[..4]
+            .iter()
+            .all(|f| f["attributes"]["systemMaintained"] == json!(true)),
+        "audit fields first"
+    );
+    let budget = &included[5];
+    assert_eq!(
+        budget["attributes"]["type"],
+        json!("DOUBLE"),
+        "aliases are stored canonical"
+    );
+    assert_eq!(
+        budget["relationships"]["collectionId"]["data"],
+        json!({"type": "collections", "id": id})
+    );
+    assert_eq!(
+        data["relationships"]["displayFieldId"]["data"],
+        json!({"type": "fields", "id": included[4]["id"]})
+    );
+    let mut admin = h.tdb.admin().await;
+    let columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'projects' \
+         AND column_name IN ('title', 'budget')",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(columns, 2, "the table commits with the definition");
+
+    let (status, body) = h.get(&collections_path(&h.b, "projects/schema"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], json!("projects"));
+    let schema_fields: Vec<&str> = body["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        schema_fields,
+        field_names.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+    let (status, body) = h.get(&collections_path(&h.a, "projects/schema"), &h.a, h.a.admin).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::NOT_FOUND, "COLLECTION_NOT_FOUND"),
+        "tenant a has none"
+    );
+    assert_eq!(detail(&body), "Collection not found: projects");
+}
+
+/// C20 through the router: every error at once, code = the constraint (spec p1/03 R10), on its
+/// pointer under `/data/attributes/`; nothing is written. A body that is not JSON is `400`
+/// `INVALID_PAYLOAD`.
+#[sqlx::test(migrations = false)]
+async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = collections_path(&h.b, "_define");
+    let (status, _) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("projects", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let refused = definition(
+        "projects",
+        json!([
+            {"name": "id", "type": "STRING"},
+            {"name": "ref", "type": "LOOKUP", "reference": {"collection": "no_such_collection"}},
+            {"name": "fooBar", "type": "STRING"},
+            {"name": "foo_bar", "type": "STRING"},
+            {"name": "title", "type": "EMAIL"}
+        ]),
+    );
+    let (status, body) = h.call(Method::POST, &path, &h.b, Some(h.b.admin), Some(refused)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let mut errors: Vec<(String, String)> = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            assert_eq!(e["title"], json!("Validation Error"));
+            (
+                e["source"]["pointer"].as_str().unwrap().to_owned(),
+                e["code"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    errors.sort();
+    let at = |pointer: &str, code: &str| (format!("/data/attributes/{pointer}"), code.to_owned());
+    let mut expected = vec![
+        at("name", "unique"),
+        at("fields/0/name", "VALIDATION_FAILED"),
+        at("fields/1/reference/collection", "VALIDATION_FAILED"),
+        at("fields/3/name", "COLUMN_NAME_CONFLICT"),
+        at("fields/4/type", "VALIDATION_FAILED"),
+    ];
+    expected.sort();
+    assert_eq!(errors, expected);
+
+    let response = h
+        .http
+        .post(h.running.url(&path))
+        .header(
+            kn_service::assertion::HEADER,
+            h.running.assertion(h.b.uuid(), Some(h.b.admin), "POST", &path),
+        )
+        .body("{not json")
+        .send()
+        .await
+        .unwrap();
+    let (status, body) = read(response).await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
+    assert_eq!(detail(&body), core_authz::collections::NOT_JSON);
+}
+
+/// Spec p1/08 finding 9: `_define` needs `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`, refused
+/// before the body is read (a body an admin gets `400` for is still `403`); the schema read
+/// needs only a signed-in caller; no user is `401`. The profile is reread on every call (C18).
+#[sqlx::test(migrations = false)]
+async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = collections_path(&h.b, "_define");
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let bad = json!({"nope": true});
+    let (status, body) = h.call(Method::POST, &path, &h.b, Some(member), Some(bad.clone())).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"));
+    assert_eq!(detail(&body), core_authz::collections::DEFINE_FORBIDDEN);
+    let (status, _) = h
+        .call(Method::POST, &path, &h.b, Some(h.b.admin), Some(bad.clone()))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "an admin reaches the body");
+    let (status, _) = h.call(Method::POST, &path, &h.b, None, Some(bad)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = h
+        .call(
+            Method::GET,
+            &collections_path(&h.b, "projects/schema"),
+            &h.b,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let projects = definition("projects", json!([{"name": "title", "type": "STRING"}]));
+    let (status, _) = h.call(Method::POST, &path, &h.b, Some(h.b.admin), Some(projects)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, body) = h.get(&collections_path(&h.b, "projects/schema"), &h.b, member).await;
+    assert_eq!(status, StatusCode::OK, "metadata reads need no permission: {body}");
+
+    let profile = h.profile(&h.b, "Standard User").await;
+    h.execute(
+        "UPDATE profile_system_permission SET granted = true \
+         WHERE profile_id = $1 AND tenant_id = $2 AND permission_name = 'MODIFY_ALL_DATA'",
+        profile,
+        h.b.uuid(),
+    )
+    .await;
+    let tasks = definition("tasks", json!([{"name": "title", "type": "STRING"}]));
+    let (status, body) = h.call(Method::POST, &path, &h.b, Some(member), Some(tasks)).await;
+    assert_eq!(status, StatusCode::CREATED, "MODIFY_ALL_DATA defines too: {body}");
 }
