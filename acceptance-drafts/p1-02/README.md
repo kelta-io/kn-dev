@@ -1,5 +1,10 @@
 # Acceptance drafts — P1.02 `kn-db`
 
+> **Stale (2026-11-01).** These drafts were written for the first draft of spec 02, which copied
+> today's schema (shared system rows, parent-`EXISTS` child policies, fixtures in today's
+> tables). Spec 02 now gives Kelta Next its own database and schema; these drafts are rewritten
+> against it once it is reviewed (spec 02 Q15), and run on Kelta Next only.
+
 Spec: [`../../specs/p1/02-kn-db.md`](../../specs/p1/02-kn-db.md). Destination: kn-acceptance
 `platform/` (Phase 0 step 5). **None of these has run yet.** A draft enters kn-acceptance only
 after it passes on today's Kelta, started from published images by kn-acceptance's own compose

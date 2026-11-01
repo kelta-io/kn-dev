@@ -42,6 +42,10 @@ in-place-migration and feature-freeze decisions:
   add a `kn-acceptance` test only when they touch the contract.
 - **The inventory is decided by prod usage.** A feature with no real use is `later`: it is built
   as a module or a slice when a tenant needs it.
+- **A new database (2026-11-01).** Kelta Next never reads, writes or adopts today's database. Its
+  schema is its own design, under the conventions in spec p1/02, and breaking changes to it are
+  free; each table arrives with the slice that first uses it. Tenant data reaches it only
+  through the per-tenant converter (Phase 7).
 
 Working name **Kelta Next**, repo prefix `kn-` (placeholder; rename before Phase 0 if wanted).
 
@@ -268,8 +272,9 @@ most become cheap once the foundation exists.
 **Data rule:** tenant business data lives in **core collections** shipped as a metadata package,
 so RLS, authz, FLS, masking, audit, realtime, search and the generic record UI apply for free.
 A private schema is only for operational state that is not tenant business data (identity's
-OAuth authorizations, AI token ledger). For the cutover, a module collection may **adopt** an
-existing table (`tableName: chat_message`), so vertical data never moves.
+OAuth authorizations, AI token ledger). Vertical data reaches a module collection
+the same way as all tenant data: through the per-tenant converter (Phase 7), never by adopting
+one of today's tables.
 
 ### Core (`kn-core`) — Rust workspace, one binary + migrate job (≈95k of today's Java lines)
 
@@ -464,7 +469,7 @@ host allow-list separate from the SSRF guard, breaker → `DEGRADED`, UI pin by 
 | Platform events | modules subscribe to core events beyond records (`search.performed`, `user.login`, `tenant.provisioned`) |
 | Storage adapters | `storageAdapters[]`: the module serves CRUD for collections bound to its adapter (external REST/JDBC) |
 | Admin UI + MFEs | `ui.exposes[]` (custom components + descriptors), `ui.shared` peer ranges, build pinned by hash (replaces v1's single `bundlePath`); routes, views, slot assignments and shell items are **defaults in the metadata package**, never fixed manifest data |
-| Collections + their UI | metadata allowlist widened to `UI_VIEW`, `UI_ROUTE`, `SLOT_ASSIGNMENT`, `SHELL_ITEM`, `PAGE_LAYOUT`, `LIST_VIEW`, `DASHBOARD`, `REPORT`, `QUICK_ACTION`, `RECORD_TYPE` (natural keys), `FLOW` with explicit consent; tenant edits survive upgrade (upgrade diffs against provenance, never overwrites an edited row); `ownedCollections[]`; table adoption for cutover |
+| Collections + their UI | metadata allowlist widened to `UI_VIEW`, `UI_ROUTE`, `SLOT_ASSIGNMENT`, `SHELL_ITEM`, `PAGE_LAYOUT`, `LIST_VIEW`, `DASHBOARD`, `REPORT`, `QUICK_ACTION`, `RECORD_TYPE` (natural keys), `FLOW` with explicit consent; tenant edits survive upgrade (upgrade diffs against provenance, never overwrites an edited row); `ownedCollections[]` |
 | Permissions + seeds | `permissions.defines[]` (new system permissions), `profileTemplates[]` |
 | Catalog entries | one `catalogs` block: `fieldTypes[]`, `quotas[]`, `jobTypes[]`, `eventTypes[]`, `auditEvents[]`, `credentialTypes[]`, `messageTemplates[]`, `promptTemplates[]`, `providers[]`, `components[]` — the module joins the same catalogs core uses (storage types stay closed) |
 | Settings | `settingDefinitions[]` with schema, default and allowed scopes; values sent on every invocation (replaces v1's single per-install `settings` object) |
@@ -854,7 +859,7 @@ exist, from the end of Phase 3 at the earliest)
   edge (OWASP ASVS L2), and ops readiness: runbooks, alerts, Grafana dashboards, backups.
 - `kn-migrate-from-kelta` works per tenant. It requires a tagged source version (it checks
   `flyway_schema_history`). It exports the tenant's metadata (packages) and data, converts them
-  to Kelta Next's shapes, and imports them. Module collections adopt or import vertical data.
+  to Kelta Next's shapes, and imports them. Module collections import vertical data.
   Users, password hashes and PATs carry over. Sessions and refresh tokens do not, so the
   tenant's users sign in once.
 - **Order:** smallest real tenant first. Sandbox and sample tenants are recreated, not migrated.
