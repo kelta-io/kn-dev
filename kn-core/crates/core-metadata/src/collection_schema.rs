@@ -1,6 +1,9 @@
 //! `GET /api/collections/{name}/schema` (spec p1/07 → Schema endpoint contract, R23): today's
 //! plain-JSON shape, active fields only, in field order, server-only fields left out. A user
-//! collection's list starts with its four audit fields (C16).
+//! collection's list starts with its four audit fields (C16). Spec p1/11 adds what the shell's
+//! catalog blocks need in the same call (kn-protocol `collection-schema.v1`): the collection's
+//! `readOnly` and `displayField`, and per field its label, `unique`, `immutable` and the
+//! client-side checks of its `constraints`.
 
 use core_model::SystemCollectionRegistry;
 use core_model::kernel::{COLLECTIONS, FIELDS};
@@ -11,6 +14,15 @@ use crate::store::{self, Record, Tx};
 
 /// `404` code of an unknown or inactive collection.
 pub const COLLECTION_NOT_FOUND: &str = "COLLECTION_NOT_FOUND";
+
+/// The `constraints` keys the client checks, and the name each has in the schema.
+const CHECKS: [(&str, &str); 5] = [
+    ("minLength", "minLength"),
+    ("maxLength", "maxLength"),
+    ("pattern", "pattern"),
+    ("minValue", "minimum"),
+    ("maxValue", "maximum"),
+];
 
 fn active(record: &Record) -> bool {
     record.get("active").and_then(Value::as_bool).unwrap_or(true)
@@ -45,6 +57,23 @@ pub async fn schema(
         .into_iter()
         .filter(active)
         .collect();
+    // A system collection's flags come from its definition (the package writes no
+    // `displayFieldId`); a user collection is never read-only, and its display field is the active
+    // field its `displayFieldId` names.
+    let definition = registry.get(name).filter(|_| system);
+    let read_only = definition.is_some_and(|c| c.spec.read_only);
+    let display_field = match definition {
+        Some(c) => c.spec.display_field.clone().map(Value::String),
+        None => collection
+            .get("displayFieldId")
+            .filter(|v| !v.is_null())
+            .and_then(|target| {
+                rows.iter()
+                    .find(|r| r.get("id") == Some(target))
+                    .and_then(|r| r.get("name").cloned())
+            }),
+    }
+    .unwrap_or(Value::Null);
     let order = |r: &Record| r.get("fieldOrder").and_then(Value::as_i64).unwrap_or(i64::MAX);
     rows.sort_by(|a, b| {
         order(a).cmp(&order(b)).then_with(|| {
@@ -67,13 +96,17 @@ pub async fn schema(
             continue;
         }
         let relationship = row.get("relationshipType").filter(|v| !v.is_null());
+        let flag = |key: &str| json!(row.get(key).and_then(Value::as_bool).unwrap_or(false));
         let mut field = Map::new();
         field.insert("name".into(), json!(field_name));
-        field.insert("type".into(), row.get("type").cloned().unwrap_or(Value::Null));
         field.insert(
-            "required".into(),
-            json!(row.get("required").and_then(Value::as_bool).unwrap_or(false)),
+            "displayName".into(),
+            row.get("displayName").cloned().unwrap_or(Value::Null),
         );
+        field.insert("type".into(), row.get("type").cloned().unwrap_or(Value::Null));
+        field.insert("required".into(), flag("required"));
+        field.insert("unique".into(), flag("uniqueConstraint"));
+        field.insert("immutable".into(), flag("immutable"));
         field.insert("isRelationship".into(), json!(relationship.is_some()));
         field.insert(
             "description".into(),
@@ -86,12 +119,14 @@ pub async fn schema(
         if let Some(default) = row.get("defaultValue").filter(|v| !v.is_null()) {
             field.insert("default".into(), default.clone());
         }
-        if let Some(values) = row
-            .get("constraints")
-            .and_then(|c| c.get("enumValues"))
-            .filter(|v| !v.is_null())
-        {
+        let constraints = row.get("constraints").and_then(Value::as_object);
+        if let Some(values) = constraints.and_then(|c| c.get("enumValues")).filter(|v| !v.is_null()) {
             field.insert("enum".into(), values.clone());
+        }
+        for (key, out_key) in CHECKS {
+            if let Some(value) = constraints.and_then(|c| c.get(key)).filter(|v| !v.is_null()) {
+                field.insert(out_key.into(), value.clone());
+            }
         }
         if let Some(relationship) = relationship {
             field.insert(
@@ -110,6 +145,8 @@ pub async fn schema(
         "name": name,
         "displayName": collection.get("displayName").cloned().unwrap_or(Value::Null),
         "systemCollection": system,
+        "readOnly": read_only,
+        "displayField": display_field,
         "fields": out,
     })))
 }

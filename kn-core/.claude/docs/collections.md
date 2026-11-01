@@ -47,7 +47,13 @@ pipeline. A later error is moved under its element's pointer (`at`). The caller 
 
 `core_metadata::collection_schema::schema(tx, registry, name)` returns today's plain-JSON shape:
 active fields in field order, the audit fields first, server-only fields of a system collection
-left out; `None` for an unknown or inactive collection (`404 COLLECTION_NOT_FOUND`).
+left out; `None` for an unknown or inactive collection (`404 COLLECTION_NOT_FOUND`). Spec p1/11
+adds what the shell's catalog blocks need in the same call (kn-protocol `collection-schema.v1`):
+`readOnly` (a system collection's definition; always `false` for a user collection) and
+`displayField` (a system collection's definition; a user collection's active field that
+`displayFieldId` names; else `null`), and per field `displayName`, `unique` (`uniqueConstraint`),
+`immutable` and the client-side checks of `constraints`, renamed and present only when set:
+`minLength`, `maxLength`, `pattern`, `minValue` → `minimum`, `maxValue` → `maximum`.
 
 The `_define` route answers `201` with `Location: /{slug}/api/collections/<id>`, `data` and
 `included` rendered by `core_metadata::resource::resource` (spec p1/08 R7: served fields in

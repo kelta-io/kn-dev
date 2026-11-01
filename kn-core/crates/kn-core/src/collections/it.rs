@@ -1260,6 +1260,112 @@ async fn schema_lists_active_fields_in_order(pool: PgPoolOptions, connect: PgCon
     assert!(read("users").await.is_some(), "a system collection has a schema too");
 }
 
+/// Spec p1/11: the schema carries the collection's `readOnly` and `displayField`, and each field's
+/// label, `unique`, `immutable` and client-side checks (`constraints` keys renamed, present only
+/// when set); a system collection's come from its definition.
+#[sqlx::test(migrations = false)]
+async fn schema_carries_the_catalog_flags_and_checks(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let id = f.collection("projects").await;
+    let title = f
+        .create(
+            FIELDS,
+            json!({"collectionId": id.to_string(), "name": "title", "type": "STRING", "displayName": "Title",
+                "uniqueConstraint": true, "constraints": {"minLength": 2, "maxLength": 120, "pattern": "^[A-Z].*$"}}),
+        )
+        .await
+        .unwrap();
+    f.create(
+        FIELDS,
+        json!({"collectionId": id.to_string(), "name": "budget", "type": "DOUBLE",
+            "constraints": {"minValue": 0, "maxValue": 1000}}),
+    )
+    .await
+    .unwrap();
+    f.create(
+        FIELDS,
+        json!({"collectionId": id.to_string(), "name": "code", "type": "STRING", "immutable": true}),
+    )
+    .await
+    .unwrap();
+
+    let read = |name: &'static str| {
+        let f = &f;
+        async move {
+            let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+            let schema = collection_schema::schema(&mut Tx::Tenant(&mut tx), &f.registry, name)
+                .await
+                .unwrap()
+                .unwrap();
+            tx.rollback().await.unwrap();
+            schema
+        }
+    };
+    let schema = read("projects").await;
+    assert_eq!(schema["readOnly"], json!(false));
+    assert_eq!(schema["displayField"], json!(null), "no displayFieldId yet");
+    let field = |schema: &Value, name: &str| {
+        schema["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    let title_field = field(&schema, "title");
+    assert_eq!(
+        (
+            &title_field["displayName"],
+            &title_field["unique"],
+            &title_field["immutable"]
+        ),
+        (&json!("Title"), &json!(true), &json!(false))
+    );
+    assert_eq!(
+        (
+            &title_field["minLength"],
+            &title_field["maxLength"],
+            &title_field["pattern"]
+        ),
+        (&json!(2), &json!(120), &json!("^[A-Z].*$"))
+    );
+    assert!(title_field.get("minimum").is_none() && title_field.get("maximum").is_none());
+    let budget = field(&schema, "budget");
+    assert_eq!((&budget["minimum"], &budget["maximum"]), (&json!(0), &json!(1000)));
+    assert!(budget.get("maxLength").is_none() && budget.get("pattern").is_none());
+    let code = field(&schema, "code");
+    assert_eq!((&code["immutable"], &code["unique"]), (&json!(true), &json!(false)));
+    assert!(
+        ["minLength", "maxLength", "pattern", "minimum", "maximum"]
+            .iter()
+            .all(|k| code.get(*k).is_none())
+    );
+
+    f.update(COLLECTIONS, id, json!({"displayFieldId": title["id"]}))
+        .await
+        .unwrap();
+    assert_eq!(read("projects").await["displayField"], json!("title"));
+
+    let routes = read("ui-routes").await;
+    assert_eq!(
+        (
+            &routes["systemCollection"],
+            &routes["readOnly"],
+            &routes["displayField"]
+        ),
+        (&json!(true), &json!(true), &json!("name"))
+    );
+    let name = field(&routes, "name");
+    assert_eq!((&name["unique"], &name["maxLength"]), (&json!(true), &json!(100)));
+    assert_eq!(name["pattern"], json!("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"));
+    let collections = read("collections").await;
+    assert_eq!(
+        (&collections["readOnly"], &collections["displayField"]),
+        (&json!(false), &json!("name"))
+    );
+}
+
 // --- reconcile-collection-tables (R24, R25, C21) ---
 
 /// R24: a missing column, key or index is created; a second run creates nothing.
