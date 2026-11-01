@@ -39,7 +39,7 @@ Cases, by name (the name is what Playwright reports as passed, failed or skipped
 | `lost-event.spec.ts › writes during a NATS outage keep their events` | C3 | 08 lands; `NATS_KILL_CMD`, `NATS_RECOVER_CMD` |
 | `lost-event.spec.ts › the search index sees every committed create` | none (Q18) | `KN_PHASE=2`; `SEARCH_CHECK=1` |
 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | R13 | 05 (migrate provisions the stream) |
-| `streams.spec.ts › the other public streams keep their names, subjects and retention` | R14 | `KN_PHASE` 3 (triggers, events) and 6 (availability, video session) |
+| `streams.spec.ts › the other kept streams keep their names, subjects and retention` | R14 | `KN_PHASE` 3 (triggers, events) and 6 (availability, video session) |
 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | C15, C21 | 05 |
 | `config-events.spec.ts › creating a collection publishes one kn.config event with ids only` | C16 | 03 / 07 land |
 | `config-events.spec.ts › adding a field publishes one kn.config event naming its collection` | C16 | 03 / 07 land |
@@ -188,28 +188,14 @@ makes the NATS-outage case harder.
 - The search check uses today's `/api/_search?q=`. The Phase 2 search slice adjusts it.
 - Header names are compared without regard to case.
 
-## Open points in spec 05
+## Limits (spec 05 §6)
 
-- **More rows wait for slice 08 than §6 marks.** §6 marks only the R1 and C5 rows "runs when 08
-  lands", but every case in `record-events.spec.ts` and `lost-event.spec.ts` writes records
-  through slice 08's pipeline on a collection from slice 07. The drafts gate both files on 08.
-  §6 should mark the R2–R11, R26–R28, C1–C4 and C7–C10 rows the same way, and the "13 rows wait"
-  total changes with them.
-- **`SHOW_TODAY=1`.** §6 and Q32 still say the drafts that check kept behavior run on today's
-  stack with `SHOW_TODAY=1`, for comparison. The drafts no longer have a today's-stack mode;
-  the spec's sentence should go.
-- **R14's test name.** "the other public streams …" is §6's name, kept so the two match. Since
-  Q32 those streams are internal, except `KELTA_AVAILABILITY`'s ingest subject; rename the row
-  and the case together, for example "the other kept streams …".
 - **C8 is checked only as a non-empty string.** The spec makes `correlationId` the writing
   request's id, the one error bodies carry as `meta.requestId`. A successful write shows no
   request id the case could compare with. If kn returns it on every response (a header), the
   case can assert equality.
-- **C3 through the edge.** The NATS-outage case writes through kn-edge. If the edge or
-  kn-identity needs NATS to authenticate a request (spike h keeps sessions and revocation in
-  NATS KV), the writes fail during the outage for a reason outside this slice. The spec should
-  say whether authenticated writes through the edge keep working while NATS is down; if not, the
-  case needs a path that does not depend on it.
-- **`KELTA_PRESENCE`.** §4 leaves presence to the edge slice (recommended: core NATS) while
-  Appendix A row 31 says "dropped". The C15/C21 case asserts the stream is absent; if the edge
-  slice keeps one, that check goes.
+- **C3 through the edge.** The NATS-outage case writes through kn-edge, so it assumes the edge
+  authenticates without NATS on the request path. Slices 09a and 10 decide that; until then
+  `crash_nats_kill` in kn-sdk-rust is C3's gate.
+- **`KELTA_PRESENCE`.** The stream is dropped (spec 05 §4; presence moves to core NATS in the
+  edge slice). The C15/C21 case asserts it is absent.
