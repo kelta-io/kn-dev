@@ -1,6 +1,7 @@
 # P1.09b — Identity sessions: refresh rotation, sign-out and revocation, password change
 
 > **Status:** ✅ Built (2026-11-01). kelta-io/kn-identity#7 merged after Craig's review (8ea0a23, tagged `v0.2.0`); every PR it builds on is merged: kelta-io/kn-sdk-rust#14 and #15 (tagged `v0.11.0`, `v0.11.1`), kelta-io/kn-protocol#13, kelta-io/kn-core#16 and #23, kelta-io/kn-identity#5 and #6 (`v0.1.2`), kelta-io/kn-acceptance#18. `kn`'s move to kn-identity `v0.2.0` is the follow-up in §9. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#43 comment 6556827919) and the main Claude session under Craig's delegation: P1–P3, Q1–Q20 and all 23 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Follow-up (Craig, 2026-11-01):** P4, the sign-out confirmation (C20): 🔵 Building in kn-identity; the rest of the slice is unchanged.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It builds on spec 09a as reviewed (#42, 🟡 Spec reviewed) and carries spec 06's
 > review decisions that bind 09b (R17, findings 1 and 23). Where this spec changes 09a or another
@@ -303,7 +304,8 @@ on the app origin can take a 1-hour access token but not the refresh family.
 Every check runs before any effect:
 
 1. A repeated parameter → error page.
-2. `id_token_hint` missing → error page (R10).
+2. `id_token_hint` missing → the sign-out confirmation below (P4, C20) instead of the steps that
+   follow. (Today, and before P4: the error page, R10.)
 3. The hint must verify with the tenant's published keys, have `iss` = `I`, and not have the
    header `typ` `at+jwt` (an access token is not a hint). Expiry is ignored and a hint whose grant is
    revoked is accepted (OIDC RP-Initiated Logout §2: the OP need not refuse an expired hint).
@@ -346,6 +348,39 @@ no form, so their `form-action` is `'none'`.
 secrets. A `GET` puts it in the query string, so neither kn-identity nor the edge logs or traces
 the query string of a kn-identity route (spec 10 handoff, X20), and kn-shell signs out with a
 `POST` form (slice 11; RP-Initiated Logout §2 allows it). `GET` stays for other relying parties.
+
+**Sign-out confirmation** (P4, Craig 2026-11-01; C20). RP-Initiated Logout 1.0 §2: the OP must
+ask the user when no `id_token_hint` is sent. End-session without a hint ends nothing until the
+user confirms in this browser.
+
+- **Checks**, before any page; each failure is the error page (`400`): step 1 (a repeated
+  parameter); a `post_logout_redirect_uri` needs a `client_id` of a client of the issuer's tenant
+  (without a hint nothing else ties the URI to a client, RP-Initiated Logout §3) and must pass
+  that client's post-logout rule (Clients below). A `client_id` alone is not checked, as with a
+  hint (§9, item 9).
+- **The page** (`GET` or `POST I/connect/logout` without a hint): `200`, title "Sign out —
+  Kelta Platform", text "Do you want to sign out?", one form posting to
+  `I/connect/logout/confirm` with a hidden `logout_request` and `button#submit` "Sign out". There
+  is no cancel control: the user leaves the page. The request stores a sign-out ticket
+  `l.<sha256(ticket)>` in `KN_IDENTITY_TICKETS` (value: tenant, the browser's cookie hash,
+  `client_id`, the checked `post_logout_redirect_uri`, `state`), with the bucket's TTL. A browser
+  without the tenant's session cookie first gets an anonymous id, as 09a's sign-in form does, so
+  the ticket always has a binding. The page carries 09a's security headers with `form-action
+  'self'` and `frame-ancestors 'none'` (a confirm button must never be framed).
+- **`POST I/connect/logout/confirm`.** `logout_request` is a `Secret<String>` from parsing on,
+  and the body is never logged or traced. An unknown, used or expired ticket, or a browser whose
+  cookie does not hash to the ticket's binding → the error page, `400`, nothing ended. A
+  cross-site post carries no `SameSite=Lax` cookie, so it fails here. Otherwise take the ticket
+  with a purge at the revision read, then End-session's effect for the browser's own cookie
+  session only: the user lock of that session's user; revoke the grants bound to its `sid`
+  (reason `sign-out`); purge its KV key; commit; `security` line `end_session.completed` with
+  `confirmed: true`; clear the session cookie and the refresh cookie. An anonymous cookie ends
+  nothing and still succeeds. A KV purge or commit that fails answers `503` as above; the ticket
+  is spent, so the user starts again.
+- **Success:** with the ticket's `post_logout_redirect_uri`, `302` to it with `state` added
+  when sent; otherwise `200` with the "Signed out" page.
+- End-session with a valid hint still signs out without asking (above). kn-shell always sends
+  the hint, so its users never see this page.
 
 ### The revoke procedure
 
@@ -706,6 +741,7 @@ for single use, a bucket `max_age`, a timeout on every call, `503` on failure):
 |---|---|---|---|---|
 | `KN_IDENTITY_CODES` | `c.<sha256(code)>` | 09a's code value; on redemption the issued `jti`s are replaced by the `grantId`. (review 2026-11-01, findings 1 and 23) As amended in 09a: the value holds the issuing session key's hash, and on redemption the `grantId`; it never holds `jti`s | 09a's | 09a's |
 | `KN_IDENTITY_TICKETS` (new) | `t.<sha256(ticket)>` | change ticket (above) | `identity.authorize.pending-ttl-seconds` | 3600 s |
+| `KN_IDENTITY_TICKETS` | `l.<sha256(ticket)>` | (P4) sign-out ticket (End-session → Sign-out confirmation) | `identity.authorize.pending-ttl-seconds` | as above |
 | `KN_IDENTITY_REVOKED` | `j.<jti>` | **bucket removed**: 09a's local markers become grant revocations and `KN_REVOCATIONS` markers (X5). (review 2026-11-01, finding 23) Removed from spec 09a before it is built, with its `identity.stream.kn-identity-revoked.max-bytes` setting, so no migrate step deletes it | — | — |
 | `KN_IDENTITY_SESSIONS` | `u.<tenantId>.<userId>.<sha256(id)>` | adds `touchedAt` | min(idle, `expiresAt` − now) | 09a's |
 | `KN_REVOCATIONS` (new, spec 05's list) | `j.<jti>` | `{"revokedAtMs": <ms>, "expiresAtMs": <exp + 120 s, ms>}` | `exp + 120 s − now`; (review 2026-11-01, finding 3) max(1, ceil(…)) whole seconds, database clock | 86520 s, fixed in code (not a setting); `max_bytes` and `max_msgs` −1, discard `new` |
@@ -902,6 +938,7 @@ outbox named in an attribute, and spec 05's two outbox alerts for it.
 | C17 | Direct login on a flagged credential answers `403` `credentials_expired` without `force_change_url` (today `A/controller/DirectLoginController.java:103-111`): the change form exists only inside a browser sign-in. | yes | No such URL exists outside a sign-in |
 | C18 | kn-identity enqueues its markers on the shared outbox in its own `TenantTx`; core's relay publishes them. (review 2026-11-01, finding 4: Q4 reversed) kn-identity enqueues its markers on its own outbox in schema `identity`, in the revoking `TenantTx`, and its own relay, built on `kn-outbox`, publishes them; a revocation-bucket failure stalls only that relay. | no | Spec 05 Q4 (Q4, O2) |
 | C19 | (spec 11 review 2026-11-01, its X16 and Q11) **The platform SPA's refresh token is an `HttpOnly` cookie.** For a client with `refreshTokenCookie`, code redemption and refresh set `__Secure-kn_rt` (`SameSite=Strict`, the issuer's `/oauth2/` path) and leave `refresh_token` out of the body; refresh and revocation read it after an `Origin` check; `invalid_grant`, a revocation and end-session clear it (Refresh cookie). Today the UI keeps the refresh token in `localStorage` (spec 11 R10, C23). | the platform SPA only: its token answers carry `refresh_expires_in` and no `refresh_token`; other clients keep the body token (R2) | A script on the app origin (an XSS, a compromised dependency, later module UI) can take a 1-hour access token, not a refresh family that lives up to 90 days (spec 11 Q11) |
+| C20 | (Craig 2026-11-01, P4) **Without a hint, end-session asks.** End-session without `id_token_hint` shows the sign-out confirmation; only its form, bound to this browser, ends the browser's own session, then redirects to a post-logout URI checked against `client_id` or shows "Signed out". Today a missing hint is refused with `400` (R10). | yes: a page instead of `400` | RP-Initiated Logout 1.0 §2 (ask the user when no hint is sent) and §3 (no redirect without a way to confirm the target); OIDF `oidcc-rp-initiated-logout-no-params` and `-only-state` |
 
 ## 4. Not ported
 
@@ -958,6 +995,11 @@ where each is applied; finding 18 is moot under O2.
   built here are what those pages call (Phase 2's `admin-reset` reason is the admin action).
   Meanwhile an admin ends a user's sessions by deactivating and reactivating the user, which
   revives nothing (C12). `docs/asvs.json` lists the three as planned with that note.
+- **P4. Sign-out without a hint** (raised by the build, decided by Craig 2026-11-01). Today
+  end-session without `id_token_hint` answers the "Sign-out error" page (R10), so OIDF's
+  `oidcc-rp-initiated-logout-no-params` and `-only-state` end on REVIEW; RP-Initiated Logout §2
+  asks the OP to confirm with the user. **Decision:** add the sign-out confirmation
+  (End-session → Sign-out confirmation, C20).
 
 ### Design calls (recommended; no decision needed unless Craig disagrees)
 
@@ -1268,7 +1310,7 @@ public test client that keeps refresh tokens in the body (the drafts' README, Fi
 | R6 | (review 2026-11-01, finding 8) `api/oidc-sessions.spec.ts › the CLI's code redemption returns no refresh token @contract`; `identity_settings::tests::seeded_clients_refresh_fields`, `::seeded_refresh_lifetimes`; `identity_refresh::tests::rotation_starts_a_new_idle_window`, `::idle_expired_token_is_invalid_grant` (test clock) | `@contract`; kn-identity unit |
 | R7 | `api/oidc-sessions.spec.ts › a refresh answer is a full token response with an ID token of the same user @contract`; `kn/identity/refresh.spec.ts › a refreshed ID token keeps sid and auth_time and has no nonce`; OIDF `oidcc-refresh-token` | `@contract`; Kelta Next suite; kn-identity CI |
 | R8, R9 | `api/oidc-sessions.spec.ts › end-session signs the browser out and returns to the client @contract`; (finding 8) `identity/` `Sign-out › sign-out returns to the UI and ends the kelta-auth session` (reference: it pins today's UI's post-logout URI) | `@contract`; reference |
-| R10 | `api/oidc-sessions.spec.ts › end-session without id_token_hint is refused @contract`; `kn/identity/sign-out.spec.ts › end-session errors are pages, never redirects`; `identity_logout::tests::expired_hint_is_accepted`, `::modified_hint_is_refused`, `::access_token_hint_is_refused`; OIDF RP-Initiated Logout plan | `@contract`; Kelta Next suite; kn-identity unit and CI |
+| R10 | (P4) `api/oidc-sessions.spec.ts › end-session without id_token_hint is refused` is no longer `@contract`: it records today's Kelta, and Kelta Next asks instead (C20); `kn/identity/sign-out.spec.ts › end-session errors are pages, never redirects` (errors other than a missing hint); `identity_logout::tests::expired_hint_is_accepted`, `::modified_hint_is_refused`, `::access_token_hint_is_refused`; OIDF RP-Initiated Logout plan | `@contract`; Kelta Next suite; kn-identity unit and CI |
 | R11 | `api/oidc-sessions.spec.ts › end-session refuses a post-logout URI on another origin @contract`; (finding 8) `identity/` `Sign-out › sign-out refuses a post-logout redirect outside the UI` (reference); `identity_logout::tests::redirect_origin_rule`, `::exact_rule`, `::refuses_userinfo_fragment_and_relative`, (finding 16) `::refuses_ambiguous_spellings`; `identity_settings::tests::post_logout_uris_are_validated` | `@contract`; reference; kn-identity unit |
 | R12 | `kn/identity/refresh.spec.ts › refresh after deactivation is refused, and reactivation revives nothing`, `› a deactivation undone at once still ends the older grants`; `kn/identity/sign-out.spec.ts › deactivating a user ends their sessions`; `identity_sweeps::it::inval_for_inactive_user_ends_everything`, `::inval_for_unchanged_status_changes_nothing`, `::reactivated_before_the_event_still_ends_older_grants`, `::gap_sweep_catches_a_missed_deactivation`; `identity_refresh::tests::grant_older_than_status_change_is_revoked` | Kelta Next suite; kn-identity integration |
 | R13 | `kn/identity/password-change.spec.ts › a user changes their password and keeps only this grant`, `› a new password that breaks a rule or repeats the current one is refused` | Kelta Next suite |
@@ -1293,6 +1335,7 @@ public test client that keeps refresh tokens in the body (the drafts' README, Fi
 | C17 | `kn/platform/identity-sessions.sh › a flagged credential gets credentials_expired at direct login`; (finding 9, Q18) `identity_password::change::it::direct_login_grant_is_revoked` | `kn/platform/`; kn-identity integration |
 | C18 | `identity_revocation::it::markers_are_enqueued_in_the_revoking_tx`; `kn::tests::identity_markers_are_relayed` (all-in-one); (finding 4) `kn_outbox::it::queue_tables_in_another_schema`, `identity_outbox::it::bucket_failure_stalls_only_the_identity_relay` (core's relay keeps publishing) | kn-identity integration; kn-dev `kn`; kn-sdk-rust integration |
 | C19 | (spec 11 review 2026-11-01) `kn/identity/refresh-cookie.spec.ts › code redemption sets the cookie and leaves the token out of the body`, `› a refresh reads the cookie and rotates it`, `› a refresh token in the body is refused`, `› a request from an unlisted origin is refused and spends nothing`, `› only a listed origin gets CORS with credentials`, `› reuse clears the cookie`, `› revocation reads the cookie and clears it`, `› end-session clears the cookie`; `identity_cookie::tests::name_and_attributes` (`__Secure-` and `Secure` on https, `kn_rt` without `Secure` on an http loopback issuer, `Path`, `Max-Age`), `::cleared_on_every_invalid_grant`, `::end_session_clears_it_only_with_the_session_cookie`, `identity_settings::tests::cookie_flag_needs_refresh_tokens_and_a_public_client`, `identity_secrets::tests::refresh_cookie_is_not_logged` | Kelta Next suite; kn-identity unit |
+| C20 | (P4) `kn/identity/sign-out.spec.ts › end-session without a hint asks and ends nothing`, `› the confirmation signs this browser out and shows the signed-out page`, `› the confirmation returns to a client's listed post-logout URI with state`, `› a post-logout URI without a hint needs client_id`, `› a confirmation posted from another site ends nothing`, `› a spent confirmation is refused`; `identity_logout::tests::confirmation_page_headers` (`form-action 'self'`, `frame-ancestors 'none'`), `::confirm_needs_the_browser_binding`, `::post_logout_uri_without_hint_needs_client_id`; `it::logout::confirm_ends_only_the_cookie_session`; `identity_secrets::tests::new_route_bodies_are_not_logged` covers `/connect/logout/confirm`; OIDF RP-Initiated Logout plan (`-no-params` and `-only-state` show the confirmation; their result is recorded in §9) | Kelta Next suite; kn-identity unit and integration; CI |
 | User lock and code redemption (findings 1, 10) | `kn/identity/sign-out.spec.ts › a code issued before end-session is refused after it`; `kn/identity/password-change.spec.ts › a code issued in another browser before the change is refused after it`; `identity_oidc::it::code_from_an_ended_session_is_invalid_grant` (end-session, self-service change, forced change, deactivation), `::redemption_racing_sign_out_leaves_no_live_grant` (a barrier between the two transactions), `::concurrent_redemptions_one_wins_then_both_end`; `trybuild` `identity_store::ui::revoke_needs_a_user_lock` | Kelta Next suite; kn-identity integration and compile-fail |
 | The `statusChangedAt` rule (findings 2, 21) | `identity_oidc::tests::session_older_than_status_change_gets_no_code`; `identity_userinfo::it::grant_older_than_status_change_is_401`; `identity_password::change::tests::grant_older_than_status_change_is_401`; `identity_sweeps::it::active_branch_skips_the_listing_for_an_old_change`; spec 10 `::token_issued_before_status_change_is_401` (X20); spec 06's trigger tests (X17) | kn-identity unit and integration; kn-edge; kn-core |
 | Secrets (finding 6) | `identity_secrets::tests::new_route_bodies_are_not_logged` (a capture layer over one request to each route, with marker values); `identity_store::tests::passwords_and_ticket_have_no_serialize` | kn-identity unit |
@@ -1467,8 +1510,8 @@ Follow-ups:
   dead rows are reached through `kn_outbox::dead::*_in` until it gains a `--schema`.
 - kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
   password change.
-- **Product question for Craig**: OIDF's `oidcc-rp-initiated-logout-no-params` and
-  `-only-state` end on REVIEW, because end-session without `id_token_hint` answers the "Sign-out
-  error" page (R10, today's behavior). RP-Initiated Logout §2 asks the server to confirm with
-  the user when no hint is sent. The conformance gate passes either way; a certification
-  submission would need the two explained, or a confirmation page added.
+- **P4 (Craig, 2026-11-01): sign-out confirmation.** OIDF's `oidcc-rp-initiated-logout-no-params`
+  and `-only-state` ended on REVIEW because end-session without `id_token_hint` answered the
+  "Sign-out error" page (R10). Craig chose the confirmation RP-Initiated Logout §2 asks for
+  (End-session → Sign-out confirmation, C20): a kn-identity PR (Craig's review) and the
+  kn-acceptance cases of §6's C20 row, with the R10 case no longer `@contract`.
