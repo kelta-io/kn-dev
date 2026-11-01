@@ -10,12 +10,12 @@ parity report counts green inventory rows, not only passing tests. Background:
 |---|---|---|
 | `gen/extract_backend.py` | extracts backend lists (endpoints, system collections, flow handlers, jobs, NATS subjects, properties, tables, error codes, MCP tools, catalogs) | generated, never hand-edited output |
 | `gen/extract_frontend.py` | extracts UI routes, setup entries, UI registries, i18n, e2e tests, harness tests, router goldens, CLI commands, SDK exports, status rows, docs, test ids | generated |
-| `gen/check.py` | joins `features.yaml` with `sources/` and reports unowned items, rows without a decision, rows without tests | — |
+| `gen/check.py` | joins `features.yaml` with `sources/` and `../specs/`, and reports unowned items, rows without a decision, rows without a test plan | — |
 | `sources/<kind>.json` | one JSON array per kind; every item has a stable `id` | the extractors |
 | `features.yaml` | the inventory: one row per feature, owning source items by id or pattern | curated |
 | `gen/usage.py` | fills `usage.requests30d` from production request counts (Mimir, aggregate per endpoint template) and writes `usage/` | generated |
 | `gen/rowcounts.py` | fills `usage.rowCount` and `usage.tenantsUsing` from production table counts (aggregate per table) and writes `usage/rowcounts.json` | generated |
-| `gen/extract_acceptance.py` | reads each kn-acceptance suite README's `## Inventory rows` table into `sources/acceptance-tests.json` (`kn-acc:<suite>/<test>` ids); `--sync-features` adds them to rows' `tests` | generated |
+| `gen/extract_acceptance.py` | reads each kn-acceptance suite README's `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-acc:<suite>/<test>` ids with their tags); `--sync-features` adds them to rows' `tests` | generated |
 | `gen/bootstrap_features.py` | one-time script that drafted the first `features.yaml`; kept for provenance, never re-run | — |
 
 ## Row schema (`features.yaml`)
@@ -27,7 +27,8 @@ parity report counts green inventory rows, not only passing tests. Background:
   decision: port                    # port | change | drop | later
   decisionSource: reviewed          # draft (machine-proposed) | reviewed (Craig decided)
   why: ""                           # required for drop / later / change
-  target: { repo: kn-core, phase: 2 }
+  target: { repo: kn-core, phase: 2 }   # phase may be null on a later row (built when a tenant needs it)
+  contract: true                    # optional: outside code depends on it; only @contract tests gate it
   status: complete                  # from the reference status.md: complete | partial | stub | planned
   owns:                             # source item ids or glob patterns this feature owns
     - "endpoint:worker:* /api/list-views*"
@@ -35,32 +36,51 @@ parity report counts green inventory rows, not only passing tests. Background:
     - "ui-route:*/list-views*"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }   # aggregate only, no tenant identifiers
   docs: [".claude/docs/specs/_archive/…"]
-  tests:                            # acceptance coverage, by e2e/harness test id or kn-acceptance id
+  tests:                            # e2e/harness/golden/kn-acceptance tests of this feature
     - "e2e:list-views.spec.ts › …"
     - "kn-acc:api/tests/endpoints/list-views.spec.ts"
   notes: |
-    planned: ui/ — what the missing test will check (until the Phase 0 gate)
+    planned: api/ @contract — what the contract test will check (contract rows, until the Phase 0 gate)
+    planned: slice p2/04 — the slice whose spec brings this row's tests (other rows)
+    planned: ui/ — a reference test of today's Kelta (informational)
 ```
+
+**Contract rows.** A row is `contract: true` when code outside Kelta depends on it and Kelta Next
+keeps it unchanged (decided 2026-10-31): JSON:API record CRUD and its query grammar on tenant
+collections; OIDC discovery, auth code + PKCE and refresh; PAT auth; magic-link and portal sign-in;
+OIDC federation with JIT provisioning; tenant resolution by slug; `/api/me`; realtime
+record-change events; pass-through of module routes at `/api/modules/{id}/...`; and the inbound
+Stripe, SES and LiveKit webhook URLs. Only kn-acceptance tests tagged `@contract` gate both
+stacks. Every other kn-acceptance test is a reference suite that describes today's Kelta; Kelta
+Next's tests for every other row come with the slice spec that builds it. Cutover is a
+per-tenant migration gate, so a `later` row a tenant uses holds back only that tenant.
 
 ## Check rules
 
 1. Every source item of an owned kind is owned by exactly one row (an unowned endpoint, route,
    table or system collection fails the check; a doubly-owned one warns).
 2. Every row has a `decision`; `drop`, `later` and `change` rows have a `why`.
-3. Every `port` / `change` row has at least one test, or a `notes` line `untestable: <why>`
-   saying why it cannot be tested black-box. Until the Phase 0 gate, a `notes` line
-   `planned: <suite>/ — <what>` naming the kn-acceptance suite that will cover it also counts.
+3. Every `port` / `change` row has a plan for its Kelta Next tests, or a `notes` line
+   `untestable: <why>` saying why it cannot be tested black-box:
+   - a `contract: true` row needs a kn-acceptance test tagged `@contract` in its `tests`. Until
+     the Phase 0 gate, a `notes` line `planned: <suite>/ @contract — <what>` also counts.
+   - any other row needs a slice: a phase README's slice table (`specs/<phase>/README.md`, the
+     "Inventory rows" column) or a slice spec's `Inventory rows:` line names it, or a `notes`
+     line `planned: slice <phase>/<n>` does. A phase whose README lists no slices yet takes
+     `planned: slice <phase>`.
 4. `usage` holds aggregate counts only. Never a tenant id, slug, hostname or email.
 5. Every row carries Craig's decision: `decisionSource: reviewed`.
 
 | Mode | Rule 3 gap | Rule 5 gap | Use |
 |---|---|---|---|
 | `check.py` | warning | — | drafting |
-| `check.py --reviewed` | error (a planned suite counts) | error | inventory decided |
-| `check.py --strict` | error (a planned suite does not count) | error | Phase 0 gate |
+| `check.py --reviewed` | error (a planned contract test counts) | error | inventory decided |
+| `check.py --strict` | error (a planned contract test does not count) | error | Phase 0 gate |
 
 A kn-acceptance table that names an unknown row is an error. A row the table names that does not
-list the test under `tests` is a warning; `extract_acceptance.py --sync-features` fixes it.
+list the test under `tests` is a warning; `extract_acceptance.py --sync-features` fixes it. A
+slice that names an unknown row is an error; a slice that names a `drop` or `later` row is a
+warning.
 
 ## Regenerate
 

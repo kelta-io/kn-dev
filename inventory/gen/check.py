@@ -5,7 +5,7 @@ Usage (from the kn-dev root):
 
     python3 inventory/gen/check.py              # draft mode: rule-3 gaps are warnings
     python3 inventory/gen/check.py --reviewed   # inventory decided: every row reviewed, rule 3 met
-    python3 inventory/gen/check.py --strict     # Phase 0 gate: reviewed, and a planned suite no longer counts
+    python3 inventory/gen/check.py --strict     # Phase 0 gate: reviewed, and a planned contract test no longer counts
     python3 inventory/gen/check.py --no-report
 
 Joins `inventory/features.yaml` with `inventory/sources/*.json` and applies the check rules
@@ -14,16 +14,24 @@ in `inventory/README.md`:
 1. Every item of an owned kind is owned by exactly one row (unowned = error, doubly owned =
    warning).
 2. Every row has a decision; `drop`, `later` and `change` rows have a `why`.
-3. Every `port` / `change` row has at least one test, or a notes line starting with
-   `untestable:` saying why it cannot be tested black-box, or a notes line starting with
-   `planned: <suite>/` naming the kn-acceptance suite that will cover it (warning; error with
-   --reviewed; with --strict a planned suite no longer counts).
+3. Every `port` / `change` row has a plan for its Kelta Next tests (warning; error with
+   --reviewed or --strict), or a notes line `untestable: <why>`:
+   - a `contract: true` row needs a kn-acceptance test tagged `@contract`; until the Phase 0
+     gate (--strict) a notes line `planned: <suite>/ @contract — <what>` also counts;
+   - any other row needs a slice: a phase README's slice table or a slice spec's
+     `Inventory rows:` line names it, or a notes line `planned: slice <phase>[/<n>]` does.
 4. `usage` holds aggregate counts only (null or a non-negative integer per allowed key).
 5. With --reviewed or --strict, every row has `decisionSource: reviewed`.
 
 Tests may name kn-acceptance tests (`kn-acc:<suite>/<path>`), read from each suite README's
 "Inventory rows" table by `extract_acceptance.py`. A table that names an unknown row is an
-error; a table row the named feature row does not list under `tests` is a warning.
+error; a table row the named feature row does not list under `tests` is a warning. Only a test
+tagged `@contract` gates Kelta Next; every other test (e2e, harness, golden, untagged kn-acc)
+describes today's Kelta and is reported as reference coverage.
+
+Slices come from `specs/<phase>/README.md` tables with an "Inventory rows" column (slice id
+`<phase>/<#>`) and from `specs/<phase>/<n>-*.md` lines starting `Inventory rows:`. A slice that
+names an unknown row is an error; one that names a drop or later row is a warning.
 
 It also rejects malformed rows, `owns` / `tests` patterns that match nothing, test ids of a
 non-test kind, and identifiers (emails, UUIDs) anywhere in the file.
@@ -34,7 +42,10 @@ characters (including `/`, spaces and `:`). No other character is special, so id
 
 Notes conventions: a line starting with `finding:` is collected into the "Findings in today's
 Kelta" section of the report; a line starting with `untestable:` satisfies rule 3; a line
-`planned: <suite>/ — <what the test checks>` satisfies rule 3 until the Phase 0 gate.
+`planned: <suite>/ @contract — <what>` plans a contract test (rule 3 for a contract row until the
+Phase 0 gate); `planned: slice <phase>[/<n>]` plans a slice (rule 3 for any other row); a line
+`planned: <suite>/ — <what>` without `@contract` plans a reference test of today's Kelta (reported,
+no rule).
 
 Python 3.12 + PyYAML. Exit status 1 when there is at least one error, else 0.
 """
@@ -56,6 +67,7 @@ INVENTORY = Path(__file__).resolve().parent.parent
 SOURCES = INVENTORY / "sources"
 FEATURES = INVENTORY / "features.yaml"
 REPORT = INVENTORY / "REPORT.md"
+SPECS = INVENTORY.parent / "specs"
 
 OWNED_KINDS = [
     "endpoints",
@@ -72,7 +84,9 @@ TEST_KINDS = ["e2e-tests", "e2e-specs", "harness-tests", "router-goldens", "ci-s
 OPTIONAL_KINDS = {"acceptance-tests"}  # absent until kn-acceptance suites record their rows
 SUITES = ["api", "authz", "identity", "platform", "modules", "ui", "scripts", "migration",
           "metadata-contract", "ui-runtime"]  # kn-acceptance suites (ROADMAP → Acceptance oracle)
-PLANNED_RE = re.compile(r"^planned:\s*([a-z-]+)/(?:\s|$)")
+PLANNED_RE = re.compile(r"^planned:\s*([a-z-]+)/(\s+@contract)?(?:\s|$)")
+PLANNED_SLICE_RE = re.compile(r"^planned:\s*slice\s+(p\d+)(?:/(\w+))?\s*$")
+CONTRACT_TAG = "@contract"
 
 AREAS = [
     "core.metadata", "core.settings", "core.storage", "core.query", "core.formula",
@@ -95,7 +109,7 @@ STATUSES = ["complete", "partial", "stub", "planned"]
 DECISION_SOURCES = {"draft", "reviewed"}
 USAGE_KEYS = {"requests30d", "tenantsUsing", "rowCount"}
 ROW_KEYS = [
-    "id", "name", "area", "decision", "decisionSource", "why", "target", "status", "owns",
+    "id", "name", "area", "decision", "decisionSource", "why", "target", "contract", "status", "owns",
     "usage", "docs", "tests", "notes",
 ]
 REQUIRED_KEYS = {"id", "name", "area", "decision", "decisionSource", "target", "status", "owns",
@@ -119,6 +133,8 @@ class Sources:
     all_ids: list[str] = field(default_factory=list)            # sorted
     meta: dict[str, dict] = field(default_factory=dict)
     doc_files: set[str] = field(default_factory=set)
+    slices: dict[str, list[str]] = field(default_factory=dict)  # slice id -> row ids it names
+    sliced_phases: set[str] = field(default_factory=set)       # phases whose README lists slices
     errors: list[str] = field(default_factory=list)
 
 
@@ -144,7 +160,35 @@ def load_sources() -> Sources:
     for kind in OWNED_KINDS + TEST_KINDS:
         if kind not in src.by_kind and kind not in OPTIONAL_KINDS:
             src.errors.append(f"source kind `{kind}` is missing from {SOURCES}")
+    load_slices(src)
     return src
+
+
+ROW_ID_RE = re.compile(r"`([a-z0-9-]+(?:\.[a-z0-9-]+)+)`")
+
+
+def load_slices(src: Sources) -> None:
+    """Slice id -> row ids, from phase README slice tables and slice specs' `Inventory rows:`."""
+    for readme in sorted(SPECS.glob("p*/README.md")):
+        phase = readme.parent.name
+        column = None
+        for line in readme.read_text().splitlines():
+            if not line.startswith("|"):
+                column = None
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if column is None:
+                column = cells.index("Inventory rows") if "Inventory rows" in cells else -1
+                continue
+            if column < 0 or all(set(c) <= set("-: ") for c in cells) or len(cells) <= column:
+                continue
+            src.sliced_phases.add(phase)
+            src.slices.setdefault(f"{phase}/{cells[0]}", []).extend(ROW_ID_RE.findall(cells[column]))
+    for spec in sorted(SPECS.glob("p*/[0-9]*.md")):
+        sid = f"{spec.parent.name}/{spec.name.split('-', 1)[0]}"
+        for line in spec.read_text().splitlines():
+            if line.startswith("Inventory rows:"):
+                src.slices.setdefault(sid, []).extend(ROW_ID_RE.findall(line))
 
 
 class Matcher:
@@ -190,7 +234,11 @@ class Row:
     test_ids: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))  # kind -> ids
     findings: list[str] = field(default_factory=list)
     untestable: str | None = None
-    planned: list[str] = field(default_factory=list)  # kn-acceptance suites named by `planned:`
+    planned: list[str] = field(default_factory=list)  # reference suites named by `planned: <suite>/`
+    planned_contract: list[str] = field(default_factory=list)  # `planned: <suite>/ @contract`
+    planned_slices: list[str] = field(default_factory=list)    # `planned: slice <id>`
+    slices: list[str] = field(default_factory=list)            # slices that name this row
+    contract_tests: list[str] = field(default_factory=list)    # kn-acc tests tagged @contract
 
     @property
     def id(self) -> str:
@@ -226,6 +274,10 @@ class Row:
     def needs_test(self) -> bool:
         return self.decision in ("port", "change")
 
+    @property
+    def contract(self) -> bool:
+        return self.raw.get("contract") is True
+
 
 @dataclass
 class Result:
@@ -233,9 +285,10 @@ class Result:
     warnings: list[str] = field(default_factory=list)
     unowned: dict[str, list[str]] = field(default_factory=dict)
     doubly: dict[str, list[tuple[str, list[str]]]] = field(default_factory=dict)
-    untested: list[Row] = field(default_factory=list)
+    untested: list[Row] = field(default_factory=list)    # rule-3 gaps
     untestable: list[Row] = field(default_factory=list)
-    planned: list[Row] = field(default_factory=list)
+    planned: list[Row] = field(default_factory=list)     # covered by a plan only (planned contract test or slice)
+    covered: list[Row] = field(default_factory=list)     # @contract test, or named by a slice
 
 
 def notes_lines(notes) -> list[str]:
@@ -319,6 +372,10 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
                     res.errors.append(f"{where}: port/change rows need a target phase")
             elif not isinstance(phase, int) or isinstance(phase, bool) or not 0 <= phase <= 8:
                 res.errors.append(f"{where}: target.phase must be an integer 0–8 or null")
+        if "contract" in raw and raw.get("contract") is not True:
+            res.errors.append(f"{where}: contract must be `true` or absent")
+        elif row.contract and decision not in ("port", "change"):
+            res.errors.append(f"{where}: a contract row must be port or change (got {decision})")
 
         # --- rule 4: usage aggregate only
         usage = raw.get("usage")
@@ -394,9 +451,24 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
             elif low.startswith("untestable:"):
                 row.untestable = line.split(":", 1)[1].strip()
             elif low.startswith("planned:"):
+                ms = PLANNED_SLICE_RE.match(low)
                 m = PLANNED_RE.match(low)
-                if not m or m.group(1) not in SUITES:
-                    res.errors.append(f"{where}: `{line}` must start `planned: <suite>/`, suite one of {SUITES}")
+                if ms:
+                    phase, number = ms.group(1), ms.group(2)
+                    sid = f"{phase}/{number}" if number else phase
+                    if number and sid not in src.slices:
+                        res.errors.append(f"{where}: `{line}` names no slice in specs/{phase}/README.md")
+                    elif not number and phase in src.sliced_phases:
+                        res.errors.append(f"{where}: `{line}` — specs/{phase}/README.md lists slices; name one")
+                    else:
+                        row.planned_slices.append(sid)
+                        if row.phase is not None and phase != f"p{row.phase}":
+                            res.warnings.append(f"{where}: `{line}` is not in its target phase {row.phase}")
+                elif not m or m.group(1) not in SUITES:
+                    res.errors.append(f"{where}: `{line}` must start `planned: <suite>/` (suite one of {SUITES}) "
+                                      "or `planned: slice <phase>[/<n>]`")
+                elif m.group(2):
+                    row.planned_contract.append(m.group(1))
                 else:
                     row.planned.append(m.group(1))
 
@@ -408,15 +480,6 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
                 res.warnings.append(
                     f"{where}: status `{raw.get('status')}` disagrees with its status.md row(s) "
                     f"({', '.join(sorted(expected))})")
-
-        # --- rule 3
-        if row.needs_test and not row.tested:
-            if row.untestable:
-                res.untestable.append(row)
-            elif row.planned and not strict:
-                res.planned.append(row)
-            else:
-                res.untested.append(row)
 
     # --- rule 1: ownership of owned kinds
     for kind in OWNED_KINDS:
@@ -434,8 +497,46 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
         if status_id not in referenced_status:
             res.warnings.append(f"status.md row `{status_id}` is referenced by no feature row")
 
-    # kn-acceptance tables: every named row exists and lists the test
+    # slices: every named row exists; a slice for a drop/later row is stale
     by_row = {r.id: r for r in rows}
+    for sid, row_ids in sorted(src.slices.items()):
+        for rid in row_ids:
+            row = by_row.get(rid)
+            if row is None:
+                res.errors.append(f"slice `{sid}` names unknown row `{rid}`")
+            elif not row.needs_test:
+                res.warnings.append(f"slice `{sid}` names `{rid}`, which is `{row.decision}`")
+            elif sid not in row.slices:
+                row.slices.append(sid)
+
+    # contract tests: kn-acc tests tagged @contract that the row lists
+    for row in rows:
+        row.contract_tests = [t for t in row.test_ids.get("acceptance-tests", [])
+                              if CONTRACT_TAG in (src.items[t].get("tags") or [])]
+
+    # --- rule 3
+    for row in rows:
+        if not row.needs_test:
+            continue
+        if row.contract:
+            if row.contract_tests:
+                res.covered.append(row)
+            elif row.untestable:
+                res.untestable.append(row)
+            elif row.planned_contract and not strict:
+                res.planned.append(row)
+            else:
+                res.untested.append(row)
+        elif row.slices:
+            res.covered.append(row)
+        elif row.untestable:
+            res.untestable.append(row)
+        elif row.planned_slices:
+            res.planned.append(row)
+        else:
+            res.untested.append(row)
+
+    # kn-acceptance tables: every named row exists and lists the test
     for test_id in src.by_kind.get("acceptance-tests", []):
         for rid in src.items[test_id].get("rows") or []:
             row = by_row.get(rid)
@@ -446,8 +547,12 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
                                     "(extract_acceptance.py --sync-features)")
 
     for row in res.untested:
-        message = (f"row `{row.id}` ({row.decision}) has no test and no `untestable:` reason"
-                   + ("" if strict or row.planned else " or `planned:` suite"))
+        if row.contract:
+            message = (f"contract row `{row.id}` has no `{CONTRACT_TAG}` test"
+                       + ("" if strict else ", no `planned: <suite>/ @contract` line") + " and no `untestable:` reason")
+        else:
+            message = (f"row `{row.id}` ({row.decision}) is named by no slice and has no "
+                       "`planned: slice` or `untestable:` line")
         (res.errors if reviewed else res.warnings).append(message)
 
     return rows, res
@@ -495,9 +600,15 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool, revie
       + " · decision source: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter(
           str(r.raw.get('decisionSource')) for r in rows).items())))
     w("- Status: " + ", ".join(f"{s} {Counter(r.status for r in rows).get(s, 0)}" for s in STATUSES))
-    w(f"- Test coverage: **{len(tested)} / {len(needs)} port/change rows ({pct(len(tested), len(needs))})** "
-      f"have at least one test; {len(res.untestable)} more state why they cannot be tested black-box; "
-      f"{len(res.planned)} name the kn-acceptance suite that will cover them; {len(res.untested)} have none of these")
+    contract = [r for r in needs if r.contract]
+    w(f"- Kelta Next test plan: **{len(res.covered)} / {len(needs)} port/change rows ({pct(len(res.covered), len(needs))})** "
+      f"are covered (a contract row by a `@contract` test, any other row by a slice that names it); "
+      f"{len(res.planned)} are planned (`planned: <suite>/ @contract` or `planned: slice`); "
+      f"{len(res.untestable)} state why they cannot be tested black-box; {len(res.untested)} have none of these")
+    w(f"- Contract rows: **{len(contract)}** · with a `@contract` test: "
+      f"{sum(1 for r in contract if r.contract_tests)} · planned: {sum(1 for r in contract if r in res.planned)}")
+    w(f"- Reference coverage of today's Kelta: {len(tested)} / {len(needs)} port/change rows "
+      f"({pct(len(tested), len(needs))}) have at least one e2e, harness, golden or kn-acceptance test")
     w("")
     w("| Owned kind | Items | Owned | Unowned | Doubly owned |")
     w("|---|---:|---:|---:|---:|")
@@ -536,7 +647,7 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool, revie
 
     w("## Per area")
     w("")
-    w("| Area | Rows | port | change | drop | later | port/change tested |")
+    w("| Area | Rows | port | change | drop | later | port/change with a reference test |")
     w("|---|---:|---:|---:|---:|---:|---:|")
     by_area: dict[str, list[Row]] = defaultdict(list)
     for r in rows:
@@ -565,6 +676,23 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool, revie
           + ", ".join(f"{k} {v}" for k, v in sorted(repos.items(), key=lambda kv: (-kv[1], kv[0]))) + " |")
     w("")
 
+    drafts = [r for r in rows if r.raw.get("decisionSource") != "reviewed"]
+    w(f"## Awaiting review ({len(drafts)})")
+    w("")
+    if drafts:
+        w("Rows with `decisionSource: draft`: a proposed decision Craig has not confirmed yet.")
+        w("")
+        w("| Row | Decision | Requests (30 d) | Tenants | Rows | Why |")
+        w("|---|---|---:|---:|---:|---|")
+        for r in sorted(drafts, key=lambda r: (AREAS.index(r.area) if r.area in AREAS else 99, r.id)):
+            u = r.raw.get("usage") or {}
+            cell = lambda v: "—" if v is None else f"{v:,}"
+            w(f"| `{r.id}` | {r.decision}{' · contract' if r.contract else ''} | {cell(u.get('requests30d'))} | "
+              f"{cell(u.get('tenantsUsing'))} | {cell(u.get('rowCount'))} | {md_escape(short(r.raw.get('why', ''), 160))} |")
+    else:
+        w("None.")
+    w("")
+
     w("## Decisions other than port")
     w("")
     for decision in ("drop", "later", "change"):
@@ -588,32 +716,61 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool, revie
     w("\n".join(f"- {e}" for e in res.warnings) if res.warnings else "None.")
     w("")
 
-    w("## Oracle-hardening backlog")
+    w("## Kelta Next test plan")
     w("")
-    backlog = res.untested + res.planned
-    w(f"`port` / `change` rows with no linked test ({len(backlog)}: {len(res.planned)} with a planned "
-      f"suite, {len(res.untested)} with none). Each needs a `kn-acceptance` test that passes on today's "
-      "Kelta, or an `untestable:` reason, before the Phase 0 gate (`check.py --strict`).")
+    w("Only `@contract` tests gate both stacks; every other port/change row gets its tests with the "
+      "slice spec that builds it (`ROADMAP.md` → Specification approach).")
     w("")
-    suites = Counter(s for r in res.planned for s in r.planned)
-    if suites:
-        w("| Planned suite | Rows |")
-        w("|---|---:|")
-        for suite in SUITES:
-            if suites.get(suite):
-                w(f"| `{suite}/` | {suites[suite]} |")
+    w(f"### Contract rows ({len(contract)})")
+    w("")
+    w("| Row | Phase | `@contract` tests | Planned suite |")
+    w("|---|---:|---:|---|")
+    for r in sorted(contract, key=lambda r: (str(r.phase), r.id)):
+        planned = ", ".join(f"`{p}/`" for p in r.planned_contract) or "—"
+        w(f"| `{r.id}` | {r.phase} | {len(r.contract_tests)} | {planned} |")
+    w("")
+    others = [r for r in needs if not r.contract]
+    w(f"### Slices ({len(others)} other port/change rows)")
+    w("")
+    w("| Slice | Rows | Spec |")
+    w("|---|---:|---|")
+    plan: Counter = Counter()
+    for r in others:
+        for sid in r.slices or r.planned_slices or (["untestable"] if r.untestable else ["—"]):
+            plan[sid] += 1
+    def slice_key(sid):
+        phase, _, number = sid.partition("/")
+        return (phase[1:].isdigit() and int(phase[1:]) or 99, number.zfill(4), sid)
+    for sid in sorted(plan, key=slice_key):
+        written = sid in src.slices and any(SPECS.glob(f"{sid.split('/')[0]}/{sid.split('/')[1]}-*.md")) \
+            if "/" in sid else False
+        kind = "written" if written else "listed" if sid in src.slices else "planned (phase)" if sid.startswith("p") else ""
+        w(f"| `{sid}` | {plan[sid]} | {kind} |")
+    w("")
+    if res.untested:
+        w(f"Rows with no plan ({len(res.untested)}):")
         w("")
-    w("| Row | Area | Phase | Status | Planned suite | Owned endpoints | Owned UI routes |")
-    w("|---|---|---:|---|---|---:|---:|")
-    for r in sorted(backlog, key=lambda r: (str(r.phase), r.area, r.id)):
-        planned = ", ".join(f"`{p}/`" for p in r.planned) or "—"
-        w(f"| `{r.id}` | {r.area} | {r.phase} | {r.status} | {planned} | {len(r.owned.get('endpoints', []))} | "
-          f"{len(r.owned.get('ui-routes', []))} |")
-    w("")
+        for r in sorted(res.untested, key=lambda r: r.id):
+            w(f"- `{r.id}` ({r.decision}{', contract' if r.contract else ''})")
+        w("")
     w(f"Rows that state why they cannot be tested black-box ({len(res.untestable)}):")
     w("")
     for r in sorted(res.untestable, key=lambda r: r.id):
         w(f"- `{r.id}` — {short(r.untestable or '', 200)}")
+    w("")
+
+    w("## Reference suites")
+    w("")
+    reference = [r for r in needs if r.planned and not r.tested]
+    w(f"kn-acceptance tests without `@contract` describe today's Kelta. {len(reference)} port/change rows "
+      "with no test yet name the suite that will describe them (`planned: <suite>/ — …`):")
+    w("")
+    suites = Counter(s for r in reference for s in r.planned)
+    w("| Suite | Rows |")
+    w("|---|---:|")
+    for suite in SUITES:
+        if suites.get(suite):
+            w(f"| `{suite}/` | {suites[suite]} |")
     w("")
 
     no_ui_no_test = [r for r in rows if r.needs_test and r.owned.get("endpoints")
@@ -690,9 +847,9 @@ def write_report(rows: list[Row], res: Result, src: Sources, strict: bool, revie
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reviewed", action="store_true",
-                        help="inventory decided: every row reviewed; rule-3 gaps (no test, reason or planned suite) are errors")
+                        help="inventory decided: every row reviewed; rule-3 gaps (no contract test, slice or reason) are errors")
     parser.add_argument("--strict", action="store_true",
-                        help="Phase 0 gate: --reviewed, and a planned suite no longer satisfies rule 3")
+                        help="Phase 0 gate: --reviewed, and a planned contract test no longer satisfies rule 3")
     parser.add_argument("--no-report", action="store_true", help="do not write REPORT.md")
     parser.add_argument("--quiet", action="store_true", help="print only the summary line")
     args = parser.parse_args()
@@ -718,10 +875,10 @@ def main() -> int:
         for message in res.warnings:
             print(f"warning {message}")
     needs = [r for r in rows if r.needs_test]
-    tested = [r for r in needs if r.tested]
     unowned = sum(len(v) for v in res.unowned.values())
     print(f"{len(rows)} rows · {unowned} unowned owned-kind items · "
-          f"{len(tested)}/{len(needs)} port/change rows tested · "
+          f"{len(needs)} port/change rows: {len(res.covered)} covered, {len(res.planned)} planned, "
+          f"{len(res.untestable)} untestable, {len(res.untested)} without a plan · "
           f"{len(res.errors)} errors · {len(res.warnings)} warnings"
           + ("" if args.no_report else f" · wrote {REPORT.relative_to(INVENTORY.parent)}"))
     return 1 if res.errors else 0

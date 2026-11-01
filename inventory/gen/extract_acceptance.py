@@ -14,10 +14,12 @@ under a heading `## Inventory rows`:
     | `tests/harness/collection-lifecycle.spec.ts` | `core.metadata.collections`, `core.metadata.fields` |
 
 The test cell is one backticked spec path relative to the suite directory, optionally followed by
-` › <describe> › <title>`; the rows cell lists backticked row ids from `features.yaml`. Each table
-row becomes an item `kn-acc:<suite>/<test cell>` with `rows` (the row ids it names). `check.py`
-reports a named row that does not exist (error) and a named row whose `tests` do not list the test
-(warning). `--sync-features` adds those missing test ids to the rows' `tests` in features.yaml.
+` › <describe> › <title>`; the rows cell lists backticked row ids from `features.yaml`. An optional
+third column `Tags` lists the test's Playwright tags (`@contract`, `@drop`, `@later`); `@tag` words in
+the test cell count too. Each table row becomes an item `kn-acc:<suite>/<test cell>` with `rows`
+(the row ids it names) and `tags`. `check.py` reports a named row that does not exist (error) and
+a named row whose `tests` do not list the test (warning); a `contract: true` row needs a listed
+test tagged `@contract`. `--sync-features` adds the missing test ids to the rows' `tests`.
 
 Writes `sources/acceptance-tests.json` and `sources/_meta_acceptance.json` (`refSha`, `counts`).
 Python 3.12 + PyYAML.
@@ -34,6 +36,7 @@ from pathlib import Path
 
 HEADING = re.compile(r"^##\s+Inventory rows\s*$", re.I)
 TICKED = re.compile(r"`([^`]+)`")
+TAG = re.compile(r"(?<!\w)@[a-z][a-z0-9-]*")
 
 
 def git_head(root: Path) -> str | None:
@@ -45,12 +48,13 @@ def git_head(root: Path) -> str | None:
     return out.stdout.strip() or None
 
 
-def table_rows(text: str) -> list[tuple[list[str], int]]:
-    """Body rows of the first table under `## Inventory rows`, as (cells, 1-based line)."""
+def table_rows(text: str) -> tuple[list[str], list[tuple[list[str], int]]]:
+    """Header and body rows of the first table under `## Inventory rows`, as (cells, 1-based line)."""
     lines = text.split("\n")
     start = next((i for i, line in enumerate(lines) if HEADING.match(line)), None)
     if start is None:
-        return []
+        return [], []
+    header: list[str] = []
     rows, in_table = [], False
     for i in range(start + 1, len(lines)):
         line = lines[i].strip()
@@ -63,11 +67,12 @@ def table_rows(text: str) -> list[tuple[list[str], int]]:
         cells = [c.strip() for c in line.strip("|").split("|")]
         if not in_table:  # header row, then the separator
             in_table = True
+            header = cells
             continue
         if all(set(c) <= set("-: ") for c in cells):
             continue
         rows.append((cells, i + 1))
-    return rows
+    return header, rows
 
 
 def extract(ref: Path) -> list[dict]:
@@ -75,7 +80,9 @@ def extract(ref: Path) -> list[dict]:
     for readme in sorted(ref.glob("*/README.md")):
         suite = readme.parent.name
         rel = readme.relative_to(ref).as_posix()
-        for cells, line in table_rows(readme.read_text()):
+        header, body = table_rows(readme.read_text())
+        tags_col = next((i for i, c in enumerate(header) if c.lower() == "tags"), None)
+        for cells, line in body:
             if len(cells) < 2:
                 continue
             test = TICKED.findall(cells[0])
@@ -84,12 +91,17 @@ def extract(ref: Path) -> list[dict]:
             title = cells[0].split("`", 2)[-1].strip()  # ` › describe › title` after the path
             test_id = f"kn-acc:{suite}/{test[0]}" + (f" {title}" if title.startswith("›") else "")
             item = items.setdefault(test_id, {"id": test_id, "file": rel, "line": line, "suite": suite,
-                                              "rows": []})
+                                              "rows": [], "tags": []})
             for row_id in TICKED.findall(cells[1]):
                 if row_id not in item["rows"]:
                     item["rows"].append(row_id)
+            tag_text = cells[0] + (" " + cells[tags_col] if tags_col is not None and len(cells) > tags_col else "")
+            for tag in TAG.findall(tag_text):
+                if tag not in item["tags"]:
+                    item["tags"].append(tag)
     for item in items.values():
         item["rows"].sort()
+        item["tags"].sort()
     return [items[k] for k in sorted(items)]
 
 

@@ -4,7 +4,9 @@
 # prod aggregates only, never identifiers: gen/usage.py (requests30d), gen/rowcounts.py
 # (rowCount, tenantsUsing).
 # Notes: lines starting `finding:` feed REPORT.md → Findings; `untestable:` satisfies rule 3;
-# `planned: <suite>/ — …` satisfies it until the Phase 0 gate (check.py --strict).
+# `planned: <suite>/ @contract — …` satisfies it for a `contract: true` row until the Phase 0 gate
+# (check.py --strict); `planned: slice <phase>[/<n>]` satisfies it for any other row;
+# `planned: <suite>/ — …` plans a reference test of today's Kelta (no rule).
 
 - id: core.metadata.collections
   name: "Collections: define, edit, delete"
@@ -138,15 +140,16 @@
   docs: []
   tests:
     - "e2e:admin/customization/picklists.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.metadata.record-types
   name: "Record types with per-type picklist values"
   area: core.metadata
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 5 rows"
+  target: { repo: kn-core, phase: null }
   status: partial
   owns:
     - "system-collection:record-types"
@@ -179,7 +182,8 @@
     - "router-golden:create_validation_error"
     - "router-golden:patch_validation_error"
     - "router-golden:child_create_validation_error"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.metadata.unique-constraints
   name: "Composite unique constraints"
@@ -197,15 +201,16 @@
   docs: []
   tests:
     - "router-golden:create_duplicate"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.metadata.schema-history
   name: "Schema version history (collection + field versions)"
   area: core.metadata
-  decision: change
-  decisionSource: reviewed
-  why: "collection/field version tables generalize to metadata history + diff + one-click revert for every system collection (metadata contract #5)"
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 version rows; nothing in the kept core needs it"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:collection-versions"
@@ -222,10 +227,10 @@
 - id: core.metadata.dependency-graph
   name: "Metadata dependency graph, impact analysis, deployment plan"
   area: core.metadata
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/metadata/graph"
@@ -331,10 +336,10 @@
 - id: core.storage.schema-migrations
   name: "Schema migration planner: snapshot, plan, execute, rollback"
   area: core.storage
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 1 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests and 0 plans in 30 days; DDL reconcile (core.storage.physical-ddl) covers field changes"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/migrations/versions"
@@ -387,6 +392,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
+  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /api/{collectionName}"
@@ -413,6 +419,7 @@
   notes: |
     Records resolve by id or display field (golden get_by_display_field). Never map `/**` under `/api`: the 4-segment catch-all shadows it (concerns.md).
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
+    planned: api/ @contract — create, read, update and delete a tenant-collection record over JSON:API
 
 - id: core.query.list-query
   name: "List queries: filter, sort, paginate, sparse fieldsets"
@@ -421,6 +428,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
+  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -431,6 +439,7 @@
     - "e2e:end-user/record-list.spec.ts › *"
   notes: |
     HTTP page size clamps at 200 (MAX_HTTP_PAGE_SIZE), internal at 1000.
+    planned: api/ @contract — filter operators, sort, page clamps and sparse fieldsets on a tenant collection
 
 - id: core.query.includes
   name: "Included resources (multi-level includes)"
@@ -439,6 +448,7 @@
   decisionSource: reviewed
   why: "include results are Redis-cached today; Redis is dropped (ROADMAP Infrastructure), so includes are recomputed or cached in-process with ConfigChanged invalidation"
   target: { repo: kn-core, phase: 2 }
+  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -446,7 +456,8 @@
   tests:
     - "router-golden:*include*"
     - "harness:IncludedResourceAuthorizationScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: api/ @contract — `include=` returns related records in `included`, multi-level
 
 - id: core.query.sub-resources
   name: "Parent/child sub-resource routes"
@@ -468,15 +479,16 @@
   tests:
     - "router-golden:child_*"
     - "harness:ChildResourceScopingScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.query.atomic-operations
   name: "Atomic operations (all-or-nothing batch)"
   area: core.query
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "19 requests in 30 days; not part of the CRUD contract"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/operations"
@@ -491,10 +503,10 @@
 - id: core.query.changes-feed
   name: "Change feed (`_changes` cursor + tombstones)"
   area: core.query
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests to `_changes` in 30 days; its tombstone rows are written by every delete, not read"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/{collection}/_changes"
@@ -523,6 +535,7 @@
   notes: |
     Both return field-scoped shapes that CerbosRecordAuthorizationAdvice never sees; they gate on canViewAll instead.
     planned: api/ — aggregate and latest-value queries status and shape
+    planned: slice p2
 
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
@@ -531,6 +544,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
+  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -540,15 +554,16 @@
     - "router-golden:*if_match*"
     - "router-golden:etag_*"
     - "e2e:journeys/record-parity.spec.ts › * › a concurrent edit (409) prompts instead of overwriting"
-  notes: ""
+  notes: |
+    planned: api/ @contract — `If-Match` with a stale version answers 409
 
 - id: core.query.openapi
   name: "Per-tenant OpenAPI document (`/api/docs`)"
   area: core.query
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests to `/api/docs` in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/docs"
@@ -569,6 +584,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
+  contract: true
   status: complete
   owns:
     - "error-code:*"
@@ -583,6 +599,7 @@
   notes: |
     Codes are a black-box contract; wording moves to the `error-messages` catalog.
     finding: the error catalogue lives in kelta-marketing (`src/content/docs/api/errors.md`, 54 rows / 93 codes), not docs/authoring; 2 codes are deliberately undocumented (`MISSING_TENANT`, `invalid_input`).
+    planned: api/ @contract — JSON:API error envelope and stable error codes on a validation failure and a 404
 
 - id: core.query.system-collection-cache
   name: "System-collection response cache"
@@ -620,6 +637,7 @@
   notes: |
     finding: zero e2e coverage of formula fields (ROADMAP acceptance-oracle gap list).
     planned: platform/ — formula field values against the `@kelta/formula` vectors
+    planned: slice p2
 
 - id: core.formula.rollup-summary
   name: "Rollup summary fields"
@@ -634,7 +652,8 @@
   docs: []
   tests:
     - "e2e:journeys/rollup-summary-journey.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.formula.auto-number
   name: "Auto-number fields"
@@ -651,6 +670,7 @@
   notes: |
     finding: zero e2e coverage of auto-number (ROADMAP acceptance-oracle gap list).
     planned: platform/ — auto-number sequence on create, per tenant
+    planned: slice p2
 
 - id: core.authz.profiles
   name: "Profiles with object, field and system permissions"
@@ -683,6 +703,7 @@
   notes: |
     Most-permissive-wins across profile + groups; permission sets were removed.
     finding: e2e runs Cerbos allow-all, so no deny path is tested end to end; only CerbosGeneratedPolicyIT exercises real generated policies.
+    planned: slice p2
 
 - id: core.authz.permission-catalog
   name: "System permissions and built-in profile templates"
@@ -703,14 +724,15 @@
   notes: |
     finding: status.md and ROADMAP say 7 built-in profiles; TenantProvisioningHook defines 8 (incl. Portal User).
     `MODIFY_FIELD` in SchemaMigrationEngine looks like a permission but is a migration step type.
+    planned: slice p2
 
 - id: core.authz.groups
   name: "User groups and memberships"
   area: core.authz
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 2 groups; a group grants nothing by itself (authz/ suite)"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:user-groups"
@@ -744,14 +766,15 @@
     - "harness:CerbosGeneratedPolicyIT#*"
   notes: |
     Fail-closed breaker (3 fails → 10 s); ≤50 resources per CheckResources.
+    planned: slice p2
 
 - id: core.authz.custom-rules
   name: "Per-profile custom (ABAC) rules"
   area: core.authz
-  decision: change
-  decisionSource: reviewed
-  why: "CEL rules translate to Cedar, or run in a `cel-interpreter` post-check where they do not (spike b)"
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 rules and 0 requests"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/profiles/{profileId}/custom-rules"
@@ -770,10 +793,10 @@
 - id: core.authz.permission-tester
   name: "Authorization test endpoint (permission tester)"
   area: core.authz
-  decision: change
-  decisionSource: reviewed
-  why: "becomes the permission simulator / preview-as (Cedar WASM, instant) and access-change analysis (ROADMAP P2 enhancements)"
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/admin/authorization/test"
@@ -797,7 +820,8 @@
   tests:
     - "harness:IncludedResourceAuthorizationScenarioTest#*"
     - "harness:SystemCollectionTenantScopingScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.authz.field-level-security
   name: "Field-level security (hidden / read-only)"
@@ -815,14 +839,15 @@
     - "harness:FieldMaskingPermissionScenarioTest#*"
   notes: |
     finding: zero e2e coverage of FLS (ROADMAP gap list); service-layer QueryEngine callers bypass both advices.
+    planned: slice p2
 
 - id: core.authz.data-masking
   name: "Data masking (MASKED visibility)"
   area: core.authz
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "3 masked fields in 1 tenant"
+  target: { repo: kn-core, phase: null }
   status: partial
   owns:
     - "status-row:data-masking"
@@ -849,6 +874,7 @@
     - "harness:OidcProviderSecretScenarioTest#clientSecretRoundTrip"
   notes: |
     Kelta Next must decrypt today's AES-GCM ciphertexts (spike g).
+    planned: slice p2
 
 - id: core.authz.server-only-fields
   name: "Server-only fields (secrets never serialized)"
@@ -865,6 +891,7 @@
     - "harness:ServerOnlyFieldScenarioTest#*"
   notes: |
     Kelta Next types these as `Secret<T>` with no Serialize impl (Critical rule 5).
+    planned: slice p2
 
 - id: core.authz.owner-scope
   name: "Owner-scoped collections"
@@ -885,14 +912,15 @@
     - "e2e:admin/collections/collection-ownership.spec.ts › *"
   notes: |
     finding: raw-JDBC member repositories are not owner-scoped; connected-app identities are admitted as internal tier.
+    planned: slice p2
 
 - id: core.authz.record-shares
   name: "Record sharing (user and group grants)"
   area: core.authz
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 9 shares"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:record-shares"
@@ -907,10 +935,10 @@
 - id: core.authz.delegated-admin
   name: "Delegated administration scopes"
   area: core.authz
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 scopes and 0 requests"
+  target: { repo: kn-core, phase: null }
   status: partial
   owns:
     - "system-collection:delegated-admin-scopes"
@@ -948,7 +976,8 @@
   docs: []
   tests:
     - "harness:SystemMaintainedFieldScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.authz.guest-access
   name: "Guest (anonymous) access profile"
@@ -966,6 +995,7 @@
   notes: |
     Guest read is how public media and public pages work; gateway resolves the guest profile per tenant.
     planned: authz/ — anonymous request gets only the guest profile's grants
+    planned: slice p2
 
 - id: core.authz.caller-context
   name: "Caller identity plumbing (INTERNAL / PORTAL / SERVICE)"
@@ -983,6 +1013,7 @@
     - "harness:PortalPatCallerTypeScenarioTest#*"
   notes: |
     PATs carry the owner's type; machine identities bind no CallerContext.
+    planned: slice p2
 
 - id: core.identity-data.users
   name: "Users: list, create, edit, deactivate"
@@ -1010,7 +1041,7 @@
   name: "User invites and admin-triggered password reset"
   area: core.identity-data
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1023,6 +1054,8 @@
     - "harness:AdminSignOutScenarioTest#*"
   notes: |
     Admin reset ends the user's signed-in kelta-auth session.
+    planned: slice p2
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: core.identity-data.pats
   name: "Personal access tokens (self-service + admin mint)"
@@ -1049,6 +1082,7 @@
     - "e2e:admin/security/admin-pat-mint.spec.ts › *"
   notes: |
     `klt_` + 40 chars, SHA-256 hashed, ≤10 live per user; PATs must survive the Phase 7 migration.
+    planned: slice p2
 
 - id: core.identity-data.me
   name: "Current-user identity and effective permissions"
@@ -1057,6 +1091,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
+  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /api/me/identity"
@@ -1069,14 +1104,15 @@
   notes: |
     `/api/whoami` is not routed through the gateway (internal). The SPA must never call an authenticated API during bootstrap (401 loops login).
     planned: authz/ — `/api/me` effective permissions match what the request path enforces
+    planned: api/ @contract — `/api/me` returns the caller and its effective permissions
 
 - id: core.identity-data.self-profile
   name: "Member self-profile (own name, locale, timezone)"
   area: core.identity-data
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "1 request in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/me/profile"
@@ -1094,10 +1130,10 @@
 - id: core.identity-data.anonymization
   name: "User anonymization (GDPR erasure of a user)"
   area: core.identity-data
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/admin/users/{id}/anonymize"
@@ -1127,6 +1163,7 @@
     - "harness:PortalIdentityScenarioTest#*"
   notes: |
     `user_type` INTERNAL/PORTAL (V167); seat cap via `maxPortalUsers` quota.
+    planned: slice p5
 
 - id: core.identity-data.connected-apps
   name: "Connected apps registry, tokens and audit"
@@ -1154,6 +1191,7 @@
     - "e2e:admin/integrations/connected-apps.spec.ts › *"
   notes: |
     Security — not auto-merged.
+    planned: slice p5
 
 - id: core.identity-data.connected-app-token-mint
   name: "Worker-side connected-app token mint"
@@ -1175,7 +1213,7 @@
   name: "Password policy, history and lockout (admin)"
   area: core.identity-data
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-core, phase: 5 }
   status: complete
@@ -1193,6 +1231,8 @@
     - "e2e:admin/security/password-policy.spec.ts › *"
   notes: |
     Data lives in core; enforcement runs in kn-identity (identity.password-login).
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: core.flows.definitions
   name: "Flow definitions, versions and publishing"
@@ -1217,7 +1257,8 @@
     - "docs/authoring/flows.md"
   tests:
     - "e2e:admin/automation/flows.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p3
 
 - id: core.flows.engine
   name: "Flow engine: state machine, JSONPath, retry/catch"
@@ -1238,6 +1279,7 @@
     Inputs are read as `$.input.<key>` (manual/MCP/HTTP invocation double-wraps) — keep one boundary shape only.
     finding: status.md says 8 state types; FlowDefinitionParser accepts 9 (incl. InvokeFlow), and the designer has property panels for 8 (none for InvokeFlow).
     finding: flow `TimeoutSeconds` is parsed but not enforced (ROADMAP pitfall); waits inside Parallel/Map are not resumable.
+    planned: slice p3
 
 - id: core.flows.designer
   name: "Visual flow designer"
@@ -1260,6 +1302,7 @@
   notes: |
     finding: the `ActionHandlerDescriptor` SPI is not consumed by the builder; a new handler needs hardcoded UI wiring.
     finding: INVOKE_SCRIPT and OUTBOUND_MESSAGE are offered in the step picker with no parameter form.
+    planned: slice p3
 
 - id: core.flows.step-catalog
   name: "Flow step resource list"
@@ -1277,6 +1320,7 @@
   tests: []
   notes: |
     planned: api/ — flow step resource list status and shape
+    planned: slice p3
 
 - id: core.flows.executions
   name: "Flow runs: start, monitor, cancel, retry, step logs"
@@ -1304,6 +1348,7 @@
     - "e2e:admin/automation/flow-step-logging.spec.ts › *"
   notes: |
     Per-flow step logging FULL / ERRORS_ONLY / NONE; FLOW_INACTIVE, FLOW_NOT_LAUNCHABLE, FLOW_HAS_ACTIVE_EXECUTIONS errors.
+    planned: slice p3
 
 - id: core.flows.record-triggers
   name: "Record-triggered flows"
@@ -1322,6 +1367,7 @@
     - "harness:RecordEventActorScenarioTest#*"
   notes: |
     A record-triggered run starts as the user who wrote the record, not the record's creator (kelta#2137).
+    planned: slice p3
 
 - id: core.flows.schedule-triggers
   name: "Scheduled (cron) flows"
@@ -1340,14 +1386,15 @@
   tests: []
   notes: |
     planned: platform/ — end-to-end flow run on a cron schedule
+    planned: slice p3
 
 - id: core.flows.webhook-triggers
   name: "Inbound webhook flows"
   area: core.flows
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "14 requests in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "flow-trigger:AUTOLAUNCHED"
@@ -1380,14 +1427,15 @@
   notes: |
     External publishers use `kelta.trigger.<tenantId>.<topic>`; keep the subject (black-box rule 2).
     planned: platform/ — end-to-end flow run started by an event-topic trigger
+    planned: slice p3
 
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
   area: core.flows
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal for screen or member-launched flows"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "flow-trigger:SCREEN"
@@ -1415,6 +1463,7 @@
     - "harness:FlowWaitResumeScenarioTest#*"
   notes: |
     finding: event-based Wait publisher hook is still TODO (status.md).
+    planned: slice p3
 
 - id: core.flows.log-retention
   name: "Flow and job log retention"
@@ -1435,6 +1484,7 @@
     - "harness:FlowLogRetentionScenarioTest#*"
   notes: |
     Dry-run by default (`kelta.flow.retention.dry-run`).
+    planned: slice p3
 
 - id: core.flows.record-actions
   name: "Record actions: create, update, delete, query, field update"
@@ -1454,15 +1504,16 @@
   docs: []
   tests:
     - "harness:SystemMaintainedFieldScenarioTest#flowWritesAndApiCannotChangeSystemMaintainedField"
-  notes: ""
+  notes: |
+    planned: slice p3
 
 - id: core.flows.logic-actions
   name: "Logic actions: decision, log message, trigger flow"
   area: core.flows
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "no active flow has a DECISION, LOG_MESSAGE or TRIGGER_FLOW task; Choice states do the branching"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "flow-handler:DECISION"
@@ -1477,10 +1528,10 @@
 - id: core.flows.http-callout
   name: "HTTP callout and outbound message actions"
   area: core.flows
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "1 active step in 1 tenant"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "flow-handler:HTTP_CALLOUT"
@@ -1495,10 +1546,10 @@
 - id: core.flows.publish-event
   name: "Publish-event action (external event topics)"
   area: core.flows
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "no active flow has a PUBLISH_EVENT task"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "flow-handler:PUBLISH_EVENT"
@@ -1527,6 +1578,7 @@
   notes: |
     Registered only conditionally in IntegrationModule (the extractor does not capture the condition).
     planned: platform/ — end-to-end flow run with the SQL query action, tenant-scoped
+    planned: slice p3
 
 - id: core.flows.retired-actions
   name: "Retired flow actions DELAY and CREATE_TASK"
@@ -1587,6 +1639,7 @@
     - "e2e:admin/automation/scheduled-jobs.spec.ts › *"
   notes: |
     REPORT_EXPORT emails a CSV to `config.recipients`.
+    planned: slice p3
 
 - id: core.approvals.processes
   name: "Approval process definitions"
@@ -1607,7 +1660,8 @@
   docs: []
   tests:
     - "e2e:admin/automation/approvals.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p3
 
 - id: core.approvals.runtime
   name: "Approval submit / approve / reject / recall + record locking"
@@ -1638,6 +1692,7 @@
     - "harness:ApprovalActorScenarioTest#*"
   notes: |
     Actor comes from X-User-Id; body ids are inert. Missing: queue-approver semantics, row-level read restriction (approvals are tenant-visible).
+    planned: slice p3
 
 - id: core.approvals.inbox
   name: "Approvals inbox (end-user app)"
@@ -1654,15 +1709,16 @@
     - ".claude/docs/specs/_archive/app-surfacing/2-approvals-inbox.md"
   tests:
     - "e2e:end-user/approvals-inbox.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p3
 
 - id: core.scripts.scripts
   name: "Scripts: author, execute, execution logs"
   area: core.scripts
-  decision: change
-  decisionSource: reviewed
-  why: "GraalVM `ScriptExecutor` → one wasmtime sandbox running tenant JS via javy, fuel + memory caps (core-wasm, spike c)"
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "0 scripts and 0 requests"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:scripts"
@@ -1683,10 +1739,10 @@
 - id: core.scripts.script-triggers
   name: "Script triggers"
   area: core.scripts
-  decision: change
-  decisionSource: reviewed
-  why: "trigger wiring moves to the shared `trigger-types` catalog"
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "0 script triggers"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:script-triggers"
@@ -1700,10 +1756,10 @@
 - id: core.scripts.record-scripts
   name: "Record-event scripts and client layout rules"
   area: core.scripts
-  decision: change
-  decisionSource: reviewed
-  why: "server record-event scripts run in the wasmtime sandbox; client `SCRIPT` rules use the same formula/WASM runtime"
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "0 record scripts"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:record-scripts"
@@ -1720,10 +1776,10 @@
 - id: core.scripts.invoke-script-action
   name: "Invoke-script flow action"
   area: core.scripts
-  decision: change
-  decisionSource: reviewed
-  why: "becomes a `flow-tools` entry backed by the wasmtime sandbox; tenant scripts become reusable tools"
-  target: { repo: kn-core, phase: 3 }
+  decision: later
+  decisionSource: draft
+  why: "39 active steps in 2 tenants; those tenants migrate after it ships"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "flow-handler:INVOKE_SCRIPT"
@@ -1806,10 +1862,10 @@
 - id: core.audit.field-history
   name: "Field history tracking"
   area: core.audit
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 108 rows; record versions already keep history"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:field-history"
@@ -1843,6 +1899,7 @@
     - "harness:RecordVersionScenarioTest#*"
   notes: |
     Security — RecordVersionSecurityAdvice. DELETED author = last updater; historical lookup ids render raw.
+    planned: slice p2
 
 - id: core.audit.setup-audit-trail
   name: "Setup audit trail"
@@ -1863,7 +1920,8 @@
   tests:
     - "e2e:admin/monitoring/audit-trail.spec.ts › *"
     - "harness:SetupAuditActionScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.audit.security-audit-log
   name: "Security audit log"
@@ -1888,6 +1946,7 @@
     - "e2e:admin/security/security-audit.spec.ts › *"
   notes: |
     finding: most security events are Loki log lines (43 hand-written literals), not rows; 11 enum event types have no use site.
+    planned: slice p2
 
 - id: core.audit.login-history
   name: "Login history"
@@ -1906,7 +1965,8 @@
   docs: []
   tests:
     - "e2e:admin/security/login-history.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.tenancy.tenants
   name: "Tenants: create, provision, admin invite"
@@ -1934,10 +1994,10 @@
 - id: core.tenancy.bootstrap-token
   name: "Tenant bootstrap token (short-lived admin PAT)"
   area: core.tenancy
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days; the admin invite at tenant creation covers first access"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/tenants/{id}/bootstrap-token"
@@ -1970,6 +2030,7 @@
   notes: |
     finding: quotas `maxReports` and `maxWorkflows` are defined but never read; `maxUsers` is only displayed by GovernorLimitsController, never enforced.
     finding: `storageGb` is enforced only on attachment upload (AttachmentUploadController), which reads the tenant's explicit limit and falls back to a hardcoded 10 GB instead of the tier default (FREE = 1 GB, ENTERPRISE = unlimited); media-field uploads are not counted.
+    planned: slice p2
 
 - id: core.tenancy.custom-domains
   name: "Custom domains (add, verify, remove)"
@@ -2018,14 +2079,15 @@
   notes: |
     Secrets are credentials in the vault, never settings (ROADMAP Unified settings).
     planned: api/ — credential CRUD never returns the secret; typed validation
+    planned: slice p3
 
 - id: core.tenancy.config-health
   name: "Config-health governance score"
   area: core.tenancy
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/config-health"
@@ -2069,14 +2131,15 @@
     - "ci-script:ci/templates-roundtrip-check.sh"
   notes: |
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
+    planned: slice p2
 
 - id: core.tenancy.tenant-templates
   name: "Tenant templates (installable example apps)"
   area: core.tenancy
-  decision: change
-  decisionSource: reviewed
-  why: "templates are install scripts today; Kelta Next lets a new tenant or sandbox start from a chosen template (modules, packages, profiles, theme) — ROADMAP P2 enhancement"
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -2123,6 +2186,7 @@
     - "e2e:end-user/global-search.spec.ts › *"
   notes: |
     `tsvector` today; spike k evaluates `pg_search`. Masking-configured fields are excluded from the index.
+    planned: slice p2
 
 - id: core.search.search-settings
   name: "Search settings and reindex"
@@ -2140,7 +2204,8 @@
   docs: []
   tests:
     - "e2e:admin/setup/search-settings.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.ui-meta.page-layouts
   name: "Page layouts (sections, fields, related lists)"
@@ -2167,7 +2232,8 @@
   tests:
     - "e2e:admin/customization/page-layouts.spec.ts › *"
     - "e2e:admin/customization/related-list-column-order.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"
@@ -2188,6 +2254,7 @@
   notes: |
     Upsert by natural key, returns {created,updated,deleted,unchanged}, 400 with `source.pointer`.
     planned: api/ — layout tree apply is idempotent
+    planned: slice p2
 
 - id: core.ui-meta.layout-assignments
   name: "Layout assignments (per profile / record type)"
@@ -2205,14 +2272,15 @@
   tests: []
   notes: |
     planned: api/ — layout resolves per profile and record type
+    planned: slice p2
 
 - id: core.ui-meta.layout-rules
   name: "Conditional layout rules"
   area: core.ui-meta
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 1 rule"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:layout-rules"
@@ -2244,7 +2312,8 @@
     - "docs/authoring/list-views.md"
   tests:
     - "e2e:admin/customization/list-views.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
@@ -2266,6 +2335,7 @@
     - "harness:UserPreferenceScenarioTest#*"
   notes: |
     Recents stay localStorage-only.
+    planned: slice p2
 
 - id: core.ui-meta.menus
   name: "Apps and navigation menus"
@@ -2294,6 +2364,7 @@
     - "e2e:end-user/navigation.spec.ts › *"
   notes: |
     finding: MenuBuilder does not persist nesting; submenus are authorable only via API/MCP.
+    planned: slice p2
 
 - id: core.ui-meta.page-builder
   name: "Page builder (custom UI pages)"
@@ -2332,6 +2403,7 @@
     - "harness:UiPageCreateScenarioTest#*"
   notes: |
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
+    planned: slice p2
 
 - id: core.ui-meta.page-render
   name: "Page render contract and per-page authorization"
@@ -2351,7 +2423,8 @@
   tests:
     - "harness:PageRenderAuthzScenarioTest#*"
     - "harness:PageRenderV2ScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -2369,14 +2442,15 @@
     - "e2e:end-user/custom-page.spec.ts › *"
   notes: |
     Becomes a `ui-routes` row targeting a view.
+    planned: slice p2
 
 - id: core.ui-meta.translations
   name: "Tenant UI translations (i18n overlay)"
   area: core.ui-meta
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 tenant translations; every user's locale is en_US"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:ui-translations"
@@ -2394,10 +2468,10 @@
 - id: core.ui-meta.quick-actions
   name: "Quick actions on records"
   area: core.ui-meta
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-core, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 quick actions"
+  target: { repo: kn-core, phase: null }
   status: complete
   owns:
     - "system-collection:quick-actions"
@@ -2437,7 +2511,8 @@
     - ".claude/docs/specs/_archive/module-platform/2-provenance-provisioning.md"
   tests:
     - "e2e:admin/integrations/modules.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p4
 
 - id: core.modules.install-plan
   name: "Module install by URL: plan, consent, install, upgrade, uninstall plan"
@@ -2461,7 +2536,8 @@
     - "harness:ExternalModuleInstallScenarioTest#installUseAndUninstall"
     - "harness:ExternalModuleInstallScenarioTest#staleHashIsRefused"
     - "e2e:admin/integrations/modules.spec.ts › Modules › installs an external module by URL after reviewing its plan"
-  notes: ""
+  notes: |
+    planned: slice p4
 
 - id: core.modules.signing-jwks
   name: "Module assertion signing and JWKS"
@@ -2481,6 +2557,7 @@
     A flow step's actor carries `act.source` (initiator, run-as, owner fallback; kelta#2135).
     The JAR signing-key endpoints and `tenant_module_signing_key` went with the JAR path (slice 9g, kelta#2128/#2134); see `core.modules.jar-runtime`.
     planned: modules/ — a stub external module verifies the platform's ES256 assertion against the JWKS
+    planned: slice p4
 
 - id: core.modules.invocation
   name: "Module invocation: remote actions, hooks, routes, webhooks, async tasks, credential reads"
@@ -2489,6 +2566,7 @@
   decisionSource: reviewed
   why: "protocol v1 → v2: module triggers, service ports brokered by core, streaming routes through edge, wasm runtime mode for sync hooks (async actions with task tokens and declared-credential reads already exist today: kelta#2119, kelta#2103)"
   target: { repo: kn-core, phase: 4 }
+  contract: true
   status: partial
   owns:
     - "flow-handler:RemoteActionHandler"
@@ -2512,6 +2590,7 @@
     - "harness:ExternalModuleInstallScenarioTest#readsOnlyDeclaredCredentials"
   notes: |
     finding: module routes declare no permission; the circuit breaker is per pod.
+    planned: modules/ @contract — a request to `/api/modules/{id}/...` reaches the module's route with method, headers and body intact
 
 - id: core.modules.event-delivery
   name: "Module event delivery and dead letter"
@@ -2529,6 +2608,7 @@
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
   notes: |
     finding: dead letters are neither listed nor replayable today.
+    planned: slice p4
 
 - id: core.modules.ui-bundles
   name: "Module UI bundles and plugins page"
@@ -2549,6 +2629,7 @@
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
   notes: |
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
+    planned: slice p4
 
 - id: core.modules.jar-runtime
   name: "Runtime JAR module install and load"
@@ -2597,6 +2678,7 @@
     - "harness:ModuleServicePrincipalScenarioTest#*"
   notes: |
     A SERVICE user per module install: not a seat, cannot sign in, confined to its profile's grants.
+    planned: slice p4
 
 - id: core.modules.marketplace
   name: "Module marketplace (\"Kelta Exchange\")"
@@ -2620,6 +2702,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 1 }
+  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /internal/tenants/slug-map"
@@ -2632,6 +2715,7 @@
     - "harness:CollectionLifecycleScenarioTest#unknownSlugReturns404"
   notes: |
     Slug map refresh poll → NATS-fed registry in kn-edge.
+    planned: api/ @contract — a request under `/<slug>/` resolves its tenant; an unknown slug answers 404
 
 - id: edge.custom-domain-routing
   name: "Custom-domain tenant resolution"
@@ -2677,6 +2761,7 @@
   decisionSource: reviewed
   why: "Redis PAT revocation → NATS KV watch; `lastUsedAt` stamping stays once per window"
   target: { repo: kn-edge, phase: 2 }
+  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /api/me/tokens/validate/{tokenHash}"
@@ -2687,6 +2772,7 @@
     - "harness:PortalPatCallerTypeScenarioTest#*"
   notes: |
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
+    planned: api/ @contract — a PAT authenticates; a revoked PAT answers 401
 
 - id: edge.routing
   name: "Request routing to services"
@@ -2745,14 +2831,15 @@
     finding: no test proves two replicas share a counter, and e2e no longer exercises the limiters (ROADMAP: rate limits have zero e2e coverage).
     Portal public paths are limited in kelta-auth, not the gateway.
     planned: platform/ — 429 past the per-tenant budget; daily API quota
+    planned: slice p2
 
 - id: edge.ip-allowlist
   name: "Tenant IP allowlist"
   area: edge
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-edge, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-edge, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /internal/ip-allowlists"
@@ -2769,10 +2856,10 @@
 - id: edge.geo
   name: "IP geolocation (GeoLite2)"
   area: edge
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-edge, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal; enrichment only"
+  target: { repo: kn-edge, phase: null }
   status: partial
   owns:
     - "scheduled-job:gateway:GeoIpDatabaseManager.refresh"
@@ -2806,6 +2893,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 2 }
+  contract: true
   status: complete
   owns:
     - "endpoint:gateway:GET /ws/realtime"
@@ -2817,14 +2905,15 @@
     - "e2e:end-user/realtime-updates.spec.ts › *"
   notes: |
     Invalidation-only: pushed data is never cached by the client. No per-subscriber FLS server-side.
+    planned: platform/ @contract — a record write reaches a subscribed WebSocket as a record-change event
 
 - id: edge.presence
   name: "Presence (who is viewing)"
   area: edge
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-edge, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal"
+  target: { repo: kn-edge, phase: null }
   status: complete
   owns:
     - "scheduled-job:gateway:PresenceService.PresenceService#scheduleAtFixedRate"
@@ -2845,6 +2934,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
+  contract: true
   status: complete
   owns:
     - "endpoint:auth:GET /.well-known/oauth-authorization-server"
@@ -2866,12 +2956,13 @@
     - "harness:AuthFlowScenarioTest#accessTokenHasRequiredClaims"
   notes: |
     These paths are Spring Authorization Server defaults inferred by the extractor, not read from code; OIDF conformance (spike e) is the real oracle.
+    planned: identity/ @contract — OIDC discovery, auth code + PKCE token exchange, JWKS and userinfo
 
 - id: identity.consent
   name: "OAuth consent screen"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -2883,6 +2974,8 @@
   tests: []
   notes: |
     planned: identity/ — OAuth consent screen for a connected app grant
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.refresh-rotation
   name: "Refresh-token rotation for the SPA client"
@@ -2891,6 +2984,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
+  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -2899,6 +2993,7 @@
   notes: |
     Public SPA client gets rotating refresh tokens (30-day idle). finding: zero black-box test of refresh rotation; idle logout was a real prod bug (2026-10).
     planned: identity/ — refresh-token rotation; reuse of a rotated token is refused
+    planned: identity/ @contract — refresh grant rotates the token; a rotated token's reuse is refused
 
 - id: identity.authorization-retention
   name: "Expired authorization sweep"
@@ -2979,7 +3074,7 @@
   name: "Forgot / reset password"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -2996,12 +3091,14 @@
     - "e2e:auth/forgot-password.spec.ts › *"
   notes: |
     A password change ends the user's other sessions and revokes their refresh tokens.
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.password-change
   name: "Forced and self-service password change"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 1 }
   status: complete
@@ -3014,7 +3111,8 @@
   tests:
     - "harness:BaselineAdminPasswordScenarioTest#forcedChangeCompletes"
     - "ci-script:ci/admin-first-sign-in.sh"
-  notes: ""
+  notes: |
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.bootstrap-admin
   name: "Platform admin bootstrap password"
@@ -3036,7 +3134,7 @@
   name: "Email verification"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3048,12 +3146,14 @@
   tests: []
   notes: |
     planned: identity/ — email verification link via Mailpit
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.mfa
   name: "Multi-factor auth: TOTP and recovery codes"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3074,12 +3174,14 @@
     finding: zero e2e coverage of MFA (ROADMAP gap list).
     finding: status.md cites `MfaController (/api/auth/mfa/*)`; the mappings are `/mfa-challenge` and `/mfa-setup` in kelta-auth.
     planned: identity/ — TOTP enrolment, sign-in and recovery codes
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.mfa-admin
   name: "MFA policy and per-user reset (admin)"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3094,12 +3196,14 @@
   tests: []
   notes: |
     planned: identity/ — MFA policy enforcement and per-user reset
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.sms-otp
   name: "SMS one-time codes"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3115,6 +3219,8 @@
   notes: |
     `SmsProvider` SPI (Twilio) becomes a `providers` entry.
     planned: identity/ — SMS one-time code with a stub SMS provider
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.oidc-federation
   name: "OIDC federation (per-tenant external IdPs)"
@@ -3123,6 +3229,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
+  contract: true
   status: complete
   owns:
     - "endpoint:auth:GET /oauth2/authorization/{registrationId}"
@@ -3140,14 +3247,15 @@
     - "harness:OidcProviderSecretScenarioTest#*"
   notes: |
     Client secret encrypted on save, discovery on save; needs KELTA_ENCRYPTION_KEY.
+    planned: identity/ @contract — sign-in through a tenant's external OIDC IdP
 
 - id: identity.saml-sso
   name: "SAML 2.0 SSO"
   area: identity
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-identity, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 SAML IdPs configured; the 36 requests find none"
+  target: { repo: kn-identity, phase: null }
   status: complete
   owns:
     - "endpoint:auth:GET /saml2/authenticate/{registrationId}"
@@ -3169,7 +3277,7 @@
   name: "SAML single logout"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3181,6 +3289,8 @@
   tests: []
   notes: |
     planned: identity/ — SAML single logout against Keycloak
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.jit-provisioning
   name: "Just-in-time user provisioning from federation"
@@ -3189,6 +3299,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
+  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /internal/user-identity"
@@ -3200,6 +3311,7 @@
   notes: |
     Internal contract between identity and core (kn-protocol/internal/).
     planned: identity/ — OIDC brokering against Keycloak provisions the user on first sign-in
+    planned: identity/ @contract — a first federated sign-in provisions the user
 
 - id: identity.magic-link-login
   name: "Magic-link portal login"
@@ -3208,6 +3320,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
+  contract: true
   status: partial
   owns:
     - "endpoint:auth:GET /portal/login"
@@ -3220,7 +3333,8 @@
     - ".claude/docs/specs/_archive/telehealth/1-portal-identity.md"
   tests:
     - "e2e:auth/portal-login.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: identity/ @contract — a portal magic link signs a member in
 
 - id: identity.headless-portal-auth
   name: "Headless portal auth API for external frontends"
@@ -3229,6 +3343,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
+  contract: true
   status: partial
   owns:
     - "endpoint:auth:POST /portal/api/login/request"
@@ -3242,6 +3357,7 @@
   notes: |
     Missing: portal refresh tokens, revocation of issued portal JWTs, allowlist authoring UI. Security — not auto-merged.
     planned: identity/ — headless portal magic-link login for an external frontend
+    planned: identity/ @contract — the headless portal sign-in API returns a session to an external frontend
 
 - id: identity.portal-signup
   name: "Portal self-signup"
@@ -3261,12 +3377,13 @@
   notes: |
     Always 202, off by default, seat-capped.
     planned: identity/ — portal self-signup and verification
+    planned: slice p5
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
   area: identity
   decision: port
-  decisionSource: reviewed
+  decisionSource: draft
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: partial
@@ -3278,6 +3395,8 @@
   tests: []
   notes: |
     planned: identity/ — proof-of-work challenge required on public sign-up
+    planned: slice p5
+    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.connected-app-oauth
   name: "Connected-app OAuth grants (client credentials, auth code)"
@@ -3294,6 +3413,7 @@
     - "harness:ModuleServicePrincipalScenarioTest#plainConnectedAppKeepsThePlainToken"
   notes: |
     Clients resolve live from `connected_app` (no restart); PKCE/consent honored; every issued token recorded.
+    planned: slice p5
 
 - id: notify.email-send
   name: "Email send API and email log"
@@ -3316,6 +3436,7 @@
   notes: |
     finding: zero e2e coverage of SMTP send (ROADMAP gap list); Mailpit is only exercised through forgot-password and portal login.
     planned: platform/ — email send API delivers to Mailpit and logs
+    planned: slice p2
 
 - id: notify.internal-email
   name: "Internal email service (invites, templated sends)"
@@ -3335,6 +3456,7 @@
     - "e2e:auth/forgot-password.spec.ts › *"
   notes: |
     Becomes the `notify.send` port in Kelta Next.
+    planned: slice p2
 
 - id: notify.tenant-email-settings
   name: "Per-tenant SMTP override"
@@ -3355,6 +3477,7 @@
     - "e2e:admin/setup/email-settings.spec.ts › *"
   notes: |
     finding: `/email-settings` has no setup-hub entry.
+    planned: slice p5
 
 - id: notify.email-templates
   name: "Email templates with tenant overrides"
@@ -3376,7 +3499,8 @@
   docs: []
   tests:
     - "e2e:admin/automation/email-templates.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p2
 
 - id: notify.suppression-unsubscribe
   name: "Email suppression list and one-click unsubscribe"
@@ -3397,6 +3521,7 @@
   notes: |
     `EMAIL_ALERT transactional:false` checks suppression and sends List-Unsubscribe; plain `queueEmail` does not.
     planned: platform/ — suppression list and one-click unsubscribe
+    planned: slice p5
 
 - id: notify.ses-feedback
   name: "SES bounce and complaint webhook"
@@ -3405,6 +3530,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 5 }
+  contract: true
   status: complete
   owns:
     - "endpoint:worker:POST /api/webhooks/ses"
@@ -3413,6 +3539,7 @@
   tests: []
   notes: |
     planned: platform/ — SES bounce and complaint webhook suppresses the address (stub SNS signer)
+    planned: platform/ @contract — a signed SES bounce posted to the webhook URL suppresses the address
 
 - id: notify.email-alert-action
   name: "Email-alert flow action"
@@ -3429,14 +3556,15 @@
   tests: []
   notes: |
     planned: platform/ — email-alert flow action delivers to Mailpit
+    planned: slice p3
 
 - id: notify.in-app-notifications
   name: "In-app notifications and bell"
   area: notify
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-notify, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "0 notifications exist; the 1,937 requests are the bell polling"
+  target: { repo: kn-notify, phase: null }
   status: complete
   owns:
     - "table:notification"
@@ -3453,10 +3581,10 @@
 - id: notify.push
   name: "Push notifications (Web Push, FCM, APNs) and device registry"
   area: notify
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-notify, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 2 devices"
+  target: { repo: kn-notify, phase: null }
   status: partial
   owns:
     - "endpoint:worker:GET /api/devices"
@@ -3478,10 +3606,10 @@
 - id: files.attachments
   name: "Record attachments (presigned upload, finalize, delete)"
   area: files
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-files, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 22 attachments"
+  target: { repo: kn-files, phase: null }
   status: complete
   owns:
     - "system-collection:attachments"
@@ -3500,10 +3628,10 @@
 - id: files.notes
   name: "Record notes"
   area: files
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-files, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 3 notes"
+  target: { repo: kn-files, phase: null }
   status: complete
   owns:
     - "system-collection:notes"
@@ -3517,10 +3645,10 @@
 - id: files.file-serving
   name: "Direct file serving (range requests)"
   area: files
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-files, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-files, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/files/**"
@@ -3535,10 +3663,10 @@
 - id: files.image-transforms
   name: "Image transforms"
   area: files
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-files, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-files, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/images/**"
@@ -3553,10 +3681,10 @@
 - id: files.media-fields
   name: "Media fields (public-capable uploads)"
   area: files
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-files, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-files, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/{collectionName}/upload-url"
@@ -3572,10 +3700,10 @@
 - id: ai.chat
   name: "AI chat assistant (SSE streaming, history)"
   area: ai
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/chat"
@@ -3598,10 +3726,10 @@
 - id: ai.config
   name: "AI settings (model, enablement)"
   area: ai
-  decision: change
-  decisionSource: reviewed
-  why: "model in env + `SystemPromptService` prompts → `providers` + `prompt-templates` catalogs + settings"
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:ai:GET /api/ai/config"
@@ -3618,10 +3746,10 @@
 - id: ai.usage
   name: "AI token usage ledger"
   area: ai
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:ai:GET /api/ai/usage"
@@ -3636,10 +3764,10 @@
 - id: ai.proposals
   name: "AI proposals and AI page generation"
   area: ai
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/proposals/{id}/apply"
@@ -3654,10 +3782,10 @@
 - id: ai.agents
   name: "Governed AI agents"
   area: ai
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:ai:GET /api/ai/agents"
@@ -3681,10 +3809,10 @@
 - id: ai.flow-generation
   name: "AI flow generation"
   area: ai
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/flows/generate"
@@ -3697,10 +3825,10 @@
 - id: ai.semantic-search
   name: "Semantic search / RAG over VECTOR fields"
   area: ai
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-ai, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-ai, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/{collection}/semantic-search"
@@ -3732,6 +3860,7 @@
     - "ci-script:ci/mcp-smoke.sh"
   notes: |
     Today's URLs `/{tenantSlug}/mcp/{profile}` are a black-box contract; PAT auth, stateless.
+    planned: slice p5
 
 - id: mcp.admin-schema-tools
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
@@ -3774,7 +3903,8 @@
     - "ci-script:ci/mcp-smoke.sh"
     - "ci-script:ci/mcp-replay.sh"
     - "ci-script:ci/mcp-replay-compare.sh"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: mcp.admin-ui-tools
   name: "MCP admin tools: layouts, list views, menus, pages, dashboards"
@@ -3805,6 +3935,7 @@
     - "ci-script:ci/mcp-replay.sh"
   notes: |
     `create_layout` is deprecated and delegates to `apply_layout`; keep only as an alias.
+    planned: slice p5
 
 - id: mcp.admin-flow-tools
   name: "MCP admin tools: flows"
@@ -3824,6 +3955,7 @@
   tests: []
   notes: |
     planned: modules/ — MCP client: flow tools
+    planned: slice p5
 
 - id: mcp.admin-package-tools
   name: "MCP admin tools: metadata export / diff / apply, seed records"
@@ -3844,14 +3976,15 @@
     - "ci-script:ci/mcp-replay.sh"
   notes: |
     Meta operations stay hand-written in kn-mcp (ROADMAP).
+    planned: slice p5
 
 - id: mcp.admin-api-spec-tools
   name: "MCP admin tools: API spec import and materialize"
   area: mcp
-  decision: change
-  decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
-  target: { repo: kn-mcp, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "follows external-data.api-specs"
+  target: { repo: kn-mcp, phase: null }
   status: partial
   owns:
     - "mcp-tool:admin:import_api_spec"
@@ -3884,7 +4017,8 @@
   docs: []
   tests:
     - "ci-script:ci/mcp-smoke.sh"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: mcp.user-automation-tools
   name: "MCP user tools: flows, approvals, notifications"
@@ -3906,6 +4040,7 @@
   tests: []
   notes: |
     planned: modules/ — MCP client: flow, approval and notification tools
+    planned: slice p5
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"
@@ -3923,6 +4058,7 @@
   tests: []
   notes: |
     planned: modules/ — MCP client: full-text and semantic search tools
+    planned: slice p5
 
 - id: mcp.resources
   name: "MCP resources: authoring docs, collections, OpenAPI"
@@ -3941,6 +4077,7 @@
   notes: |
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
     planned: modules/ — MCP client: resources list and read
+    planned: slice p5
 
 - id: observability.request-log
   name: "Request log and request detail"
@@ -3961,7 +4098,8 @@
   tests:
     - "e2e:admin/monitoring/request-log.spec.ts › *"
     - "e2e:admin/monitoring/request-log-detail.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.log-viewer
   name: "Log viewer"
@@ -3978,15 +4116,16 @@
   docs: []
   tests:
     - "e2e:admin/monitoring/log-viewer.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.user-activity
   name: "User activity view"
   area: observability
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-observability, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-observability, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/observability/audit"
@@ -4016,7 +4155,8 @@
   docs: []
   tests:
     - "e2e:admin/monitoring/metrics.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.overview
   name: "Monitoring overview"
@@ -4034,7 +4174,8 @@
   docs: []
   tests:
     - "e2e:admin/monitoring/monitoring-overview.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.endpoint-performance
   name: "Endpoint performance dashboard"
@@ -4050,7 +4191,8 @@
   docs: []
   tests:
     - "e2e:admin/monitoring/endpoint-performance.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.error-dashboard
   name: "Error dashboard"
@@ -4066,7 +4208,8 @@
   docs: []
   tests:
     - "e2e:admin/monitoring/error-dashboard.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.settings
   name: "Observability settings"
@@ -4085,7 +4228,8 @@
   docs: []
   tests:
     - "e2e:admin/monitoring/observability-settings.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: observability.tenant-otlp-export
   name: "Per-tenant OTLP trace export"
@@ -4108,10 +4252,10 @@
 - id: observability.browser-traces
   name: "Browser trace ingest proxy"
   area: observability
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-observability, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal"
+  target: { repo: kn-observability, phase: null }
   status: complete
   owns:
     - "route:gateway:otel-traces"
@@ -4124,10 +4268,10 @@
 - id: observability.legacy-redirects
   name: "Legacy monitoring URL redirects"
   area: observability
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-observability, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal; old monitoring URLs only"
+  target: { repo: kn-observability, phase: null }
   status: complete
   owns:
     - "ui-route:/:tenantSlug/endpoint-performance"
@@ -4163,10 +4307,10 @@
 - id: webhooks.outbound
   name: "Outbound webhooks (endpoints portal, delivery)"
   area: webhooks
-  decision: change
-  decisionSource: reviewed
-  why: "Svix replaced by native Standard Webhooks signatures with JetStream retries + dead letter; endpoint + delivery-log portal as views"
-  target: { repo: kn-webhooks, phase: 5 }
+  decision: later
+  decisionSource: draft
+  why: "8 requests in 30 days"
+  target: { repo: kn-webhooks, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/svix/portal"
@@ -4197,6 +4341,7 @@
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
     finding: zero e2e coverage of billing (ROADMAP gap list); acceptance needs stripe-mock. Security — not auto-merged.
+    planned: slice p4
 
 - id: billing.entitlements-passes
   name: "Entitlements and passes"
@@ -4214,6 +4359,7 @@
   notes: |
     Actions `resolve-entitlements` and `expire-passes` (hourly module schedule) and the wildcard before-create quota hook of `module:kelta-billing`.
     The JAR-era findings (uncached entitlements, `appliesTo=PORTAL` rules skipped) are fixed in the Rust module (per-tenant TTL caches; portal rules hold for portal members).
+    planned: slice p4
 
 - id: billing.stripe-webhook
   name: "Stripe webhook processing"
@@ -4222,6 +4368,7 @@
   decisionSource: reviewed
   why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module)"
   target: { repo: kn-billing, phase: 4 }
+  contract: true
   status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -4230,6 +4377,7 @@
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
     Stripe-signed webhooks reach the module through the platform proxy (`POST /api/modules/webhooks/{tenantId}/{moduleId}`, owned by `core.modules.invocation`); unsigned ones are refused.
+    planned: modules/ @contract — a signed Stripe event posted to the webhook URL is accepted; a bad signature is refused
 
 - id: billing.legacy-tables
   name: "Compiled-in billing tables"
@@ -4287,6 +4435,7 @@
     - "harness:ChatBackendScenarioTest#*"
   notes: |
     Module collections adopt the existing chat tables at cutover. NATS/WS events carry ids only, never the body.
+    planned: slice p6
 
 - id: telehealth.scheduling
   name: "Appointment scheduling and visit links"
@@ -4314,7 +4463,8 @@
   tests:
     - "e2e:end-user/scheduling.spec.ts › *"
     - "harness:TelehealthSchedulingScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p6
 
 - id: telehealth.provider-availability
   name: "Provider availability rules (self-service)"
@@ -4334,7 +4484,8 @@
   docs: []
   tests:
     - "e2e:end-user/provider-availability.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p6
 
 - id: telehealth.reminders
   name: "Appointment reminder sweep"
@@ -4352,6 +4503,7 @@
   notes: |
     finding: reminder offset is not configurable per tenant.
     planned: modules/ — telehealth: appointment reminder sweep sends via Mailpit
+    planned: slice p6
 
 - id: telehealth.video
   name: "Video visits (LiveKit tokens, webhooks, consent, visit page)"
@@ -4360,6 +4512,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-telehealth, phase: 6 }
+  contract: true
   status: partial
   owns:
     - "system-collection:video-sessions"
@@ -4383,14 +4536,15 @@
   notes: |
     TURN-TLS is the patient-network release gate; recording egress not started. Acceptance needs LiveKit dev.
     planned: modules/ — telehealth against LiveKit dev: token, webhook, consent
+    planned: platform/ @contract — a signed LiveKit webhook posted to its URL is accepted; a bad signature is refused
 
 - id: telehealth.archival
   name: "Encounter archival, legal hold and retention purge"
   area: telehealth
-  decision: change
-  decisionSource: reviewed
-  why: "auto-archive + purge sweeps → job-type rows; retention becomes the generic retention + legal-hold policy (ROADMAP P3 foundational enhancement)"
-  target: { repo: kn-telehealth, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 rows and 0 requests"
+  target: { repo: kn-telehealth, phase: null }
   status: partial
   owns:
     - "system-collection:telehealth-archives"
@@ -4416,10 +4570,10 @@
 - id: alerting.watch-model
   name: "Watch targets, watches and alert dedupe model"
   area: alerting
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant (3,054 watches); that tenant migrates after alerting ships"
+  target: { repo: kn-alerting, phase: null }
   status: complete
   owns:
     - "system-collection:watch-targets"
@@ -4440,10 +4594,10 @@
 - id: alerting.member-watches
   name: "Member watch API (self-scoped)"
   area: alerting
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 23 requests in 30 days; follows alerting.watch-model"
+  target: { repo: kn-alerting, phase: null }
   status: partial
   owns:
     - "endpoint:worker:GET /api/watches"
@@ -4465,10 +4619,10 @@
 - id: alerting.availability-matcher
   name: "Availability matcher and alert fanout"
   area: alerting
-  decision: change
-  decisionSource: reviewed
-  why: "queue-group consumer in the worker → module `ingest[]` subject (protocol v2); the legacy `kelta.availability.event.*` subject stays mapped for external pollers; dispatch goes through `notify.send`"
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant; follows alerting.watch-model"
+  target: { repo: kn-alerting, phase: null }
   status: partial
   owns:
     - "nats-subject:kelta.availability.event"
@@ -4487,10 +4641,10 @@
 - id: alerting.alert-latency
   name: "Alert latency metric"
   area: alerting
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-alerting, phase: null }
   status: partial
   owns:
     - "endpoint:worker:GET /api/alerts/latency"
@@ -4504,10 +4658,10 @@
 - id: alerting.synthetic-events
   name: "Synthetic availability event injector (admin)"
   area: alerting
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-alerting, phase: null }
   status: partial
   owns:
     - "endpoint:worker:POST /api/admin/availability/synthetic-events"
@@ -4520,10 +4674,10 @@
 - id: alerting.wins
   name: "Win tracking and live ticker"
   area: alerting
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 6 rows"
+  target: { repo: kn-alerting, phase: null }
   status: partial
   owns:
     - "system-collection:wins"
@@ -4545,10 +4699,10 @@
 - id: alerting.seo-pages
   name: "SEO page generation"
   area: alerting
-  decision: change
-  decisionSource: reviewed
-  why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
-  target: { repo: kn-alerting, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant; follows alerting.watch-model"
+  target: { repo: kn-alerting, phase: null }
   status: partial
   owns:
     - "system-collection:seo-pages"
@@ -4565,10 +4719,10 @@
 - id: support.mailbox-admin
   name: "Support mailboxes: admin, access grants, secret rotation"
   area: support
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-support, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 8 mailboxes"
+  target: { repo: kn-support, phase: null }
   status: partial
   owns:
     - "system-collection:mailboxes"
@@ -4597,10 +4751,10 @@
 - id: support.inbound-ingest
   name: "Inbound mail ingest (SES / HMAC webhook, sanitizer)"
   area: support
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-support, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 46 inbound events; contract only if Craig counts inbound mail as an SES webhook"
+  target: { repo: kn-support, phase: null }
   status: partial
   owns:
     - "endpoint:worker:POST /api/webhooks/mail/{mailboxKey}"
@@ -4616,10 +4770,10 @@
 - id: support.console
   name: "Support console: threads, replies, assignment"
   area: support
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-support, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 134 requests in 30 days"
+  target: { repo: kn-support, phase: null }
   status: partial
   owns:
     - "system-collection:mailbox-threads"
@@ -4649,10 +4803,10 @@
 - id: support.sla-escalation
   name: "SLA escalation sweep and escalation contacts"
   area: support
-  decision: change
-  decisionSource: reviewed
-  why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
-  target: { repo: kn-support, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants; follows support.console"
+  target: { repo: kn-support, phase: null }
   status: partial
   owns:
     - "table:mailbox_escalation"
@@ -4671,10 +4825,10 @@
 - id: support.auto-reply
   name: "Reply templates and auto-reply policy"
   area: support
-  decision: change
-  decisionSource: reviewed
-  why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting); shadow mode is a setting"
-  target: { repo: kn-support, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants; follows support.console"
+  target: { repo: kn-support, phase: null }
   status: partial
   owns:
     - "system-collection:mailbox-templates"
@@ -4692,10 +4846,10 @@
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"
   area: campaigns
-  decision: change
-  decisionSource: reviewed
-  why: "campaign poller → SKIP LOCKED job queue; sends go through `notify.send` with throttle + governor (`campaignEmailsPerDay`)"
-  target: { repo: kn-campaigns, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "2 tenants, 6 requests in 30 days"
+  target: { repo: kn-campaigns, phase: null }
   status: complete
   owns:
     - "system-collection:campaigns"
@@ -4727,10 +4881,10 @@
 - id: campaigns.tracking
   name: "Campaign open/click tracking and unsubscribe"
   area: campaigns
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-campaigns, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-campaigns, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/track/click"
@@ -4748,10 +4902,10 @@
 - id: campaigns.suppressions
   name: "Campaign suppression list admin"
   area: campaigns
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-campaigns, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "5 requests in 30 days; follows campaigns.campaigns"
+  target: { repo: kn-campaigns, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/campaigns/suppressions"
@@ -4766,10 +4920,10 @@
 - id: analytics.reports
   name: "Reports: define, run, export (CSV/PDF)"
   area: analytics
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-analytics, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 6 reports; dashboards query collections directly"
+  target: { repo: kn-analytics, phase: null }
   status: partial
   owns:
     - "system-collection:reports"
@@ -4821,6 +4975,7 @@
     - "harness:SystemCollectionTenantScopingScenarioTest#systemCollectionReadsAreScopedToTheCallingTenant"
   notes: |
     finding: no native dashboard authoring UI (author via tree API / MCP / CLI); `/dashboards` has no setup-hub entry.
+    planned: slice p6
 
 - id: analytics.analytics-hub
   name: "Analytics hub (admin) and end-user analytics viewer"
@@ -4840,7 +4995,8 @@
   tests:
     - "e2e:admin/reports/analytics.spec.ts › *"
     - "e2e:end-user/analytics-viewer.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p6
 
 - id: analytics.superset
   name: "Embedded analytics (Superset)"
@@ -4862,6 +5018,7 @@
   tests: []
   notes: |
     planned: platform/ — embedded-analytics guest token and dashboard list against a stubbed Superset (the controllers are not registered without one)
+    planned: slice p6
 
 - id: analytics.capture
   name: "Analytics event capture and retention"
@@ -4885,14 +5042,15 @@
     - "harness:AnalyticsCaptureScenarioTest#*"
   notes: |
     Retention sweep is dry-run by default. Missing: rollups, anonymous ingest, member_id erasure.
+    planned: slice p6
 
 - id: documents.pdf-rendering
   name: "PDF rendering (report PDF export)"
   area: documents
-  decision: change
-  decisionSource: reviewed
-  why: "the PDF writer behind report export → Typst document templates as metadata in kn-documents (`GENERATE_DOCUMENT` flow tool, \"Generate PDF\" record action)"
-  target: { repo: kn-documents, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "follows analytics.reports (report PDF export)"
+  target: { repo: kn-documents, phase: null }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -4905,10 +5063,10 @@
 - id: scim.users
   name: "SCIM 2.0 Users"
   area: scim
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-scim, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-scim, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /scim/v2/Users"
@@ -4929,10 +5087,10 @@
 - id: scim.groups
   name: "SCIM 2.0 Groups"
   area: scim
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-scim, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-scim, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /scim/v2/Groups"
@@ -4950,10 +5108,10 @@
 - id: scim.discovery
   name: "SCIM discovery and client tokens"
   area: scim
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-scim, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests and 0 client tokens"
+  target: { repo: kn-scim, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /scim/v2/ResourceTypes"
@@ -4994,14 +5152,15 @@
     - "harness:SandboxEmptyCreateScenarioTest#*"
   notes: |
     finding: zero e2e coverage of sandboxes (ROADMAP gap list). Security — not auto-merged.
+    planned: slice p6
 
 - id: environments.snapshots-diff
   name: "Environment snapshots, diff and test"
   area: environments
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-environments, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-environments, phase: null }
   status: partial
   owns:
     - "endpoint:worker:GET /api/environments/{envId}/snapshots"
@@ -5017,10 +5176,10 @@
 - id: environments.promotions
   name: "Four-eyes metadata promotion"
   area: environments
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-environments, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests and 0 promotions"
+  target: { repo: kn-environments, phase: null }
   status: partial
   owns:
     - "endpoint:worker:GET /api/promotions"
@@ -5044,10 +5203,10 @@
 - id: dataops.bulk-jobs
   name: "Bulk data jobs (insert, update, upsert, delete)"
   area: dataops
-  decision: change
-  decisionSource: reviewed
-  why: "`SKIP LOCKED` poller → the shared job queue in core-outbox (one queue for jobs, bulk work and flow steps)"
-  target: { repo: kn-dataops, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant, 6 jobs"
+  target: { repo: kn-dataops, phase: null }
   status: complete
   owns:
     - "system-collection:bulk-jobs"
@@ -5075,10 +5234,10 @@
 - id: dataops.csv-import
   name: "CSV import into a collection"
   area: dataops
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-dataops, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-dataops, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/collections/{collectionName}/import/csv"
@@ -5091,10 +5250,10 @@
 - id: dataops.data-export
   name: "Data export (CSV / JSON)"
   area: dataops
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-dataops, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests and 0 exports"
+  target: { repo: kn-dataops, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/data-exports"
@@ -5116,10 +5275,10 @@
 - id: dataops.dedup-merge
   name: "Duplicate detection and record merge"
   area: dataops
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-dataops, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-dataops, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/collections/{collectionName}/duplicates"
@@ -5137,10 +5296,10 @@
 - id: dataops.mass-edit
   name: "Mass edit from lists"
   area: dataops
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-dataops, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal"
+  target: { repo: kn-dataops, phase: null }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -5154,10 +5313,10 @@
 - id: external-data.api-specs
   name: "API spec library (import, validate, browse operations)"
   area: external-data
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-external-data, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "1 tenant"
+  target: { repo: kn-external-data, phase: null }
   status: partial
   owns:
     - "system-collection:api-specs"
@@ -5184,10 +5343,10 @@
 - id: external-data.materialize
   name: "Materialize collections from OpenAPI operations"
   area: external-data
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-external-data, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "0 requests in 30 days"
+  target: { repo: kn-external-data, phase: null }
   status: partial
   owns:
     - "endpoint:worker:POST /api/api-specs/{specId}/operations/{opId}/materialize"
@@ -5200,10 +5359,10 @@
 - id: external-data.call-api
   name: "Call-API flow action (idempotent)"
   area: external-data
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-external-data, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "12 active steps in 2 tenants"
+  target: { repo: kn-external-data, phase: null }
   status: partial
   owns:
     - "flow-handler:CALL_API"
@@ -5218,10 +5377,10 @@
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"
   area: external-data
-  decision: change
-  decisionSource: reviewed
-  why: "`DispatchingStorageAdapter` → module `storageAdapters[]` served by kn-external-data over protocol v2"
-  target: { repo: kn-external-data, phase: 6 }
+  decision: later
+  decisionSource: draft
+  why: "no collection uses an external adapter"
+  target: { repo: kn-external-data, phase: null }
   status: partial
   owns:
     - "status-row:external-entity-storage"
@@ -5389,6 +5548,7 @@
     - "e2e:journeys/record-parity.spec.ts › * › the filter builder ANDs its conditions and keeps them in the URL"
   notes: |
     Filter builder is AND-only.
+    planned: slice p2
 
 - id: shell.activity-timeline
   name: "Record activity timeline"
@@ -5406,14 +5566,15 @@
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
     planned: ui/ — record activity timeline shows a field change
+    planned: slice p2
 
 - id: shell.offline-sync
   name: "Offline data sync (IndexedDB replica + outbox)"
   area: shell
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-shell, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal; its `_changes` feed got 0 requests in 30 days"
+  target: { repo: kn-shell, phase: null }
   status: partial
   owns:
     - "status-row:offline-data-sync"
@@ -5429,10 +5590,10 @@
 - id: shell.pwa-native
   name: "PWA and native (Capacitor) shell"
   area: shell
-  decision: port
-  decisionSource: reviewed
-  why: ""
-  target: { repo: kn-shell, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "no usage signal"
+  target: { repo: kn-shell, phase: null }
   status: partial
   owns:
     - "status-row:pwa-native-shell"
@@ -5445,10 +5606,10 @@
 - id: shell.i18n-bundles
   name: "UI translation bundles (6 locales, RTL)"
   area: shell
-  decision: change
-  decisionSource: reviewed
-  why: "6 JSON bundles shipped with code → base bundles seeded as data + tenant overlay; metadata labels translatable"
-  target: { repo: kn-shell, phase: 2 }
+  decision: later
+  decisionSource: draft
+  why: "every user's locale is en_US; the shell still keeps its strings out of code"
+  target: { repo: kn-shell, phase: null }
   status: complete
   owns:
     - "i18n:*"
@@ -5516,6 +5677,7 @@
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › missing auth fails with the machine-readable error contract and exit 3"
   notes: |
     Browser login → PAT via a loopback PKCE client registered in kelta-auth.
+    planned: slice p5
 
 - id: cli.schema-commands
   name: "CLI schema commands: collections, fields, picklists, constraints, validation rules"
@@ -5555,7 +5717,8 @@
   tests:
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › admin round-trip: collection → field → validation rule → rejected record → delete"
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › collections list returns flattened JSON rows"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: cli.ui-commands
   name: "CLI UI metadata commands: layouts, list views, menus, pages, dashboards, reports"
@@ -5613,6 +5776,7 @@
     - "e2e:agent-authoring.spec.ts › *"
   notes: |
     agent-authoring.spec.ts benchmarks a full tenant UI build in ≤20 HTTP requests with zero 5xx.
+    planned: slice p5
 
 - id: cli.flow-commands
   name: "CLI flow commands"
@@ -5642,6 +5806,7 @@
   notes: |
     finding: no CLI smoke test covers the 13 flow commands.
     planned: ui/ — extend the copied `admin/cli-smoke.spec.ts`: flow list, run, status
+    planned: slice p5
 
 - id: cli.record-commands
   name: "CLI record commands"
@@ -5666,7 +5831,8 @@
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › records list works against a system collection with pagination"
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › --raw returns the JSON:API envelope"
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › destructive command without --yes is refused off-TTY with exit 2"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: cli.admin-commands
   name: "CLI admin commands: users, tokens, limits, tenants, audit, notifications"
@@ -5701,6 +5867,7 @@
   notes: |
     finding: no CLI smoke test covers users/token/limits/tenants/audit commands.
     planned: ui/ — extend the copied `admin/cli-smoke.spec.ts`: users, tokens, limits, tenants, audit, notifications
+    planned: slice p5
 
 - id: cli.metadata-commands
   name: "CLI metadata, promotion and sandbox commands"
@@ -5730,7 +5897,8 @@
   tests:
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export -> diff -> apply --dry-run round-trips against the tenant"
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export never carries seed records and --exclude drops list views and dashboards"
-  notes: ""
+  notes: |
+    planned: slice p5
 
 - id: cli.agent-ergonomics
   name: "CLI agent ergonomics: manifest, raw API, docs, local MCP, SDK types"
@@ -5755,6 +5923,7 @@
     - "ci-script:ci/mcp-smoke.sh"
   notes: |
     `mcp install` only prints config; manifest has no per-command examples.
+    planned: slice p5
 
 - id: cli.distribution
   name: "CLI binaries, downloads service and self-update"
@@ -5778,6 +5947,7 @@
     - "ci-script:kelta-cli-downloads/install.ps1"
   notes: |
     finding: Windows binary never executed in CI; binaries are unsigned; update settings are env-only.
+    planned: slice p5
 
 - id: sdk.client
   name: "TypeScript API client and type generator (`@kelta/sdk`)"
@@ -5864,7 +6034,8 @@
     - "ci-script:ci/endpoint-index.ts"
     - "ci-script:ci/doc-error-codes.ts"
     - "ci-script:ci/doc-http-paths.ts"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.dependency-audit
   name: "Dependency vulnerability audit"
@@ -5880,7 +6051,8 @@
   tests:
     - "ci-script:ci/dependency-audit.mjs"
     - "ci-script:ci/java-dependency-audit.mjs"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.deploy-rollback
   name: "Image bump, deploy and rollback"
@@ -5899,6 +6071,7 @@
     - "ci-script:ci/docker-reclaim.sh"
   notes: |
     Gate new-image probes on the rolled tag; auto-rollback reverts the whole bump.
+    planned: slice p0
 
 - id: platform-ops.upgrade-check
   name: "Upgrade compatibility check (seed → upgrade → verify)"
@@ -5914,7 +6087,8 @@
   tests:
     - "ci-script:ci/upgrade-seed.sh"
     - "ci-script:ci/upgrade-verify.sh"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.quickstart
   name: "Quickstart and first-app tutorial checks"
@@ -5932,7 +6106,8 @@
     - "ci-script:ci/quickstart-run.sh"
     - "ci-script:ci/first-app-runnable.sh"
     - "ci-script:docker/bootstrap/seed.sh"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.ci-db-pool
   name: "CI database pool and integration-test guard"
@@ -5950,7 +6125,8 @@
     - "ci-script:scripts/ci/release-db.sh"
     - "ci-script:scripts/ci/assert-integration-tests-ran.sh"
     - "harness:KeltaStackDbConfigTest*"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.dora-metrics
   name: "DORA metrics collection"
@@ -5968,7 +6144,8 @@
     - "ci-script:scripts/dora/collect.mjs"
     - "ci-script:scripts/dora/emit-deploy-event.sh"
     - "ci-script:scripts/dora/lib.mjs"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.visual-baselines
   name: "Playwright visual baselines"
@@ -5984,7 +6161,8 @@
   tests:
     - "ci-script:ci/update-snapshots.sh"
     - "e2e:end-user/object-detail-visual.spec.ts › *"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.ci-fork-guard
   name: "CI fork-PR guard for self-hosted runners"
@@ -5999,7 +6177,8 @@
   docs: []
   tests:
     - "ci-script:ci/workflow-fork-guard.ts"
-  notes: ""
+  notes: |
+    planned: slice p0
 
 - id: platform-ops.marketing-site
   name: "Marketing and docs site (kelta.io)"
