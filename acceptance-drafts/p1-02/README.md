@@ -56,8 +56,9 @@ one repo's migrations; these run on the stack's database after every migrator ra
   concurrent runs never collide, and are removed on exit with every row that names them (also
   rows a post-migrate step installed into them, and a data schema named for them). A fixture
   insert fills every `NOT NULL` column without a default that it knows (`id`, `slug`,
-  `data_schema`, `status`, `updated_at`) and skips any of them the schema does not have; if a
-  later slice adds another, the script stops and names the column.
+  `data_schema`, `status`, `updated_at`, and from slice 03 `name`, `edition`, `created_at`) and
+  skips any of them the schema does not have; if a later slice adds another, the script stops
+  and names the column.
 - **Reads that should be empty report how many checks were not vacuous**: R2 says how many
   tenant tables hold another tenant's rows, and the pinned case binds each tenant table to a
   tenant that has rows there.
@@ -95,7 +96,7 @@ Common environment (see `lib.sh`):
 export PGHOST=postgres PGPORT=5432 PGDATABASE=<db>
 export ADMIN_USER=<superuser> ADMIN_PASSWORD=<pw>
 export PROBE_USER=acc_probe PROBE_PASSWORD=<probe pw>   # rls-isolation.sh only
-# optional: SCHEMAS=public  TENANT_STATUS=active  PSQL_TIMEOUT=30
+# optional: SCHEMAS=public  TENANT_STATUS=ACTIVE  TENANT_EDITION=acc  PSQL_TIMEOUT=30
 ```
 
 ## Running
@@ -154,7 +155,9 @@ These need an answer in the spec before the probes run on a built slice 02:
   after them, so the app role gets DML on it and could rewrite that history outside a
   `PlatformTx`. The probes leave the history tables out; the spec should exempt them by name and
   say how module history tables are protected (force RLS on them, or revoke the grant).
-- **`tenant.status` is not in `0001`.** Slice 03 adds it with the kernel's values. Fixtures
-  pass `TENANT_STATUS` (default `active`), which `insert_known` skips while the column is
-  absent. Slice 03 also adds `name` and `edition` with no default; its implementer updates
-  `plant_tenant` in the same PR (spec 03 §8).
+- **`tenant.status` is not in `0001`.** Slice 03 adds it with the kernel's values (a `CHECK`
+  on the upper-case `PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`), and `name` and
+  `edition` with no default. (build 2026-11-01) Done: `plant_tenant` fills `name` and `edition`
+  (the first `tier` code once that table exists, else `TENANT_EDITION`, default `acc`) and
+  `TENANT_STATUS` defaults to `ACTIVE`. `lib.sh` is ported to kn-acceptance `kn/platform/lib.sh`
+  (kn-acceptance#7), which slice 03's `package-rows.sh` sources; this copy matches it.

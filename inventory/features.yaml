@@ -117,6 +117,7 @@
     `REFERENCE` is not ported: a stored `REFERENCE` becomes `MASTER_DETAIL` at cutover, and the `reference` input alias resolves to `MASTER_DETAIL` (spec p1/03 §4, Appendix B).
     finding: `REFERENCE` is marked deprecated in its Javadoc but is still an enum constant; do not seed it into the Kelta Next catalog without a usage check.
     finding: the UI field-control registry has 23 entries for 28 server `FieldType` constants; the two lists are maintained by hand on each side.
+    Slice p1/03 built 2026-11-01 (kn-core v0.5.0): `core_catalogs::field_types` (closed storage-type set), the `field-types` kernel collection and the basic entries as core-package records installed into every tenant; generated reference `kn-core/docs/field-types.md`. The read-only `/api/field-types` route and `metadata-contract/field-types.spec.ts` wait for slice p1/08, so the row stays open until that spec passes.
 
 - id: core.metadata.extended-field-types
   name: "Field types beyond the basic set (picklists, currency, formula, …)"
@@ -288,6 +289,7 @@
     planned: slice p1/03
     Added by spec p1/03 Q13: contract item 5 had no row. Phase 1 records the versions and serves the history, diff and revert endpoints; Phase 2 adds the admin UI. No undelete through revert in Phase 1 (spec p1/03 Q12).
     Retention is the Phase 2 `core-audit` sweep with the `history.retention.*` settings (spec p1/03 Q7, spec p1/04 Q22). `core.metadata.schema-history` is a different thing: migration-planner snapshots of collections and fields.
+    Slice p1/03 built 2026-11-01 (kn-core v0.5.0): `record_version`, a version per config-kind write in the write's transaction, `core_metadata::history` list, diff and revert. The `_history`, `_diff` and `_revert` routes and `metadata-contract/history.spec.ts` wait for slice p1/08, so the row stays open until that spec passes.
 
 - id: core.metadata.schema-history
   name: "Schema version history (collection + field versions)"
@@ -357,6 +359,7 @@
     Tests (spec p1/03 Q13): the router goldens of spec p1/03 §6, which slice p1/08 replays; the cache goldens are `core.query.system-collection-cache`'s. Spec §6 C22 names `create_system_explicit_tenant`; at the inventory's reference SHA the forged-tenant goldens are `*_system_foreign_tenant` and `create_system_matching_tenant`.
     Kelta Next ownership (spec p1/03 Q13; not inventory items): the core metadata package (`metadata-package:core`) and the per-collection `kn.config.<collection>.changed.<tenantId>` emission. Slice p1/03's migration creates `collection`, `field`, `field_type`, `profile`, `platform_user`, `package_resource`, `package_install`, `package_state` and `package_platform_resource`; today's `table:*` items stay with their feature rows (`table:platform_user` slice p1/06, `table:collection` and `table:field` slice p1/07, `table:profile` `core.authz.profiles`), which take the endpoints and hooks of their kernel collections.
     Split with `core.events.config-broadcast` (spec p1/03 Q13, spec p1/05 Q24): slice p1/03 owns per-collection `ConfigChanged` emission and the `ConfigRegistry` bindings in kn-core; slice p1/05 owns the transport, the stream, gap detection and the registry types in kn-sdk-rust `kn_nats::config`.
+    Slice p1/03 built 2026-11-01 (kn-core v0.5.0, kn-sdk-rust v0.5.0): the kernel, the embedded core package (`kn-core/metadata/system/`), package checks, the `load-core-metadata-package` migrate step (per-tenant install, provenance, platform content, `package_install` / `package_state`), the `package check` readiness task and the write pipeline. kn-acceptance `kn/platform/package-rows.sh` passes on the dev stack; the `@contract` validation cases pass on today's Kelta and land with the `api/` suite. `kn/api/system-collections.spec.ts` and the router-golden replay wait for slices p1/06-08 and p1/10, so the row stays open until they pass.
 
 - id: core.settings.tenant-settings
   name: "Tenant settings and feature toggles (incl. map provider settings)"

@@ -14,7 +14,9 @@
 #                                               only rls-isolation.sh connects as it
 #   SCHEMAS (default public)                    comma-separated schemas whose tables the probes
 #                                               discover and check
-#   TENANT_STATUS (default active)              the `tenant.status` value fixture tenants get
+#   TENANT_STATUS (default ACTIVE)              the `tenant.status` value fixture tenants get
+#   TENANT_EDITION (default acc)                the `tenant.edition` of a fixture tenant when
+#                                               there is no `tier` table to take a code from
 #   PSQL_TIMEOUT (default 30)                   seconds per psql call
 #
 # Output: one line per case, `PASS`, `FAIL` or `SKIP`, then the case name, then any detail.
@@ -48,7 +50,8 @@ export PGHOST PGDATABASE
 export PGPORT="${PGPORT:-5432}"
 PROBE_USER="${PROBE_USER:-acc_probe}"
 SCHEMAS="${SCHEMAS:-public}"
-TENANT_STATUS="${TENANT_STATUS:-active}"
+TENANT_STATUS="${TENANT_STATUS:-ACTIVE}"
+TENANT_EDITION="${TENANT_EDITION:-acc}"
 PSQL_TIMEOUT="${PSQL_TIMEOUT:-30}"
 
 # --- values -------------------------------------------------------------------------------
@@ -237,13 +240,19 @@ insert_known() {
 FIXTURE_TENANTS=()
 
 # plant_tenant <var>: inserts a fixture tenant as the superuser and stores its id in <var>.
-# Random UUIDv7-shaped id, so concurrent runs and reruns never collide. Removed on exit.
+# Random UUIDv7-shaped id, so concurrent runs and reruns never collide. Removed on exit. No
+# package content: a later `migrate` installs it. It fills `name` and `edition` (slice p1/03;
+# `edition` is the first `tier` code once that table exists, slice p1/04).
 plant_tenant() {
-  local id
+  local id edition=""
   id="$(new_uuid_v7)"
   FIXTURE_TENANTS+=("$id")
+  if [[ -n "$(admin_sql "SELECT 1 WHERE to_regclass('public.tier') IS NOT NULL")" ]]; then
+    edition="$(admin_sql "SELECT code FROM public.tier ORDER BY code LIMIT 1")"
+  fi
   insert_known public.tenant "id='$id'" "slug='acc-$(rand_hex 5)'" "data_schema='t_${id//-/}'" \
-    "status=$(sql_lit "$TENANT_STATUS")" "updated_at=now()"
+    "status=$(sql_lit "$TENANT_STATUS")" "name='Acceptance fixture'" \
+    "edition=$(sql_lit "${edition:-$TENANT_EDITION}")" "created_at=now()" "updated_at=now()"
   printf -v "$1" '%s' "$id"
 }
 

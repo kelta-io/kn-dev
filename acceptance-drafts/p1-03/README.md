@@ -6,7 +6,18 @@ tenant and no shared rows, so every tenant has its own system definition rows (C
 validator and error-envelope rules run on record CRUD of a user collection are `@contract`
 (Q22, §6). Every other draft here is a Kelta Next suite and runs on Kelta Next only.
 
-**None of these has run yet.**
+**Status (build 2026-11-01).** Slice 03 is built (kn-core `v0.5.0`).
+
+- `kn/platform/package-rows.sh` is ported to kn-acceptance `kn/platform/` (kn-acceptance#7),
+  with P1.02's `lib.sh` beside it, and removed from here. It passes on kn-dev's dev stack (12
+  cases, twice in a row).
+- `api/validation.spec.ts` (`@contract`) is merged into kn-acceptance's
+  `api/tests/errors/validation.spec.ts` on branch `feature/p1-03-contract-validation`, on top of
+  the `api/` suite (kn-acceptance#3, not on `main` yet). It passed on today's Kelta twice, each
+  time on a fresh stack (`make contract-oracle`: 54 `@contract` tests, 0 failed). It lands
+  when #3 does; this draft stays until then. The test titles there follow that file's style;
+  spec §6 names them.
+- Every other draft here has not run: each waits for the slices below.
 
 ## Where each file goes
 
@@ -22,7 +33,7 @@ in two suites.
 | `metadata-contract/field-types.spec.ts` | `metadata-contract/` | Kelta Next suite | C6 |
 | `metadata-contract/history.spec.ts` | `metadata-contract/` | Kelta Next suite | R31, C13, C14, C15 |
 | `kn/platform/config-broadcast.sh` | `kn/platform/` | Kelta Next suite; bash + curl + jq, two or more replicas | R25, R26, R27, C16 (spec 05 R22) |
-| `kn/platform/package-rows.sh` | `kn/platform/` | Kelta Next suite; bash + psql, sources P1.02's [`lib.sh`](../p1-02/lib.sh) | R2, R21, R22, C1, C4, C5, C20, C30 |
+| ~~`kn/platform/package-rows.sh`~~ | `kn/platform/` (ported, kn-acceptance#7) | Kelta Next suite; bash + psql, sources `lib.sh` | R2, R21, R22, C1, C4, C5, C20, C30 |
 
 Cases, by name (Playwright titles; for the scripts, what a `PASS`/`FAIL`/`SKIP` line starts with):
 
@@ -199,13 +210,11 @@ Run each once per topology: split (`kn-core` replicas) and all-in-one (`kn`, two
 
 ## Limits
 
-- **The `@contract` enum case is unverified on today's Kelta.** It puts
-  `constraints.enumValues` on a `STRING` field because Phase 1 has no `PICKLIST` (spec Q5, §6).
-  If the first run on today's Kelta fails, the case moves to the Phase 2 field-types slice and
-  the `@contract` count drops from 10 to 9.
+- **The `@contract` enum case** puts `constraints.enumValues` on a `STRING` field because
+  Phase 1 has no `PICKLIST` (spec Q5, §6). (build 2026-11-01) Today's Kelta accepts it and
+  answers `400 enum` "Value must be one of: draft, done", so it stays `@contract`.
 - **What a second migrate reads** is not visible black-box. `package-rows.sh` checks that it
   reports and writes nothing; kn-core's `second_run_reads_only_package_install` checks that it
   reads only `package_install`.
-- **P1.02's fixture tenants** (`../p1-02/lib.sh`, `plant_tenant`) fit the slice 02 schema. The
-  slice 03 implementer updates them in the PR that adds `tenant.name` and `tenant.edition`
-  (spec §8); `package-rows.sh` plants its own tenant meanwhile.
+- **P1.02's fixture tenants** (`lib.sh`, `plant_tenant`) fill `tenant.name` and `edition` and
+  default `status` to `ACTIVE` (build 2026-11-01), so `package-rows.sh` uses `plant_tenant`.
