@@ -227,11 +227,15 @@ schema (spec p1/09a §9 item 6); it reads no tenant data schema.
 | `identity.client_secret` | platform | A confidential client's secret: `client_id` (unique; a client of the platform setting `identity.clients`), `secret_hash` (HMAC-SHA-256 under `KN_IDENTITY_HASH_KEY`). RLS forced, no policy: only a `PlatformTx` reads it. |
 | `identity.grant` | tenant | One authorization of one client for one user: `user_id`, `client_id`, `session_sid`, `code_hash` (unique), `scope`, `auth_time`, `acr`, `refresh_expires_at`, `expires_at`, `revoked_at`, `revoke_reason` (`sign-out`, `refresh-reuse`, `code-reuse`, `client-revoke`, `password-change`, `user-inactive`, `tenant-inactive`). Indexes on open grants per user and per session, and on `expires_at`. |
 | `identity.grant_token` | tenant, child of `identity.grant` | One issue of tokens for a grant (generation 0: the code redemption or a direct login): `grant_id`, `generation` (unique per grant), `access_jti` (unique), `access_expires_at`, `refresh_hash` (unique), `refresh_expires_at`, `rotated_at`. `(tenant_id, grant_id)` → `identity.grant` `CASCADE`. |
+| `identity.outbox`, `identity.outbox_dead` | tenant | kn-identity's own outbox (`0002`; spec p1/09b → kn-identity's outbox): core's `outbox` and `outbox_dead` in schema `identity`, same columns, keys, policy and autovacuum settings. Holds the `KN_REVOCATIONS` markers (`$KV.KN_REVOCATIONS.j.<jti>`), written in the revoking `TenantTx`; kn-identity's relay drains it (`kn_outbox::QueueSchema::named("identity")`). Core never reads or writes it. |
+| `identity.platform_outbox`, `identity.platform_outbox_dead` | platform | The platform queue of the same shape (`0002`). Unused in Phase 1: every marker is a tenant row. |
+| `identity.outbox_partition` | platform | kn-identity's 16 partition rows (`0002`), claimed by its relay as core's are by core's. |
 
 Every tenant table has `tenant_id` → `tenant` `RESTRICT`, `UNIQUE (tenant_id, id)`, the one
 `tenant_isolation` policy with RLS forced, and its user reference `(tenant_id, user_id)` →
 `platform_user (tenant_id, id)` `RESTRICT`: a user with a credential, a link or a grant is never
-deleted (users are anonymized). The identity settings are platform content of the kn-identity
+deleted (users are anonymized). The outbox tables are `check_catalog` exceptions through
+`kn_outbox::testing::catalog_exceptions_in`, as core's are. The identity settings are platform content of the kn-identity
 package, which `load-system-module-packages` installs (owner `module:kn-identity`).
 
 ## Migrations
