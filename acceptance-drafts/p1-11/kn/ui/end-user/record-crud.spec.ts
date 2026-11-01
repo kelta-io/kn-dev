@@ -1,0 +1,107 @@
+/**
+ * Kelta Next suite for kn-acceptance `kn/ui/end-user/` (spec 11 R21–R24, C10). Ports gate cases
+ * 26–30 of kn-acceptance `ui/tests/end-user/record-crud.spec.ts` with the same titles, plus the
+ * conflict prompt. Inline edit needs no page layout here (spec C10): the reference seeds one.
+ * Status: not yet run. Environment: see ../../../support.ts.
+ */
+import { SLUG, confirmDialog, expect, requireSlices, test } from '../../../support';
+import { RecordDetailPage, RecordFormPage } from '../pages';
+
+test.describe('Record CRUD', () => {
+  requireSlices('07');
+
+  test('creates a new record via form', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+
+    const form = new RecordFormPage(page);
+    await form.gotoNew(collection.name);
+    await expect(form.formFields).toBeVisible();
+    await form.fill('title', `Record ${Date.now()}`);
+    await form.saveButton.click();
+
+    await page.waitForURL(new RegExp(`/app/o/${collection.name}/(?!new)[^/]+$`));
+    await expect(new RecordDetailPage(page).fieldValues).toBeVisible();
+  });
+
+  test('views record detail page', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const id = await data.createRecord(collection, { title: `Detail ${Date.now()}` });
+
+    const detail = new RecordDetailPage(page);
+    await detail.goto(collection.name, id);
+
+    await expect(detail.fieldValues).toBeVisible();
+    await expect(detail.editButton).toBeVisible();
+    await expect(detail.moreActions).toBeVisible();
+  });
+
+  test('edits an existing record', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const id = await data.createRecord(collection, { title: `Edit ${Date.now()}` });
+    const updated = `Updated ${Date.now()}`;
+
+    const form = new RecordFormPage(page);
+    await form.gotoEdit(collection.name, id);
+    await expect(form.formFields).toBeVisible();
+    await form.fill('title', updated);
+    await form.saveButton.click();
+
+    await page.waitForURL(new RegExp(`/app/o/${collection.name}/${id}$`));
+    await expect(new RecordDetailPage(page).fieldValues).toContainText(updated);
+  });
+
+  test('inline field edit commits and stays on the detail page', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const id = await data.createRecord(collection, { title: `Inline ${Date.now()}` });
+
+    const detail = new RecordDetailPage(page);
+    await detail.goto(collection.name, id);
+
+    const updated = `Inline Updated ${Date.now()}`;
+    await page.getByTestId('inline-field-title').first().click();
+    const input = page.getByRole('textbox', { name: 'Title' });
+    await input.fill(updated);
+    const patched = page.waitForRequest((req) => req.method() === 'PATCH' && req.url().endsWith(`/api/${collection.name}/${id}`));
+    await input.press('Enter');
+
+    // One field, with If-Match (spec R23).
+    const request = await patched;
+    expect(request.headers()['if-match']).toBeTruthy();
+    expect(Object.keys((request.postDataJSON() as { data: { attributes: object } }).data.attributes)).toEqual(['title']);
+    await expect(page.getByTestId('inline-field-title').first()).toContainText(updated);
+    expect(page.url()).toContain(`/${SLUG}/app/o/${collection.name}/${id}`);
+  });
+
+  test('deletes a record with confirmation', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const id = await data.createRecord(collection, { title: `Delete ${Date.now()}` });
+
+    const detail = new RecordDetailPage(page);
+    await detail.goto(collection.name, id);
+    await detail.delete();
+    await confirmDialog(page);
+
+    await page.waitForURL(new RegExp(`/app/o/${collection.name}$`));
+  });
+
+  test('a concurrent edit opens the conflict prompt', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const id = await data.createRecord(collection, { title: 'Before' });
+
+    const form = new RecordFormPage(page);
+    await form.gotoEdit(collection.name, id);
+    // Someone else saves first: the form's ETag is now stale.
+    await data.patchRecord(collection, id, { title: 'Theirs' });
+    await form.fill('title', 'Mine');
+    await form.saveButton.click();
+
+    const prompt = page.getByTestId('record-conflict-dialog');
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByTestId('field-title')).toHaveValue('Mine');
+
+    await form.saveButton.click();
+    await prompt.getByRole('button', { name: 'Reload latest' }).click();
+    await expect(page.getByTestId('field-title')).toHaveValue('Theirs');
+  });
+});

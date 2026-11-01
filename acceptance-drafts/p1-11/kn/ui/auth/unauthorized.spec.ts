@@ -1,0 +1,59 @@
+/**
+ * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R2, R4, C6). Ports gate cases 4–6
+ * of kn-acceptance `ui/tests/auth/unauthorized.spec.ts` with the same titles, plus the
+ * in-place case for a user without the page's permission.
+ * Status: not yet run. Environment: see ../../../support.ts.
+ */
+import { MEMBER, STORAGE, SLUG, WAITS, expect, requireSlices, tenantPath, test } from '../../../support';
+
+test.describe('Unauthorized Page', () => {
+  requireSlices();
+
+  test('renders the access-denied page for a signed-in user', async ({ page }) => {
+    await page.goto(tenantPath('/unauthorized'));
+
+    const container = page.getByTestId('unauthorized-page');
+    await expect(container).toBeVisible();
+    await expect(container.getByRole('heading', { name: 'Access Denied' })).toBeVisible();
+    await expect(container.getByText(/^Logged in as: /)).toBeVisible();
+  });
+
+  test("Go to Dashboard leaves the page for the tenant's app", async ({ page }) => {
+    await page.goto(tenantPath('/unauthorized'));
+
+    await page.getByRole('button', { name: 'Go to Dashboard' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/app(/|$|\\?)`));
+    await expect(page.getByTestId('unauthorized-page')).toHaveCount(0);
+  });
+
+  test('Go Back returns to the previous page', async ({ page }) => {
+    await page.goto(tenantPath('/app/home'));
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/app/home`));
+
+    await page.goto(tenantPath('/unauthorized'));
+    await expect(page.getByTestId('unauthorized-page')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Go Back' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/app/home`));
+  });
+});
+
+test.describe('Unauthorized Page (member user)', () => {
+  requireSlices();
+  test.skip(MEMBER === null, WAITS.member);
+  test.use({ storageState: STORAGE.member });
+
+  test('a page the user may not open shows access denied in place', async ({ page }) => {
+    for (const path of ['/setup', '/collections', '/users']) {
+      await page.goto(tenantPath(path));
+      // In place: the URL stays, the page is the access-denied page (spec C6).
+      await expect(page).toHaveURL(new RegExp(`/${SLUG}${path}$`));
+      await expect(page.getByTestId('unauthorized-page')).toBeVisible();
+    }
+    // The app itself stays open to the user.
+    await page.goto(tenantPath('/app/home'));
+    await expect(page.getByTestId('unauthorized-page')).toHaveCount(0);
+  });
+});
