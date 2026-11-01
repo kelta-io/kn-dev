@@ -1,7 +1,9 @@
 //! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema and stream
 //! writer, and `kn serve` stays not ready, naming `kn migrate`, until it has run (spec p1/02,
 //! C15, C16, R16; spec p1/05, C15).
-//! Compose runs the same two commands as the `kn-migrate` and `kn` services.
+//! Compose runs the same two commands as the `kn-migrate` and `kn` services. The operator
+//! commands `kn outbox dead` and `kn streams sync` are kn-core's, run as `kn` (spec p1/05, C12,
+//! C15, C23); kn-core tests what they do, these tests that `kn` wires them.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -116,7 +118,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         }
     });
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006)";
     let started = Instant::now();
     loop {
         let line = logged
@@ -144,4 +146,73 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         .success();
     assert!(ok, "kill -TERM failed");
     assert_eq!(serve.wait().unwrap().code(), Some(0));
+}
+
+/// `kn outbox dead` reads only the `DATABASE_*` values: `list` prints the header of an empty
+/// dead table, an unknown id exits `1`, and no `DATABASE_URL` exits `78`.
+#[sqlx::test(migrations = false)]
+async fn outbox_dead_needs_only_database_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    let dead = |args: &[&str]| {
+        kn().args(["outbox", "dead"])
+            .args(args)
+            .env("DATABASE_URL", &url)
+            .output()
+            .unwrap()
+    };
+
+    let Output { status, stdout, stderr } = dead(&["list"]);
+    assert!(status.success(), "{status}\n{}", String::from_utf8_lossy(&stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&stdout),
+        "id\tqueue\ttenant\tsubject\tbytes\tdead_at\treason\n"
+    );
+
+    let id = "019a3f6e-0000-7000-8000-000000000001";
+    let Output { status, stdout, .. } = dead(&["discard", id]);
+    assert_eq!(status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&stdout), format!("no dead row {id}\n"));
+
+    let unconfigured = kn().args(["outbox", "dead", "list"]).output().unwrap();
+    assert_eq!(unconfigured.status.code(), Some(78));
+}
+
+/// `kn streams sync` reads the `NATS_*` values, and the `DATABASE_*` values for the stream
+/// settings (the defaults here: the database has no settings tables yet), and connects as `kn`
+/// (C23): it creates the missing streams, then finds them unchanged. No `NATS_URL` exits `78`.
+#[sqlx::test(migrations = false)]
+async fn streams_sync_connects_as_kn(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    for outcome in ["Created", "Unchanged"] {
+        let Output { status, stdout, stderr } = kn()
+            .args(["streams", "sync"])
+            .env("DATABASE_URL", &url)
+            .env("NATS_URL", nats.url())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&stdout);
+        assert!(status.success(), "{status}\n{}", String::from_utf8_lossy(&stderr));
+        assert!(
+            stdout.contains(&format!("{outcome}(\"KELTA_RECORDS\")"))
+                && stdout.lines().all(|line| line.starts_with(outcome)),
+            "expected every stream {outcome}:\n{stdout}"
+        );
+    }
+    wait_for("both kn connections to close", Duration::from_secs(5), || {
+        nats.monitor_get("/connz?state=closed")
+            .is_ok_and(|connz| connz.matches("\"name\": \"kn\"").count() == 2)
+    });
+
+    let unconfigured = kn()
+        .args(["streams", "sync"])
+        .env("DATABASE_URL", &url)
+        .output()
+        .unwrap();
+    assert_eq!(unconfigured.status.code(), Some(78));
 }
