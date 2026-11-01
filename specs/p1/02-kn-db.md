@@ -537,3 +537,15 @@ sigterm_drains_then_exits_0` on a migrated database; kn
   review, except the row status, which turns green when this slice's tests pass).
 - `acceptance-drafts/p1-02/`: rewritten against this spec (Q15).
 - This status line.
+
+## 9. Amendments from later specs
+
+Spec 02 is built. These amendments come from later slice specs; the slice that names each one
+builds it in `kn-db` and updates this spec's contracts in its build PR.
+
+| From | Amendment | Built by |
+|---|---|---|
+| [Spec 07](07-collections-fields.md) Q4 | **DDL session.** `TenantTx::ddl(&mut self, lock_timeout) -> Result<DdlSession<'_>>`: sets `lock_timeout`, `SET LOCAL ROLE kn_platform`, takes the per-tenant advisory lock; `finish()` runs `SET LOCAL ROLE NONE`; dropping it unfinished poisons the transaction. Only `catalog()` and `apply(&DdlOp)` over a closed `DdlOp` enum, every statement rendered by `kn-db`, every identifier validated, only the transaction's own data schema (plus a `public` table as a reference target). No DML, no free SQL; `SET ROLE` stays inside `kn-db`, so C6's guard is unchanged. A trybuild test proves no other path elevates. | slice 07 |
+| Spec 07 Q7 | **`check_catalog` takes a schema list**, so a data schema is checked against conventions 1–6; user tables keep the collection name as the table name (a convention-7 `Exception` citing spec 07). | slice 07 |
+| Spec 07 Q8 | **Convention 2 widened:** every tenant table has `UNIQUE (tenant_id, id)`, not only referenced ones, because a user field may reference any system collection except `tenants`. | slice 03 (its tables), slice 07 (user tables) |
+| Spec 07 Q9 | **Migrate contract step 5:** a step may open one `TenantTx` per tenant (agent guide rule 4) as well as `PlatformTx`s; every report line carries `step`. | slice 03 (`step`), slice 07 (reconcile) |
