@@ -248,18 +248,18 @@ None.
 
 | Planned suite | Rows |
 |---|---:|
-| `api/` | 19 |
+| `api/` | 16 |
 | `authz/` | 6 |
 | `identity/` | 11 |
-| `platform/` | 32 |
+| `platform/` | 34 |
 | `modules/` | 25 |
-| `ui/` | 7 |
+| `ui/` | 8 |
 
 | Row | Area | Phase | Status | Planned suite | Owned endpoints | Owned UI routes |
 |---|---|---:|---|---|---:|---:|
 | `core.events.record-change-events` | core.events | 1 | complete | `platform/` | 0 | 0 |
 | `core.identity-data.me` | core.identity-data | 1 | complete | `authz/` | 4 | 0 |
-| `core.settings.tenant-settings` | core.settings | 1 | complete | `api/` | 0 | 1 |
+| `core.settings.tenant-settings` | core.settings | 1 | complete | `ui/` | 0 | 1 |
 | `edge.route-authz` | edge | 1 | complete | `authz/` | 0 | 0 |
 | `edge.security-headers` | edge | 1 | complete | `api/` | 0 | 0 |
 | `identity.refresh-rotation` | identity | 1 | complete | `identity/` | 0 | 0 |
@@ -332,14 +332,14 @@ None.
 | `mcp.user-search-tools` | mcp | 5 | complete | `modules/` | 0 | 0 |
 | `notify.ses-feedback` | notify | 5 | complete | `platform/` | 1 | 0 |
 | `notify.suppression-unsubscribe` | notify | 5 | complete | `platform/` | 2 | 0 |
-| `observability.browser-traces` | observability | 5 | complete | `api/` | 1 | 0 |
+| `observability.browser-traces` | observability | 5 | complete | `platform/` | 1 | 0 |
 | `observability.legacy-redirects` | observability | 5 | complete | `ui/` | 0 | 8 |
 | `observability.tenant-otlp-export` | observability | 5 | complete | `platform/` | 3 | 0 |
 | `alerting.alert-latency` | alerting | 6 | partial | `modules/` | 2 | 0 |
 | `alerting.availability-matcher` | alerting | 6 | partial | `modules/` | 0 | 0 |
 | `alerting.member-watches` | alerting | 6 | partial | `modules/` | 7 | 0 |
 | `alerting.synthetic-events` | alerting | 6 | partial | `modules/` | 1 | 0 |
-| `analytics.superset` | analytics | 6 | complete | `api/` | 5 | 0 |
+| `analytics.superset` | analytics | 6 | complete | `platform/` | 5 | 0 |
 | `campaigns.suppressions` | campaigns | 6 | complete | `modules/` | 3 | 0 |
 | `campaigns.tracking` | campaigns | 6 | complete | `modules/` | 5 | 0 |
 | `dataops.csv-import` | dataops | 6 | complete | `api/` | 1 | 0 |

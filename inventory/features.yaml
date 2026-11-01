@@ -274,7 +274,7 @@
   notes: |
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
     finding: `/map-settings` has no setup-hub entry; it is reachable only by URL or the search modal.
-    planned: api/ — tenant settings and feature toggles read/write
+    planned: ui/ — map-provider settings page saves and reloads
 
 - id: core.settings.platform-properties
   name: "Platform configuration properties (application.yml, env)"
@@ -4121,7 +4121,7 @@
   docs: []
   tests: []
   notes: |
-    planned: api/ — browser trace ingest proxy accepts OTLP and refuses oversize
+    planned: platform/ — browser trace ingest proxy forwards OTLP to a stub collector and refuses oversize
 
 - id: observability.legacy-redirects
   name: "Legacy monitoring URL redirects"
@@ -4863,7 +4863,7 @@
   docs: []
   tests: []
   notes: |
-    planned: api/ — embedded-analytics endpoint status and shape with Superset absent from the stack
+    planned: platform/ — embedded-analytics guest token and dashboard list against a stubbed Superset (the controllers are not registered without one)
 
 - id: analytics.capture
   name: "Analytics event capture and retention"
