@@ -110,14 +110,19 @@ test.describe('Setup Home', () => {
 
   test('every hub entry is a route row the user may open', async ({ page }) => {
     const routes = await api(page.request, 'GET', '/api/ui-routes?page[size]=200');
+    // (review 2026-11-01, finding 13) `systemPermissions` is a top-level member of the answer
+    // (spec 06 R23), name → boolean.
     const permissions = await api(page.request, 'GET', '/api/me/permissions');
-    const attributes = isRecord(permissions.body.data) && isRecord(permissions.body.data.attributes) ? permissions.body.data.attributes : {};
-    const held = isRecord(attributes.systemPermissions) ? attributes.systemPermissions : {};
+    const held = isRecord(permissions.body.systemPermissions) ? permissions.body.systemPermissions : {};
+    expect(Object.keys(held).length, 'systemPermissions in /api/me/permissions').toBeGreaterThan(0);
+    // (review 2026-11-01, finding 17) `permissions` is a list; any one of them opens the route.
+    const mayOpen = (needed: unknown): boolean =>
+      !Array.isArray(needed) || needed.length === 0 || needed.some((name) => typeof name === 'string' && held[name] === true);
     const expected = (Array.isArray(routes.body.data) ? routes.body.data : [])
       .filter(isRecord)
       .map((row) => (isRecord(row.attributes) ? row.attributes : {}))
       .filter((a) => typeof a.setupCategory === 'string' && a.setupCategory !== '' && a.enabled !== false)
-      .filter((a) => typeof a.permission !== 'string' || a.permission === '' || held[a.permission] === true)
+      .filter((a) => mayOpen(a.permissions))
       .map((a) => String(a.name))
       .sort();
 

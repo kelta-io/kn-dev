@@ -67,9 +67,15 @@ test.describe('Record List', () => {
 
   test('shows pagination for large datasets', async ({ page, data }) => {
     const collection = await data.titledCollection();
-    const settings = await api(page.request, 'GET', '/api/me/settings');
-    const values = isRecord(settings.body.data) && isRecord(settings.body.data.attributes) ? settings.body.data.attributes : {};
-    const pageSize = Number(values['query.page-size.default'] ?? 20);
+    // (review 2026-11-01, finding 13) `/api/me/settings` answers one item per setting,
+    // `{key, value, source}` (spec 04); the page size is the item whose key names it.
+    const settings = await api(page.request, 'GET', '/api/me/settings?filter[key][in]=query.page-size.default');
+    const item = (Array.isArray(settings.body.data) ? settings.body.data.filter(isRecord) : [])
+      .map((row) => (isRecord(row.attributes) ? row.attributes : {}))
+      .find((attributes) => attributes.key === 'query.page-size.default');
+    expect(item, 'query.page-size.default in /api/me/settings').toBeDefined();
+    const pageSize = Number(item?.value);
+    expect(Number.isInteger(pageSize) && pageSize > 0).toBe(true);
     for (let i = 0; i <= pageSize; i += 1) {
       await data.createRecord(collection, { title: `Row ${String(i).padStart(3, '0')}` });
     }

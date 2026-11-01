@@ -35,7 +35,8 @@ test.describe('Collection Fields', () => {
 
     const names = await detail.fieldNames();
     expect(names).toEqual(expect.arrayContaining(['string_field', 'number_field', 'boolean_field']));
-    // Each row shows its type's display name (from the field-types records).
+    // Each row shows its type's display name. (review 2026-11-01, finding 13) A `field-types`
+    // record's natural key is `key` (spec 03), and every Phase 1 type has a display name.
     const types = await api(page.request, 'GET', '/api/field-types?page[size]=100');
     const rows = Array.isArray(types.body.data) ? types.body.data.filter(isRecord) : [];
     for (const [field, type] of [
@@ -43,9 +44,10 @@ test.describe('Collection Fields', () => {
       ['number_field', 'DOUBLE'],
       ['boolean_field', 'BOOLEAN'],
     ] as const) {
-      const record = rows.find((row) => isRecord(row.attributes) && row.attributes.name === type);
-      const label = isRecord(record?.attributes) ? String(record.attributes.displayName) : type;
-      await expect(detail.fieldRows.filter({ hasText: field })).toContainText(label);
+      const record = rows.find((row) => isRecord(row.attributes) && row.attributes.key === type);
+      const label = isRecord(record?.attributes) ? record.attributes.displayName : undefined;
+      expect(typeof label, `field-types ${type} has a displayName`).toBe('string');
+      await expect(detail.fieldRows.filter({ hasText: field })).toContainText(String(label));
     }
   });
 

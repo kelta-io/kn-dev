@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R2, R4, C6). Ports gate cases 4–6
+ * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R2, R4, C6, C24). Ports gate cases 4–6
  * of kn-acceptance `ui/tests/auth/unauthorized.spec.ts` with the same titles, plus the
  * in-place case for a user without the page's permission.
  * Status: not yet run. Environment: see ../../../support.ts.
@@ -46,7 +46,9 @@ test.describe('Unauthorized Page (member user)', () => {
   test.use({ storageState: STORAGE.member });
 
   test('a page the user may not open shows access denied in place', async ({ page }) => {
-    for (const path of ['/setup', '/collections', '/users']) {
+    // (review 2026-11-01, finding 17) `/resources` needs VIEW_SETUP like the rest of setup (C24);
+    // `/users` needs one of MANAGE_USERS, VIEW_ALL_DATA, MODIFY_ALL_DATA.
+    for (const path of ['/setup', '/collections', '/resources', '/users']) {
       await page.goto(tenantPath(path));
       // In place: the URL stays, the page is the access-denied page (spec C6).
       await expect(page).toHaveURL(new RegExp(`/${SLUG}${path}$`));

@@ -6,8 +6,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { dialog, tenantPath, waitForContentReady } from '../../support';
 
-const ROW = '[data-testid^="collection-row-"]';
-
+/**
+ * `/collections`: the `kn.record-list` block over `collections` (spec Collections list). (review
+ * 2026-11-01, finding 15) Route data carries no test ids, so the page has the block's default
+ * ids: `record-list`, `data-table`, `row-<i>`, `filter-<field>`, `header-<field>`, `new-button`,
+ * `edit-button-<i>`, `delete-button-<i>`, `confirm-dialog-confirm`. README.md lists the
+ * reference's ids (`collections-page`, `collection-row-<i>`, `name-filter`, …).
+ */
 export class CollectionsListPage {
   readonly container: Locator;
   readonly table: Locator;
@@ -20,15 +25,15 @@ export class CollectionsListPage {
   readonly rows: Locator;
 
   constructor(private readonly page: Page) {
-    this.container = page.getByTestId('collections-page');
-    this.table = page.getByTestId('collections-table');
+    this.container = page.getByTestId('record-list');
+    this.table = page.getByTestId('data-table');
     this.emptyState = page.getByTestId('empty-state');
-    this.createButton = page.getByTestId('create-collection-button');
-    this.nameFilter = page.getByTestId('name-filter');
-    this.statusFilter = page.getByTestId('status-filter');
-    this.showSystemToggle = page.getByTestId('show-system-toggle');
+    this.createButton = page.getByTestId('new-button');
+    this.nameFilter = page.getByTestId('filter-name');
+    this.statusFilter = page.getByTestId('filter-active');
+    this.showSystemToggle = page.getByTestId('filter-systemCollection');
     this.pagination = page.getByTestId('pagination');
-    this.rows = page.locator(ROW);
+    this.rows = this.table.locator('tbody tr');
   }
 
   async goto(): Promise<void> {
@@ -40,17 +45,18 @@ export class CollectionsListPage {
     await waitForContentReady(this.page, this.rows.first());
   }
 
-  /** Cell 0 of every row: the API name (spec R17). */
+  /** Cell 0 of every row: the API name (spec R17; the first column is `name`). */
   async names(): Promise<string[]> {
     return (await this.rows.locator('td:nth-child(1)').allTextContents()).map((text) => text.trim());
   }
 
-  async sortBy(column: 'name' | 'created' | 'updated'): Promise<void> {
-    await this.page.getByTestId(`header-${column}`).click();
+  /** Clicks the sort button inside the column header (the `th` carries `aria-sort`). */
+  async sortBy(column: 'name' | 'createdAt' | 'updatedAt'): Promise<void> {
+    await this.page.getByTestId(`header-${column}`).getByRole('button').click();
   }
 
   row(index: number): Locator {
-    return this.page.getByTestId(`collection-row-${index}`);
+    return this.page.getByTestId(`row-${index}`);
   }
 
   async delete(index: number): Promise<void> {
@@ -70,6 +76,8 @@ export class CollectionWizardPage {
   readonly fieldsTable: Locator;
   readonly reviewDisplayName: Locator;
   readonly reviewName: Locator;
+  /** (review 2026-11-01, finding 20) The Review step's display-field select. */
+  readonly displayFieldSelect: Locator;
   readonly nextButton: Locator;
   readonly backButton: Locator;
   readonly createButton: Locator;
@@ -85,6 +93,7 @@ export class CollectionWizardPage {
     this.fieldsTable = page.getByTestId('wizard-fields-table');
     this.reviewDisplayName = page.getByTestId('wizard-review-display-name');
     this.reviewName = page.getByTestId('wizard-review-name');
+    this.displayFieldSelect = page.getByTestId('wizard-display-field-select');
     this.nextButton = page.getByTestId('wizard-next-button');
     this.backButton = page.getByTestId('wizard-back-button');
     this.createButton = page.getByTestId('wizard-create-button');
@@ -121,7 +130,11 @@ export class CollectionWizardPage {
   }
 }
 
-/** The field dialog of the wizard and the collection detail; `type` is a field type name. */
+/**
+ * The field dialog of the wizard and the collection detail. `type` is a `field-types` `key`:
+ * (review 2026-11-01, finding 13) the Type select's option values are the keys, its labels the
+ * display names.
+ */
 export async function fillFieldDialog(page: Page, field: { name: string; displayName: string; type: string }): Promise<void> {
   const form = dialog(page);
   await form.getByLabel('Name', { exact: true }).fill(field.name);
@@ -179,7 +192,7 @@ export class RecordListPage {
     this.rows = this.table.locator('tbody tr');
     this.searchInput = page.getByTestId('search-input');
     this.pagination = page.getByTestId('pagination');
-    this.newButton = page.getByRole('button', { name: /new|create/i }).or(page.getByRole('link', { name: /new|create/i }));
+    this.newButton = page.getByTestId('new-button');
   }
 
   static app(page: Page, collection: string): RecordListPage {
@@ -219,7 +232,12 @@ export class RecordFormPage {
   }
 
   async gotoNew(collection: string): Promise<void> {
-    await this.page.goto(tenantPath(`/app/o/${collection}/new`));
+    await this.gotoPath(`/app/o/${collection}/new`);
+  }
+
+  /** Any route whose page is the form block (`/users/new`, `/collections/<id>/edit`). */
+  async gotoPath(path: string): Promise<void> {
+    await this.page.goto(tenantPath(path));
     await waitForContentReady(this.page, this.formFields);
   }
 
@@ -253,6 +271,12 @@ export class RecordDetailPage {
   async delete(): Promise<void> {
     await this.moreActions.click();
     await this.page.getByTestId('delete-button').click();
+  }
+
+  /** (review 2026-11-01, finding 19) A record action of the route, from "More actions". */
+  async action(name: string | RegExp): Promise<void> {
+    await this.moreActions.click();
+    await this.page.getByRole('menuitem', { name }).click();
   }
 }
 

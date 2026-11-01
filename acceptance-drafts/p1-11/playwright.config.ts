@@ -9,7 +9,11 @@
  *
  * One run must finish inside the access-token lifetime (1 h, spec 09a R18): every context
  * starts from the same saved session, and none may spend its refresh token (spec 09b rotation;
- * README "First-run notes"). `globalTimeout` keeps a run under that.
+ * README "First-run notes"). (review 2026-11-01, finding 2) The refresh token is the HttpOnly
+ * cookie (`__Secure-kn_rt`, or `kn_rt` on an http loopback issuer), which the saved state holds
+ * like any cookie, so every context shares
+ * it. `globalTimeout` keeps a run under that; the saved state includes tokens, so `.auth/` is
+ * never committed.
  */
 import { defineConfig, devices } from '@playwright/test';
 

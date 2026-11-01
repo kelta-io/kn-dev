@@ -82,8 +82,11 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
    code; Rust and TS types are generated from it.
 10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths,
-    `kn-files` presign): CODEOWNERS + required human review, never auto-merge. Auto-merge has
-    appeared on security PRs unasked before: check the PR ~10 minutes after creating it.
+    `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `index.html`,
+    `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
+    `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
+    p1/11): CODEOWNERS + required human review, never auto-merge. Auto-merge has appeared on
+    security PRs unasked before: check the PR ~10 minutes after creating it.
 
 ## Pitfalls carried over from the reference
 

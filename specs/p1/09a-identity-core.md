@@ -126,7 +126,13 @@ signer. `specs/p1/README.md` lists 06, 04, 05 (X11).
    provider shares an origin with the shell and, from Phase 4, with module components: any
    script there could drive it with the user's cookie, read its pages and redeem codes with its
    own verifier, and a cookie is no boundary between paths. The same-origin form is for dev and
-   all-in-one installs only; Phase 2 config health flags it.
+   all-in-one installs only; Phase 2 config health flags it. (spec 11 review 2026-11-01, its
+   X17) **The separate issuer origin is same-site with the app origin**: both are hosts of one
+   registrable domain (for example `app.example.com` and `auth.example.com`). The platform SPA
+   keeps its refresh token in a `SameSite=Strict` cookie (spec 09b, `refreshTokenCookie`),
+   which the browser never sends from a cross-site app, so with a cross-site issuer the SPA
+   cannot refresh and its users sign in every hour. Phase 2 config health flags a cross-site
+   issuer base.
 3. **What kn-identity needs from the assertion:** a valid assertion with `aud` = `kn-identity`
    whose `tid` equals the tenant of the URL's `/{slug}` (spec 06 Caller identity contract).
    kn-identity resolves the slug through its own tenant registry, loaded from
@@ -171,11 +177,11 @@ Authorization Server's paths, as today (spike e decision 1).
 | GET | `I/oauth2/jwks` | Public keys only. `Cache-Control: public, max-age=300`. CORS. |
 | GET, POST | `I/oauth2/authorize` | Code flow (below). |
 | GET, POST | `I/login` | The sign-in form and its post. |
-| POST | `I/oauth2/token` | `authorization_code` grant. `Cache-Control: no-store`. CORS. |
+| POST | `I/oauth2/token` | `authorization_code` grant. `Cache-Control: no-store`. CORS; (spec 11 review 2026-11-01, its X16) with `Access-Control-Allow-Credentials: true` for a listed origin, because the SPA's refresh cookie rides on it (spec 09b). |
 | GET, POST | `I/userinfo` | Bearer token in the header, or `access_token` in a POST form body. (review 2026-11-01, finding 25) A token in the query string is ignored: the request is answered like one with no token. CORS. |
 | POST | `I/auth/direct-login` | Test only (below). |
 | GET, POST | `I/claim` | The claim page and its post (below). Not external contract. |
-| POST | `I/claim-links` | Mint a claim link (below). Authenticated. Not external contract. |
+| POST | `I/claim-links` | Mint a claim link (below). Authenticated. Not external contract. (spec 11 review 2026-11-01, its X20) CORS like userinfo, preflight included: the shell's users page mints from the app origin. |
 
 **Discovery** advertises exactly: `issuer` = `I`; `authorization_endpoint`, `token_endpoint`,
 `jwks_uri`, `userinfo_endpoint` (absolute, under `I`); `response_types_supported: [code]`;
@@ -702,14 +708,15 @@ password change, enforces the flag at sign-in. This is a rule for 09b, not a dec
 A platform setting (protected, platform scope only) holding an array of client definitions,
 validated by its JSON Schema and a validator hook (unique ids, at least one redirect URI for the
 `exact` and `origin-tenant-callback` rules, `requirePkce` true for public clients). (review
-2026-11-01, finding 20) The validator also refuses a redirect URI that is not absolute, not
-`https` (`http` only on a loopback host: `localhost`, `127.0.0.1`, `[::1]`), or that holds a
-fragment, userinfo or `*`. Every effective change of the setting writes one `security` line
-(`clients.changed`: the actor, and the client ids added, removed or changed; never a secret).
-Phase 2 config health flags a `localhost` redirect origin in an install whose issuer base is
-not on a loopback host. (spec 09b review 2026-11-01, its findings 5 and 16) The validator also
-caps `accessTokenTtlSeconds` at 3600 for a client with `refreshTokens`, refuses `exact` without
-a `postLogoutRedirectUris` entry, and checks `postLogoutRedirectUris` like `redirectUris`.
+2026-11-01, finding 20) The validator also refuses a redirect URI that is not absolute, not `https`
+(`http` only on a loopback host: `localhost`, `127.0.0.1`, `[::1]`; (spec 11 review 2026-11-01) and
+`*.localhost`, as `KELTA_AUTH_ISSUER_URI` allows, for the UI gate's same-site split topology), or
+that holds a fragment, userinfo or `*`. Every effective change of the setting writes one `security`
+line (`clients.changed`: the actor, and the client ids added, removed or changed; never a secret).
+Phase 2 config health flags a `localhost` redirect origin in an install whose issuer base is not on
+a loopback host. (spec 09b review 2026-11-01, its findings 5 and 16) The validator also caps
+`accessTokenTtlSeconds` at 3600 for a client with `refreshTokens`, refuses `exact` without a
+`postLogoutRedirectUris` entry, and checks `postLogoutRedirectUris` like `redirectUris`.
 
 | Field | Meaning |
 |---|---|
@@ -724,6 +731,7 @@ a `postLogoutRedirectUris` entry, and checks `postLogoutRedirectUris` like `redi
 | `idTokenClaims` | extra ID-token claims beyond the scope's (C12) |
 | `refreshTokens` | (spec 09b review 2026-11-01, its X8 and finding 5) boolean, default `false`: the code grant also returns a refresh token and the client may use the refresh grant (both 09b's). With `true`, `accessTokenTtlSeconds` is at most 3600: a client that can refresh never needs a longer access token, and the cap bounds how long a token revoked during a NATS outage still passes the edge (spec 09b "Revocation reaches the edge"). The 86400 cap stays for clients without refresh |
 | `postLogoutRedirectRule` | (spec 09b review 2026-11-01, its X8 and finding 16) absent (no post-logout redirect), `exact` (equal to one of `postLogoutRedirectUris`, raw string compare), or `redirect-origin` (any path and query on the origin of one of `redirectUris` or `postLogoutRedirectUris`). The URI is absolute `http` or `https` with no userinfo or fragment, and the refusal list of the redirect URI rules (finding 19) applies. 09b's end-session reads it |
+| `refreshTokenCookie` | (spec 11 review 2026-11-01, its X16) boolean, default `false`: the refresh token travels only in an `HttpOnly` cookie, and the client's token requests need an allowed `Origin` (spec 09b Refresh cookie). The validator refuses it without `refreshTokens` and on a confidential client |
 | `postLogoutRedirectUris` | (spec 09b review 2026-11-01, its X8 and finding 16) the URIs of `exact`, or extra origins of `redirect-origin`; `exact` needs at least one. Validated like `redirectUris` |
 
 Seeded default: today's two system clients with today's ids
@@ -737,7 +745,17 @@ required, no consent:
 (spec 10 review 2026-11-01) Both seeded clients have `apiAccess` `true`: they call the API
 today. (spec 09b review 2026-11-01) The SPA gets `refreshTokens: true` and
 `postLogoutRedirectRule: redirect-origin`; the CLI gets neither (today the CLI gets no refresh
-token).
+token). (spec 11 review 2026-11-01, its X16 and X17) The SPA also gets
+`refreshTokenCookie: true` (spec 09b defines the field): its refresh token travels only in an
+`HttpOnly` cookie.
+
+(spec 11 review 2026-11-01, its X4 and finding 8) The shipped seed keeps only today's dev UI
+origin (`http://localhost:5173`, above and in `identity.cors.allowed-origins`). A dev stack or
+test environment adds its own origins in its setup step, never in the seed: kn-dev's compose
+stack writes `http://localhost:8080/auth/callback` to the SPA's `redirectUris` and
+`http://localhost:8080` to `identity.cors.allowed-origins`, and the UI gate's split topology
+writes its app origin (`http://app.localhost:<port>`) the same way. A production install sets
+its own app origin in both.
 
 Refresh lifetimes join in 09b ((spec 09b review 2026-11-01) as the `identity.refresh.*`
 settings, not client fields). A secret for a confidential client is set only with
@@ -884,7 +902,7 @@ password and lockout bounds are chosen so that no allowed value fails ASVS 5.0 L
 | Key | Type, bounds | Default | Scopes | Read by |
 |---|---|---|---|---|
 | `identity.clients` | array of client objects (above) | today's 2 system clients | P, protected | authorize, token, direct login |
-| `identity.cors.allowed-origins` | array of origins | `["http://localhost:5173"]` (spec 04 A.2) | P | discovery, JWKS, token, userinfo |
+| `identity.cors.allowed-origins` | array of origins | `["http://localhost:5173"]` (spec 04 A.2) | P | discovery, JWKS, token, userinfo; (spec 11 review 2026-11-01, its X3, X16 and X20) 09b's revocation and password change, and the claim-link mint. The token and revocation endpoints also require a cookie client's `Origin` to be listed or the issuer's own (spec 09b) |
 | `identity.direct-login.enabled` | boolean | `false` | P, protected (spec 04 Q20) | direct login |
 | `identity.direct-login.client-id` | string, a `clientId` of `identity.clients` | the SPA client's id | P | direct login |
 | `identity.authorize.pending-ttl-seconds` | integer 60–3600 (review 2026-11-01, finding 7) | 1800 (today's anonymous session timeout, `AY:50`) | P | pending requests |
@@ -1062,6 +1080,9 @@ sends it on every `https` response, kn-identity's included.
   check, code redemption and userinfo read it. Spec 06's build PR applies it.
 - **Slice 11 (shell):** the SPA discovers `{issuer base}/{slug}` and uses
   `/{slug}/auth/callback`; no authenticated call during bootstrap (agent guide pitfall).
+  (spec 11 review 2026-11-01) Its users page mints sign-in links on `POST I/claim-links`
+  (CORS above); its token calls send `credentials: 'include'` for the refresh cookie (spec
+  09b); its dev and gate setup steps write their origins (Clients).
 - **kn-acceptance:** `claimUser()` (the p1-06 drafts' fixture) is `POST I/claim-links` then
   `POST I/claim` (`acceptance-drafts/p1-09a/support.ts`). (review 2026-11-01, finding 11) Until
   slice 10 lands, the 09a suites run on the test stack (§6).
@@ -1093,7 +1114,7 @@ sends it on every `https` response, kn-identity's included.
 | R21 | Direct login: `POST /auth/direct-login` JSON `{username, password}`; off → `404`; a missing field → `400` `{"error":"username and password are required"}`; bad credentials → `401` `{"error":"invalid_credentials","error_description":"Authentication failed"}`; success → `200` `{access_token, id_token, token_type "Bearer", expires_in}`, `sub` = the user id, today's access claims with `auth_method` `internal`. | `A/controller/DirectLoginController.java:81-117`, `:138-155`, `:195-201`; `HAR/AuthFlowScenarioTest#directLoginReturnsAccessToken`; kn-acceptance `api/tests/endpoints/auth-pages.spec.ts` |
 | R22 | Direct login is off by default. | `AY:135-136` |
 | R23 | First boot gives the platform admin a way in that the operator controls: a chosen password from `KELTA_BOOTSTRAP_ADMIN_PASSWORD`, or a one-time secret shown once. The value is never logged; the boot output names the account. (review 2026-11-01, finding 2) In 09a the one-time secret is a claim link written once to an operator-named `0600` file, never to the output (C18, P3). | `A/config/BaselineAdminPasswordInitializer.java:65-119`; `HAR/BaselineAdminPasswordScenarioTest#bootLogNamesTheAccountButNotTheValue` |
-| R24 | Discovery, JWKS, token and userinfo answer CORS for the configured origins. | `AY:105-107` |
+| R24 | Discovery, JWKS, token and userinfo answer CORS for the configured origins. (spec 11 review 2026-11-01) Kept; the claim-link mint and 09b's revocation and password change join them, and the token and revocation endpoints add credentials for a listed origin (09b Refresh cookie). | `AY:105-107` |
 | R25 | An unauthenticated authorization request shows the sign-in form; after sign-in it continues to the code redirect. | `A/config/AuthorizationServerConfig.java:117-121`, `:192-237` |
 
 ## 3. Deliberate changes
@@ -1500,7 +1521,7 @@ input (X14).
 | R22, C17 | `identity-startup.sh › direct login is 404 unless both keys are on`; `kn/identity/direct-login.spec.ts › off answers 404` | `kn/platform/`; Kelta Next suite |
 | R23, C18, P3 | (review 2026-11-01, findings 2 and 17) `identity-bootstrap.sh › a run without --claim-link-out provisions the tenant and mints no link`, `› --claim-link-out writes one link to a new 0600 file and nowhere else` (the one-off container runs without `--rm`; neither its own `docker logs` nor its output holds `/claim#` or the token), `› an existing --claim-link-out file is refused`, `› the bootstrap link expires within the bootstrap TTL`, `› the password variable sets a credential and is never printed`, `› a rerun changes nothing`, `› with no effective platform admin a rerun grants again`, `› --reset-admin-credential replaces the credential with a link`; `kn_identity_admin::bootstrap::tests::core_steps_take_the_c10_lock`, `::first_access_runs_in_a_tenant_tx`, `::missing_admin_user_exits_1`, `::inactive_or_portal_admin_exits_1`, `::bootstrap_password_sets_force_change`, `::link_never_reaches_stdout_or_stderr` | `kn-acceptance` `kn/platform/`; kn-identity unit and integration |
 | Q8 | `identity-startup.sh › the direct-login opt-in logs a warning at start`, (review 2026-11-01, finding 24) `› actuator info shows the direct-login keys`; `identity_direct::tests::setting_change_logs_a_security_line`; kn-dev `kn/tests/compose.rs › only_the_test_override_allows_direct_login` | `kn/platform/`; kn-identity unit; kn-dev |
-| R24 | `kn/identity/oidc.spec.ts › CORS answers only the configured origins` ((review 2026-11-01, finding 25) no `Access-Control-Allow-Credentials`; a disallowed origin gets no CORS header at all) | Kelta Next suite |
+| R24 | `kn/identity/oidc.spec.ts › CORS answers only the configured origins` ((review 2026-11-01, finding 25) no `Access-Control-Allow-Credentials`; a disallowed origin gets no CORS header at all; (spec 11 review 2026-11-01) the token endpoint excepted, which sends `Access-Control-Allow-Credentials: true` to a listed origin, 09b's `kn/identity/refresh-cookie.spec.ts`); (spec 11 review 2026-11-01) `kn/identity/claim-links.spec.ts › the mint answers CORS without credentials` (its preflight included) | Kelta Next suite |
 | R25 | `api/oidc.spec.ts › authorization code with PKCE yields signed tokens @contract` (the driver walks form and redirects) | `@contract` |
 | C1 | `api/oidc.spec.ts › discovery names the issuer and its endpoints @contract` (issuer from the environment); `kn/identity/oidc.spec.ts › another tenant has its own issuer`, `› an unknown tenant has no issuer`, `› another tenant's token is refused at userinfo` | `@contract`; Kelta Next suite |
 | C3 | `kn/identity/oidc.spec.ts › sub is the user id in every token` | Kelta Next suite |

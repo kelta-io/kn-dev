@@ -73,7 +73,8 @@ Out of scope, owned elsewhere:
   expiry, its staleness gauge and opt-in fail-closed setting, and no logged query strings on
   kn-identity's routes (X20).
 - **Slice 11:** kn-shell's refresh (cross-tab lock, adopting a token another tab rotated), its
-  sign-out button, and a password-change page (P2).
+  sign-out button, and a password-change page (P2). (spec 11 review 2026-11-01, its X16) This
+  slice builds the refresh cookie the shell relies on (Refresh cookie, C19).
 - **Phase 2:** admin password reset and invites (they end sessions through this slice's revoke
   procedure), PAT revocation markers (`pat.<sha256>` in the same bucket), the password-changed
   email (kn-notify).
@@ -131,7 +132,7 @@ Paths are relative to the tenant issuer `I` (09a C1).
 | Method | Path | Does |
 |---|---|---|
 | POST | `I/oauth2/token` | adds `grant_type=refresh_token` (below). |
-| POST | `I/oauth2/revoke` | RFC 7009 revocation (below). `Cache-Control: no-store`. CORS like the token endpoint. |
+| POST | `I/oauth2/revoke` | RFC 7009 revocation (below). `Cache-Control: no-store`. CORS like the token endpoint ((spec 11 review 2026-11-01) credentials included for a listed origin, Refresh cookie). |
 | GET, POST | `I/connect/logout` | RP-Initiated Logout 1.0 (below). |
 | POST | `I/change-password` | The forced-change form's post (below). Not external contract. |
 | POST | `I/auth/password/change` | Self-service password change with a bearer access token that kn-identity verifies itself, as at userinfo (below). CORS like userinfo. Not external contract. |
@@ -161,7 +162,9 @@ the code (client, redirect URI, PKCE, expiry), in one `TenantTx` of the code's t
    and expiry; for a client with `refreshTokens`, a new refresh token's hash and expiry). The
    tokens' `iat` is the transaction's `now()` (finding 2).
 5. Mark the code redeemed with the grant id in its KV value (09a's compare-and-swap).
-6. Commit. The response adds `refresh_token` for a client with `refreshTokens`.
+6. Commit. The response adds `refresh_token` for a client with `refreshTokens`. (spec 11
+   review 2026-11-01, its X16) For a client with `refreshTokenCookie` it sets the refresh cookie
+   instead and adds `refresh_expires_in` (Refresh cookie below).
 
 Because every path that ends sessions or revokes grants by session or by user takes the same
 lock before its purge, a redemption either commits first, and the revoke then sees its grant,
@@ -180,7 +183,9 @@ its compare-and-swap fails. It rolls back, revokes the grant with that `code_has
    or an unknown client → `401` `invalid_client`; a repeated `client_id` → `400`
    `invalid_request` (R5).
 2. The client has no `refreshTokens` → `400` `unauthorized_client`.
-3. `refresh_token` missing or empty → `400` `invalid_request`.
+3. `refresh_token` missing or empty → `400` `invalid_request`. (spec 11 review 2026-11-01,
+   its X16) For a client with `refreshTokenCookie`, the Refresh cookie checks run here instead,
+   and the presented token is the cookie's.
 4. Find the grant token by the SHA-256 of the presented value, in the request tenant's
    `TenantTx`, without a lock. None → `400` `invalid_grant`, nothing else.
 5. The grant belongs to another client → `400` `invalid_grant`; `security` line
@@ -212,7 +217,9 @@ its compare-and-swap fails. It rolls back, revokes the grant with that `code_has
    `now()`.
 10. `200` with `access_token`, `token_type` `Bearer`, `expires_in`, `refresh_token`, `scope`
     and, when the access token's scope holds `openid`, `id_token`; `Cache-Control: no-store`,
-    `Pragma: no-cache`.
+    `Pragma: no-cache`. (spec 11 review 2026-11-01, its X16) For a client with
+    `refreshTokenCookie`, the new refresh token goes in the cookie and the body has
+    `refresh_expires_in` in place of `refresh_token`.
 
 A tenant that is not routable never reaches step 1: the edge and kn-identity answer `404` for
 its issuer (09a Topology 3), and the tenant sweep has revoked its grants (below). Only `401` and
@@ -230,11 +237,49 @@ is stored (`identity.grant_token.refresh_hash`, read as `Secret<[u8; 32]>`). No 
 a token works exactly once (Q5). (review 2026-11-01, finding 6) A presented refresh token is a
 `Secret<String>` from parsing on (Secrets).
 
+**Refresh cookie** ((spec 11 review 2026-11-01, its X16 and Q11; C19) for a client with
+`refreshTokenCookie`, which is the seeded platform SPA). The refresh token never reaches script:
+kn-identity keeps it in an `HttpOnly` cookie on the tenant issuer's `/oauth2/` path, so an XSS
+on the app origin can take a 1-hour access token but not the refresh family.
+
+- **Name and attributes.** `__Secure-kn_rt`, `HttpOnly`, `Secure`, `SameSite=Strict`,
+  `Path=<path of I>/oauth2/`, no `Domain`, `Max-Age` = the seconds until the token's refresh
+  expiry. On an `http` loopback issuer base (dev and test stacks) the name is `kn_rt` and
+  `Secure` is left out, as 09a's session cookie drops its prefix there (09a C30). One cookie per
+  tenant and browser: a new one replaces the old.
+- **Set** by code redemption (step 6) and by every refresh (step 10), holding the new token. The
+  body has no `refresh_token`; it adds `refresh_expires_in` (seconds until the refresh expiry),
+  so the client knows when its session ends without seeing the token.
+- **Origin.** Every token-endpoint and revocation request of such a client, once client
+  authentication has named it, must carry an `Origin` that is `I`'s own origin or listed in
+  `identity.cors.allowed-origins`; otherwise `400` `invalid_request`, and nothing is read,
+  redeemed or spent. Browsers send `Origin` on every `fetch` `POST`, and `SameSite=Strict` keeps
+  the cookie off cross-site requests, so a page on another site can neither send nor spend it.
+  This is why 09a Topology 2 requires the issuer to be same-site with the app.
+- **Read** by the refresh grant and the revocation endpoint only (the path keeps the browser
+  from sending it anywhere else). At the refresh grant the token comes from the cookie alone: a
+  `refresh_token` parameter, or no cookie, → `400` `invalid_request`, so a refresh token never
+  travels where script reads it. At revocation, no `token` revokes the cookie's grant; a `token`
+  that is an access token works as before; any other `token` → `400` `invalid_request`.
+- **CORS.** The token and revocation endpoints answer a listed origin with
+  `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Credentials: true` and
+  `Vary: Origin`, preflights included. No other kn-identity route sends
+  `Access-Control-Allow-Credentials` (09a R24).
+- **Cleared** (same name and path, `Max-Age=0`) when the refresh grant answers `400`
+  `invalid_grant` (reuse detection included), when a revocation read it, and by end-session
+  under the condition that clears the session cookie (End-session, finding 12). A cookie left
+  behind is dead: end-session revoked its grant (C6), and the next refresh answers
+  `invalid_grant` and clears it.
+- **Not external contract.** A client without the flag keeps the refresh token in the body (R2);
+  the flag is client data (rule 1).
+
 **Revocation endpoint** (`POST I/oauth2/revoke`, form `token`, optional `token_type_hint`):
 
 1. Client authentication as at the token endpoint; a public client sends `client_id`. Missing
    or unknown client → `401` `invalid_client`.
-2. `token` missing → `400` `invalid_request`.
+2. `token` missing → `400` `invalid_request`. (spec 11 review 2026-11-01, its X16) For a client
+   with `refreshTokenCookie`, the Refresh cookie rules apply instead: the `Origin` check, no
+   `token` reads the cookie, and a `token` that is not an access token is refused.
 3. A value of three dot-separated parts is read as an access token: header `typ` `at+jwt` (an
    ID token has none; 09a review decision 1, spec 10 R5), RS256 with a published key, `iss` =
    `I`, expiry ignored; its grant token is found by `jti`. Any other value is read as a refresh
@@ -248,7 +293,8 @@ a token works exactly once (Q5). (review 2026-11-01, finding 6) A presented refr
    different answer would tell a token holder whether its family is live without spending it.
    This deviates from RFC 7009 §2.1 for public clients, on purpose.
 6. Otherwise revoke the whole grant (reason `client-revoke`, under the user lock) → `200`,
-   empty body (Q6).
+   empty body (Q6). (spec 11 review 2026-11-01) A revocation that read the refresh cookie clears
+   it, whatever it answers.
 
 (review 2026-11-01, finding 6) `token` is a `Secret<String>` from parsing on.
 
@@ -282,7 +328,10 @@ Then the effect, in one `TenantTx` of the issuer's tenant:
   `Max-Age=0`) only when it holds an anonymous id or a session of the hint's `sub`. A cookie
   of another user's session is left alone with no `Set-Cookie`: otherwise a cross-site
   top-level `GET` with the attacker's own valid hint would delete the victim's cookie
-  (`SameSite=Lax` honors a `Set-Cookie` on a top-level navigation).
+  (`SameSite=Lax` honors a `Set-Cookie` on a top-level navigation). (spec 11 review 2026-11-01,
+  its X16) Under the same condition it also clears the tenant's refresh cookie (Refresh cookie).
+  End-session lies outside that cookie's path and never reads it; the grants it revokes include
+  the one behind the cookie whenever the browser's SPA sent the hint.
 
 A KV purge or the commit that fails answers `503` with the error page ("Sign-out did not finish.
 Try again."); a retry with the same hint finishes it (Q12). Success: with a
@@ -624,11 +673,13 @@ so 09a's schema and validator already hold them and this slice gives them effect
 |---|---|
 | `refreshTokens` | boolean, default `false`. The code grant also returns a refresh token, and the client may use the refresh grant. (review 2026-11-01, finding 5) With `true`, the validator caps `accessTokenTtlSeconds` at 3600: a client that can refresh never needs a long access token, and the cap bounds how long a token revoked during a NATS outage passes the edge. 09a's 86400 cap stays for clients without refresh. |
 | `postLogoutRedirectRule` | absent (no post-logout redirect), `exact` (equal to one of `postLogoutRedirectUris`), or `redirect-origin` (any path and query on the origin of one of `redirectUris` or `postLogoutRedirectUris`; today's platform rule, R11). Either way the URI is absolute `http` or `https`, with no userinfo and no fragment. (review 2026-11-01, finding 16) Both rules also apply 09a's refusal list for redirect URIs (09a finding 19): an upper-case scheme or host, an explicit default port, a trailing-dot host, a backslash, a percent-encoded `/` or `\`, and a dot segment are refused, never normalized. `exact` compares the raw strings. |
+| `refreshTokenCookie` | (spec 11 review 2026-11-01, its X16) boolean, default `false`; the validator refuses it without `refreshTokens` and on a confidential client. The refresh token travels only in the refresh cookie, and the client's token and revocation requests need an allowed `Origin` (Refresh cookie). |
 | `postLogoutRedirectUris` | the URIs of `exact`, or extra origins of `redirect-origin`. `exact` needs at least one. (review 2026-11-01, finding 16) 09a's `identity.clients` validator checks them like `redirectUris`: absolute, `https` except on a loopback host, no fragment, userinfo or `*`. |
 
-Seeded values: the platform SPA gets `refreshTokens: true` and `postLogoutRedirectRule:
-redirect-origin`; the CLI gets neither (today: no refresh token, `A/config/ConnectedAppRegistrar.java:133-146`).
-kn-identity CI's conformance clients use `refreshTokens: true` and `exact` (Q17).
+Seeded values: the platform SPA gets `refreshTokens: true`, `postLogoutRedirectRule:
+redirect-origin` and (spec 11 review 2026-11-01) `refreshTokenCookie: true`; the CLI gets none
+(today: no refresh token, `A/config/ConnectedAppRegistrar.java:133-146`). kn-identity CI's
+conformance clients use `refreshTokens: true` and `exact` (Q17).
 
 ### Storage
 
@@ -719,7 +770,9 @@ parsing on and appears in no log line, trace attribute, metric label or error:
 - **In transit:** the presented refresh token (`refresh_token` at the token endpoint);
   `/oauth2/revoke`'s `token`; `id_token_hint` (already 09a's); `currentPassword`,
   `newPassword` and `confirmPassword`; the change ticket (`change_request`); the bearer token of
-  `POST I/auth/password/change`.
+  `POST I/auth/password/change`; (spec 11 review 2026-11-01) the refresh cookie's value, in the
+  `Cookie` header of a request and the `Set-Cookie` header of an answer. Neither header of
+  `I/oauth2/token` or `I/oauth2/revoke` is logged or traced.
 
 The bodies and query strings of `I/oauth2/revoke`, `I/connect/logout`, `I/change-password` and
 `I/auth/password/change`, and the refresh grant's body at `I/oauth2/token` (09a already names
@@ -772,7 +825,10 @@ outbox named in an attribute, and spec 05's two outbox alerts for it.
   form, never a `GET` query (today's UI uses `GET`, `UI/context/AuthContext.tsx:765-783`). A
   password-change page calls `POST I/auth/password/change` (P2); (review 2026-11-01, finding
   13) after a change the SPA keeps its grant, but its browser session has ended, so the next
-  authorization request (a new tab's sign-in) asks for the new password.
+  authorization request (a new tab's sign-in) asks for the new password. (spec 11 review
+  2026-11-01, its X16) The SPA is a `refreshTokenCookie` client: its token calls send
+  `credentials: 'include'` and no `refresh_token`, it stores `refresh_expires_in`, and its CSP's
+  `form-action` names the issuer origin for the sign-out form.
 - **Slice 06 / kn-core:** stamp `statusChangedAt` (database `now()`) in every write that changes
   a user's or a tenant's `status`, and return it from `/internal/principals/…`,
   `/internal/tenants` and `/internal/tenants/{id}` (X17). (review 2026-11-01, findings 2 and 21)
@@ -808,7 +864,7 @@ outbox named in an attribute, and spec 05's two outbox alerts for it.
 | # | Rule | Reference |
 |---|---|---|
 | R1 | Discovery lists `refresh_token` in `grant_types_supported`, `revocation_endpoint` = `{issuer}/oauth2/revoke` and `end_session_endpoint` = `{issuer}/connect/logout`. | Spring Authorization Server defaults; `A/config/AuthorizationServerConfig.java:94-96` (OIDC logout on); `UI/context/AuthContext.tsx:771-776` (the UI reads `end_session_endpoint`) |
-| R2 | A public client refreshes with `grant_type=refresh_token`, `client_id` and `refresh_token`, no secret, and gets `200` with a new `access_token`, a new `refresh_token`, an `id_token`, `token_type` `Bearer`, `expires_in` and `Cache-Control: no-store`. The SPA's code redemption returns a `refresh_token`. | `A/config/PublicClientRefreshTokenAuthenticationConverter.java:40-69`; `A/config/PublicClientRefreshTokenAuthenticationProvider.java:58-73`; `A/config/ConnectedAppRegistrar.java:88-89`, `:113-125` (`reuseRefreshTokens(false)`); `UI/context/AuthContext.tsx:403-419`, `:437-446` |
+| R2 | A public client refreshes with `grant_type=refresh_token`, `client_id` and `refresh_token`, no secret, and gets `200` with a new `access_token`, a new `refresh_token`, an `id_token`, `token_type` `Bearer`, `expires_in` and `Cache-Control: no-store`. The SPA's code redemption returns a `refresh_token`. (spec 11 review 2026-11-01) Kept for every client without `refreshTokenCookie`; Kelta Next's platform SPA gets its refresh token as a cookie instead (C19), so the `@contract` cases use a public test client with refresh tokens in the body. | `A/config/PublicClientRefreshTokenAuthenticationConverter.java:40-69`; `A/config/PublicClientRefreshTokenAuthenticationProvider.java:58-73`; `A/config/ConnectedAppRegistrar.java:88-89`, `:113-125` (`reuseRefreshTokens(false)`); `UI/context/AuthContext.tsx:403-419`, `:437-446` |
 | R3 | A refresh token works once: a rotated or unknown one answers `400` `invalid_grant`. | `A/config/ConnectedAppRegistrar.java:123`; spike e §5 |
 | R4 | The client treats only `401` and `400` `invalid_grant` as "the refresh token is dead"; any other answer is transient and keeps the token. | `UI/context/AuthContext.tsx:132-143`, `:426-433` |
 | R5 | A refresh without `client_id` or with an unknown client is `401` `invalid_client`; a repeated `client_id` is `invalid_request`; a client without the refresh grant is refused. | `A/config/PublicClientRefreshTokenAuthenticationConverter.java:40-69`; `A/config/PublicClientRefreshTokenAuthenticationProvider.java:58-73` |
@@ -845,6 +901,7 @@ outbox named in an attribute, and spec 05's two outbox alerts for it.
 | C16 | A forced change continues the authorization request: after it the user is signed in and the client gets its code. Today it redirects to `/login?passwordChanged` and the user signs in again (`A/controller/ForcePasswordChangeController.java:180-181`). The form is bound to the sign-in by a single-use ticket instead of the HTTP session. | yes | The user just proved the old and set a new password; a second sign-in adds nothing (Q10) |
 | C17 | Direct login on a flagged credential answers `403` `credentials_expired` without `force_change_url` (today `A/controller/DirectLoginController.java:103-111`): the change form exists only inside a browser sign-in. | yes | No such URL exists outside a sign-in |
 | C18 | kn-identity enqueues its markers on the shared outbox in its own `TenantTx`; core's relay publishes them. (review 2026-11-01, finding 4: Q4 reversed) kn-identity enqueues its markers on its own outbox in schema `identity`, in the revoking `TenantTx`, and its own relay, built on `kn-outbox`, publishes them; a revocation-bucket failure stalls only that relay. | no | Spec 05 Q4 (Q4, O2) |
+| C19 | (spec 11 review 2026-11-01, its X16 and Q11) **The platform SPA's refresh token is an `HttpOnly` cookie.** For a client with `refreshTokenCookie`, code redemption and refresh set `__Secure-kn_rt` (`SameSite=Strict`, the issuer's `/oauth2/` path) and leave `refresh_token` out of the body; refresh and revocation read it after an `Origin` check; `invalid_grant`, a revocation and end-session clear it (Refresh cookie). Today the UI keeps the refresh token in `localStorage` (spec 11 R10, C23). | the platform SPA only: its token answers carry `refresh_expires_in` and no `refresh_token`; other clients keep the body token (R2) | A script on the app origin (an XSS, a compromised dependency, later module UI) can take a 1-hour access token, not a refresh family that lives up to 90 days (spec 11 Q11) |
 
 ## 4. Not ported
 
@@ -1197,6 +1254,10 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
   they leave quarantine and may be tagged `@contract`, since both stacks then pass them.
 - Two untagged sign-out cases that pin today's UI (R8, R11). They stay reference cases.
 
+(spec 11 review 2026-11-01) On Kelta Next the seeded platform SPA is a cookie client (C19), so
+the `@contract` refresh and end-session cases, the drafts' and `identity/`'s, run there with a
+public test client that keeps refresh tokens in the body (the drafts' README, Fixtures).
+
 | Rule | Test | Where |
 |---|---|---|
 | R1 | `api/oidc-sessions.spec.ts › discovery advertises refresh, revocation and end-session @contract` | `kn-acceptance` `@contract` |
@@ -1231,6 +1292,7 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
 | C16 | `kn/identity/password-change.spec.ts › a flagged credential must be changed at sign-in, then continues to the client`, (finding 9) `› a wrong current password on the change form counts toward lockout`; `identity_password::forced::tests::ticket_is_single_use`, `::ticket_is_bound_to_the_browser`, `::expired_ticket_restarts_the_request`, (finding 14) `::guard_miss_rerenders_and_counts_nothing`; (finding 15) `identity_pages::tests::change_form_allows_the_client_origin` | Kelta Next suite; kn-identity unit |
 | C17 | `kn/platform/identity-sessions.sh › a flagged credential gets credentials_expired at direct login`; (finding 9, Q18) `identity_password::change::it::direct_login_grant_is_revoked` | `kn/platform/`; kn-identity integration |
 | C18 | `identity_revocation::it::markers_are_enqueued_in_the_revoking_tx`; `kn::tests::identity_markers_are_relayed` (all-in-one); (finding 4) `kn_outbox::it::queue_tables_in_another_schema`, `identity_outbox::it::bucket_failure_stalls_only_the_identity_relay` (core's relay keeps publishing) | kn-identity integration; kn-dev `kn`; kn-sdk-rust integration |
+| C19 | (spec 11 review 2026-11-01) `kn/identity/refresh-cookie.spec.ts › code redemption sets the cookie and leaves the token out of the body`, `› a refresh reads the cookie and rotates it`, `› a refresh token in the body is refused`, `› a request from an unlisted origin is refused and spends nothing`, `› only a listed origin gets CORS with credentials`, `› reuse clears the cookie`, `› revocation reads the cookie and clears it`, `› end-session clears the cookie`; `identity_cookie::tests::name_and_attributes` (`__Secure-` and `Secure` on https, `kn_rt` without `Secure` on an http loopback issuer, `Path`, `Max-Age`), `::cleared_on_every_invalid_grant`, `::end_session_clears_it_only_with_the_session_cookie`, `identity_settings::tests::cookie_flag_needs_refresh_tokens_and_a_public_client`, `identity_secrets::tests::refresh_cookie_is_not_logged` | Kelta Next suite; kn-identity unit |
 | User lock and code redemption (findings 1, 10) | `kn/identity/sign-out.spec.ts › a code issued before end-session is refused after it`; `kn/identity/password-change.spec.ts › a code issued in another browser before the change is refused after it`; `identity_oidc::it::code_from_an_ended_session_is_invalid_grant` (end-session, self-service change, forced change, deactivation), `::redemption_racing_sign_out_leaves_no_live_grant` (a barrier between the two transactions), `::concurrent_redemptions_one_wins_then_both_end`; `trybuild` `identity_store::ui::revoke_needs_a_user_lock` | Kelta Next suite; kn-identity integration and compile-fail |
 | The `statusChangedAt` rule (findings 2, 21) | `identity_oidc::tests::session_older_than_status_change_gets_no_code`; `identity_userinfo::it::grant_older_than_status_change_is_401`; `identity_password::change::tests::grant_older_than_status_change_is_401`; `identity_sweeps::it::active_branch_skips_the_listing_for_an_old_change`; spec 10 `::token_issued_before_status_change_is_401` (X20); spec 06's trigger tests (X17) | kn-identity unit and integration; kn-edge; kn-core |
 | Secrets (finding 6) | `identity_secrets::tests::new_route_bodies_are_not_logged` (a capture layer over one request to each route, with marker values); `identity_store::tests::passwords_and_ticket_have_no_serialize` | kn-identity unit |
@@ -1245,7 +1307,9 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
 
 - `kn-protocol/openapi/identity/oidc.yaml` (external, 09a's): the refresh grant, its errors and
   `temporarily_unavailable`; `POST /oauth2/revoke`; `GET`/`POST /connect/logout`; the discovery
-  additions.
+  additions. (spec 11 review 2026-11-01) The refresh cookie (C19): `refresh_expires_in` in the
+  token answer, the cookie on the token and revocation endpoints, and their `Origin` rule. Not
+  external contract: the answer without the flag is unchanged.
 - `kn-protocol/openapi/identity/account.yaml` (new): `POST I/auth/password/change` (JSON:API
   document and error envelope).
 - `kn-protocol/schemas/revocation/marker.schema.json` (new) and the key grammar of
@@ -1254,10 +1318,11 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
   kn-sdk-rust is generated from it.
 - The internal AsyncAPI document (spec 05): the `kv` family subject
   `$KV.KN_REVOCATIONS.j.<jti>` with its `Nats-TTL` header.
-- `kn-protocol/schemas/identity/clients.schema.json`: `refreshTokens`,
-  `postLogoutRedirectRule`, `postLogoutRedirectUris`. (review 2026-11-01, finding 23) Written by
-  09a's build, with the 3600 s cap for a client with `refreshTokens` (finding 5) and the
-  post-logout URI checks (finding 16).
+- `kn-protocol/schemas/identity/clients.schema.json`: `refreshTokens`, `postLogoutRedirectRule`,
+  `postLogoutRedirectUris`; (spec 11 review 2026-11-01) and `refreshTokenCookie` (C19), with the
+  platform SPA's seeded `true`. (review 2026-11-01, finding 23) Written by 09a's build, with the
+  3600 s cap for a client with `refreshTokens` (finding 5) and the post-logout URI checks (finding
+  16).
 - `kn-protocol/packages/identity/platform/setting-definitions.json`: the three new keys;
   (review 2026-11-01) the `identity.outbox.relay.*` keys (finding 4), and the validator hook that
   refuses a tenant lifetime above the platform's (finding 19).
@@ -1275,7 +1340,8 @@ other test runs on Kelta Next only: on 09a's test stack once 09b lands, and the 
 ## 8. Docs to update
 
 - kn-identity `CLAUDE.md` and `.claude/docs/`: `refresh.md` (grants, rotation, reuse, the
-  user check), `sessions.md` (two lifetimes, idle and touch, ending), `revocation.md` (the revoke
+  user check; (spec 11 review 2026-11-01) the refresh cookie, its `Origin` rule and when it is
+  cleared), `sessions.md` (two lifetimes, idle and touch, ending), `revocation.md` (the revoke
   procedure, markers, the bound, the sweeps), `passwords.md` (self-service and forced change,
   `force_change`), `asvs.json` (the §6 rows; P1, P3), `conformance.md` (the
   RP-Initiated Logout plan).

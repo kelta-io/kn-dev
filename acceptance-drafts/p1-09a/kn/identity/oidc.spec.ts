@@ -338,9 +338,14 @@ test.describe('tokens and userinfo', () => {
     const redirectUri = need(optional('OIDC_SPA_REDIRECT_URI'), WAITS.spa);
     const browser = await Browser.open(playwright);
     try {
-      // R17, C12: the SPA client's idTokenClaims list
-      const { idToken } = await signIn(browser, { clientId, redirectUri, scope: 'openid' });
-      const claims = decodeJwt(idToken).claims;
+      // R17, C12: the SPA client's idTokenClaims list. (spec 11 review 2026-11-01) Once 09b lands
+      // the SPA is a refresh-cookie client, whose token requests need a listed Origin, as a
+      // browser's fetch sends (spec 09b Refresh cookie); the header changes nothing before that.
+      const flow = await codeFlow(browser, { clientId, redirectUri, scope: 'openid' });
+      const origin = optional('OIDC_SPA_ORIGIN') ?? new URL(redirectUri).origin;
+      const response = await redeem(browser.request, flow, {}, browser.issuer, { Origin: origin });
+      expect(response.status, response.text.slice(0, 300)).toBe(200);
+      const claims = decodeJwt(String(response.json.id_token)).claims;
       for (const name of ['email', 'name', 'preferred_username', 'tenant_id', 'profile_id', 'user_type', 'profile_name']) {
         expect(claims, name).toHaveProperty(name);
       }

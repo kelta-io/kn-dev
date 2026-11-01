@@ -11,6 +11,12 @@ shared `@contract` cases were added (the CLI gets no refresh token; revocation w
 authentication is `401`); and the Kelta Next suites gained the cases of findings 1, 9, 11, 12, 13
 and 15 (see the spec §6 rows).
 
+The spec 11 review (2026-11-01, spec 11 X16) made the platform SPA a `refreshTokenCookie`
+client on Kelta Next: its refresh token is an `HttpOnly` cookie, never in a token answer's body
+(spec "Refresh cookie", C19). So on Kelta Next the refresh and end-session cases use a public
+test client with refresh tokens in the body (`OIDC_REFRESH_*`), and the new
+`kn/identity/refresh-cookie.spec.ts` covers the SPA itself (`OIDC_SPA_*`).
+
 **None of these has run yet.**
 
 ## Where each file goes
@@ -23,6 +29,7 @@ and 15 (see the spec §6 rows).
 | `kn/identity/sign-out.spec.ts` | `kn/identity/` | Kelta Next suite | R10, R12, C5–C8, C12, user lock and code redemption |
 | `kn/identity/revocation.spec.ts` | `kn/identity/` | Kelta Next suite | C9, C10 |
 | `kn/identity/password-change.spec.ts` | `kn/identity/` | Kelta Next suite | R13, R14, C15, C16, user lock and code redemption |
+| `kn/identity/refresh-cookie.spec.ts` | `kn/identity/` | Kelta Next suite (spec 11 review 2026-11-01) | C19 |
 | `kn/platform/identity-sessions.sh` | `kn/platform/` | Kelta Next suite; bash + compose + psql + curl, sources P1.02's [`lib.sh`](../p1-02/lib.sh) | R14, C17 |
 
 Rules covered elsewhere: R4, C2, C3, C11, C14, C18 and the unit halves of the rows above
@@ -59,8 +66,9 @@ neither copy nor contradict them:
     a row, each time on a fresh stack.
   - On Kelta Next once 09b lands, on P1.09a's test stack; at the Phase 1 gate through slice
     10's edge.
-  - Every case needs the platform SPA client (`OIDC_SPA_CLIENT_ID`, `OIDC_SPA_REDIRECT_URI`):
-    the client with refresh tokens and a post-logout rule on both stacks. It skips without it.
+  - Every case needs a public client with refresh tokens in the body and a post-logout rule:
+    the platform SPA on today's Kelta (`OIDC_SPA_*`), a test client on Kelta Next
+    (`OIDC_REFRESH_*`, Fixtures). It skips without it.
 - **`kn/identity/*.spec.ts`**: when slice 09b lands, on P1.09a's test stack (its spec §6) until
   slice 10 lands, then on the real edge. The test edge has no revocation view, so every check
   that a revoked access token is refused **at the edge** runs only when `KN_SLICES` includes
@@ -69,7 +77,8 @@ neither copy nor contradict them:
 
   | Needs | Cases |
   |---|---|
-  | `OIDC_SPA_CLIENT_ID`, `OIDC_SPA_REDIRECT_URI` | every refresh, end-session, revocation and self-service change case |
+  | `OIDC_REFRESH_CLIENT_ID`, `OIDC_REFRESH_REDIRECT_URI` (on Kelta Next; `OIDC_SPA_*` stand in on today's Kelta) | every refresh, end-session, revocation and self-service change case |
+  | `OIDC_SPA_CLIENT_ID`, `OIDC_SPA_REDIRECT_URI` (and `OIDC_SPA_ORIGIN` when the callback's origin is not listed) | every `refresh-cookie.spec.ts` case |
   | slice 10 and `API_BASE_URL` | `end-session refuses the session's access tokens at the edge`; the edge part of the others |
   | `API_BASE_URL`, `API_TOKEN`, `ALLOW_MUTATION=1` | deactivation and reactivation; `end-session with another user's hint keeps this browser's session`; every self-service change case but `the call needs a signed-in user` |
   | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION=1` | `a tenant that leaves ACTIVE loses every grant` |
@@ -89,10 +98,21 @@ Output:
 
 ## Fixtures
 
-- **The SPA client.** `OIDC_SPA_CLIENT_ID` is the platform SPA client: refresh tokens on, the
-  `redirect-origin` post-logout rule (spec "Clients"). `OIDC_SPA_REDIRECT_URI` is a callback it
-  accepts for the `OIDC_ISSUER` tenant. The post-logout URI defaults to that origin plus
-  `/?logged_out=true` (today's UI shape); `OIDC_POST_LOGOUT_REDIRECT_URI` overrides it.
+- **The refresh client.** The refresh, end-session and revocation cases use a public client
+  with refresh tokens in the body and the `redirect-origin` post-logout rule (spec "Clients"):
+  `OIDC_REFRESH_CLIENT_ID` and `OIDC_REFRESH_REDIRECT_URI` (a callback it accepts for the
+  `OIDC_ISSUER` tenant), else `OIDC_SPA_*`. On today's Kelta the platform SPA is such a client.
+  (spec 11 review 2026-11-01) On Kelta Next it is a cookie client, so the stack's setup adds a
+  test client to `identity.clients` (`type` `public`, `refreshTokens: true`,
+  `refreshTokenCookie: false`, the SPA's redirect rule and URIs, `postLogoutRedirectRule:
+  redirect-origin`) and `OIDC_REFRESH_*` name it. The post-logout URI defaults to the callback's
+  origin plus `/?logged_out=true` (today's UI shape); `OIDC_POST_LOGOUT_REDIRECT_URI` overrides
+  it.
+- **The SPA client.** `OIDC_SPA_CLIENT_ID` and `OIDC_SPA_REDIRECT_URI` name the platform SPA, as
+  in P1.09a. (spec 11 review 2026-11-01) On Kelta Next it has `refreshTokenCookie: true`;
+  `refresh-cookie.spec.ts` sends `OIDC_SPA_ORIGIN` (default: the callback's origin), which must
+  be listed in `identity.cors.allowed-origins`, as `Origin`. The cookie is `__Secure-kn_rt` on
+  an https issuer and `kn_rt` on an http loopback one (spec "Refresh cookie").
 - **The CLI client.** `OIDC_CLIENT_ID` (P1.09a) is the client without refresh tokens and without
   a post-logout rule; the negative cases use it as "another client".
 - **Accounts.** Contract cases sign in as `OIDC_USERNAME` and only end their own grants and
@@ -126,7 +146,7 @@ Output:
   `api/README.md`'s `@contract` table with its nine cases.
 - kn-acceptance's `ui/tests/auth/logout.spec.ts` keeps covering the SPA's own sign-out journey on
   today's Kelta; its Kelta Next run is the Phase 1 gate's (spec §8).
-- `kn/identity/` gets the four Kelta Next specs; `kn/platform/identity-sessions.sh` sources
+- `kn/identity/` gets the five Kelta Next specs; `kn/platform/identity-sessions.sh` sources
   `lib.sh` from its own folder there (set `KN_PLATFORM_LIB`, or change the default when
   landing).
 
@@ -148,6 +168,7 @@ npx playwright test api/oidc-sessions.spec.ts
 ```bash
 # P1.09a's variables and stack (its README), plus:
 export OIDC_SPA_CLIENT_ID=<SPA client id> OIDC_SPA_REDIRECT_URI=<SPA callback for the tenant>
+export OIDC_REFRESH_CLIENT_ID=<body-refresh test client id> OIDC_REFRESH_REDIRECT_URI=<its callback for the tenant>
 export API_BASE_URL=http://<edge>/<slug> API_TOKEN=<tenant admin token>
 export PLATFORM_BASE_URL=http://<edge>/<platform admin's slug> PLATFORM_TOKEN=<platform admin token>
 export KN_SLICES=01,02,03,04,05,06,07,08,09a,09b      # add 10 once it lands; unset at the gate
@@ -178,6 +199,9 @@ Run each once per topology: split and all-in-one (`kn`).
 - `end-session signs the browser out and returns to the client` needs today's SPA client to
   accept the default post-logout URI (its origin plus `/?logged_out=true`). If the stack's SPA
   runs on another origin, set `OIDC_POST_LOGOUT_REDIRECT_URI`.
+- (spec 11 review 2026-11-01) kn-acceptance's `identity/` `Refresh-token rotation` `@contract`
+  cases read refresh tokens from the body. On Kelta Next run them with the refresh test client
+  (Fixtures), not the SPA, whose refresh token is a cookie there.
 - The edge checks poll every 100 ms up to `REVOCATION_BOUND_MS` (default 1500: the 1 s bound plus
   the poll and one request). A failure there with a `revocation-ms` close to the bound is the
   bound, not a flake: report it against slice 10 and kn-identity's relay path.

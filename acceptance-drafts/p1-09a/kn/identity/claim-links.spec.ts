@@ -25,6 +25,7 @@ import {
   formWith,
   inChromium,
   isRecord,
+  issuerOf,
   mintClaimLink,
   need,
   newPassword,
@@ -187,6 +188,34 @@ test('a link of another tenant is refused', async ({ playwright, request }) => {
   }
   // the link still works where it belongs
   expect((await redeem(playwright, url.toString())).page.status).toBe(200);
+});
+
+test('the mint answers CORS without credentials', async ({ request }) => {
+  // (spec 11 review 2026-11-01, its X20) The shell's users page mints from the app origin, which
+  // differs from the issuer's in production: a preflight, then the POST with a bearer token.
+  const origin = need(optional('CORS_ALLOWED_ORIGIN'), WAITS.cors);
+  const api = admin as ApiClient;
+  const issuer = issuerOf(api);
+  const preflight = await request.fetch(reach(`${issuer}/claim-links`, issuer), {
+    method: 'OPTIONS',
+    headers: {
+      Origin: origin,
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'authorization, content-type',
+    },
+    failOnStatusCode: false,
+    maxRedirects: 0,
+  });
+  expect(preflight.status()).toBeLessThan(300);
+  expect(preflight.headers()['access-control-allow-origin']).toBe(origin);
+  expect((preflight.headers()['access-control-allow-headers'] ?? '').toLowerCase()).toContain('authorization');
+  expect(preflight.headers()['access-control-allow-credentials']).toBeUndefined();
+
+  const user = await newUser(request);
+  const minted = await mintClaimLink(request, api, user.id, undefined, { Origin: origin });
+  expect(minted.status, JSON.stringify(minted.body)).toBe(201);
+  expect(minted.headers['access-control-allow-origin']).toBe(origin);
+  expect(minted.headers['access-control-allow-credentials']).toBeUndefined();
 });
 
 test('a tenant admin cannot mint for another tenant', async ({ request }) => {
