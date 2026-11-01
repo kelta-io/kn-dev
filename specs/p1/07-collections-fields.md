@@ -1,13 +1,14 @@
 # P1.07 — Collections, fields (basic types), relationships, DDL + reconcile, wizard API
 
-> **Status:** 🔵 Building — the route mount remains (2026-11-01). Built and merged:
-> kelta-io/kn-sdk-rust#10 `v0.8.0` (the DDL session), kelta-io/kn-core#10 `v0.8.0` (everything
-> but the routes) and #12 (`_define` answers every error at once), kelta-io/kn-protocol#8,
-> kelta-io/kn-acceptance#14, and kn-dev (this spec's build PR: `kn` on kn-core `v0.10.0`, the
-> first release with both #12 and core-authz, and kn-sdk-rust `v0.8.1`). Remaining: mounting
-> `POST /api/collections/_define` and `GET /api/collections/{name}/schema` behind core-authz's
-> caller check, in their own security-path PR. §9 "As built" lists what differs from the text,
-> marked "(build 2026-11-01)".
+> **Status:** ✅ Built (2026-11-01). Merged: kelta-io/kn-sdk-rust#10 `v0.8.0` (the DDL session),
+> kelta-io/kn-core#10 `v0.8.0` (the slice body), #12 (`_define` answers every error at once) and
+> #14 `v0.11.0` (the routes behind core-authz's caller check; security path, reviewed by Craig),
+> kelta-io/kn-protocol#8, kelta-io/kn-acceptance#14, and kn-dev (`kn` on kn-core `v0.10.0`; it
+> moves to `v0.11.0` with kn-identity's next release, which pins the same kn-core). Moved to slice
+> 08: the `displayFieldId` relationship pointer (C22), the error envelope's `meta.requestId`, and
+> replacing `_define`'s interim permission check with the `collections` collection's
+> `writePermission` data. §9 "As built" lists what differs from the text, marked "(build
+> 2026-11-01)".
 > Spec reviewed 2026-11-01 by the main Claude session under Craig's delegation
 > ("use your best judgement"): every §5 recommendation accepted as written, the product
 > decisions Q1–Q3 included. The spec 03 parts of Q5, Q6, Q8 and Q9 (effect and delete hooks,
@@ -589,11 +590,12 @@ What was built:
   needs `KN_ASSERTION_PUBLIC_KEYS`: compose sets a dev public key until slice 10's edge derives
   it.
 
-Remaining: the routes. `POST /api/collections/_define` and `GET /api/collections/{name}/schema`
-mount behind core-authz's `Authenticator` (and the `CUSTOMIZE_APPLICATION` check) in their own
-security-path PR on kn-core `v0.10.0` or later; until then they exist as `core_metadata::define::define`
-and `core_metadata::collection_schema::schema`. The router also maps the `SCHEMA_BUSY` answer's
-`Retry-After` and the C22 pointer (below).
+- kn-core #14 (`v0.11.0`, security path, reviewed by Craig): `POST /api/collections/_define`
+  and `GET /api/collections/{name}/schema` behind core-authz's `Authenticator`; the router maps
+  `SCHEMA_BUSY`'s `Retry-After` and keeps a `409`'s `meta`; `core_metadata::resource` renders a
+  record as a JSON:API resource (spec 08 R7).
+- kn-dev: `kn` stays on kn-core `v0.10.0` until kn-identity pins `v0.11.0` (one kn-core in the
+  binary); then both move together.
 
 Where the build differs from the text above:
 
@@ -655,3 +657,19 @@ Where the build differs from the text above:
     `object_names_are_bounded` is kn-db's (`names::bounded`).
 11. **No `step` schema existed** for migrate report lines in kn-protocol: the reconcile line has
     its own schema, `reconcile-report-line.v1.schema.json`.
+12. **Interim permission check** (#14). `_define` requires `CUSTOMIZE_APPLICATION` or
+    `MODIFY_ALL_DATA`, checked before the body is parsed; the schema read needs only a signed-in
+    caller. Slice 08 replaces the constant pair with the `collections` collection's
+    `writePermission` data.
+13. **`core_metadata::resource`** (#14): a record → JSON:API resource renderer following spec 08
+    R7; `_define`'s answer is built with it.
+14. **Reserved names** (#14). A route under a kernel collection's own path segment
+    (`/api/collections/_define`) does not reserve a name, or the startup check would refuse the
+    `collections` collection itself. The reserved-name test had matched no route since the
+    `/{slug}` prefix; it is fixed.
+15. **Field error codes** (#14). A field error's `code` is its constraint (`unique`, `reserved`,
+    `COLUMN_NAME_CONFLICT`, …) with title `Validation Error`, as spec 03 R10 and the kn-acceptance
+    suites expect; this also changes slice 06's routes, which answered `VALIDATION_FAILED` with the
+    constraint in `meta.constraint`.
+16. **The `displayFieldId` relationship pointer (C22) moves to slice 08**: only the generic
+    record router reaches `/data/relationships/displayFieldId`.

@@ -38,7 +38,7 @@
   notes: |
     Collection delete cascades field history, list views and record versions (CollectionDeletionScenarioTest).
     `GET /api/collections/{name}/schema` serves the per-collection schema (also used by MCP get_collection_schema).
-    Slice p1/07 building 2026-11-01 (kn-core v0.8.0; the routes mount in their own core-authz PR): a user collection's rules are `collections` hooks on spec 03's write pipeline (name rules, reserved names from the router, platform-set `path` and `currentVersion`, immutable name, `displayFieldId`), its table is created and dropped in the write's own `TenantTx` (`core_storage`, kn-db's DDL session), deletes need `?force=true` with records and are refused while referenced (`COLLECTION_REFERENCED`), and `GET /api/collections/{name}/schema` keeps today's shape (`core_metadata::collection_schema`). kn-core `collections::it` covers spec p1/07 §6's internal rules; kn-acceptance `kn/api/tests/collections.spec.ts` and `collection-schema.spec.ts` run when slices 06, 08, 09a and 10 land, so the row stays open until they pass.
+    Slice p1/07 built 2026-11-01 (kn-core v0.8.0; routes mounted by kn-core#14, v0.11.0): a user collection's rules are `collections` hooks on spec 03's write pipeline (name rules, reserved names from the router, platform-set `path` and `currentVersion`, immutable name, `displayFieldId`), its table is created and dropped in the write's own `TenantTx` (`core_storage`, kn-db's DDL session), deletes need `?force=true` with records and are refused while referenced (`COLLECTION_REFERENCED`), and `GET /api/collections/{name}/schema` keeps today's shape (`core_metadata::collection_schema`). kn-core `collections::it` covers spec p1/07 §6's internal rules; kn-acceptance `kn/api/tests/collections.spec.ts` and `collection-schema.spec.ts` run when slices 06, 08, 09a and 10 land, so the row stays open until they pass.
 
 - id: core.metadata.collection-wizard
   name: "New-collection wizard"
@@ -55,7 +55,7 @@
   tests:
     - "e2e:admin/collections/collection-wizard.spec.ts › *"
   notes: |
-    Slice p1/07 building 2026-11-01 (kn-core v0.8.0, #12): the API half is `POST /api/collections/_define`, a collection, its fields and its table in one transaction, every error answered at once on its pointer (`core_metadata::define`); the route mounts in its own core-authz PR. The wizard page is slice 11's. kn-acceptance `kn/api/tests/collection-wizard.spec.ts` runs when slices 06, 08, 09a and 10 land, so the row stays open until it passes.
+    Slice p1/07 built 2026-11-01 (kn-core v0.8.0, #12): the API half is `POST /api/collections/_define`, a collection, its fields and its table in one transaction, every error answered at once on its pointer (`core_metadata::define`); the route is mounted by kn-core#14 (v0.11.0). The wizard page is slice 11's. kn-acceptance `kn/api/tests/collection-wizard.spec.ts` runs when slices 06, 08, 09a and 10 land, so the row stays open until it passes.
 
 - id: core.metadata.fields
   name: "Fields: add, edit, remove"
@@ -79,7 +79,7 @@
   notes: |
     finding: CLAUDE.md lists `kelta.config.field.changed`, but field changes publish on `kelta.config.collection.changed` (FieldConfigEventPublisher); the doc row is stale.
     Fields are served as a child resource of collections (`/api/collections/{id}/fields`) and as the `fields` system collection.
-    Slice p1/07 building 2026-11-01 (kn-core v0.8.0): `fields` hooks (name and type rules with aliases stored canonical, the stored `columnName`, column clashes `COLUMN_NAME_CONFLICT`, immutable name, type and target, derived reference attributes, `uniqueConstraint` builds or drops its index, deleting values needs `?force=true`, audit fields refuse API writes); each field is a column added or dropped in the write's `TenantTx`. Fields are written at `/api/fields` with `collectionId` (no child route in Phase 1). kn-acceptance `kn/api/tests/fields.spec.ts` runs when slices 06, 08, 09a and 10 land, so the row stays open until it passes.
+    Slice p1/07 built 2026-11-01 (kn-core v0.8.0): `fields` hooks (name and type rules with aliases stored canonical, the stored `columnName`, column clashes `COLUMN_NAME_CONFLICT`, immutable name, type and target, derived reference attributes, `uniqueConstraint` builds or drops its index, deleting values needs `?force=true`, audit fields refuse API writes); each field is a column added or dropped in the write's `TenantTx`. Fields are written at `/api/fields` with `collectionId` (no child route in Phase 1). kn-acceptance `kn/api/tests/fields.spec.ts` runs when slices 06, 08, 09a and 10 land, so the row stays open until it passes.
 
 - id: core.metadata.field-types
   name: "Field type catalog and the basic types"
@@ -188,7 +188,7 @@
     - "router-golden:child_delete_referenced"
   notes: |
     LOOKUP = FK ON DELETE SET NULL; MASTER_DETAIL = FK CASCADE; REFERENCED_RECORD error on a blocked delete.
-    Slice p1/07 building 2026-11-01 (kn-core v0.8.0): a reference column has a composite key `(tenant_id, column)` to the target's `UNIQUE (tenant_id, id)` (`LOOKUP` `ON DELETE SET NULL (column)`, `MASTER_DETAIL` `CASCADE`) and an index; a target is a user collection or a system collection's `public` table, never `tenants`. The `@contract` cases (kn-acceptance `api/tests/user-collection-storage.spec.ts`, R14, R16, R17) pass on today's Kelta and run on Kelta Next when slice 08 lands, so the row stays open until they pass there.
+    Slice p1/07 built 2026-11-01 (kn-core v0.8.0): a reference column has a composite key `(tenant_id, column)` to the target's `UNIQUE (tenant_id, id)` (`LOOKUP` `ON DELETE SET NULL (column)`, `MASTER_DETAIL` `CASCADE`) and an index; a target is a user collection or a system collection's `public` table, never `tenants`. The `@contract` cases (kn-acceptance `api/tests/user-collection-storage.spec.ts`, R14, R16, R17) pass on today's Kelta and run on Kelta Next when slice 08 lands, so the row stays open until they pass there.
 
 - id: core.metadata.picklists
   name: "Picklists: global and field-scoped values, dependencies"
@@ -421,7 +421,7 @@
     - "harness:GeoCaptureScenarioTest#captureGeoFlipAndStampRoundTrips"
   notes: |
     `kelta_migrations` holds SchemaMigrationEngine's per-collection DDL history. Collection DDL runs in the migrate Job (SchemaBootstrapRunner, ArgoCD PreSync), not at pod start; runtime-created collections get their table via `collection.changed`.
-    Slice p1/07 building 2026-11-01 (kn-sdk-rust v0.8.0, kn-core v0.8.0): DDL runs only in kn-db's DDL session (closed `DdlOp` set, per-tenant lock, `metadata.ddl.lock-timeout-ms`, `503 SCHEMA_BUSY`), in the definition write's own `TenantTx`, on the writing pod only; other pods reread definitions from the `ConfigChanged`. `migrate`'s `reconcile-collection-tables` creates what is missing, reports orphans and fails a tenant on a mismatch, with JSON report lines. Not ported: `kelta_migrations` (write-only DDL log; spec p1/07 §4). kn-acceptance `kn/platform/user-tables.sh` and `reconcile.sh` run when slices 08, 09a and 10 land, so the row stays open until they pass.
+    Slice p1/07 built 2026-11-01 (kn-sdk-rust v0.8.0, kn-core v0.8.0): DDL runs only in kn-db's DDL session (closed `DdlOp` set, per-tenant lock, `metadata.ddl.lock-timeout-ms`, `503 SCHEMA_BUSY`), in the definition write's own `TenantTx`, on the writing pod only; other pods reread definitions from the `ConfigChanged`. `migrate`'s `reconcile-collection-tables` creates what is missing, reports orphans and fails a tenant on a mismatch, with JSON report lines. Not ported: `kelta_migrations` (write-only DDL log; spec p1/07 §4). kn-acceptance `kn/platform/user-tables.sh` and `reconcile.sh` run when slices 08, 09a and 10 land, so the row stays open until they pass.
 
 - id: core.storage.migrate-job
   name: "Migrate job: one-shot schema writer + post-migrate steps"
