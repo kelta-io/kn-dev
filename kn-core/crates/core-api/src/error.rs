@@ -2,6 +2,8 @@
 //! comes from [`WORDING`], one table keyed by code with today's text: the seed of the Phase 2
 //! `error-messages` catalog.
 
+use std::collections::BTreeSet;
+
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use core_metadata::{FieldError, WriteError};
@@ -22,6 +24,10 @@ pub const WORDING: &[(&str, &str)] = &[
         "Request body is missing or could not be parsed as JSON",
     ),
     ("INVALID_PAYLOAD.not_object", "Request body must be a JSON object"),
+    (
+        "INVALID_PAYLOAD.revert",
+        "Request body must be a metadata-reverts document with a version number from 1",
+    ),
     ("UNAUTHORIZED", "Authentication required"),
     ("FORBIDDEN", "Insufficient permissions for {action} on {collection}"),
     ("READ_ONLY_COLLECTION", "Collection '{collection}' is read-only"),
@@ -29,6 +35,10 @@ pub const WORDING: &[(&str, &str)] = &[
     (
         "NOT_FOUND.record",
         "Record '{id}' not found in collection '{collection}'",
+    ),
+    (
+        "NOT_FOUND.version",
+        "Version '{version}' of record '{id}' not found in collection '{collection}'",
     ),
     ("NOT_FOUND.route", "No handler for {method} {path}"),
     ("TENANT_NOT_FOUND", "Tenant not found: {slug}"),
@@ -155,6 +165,29 @@ impl ApiError {
             && let Some(Value::Object(first)) = self.errors.first_mut()
         {
             first.insert("meta".into(), Value::Object(meta));
+        }
+        self
+    }
+
+    /// The same errors with `source.pointer` `/data/relationships/<f>` in place of
+    /// `/data/attributes/<f>` for each `f` the body sent as a relationship (spec p1/07 C22: the
+    /// pointer names the member the client wrote).
+    #[must_use]
+    pub fn at_relationships(mut self, relationships: &BTreeSet<String>) -> Self {
+        if relationships.is_empty() {
+            return self;
+        }
+        for error in &mut self.errors {
+            let Some(Value::String(pointer)) = error.pointer_mut("/source/pointer") else {
+                continue;
+            };
+            let Some(rest) = pointer.strip_prefix("/data/attributes/") else {
+                continue;
+            };
+            let name = rest.split('/').next().unwrap_or(rest);
+            if relationships.contains(name) {
+                *pointer = format!("/data/relationships/{rest}");
+            }
         }
         self
     }
@@ -289,6 +322,15 @@ impl From<EngineError> for ApiError {
                 StatusCode::NOT_FOUND,
                 "NOT_FOUND.record",
                 &[("id", &id), ("collection", &collection)],
+            ),
+            EngineError::VersionNotFound {
+                collection,
+                id,
+                version,
+            } => Self::worded(
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND.version",
+                &[("version", &version), ("id", &id), ("collection", &collection)],
             ),
             EngineError::StaleWrite => Self::worded(StatusCode::CONFLICT, "STALE_WRITE", &[]),
             EngineError::UniqueViolation {

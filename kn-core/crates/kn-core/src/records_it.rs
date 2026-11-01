@@ -897,6 +897,194 @@ async fn access_before_content_type_and_parse(pool: PgPoolOptions, connect: PgCo
     h.stop().await;
 }
 
+// --- History (spec p1/03 → History contract) and relationship pointers (spec p1/07 C22) ---
+
+fn versions(body: &Value) -> Vec<i64> {
+    body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["attributes"]["versionNumber"].as_i64().unwrap())
+        .collect()
+}
+
+fn revert_to(version: i64) -> Value {
+    json!({"data": {"type": "metadata-reverts", "attributes": {"version": version}}})
+}
+
+/// Spec p1/03 C14 (mounted by spec p1/08), C7, finding 9: `_history`, `_history/{version}`
+/// and `_diff` of a `config` record are reads of its collection, `_revert` is an update; the
+/// revert writes a new version and answers the new `ETag`; a revert to the current state
+/// writes nothing; a record without history and a version that does not exist are `404`.
+#[sqlx::test(migrations = false)]
+async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let defined = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let path = format!("collections/{defined}");
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &path,
+            Some(document(json!({"displayName": "Gadgets v2"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    h.steps();
+
+    let (status, body) = h.call(Method::GET, &format!("{path}/_history"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.steps(), ["caller", "access collections read"]);
+    let listed = versions(&body);
+    let latest = listed[0];
+    assert!(listed.windows(2).all(|w| w[0] > w[1]), "newest first: {listed:?}");
+    assert_eq!(*listed.last().unwrap(), 1);
+    assert_eq!(body["data"][0]["type"], "record-versions");
+    assert_eq!(body["data"][0]["attributes"]["recordId"], defined.to_string());
+
+    let (status, body) = h.call(Method::GET, &format!("{path}/_history/1"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["changeType"], "CREATED");
+    assert_eq!(body["data"]["attributes"]["snapshot"]["displayName"], "gadgets");
+    for missing in ["999", "0", "abc"] {
+        let (status, body) = h.call(Method::GET, &format!("{path}/_history/{missing}"), None).await;
+        assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{missing}");
+        assert_eq!(
+            detail(&body),
+            format!("Version '{missing}' of record '{defined}' not found in collection 'collections'")
+        );
+    }
+
+    let (status, body) = h
+        .call(Method::GET, &format!("{path}/_diff?from=1&to=current"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["type"], "metadata-diffs");
+    assert_eq!(body["data"]["id"], format!("{defined}:1:current"));
+    assert_eq!(body["data"]["attributes"]["to"], "current");
+    let changes = body["data"]["attributes"]["changes"].as_array().unwrap();
+    assert!(
+        changes.contains(&json!({"field": "displayName", "from": "gadgets", "to": "Gadgets v2"})),
+        "{changes:?}"
+    );
+    let (status, body) = h
+        .call(Method::GET, &format!("{path}/_diff?from=1&to={latest}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["to"], latest);
+    for (query, parameter) in [
+        ("to=current", "from"),
+        ("from=1&to=next", "to"),
+        ("from=current&to=1", "from"),
+    ] {
+        let (status, body) = h.call(Method::GET, &format!("{path}/_diff?{query}"), None).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+            "{query}"
+        );
+        assert_eq!(body["errors"][0]["source"]["parameter"], parameter, "{query}");
+    }
+    h.steps();
+
+    let (status, body) = h
+        .call(Method::POST, &format!("{path}/_revert"), Some(revert_to(1)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.steps(), ["caller", "access collections edit"]);
+    assert_eq!(body["data"]["attributes"]["displayName"], "gadgets");
+    let (_, after) = h.call(Method::GET, &format!("{path}/_history"), None).await;
+    assert_eq!(versions(&after)[0], latest + 1, "the revert wrote a version");
+    let response = h
+        .send(
+            Method::POST,
+            &format!("{path}/_revert"),
+            Some(&revert_to(1).to_string()),
+            &[("content-type", JSON_API)],
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers().get("etag").is_some(),
+        "C7: the revert answers its ETag"
+    );
+    let (_, again) = h.call(Method::GET, &format!("{path}/_history"), None).await;
+    assert_eq!(
+        versions(&again)[0],
+        latest + 1,
+        "a revert to the current state writes nothing"
+    );
+
+    let (status, body) = h
+        .call(Method::POST, &format!("{path}/_revert"), Some(json!({"data": {}})))
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
+    assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/version");
+
+    // A data record has no history; a malformed id names no record.
+    let gadget = h.create("gadgets", json!({"name": "g1", "size": 1})).await;
+    let (status, body) = h
+        .call(Method::GET, &format!("gadgets/{}/_history", id(&gadget)), None)
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+    let (status, _) = h.call(Method::GET, "collections/nope/_history", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The access stage runs before anything else.
+    h.deny("collections");
+    let (status, _) = h.call(Method::GET, &format!("{path}/_history"), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = h
+        .call(Method::POST, &format!("{path}/_revert"), Some(revert_to(1)))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    h.stop().await;
+}
+
+/// Spec p1/07 C22: an attribute the body sent as a relationship is refused at
+/// `/data/relationships/<f>`; sent flat, at `/data/attributes/<f>`.
+#[sqlx::test(migrations = false)]
+async fn relationship_errors_point_at_the_relationship(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let own = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let other = h
+        .define("widgets", None, json!([{"name": "title", "type": "STRING"}]), true)
+        .await;
+    let (status, body) = h
+        .call(
+            Method::GET,
+            &format!("fields?filter[collectionId][eq]={other}&filter[name][eq]=title"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let title = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let path = format!("collections/{own}");
+
+    let relationship = json!({"data": {"type": "collections", "relationships": {
+        "displayFieldId": {"data": {"type": "fields", "id": title}}
+    }}});
+    let (status, body) = h.call(Method::PATCH, &path, Some(relationship)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let error = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["source"]["pointer"] == "/data/relationships/displayFieldId")
+        .unwrap_or_else(|| panic!("{body}"));
+    assert_eq!(error["code"], "VALIDATION_FAILED");
+    assert_eq!(error["detail"], "Display field must be a field of this collection");
+
+    let (status, body) = h
+        .call(Method::PATCH, &path, Some(document(json!({"displayFieldId": title}))))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        "/data/attributes/displayFieldId"
+    );
+    h.stop().await;
+}
+
 // --- Reserved names (finding 22) ---
 
 /// Finding 22: `migrate` reports a tenant collection whose name a release reserves, and fails.

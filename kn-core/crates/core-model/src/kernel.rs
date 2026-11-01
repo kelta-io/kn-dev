@@ -303,8 +303,11 @@ fn collections_collection() -> CollectionSpec {
                     .describe("API name of the collection; it forms the path /api/<name>."),
                 field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
                 field("description", "STRING").max(500).describe(DESCRIPTION),
+                // Platform-set (spec p1/07 C19): the API may send only the stored value, and a
+                // revert leaves it out (spec p1/03 → History contract).
                 field("path", "STRING")
                     .max(255)
+                    .system_maintained()
                     .describe("API path the collection's records are served at."),
                 field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
                 // System-maintained here (C23): packages own system definitions.
@@ -315,6 +318,7 @@ fn collections_collection() -> CollectionSpec {
                 field("currentVersion", "INTEGER")
                     .required()
                     .default_value(json!(1))
+                    .system_maintained()
                     .describe("Version number of the collection's current schema."),
                 field("displayFieldId", "LOOKUP")
                     .references(FIELDS, "Display Field")

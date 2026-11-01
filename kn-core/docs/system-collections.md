@@ -90,10 +90,10 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars | API name of the collection; it forms the path /api/<name>. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
-| `path` | `STRING` | `path` | ≤ 255 chars | API path the collection's records are served at. |
+| `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 | `systemCollection` | `BOOLEAN` | `system_collection` | system-maintained, default `false` | Whether the collection is platform metadata rather than tenant data. |
-| `currentVersion` | `INTEGER` | `current_version` | required, default `1` | Version number of the collection's current schema. |
+| `currentVersion` | `INTEGER` | `current_version` | required, system-maintained, default `1` | Version number of the collection's current schema. |
 | `displayFieldId` | `LOOKUP` → `fields` | `display_field_id` |  | Field used as the record's display label. |
 | `adapterConfig` | `JSON` | `adapter_config` |  | JSON storage-adapter configuration. |
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether record versions are captured for this collection. |

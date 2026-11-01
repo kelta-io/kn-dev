@@ -4,10 +4,11 @@
 use std::collections::BTreeSet;
 
 use axum::http::{HeaderMap, header};
+use core_metadata::history::{Change, Version};
 use core_metadata::resource::resource;
 use core_metadata::store::Record;
 use core_model::Collection;
-use core_query::{Page, engine};
+use core_query::{DiffTarget, Page, engine};
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
@@ -51,6 +52,35 @@ pub fn record(collection: &Collection, record: &Record, fields: Option<&BTreeSet
         }
     }
     value
+}
+
+/// One metadata version as a `record-versions` resource (kn-protocol record-version.v1).
+pub fn version(version: &Version) -> Value {
+    json!({
+        "type": "record-versions",
+        "id": version.id.to_string(),
+        "attributes": serde_json::to_value(version).unwrap_or(Value::Null),
+    })
+}
+
+/// A diff as a `metadata-diffs` resource (kn-protocol metadata-diff.v1): its id is
+/// `<recordId>:<from>:<to>`.
+pub fn diff(record_id: &str, from: i64, to: DiffTarget, changes: &[Change]) -> Value {
+    let to = match to {
+        DiffTarget::Version(n) => json!(n),
+        DiffTarget::Current => json!("current"),
+    };
+    let to_id = to.as_str().map_or_else(|| to.to_string(), str::to_owned);
+    json!({
+        "type": "metadata-diffs",
+        "id": format!("{record_id}:{from}:{to_id}"),
+        "attributes": {
+            "recordId": record_id,
+            "from": from,
+            "to": to,
+            "changes": changes,
+        },
+    })
 }
 
 /// The query of a link: every parameter but the page's, in order with every repeated value

@@ -186,3 +186,20 @@ async fn retry_after_from_setting() {
     let (_, retry, _) = render(EngineError::StaleWrite.into()).await;
     assert_eq!(retry, None);
 }
+
+/// Spec p1/07 C22: a pointer at an attribute the body sent as a relationship names the
+/// relationship; other pointers stay.
+#[test]
+fn relationship_pointers() {
+    let errors = ApiError::from(WriteError::Validation(vec![
+        FieldError::new("displayFieldId", "VALIDATION_FAILED", "x"),
+        FieldError::new("name", "required", "y"),
+    ]));
+    let sent: BTreeSet<String> = ["displayFieldId".to_owned()].into();
+    let moved = errors.at_relationships(&sent);
+    assert_eq!(
+        moved.errors()[0]["source"]["pointer"],
+        "/data/relationships/displayFieldId"
+    );
+    assert_eq!(moved.errors()[1]["source"]["pointer"], "/data/attributes/name");
+}

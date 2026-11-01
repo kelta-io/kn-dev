@@ -81,6 +81,13 @@ where
         .put("/{slug}/api/{collection}/{id}", records::update::<G>)
         .patch("/{slug}/api/{collection}/{id}", records::update::<G>)
         .delete("/{slug}/api/{collection}/{id}", records::delete::<G>)
+        .get("/{slug}/api/{collection}/{id}/_history", records::history::<G>)
+        .get(
+            "/{slug}/api/{collection}/{id}/_history/{version}",
+            records::version::<G>,
+        )
+        .get("/{slug}/api/{collection}/{id}/_diff", records::diff::<G>)
+        .post("/{slug}/api/{collection}/{id}/_revert", records::revert::<G>)
 }
 
 /// `404 NOT_FOUND` `No handler for <METHOD> <path>` (R3, C2): the process's fallback.

@@ -1,5 +1,7 @@
 //! The write body (spec p1/08 R20, R33): the content type, then the JSON, then the document.
 
+use std::collections::BTreeSet;
+
 use axum::http::{HeaderMap, StatusCode, header};
 use core_metadata::store::Record;
 use serde_json::Value;
@@ -37,18 +39,35 @@ fn not_object() -> ApiError {
     ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_object", &[])
 }
 
-/// Step 9: the attributes a body writes (R20). A body with a top-level `data` object is a
-/// JSON:API document: `data.attributes`, then `data.relationships.<f>.data` (`{id}` sets `f`,
-/// `null` clears it, an entry without `data` is ignored), which wins over the same attribute.
-/// Any other object is the attributes themselves.
+/// What a write's body sends.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sent {
+    /// The attributes to write.
+    pub attributes: Record,
+    /// The attributes the body sent as relationships, which errors point at (spec p1/07 C22).
+    pub relationships: BTreeSet<String>,
+}
+
+/// Step 9: the attributes a body writes (R20). See [`sent`].
 pub fn attributes(bytes: &[u8]) -> Result<Record, ApiError> {
+    sent(bytes).map(|sent| sent.attributes)
+}
+
+/// Step 9: what a body writes (R20). A body with a top-level `data` object is a JSON:API
+/// document: `data.attributes`, then `data.relationships.<f>.data` (`{id}` sets `f`, `null`
+/// clears it, an entry without `data` is ignored), which wins over the same attribute. Any
+/// other object is the attributes themselves.
+pub fn sent(bytes: &[u8]) -> Result<Sent, ApiError> {
     let body: Value = serde_json::from_slice(bytes)
         .map_err(|_| ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_json", &[]))?;
     let Value::Object(mut body) = body else {
         return Err(not_object());
     };
     let Some(data) = body.remove("data") else {
-        return Ok(body);
+        return Ok(Sent {
+            attributes: body,
+            relationships: BTreeSet::new(),
+        });
     };
     let Value::Object(mut data) = data else {
         return Err(not_object());
@@ -58,6 +77,7 @@ pub fn attributes(bytes: &[u8]) -> Result<Record, ApiError> {
         Some(Value::Object(map)) => map,
         Some(_) => return Err(not_object()),
     };
+    let mut sent = BTreeSet::new();
     if let Some(Value::Object(relationships)) = data.remove("relationships") {
         for (name, relationship) in relationships {
             let Value::Object(relationship) = relationship else {
@@ -66,18 +86,37 @@ pub fn attributes(bytes: &[u8]) -> Result<Record, ApiError> {
             match relationship.get("data") {
                 None => {}
                 Some(Value::Null) => {
-                    attributes.insert(name, Value::Null);
+                    attributes.insert(name.clone(), Value::Null);
+                    sent.insert(name);
                 }
                 Some(Value::Object(target)) => {
                     if let Some(id) = target.get("id") {
-                        attributes.insert(name, id.clone());
+                        attributes.insert(name.clone(), id.clone());
+                        sent.insert(name);
                     }
                 }
                 Some(_) => {}
             }
         }
     }
-    Ok(attributes)
+    Ok(Sent {
+        attributes,
+        relationships: sent,
+    })
+}
+
+/// The version a `_revert` body names (spec p1/03 → History contract):
+/// `{"data": {"type": "metadata-reverts", "attributes": {"version": n}}}`, `n` from 1.
+pub fn revert_version(bytes: &[u8]) -> Result<i64, ApiError> {
+    let body: Value = serde_json::from_slice(bytes)
+        .map_err(|_| ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_json", &[]))?;
+    body.pointer("/data/attributes/version")
+        .and_then(Value::as_i64)
+        .filter(|n| *n >= 1)
+        .ok_or_else(|| {
+            ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.revert", &[])
+                .with_source(serde_json::json!({ "pointer": "/data/attributes/version" }))
+        })
 }
 
 #[cfg(test)]
@@ -166,5 +205,38 @@ mod tests {
             error.errors()[0]["detail"],
             "Content-Type 'text/plain' is not supported"
         );
+    }
+
+    /// Spec p1/07 C22: the attributes a body sent as relationships (set or cleared) are named.
+    #[test]
+    fn relationships_are_named() {
+        let body = json!({"data": {"attributes": {"name": "a"}, "relationships": {
+            "owner": {"data": {"type": "users", "id": "u1"}},
+            "region": {"data": null},
+            "ignored": {"links": {}},
+        }}});
+        let sent = sent(body.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            sent.relationships,
+            ["owner", "region"].into_iter().map(str::to_owned).collect()
+        );
+        let flat = sent_of(&json!({"owner": "u1"}));
+        assert!(flat.relationships.is_empty());
+    }
+
+    fn sent_of(value: &Value) -> Sent {
+        sent(value.to_string().as_bytes()).unwrap()
+    }
+
+    /// Spec p1/03 → History contract: the revert body names a version from 1.
+    #[test]
+    fn revert_body_names_a_version() {
+        let body = |v: Value| json!({"data": {"type": "metadata-reverts", "attributes": {"version": v}}}).to_string();
+        assert_eq!(revert_version(body(json!(3)).as_bytes()).unwrap(), 3);
+        for bad in [json!(0), json!("1"), json!(null)] {
+            let error = revert_version(body(bad.clone()).as_bytes()).unwrap_err();
+            assert_eq!(error.code(), "INVALID_PAYLOAD", "{bad}");
+            assert_eq!(error.errors()[0]["source"]["pointer"], "/data/attributes/version");
+        }
     }
 }

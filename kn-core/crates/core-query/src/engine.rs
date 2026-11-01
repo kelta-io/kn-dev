@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use core_metadata::history::{self, Change, RecordAccess, Version};
 use core_metadata::messages::render;
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, Pipeline, Request, WriteError, Written};
@@ -100,6 +101,42 @@ pub fn served(collection: &Collection, mut record: Record) -> Record {
         record.remove(&name);
     }
     record
+}
+
+/// The object check of a history read: the gate's access stage (spec p1/08 step 7) admitted the
+/// request for the collection, and Phase 1 has no per-record checks (Cedar, Phase 2).
+struct Admitted;
+
+impl RecordAccess for Admitted {
+    fn can_read(&self, _collection: &Collection, _id: Uuid) -> bool {
+        true
+    }
+}
+
+/// Which side of a diff (spec p1/03 → History contract).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffTarget {
+    /// A version number.
+    Version(i64),
+    /// The record as stored (`to=current`).
+    Current,
+}
+
+/// A history read's error: a missing record or version is `404`, a database error is a read's.
+fn history_error(collection: &Collection, raw: &str, version: Option<i64>, error: WriteError) -> EngineError {
+    match error {
+        WriteError::NotFound => match version {
+            Some(version) => EngineError::VersionNotFound {
+                collection: collection.name().to_owned(),
+                id: raw.to_owned(),
+                version: version.to_string(),
+            },
+            None => not_found(collection, raw),
+        },
+        WriteError::Database(e) => read_error(collection, DbError::from(e)),
+        WriteError::Db(e) => read_error(collection, e),
+        other => EngineError::Write(other),
+    }
 }
 
 /// A record id from the path: a malformed id names no record (R5).
@@ -376,6 +413,82 @@ impl Engine {
         let mut written = self
             .pipeline
             .update_if(&mut Tx::Tenant(tx), request, collection, id, body, &precondition)
+            .await
+            .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
+        written.record = served(collection, written.record);
+        Ok(written)
+    }
+
+    /// `GET …/_history` (spec p1/03 → History contract): the record's versions, newest first,
+    /// readable after the record is deleted. A record without versions is `404`, so is every
+    /// record of a collection without history (C11: `config` collections only).
+    pub async fn history(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        raw: &str,
+    ) -> Result<Vec<Version>, EngineError> {
+        let id = record_id(collection, raw)?;
+        history::list(&mut Tx::Tenant(tx), collection, id, &Admitted)
+            .await
+            .map_err(|e| history_error(collection, raw, None, e))
+    }
+
+    /// `GET …/_history/{version}`.
+    pub async fn version(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        raw: &str,
+        version: i64,
+    ) -> Result<Version, EngineError> {
+        let id = record_id(collection, raw)?;
+        history::get(&mut Tx::Tenant(tx), collection, id, version, &Admitted)
+            .await
+            .map_err(|e| history_error(collection, raw, Some(version), e))
+    }
+
+    /// `GET …/_diff?from=…&to=…`: the tracked attributes that differ, in field order. A missing
+    /// version names itself; `to=current` of a deleted record is the record's `404`.
+    pub async fn diff(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        raw: &str,
+        from: i64,
+        to: DiffTarget,
+    ) -> Result<Vec<Change>, EngineError> {
+        self.version(tx, collection, raw, from).await?;
+        let to = match to {
+            DiffTarget::Version(n) => {
+                self.version(tx, collection, raw, n).await?;
+                Some(n)
+            }
+            DiffTarget::Current => None,
+        };
+        let id = record_id(collection, raw)?;
+        history::diff(&mut Tx::Tenant(tx), collection, id, from, to, &Admitted)
+            .await
+            .map_err(|e| history_error(collection, raw, None, e))
+    }
+
+    /// `POST …/_revert`: writes version `version`'s snapshot as an ordinary update, as the
+    /// caller (the pipeline's `revert`). Reverting to the current state writes nothing; a
+    /// deleted record is `404` (no undelete, spec p1/03 Q12).
+    pub async fn revert(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        raw: &str,
+        version: i64,
+    ) -> Result<Written, EngineError> {
+        let target = self.version(tx, collection, raw, version).await?;
+        let sent = history::revert_body(collection, &target.snapshot);
+        let id = record_id(collection, raw)?;
+        let mut written = self
+            .pipeline
+            .revert(&mut Tx::Tenant(tx), request, collection, id, version, &Admitted)
             .await
             .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
         written.record = served(collection, written.record);

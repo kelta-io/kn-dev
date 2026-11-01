@@ -24,18 +24,31 @@ async fn probe(router: &Router, method: Method, uri: &str) -> (StatusCode, Strin
 /// the record handler.
 #[tokio::test]
 async fn static_prefixes_serve_record_subroutes() {
-    let router: Router = Router::new()
-        .route("/{slug}/api/collections/_define", post(|| async { "define" }))
-        .route("/{slug}/api/collections/{name}/schema", get(|| async { "schema" }))
-        .route("/{slug}/api/me/identity", get(|| async { "me" }))
-        .route(
-            "/{slug}/api/{collection}",
-            get(|Path((_, c)): Path<(String, String)>| async move { format!("list {c}") }),
-        )
-        .route(
-            "/{slug}/api/{collection}/{id}",
-            get(|Path((_, c, id)): Path<(String, String, String)>| async move { format!("get {c} {id}") }),
-        );
+    let router: Router =
+        Router::new()
+            .route("/{slug}/api/collections/_define", post(|| async { "define" }))
+            .route("/{slug}/api/collections/{name}/schema", get(|| async { "schema" }))
+            .route("/{slug}/api/me/identity", get(|| async { "me" }))
+            .route(
+                "/{slug}/api/{collection}",
+                get(|Path((_, c)): Path<(String, String)>| async move { format!("list {c}") }),
+            )
+            .route(
+                "/{slug}/api/{collection}/{id}",
+                get(|Path((_, c, id)): Path<(String, String, String)>| async move { format!("get {c} {id}") }),
+            )
+            .route(
+                "/{slug}/api/{collection}/{id}/_history",
+                get(|Path((_, c, id)): Path<(String, String, String)>| async move { format!("history {c} {id}") }),
+            )
+            .route(
+                "/{slug}/api/{collection}/{id}/_history/{version}",
+                get(
+                    |Path((_, c, id, v)): Path<(String, String, String, String)>| async move {
+                        format!("version {c} {id} {v}")
+                    },
+                ),
+            );
     assert_eq!(
         probe(&router, Method::GET, "/t/api/collections").await.1,
         "list collections"
@@ -47,6 +60,15 @@ async fn static_prefixes_serve_record_subroutes() {
     assert_eq!(
         probe(&router, Method::GET, "/t/api/collections/abc/schema").await.1,
         "schema"
+    );
+    // Spec p1/03's history routes under the same static prefix (finding 23).
+    assert_eq!(
+        probe(&router, Method::GET, "/t/api/collections/abc/_history").await.1,
+        "history collections abc"
+    );
+    assert_eq!(
+        probe(&router, Method::GET, "/t/api/collections/abc/_history/2").await.1,
+        "version collections abc 2"
     );
     assert_eq!(probe(&router, Method::GET, "/t/api/me/identity").await.1, "me");
     assert_eq!(probe(&router, Method::GET, "/t/api/me").await.1, "list me");

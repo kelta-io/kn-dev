@@ -30,7 +30,7 @@ use core_events::ConfigDispatcher;
 use core_metadata::{Actor, Request};
 use core_model::Collection;
 use core_query::grammar;
-use core_query::{DeleteOptions, Engine, EngineError, Fresh, Page, PageLimits, Resolved};
+use core_query::{DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, Resolved};
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantScope, TenantTx};
@@ -220,16 +220,48 @@ enum Op {
     Create(Bytes),
     Update(String, Bytes),
     Delete(String),
+    /// `_history` (spec p1/03 → History contract).
+    History(String),
+    /// `_history/{version}`, the version as sent.
+    Version(String, String),
+    /// `_diff`.
+    Diff(String),
+    /// `_revert`.
+    Revert(String, Bytes),
 }
 
 impl Op {
+    /// The access stage's operation: the history reads are reads of the record, a revert is
+    /// an update (spec p1/08 → Routing contract, finding 9).
     fn operation(&self) -> Operation {
         match self {
-            Op::List | Op::Get(_) => Operation::Read,
+            Op::List | Op::Get(_) | Op::History(_) | Op::Version(..) | Op::Diff(_) => Operation::Read,
             Op::Create(_) => Operation::Create,
-            Op::Update(..) => Operation::Update,
+            Op::Update(..) | Op::Revert(..) => Operation::Update,
             Op::Delete(_) => Operation::Delete,
         }
+    }
+}
+
+/// A `_diff` version parameter: an integer from 1, or `current` where `current` is allowed
+/// (`400 INVALID_QUERY` naming the parameter otherwise; the last value of a repeat wins).
+fn diff_version(params: &[(String, String)], name: &str, current: bool) -> Result<DiffTarget, ApiError> {
+    let value = params.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.trim());
+    match value {
+        Some("current") if current => Ok(DiffTarget::Current),
+        Some(v) => match v.parse::<i64>() {
+            Ok(n) if n >= 1 => Ok(DiffTarget::Version(n)),
+            _ => Err(QueryError::new(name, diff_detail(name, current)).into()),
+        },
+        None => Err(QueryError::new(name, diff_detail(name, current)).into()),
+    }
+}
+
+fn diff_detail(name: &str, current: bool) -> String {
+    if current {
+        format!("{name} is required: a version number from 1, or current")
+    } else {
+        format!("{name} is required: a version number from 1")
     }
 }
 
@@ -239,6 +271,16 @@ enum Failure {
     Stale,
     /// The answer.
     Api(ApiError),
+}
+
+impl Failure {
+    /// See [`ApiError::at_relationships`].
+    fn at_relationships(self, relationships: &std::collections::BTreeSet<String>) -> Self {
+        match self {
+            Failure::Api(error) => Failure::Api(error.at_relationships(relationships)),
+            stale @ Failure::Stale => stale,
+        }
+    }
 }
 
 impl From<ApiError> for Failure {
@@ -414,20 +456,62 @@ async fn perform<G: Gate>(
             }
             return Ok(Done::Read(response));
         }
+        Op::History(id) => {
+            let versions = state.engine.history(tx, collection, id).await?;
+            let data: Vec<_> = versions.iter().map(jsonapi::version).collect();
+            return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
+        }
+        Op::Version(id, raw) => {
+            let version = match raw.parse::<i64>() {
+                Ok(n) if n >= 1 => state.engine.version(tx, collection, id, n).await?,
+                _ => {
+                    return Err(EngineError::VersionNotFound {
+                        collection: collection.name().to_owned(),
+                        id: id.clone(),
+                        version: raw.clone(),
+                    }
+                    .into());
+                }
+            };
+            let data = jsonapi::version(&version);
+            return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
+        }
+        Op::Diff(id) => {
+            let from = match diff_version(&params, "from", false)? {
+                DiffTarget::Version(n) => n,
+                DiffTarget::Current => unreachable!("from never takes current"),
+            };
+            let to = diff_version(&params, "to", true)?;
+            let changes = state.engine.diff(tx, collection, id, from, to).await?;
+            let data = jsonapi::diff(id, from, to, &changes);
+            return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
+        }
         Op::Create(bytes) => {
             // 8, 9.
             body::content_type(&head.headers)?;
-            let attributes = body::attributes(bytes)?;
-            state.engine.create(tx, &request, collection, attributes).await?
+            let sent = body::sent(bytes)?;
+            let relationships = sent.relationships;
+            state
+                .engine
+                .create(tx, &request, collection, sent.attributes)
+                .await
+                .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Update(id, bytes) => {
             body::content_type(&head.headers)?;
-            let attributes = body::attributes(bytes)?;
+            let sent = body::sent(bytes)?;
+            let relationships = sent.relationships;
             let if_match = etag::if_match(&head.headers);
             state
                 .engine
-                .update(tx, &request, collection, id, attributes, if_match.as_deref())
-                .await?
+                .update(tx, &request, collection, id, sent.attributes, if_match.as_deref())
+                .await
+                .map_err(|e| Failure::from(e).at_relationships(&relationships))?
+        }
+        Op::Revert(id, bytes) => {
+            body::content_type(&head.headers)?;
+            let version = body::revert_version(bytes)?;
+            state.engine.revert(tx, &request, collection, id, version).await?
         }
         Op::Delete(id) => {
             let if_match = etag::if_match(&head.headers);
@@ -577,6 +661,47 @@ pub async fn delete<G: Gate>(
     Path((_, collection, id)): Path<(String, String, String)>,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::Delete(id)).await
+}
+
+/// `GET /{slug}/api/{collection}/{id}/_history` (spec p1/03 → History contract).
+pub async fn history<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, collection, id)): Path<(String, String, String)>,
+) -> Response {
+    handle(&state, request_id, head, &collection, Op::History(id)).await
+}
+
+/// `GET /{slug}/api/{collection}/{id}/_history/{version}`.
+pub async fn version<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, collection, id, version)): Path<(String, String, String, String)>,
+) -> Response {
+    handle(&state, request_id, head, &collection, Op::Version(id, version)).await
+}
+
+/// `GET /{slug}/api/{collection}/{id}/_diff?from=…&to=…`.
+pub async fn diff<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, collection, id)): Path<(String, String, String)>,
+) -> Response {
+    handle(&state, request_id, head, &collection, Op::Diff(id)).await
+}
+
+/// `POST /{slug}/api/{collection}/{id}/_revert`.
+pub async fn revert<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, collection, id)): Path<(String, String, String)>,
+    bytes: Bytes,
+) -> Response {
+    handle(&state, request_id, head, &collection, Op::Revert(id, bytes)).await
 }
 
 #[cfg(test)]

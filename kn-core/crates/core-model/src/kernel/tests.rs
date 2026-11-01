@@ -93,9 +93,12 @@ fn kernel_matches_reference() {
             "profiles" => {
                 expected["readOnly"] = json!(true);
             }
-            // C23: system-maintained here.
+            // C23: system-maintained here. Spec p1/08 (spec p1/07 C19): `path` and
+            // `currentVersion` are platform-set, so a revert leaves them out.
             "collections" => {
-                field_mut(&mut expected, "systemCollection").insert("systemMaintained".into(), json!(true));
+                for f in ["systemCollection", "path", "currentVersion"] {
+                    field_mut(&mut expected, f).insert("systemMaintained".into(), json!(true));
+                }
             }
             // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
             "fields" => {

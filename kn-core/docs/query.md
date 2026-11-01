@@ -15,6 +15,10 @@ One route shape serves every collection, system or user (no per-collection route
 | `GET` | `/{slug}/api/{collection}/{id}` | get by id, or by the display field when it is unique and required (R6) |
 | `PUT`, `PATCH` | `/{slug}/api/{collection}/{id}` | the same partial update (R4, R21) |
 | `DELETE` | `/{slug}/api/{collection}/{id}` | delete (`204`), with the cascade below |
+| `GET` | `/{slug}/api/{collection}/{id}/_history` | the record's metadata versions, newest first (a read) |
+| `GET` | `/{slug}/api/{collection}/{id}/_history/{version}` | one version (a read) |
+| `GET` | `/{slug}/api/{collection}/{id}/_diff?from={n}&to={n\|current}` | the tracked attributes that differ (a read) |
+| `POST` | `/{slug}/api/{collection}/{id}/_revert` | writes a version's snapshot as an update (an update) |
 
 A static route wins over the parameter at the same segment, so `/api/me/…` never reaches a
 record handler, and a collection whose name is also a static route's first segment
@@ -132,6 +136,28 @@ a missing record is `404` first, then a tag other than the current one is `409 S
 (before the body is validated), then the body is validated; `*` and a blank value skip the
 check. The record is locked (`FOR UPDATE`) before the tag is compared, so two writes with the
 same tag cannot both commit. `updatedAt` strictly increases on every write (microseconds).
+
+## History (spec p1/03 → History contract)
+
+Only `config` collections keep versions (spec p1/03 C11); every other record's `_history` is
+`404`. The history routes run the same request order: `_history`, `_history/{version}` and
+`_diff` as a read of the collection, `_revert` as an update. Versions stay readable after the
+record is deleted. A version that does not exist (or a version segment that is not a number from
+1) is `404` `Version '<n>' of record '<id>' not found in collection '<name>'`. `_diff` needs
+`from` (a version) and `to` (a version or `current`); a missing or malformed one is
+`400 INVALID_QUERY` naming the parameter. Its resource is `metadata-diffs` with id
+`<recordId>:<from>:<to>`. `_revert` takes `{"data": {"type": "metadata-reverts", "attributes":
+{"version": n}}}`, writes the snapshot through the pipeline as the caller (leaving out audit,
+server-only, system-maintained and immutable fields, and fields the collection no longer has),
+and answers the record with its new `ETag`; a revert to the current state writes nothing; a
+deleted record is `404`. A platform-set attribute (`collections.path`, `currentVersion`) is
+system-maintained, so a revert never resends it.
+
+## Relationship pointers (spec p1/07 C22)
+
+An error about an attribute the body sent under `data.relationships` points at
+`/data/relationships/<f>`; the same attribute sent under `data.attributes` or flat points at
+`/data/attributes/<f>`.
 
 ## The delete cascade (C22)
 

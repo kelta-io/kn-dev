@@ -51,6 +51,17 @@ pub enum EngineError {
         /// The id as sent.
         id: String,
     },
+    /// `404 NOT_FOUND` `Version '<n>' of record '<id>' not found in collection '<name>'` (spec
+    /// p1/03 → History contract).
+    #[error("Version '{version}' of record '{id}' not found in collection '{collection}'")]
+    VersionNotFound {
+        /// The collection.
+        collection: String,
+        /// The record id as sent.
+        id: String,
+        /// The version number as sent.
+        version: String,
+    },
     /// `409 STALE_WRITE` (R30).
     #[error("stale write")]
     StaleWrite,

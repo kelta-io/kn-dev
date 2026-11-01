@@ -21,7 +21,9 @@ C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WOR
 ```
 
 - `status` is the HTTP status as a string; `title` is its reason phrase.
-- `source.pointer` names a body attribute; `source.parameter` names a query parameter (C14).
+- `source.pointer` names a body member: `/data/attributes/<f>`, or `/data/relationships/<f>`
+  when the body sent `f` as a relationship (spec p1/07 C22); `source.parameter` names a query
+  parameter (C14).
 - `meta.requestId` is the request id (`X-Request-Id`, also a response header, C4).
 - `meta.path` is the path without the tenant prefix, on errors without a `source`.
 - `meta` may carry a code's own keys (`counts` of `CASCADE_TOO_LARGE`).
@@ -32,13 +34,13 @@ C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WOR
 
 | Status | Code | Detail | When |
 |---|---|---|---|
-| 400 | `INVALID_PAYLOAD` | `Request body is missing or could not be parsed as JSON`; `Request body must be a JSON object` | R20, R33 |
+| 400 | `INVALID_PAYLOAD` | `Request body is missing or could not be parsed as JSON`; `Request body must be a JSON object`; `Request body must be a metadata-reverts document with a version number from 1` (`_revert`, pointer `/data/attributes/version`) | R20, R33 |
 | 400 | `INVALID_QUERY` | the grammar's messages (`Filter field does not exist …`, `unknown filter operator …`, …) | R12–R18, C33 |
 | 400 | field codes (`required`, `type`, `unique`, `reference`, …) | the validator's messages, `source.pointer` at the field | R24, R26 (validator) |
 | 403 | `READ_ONLY_COLLECTION` | `Collection '<name>' is read-only` | R25 |
 | 401 | `UNAUTHORIZED` | `Authentication required` | step 2 |
 | 403 | `FORBIDDEN` | `Insufficient permissions for <action> on <collection>` | the access stage (C34) |
-| 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, R3 |
+| 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `Version '<n>' of record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, spec p1/03 history, R3 |
 | 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | step 2 |
 | 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
