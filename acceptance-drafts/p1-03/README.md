@@ -89,10 +89,11 @@ through another; spec 05's `config-events.spec.ts` covers the events.
   `collections` and `fields` admin API; that fixture is not contract.
 - **HTTP Kelta Next suites**: at the Phase 1 gate. Slice 03 delivers libraries and the
   `migrate` step; slice 08 mounts the HTTP behavior, and the drafts also need slices 06, 07, 09a
-  and 10 for tenants, collections, fields and tokens. R6's and C8's cases each create their own
-  tenant field with the flag under test (`systemMaintained`, field-level `immutable`), so they
-  run when slice 07 lands: its field API accepts both flags on a tenant's own field (spec
-  kernel contract).
+  and 10 for tenants, collections, fields and tokens, and slice 04 for `setting-values`, the
+  Phase 1 core-package collection in `system-collections.spec.ts`'s defaults (spec Q2). R6's and
+  C8's cases each create their own tenant field with the flag under test (`systemMaintained`,
+  field-level `immutable`), so they run when slice 07 lands: its field API accepts both flags on
+  a tenant's own field (spec kernel contract).
 - **`package-rows.sh`**: as soon as `kn-core migrate` has the `load-core-metadata-package` step.
 - **`config-broadcast.sh`**: once slices 05, 07 and 08 have landed, on two replicas.
 
@@ -101,7 +102,7 @@ Cases that wait on a later slice stay in and `SKIP` with that reason:
 | Case | Waits for |
 |---|---|
 | `server-only fields are never served` | each probed collection's slice (Phase 3 credentials, Phase 5 connected apps) |
-| `read-only collections refuse every write: migration-steps`, `a user collection cannot take a system collection name: migration-steps` | slice 07, which ships `migration-runs` and `migration-steps` (Q2) |
+| `a user collection cannot take a system collection name: setting-values` | slice 04, which ships `setting-values` (spec 04 value contract; Q2) |
 | `record-versions has no system-collection rows` | `core.audit.record-versions` (Phase 2) |
 | `package-rows.sh`, the `PACKAGE_COLLECTIONS` pairs | a pair is checked once its table exists; the PASS line names the ones not checked yet |
 
