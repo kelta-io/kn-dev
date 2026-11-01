@@ -129,13 +129,23 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 
 | Table | Kind | Since | Notes |
 |---|---|---|---|
-| `tenant` | self-scoped | `0001` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `created_at`, `updated_at`. Slice p1/03 adds `status`; later slices add the rest. |
+| `tenant` | self-scoped | `0001`, `0003` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `created_at`, `updated_at`. `0003` adds the kept kernel fields of `tenants`: `name`, `edition` (no value list: slice p1/04 checks it against the tiers), `status` (`PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`; `CHECK`), `parent_tenant_id` (→ `tenant`, `SET NULL`), `created_by`, `updated_by`. |
 | `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `id`, `role_name` (unique) → `pinned_tenant_id` (`ON DELETE RESTRICT`), `created_at`. No privilege for the app role; readable only by `kn_platform` and `kn_pinned_tenant()`. |
 | `outbox` | tenant | `0002` | Tenant events waiting for the relay (spec p1/05): `partition`, `seq` (identity), `id` (the message id, `Nats-Msg-Id`), `tenant_id` (`ON DELETE RESTRICT`), `kind` (the subject), `headers`, `payload`, `created_at`. Key `(partition, seq)`, no other index; per-table autovacuum. Rows are inserted and deleted, never updated. |
 | `outbox_dead` | tenant | `0002` | Tenant events the relay could not publish (larger than the server takes): the `outbox` columns plus `dead_at`, `reason`; key `seq`. `kn-core outbox dead` lists, replays and discards them. |
 | `platform_outbox` | platform | `0002` | Platform events (no tenant, C27): the `outbox` columns without `tenant_id`. Only a `PlatformTx` reads or writes it. |
 | `platform_outbox_dead` | platform | `0002` | The `outbox_dead` columns without `tenant_id`. |
 | `outbox_partition` | platform | `0002` | One row per partition (`0` to `P - 1`, 16 rows), shared by both queues; the relay claims one with `FOR UPDATE SKIP LOCKED`. Its row count is the partition count every process reads at startup (Q3). |
+| `profile` | tenant | `0003` | `profiles` (kernel collection; spec p1/03). Today's `profile`. |
+| `platform_user` | tenant | `0003` | `users` (kind `data`). Today's `platform_user`, without `settings` (spec p1/04 C7); `profile_id` and `manager_id` → `(tenant_id, …)`, `SET NULL`. |
+| `collection` | tenant | `0003` | `collections`: each tenant's own definition rows (spec p1/03 C26), unique `(tenant_id, name)`. Today's `collection`; system rows are written by the package install, never copied. |
+| `field` | tenant, child of `collection` | `0003` | `fields`, unique `(tenant_id, collection_id, name)`; `(tenant_id, collection_id)` → `collection` `CASCADE`. Today's `field`, plus `immutable` and `column_name` (spec p1/07 Q6). |
+| `field_type` | tenant | `0003` | `field-types`, the catalog (`docs/field-types.md`), unique `(tenant_id, key)`. Today an enum. |
+| `record_version` | tenant | `0003` | Metadata history: `collection_id`, `record_id` (no foreign key: history outlives the record), `version_number` (unique per record), `change_type`, `changed_fields`, `snapshot`, `change_source`, `changed_by`, `created_at`. Today's `record_version`. |
+| `package_resource` | tenant | `0003` | Provenance of package records: `package_key` (`core` or a module id), `resource_type` (collection name), `natural_key`, `resource_id`, `ownership` (`CREATED`/`ADOPTED`), `content_hash`, `package_version`. Today's `module_provisioned_resource`. |
+| `package_install` | tenant | `0003` | Per tenant and package: `package_key`, `version`, `package_hash`, `installed_at`; unique `(tenant_id, package_key)`. `migrate` skips a tenant whose hash is current. |
+| `package_state` | platform | `0003` | Per package: the hash the last fully successful `migrate` installed everywhere. `serve`'s `package check` waits for it. |
+| `package_platform_resource` | platform | `0003` | Provenance of platform content: `package_key`, `resource_type` (platform resource), `natural_key`, `resource_id`, `content_hash`, `package_version`, `state` (`CURRENT`/`ORPHANED`). |
 | `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it and revokes every app-role privilege on it on each run. |
 
 The outbox tables are kn-sdk-rust's `kn-outbox/sql/outbox.sql`, written out once as `0002` (its
@@ -149,6 +159,15 @@ DML through the default privileges; `tenant_isolation` keeps a `TenantTx` to its
 `kn_pinned_tenant()` returns the tenant of a pinned login (`session_user` in `tenant_db_role`), or
 `NULL`. It is `SECURITY DEFINER`, `STABLE`, `search_path = pg_catalog, public`, executable by
 `PUBLIC`. A pinned login sees only its tenant whatever it sets the binding to.
+
+Every tenant table of `0003` also has `UNIQUE (tenant_id, id)` (the target of composite
+foreign keys, spec p1/07 Q8). A system collection's table has the audit columns `created_at`,
+`created_by`, `updated_at`, `updated_by`; `created_by` and `updated_by` carry no foreign key (a
+platform write stamps `NULL`; users are anonymized, never deleted). A kernel field's column is the
+snake_case of its name with its storage type's column type; `migrate` checks both (package check
+8). The full mapping from today's tables, and what the converter does with each, is spec p1/03 →
+Tables. Nothing is seeded by a migration: the `load-core-metadata-package` step installs the core
+package.
 
 The exact table list is pinned by `core_tables_are_exactly`; a new table updates the snapshot in
 the PR that adds it.
@@ -175,5 +194,10 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary)`), in order:
 1. `provision-streams` (spec p1/05 C15): connects to NATS (`NATS_*` values, the connection named
    after the binary) and creates or updates the core streams; an immutable mismatch fails the
    job. `serve`'s `stream check` startup task keeps the process not ready until they exist.
-2. `database_steps()`: each gets the `Db` and opens its own `PlatformTx`s. None yet; slice p1/03
-   adds the core package install, one `PlatformTx` per tenant.
+2. `database_steps()`: each gets the `Db` and opens its own `PlatformTx`s.
+   - `load-core-metadata-package` (spec p1/03): runs the package checks (including check 8, the
+     tables and columns above), applies platform content (one `PlatformTx` per resource),
+     installs the core package into every tenant not `DECOMMISSIONED` whose `package_install`
+     hash differs (one `PlatformTx` per tenant; a failed tenant rolls back alone), then writes
+     `package_state`. Its report is JSON lines on stdout; see
+     [`metadata-package.md`](metadata-package.md).

@@ -1,0 +1,8 @@
+---
+source: crates/kn-core/src/wiring.rs
+expression: "hooks.bindings().join(\"\\n\")"
+---
+collections validator system-definition-guard
+collections delete-guard system-definition-guard
+fields validator system-definition-guard
+fields delete-guard system-definition-guard

@@ -6,6 +6,7 @@
 
 use std::fmt::Display;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
@@ -34,11 +35,39 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
     steps
 }
 
-/// The steps that need only the database, each in its own `PlatformTx`s. Slices p1/02 and p1/05
-/// have none; later slices append theirs here (slice p1/03 installs the core package into every
-/// tenant).
+/// The steps that need only the database, each in its own `PlatformTx`s: slice p1/03's
+/// [`core_metadata::loader::STEP`], which installs the core package into every tenant. Later
+/// slices append theirs here.
 pub fn database_steps() -> Vec<Step> {
-    Vec::new()
+    vec![load_core_metadata_package()]
+}
+
+/// The step that applies the core package (spec p1/03 → Loader contract). Its report goes to
+/// stdout as JSON lines; logs go to stderr. An embedded package that fails its checks fails the
+/// step with every problem.
+pub fn load_core_metadata_package() -> Step {
+    match crate::wiring::registry() {
+        Ok(registry) => core_metadata::loader::step(Arc::new(registry), Arc::new(print_line)),
+        Err(problems) => Step::new(core_metadata::loader::STEP, move |_db| {
+            let problems = problems.clone();
+            Box::pin(async move {
+                let mut failures = Failures::new();
+                for problem in problems {
+                    failures.push(problem);
+                }
+                failures.into_result()
+            })
+        }),
+    }
+}
+
+/// One report line on stdout.
+fn print_line(line: &str) {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    if let Err(error) = writeln!(out, "{line}") {
+        tracing::error!(%error, "write the migrate report");
+    }
 }
 
 /// Creates the missing core streams and updates the mutable fields of the others; an immutable
@@ -299,7 +328,7 @@ mod tests {
         let database = DatabaseBootstrap::from_vars(vars.clone()).unwrap().database;
         let nats = NatsBootstrap::from_vars(vars).unwrap().nats;
         let report = migrate(&database, &steps(nats, BUILD.name)).await.unwrap();
-        assert_eq!(report.steps, [PROVISION_STREAMS]);
+        assert_eq!(report.steps, [PROVISION_STREAMS, core_metadata::loader::STEP]);
     }
 
     async fn stream_max_age(nats: &Nats, name: &str) -> Duration {
@@ -316,7 +345,7 @@ mod tests {
         let report = migrate(&tdb.database(), &steps(server.config(), BUILD.name))
             .await
             .unwrap();
-        assert_eq!(report.steps, [PROVISION_STREAMS]);
+        assert_eq!(report.steps, [PROVISION_STREAMS, core_metadata::loader::STEP]);
         kn_nats::streams::check(&nats, &CORE_STREAMS, MIGRATE_COMMAND)
             .await
             .unwrap();

@@ -1,0 +1,148 @@
+//! The kernel against today's API definitions (R23, C31, C32), through the golden dump.
+
+#![allow(clippy::unwrap_used)]
+
+use serde_json::{Map, Value, json};
+
+use crate::registry::{Collection, DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
+use crate::testing::{reference, reference_shape};
+
+fn registry() -> SystemCollectionRegistry {
+    SystemCollectionRegistry::build(
+        crate::package::core().unwrap(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap()
+}
+
+fn kernel(registry: &SystemCollectionRegistry, name: &str) -> Collection {
+    registry.get(name).unwrap().clone()
+}
+
+fn field_mut<'a>(collection: &'a mut Value, name: &str) -> &'a mut Map<String, Value> {
+    collection["fields"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|f| f["name"] == name)
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+}
+
+fn drop_fields(collection: &mut Value, names: &[&str]) {
+    collection["fields"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|f| !names.contains(&f["name"].as_str().unwrap()));
+}
+
+/// R23: the five existing kernel collections are today's API definitions, without table and
+/// column names, with exactly the differences the spec lists.
+#[test]
+fn kernel_matches_reference() {
+    let registry = registry();
+    for name in ["tenants", "users", "profiles", "collections", "fields"] {
+        let mut expected = reference(name);
+        match name {
+            // C31: dropped fields. C32: no enum or default for edition.
+            "tenants" => {
+                drop_fields(
+                    &mut expected,
+                    &["settings", "limits", "ipAllowlistEnabled", "ipAllowlistCidrs"],
+                );
+                let edition = field_mut(&mut expected, "edition");
+                edition.insert("enumValues".into(), Value::Null);
+                edition.insert("defaultValue".into(), Value::Null);
+            }
+            // C31, C32.
+            "users" => {
+                drop_fields(&mut expected, &["settings"]);
+                for f in ["locale", "timezone"] {
+                    field_mut(&mut expected, f).insert("defaultValue".into(), Value::Null);
+                }
+            }
+            // C23: system-maintained here.
+            "collections" => {
+                field_mut(&mut expected, "systemCollection").insert("systemMaintained".into(), json!(true));
+            }
+            // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
+            "fields" => {
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let added = reference_shape(&kernel(&registry, "fields"));
+                for f in ["immutable", "columnName"] {
+                    let field = added["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|x| x["name"] == f)
+                        .unwrap();
+                    fields.push(field.clone());
+                }
+                let immutable = expected["immutableFields"].as_array_mut().unwrap();
+                immutable.push(json!("columnName"));
+            }
+            _ => {}
+        }
+        let actual = reference_shape(&kernel(&registry, name));
+        assert!(
+            actual == expected,
+            "{name}\nkn:\n{}\nreference:\n{}",
+            serde_json::to_string_pretty(&actual).unwrap(),
+            serde_json::to_string_pretty(&expected).unwrap(),
+        );
+    }
+}
+
+/// C31: exactly the kept fields, besides `id` and the audit fields.
+#[test]
+fn kept_tenant_and_user_fields() {
+    let registry = registry();
+    let declared = |name: &str| -> Vec<String> {
+        kernel(&registry, name)
+            .fields
+            .iter()
+            .filter(|f| !f.audit)
+            .map(|f| f.spec.name.clone())
+            .collect()
+    };
+    assert_eq!(
+        declared("tenants"),
+        ["slug", "name", "edition", "status", "parentTenantId"]
+    );
+    assert_eq!(
+        declared("users"),
+        [
+            "tenantId",
+            "email",
+            "userType",
+            "username",
+            "firstName",
+            "lastName",
+            "status",
+            "locale",
+            "timezone",
+            "profileId",
+            "managerId",
+            "lastLoginAt",
+            "loginCount",
+            "mfaEnabled",
+        ]
+    );
+}
+
+/// C32: no value list and no default in code; slice p1/04 supplies both from data.
+#[test]
+fn no_enum_or_default_for_edition_locale_timezone() {
+    let registry = registry();
+    for (collection, field) in [("tenants", "edition"), ("users", "locale"), ("users", "timezone")] {
+        let f = kernel(&registry, collection).field(field).unwrap().clone();
+        assert_eq!(f.spec.enum_values, None, "{collection}.{field}");
+        assert_eq!(f.spec.default, None, "{collection}.{field}");
+    }
+    let edition = kernel(&registry, "tenants").field("edition").unwrap().clone();
+    assert!(edition.required);
+    assert_eq!(edition.rules.max_length, Some(20));
+}

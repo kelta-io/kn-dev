@@ -1,0 +1,258 @@
+use serde_json::json;
+
+use super::*;
+use crate::testing::registry_with;
+
+/// The vectors of spec p1/03 R28, computed with today's `ContentHashUtil` (Jackson canonical
+/// JSON, SHA-256).
+#[test]
+fn hash_matches_reference_vectors() {
+    let vectors = [
+        (
+            json!({"name": "Standard User", "description": "Read, create, and edit records in all collections", "isSystem": true}),
+            "46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87",
+        ),
+        (
+            json!({"zeta": null, "alpha": 42, "nested": {"b": [1, "two", false], "a": "é ü 漢"}, "quote": "a\"b\\c\n"}),
+            "591ad92148b5ed2df2257ed1d965b9c7caffabeeb9ffacd8bb0435946ad1ad16",
+        ),
+        (
+            json!({"key": "STRING", "active": true, "aliases": ["string"], "storageConfig": null}),
+            "981108450e1696bee544b64e217ce0ca8564e01b41881cb1a89a73290a107358",
+        ),
+    ];
+    for (value, hash) in vectors {
+        assert_eq!(hash_of(&value), hash, "{value}");
+    }
+}
+
+#[test]
+fn content_hash_leaves_out_identity_audit_and_server_only() {
+    let registry = registry_with(&[], Vec::new());
+    let profiles = registry.get("profiles").expect("kernel profiles");
+    let plain = json!({"name": "Standard User", "description": "Read, create, and edit records in all collections", "isSystem": true});
+    let mut stored = plain.as_object().cloned().unwrap_or_default();
+    stored.insert("id".into(), json!("0190f0a0-0000-7000-8000-000000000001"));
+    stored.insert("tenantId".into(), json!("0190f0a0-0000-7000-8000-000000000002"));
+    stored.insert("createdAt".into(), json!("2026-11-01T00:00:00Z"));
+    stored.insert("updatedBy".into(), json!(null));
+    assert_eq!(
+        content_hash(profiles, &stored),
+        "46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87"
+    );
+}
+
+/// The apply rule table of the Provenance contract.
+#[test]
+fn apply_rule_table() {
+    use Action::*;
+    use Ownership::*;
+    let cases = [
+        (false, None, None, "d", Create),
+        (true, None, Some("c"), "d", Adopt),
+        (false, Some((Created, Some("d"))), None, "d", KeepDeleted),
+        (false, Some((Adopted, None)), None, "d", KeepDeleted),
+        (true, Some((Created, Some("d"))), Some("d"), "d", Keep),
+        (true, Some((Created, Some("old"))), Some("old"), "d", Update),
+        (true, Some((Created, Some("old"))), Some("edited"), "d", KeepModified),
+        (true, Some((Created, None)), Some("c"), "d", KeepModified),
+        (true, Some((Adopted, Some("c"))), Some("c"), "d", Keep),
+        (true, Some((Adopted, Some("c"))), Some("edited"), "d", KeepModified),
+    ];
+    for (present, provenance, current, desired, action) in cases {
+        assert_eq!(
+            decide(present, provenance, current, desired),
+            action,
+            "{present} {provenance:?} {current:?}"
+        );
+    }
+}
+
+/// R29.
+#[test]
+fn removal_decisions() {
+    use Ownership::*;
+    assert_eq!(removal(Adopted, true, Some("a"), Some("a")), Removal::Keep("adopted"));
+    assert_eq!(removal(Created, false, Some("a"), None), Removal::Nothing);
+    assert_eq!(removal(Created, true, None, Some("a")), Removal::Keep("unverifiable"));
+    assert_eq!(removal(Created, true, Some("a"), Some("b")), Removal::Keep("modified"));
+    assert_eq!(removal(Created, true, Some("a"), Some("a")), Removal::Remove);
+}
+
+#[test]
+fn ownership_round_trips() {
+    for ownership in [Ownership::Created, Ownership::Adopted] {
+        assert_eq!(Ownership::parse(ownership.as_str()), Some(ownership));
+    }
+    assert_eq!(Ownership::parse("OTHER"), None);
+}
+
+// ---- Integration: the apply rule on a database (C20, R28) ---------------------------------
+
+mod db {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_db::TenantId;
+    use kn_db::testing::TestDatabase;
+    use serde_json::json;
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::loader::Item;
+    use crate::testing::{TEST_FILES, count, database, install, profiles_with, registry_of, tenant};
+
+    const STANDARD: &str = "Standard User";
+
+    fn actions(items: &[Item], collection: &str) -> Vec<(String, &'static str)> {
+        items
+            .iter()
+            .filter(|i| i.collection.as_deref() == Some(collection))
+            .map(|i| (i.natural_key.clone(), i.action.as_str()))
+            .collect()
+    }
+
+    /// The core package with the Standard User description changed: an upgrade.
+    fn upgraded(description: &str) -> std::sync::Arc<core_model::SystemCollectionRegistry> {
+        let profiles = profiles_with(|records| {
+            for r in records.iter_mut().filter(|r| r["name"] == STANDARD) {
+                r["description"] = json!(description);
+            }
+        });
+        registry_of(
+            &[TEST_FILES, &[("records/profiles.json", profiles.as_str())]].concat(),
+            Vec::new(),
+        )
+    }
+
+    fn base() -> std::sync::Arc<core_model::SystemCollectionRegistry> {
+        registry_of(TEST_FILES, Vec::new())
+    }
+
+    async fn description(tdb: &TestDatabase, tenant: TenantId) -> Option<String> {
+        let mut admin = tdb.admin().await;
+        sqlx::query_scalar("SELECT description FROM profile WHERE tenant_id = $1 AND name = $2")
+            .bind(tenant.as_uuid())
+            .bind(STANDARD)
+            .fetch_optional(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    async fn provenance(tdb: &TestDatabase, tenant: TenantId) -> (String, Option<String>) {
+        let mut admin = tdb.admin().await;
+        sqlx::query_as(
+            "SELECT ownership, content_hash FROM package_resource \
+             WHERE tenant_id = $1 AND resource_type = 'profiles' AND natural_key = $2",
+        )
+        .bind(tenant.as_uuid())
+        .bind(STANDARD)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    async fn sql(tdb: &TestDatabase, statement: &str) {
+        tdb.run_as_platform(statement).await;
+    }
+
+    /// R28: an absent record is created and recorded `CREATED` with the hash of the row as read
+    /// back; a present record without provenance is adopted with its own hash and never written.
+    #[sqlx::test(migrations = false)]
+    async fn create_then_adopt(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        let items = install(&tdb.db(), base(), a).await;
+        assert!(
+            actions(&items, "profiles")
+                .iter()
+                .all(|(_, action)| *action == "CREATE")
+        );
+        let (ownership, hash) = provenance(&tdb, a).await;
+        assert_eq!(ownership, "CREATED");
+        assert_eq!(
+            hash.as_deref(),
+            Some("46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87"),
+            "the reference hash of today's Standard User row"
+        );
+
+        let b = tenant(&tdb, "globex").await;
+        sql(
+            &tdb,
+            &format!(
+                "INSERT INTO profile (id, tenant_id, name, description, is_system, updated_at) \
+                 VALUES ('{}', '{}', '{STANDARD}', 'Ours', true, now())",
+                uuid::Uuid::now_v7(),
+                b.as_uuid()
+            ),
+        )
+        .await;
+        let items = install(&tdb.db(), base(), b).await;
+        assert!(actions(&items, "profiles").contains(&(STANDARD.into(), "ADOPT")));
+        let (ownership, hash) = provenance(&tdb, b).await;
+        assert_eq!(ownership, "ADOPTED");
+        assert!(hash.is_some());
+        assert_eq!(description(&tdb, b).await.as_deref(), Some("Ours"), "never written");
+        let items = install(&tdb.db(), upgraded("New text"), b).await;
+        assert_eq!(actions(&items, "profiles"), [], "an adopted row is KEEP on upgrade");
+        assert_eq!(description(&tdb, b).await.as_deref(), Some("Ours"));
+    }
+
+    /// C20: an unedited `CREATED` row gets the new package content.
+    #[sqlx::test(migrations = false)]
+    async fn upgrade_updates_unedited_created(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        let (_, before) = provenance(&tdb, a).await;
+        let items = install(&tdb.db(), upgraded("New text"), a).await;
+        assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "UPDATE")]);
+        assert_eq!(description(&tdb, a).await.as_deref(), Some("New text"));
+        let (_, after) = provenance(&tdb, a).await;
+        assert_ne!(before, after, "the new hash is recorded");
+        let items = install(&tdb.db(), upgraded("New text"), a).await;
+        assert_eq!(actions(&items, "profiles"), [], "then KEEP");
+    }
+
+    /// C20: an edited row is never overwritten, whoever created it.
+    #[sqlx::test(migrations = false)]
+    async fn keeps_edited_and_adopted(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        sql(
+            &tdb,
+            &format!("UPDATE profile SET description = 'Edited' WHERE name = '{STANDARD}'"),
+        )
+        .await;
+        let items = install(&tdb.db(), upgraded("New text"), a).await;
+        assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "KEEP_MODIFIED")]);
+        assert_eq!(description(&tdb, a).await.as_deref(), Some("Edited"));
+    }
+
+    /// C20: a row the tenant deleted is never re-created.
+    #[sqlx::test(migrations = false)]
+    async fn never_recreates_deleted(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        sql(&tdb, &format!("DELETE FROM profile WHERE name = '{STANDARD}'")).await;
+        let items = install(&tdb.db(), upgraded("New text"), a).await;
+        assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "KEEP_DELETED")]);
+        assert_eq!(description(&tdb, a).await, None);
+    }
+
+    /// C20: an upgrade that drops a record keeps the row and reports it.
+    #[sqlx::test(migrations = false)]
+    async fn never_deletes(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        let profiles = profiles_with(|records| records.retain(|r| r["name"] != STANDARD));
+        let registry = registry_of(
+            &[TEST_FILES, &[("records/profiles.json", profiles.as_str())]].concat(),
+            Vec::new(),
+        );
+        let items = install(&tdb.db(), registry, a).await;
+        assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "ORPHANED")]);
+        assert_eq!(count(&tdb, "SELECT count(*) FROM profile").await, 7);
+    }
+}

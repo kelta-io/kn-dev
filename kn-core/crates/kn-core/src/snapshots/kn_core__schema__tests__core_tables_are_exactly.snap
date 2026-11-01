@@ -3,10 +3,20 @@ source: crates/kn-core/src/schema.rs
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
+collection
+field
+field_type
 outbox
 outbox_dead
 outbox_partition
+package_install
+package_platform_resource
+package_resource
+package_state
 platform_outbox
 platform_outbox_dead
+platform_user
+profile
+record_version
 tenant
 tenant_db_role

@@ -1,0 +1,672 @@
+//! The system-collection registry (spec p1/03 → Loader contract): the kernel and the embedded
+//! package, resolved against the `field-types` catalog and checked. `serve` and `migrate` build
+//! it at startup from the binary alone; it reads no definition from the database (C1).
+//!
+//! Building it runs package checks 2 to 6, 9 and the pattern half of 7 (check 1 is
+//! [`Package::parse`]; the default half of check 7 needs the validator and runs in
+//! `core-metadata`; check 8 needs the database and runs at `migrate`). Every problem is
+//! listed before it fails (C10).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship, StorageConfig, StorageType, ValidationRules};
+use serde_json::{Map, Value};
+
+use crate::kernel::{self, FIELD_TYPES};
+use crate::package::{Package, RecordFile};
+use crate::platform::PlatformResource;
+use crate::spec::{AUDIT_FIELDS, CollectionSpec, FieldSpec, Kind, Tenancy, USERS, audit_fields};
+
+/// `metadata.validation.regex-backtrack-limit` until slice p1/04 serves it (Q16).
+pub const DEFAULT_REGEX_BACKTRACK_LIMIT: usize = 1_000_000;
+
+/// Field names a package collection may not declare (package check 3): the JSON:API members
+/// and the implicit fields.
+pub const RESERVED_FIELD_NAMES: [&str; 9] = [
+    "id",
+    "tenantId",
+    "type",
+    "attributes",
+    "relationships",
+    "createdAt",
+    "createdBy",
+    "updatedAt",
+    "updatedBy",
+];
+
+/// A compiled field pattern. It must match the whole value, as Java's `matches()` does.
+#[derive(Clone, Debug)]
+pub struct Pattern {
+    source: String,
+    regex: fancy_regex::Regex,
+}
+
+impl Pattern {
+    /// Compiles `source` (fancy-regex syntax, Q16) with a backtrack cap.
+    pub fn compile(source: &str, backtrack_limit: usize) -> Result<Self, String> {
+        let regex = fancy_regex::RegexBuilder::new(&format!(r"\A(?:{source})\z"))
+            .backtrack_limit(backtrack_limit)
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            source: source.to_owned(),
+            regex,
+        })
+    }
+
+    /// The pattern as written.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Whether the whole of `value` matches. A check that hits the backtrack cap does not
+    /// match: the value fails with the field's `pattern` error and never hangs (Q16).
+    pub fn matches(&self, value: &str) -> bool {
+        self.regex.is_match(value).unwrap_or(false)
+    }
+}
+
+/// Where a resolved collection comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// Declared in Rust ([`crate::kernel`]).
+    Kernel,
+    /// A `collections/` file of the package.
+    Package,
+    /// A declared platform resource: a platform table, no audit columns but `updated_at`.
+    Platform,
+}
+
+/// A field resolved against the catalog.
+#[derive(Clone, Debug)]
+pub struct Field {
+    /// The definition.
+    pub spec: FieldSpec,
+    /// Its `field-types` entry.
+    pub entry: FieldTypeEntry,
+    /// `required`, or the entry's default (`true` for a `MASTER_DETAIL` relationship).
+    pub required: bool,
+    /// The field's rules over its entry's defaults.
+    pub rules: ValidationRules,
+    /// The compiled pattern of [`Self::rules`].
+    pub pattern: Option<Pattern>,
+    /// The column.
+    pub column: String,
+    /// One of the four audit fields (R2).
+    pub audit: bool,
+}
+
+impl Field {
+    /// The field name.
+    pub fn name(&self) -> &str {
+        &self.spec.name
+    }
+
+    /// The entry's storage type.
+    pub fn storage(&self) -> StorageType {
+        self.entry.storage_type
+    }
+
+    /// The entry's storage parameters.
+    pub fn config(&self) -> StorageConfig {
+        self.entry.config()
+    }
+
+    /// The relationship of a reference field.
+    pub fn relationship(&self) -> Option<Relationship> {
+        self.entry.relationship
+    }
+
+    /// The collection a reference field points at.
+    pub fn target(&self) -> Option<&str> {
+        self.spec.reference.as_ref().map(|r| r.collection.as_str())
+    }
+
+    /// The Postgres column type.
+    pub fn column_type(&self) -> String {
+        self.entry.column_type()
+    }
+}
+
+/// A collection resolved against the catalog: its definition and its fields, the four audit
+/// fields first (R2; not on a platform resource).
+#[derive(Clone, Debug)]
+pub struct Collection {
+    /// The definition.
+    pub spec: CollectionSpec,
+    /// The fields, in order.
+    pub fields: Vec<Field>,
+    /// Where it comes from.
+    pub origin: Origin,
+}
+
+impl Collection {
+    /// The collection name.
+    pub fn name(&self) -> &str {
+        &self.spec.name
+    }
+
+    /// The table.
+    pub fn table(&self) -> &str {
+        &self.spec.table
+    }
+
+    /// The kind.
+    pub fn kind(&self) -> Kind {
+        self.spec.kind
+    }
+
+    /// The tenancy.
+    pub fn tenancy(&self) -> Tenancy {
+        self.spec.tenancy
+    }
+
+    /// The field named `name`.
+    pub fn field(&self, name: &str) -> Option<&Field> {
+        self.fields.iter().find(|f| f.spec.name == name)
+    }
+
+    /// The names of the server-only fields.
+    pub fn server_only(&self) -> Vec<String> {
+        self.fields
+            .iter()
+            .filter(|f| f.spec.server_only)
+            .map(|f| f.spec.name.clone())
+            .collect()
+    }
+
+    /// Whether `field` is immutable, at collection or field level (one rule, C8).
+    pub fn is_immutable(&self, field: &str) -> bool {
+        self.spec.immutable_fields.iter().any(|f| f == field) || self.field(field).is_some_and(|f| f.spec.immutable)
+    }
+
+    /// The natural key's fields.
+    pub fn natural_key(&self) -> Vec<String> {
+        self.spec.natural_key_fields().unwrap_or_default()
+    }
+
+    /// The `MASTER_DETAIL` fields (the `parents` of a `ConfigChanged`).
+    pub fn master_detail_fields(&self) -> impl Iterator<Item = &Field> {
+        self.fields
+            .iter()
+            .filter(|f| f.relationship() == Some(Relationship::MasterDetail))
+    }
+}
+
+/// The kernel and one package, resolved and checked.
+#[derive(Clone, Debug)]
+pub struct SystemCollectionRegistry {
+    collections: Vec<Collection>,
+    index: BTreeMap<String, usize>,
+    platform: Vec<(PlatformResource, Collection)>,
+    catalog: FieldTypeCatalog,
+    package: Package,
+}
+
+impl SystemCollectionRegistry {
+    /// Resolves the kernel and `package`. `platform` are the declared platform resources;
+    /// `reserved_segments` the first path segments under `/api/` of the core routes that are
+    /// not collection routes (package check 2). Patterns compile with `backtrack_limit`.
+    pub fn build(
+        package: Package,
+        platform: Vec<PlatformResource>,
+        reserved_segments: &[String],
+        backtrack_limit: usize,
+    ) -> Result<Self, Vec<String>> {
+        let mut problems = Vec::new();
+        let catalog = match package.records_of(FIELD_TYPES).map(catalog_of) {
+            Some(Ok(catalog)) => catalog,
+            Some(Err(mut catalog_problems)) => {
+                problems.append(&mut catalog_problems);
+                return Err(problems);
+            }
+            None => {
+                problems.push(format!("the package has no records/{FIELD_TYPES}.json: no field types"));
+                return Err(problems);
+            }
+        };
+        let kernel = kernel::collections();
+        let specs: Vec<(&CollectionSpec, Origin)> = kernel
+            .iter()
+            .map(|s| (s, Origin::Kernel))
+            .chain(package.collections.iter().map(|s| (s, Origin::Package)))
+            .collect();
+
+        // Check 2: names.
+        let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut tables: BTreeMap<&str, &str> = BTreeMap::new();
+        for (spec, _) in &specs {
+            *seen.entry(spec.name.as_str()).or_default() += 1;
+            if let Some(other) = tables.insert(spec.table.as_str(), spec.name.as_str()) {
+                problems.push(format!(
+                    "collection {}: table {} is also {other}'s",
+                    spec.name, spec.table
+                ));
+            }
+            if reserved_segments.contains(&spec.name) {
+                problems.push(format!("collection {}: the name is a core route segment", spec.name));
+            }
+            if platform.iter().any(|p| p.name == spec.name) {
+                problems.push(format!("collection {}: the name is a platform resource", spec.name));
+            }
+        }
+        for (name, n) in &seen {
+            if *n > 1 {
+                problems.push(format!("collection {name} is declared {n} times"));
+            }
+        }
+        let tenancy_of: BTreeMap<&str, Tenancy> = specs.iter().map(|(s, _)| (s.name.as_str(), s.tenancy)).collect();
+
+        let mut collections = Vec::with_capacity(specs.len());
+        for (spec, origin) in &specs {
+            collections.push(resolve(
+                spec,
+                *origin,
+                &catalog,
+                &tenancy_of,
+                backtrack_limit,
+                &mut problems,
+            ));
+        }
+
+        let mut resolved_platform = Vec::with_capacity(platform.len());
+        let mut platform_names = BTreeSet::new();
+        for resource in platform {
+            if !platform_names.insert(resource.name.clone()) {
+                problems.push(format!("platform resource {} is declared twice", resource.name));
+            }
+            let spec = CollectionSpec {
+                name: resource.name.clone(),
+                display_name: resource.name.clone(),
+                description: None,
+                table: resource.table.clone(),
+                read_only: true,
+                tenancy: Tenancy::Tenant,
+                kind: Kind::Config,
+                display_field: None,
+                natural_key: Some(resource.natural_key.clone()),
+                natural_key_separator: None,
+                immutable_fields: Vec::new(),
+                owner: None,
+                fields: resource.fields.clone(),
+            };
+            let collection = resolve(
+                &spec,
+                Origin::Platform,
+                &catalog,
+                &tenancy_of,
+                backtrack_limit,
+                &mut problems,
+            );
+            resolved_platform.push((resource, collection));
+        }
+
+        let index: BTreeMap<String, usize> = collections
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.spec.name.clone(), i))
+            .collect();
+
+        // Check 9 and the record files.
+        check_namespaces(&package, &mut problems);
+        for file in &package.records {
+            match index.get(&file.collection) {
+                Some(&i) => check_record_file(&collections[i], file, &mut problems),
+                None => problems.push(format!(
+                    "records/{}.json: {} is not a collection",
+                    file.collection, file.collection
+                )),
+            }
+        }
+        for file in &package.platform {
+            let Some((resource, collection)) = resolved_platform.iter().find(|(r, _)| r.name == file.resource) else {
+                problems.push(format!(
+                    "platform/{}.json: {} is not a declared platform resource",
+                    file.resource, file.resource
+                ));
+                continue;
+            };
+            let mut keys = BTreeSet::new();
+            for (i, record) in file.records.iter().enumerate() {
+                for attribute in record.keys() {
+                    if collection.field(attribute).is_none() {
+                        problems.push(format!(
+                            "platform/{}.json record {i}: {attribute} is not a field of {}",
+                            file.resource, file.resource
+                        ));
+                    }
+                }
+                match resource.natural_key_of(record) {
+                    Some(key) if !keys.insert(key.clone()) => {
+                        problems.push(format!("platform/{}.json: {key} is listed twice", file.resource))
+                    }
+                    Some(_) => {}
+                    None => problems.push(format!(
+                        "platform/{}.json record {i}: no natural key ({})",
+                        file.resource,
+                        resource.natural_key.join(", ")
+                    )),
+                }
+            }
+            if let Some(check) = resource.check {
+                for problem in check(&file.records) {
+                    problems.push(format!("platform/{}.json: {problem}", file.resource));
+                }
+            }
+        }
+
+        if problems.is_empty() {
+            Ok(Self {
+                collections,
+                index,
+                platform: resolved_platform,
+                catalog,
+                package,
+            })
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// The collection named `name`.
+    pub fn get(&self, name: &str) -> Option<&Collection> {
+        self.index.get(name).map(|&i| &self.collections[i])
+    }
+
+    /// Every collection: the kernel's, then the package's, in file order.
+    pub fn collections(&self) -> &[Collection] {
+        &self.collections
+    }
+
+    /// The declared platform resource named `name`, resolved.
+    pub fn platform_resource(&self, name: &str) -> Option<(&PlatformResource, &Collection)> {
+        self.platform.iter().find(|(r, _)| r.name == name).map(|(r, c)| (r, c))
+    }
+
+    /// The declared platform resources.
+    pub fn platform_resources(&self) -> impl Iterator<Item = (&PlatformResource, &Collection)> {
+        self.platform.iter().map(|(r, c)| (r, c))
+    }
+
+    /// The catalog the fields resolved against: the package's `field-types` records.
+    pub fn catalog(&self) -> &FieldTypeCatalog {
+        &self.catalog
+    }
+
+    /// The package.
+    pub fn package(&self) -> &Package {
+        &self.package
+    }
+}
+
+/// The catalog of a `field-types` record file.
+pub fn catalog_of(file: &RecordFile) -> Result<FieldTypeCatalog, Vec<String>> {
+    let mut problems = Vec::new();
+    let mut entries = Vec::with_capacity(file.records.len());
+    for (i, record) in file.records.iter().enumerate() {
+        match serde_json::from_value::<FieldTypeEntry>(Value::Object(record.clone())) {
+            Ok(entry) => entries.push(entry),
+            Err(e) => problems.push(format!("records/{FIELD_TYPES}.json record {i}: {e}")),
+        }
+    }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    FieldTypeCatalog::new(entries).map_err(|p| {
+        p.into_iter()
+            .map(|p| format!("records/{FIELD_TYPES}.json: {p}"))
+            .collect()
+    })
+}
+
+fn is_identifier(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_')
+        && s.len() <= 63
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn is_collection_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+        && s.len() <= 100
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn is_field_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic())
+        && s.len() <= 100
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn too_long(s: &Option<String>, max: usize) -> bool {
+    s.as_ref().is_some_and(|s| s.chars().count() > max)
+}
+
+/// Resolves one definition, reporting checks 1 (keys' values), 3 to 7 (patterns) for it.
+fn resolve(
+    spec: &CollectionSpec,
+    origin: Origin,
+    catalog: &FieldTypeCatalog,
+    tenancy_of: &BTreeMap<&str, Tenancy>,
+    backtrack_limit: usize,
+    problems: &mut Vec<String>,
+) -> Collection {
+    let name = &spec.name;
+    let mut report = |problem: String| problems.push(format!("collection {name}: {problem}"));
+    if origin != Origin::Platform {
+        if !is_collection_name(name) {
+            report("the name must match ^[a-z][a-z0-9-]*$ and be at most 100 characters".to_owned());
+        }
+        if spec.display_name.chars().count() > 100 {
+            report("displayName is longer than 100".to_owned());
+        }
+        if too_long(&spec.description, 500) {
+            report("description is longer than 500".to_owned());
+        }
+    }
+    if !is_identifier(&spec.table) {
+        report(format!("table {} is not a Postgres identifier", spec.table));
+    }
+    // Check 5.
+    match (origin, spec.tenancy) {
+        (Origin::Package, Tenancy::SelfScoped) => report("tenancy must be \"tenant\" in a package file".to_owned()),
+        (Origin::Kernel, Tenancy::SelfScoped) if spec.name != kernel::TENANTS => {
+            report("only the kernel tenants collection is self-scoped".to_owned());
+        }
+        _ => {}
+    }
+    if spec.fields.is_empty() {
+        report("a collection needs at least one field".to_owned());
+    }
+
+    let declared = if origin == Origin::Platform {
+        Vec::new()
+    } else {
+        audit_fields()
+    };
+    let mut names = BTreeSet::new();
+    let mut fields = Vec::with_capacity(declared.len() + spec.fields.len());
+    for (field, audit) in declared
+        .iter()
+        .map(|f| (f, true))
+        .chain(spec.fields.iter().map(|f| (f, false)))
+    {
+        let fname = &field.name;
+        // Check 3.
+        if !names.insert(fname.clone()) {
+            report(format!("field {fname} is declared twice"));
+        }
+        if !audit {
+            if !is_field_name(fname) {
+                report(format!(
+                    "field {fname}: the name must match ^[a-zA-Z][a-zA-Z0-9_]*$ and be at most 100 characters"
+                ));
+            }
+            if origin == Origin::Package && RESERVED_FIELD_NAMES.contains(&fname.as_str()) {
+                report(format!("field {fname}: the name is reserved"));
+            } else if AUDIT_FIELDS.contains(&fname.as_str()) {
+                report(format!("field {fname}: audit fields are implicit"));
+            }
+        }
+        if let Some(column) = &field.column
+            && !is_identifier(column)
+        {
+            report(format!("field {fname}: column {column} is not a Postgres identifier"));
+        }
+        if too_long(&field.description, 500) {
+            report(format!("field {fname}: description is longer than 500"));
+        }
+        // Check 4.
+        let Some(entry) = catalog.get(&field.type_key) else {
+            report(format!(
+                "field {fname}: type {} is not a field-types key",
+                field.type_key
+            ));
+            continue;
+        };
+        match (entry.relationship, &field.reference) {
+            (Some(_), None) => report(format!("field {fname}: a {} field needs a reference", field.type_key)),
+            (None, Some(_)) => report(format!("field {fname}: only a reference field has a reference")),
+            (Some(relationship), Some(reference)) => match tenancy_of.get(reference.collection.as_str()) {
+                None => report(format!(
+                    "field {fname}: reference collection {} is not a known collection",
+                    reference.collection
+                )),
+                // Check 5.
+                Some(Tenancy::SelfScoped) if relationship == Relationship::MasterDetail => report(format!(
+                    "field {fname}: a MASTER_DETAIL target must be a tenant collection"
+                )),
+                Some(_) => {}
+            },
+            (None, None) => {}
+        }
+        let rules = field.rules().over(&entry.default_validation());
+        // Check 7 (patterns, C9).
+        let pattern = match rules.pattern.as_deref().map(|p| Pattern::compile(p, backtrack_limit)) {
+            Some(Ok(pattern)) => Some(pattern),
+            Some(Err(e)) => {
+                report(format!("field {fname}: pattern does not compile: {e}"));
+                None
+            }
+            None => None,
+        };
+        fields.push(Field {
+            required: field
+                .required
+                .unwrap_or(entry.relationship == Some(Relationship::MasterDetail)),
+            rules,
+            pattern,
+            column: field.column_name(),
+            audit,
+            entry: entry.clone(),
+            spec: field.clone(),
+        });
+    }
+
+    let collection = Collection {
+        spec: spec.clone(),
+        fields,
+        origin,
+    };
+    // Check 6.
+    let field_names: Vec<&str> = collection.fields.iter().map(|f| f.name()).collect();
+    let has = |f: &str| field_names.contains(&f);
+    match spec.natural_key_fields() {
+        Some(key) if key.is_empty() => report("naturalKey is empty".to_owned()),
+        Some(key) => {
+            for f in key.iter().filter(|f| !has(f)) {
+                report(format!("naturalKey names {f}, which is not a field"));
+            }
+        }
+        None if origin != Origin::Platform => {
+            report("naturalKey is required when there is no name field".to_owned());
+        }
+        None => {}
+    }
+    if let Some(f) = spec.display_field.as_deref().filter(|f| !has(f)) {
+        report(format!("displayField names {f}, which is not a field"));
+    }
+    for f in spec.immutable_fields.iter().filter(|f| !has(f)) {
+        report(format!("immutableFields names {f}, which is not a field"));
+    }
+    if let Some(owner) = &spec.owner {
+        match collection.field(&owner.field) {
+            None => report(format!("owner.field names {}, which is not a field", owner.field)),
+            Some(f) if f.relationship() != Some(Relationship::Lookup) || f.target() != Some(USERS) => {
+                report(format!("owner.field {} must be a LOOKUP to users", owner.field));
+            }
+            Some(_) => {}
+        }
+    }
+    collection
+}
+
+fn check_namespaces(package: &Package, problems: &mut Vec<String>) {
+    let mut seen = BTreeSet::new();
+    for namespace in &package.manifest.setting_namespaces {
+        if !is_collection_name(namespace) {
+            problems.push(format!(
+                "package.json: setting namespace {namespace} must match ^[a-z][a-z0-9-]*$"
+            ));
+        }
+        if !seen.insert(namespace) {
+            problems.push(format!("package.json: setting namespace {namespace} is listed twice"));
+        }
+    }
+}
+
+fn check_record_file(collection: &Collection, file: &RecordFile, problems: &mut Vec<String>) {
+    let path = format!("records/{}.json", file.collection);
+    let key = collection.natural_key();
+    // Phase 1: a record file's natural key is made of scalar fields (no reference part).
+    for f in &key {
+        if collection.field(f).is_some_and(|f| f.relationship().is_some()) {
+            problems.push(format!(
+                "{path}: the natural key part {f} is a reference; record files need a natural key of plain fields"
+            ));
+        }
+    }
+    let mut keys = BTreeSet::new();
+    for (i, record) in file.records.iter().enumerate() {
+        for attribute in record.keys() {
+            match collection.field(attribute) {
+                None => problems.push(format!(
+                    "{path} record {i}: {attribute} is not a field of {}",
+                    file.collection
+                )),
+                Some(f) if f.audit || attribute == "id" => {
+                    problems.push(format!("{path} record {i}: {attribute} is set by the platform"));
+                }
+                Some(_) => {}
+            }
+        }
+        match record_key(collection, record) {
+            Some(k) if !keys.insert(k.clone()) => problems.push(format!("{path}: {k} is listed twice")),
+            Some(_) => {}
+            None => problems.push(format!("{path} record {i}: no natural key ({})", key.join(", "))),
+        }
+    }
+}
+
+/// The natural key of a package record (its key fields are plain values, Phase 1).
+pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Option<String> {
+    let key = collection.natural_key();
+    if key.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(key.len());
+    for field in &key {
+        parts.push(match record.get(field)? {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            _ => return None,
+        });
+    }
+    Some(parts.join(collection.spec.natural_key_separator()))
+}
+
+#[cfg(test)]
+mod tests;

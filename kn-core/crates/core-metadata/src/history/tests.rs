@@ -1,0 +1,179 @@
+#![allow(clippy::unwrap_used)]
+
+use serde_json::json;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use uuid::Uuid;
+
+use super::*;
+use crate::actor::Actor;
+use crate::pipeline::Request;
+use crate::testing::{Fixture, begin, body, count};
+
+fn id(record: &Record) -> Uuid {
+    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+}
+
+struct Access(bool);
+
+impl RecordAccess for Access {
+    fn can_read(&self, _: &Collection, _: Uuid) -> bool {
+        self.0
+    }
+}
+
+/// R31: a snapshot holds the tracked attributes: no server-only value, no audit field.
+#[sqlx::test(migrations = false)]
+async fn snapshot_without_server_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "a", "secret": "s"}))
+        .await
+        .unwrap();
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let versions = list(
+        &mut Tx::Tenant(&mut tx),
+        f.collection("tools"),
+        id(&a.record),
+        &Access(true),
+    )
+    .await
+    .unwrap();
+    let [version] = versions.try_into().unwrap();
+    let keys: Vec<&str> = version.snapshot.keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        [
+            "code",
+            "createdAt",
+            "createdBy",
+            "id",
+            "name",
+            "serial",
+            "size",
+            "stamp",
+            "updatedAt",
+            "updatedBy"
+        ],
+        "the record after the change, without server-only fields"
+    );
+    assert_eq!(version.change_type, "CREATED");
+    assert_eq!(version.changed_fields, ["name", "size"]);
+}
+
+/// R31, Q23: concurrent updates of one record are serialized by its row lock; the numbers
+/// stay dense and unique without an advisory lock.
+#[sqlx::test(migrations = false)]
+async fn versions_serialized_per_record(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f.create(&f.user(), "tools", json!({"name": "a"})).await.unwrap();
+    let record = id(&a.record);
+    let update = |size: i64| {
+        let f = &f;
+        async move { f.update(&f.user(), "tools", record, json!({"size": size})).await }
+    };
+    let results = futures::future::join_all((10..20).map(update)).await;
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
+    let mut admin = f.tdb.admin().await;
+    let numbers: Vec<i32> =
+        sqlx::query_scalar("SELECT version_number FROM record_version WHERE record_id = $1 ORDER BY 1")
+            .bind(record)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(numbers, (1..=11).collect::<Vec<i32>>());
+}
+
+/// C12: the version is written in the write's transaction.
+#[sqlx::test(migrations = false)]
+async fn version_in_same_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let db = f.tdb.db();
+    let actor = f.user();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let mut tx = begin(&db, f.tenant).await;
+    let written = f
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            f.collection("tools"),
+            body(json!({"name": "a"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(written.version, Some(1));
+    assert_eq!(
+        count(&f.tdb, "SELECT count(*) FROM record_version").await,
+        0,
+        "not visible before commit"
+    );
+    f.finish(tx, Ok(written)).await.unwrap();
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM record_version").await, 1);
+}
+
+/// C12: when the version cannot be written, the write fails.
+#[sqlx::test(migrations = false)]
+async fn version_failure_fails_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.tdb
+        .run_as_platform(
+            "ALTER TABLE record_version ADD CONSTRAINT refuse_versions CHECK (version_number < 0) NOT VALID",
+        )
+        .await;
+    let error = f.create(&f.user(), "tools", json!({"name": "a"})).await.unwrap_err();
+    assert_eq!(error.status(), 500, "{error}");
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM tool").await, 0);
+}
+
+/// C15: history is readable only by a caller who may read the record; it outlives the record.
+#[sqlx::test(migrations = false)]
+async fn history_read_needs_record_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let user = f.user();
+    let a = f.create(&user, "tools", json!({"name": "a"})).await.unwrap();
+    let record = id(&a.record);
+    f.update(&user, "tools", record, json!({"size": 7})).await.unwrap();
+    let db = f.tdb.db();
+    let tools = f.collection("tools");
+    {
+        let mut tx = begin(&db, f.tenant).await;
+        let mut t = Tx::Tenant(&mut tx);
+        assert_eq!(
+            list(&mut t, tools, record, &Access(false)).await.unwrap_err().status(),
+            404
+        );
+        let versions = list(&mut t, tools, record, &Access(true)).await.unwrap();
+        assert_eq!(
+            versions.iter().map(|v| v.version_number).collect::<Vec<_>>(),
+            [2, 1],
+            "newest first"
+        );
+        let changes = diff(&mut t, tools, record, 1, None, &Access(true)).await.unwrap();
+        assert_eq!(
+            changes,
+            [Change {
+                field: "size".into(),
+                from: json!(3),
+                to: json!(7)
+            }]
+        );
+    }
+    f.delete(&user, "tools", record, false).await.unwrap();
+    let mut tx = begin(&db, f.tenant).await;
+    let mut t = Tx::Tenant(&mut tx);
+    let versions = list(&mut t, tools, record, &Access(true)).await.unwrap();
+    assert_eq!(versions.len(), 3, "history outlives the record");
+    assert_eq!(versions[0].change_type, "DELETED");
+    assert_eq!(
+        diff(&mut t, tools, record, 1, None, &Access(true))
+            .await
+            .unwrap_err()
+            .status(),
+        404,
+        "no current record to diff against"
+    );
+}

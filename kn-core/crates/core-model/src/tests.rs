@@ -1,0 +1,24 @@
+//! Crate-level tests.
+
+#![allow(clippy::unwrap_used)]
+
+use crate::package;
+use crate::registry::{DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
+
+/// R1: every collection is served at `/api/<name>`, its name as today (Appendix A).
+#[test]
+fn every_collection_is_served_at_api_name() {
+    let registry =
+        SystemCollectionRegistry::build(package::core().unwrap(), Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT)
+            .unwrap();
+    for collection in registry.collections() {
+        assert_eq!(collection.spec.path(), format!("/api/{}", collection.name()));
+        if collection.name() != "field-types" {
+            assert!(
+                crate::testing::dump().iter().any(|c| c["name"] == collection.name()),
+                "{} is today's name",
+                collection.name()
+            );
+        }
+    }
+}

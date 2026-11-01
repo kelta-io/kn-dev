@@ -1,0 +1,392 @@
+//! The package format and its checks (C9, C10).
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use super::*;
+use crate::registry::{DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
+use crate::schema;
+use crate::testing::dump;
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// `KN_UPDATE_DOCS=1` rewrites a generated file; otherwise a stale one fails.
+fn check_generated(relative: &str, generated: &str) {
+    let path = repo_root().join(relative);
+    if std::env::var_os("KN_UPDATE_DOCS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, generated).unwrap();
+        return;
+    }
+    let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        on_disk == generated,
+        "{relative} is stale: run KN_UPDATE_DOCS=1 cargo test -p core-model, and copy it to kn-protocol"
+    );
+}
+
+/// The embedded list is exactly `metadata/system/`.
+#[test]
+fn core_files_are_the_directory() {
+    let root = repo_root().join("metadata/system");
+    let mut on_disk = BTreeSet::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                on_disk.insert(path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let embedded: BTreeSet<String> = CORE_FILES.iter().map(|(p, _)| (*p).to_owned()).collect();
+    assert_eq!(embedded, on_disk, "CORE_FILES lists every file of metadata/system/");
+}
+
+/// C10, check 1: every core file is one of the four documents, with no unknown key, and the
+/// published schemas are the generated ones (kn-protocol validates the same files, its
+/// `examples`, with a JSON Schema validator).
+#[test]
+fn files_match_schema() {
+    for (path, contents) in CORE_FILES {
+        let value: Value = serde_json::from_str(contents).unwrap();
+        let document: PackageDocument = serde_json::from_value(value.clone()).unwrap();
+        let expected = match *path {
+            "package.json" => matches!(document, PackageDocument::Manifest(_)),
+            p if p.starts_with("records/") => matches!(document, PackageDocument::Records(_)),
+            p if p.starts_with("platform/") => matches!(document, PackageDocument::Platform(_)),
+            p if p.starts_with("collections/") => matches!(document, PackageDocument::Collection(_)),
+            _ => false,
+        };
+        assert!(expected, "{path} parsed as {document:?}");
+        assert_eq!(serde_json::to_value(&document).unwrap(), value, "{path} round-trips");
+    }
+    check_generated(
+        &format!("schemas/metadata/{}", schema::PACKAGE_SCHEMA),
+        &schema::package_schema(),
+    );
+    check_generated(
+        &format!("schemas/metadata/{}", schema::FIELD_TYPE_SCHEMA),
+        &schema::field_type_schema(),
+    );
+    let package: Value = serde_json::from_str(&schema::package_schema()).unwrap();
+    assert_eq!(package["$id"], format!("{}{}", schema::ID_BASE, schema::PACKAGE_SCHEMA));
+    assert!(package["anyOf"].as_array().is_some_and(|a| a.len() == 4), "{package}");
+}
+
+/// Check 1: an unknown key, a document of the wrong kind, a file outside the layout.
+#[test]
+fn malformed_files_are_listed() {
+    let files = [
+        ("package.json", r#"{"formatVersion": 2, "id": "core"}"#),
+        (
+            "collections/things.json",
+            r#"{"name": "other", "displayName": "X", "table": "x", "fields": [{"name": "a", "type": "STRING"}]}"#,
+        ),
+        (
+            "records/profiles.json",
+            r#"{"collection": "profiles", "records": [], "extra": 1}"#,
+        ),
+        ("readme.md", "{}"),
+    ];
+    let problems = Package::parse(&files, &[], "0.0.0").unwrap_err();
+    assert_eq!(
+        problems,
+        [
+            "collections/things.json: declares collection other, not things",
+            "records/profiles.json: unknown field `extra`, expected `collection` or `records`",
+            "readme.md: not a package file (package.json, collections/, records/ or platform/)",
+            "package.json: formatVersion 2 is not 1",
+        ]
+    );
+}
+
+fn with_core(extra: &[(&str, &str)]) -> Result<SystemCollectionRegistry, Vec<String>> {
+    let mut files: Vec<(&str, &str)> = CORE_FILES.to_vec();
+    files.extend_from_slice(extra);
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0")?;
+    SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
+}
+
+/// C9: a pattern that does not compile is refused when the package is loaded.
+#[test]
+fn invalid_pattern_refused() {
+    let file = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
+        "fields": [{"name": "name", "type": "STRING", "validation": {"pattern": "[a-z"}}]}"#;
+    let problems = with_core(&[("collections/widgets.json", file)]).unwrap_err();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("collection widgets: field name: pattern does not compile:"),
+        "{problems:?}"
+    );
+    // Look-around and back-references compile (Q16).
+    let file = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
+        "fields": [{"name": "name", "type": "STRING", "validation": {"pattern": "(?=.*[0-9])(a)\\1.*"}}]}"#;
+    let registry = with_core(&[("collections/widgets.json", file)]).unwrap();
+    let pattern = registry
+        .get("widgets")
+        .unwrap()
+        .field("name")
+        .unwrap()
+        .pattern
+        .clone()
+        .unwrap();
+    assert!(pattern.matches("aa1"));
+    assert!(!pattern.matches("ab1"));
+    assert!(!pattern.matches("xaa1"), "the whole value must match");
+}
+
+/// A pattern that backtracks past the cap fails the value instead of hanging (Q16).
+#[test]
+fn backtrack_cap_fails_the_value() {
+    let pattern = crate::registry::Pattern::compile(r"(a|a)*\1b", 1_000).unwrap();
+    assert!(!pattern.matches(&"a".repeat(64)));
+}
+
+/// C10: one run lists every problem of checks 2 to 6 and 9.
+#[test]
+fn semantic_checks_report_every_problem() {
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "tenancy": "self",
+        "displayField": "label", "immutableFields": ["ghost"],
+        "owner": {"field": "maker", "scope": "ALL"},
+        "fields": [
+          {"name": "name", "type": "STRING"},
+          {"name": "name", "type": "STRING"},
+          {"name": "type", "type": "STRING"},
+          {"name": "size", "type": "SIZE"},
+          {"name": "parent", "type": "MASTER_DETAIL", "reference": {"collection": "tenants"}},
+          {"name": "maker", "type": "LOOKUP", "reference": {"collection": "profiles"}},
+          {"name": "other", "type": "LOOKUP", "reference": {"collection": "nowhere"}},
+          {"name": "plain", "type": "STRING", "reference": {"collection": "users"}},
+          {"name": "bare", "type": "LOOKUP"}
+        ]}"#;
+    let me = r#"{"name": "me", "displayName": "Me", "table": "gadget", "naturalKey": ["nope"],
+        "fields": [{"name": "label", "type": "STRING"}]}"#;
+    let records =
+        r#"{"collection": "gadgets", "records": [{"name": "a", "colour": "red"}, {"name": "a"}, {"createdAt": "x"}]}"#;
+    let platform = r#"{"resource": "tiers", "records": []}"#;
+    let manifest = r#"{"formatVersion": 1, "id": "core", "settingNamespaces": ["ui", "ui", "Bad_ns"]}"#;
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| *p != "package.json")
+        .copied()
+        .collect();
+    files.extend([
+        ("package.json", manifest),
+        ("collections/gadgets.json", gadgets),
+        ("collections/me.json", me),
+        ("records/gadgets.json", records),
+        ("platform/tiers.json", platform),
+    ]);
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
+            .unwrap_err();
+    insta::assert_snapshot!(problems.join("\n"));
+}
+
+/// C10: the format represents all 95 reference definitions. Each converts to a collection
+/// document, round-trips through it, and converts back to the same definition (without the
+/// keys kn names differently: table tenancy flags, audit fields, implied reference details).
+#[test]
+fn format_covers_reference_definitions() {
+    let mut converted = 0;
+    for reference in dump() {
+        let document = to_document(reference);
+        let spec: CollectionSpec = serde_json::from_value(document.clone())
+            .unwrap_or_else(|e| panic!("{}: {e}\n{document:#}", reference["name"]));
+        assert_eq!(
+            serde_json::to_value(&spec).unwrap(),
+            document,
+            "{} round-trips",
+            reference["name"]
+        );
+        let back = from_document(&spec);
+        assert!(
+            back == comparable(reference),
+            "{}\nback:\n{back:#}\nreference:\n{:#}",
+            reference["name"],
+            comparable(reference)
+        );
+        converted += 1;
+    }
+    assert_eq!(converted, 95);
+}
+
+const AUDIT: [&str; 4] = ["createdAt", "createdBy", "updatedAt", "updatedBy"];
+
+fn to_document(reference: &Value) -> Value {
+    let mut out = Map::new();
+    out.insert("name".into(), reference["name"].clone());
+    out.insert("displayName".into(), reference["displayName"].clone());
+    if !reference["description"].is_null() {
+        out.insert("description".into(), reference["description"].clone());
+    }
+    out.insert("table".into(), reference["tableName"].clone());
+    if reference["readOnly"] == true {
+        out.insert("readOnly".into(), json!(true));
+    }
+    if reference["selfScoped"] == true {
+        out.insert("tenancy".into(), json!("self"));
+    }
+    if !reference["displayFieldName"].is_null() {
+        out.insert("displayField".into(), reference["displayFieldName"].clone());
+    }
+    if reference["immutableFields"].as_array().is_some_and(|a| !a.is_empty()) {
+        out.insert("immutableFields".into(), reference["immutableFields"].clone());
+    }
+    if !reference["ownerField"].is_null() {
+        let mut owner = Map::new();
+        owner.insert("field".into(), reference["ownerField"].clone());
+        owner.insert("scope".into(), reference["ownerScope"].clone());
+        if reference["ownerScopeReads"] == false {
+            owner.insert("scopeReads".into(), json!(false));
+        }
+        out.insert("owner".into(), Value::Object(owner));
+    }
+    let fields: Vec<Value> = reference["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| !AUDIT.contains(&f["name"].as_str().unwrap()))
+        .map(|f| {
+            let mut field = Map::new();
+            field.insert("name".into(), f["name"].clone());
+            field.insert("type".into(), f["type"].clone());
+            if !f["columnName"].is_null() {
+                field.insert("column".into(), f["columnName"].clone());
+            }
+            if !f["description"].is_null() {
+                field.insert("description".into(), f["description"].clone());
+            }
+            let required = f["nullable"] == false;
+            if required != (f["type"] == "MASTER_DETAIL") {
+                field.insert("required".into(), json!(required));
+            }
+            if f["unique"] == true {
+                field.insert("unique".into(), json!(true));
+            }
+            if !f["defaultValue"].is_null() {
+                field.insert("default".into(), f["defaultValue"].clone());
+            }
+            if !f["enumValues"].is_null() {
+                field.insert("enum".into(), f["enumValues"].clone());
+            }
+            if let Some(rules) = f["validationRules"].as_object() {
+                let set: Map<String, Value> = rules
+                    .iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                if !set.is_empty() {
+                    field.insert("validation".into(), Value::Object(set));
+                }
+            }
+            if let Some(reference) = f["reference"].as_object() {
+                let mut r = Map::new();
+                r.insert("collection".into(), reference["targetCollection"].clone());
+                if !reference["relationshipName"].is_null() {
+                    r.insert("relationshipName".into(), reference["relationshipName"].clone());
+                }
+                field.insert("reference".into(), Value::Object(r));
+            }
+            for (key, name) in [
+                ("immutable", "immutable"),
+                ("serverOnly", "serverOnly"),
+                ("systemMaintained", "systemMaintained"),
+            ] {
+                if f[key] == true {
+                    field.insert(name.into(), json!(true));
+                }
+            }
+            if !f["fieldTypeConfig"].is_null() {
+                field.insert("typeConfig".into(), f["fieldTypeConfig"].clone());
+            }
+            Value::Object(field)
+        })
+        .collect();
+    out.insert("fields".into(), Value::Array(fields));
+    Value::Object(out)
+}
+
+/// The reference definition without what the format makes implicit.
+fn comparable(reference: &Value) -> Value {
+    let mut out = reference.clone();
+    let map = out.as_object_mut().unwrap();
+    map.remove("tenantScoped");
+    map.remove("sharesSystemRows");
+    let fields = map["fields"].as_array_mut().unwrap();
+    fields.retain(|f| !AUDIT.contains(&f["name"].as_str().unwrap()));
+    for field in fields {
+        let f = field.as_object_mut().unwrap();
+        // trackHistory is false on every system field; the reference's other parts follow
+        // from the type (targetField id, relationshipType, cascadeDelete).
+        f.remove("trackHistory");
+        if let Some(r) = f.get_mut("reference").and_then(Value::as_object_mut) {
+            r.remove("targetField");
+            r.remove("relationshipType");
+            r.remove("cascadeDelete");
+        }
+        // A rules object with every rule null says nothing.
+        if f["validationRules"]
+            .as_object()
+            .is_some_and(|r| r.values().all(Value::is_null))
+        {
+            f.insert("validationRules".into(), Value::Null);
+        }
+    }
+    out
+}
+
+fn from_document(spec: &CollectionSpec) -> Value {
+    let mut immutable = spec.immutable_fields.clone();
+    immutable.sort();
+    let fields: Vec<Value> = spec
+        .fields
+        .iter()
+        .map(|f| {
+            let rules = f.validation.as_ref().map(|r| {
+                json!({"minValue": r.min_value, "maxValue": r.max_value, "minLength": r.min_length,
+                       "maxLength": r.max_length, "pattern": r.pattern})
+            });
+            json!({
+                "name": f.name,
+                "type": f.type_key,
+                "nullable": !f.required.unwrap_or(f.type_key == "MASTER_DETAIL"),
+                "immutable": f.immutable,
+                "unique": f.unique,
+                "defaultValue": f.default,
+                "validationRules": rules,
+                "enumValues": f.enum_values,
+                "reference": f.reference.as_ref().map(|r| json!({"targetCollection": r.collection, "relationshipName": r.relationship_name})),
+                "fieldTypeConfig": f.type_config,
+                "columnName": f.column,
+                "description": f.description,
+                "serverOnly": f.server_only,
+                "systemMaintained": f.system_maintained,
+            })
+        })
+        .collect();
+    json!({
+        "name": spec.name,
+        "displayName": spec.display_name,
+        "description": spec.description,
+        "tableName": spec.table,
+        "readOnly": spec.read_only,
+        "selfScoped": spec.tenancy == crate::spec::Tenancy::SelfScoped,
+        "immutableFields": immutable,
+        "displayFieldName": spec.display_field,
+        "ownerField": spec.owner.as_ref().map(|o| &o.field),
+        "ownerScope": spec.owner.as_ref().map_or(json!("NONE"), |o| serde_json::to_value(o.scope).unwrap()),
+        "ownerScopeReads": spec.owner.as_ref().is_none_or(|o| o.scope_reads),
+        "fields": fields,
+    })
+}

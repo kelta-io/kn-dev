@@ -1,0 +1,444 @@
+//! The kernel: the six collections declared in Rust (spec p1/03 → Kernel contract). The five
+//! existing ones keep today's API definitions field for field (R23,
+//! `SYS/CoreSystemCollections.java:25-219`) except where the spec says otherwise: `tenants` and
+//! `users` keep only the fields C31 lists; `edition`, `locale` and `timezone` carry no value list
+//! or default (C32); `collections.systemCollection` is system-maintained (C23); `fields` gains
+//! `immutable` and `columnName` (spec p1/07 Q6). `field-types` is new (C6).
+//!
+//! Every other system collection is a package file (C1).
+
+use core_catalogs::{StorageType, ValidationRules};
+use serde_json::{Value, json};
+
+use crate::spec::{CollectionSpec, FieldSpec, Kind, ReferenceSpec, Tenancy};
+
+/// `tenants`, the self-scoped collection of tenants.
+pub const TENANTS: &str = "tenants";
+/// `users`.
+pub const USERS: &str = crate::spec::USERS;
+/// `profiles`.
+pub const PROFILES: &str = "profiles";
+/// `collections`: the definition rows of every collection.
+pub const COLLECTIONS: &str = "collections";
+/// `fields`: the definition rows of every field.
+pub const FIELDS: &str = "fields";
+/// `field-types`: the catalog.
+pub const FIELD_TYPES: &str = "field-types";
+
+/// The kernel collections, in the order `migrate` writes their definition rows.
+pub fn collections() -> Vec<CollectionSpec> {
+    vec![
+        tenants(),
+        users(),
+        profiles(),
+        collections_collection(),
+        fields(),
+        field_types(),
+    ]
+}
+
+/// Builder shorthands for the declarations below.
+trait Build: Sized {
+    fn required(self) -> Self;
+    fn max(self, n: u32) -> Self;
+    fn pattern(self, p: &str) -> Self;
+    fn default_value(self, v: Value) -> Self;
+    fn one_of(self, values: &[&str]) -> Self;
+    fn describe(self, d: &str) -> Self;
+    fn references(self, collection: &str, relationship: &str) -> Self;
+    fn unique(self) -> Self;
+    fn system_maintained(self) -> Self;
+}
+
+impl Build for FieldSpec {
+    fn required(mut self) -> Self {
+        self.required = Some(true);
+        self
+    }
+    fn max(mut self, n: u32) -> Self {
+        self.validation.get_or_insert_with(ValidationRules::default).max_length = Some(n);
+        self
+    }
+    fn pattern(mut self, p: &str) -> Self {
+        self.validation.get_or_insert_with(ValidationRules::default).pattern = Some(p.to_owned());
+        self
+    }
+    fn default_value(mut self, v: Value) -> Self {
+        self.default = Some(v);
+        self
+    }
+    fn one_of(mut self, values: &[&str]) -> Self {
+        self.enum_values = Some(values.iter().map(|v| (*v).to_owned()).collect());
+        self
+    }
+    fn describe(mut self, d: &str) -> Self {
+        self.description = Some(d.to_owned());
+        self
+    }
+    fn references(mut self, collection: &str, relationship: &str) -> Self {
+        self.reference = Some(ReferenceSpec {
+            collection: collection.to_owned(),
+            relationship_name: Some(relationship.to_owned()),
+        });
+        self
+    }
+    fn unique(mut self) -> Self {
+        self.unique = true;
+        self
+    }
+    fn system_maintained(mut self) -> Self {
+        self.system_maintained = true;
+        self
+    }
+}
+
+fn field(name: &str, type_key: &str) -> FieldSpec {
+    FieldSpec::new(name, type_key)
+}
+
+fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: Vec<FieldSpec>) -> CollectionSpec {
+    CollectionSpec {
+        name: name.to_owned(),
+        display_name: display_name.to_owned(),
+        description: None,
+        table: table.to_owned(),
+        read_only: false,
+        tenancy: Tenancy::Tenant,
+        kind,
+        display_field: None,
+        natural_key: None,
+        natural_key_separator: None,
+        immutable_fields: Vec::new(),
+        owner: None,
+        fields,
+    }
+}
+
+const ACTIVE: &str = "Whether the record is active; inactive rows are ignored by the runtime.";
+const DESCRIPTION: &str = "Free-text description of what this record is for.";
+const DISPLAY_NAME: &str = "Label shown in the UI instead of the raw name.";
+
+/// `tenants` (table `tenant`, self-scoped). Kept fields: C31.
+fn tenants() -> CollectionSpec {
+    CollectionSpec {
+        tenancy: Tenancy::SelfScoped,
+        display_field: Some("slug".into()),
+        natural_key: Some(vec!["slug".into()]),
+        ..collection(
+            TENANTS,
+            "Tenants",
+            "tenant",
+            Kind::Config,
+            vec![
+                field("slug", "STRING")
+                    .required()
+                    .unique()
+                    .max(63)
+                    .pattern("^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+                    .describe("URL slug the tenant is reached at."),
+                field("name", "STRING")
+                    .required()
+                    .max(200)
+                    .describe("Display name of the tenant organization."),
+                // No value list and no default in code: slice p1/04 checks it against the `tier`
+                // registry and fills it from `tenancy.default-tier` (C32, Q24).
+                field("edition", "STRING")
+                    .required()
+                    .max(20)
+                    .describe("Licensed platform edition, which sets the tenant's feature ceiling."),
+                field("status", "STRING")
+                    .required()
+                    .max(20)
+                    .default_value(json!("PROVISIONING"))
+                    .one_of(&["PROVISIONING", "ACTIVE", "SUSPENDED", "DECOMMISSIONED"])
+                    .describe("Provisioning state of the tenant."),
+                field("parentTenantId", "LOOKUP")
+                    .references(TENANTS, "Parent Tenant")
+                    .describe("Parent tenant, set on sandboxes cloned from a production tenant."),
+            ],
+        )
+    }
+}
+
+/// `users` (table `platform_user`; kind data, Q6). Kept fields: C31.
+fn users() -> CollectionSpec {
+    CollectionSpec {
+        display_field: Some("email".into()),
+        natural_key: Some(vec!["email".into()]),
+        immutable_fields: vec!["tenantId".into(), "userType".into()],
+        ..collection(
+            USERS,
+            "Users",
+            "platform_user",
+            Kind::Data,
+            vec![
+                field("tenantId", "LOOKUP")
+                    .references(TENANTS, "Tenant")
+                    .describe("Tenant that owns this record."),
+                field("email", "STRING").required().max(320).describe("Email address."),
+                field("userType", "STRING")
+                    .required()
+                    .max(20)
+                    .default_value(json!("INTERNAL"))
+                    .one_of(&["INTERNAL", "PORTAL"])
+                    .describe("INTERNAL for staff users, PORTAL for external/portal users."),
+                field("username", "STRING")
+                    .max(100)
+                    .describe("Login name, when distinct from the email address."),
+                field("firstName", "STRING").max(100).describe("Given name."),
+                field("lastName", "STRING").max(100).describe("Family name."),
+                field("status", "STRING")
+                    .required()
+                    .max(20)
+                    .default_value(json!("ACTIVE"))
+                    .one_of(&["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION", "ANONYMIZED"])
+                    .describe(
+                        "Account state: ACTIVE, INACTIVE, LOCKED, PENDING_ACTIVATION or ANONYMIZED (personal data \
+                         erased, terminal; set only by POST /api/admin/users/{id}/anonymize).",
+                    ),
+                // No default in code: slice p1/04 fills them from `users.locale.default` and
+                // `users.timezone.default` (C32, Q24).
+                field("locale", "STRING").max(10).describe("Locale code (e.g. en_US)."),
+                field("timezone", "STRING")
+                    .max(50)
+                    .describe("IANA timezone name (e.g. America/New_York)."),
+                field("profileId", "LOOKUP")
+                    .references(PROFILES, "Profile")
+                    .describe("Profile this row applies to."),
+                field("managerId", "LOOKUP")
+                    .references(USERS, "Manager")
+                    .describe("This user's manager, used by role-hierarchy sharing and approvals."),
+                field("lastLoginAt", "DATETIME").describe("When the user last signed in."),
+                field("loginCount", "INTEGER")
+                    .default_value(json!(0))
+                    .describe("Number of successful sign-ins."),
+                field("mfaEnabled", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether multi-factor authentication is enrolled for this user."),
+            ],
+        )
+    }
+}
+
+/// `profiles` (table `profile`).
+fn profiles() -> CollectionSpec {
+    CollectionSpec {
+        display_field: Some("name".into()),
+        ..collection(
+            PROFILES,
+            "Profiles",
+            "profile",
+            Kind::Config,
+            vec![
+                field("name", "STRING")
+                    .required()
+                    .max(255)
+                    .describe("Human-readable name."),
+                field("description", "STRING").describe(DESCRIPTION),
+                field("isSystem", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether the row ships with the platform and cannot be deleted."),
+            ],
+        )
+    }
+}
+
+/// `collections` (table `collection`).
+fn collections_collection() -> CollectionSpec {
+    CollectionSpec {
+        display_field: Some("name".into()),
+        ..collection(
+            COLLECTIONS,
+            "Collections",
+            "collection",
+            Kind::Config,
+            vec![
+                field("name", "STRING")
+                    .required()
+                    .unique()
+                    .max(100)
+                    .describe("API name of the collection; it forms the path /api/<name>."),
+                field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
+                field("description", "STRING").max(500).describe(DESCRIPTION),
+                field("path", "STRING")
+                    .max(255)
+                    .describe("API path the collection's records are served at."),
+                field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
+                // System-maintained here (C23): packages own system definitions.
+                field("systemCollection", "BOOLEAN")
+                    .default_value(json!(false))
+                    .system_maintained()
+                    .describe("Whether the collection is platform metadata rather than tenant data."),
+                field("currentVersion", "INTEGER")
+                    .required()
+                    .default_value(json!(1))
+                    .describe("Version number of the collection's current schema."),
+                field("displayFieldId", "LOOKUP")
+                    .references(FIELDS, "Display Field")
+                    .describe("Field used as the record's display label."),
+                field("adapterConfig", "JSON").describe("JSON storage-adapter configuration."),
+                field("trackHistory", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether record versions are captured for this collection."),
+                field("captureGeo", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether request-origin geo is stamped onto records."),
+                field("ownerField", "STRING").max(100).describe(
+                    "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
+                     not owned.",
+                ),
+                field("ownerScope", "STRING")
+                    .max(10)
+                    .default_value(json!("NONE"))
+                    .describe(
+                        "Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL \
+                         (everyone without View/Modify All Data).",
+                    ),
+                field("ownerScopeReads", "BOOLEAN").default_value(json!(true)).describe(
+                    "Whether owner scoping also hides other people's records from reads; false keeps reads open and \
+                     limits only writes.",
+                ),
+            ],
+        )
+    }
+}
+
+/// `fields` (table `field`). `immutable` and `columnName` are added for slice p1/07 (spec
+/// p1/07 Q6).
+fn fields() -> CollectionSpec {
+    CollectionSpec {
+        display_field: Some("name".into()),
+        natural_key: Some(vec!["collectionId".into(), "name".into()]),
+        natural_key_separator: Some(".".into()),
+        immutable_fields: vec!["collectionId".into(), "columnName".into()],
+        ..collection(
+            FIELDS,
+            "Fields",
+            "field",
+            Kind::Config,
+            vec![
+                field("collectionId", "MASTER_DETAIL")
+                    .required()
+                    .references(COLLECTIONS, "Collection")
+                    .describe("Collection this row belongs to."),
+                field("name", "STRING")
+                    .required()
+                    .max(100)
+                    .describe("API name of the field, as it appears in JSON:API attributes."),
+                field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
+                field("type", "STRING")
+                    .required()
+                    .max(50)
+                    .describe("Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA."),
+                field("required", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether a value must be supplied."),
+                field("uniqueConstraint", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether values must be unique across the collection."),
+                field("indexed", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether a database index is maintained on the column."),
+                field("defaultValue", "JSON").describe("Value applied when none is supplied."),
+                field("referenceTarget", "STRING")
+                    .max(100)
+                    .describe("Name of the collection a relationship field points at."),
+                field("fieldOrder", "INTEGER").describe("Ordinal position of the field within the collection."),
+                field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
+                field("constraints", "JSON").describe("JSON validation constraints for the field."),
+                field("description", "STRING")
+                    .max(500)
+                    .describe("One-line explanation of the field, surfaced by the schema endpoint."),
+                field("fieldTypeConfig", "JSON")
+                    .describe("JSON type-specific settings (currency code, formula, rollup, masking)."),
+                field("autoNumberSequenceName", "STRING")
+                    .max(100)
+                    .describe("Database sequence backing an auto-number field."),
+                field("relationshipType", "STRING")
+                    .max(20)
+                    .describe("LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade)."),
+                field("relationshipName", "STRING")
+                    .max(100)
+                    .describe("Human-readable name of the relationship."),
+                field("cascadeDelete", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether deleting the parent deletes referencing records."),
+                field("referenceCollectionId", "LOOKUP")
+                    .references(COLLECTIONS, "Reference Collection")
+                    .describe("Id of the collection a relationship field points at."),
+                field("trackHistory", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether value changes are recorded in field history."),
+                field("systemMaintained", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe(
+                        "Whether only flows and other internal paths may set or change the value; an API write that \
+                     sets or changes it is rejected with 400.",
+                    ),
+                field("searchable", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether the field's values are indexed for full-text search."),
+                // Spec p1/07 Q6: a tenant's own field may be immutable (C8), and its column is
+                // written once by the field hook on create.
+                field("immutable", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether an update may resend the stored value but never change it."),
+                field("columnName", "STRING")
+                    .max(63)
+                    .system_maintained()
+                    .describe("Column that stores the field's values; set when the field is created."),
+            ],
+        )
+    }
+}
+
+/// `field-types` (table `field_type`): the catalog, read-only through the API in Phase 1 (Q5).
+fn field_types() -> CollectionSpec {
+    let storage_types: Vec<&str> = StorageType::ALL.iter().map(|t| t.as_str()).collect();
+    CollectionSpec {
+        description: Some("The field types a field can have: storage, validation, aliases and renderer.".into()),
+        read_only: true,
+        display_field: Some("displayName".into()),
+        natural_key: Some(vec!["key".into()]),
+        ..collection(
+            FIELD_TYPES,
+            "Field Types",
+            "field_type",
+            Kind::Config,
+            vec![
+                field("key", "STRING")
+                    .required()
+                    .unique()
+                    .max(50)
+                    .pattern("^[A-Z][A-Z0-9_]*$")
+                    .describe("The catalog key a field's type names."),
+                field("displayName", "STRING").required().max(100).describe("Label."),
+                field("description", "STRING")
+                    .max(500)
+                    .describe("What the type is for."),
+                field("storageType", "STRING")
+                    .required()
+                    .one_of(&storage_types)
+                    .describe("The storage type the field type is built on."),
+                field("storageConfig", "JSON")
+                    .describe("Storage parameters: maxLength, bits, precision, scale, dimension, many."),
+                field("validation", "JSON")
+                    .describe("Default rules: pattern, minLength, maxLength, minValue, maxValue."),
+                field("aliases", "JSON").describe("Input names accepted for this key."),
+                field("relationship", "STRING")
+                    .one_of(&["LOOKUP", "MASTER_DETAIL"])
+                    .describe("The relationship of a reference entry."),
+                field("renderer", "STRING").max(100).describe("UI control key."),
+                field("formatter", "STRING").max(100).describe("Formatter key."),
+                field("masking", "JSON").describe("Masking default."),
+                field("search", "STRING")
+                    .one_of(&["none", "fulltext", "exact"])
+                    .describe("Search behavior."),
+                field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
+            ],
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

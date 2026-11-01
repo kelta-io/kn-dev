@@ -90,10 +90,23 @@ mod tests {
         .fetch_all(&mut admin)
         .await
         .unwrap();
-        let expected: Vec<(String, String)> = ["outbox", "outbox_dead", "tenant"]
-            .iter()
-            .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
-            .collect();
+        // Spec p1/03's tenant tables get the same one policy; its platform tables none.
+        let expected: Vec<(String, String)> = [
+            "collection",
+            "field",
+            "field_type",
+            "outbox",
+            "outbox_dead",
+            "package_install",
+            "package_resource",
+            "platform_user",
+            "profile",
+            "record_version",
+            "tenant",
+        ]
+        .iter()
+        .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        .collect();
         assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
     }
 
@@ -142,12 +155,24 @@ mod tests {
         let dml = ["DELETE", "INSERT", "SELECT", "UPDATE"];
         // The outbox tables get DML through kn_platform's default privileges (spec p1/05); RLS
         // still keeps a TenantTx to its own tenant's rows and out of the platform queue.
+        // Spec p1/03's tables likewise: RLS scopes its tenant tables, and its platform tables
+        // (`package_state`, `package_platform_resource`) have no policy, so a TenantTx reads none.
         let tables = [
+            "collection",
+            "field",
+            "field_type",
             "outbox",
             "outbox_dead",
             "outbox_partition",
+            "package_install",
+            "package_platform_resource",
+            "package_resource",
+            "package_state",
             "platform_outbox",
             "platform_outbox_dead",
+            "platform_user",
+            "profile",
+            "record_version",
             "tenant",
         ];
         let expected: Vec<(String, String)> = tables
@@ -164,9 +189,9 @@ mod tests {
         let tdb = migrated(pool, connect).await;
         let mut admin = tdb.admin().await;
         sqlx::query(
-            "INSERT INTO tenant (id, slug, data_schema, updated_at) VALUES \
-             ('00000000-0000-7000-8000-00000000000a', 'a', 'tenant_a', now()), \
-             ('00000000-0000-7000-8000-00000000000b', 'b', 'tenant_b', now())",
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES \
+             ('00000000-0000-7000-8000-00000000000a', 'a', 'tenant_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()), \
+             ('00000000-0000-7000-8000-00000000000b', 'b', 'tenant_b', 'B', 'PROFESSIONAL', 'ACTIVE', now())",
         )
         .execute(&mut admin)
         .await
@@ -206,7 +231,8 @@ mod tests {
         tx.rollback().await.unwrap();
     }
 
-    /// Slice 02 seeds nothing (C14): every table but the history is empty after migrate.
+    /// Slice 02 seeds nothing (C14), nor does slice 03: with no tenant, migrate writes only the
+    /// `package_state` row of the core package (spec p1/03 C30), which `serve` readiness reads.
     #[sqlx::test(migrations = false)]
     async fn fresh_install_has_no_seed_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;
@@ -227,8 +253,13 @@ mod tests {
         // (spec p1/05 Q3).
         let seeded: Vec<&(String, i64)> = rows
             .iter()
-            .filter(|(table, n)| *n > 0 && table != "outbox_partition")
+            .filter(|(table, n)| *n > 0 && table != "outbox_partition" && table != "package_state")
             .collect();
         assert!(seeded.is_empty(), "seed rows: {seeded:?}");
+        let state: Vec<(String, String)> = sqlx::query_as("SELECT package_key, package_hash FROM package_state")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(state, [("core".to_owned(), crate::testing::core_hash())]);
     }
 }

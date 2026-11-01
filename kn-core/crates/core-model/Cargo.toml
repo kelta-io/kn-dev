@@ -1,0 +1,22 @@
+[package]
+name = "core-model"
+description = "The kernel metamodel, the metadata package format and the core package (spec p1/03)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-catalogs.workspace = true
+fancy-regex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+insta.workspace = true

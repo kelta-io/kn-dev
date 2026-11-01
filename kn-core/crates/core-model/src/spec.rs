@@ -1,0 +1,334 @@
+//! Collection and field definitions: the package format's collection document (spec p1/03 →
+//! Package format contract, format version 1). Kernel collections are the same values written in
+//! Rust ([`crate::kernel`]); package collections are `collections/<name>.json` files. The JSON
+//! Schema `kn-protocol/schemas/metadata/package.v1.schema.json` is generated from these types.
+
+use core_catalogs::ValidationRules;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+/// How a collection's rows belong to tenants. There is no shared tenancy (C26) and no child
+/// tenancy: a child carries `tenant_id` and references its parent by composite key (spec p1/02
+/// C11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum Tenancy {
+    /// A tenant table: `tenant_id`, one `tenant_isolation` policy.
+    #[default]
+    #[serde(rename = "tenant")]
+    Tenant,
+    /// The kernel `tenants` only: a tenant reads its own row (`id`).
+    #[serde(rename = "self")]
+    SelfScoped,
+}
+
+impl Tenancy {
+    fn is_default(&self) -> bool {
+        *self == Tenancy::Tenant
+    }
+}
+
+/// What a collection holds. Every kind emits the record-change event; `kind` decides only
+/// metadata history and `ConfigChanged`, which `config` collections get (C11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Configuration: history and `ConfigChanged` on every write.
+    #[default]
+    Config,
+    /// Business or runtime data.
+    Data,
+    /// Append-only, written by the platform.
+    Log,
+}
+
+impl Kind {
+    fn is_default(&self) -> bool {
+        *self == Kind::Config
+    }
+
+    /// `config`, `data` or `log`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Config => "config",
+            Kind::Data => "data",
+            Kind::Log => "log",
+        }
+    }
+}
+
+/// Who owner scoping applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum OwnerScope {
+    /// Portal members only.
+    Portal,
+    /// Everyone without View/Modify All Data.
+    All,
+}
+
+/// Owner scoping of a collection's records.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnerSpec {
+    /// The field holding the owner: a `LOOKUP` to `users`.
+    pub field: String,
+    /// Who is scoped.
+    pub scope: OwnerScope,
+    /// Whether reads are scoped too, or only writes.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub scope_reads: bool,
+}
+
+/// A reference field's target.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReferenceSpec {
+    /// The target collection's name.
+    pub collection: String,
+    /// The relationship's label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relationship_name: Option<String>,
+}
+
+/// One field of a collection document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FieldSpec {
+    /// The attribute name.
+    #[schemars(regex(pattern = r"^[a-zA-Z][a-zA-Z0-9_]*$"), length(max = 100))]
+    pub name: String,
+    /// A `field-types` key, canonical (no alias).
+    #[serde(rename = "type")]
+    pub type_key: String,
+    /// The column; default the snake_case of `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z_][a-z0-9_]{0,62}$"))]
+    pub column: Option<String>,
+    /// Label; default `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// One-line explanation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 500))]
+    pub description: Option<String>,
+    /// A value must be supplied; default `false`, `true` for a `MASTER_DETAIL` relationship.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    /// No two records hold the same value.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique: bool,
+    /// Filled on create when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    /// The allowed values.
+    #[serde(default, rename = "enum", skip_serializing_if = "Option::is_none")]
+    pub enum_values: Option<Vec<String>>,
+    /// Validation rules over the field type's defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation: Option<ValidationRules>,
+    /// The target of a `LOOKUP` or `MASTER_DETAIL`; refused on any other type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<ReferenceSpec>,
+    /// Field-level immutability: an update may resend the stored value, never change it (C8).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub immutable: bool,
+    /// Never served; a caller's value is dropped (R5).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub server_only: bool,
+    /// Only platform writers set or change it (R6).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub system_maintained: bool,
+    /// Type-specific settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_config: Option<Map<String, Value>>,
+}
+
+impl FieldSpec {
+    /// A field of type `type_key` with every other key at its default.
+    pub fn new(name: &str, type_key: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            type_key: type_key.to_owned(),
+            column: None,
+            display_name: None,
+            description: None,
+            required: None,
+            unique: false,
+            default: None,
+            enum_values: None,
+            validation: None,
+            reference: None,
+            immutable: false,
+            server_only: false,
+            system_maintained: false,
+            type_config: None,
+        }
+    }
+
+    /// The column: `column`, or the snake_case of the name.
+    pub fn column_name(&self) -> String {
+        self.column.clone().unwrap_or_else(|| snake_case(&self.name))
+    }
+
+    /// The label: `displayName`, or the name.
+    pub fn label(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.name)
+    }
+
+    /// The field's own rules, empty when none.
+    pub fn rules(&self) -> ValidationRules {
+        self.validation.clone().unwrap_or_default()
+    }
+}
+
+/// One collection document (`collections/<name>.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CollectionSpec {
+    /// The API name: `/api/<name>`.
+    #[schemars(regex(pattern = r"^[a-z][a-z0-9-]*$"), length(max = 100))]
+    pub name: String,
+    /// Label.
+    #[schemars(length(max = 100))]
+    pub display_name: String,
+    /// What the collection holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 500))]
+    pub description: Option<String>,
+    /// Its table in `public`.
+    #[schemars(regex(pattern = r"^[a-z_][a-z0-9_]{0,62}$"))]
+    pub table: String,
+    /// Every API write is refused (R4); platform writers still write.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub read_only: bool,
+    /// `tenant`, or `self` for the kernel `tenants` only.
+    #[serde(default, skip_serializing_if = "Tenancy::is_default")]
+    pub tenancy: Tenancy,
+    /// `config`, `data` or `log`.
+    #[serde(default, skip_serializing_if = "Kind::is_default")]
+    pub kind: Kind,
+    /// The field shown as a record's label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_field: Option<String>,
+    /// The fields that identify a record across installs; default `["name"]` when a `name`
+    /// field exists. A reference field contributes its target's natural key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub natural_key: Option<Vec<String>>,
+    /// How the parts of a composite natural key are joined in its string form; default `:`
+    /// (R30: a field's is `<collection>.<name>`, so `fields` uses `.`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub natural_key_separator: Option<String>,
+    /// Collection-level immutable fields (R7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immutable_fields: Vec<String>,
+    /// Owner scoping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<OwnerSpec>,
+    /// The fields, in order; the four audit fields are implicit (R2).
+    #[schemars(length(min = 1))]
+    pub fields: Vec<FieldSpec>,
+}
+
+impl CollectionSpec {
+    /// The API path, always `/api/<name>`.
+    pub fn path(&self) -> String {
+        format!("/api/{}", self.name)
+    }
+
+    /// The natural key's fields: `naturalKey`, else `["name"]` when a `name` field exists.
+    pub fn natural_key_fields(&self) -> Option<Vec<String>> {
+        self.natural_key.clone().or_else(|| {
+            self.fields
+                .iter()
+                .any(|f| f.name == "name")
+                .then(|| vec!["name".to_owned()])
+        })
+    }
+
+    /// The separator of a composite natural key's string form.
+    pub fn natural_key_separator(&self) -> &str {
+        self.natural_key_separator.as_deref().unwrap_or(":")
+    }
+
+    /// A declared field by name (audit fields are not declared).
+    pub fn field(&self, name: &str) -> Option<&FieldSpec> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+}
+
+/// `camelCase` → `snake_case`: `createdAt` → `created_at`, `ownerScopeReads` →
+/// `owner_scope_reads`.
+pub fn snake_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The four audit field names, first in every system collection's field order (R2).
+pub const AUDIT_FIELDS: [&str; 4] = ["createdAt", "createdBy", "updatedAt", "updatedBy"];
+
+/// The four audit fields as definitions (R2): `createdAt`, `createdBy`, `updatedAt`,
+/// `updatedBy`. The `*By` lookups have no foreign key (spec Field-type catalog contract).
+pub fn audit_fields() -> Vec<FieldSpec> {
+    let lookup = |name: &str, relationship: &str, description: &str| FieldSpec {
+        description: Some(description.to_owned()),
+        reference: Some(ReferenceSpec {
+            collection: USERS.to_owned(),
+            relationship_name: Some(relationship.to_owned()),
+        }),
+        ..FieldSpec::new(name, "LOOKUP")
+    };
+    let instant = |name: &str, description: &str| FieldSpec {
+        description: Some(description.to_owned()),
+        ..FieldSpec::new(name, "DATETIME")
+    };
+    vec![
+        instant("createdAt", "When the record was created."),
+        lookup("createdBy", "Created By", "User who created the record."),
+        instant("updatedAt", "When the record was last modified."),
+        lookup("updatedBy", "Updated By", "User who last modified the record."),
+    ]
+}
+
+/// The kernel `users` collection's name: the audit lookups' target.
+pub const USERS: &str = "users";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snake_case_of_field_names() {
+        for (name, column) in [
+            ("createdAt", "created_at"),
+            ("ownerScopeReads", "owner_scope_reads"),
+            ("slug", "slug"),
+            ("mfaEnabled", "mfa_enabled"),
+            ("parentTenantId", "parent_tenant_id"),
+        ] {
+            assert_eq!(snake_case(name), column);
+        }
+    }
+}

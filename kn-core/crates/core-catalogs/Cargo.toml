@@ -1,0 +1,22 @@
+[package]
+name = "core-catalogs"
+description = "The field-types catalog and the closed set of storage types it is built on (spec p1/03)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true

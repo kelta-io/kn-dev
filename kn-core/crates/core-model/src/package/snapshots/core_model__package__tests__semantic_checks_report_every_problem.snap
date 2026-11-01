@@ -1,0 +1,26 @@
+---
+source: crates/core-model/src/package/tests.rs
+assertion_line: 171
+expression: "problems.join(\"\\n\")"
+---
+collection me: table gadget is also gadgets's
+collection me: the name is a core route segment
+collection gadgets: tenancy must be "tenant" in a package file
+collection gadgets: field name is declared twice
+collection gadgets: field type: the name is reserved
+collection gadgets: field size: type SIZE is not a field-types key
+collection gadgets: field parent: a MASTER_DETAIL target must be a tenant collection
+collection gadgets: field other: reference collection nowhere is not a known collection
+collection gadgets: field plain: only a reference field has a reference
+collection gadgets: field bare: a LOOKUP field needs a reference
+collection gadgets: displayField names label, which is not a field
+collection gadgets: immutableFields names ghost, which is not a field
+collection gadgets: owner.field maker must be a LOOKUP to users
+collection me: naturalKey names nope, which is not a field
+package.json: setting namespace ui is listed twice
+package.json: setting namespace Bad_ns must match ^[a-z][a-z0-9-]*$
+records/gadgets.json record 0: colour is not a field of gadgets
+records/gadgets.json: a is listed twice
+records/gadgets.json record 2: createdAt is set by the platform
+records/gadgets.json record 2: no natural key (name)
+platform/tiers.json: tiers is not a declared platform resource

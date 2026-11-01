@@ -1,0 +1,5 @@
+---
+source: crates/core-metadata/src/loader/tests.rs
+expression: "report.lines().join(\"\\n\")"
+---
+{"kind":"summary","step":"load-core-metadata-package","actions":{"CREATE":0,"UPDATE":0,"DEACTIVATE":0,"ADOPT":0,"KEEP_MODIFIED":0,"KEEP_DELETED":0,"ORPHANED":0,"FAILED":0},"tenants":{"installed":0,"skipped":2,"failed":0}}

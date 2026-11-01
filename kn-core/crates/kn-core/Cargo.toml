@@ -16,6 +16,9 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+futures.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-nats.workspace = true
@@ -27,6 +30,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 async-nats.workspace = true
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }

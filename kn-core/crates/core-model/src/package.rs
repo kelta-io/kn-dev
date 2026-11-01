@@ -1,0 +1,229 @@
+//! The metadata package format, version 1 (spec p1/03 → Package format contract), and the core
+//! package embedded in the binary.
+//!
+//! ```text
+//! package.json                  {"formatVersion": 1, "id": "core", "settingNamespaces": [...]}
+//! collections/<name>.json       one collection definition per file
+//! records/<collection>.json     records the package seeds into a collection
+//! platform/<resource>.json      platform content: rows of one platform resource
+//! ```
+//!
+//! Parsing is package check 1: each file must be one of the four documents, with no unknown
+//! key. The other checks run when a registry is built ([`crate::registry`]).
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::canonical::content_hash;
+use crate::spec::CollectionSpec;
+
+/// The package format version this build reads and writes.
+pub const FORMAT_VERSION: u32 = 1;
+
+/// The key of kn-core's own package (reserved: no module may use it).
+pub const CORE: &str = "core";
+
+/// `package.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(title = "Package manifest (package.json)")]
+pub struct Manifest {
+    /// Always 1.
+    #[schemars(range(min = 1, max = 1))]
+    pub format_version: u32,
+    /// The package key: `core`, or the module id.
+    #[schemars(regex(pattern = r"^[a-z][a-z0-9-]*$"))]
+    pub id: String,
+    /// The package version; kn-core's package takes the crate version when it is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The setting-key namespaces the package owns (spec p1/04 definition check 1).
+    #[serde(default)]
+    pub setting_namespaces: Vec<String>,
+}
+
+/// `records/<collection>.json`: records the package seeds into a collection of every tenant
+/// it is installed in. A reference value is the target record's natural key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(title = "Package record file (records/<collection>.json)")]
+pub struct RecordFile {
+    /// The collection name.
+    pub collection: String,
+    /// The records, each identified by the collection's natural key.
+    pub records: Vec<Map<String, Value>>,
+}
+
+/// `platform/<resource>.json`: rows of one platform resource, applied once per deployment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(title = "Package platform file (platform/<resource>.json)")]
+pub struct PlatformFile {
+    /// A declared platform resource name.
+    pub resource: String,
+    /// The rows, each identified by the resource's natural key.
+    pub records: Vec<Map<String, Value>>,
+}
+
+/// Any file of a package: the root of `package.v1.schema.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+#[schemars(
+    title = "Kelta Next metadata package, format version 1",
+    description = "One file of a metadata package (spec p1/03 → Package format contract): \
+                   package.json, collections/<name>.json, records/<collection>.json or \
+                   platform/<resource>.json. kn-core's core package and module packages use it."
+)]
+pub enum PackageDocument {
+    /// `package.json`.
+    Manifest(Manifest),
+    /// `collections/<name>.json`.
+    Collection(CollectionSpec),
+    /// `records/<collection>.json`.
+    Records(RecordFile),
+    /// `platform/<resource>.json`.
+    Platform(PlatformFile),
+}
+
+/// A parsed package. Files keep their order: collections and record files are applied in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Package {
+    /// `package.json`.
+    pub manifest: Manifest,
+    /// The version recorded in `package_install` and `package_resource`.
+    pub version: String,
+    /// `collections/*.json`.
+    pub collections: Vec<CollectionSpec>,
+    /// `records/*.json`.
+    pub records: Vec<RecordFile>,
+    /// `platform/*.json`.
+    pub platform: Vec<PlatformFile>,
+    /// SHA-256 over the canonical JSON of the kernel definitions and every file.
+    pub hash: String,
+}
+
+impl Package {
+    /// Parses `files` (path relative to the package root, contents). `kernel` is hashed with
+    /// the files; `default_version` is the version when `package.json` has none. Every problem
+    /// is listed (package check 1).
+    pub fn parse(
+        files: &[(&str, &str)],
+        kernel: &[CollectionSpec],
+        default_version: &str,
+    ) -> Result<Self, Vec<String>> {
+        let mut problems = Vec::new();
+        let mut manifest = None;
+        let mut collections = Vec::new();
+        let mut records = Vec::new();
+        let mut platform = Vec::new();
+        let mut hashed: BTreeMap<String, Value> = BTreeMap::new();
+        for (path, contents) in files {
+            let value: Value = match serde_json::from_str(contents) {
+                Ok(value) => value,
+                Err(e) => {
+                    problems.push(format!("{path}: not JSON: {e}"));
+                    continue;
+                }
+            };
+            hashed.insert((*path).to_owned(), value.clone());
+            let stem = |dir: &str| {
+                path.strip_prefix(dir)
+                    .and_then(|rest| rest.strip_suffix(".json"))
+                    .filter(|name| !name.contains('/'))
+                    .map(str::to_owned)
+            };
+            if *path == "package.json" {
+                match serde_json::from_value::<Manifest>(value) {
+                    Ok(m) => manifest = Some(m),
+                    Err(e) => problems.push(format!("{path}: {e}")),
+                }
+            } else if let Some(name) = stem("collections/") {
+                match serde_json::from_value::<CollectionSpec>(value) {
+                    Ok(spec) if spec.name == name => collections.push(spec),
+                    Ok(spec) => problems.push(format!("{path}: declares collection {}, not {name}", spec.name)),
+                    Err(e) => problems.push(format!("{path}: {e}")),
+                }
+            } else if let Some(name) = stem("records/") {
+                match serde_json::from_value::<RecordFile>(value) {
+                    Ok(file) if file.collection == name => records.push(file),
+                    Ok(file) => problems.push(format!("{path}: holds records of {}, not {name}", file.collection)),
+                    Err(e) => problems.push(format!("{path}: {e}")),
+                }
+            } else if let Some(name) = stem("platform/") {
+                match serde_json::from_value::<PlatformFile>(value) {
+                    Ok(file) if file.resource == name => platform.push(file),
+                    Ok(file) => problems.push(format!("{path}: holds rows of {}, not {name}", file.resource)),
+                    Err(e) => problems.push(format!("{path}: {e}")),
+                }
+            } else {
+                problems.push(format!(
+                    "{path}: not a package file (package.json, collections/, records/ or platform/)"
+                ));
+            }
+        }
+        let Some(manifest) = manifest else {
+            problems.push("package.json is missing".to_owned());
+            return Err(problems);
+        };
+        if manifest.format_version != FORMAT_VERSION {
+            problems.push(format!(
+                "package.json: formatVersion {} is not {FORMAT_VERSION}",
+                manifest.format_version
+            ));
+        }
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        let kernel: Vec<Value> = kernel
+            .iter()
+            .map(|spec| serde_json::to_value(spec).unwrap_or(Value::Null))
+            .collect();
+        let hash = content_hash(&json!({ "kernel": kernel, "files": hashed }));
+        Ok(Self {
+            version: manifest.version.clone().unwrap_or_else(|| default_version.to_owned()),
+            manifest,
+            collections,
+            records,
+            platform,
+            hash,
+        })
+    }
+
+    /// The package key (`core` or the module id).
+    pub fn key(&self) -> &str {
+        &self.manifest.id
+    }
+
+    /// The record file of `collection`, if the package has one.
+    pub fn records_of(&self, collection: &str) -> Option<&RecordFile> {
+        self.records.iter().find(|file| file.collection == collection)
+    }
+}
+
+/// The core package's files, in apply order, embedded in the binary. A test checks that the
+/// list is exactly the contents of `metadata/system/`.
+pub const CORE_FILES: &[(&str, &str)] = &[
+    ("package.json", include_str!("../../../metadata/system/package.json")),
+    (
+        "records/field-types.json",
+        include_str!("../../../metadata/system/records/field-types.json"),
+    ),
+    (
+        "records/profiles.json",
+        include_str!("../../../metadata/system/records/profiles.json"),
+    ),
+];
+
+/// kn-core's version: the core package's when `package.json` names none.
+pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The core package, parsed with the kernel.
+pub fn core() -> Result<Package, Vec<String>> {
+    Package::parse(CORE_FILES, &crate::kernel::collections(), CORE_VERSION)
+}
+
+#[cfg(test)]
+mod tests;

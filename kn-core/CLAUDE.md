@@ -15,11 +15,19 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/kn-core` | the outbox relay (background task), `outbox partitions` and `stream check` startup tasks, the `provision-streams` migrate step, `lifecycle` (NATS health, shutdown order), `outbox dead` and `streams sync` commands | p1/05 |
 | `crates/core-outbox` | `Emitter`: builds, size-checks (slim rule) and enqueues every core event; `emit_record_changed` and the `RecordChanged` payload | p1/05 |
 | `crates/core-events` | `emit_config_changed` / `emit_platform_config_changed`, and the `kn_nats::config` re-exports (`ConfigDispatcher`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`) | p1/05 |
+| `crates/core-catalogs` | `field_types`: `StorageType` (coerce, normalize, column type per storage type), `FieldTypeEntry`, `FieldTypeCatalog` (resolve a key or alias) | p1/03 |
+| `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash | p1/03 |
+| `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
+| `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
 [`docs/schema.md`](docs/schema.md). Change it in the PR that changes the schema. Events (families,
 subjects, streams, headers, guarantees) are [`docs/events.md`](docs/events.md); its stream table
 is generated (`tests/events_doc.rs`). Operating the outbox: [`docs/runbooks/outbox.md`](docs/runbooks/outbox.md).
+The metadata package (format, checks, loader, apply rules) is
+[`docs/metadata-package.md`](docs/metadata-package.md); [`docs/system-collections.md`](docs/system-collections.md)
+and [`docs/field-types.md`](docs/field-types.md) are generated (`tests/metadata_docs.rs`,
+`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`).
 
 The ROADMAP's crate list (`core-model`, `core-storage`, `core-api`, …) arrives slice by slice;
 each new crate stays small (Gate 0 build budget).
@@ -77,8 +85,9 @@ each new crate stays small (Gate 0 build budget).
   `core_events::emit_config_changed`), then `Outbox::commit`. Never publish to NATS directly.
   The emitter takes the tenant from the transaction; an event over the limit fails the write
   (map `EmitError` to `500 INTERNAL_ERROR`).
-- **Record events come only from the write pipeline** (slice p1/08), after the row write, for
-  every write that changed a row. Nothing else builds a `RecordChanged`.
+- **Record events come only from the write pipeline** (`core_metadata::Pipeline`; slice p1/08
+  runs it behind the HTTP API), after the row write, for every write that changed a row. Nothing
+  else builds a `RecordChanged`. The package loader writes versions and `ConfigChanged` only.
 - **Config registries mutate only through a `ConfigDelivery`**: `ConfigRegistry::apply` in a
   handler registered on a `ConfigDispatcher` in `service()`; after commit the writer calls
   `dispatcher.echo(&receipt)` (agent guide rule 3). A `reloaded` delivery rebuilds from the
@@ -102,6 +111,35 @@ Everything goes through `service()` in `src/lib.rs`, explicitly:
   `.health_check(HealthCheck::new("name", || async { … }))`.
 - **Shutdown step:** `.shutdown_step(ShutdownStep::new("name", ShutdownPhase::Storage, …))`.
 
+## Metadata (system collections)
+
+- **Add a system collection**: write `metadata/system/collections/<name>.json` (spec p1/03 →
+  Package format; `docs/metadata-package.md`), add a migration for its table with the column
+  of every field (snake_case, the storage type's column type) and the audit columns, add the
+  path to `core_model::package::CORE_FILES`, then accept the snapshots and regenerate the docs
+  (`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). Its hooks bind by name in
+  `wiring::bind`, explicitly. Kernel collections (the six the metamodel needs to describe
+  itself) are `core_model::kernel` values; nothing else goes there.
+- **Pick its `kind`**: `config` when a change must reach other pods or needs history (it
+  writes a version and a `ConfigChanged`); `data` for business rows (users); `log` for
+  append-only rows. Every kind emits the record event.
+- **Seed rows** are a `records/<collection>.json` file keyed by natural key, never SQL: the
+  loader applies them per tenant by the provenance rule and never overwrites a tenant's edit.
+  Platform rows are a `platform/<resource>.json` of a resource declared in
+  `wiring::platform_resources()`.
+- **Every system-collection write goes through `core_metadata::Pipeline`** with an explicit
+  `Actor` (spec p1/03; p1/06 review): only `Actor::User` of the transaction's tenant is
+  stamped; platform actors write `NULL`. Never write a definition row with ad-hoc SQL.
+- **Registry rule**: the system-collection registry is built once from the kernel and the
+  embedded package; a cache built from definition rows mutates only through
+  `ConfigRegistry::apply` in a `ConfigDelivery` handler (agent guide rule 3).
+- **`migrate` report**: the loader prints JSON lines on stdout; logs go to stderr (kn-sdk-rust
+  `v0.5.0`). Never log to stdout in a migrate step.
+- Pitfalls: a hook bound to a misspelled collection name refuses startup (`wiring::hooks`), so
+  never "fix" it by dropping the check; a same-pod refresh of a registry without the broadcast
+  leaves the other pods stale; a package record with a reference id cannot be portable (Phase 1
+  record files hold plain values only).
+
 ## Tests
 
 `/verify` runs everything. Database tests need Postgres and PgBouncer:
@@ -109,6 +147,11 @@ Everything goes through `service()` in `src/lib.rs`, explicitly:
 Each is a `#[sqlx::test(migrations = false)]` test on its own database, provisioned with the role
 contract by `kn_db::testing::TestDatabase`; `testing::migrated` runs core's migrate job on it.
 Always pass `migrations = false`: without it sqlx applies `migrations/` itself, as the superuser.
+
+`core-metadata`'s database tests use `testing::Fixture` (a migrated database, the test package
+`tools`/`gadgets`/`entries` from `tests/fixtures/test_tables.sql`, one tenant with the package
+installed). `store::tests::every_statement_carries_the_tenant` runs every store statement and
+history read both normally and under `predicate_only_tx`; a new statement joins it.
 
 `crates/kn-core/tests/process.rs` runs the real binary: exit codes, `migrate` (exit `0`, a second
 run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 s drain → exit `0`.
@@ -123,7 +166,7 @@ filter.
 ## Dependencies
 
 `kn-config`, `kn-db`, `kn-nats`, `kn-outbox` and `kn-service` come from the private `kn-sdk-rust`
-repo by git tag (`v0.4.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+repo by git tag (`v0.5.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

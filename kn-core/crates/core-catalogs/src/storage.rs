@@ -1,0 +1,394 @@
+//! The closed set of storage types (spec p1/03 → Field-type catalog contract; C7). Code works per
+//! storage type: one coercer, one acceptance check, one normal form and one column mapper each.
+//! Nothing switches on a field-type key; a field type is catalog data over one of these.
+//! Adding a storage type is a kn-core release (Q3).
+
+use std::fmt;
+
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Number, Value};
+
+/// A column kind a field type is built on (Appendix B).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum StorageType {
+    /// `TEXT` (`TEXT[]` with `many`); `maxLength` is a validator rule.
+    String,
+    /// `TEXT`.
+    Text,
+    /// `INTEGER` (`bits: 32`) or `BIGINT` (`bits: 64`).
+    Integer,
+    /// `DOUBLE PRECISION`.
+    Float,
+    /// `NUMERIC(precision, scale)`.
+    Decimal,
+    /// `BOOLEAN`.
+    Boolean,
+    /// `DATE`.
+    Date,
+    /// `TIMESTAMPTZ`.
+    Datetime,
+    /// `JSONB`.
+    Json,
+    /// `UUID`.
+    Uuid,
+    /// `vector(dimension)`.
+    Vector,
+    /// `BYTEA`, never served.
+    Bytes,
+    /// `UUID` with a composite foreign key to the target's table.
+    Reference,
+}
+
+impl StorageType {
+    /// Every storage type, in declaration order.
+    pub const ALL: [StorageType; 13] = [
+        StorageType::String,
+        StorageType::Text,
+        StorageType::Integer,
+        StorageType::Float,
+        StorageType::Decimal,
+        StorageType::Boolean,
+        StorageType::Date,
+        StorageType::Datetime,
+        StorageType::Json,
+        StorageType::Uuid,
+        StorageType::Vector,
+        StorageType::Bytes,
+        StorageType::Reference,
+    ];
+
+    /// The name in package and catalog files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StorageType::String => "string",
+            StorageType::Text => "text",
+            StorageType::Integer => "integer",
+            StorageType::Float => "float",
+            StorageType::Decimal => "decimal",
+            StorageType::Boolean => "boolean",
+            StorageType::Date => "date",
+            StorageType::Datetime => "datetime",
+            StorageType::Json => "json",
+            StorageType::Uuid => "uuid",
+            StorageType::Vector => "vector",
+            StorageType::Bytes => "bytes",
+            StorageType::Reference => "reference",
+        }
+    }
+
+    /// The Postgres column type, as `format_type` prints it (spec p1/02 conventions: `text`,
+    /// `timestamptz`, `uuid`; C28).
+    pub fn column_type(self, config: &StorageConfig) -> String {
+        match self {
+            StorageType::String if config.many => "text[]".into(),
+            StorageType::String | StorageType::Text => "text".into(),
+            StorageType::Integer if config.bits() == 64 => "bigint".into(),
+            StorageType::Integer => "integer".into(),
+            StorageType::Float => "double precision".into(),
+            StorageType::Decimal => format!(
+                "numeric({},{})",
+                config.precision.unwrap_or(DEFAULT_PRECISION),
+                config.scale.unwrap_or(DEFAULT_SCALE)
+            ),
+            StorageType::Boolean => "boolean".into(),
+            StorageType::Date => "date".into(),
+            StorageType::Datetime => "timestamp with time zone".into(),
+            StorageType::Json => "jsonb".into(),
+            StorageType::Uuid | StorageType::Reference => "uuid".into(),
+            StorageType::Vector => format!("vector({})", config.dimension.unwrap_or(DEFAULT_DIMENSION)),
+            StorageType::Bytes => "bytea".into(),
+        }
+    }
+
+    /// Coerces a value before validation (R13): numeric strings become numbers, `"true"` and
+    /// `"false"` (any case, trimmed) booleans, date and date-time strings their normal form. A
+    /// value that cannot be coerced is returned as sent, and the type check reports it.
+    pub fn coerce(self, config: &StorageConfig, value: Value) -> Value {
+        match (self, &value) {
+            (StorageType::Integer, Value::Number(n)) => integral_number(n, config.bits()).map_or(value, Value::from),
+            (StorageType::Integer, Value::String(s)) => {
+                let s = s.trim();
+                match s.parse::<i64>() {
+                    Ok(i) if in_range(i, config.bits()) => Value::from(i),
+                    Ok(_) => value,
+                    Err(_) => integral(parse_double(s), config.bits()).map_or(value, Value::from),
+                }
+            }
+            (StorageType::Float | StorageType::Decimal, Value::String(s)) => parse_double(s.trim())
+                .and_then(Number::from_f64)
+                .map_or(value, Value::Number),
+            (StorageType::Boolean, Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => value,
+            },
+            (StorageType::Date, Value::String(s)) => {
+                parse_date(s.trim()).map_or(value, |d| Value::String(d.to_string()))
+            }
+            (StorageType::Datetime, Value::String(s)) => {
+                parse_instant(s.trim()).map_or(value, |t| Value::String(instant_string(t)))
+            }
+            _ => value,
+        }
+    }
+
+    /// Whether a non-null value has an accepted JSON form for this storage type (R12). Call it on
+    /// the coerced value.
+    pub fn accepts(self, config: &StorageConfig, value: &Value) -> bool {
+        match self {
+            StorageType::String if config.many => {
+                value.as_array().is_some_and(|items| items.iter().all(Value::is_string))
+            }
+            StorageType::String | StorageType::Text | StorageType::Bytes | StorageType::Reference => value.is_string(),
+            StorageType::Integer => value
+                .as_number()
+                .is_some_and(|n| integral_number(n, config.bits()).is_some()),
+            StorageType::Float | StorageType::Decimal => value.is_number(),
+            StorageType::Boolean => value.is_boolean(),
+            StorageType::Date => value.as_str().is_some_and(|s| parse_date(s).is_some()),
+            StorageType::Datetime => value.as_str().is_some_and(|s| parse_instant(s).is_some()),
+            StorageType::Json => !value.is_null(),
+            StorageType::Uuid => value.as_str().is_some_and(is_canonical_uuid),
+            StorageType::Vector => value.as_array().is_some_and(|items| items.iter().all(Value::is_number)),
+        }
+    }
+
+    /// The normal form of an accepted value, so a value from a package file, a request and a
+    /// database read compare and hash alike: integers as integers, floats as floats, dates as
+    /// `YYYY-MM-DD`, instants as RFC 3339 in UTC, ids in lower case. Anything else is returned
+    /// unchanged.
+    pub fn normalize(self, config: &StorageConfig, value: &Value) -> Value {
+        match (self, value) {
+            (StorageType::Integer, Value::Number(n)) => {
+                integral_number(n, config.bits()).map_or_else(|| value.clone(), Value::from)
+            }
+            (StorageType::Float, Value::Number(n)) => n
+                .as_f64()
+                .and_then(Number::from_f64)
+                .map_or_else(|| value.clone(), Value::Number),
+            (StorageType::Date, Value::String(s)) => {
+                parse_date(s).map_or_else(|| value.clone(), |d| Value::String(d.to_string()))
+            }
+            (StorageType::Datetime, Value::String(s)) => {
+                parse_instant(s).map_or_else(|| value.clone(), |t| Value::String(instant_string(t)))
+            }
+            (StorageType::Uuid | StorageType::Reference, Value::String(s)) => Value::String(s.to_ascii_lowercase()),
+            _ => value.clone(),
+        }
+    }
+}
+
+impl fmt::Display for StorageType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// `decimal` precision when an entry gives none.
+const DEFAULT_PRECISION: u8 = 18;
+/// `decimal` scale when an entry gives none.
+const DEFAULT_SCALE: u8 = 2;
+/// `vector` dimension when an entry gives none.
+pub const DEFAULT_DIMENSION: u16 = 1536;
+
+/// A storage type's parameters (`storageConfig` of a `field-types` entry).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageConfig {
+    /// `string`: the longest value (a validator rule, not `VARCHAR(n)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u32>,
+    /// `integer`: 32 or 64 (default 32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 32, max = 64))]
+    pub bits: Option<u8>,
+    /// `decimal`: total digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precision: Option<u8>,
+    /// `decimal`: digits after the point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u8>,
+    /// `vector`: 1–16000 (default 1536).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16000))]
+    pub dimension: Option<u16>,
+    /// `string`: an array of strings (`TEXT[]`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub many: bool,
+}
+
+impl StorageConfig {
+    /// `integer` width: 64 when set so, else 32.
+    pub fn bits(&self) -> u8 {
+        if self.bits == Some(64) { 64 } else { 32 }
+    }
+}
+
+fn in_range(i: i64, bits: u8) -> bool {
+    bits == 64 || i32::try_from(i).is_ok()
+}
+
+/// A JSON number as an `i64` when it is integral and fits `bits`; exact for every `i64`.
+fn integral_number(n: &Number, bits: u8) -> Option<i64> {
+    if let Some(i) = n.as_i64() {
+        return in_range(i, bits).then_some(i);
+    }
+    if n.is_u64() {
+        return None;
+    }
+    integral(n.as_f64(), bits)
+}
+
+/// The value as an `i64` when it is integral and fits `bits`.
+fn integral(value: Option<f64>, bits: u8) -> Option<i64> {
+    let d = value?;
+    if !d.is_finite() || d.fract() != 0.0 {
+        return None;
+    }
+    let (min, max) = if bits == 64 {
+        (i64::MIN as f64, i64::MAX as f64)
+    } else {
+        (f64::from(i32::MIN), f64::from(i32::MAX))
+    };
+    // Within range, the cast is exact for every integral double below 2^53 and saturates above.
+    #[allow(clippy::cast_possible_truncation)]
+    ((min..=max).contains(&d)).then_some(d as i64)
+}
+
+/// A finite double in Java's `Double.parseDouble` syntax, minus its type suffixes.
+fn parse_double(s: &str) -> Option<f64> {
+    s.parse::<f64>().ok().filter(|d| d.is_finite())
+}
+
+/// `YYYY-MM-DD`, an RFC 3339 instant or a local date-time; the date part.
+fn parse_date(s: &str) -> Option<Date> {
+    if let Ok(date) = s.parse::<Date>()
+        && s.len() == 10
+    {
+        return Some(date);
+    }
+    if let Ok(instant) = s.parse::<Timestamp>() {
+        return Some(instant.to_zoned(jiff::tz::TimeZone::UTC).date());
+    }
+    s.parse::<DateTime>()
+        .ok()
+        .filter(|_| s.contains('T'))
+        .map(|dt| dt.date())
+}
+
+/// An RFC 3339 instant, a local date-time (taken as UTC) or a date (its start, UTC).
+fn parse_instant(s: &str) -> Option<Timestamp> {
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(instant) = s.parse::<Timestamp>() {
+        return Some(instant);
+    }
+    if s.contains('T')
+        && let Ok(local) = s.parse::<DateTime>()
+    {
+        return local.to_zoned(jiff::tz::TimeZone::UTC).ok().map(|z| z.timestamp());
+    }
+    if s.len() == 10
+        && let Ok(date) = s.parse::<Date>()
+    {
+        return date.to_zoned(jiff::tz::TimeZone::UTC).ok().map(|z| z.timestamp());
+    }
+    None
+}
+
+/// An instant as served: RFC 3339 in UTC, fractional seconds only when present.
+fn instant_string(t: Timestamp) -> String {
+    t.to_string()
+}
+
+/// The canonical 36-character hyphenated form, either case.
+pub fn is_canonical_uuid(s: &str) -> bool {
+    s.len() == 36 && uuid::Uuid::try_parse(s).is_ok() && s.as_bytes()[8] == b'-'
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn bits(n: u8) -> StorageConfig {
+        StorageConfig {
+            bits: Some(n),
+            ..StorageConfig::default()
+        }
+    }
+
+    /// C7: the set is closed; this match has no wildcard, so a new storage type fails to compile
+    /// here until its column is decided.
+    #[test]
+    fn storage_set_is_closed() {
+        let names: Vec<&str> = StorageType::ALL
+            .iter()
+            .map(|t| match t {
+                StorageType::String
+                | StorageType::Text
+                | StorageType::Integer
+                | StorageType::Float
+                | StorageType::Decimal
+                | StorageType::Boolean
+                | StorageType::Date
+                | StorageType::Datetime
+                | StorageType::Json
+                | StorageType::Uuid
+                | StorageType::Vector
+                | StorageType::Bytes
+                | StorageType::Reference => t.as_str(),
+            })
+            .collect();
+        insta::assert_snapshot!(names.join("\n"));
+    }
+
+    /// C28: the column of every storage type follows spec p1/02's conventions.
+    #[test]
+    fn column_types_follow_conventions() {
+        let mut lines = Vec::new();
+        for t in StorageType::ALL {
+            lines.push(format!("{t}: {}", t.column_type(&StorageConfig::default())));
+        }
+        lines.push(format!(
+            "integer bits 64: {}",
+            StorageType::Integer.column_type(&bits(64))
+        ));
+        let many = StorageConfig {
+            many: true,
+            ..StorageConfig::default()
+        };
+        lines.push(format!("string many: {}", StorageType::String.column_type(&many)));
+        insta::assert_snapshot!(lines.join("\n"));
+        for t in StorageType::ALL {
+            let column = t.column_type(&StorageConfig::default());
+            assert!(!column.starts_with("character"), "{t}: no varchar");
+            assert_ne!(column, "timestamp without time zone", "{t}: timestamptz");
+        }
+    }
+
+    #[test]
+    fn integers_coerce_like_the_reference() {
+        let int = StorageType::Integer;
+        let c32 = bits(32);
+        assert_eq!(int.coerce(&c32, json!("10")), json!(10));
+        assert_eq!(int.coerce(&c32, json!(" 10 ")), json!(10));
+        assert_eq!(int.coerce(&c32, json!("10.0")), json!(10));
+        assert_eq!(int.coerce(&c32, json!(10.0)), json!(10));
+        assert_eq!(int.coerce(&c32, json!("10.5")), json!("10.5"));
+        assert_eq!(int.coerce(&c32, json!("abc")), json!("abc"));
+        assert_eq!(int.coerce(&c32, json!("3000000000")), json!("3000000000"));
+        assert_eq!(int.coerce(&bits(64), json!("3000000000")), json!(3_000_000_000_i64));
+        assert!(!int.accepts(&c32, &json!(3_000_000_000_i64)));
+        assert!(int.accepts(&bits(64), &json!(3_000_000_000_i64)));
+        assert!(!int.accepts(&c32, &json!(1.5)));
+    }
+}

@@ -1,0 +1,684 @@
+#![allow(clippy::unwrap_used)]
+
+use std::sync::{Arc, Mutex};
+
+use kn_db::testing::TestDatabase;
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+use super::*;
+use crate::testing::{
+    ENTRIES, GADGETS, TEST_FILES, TOOLS, count, database, emitter, events, install, profiles_with, registry_of, tenant,
+    tenant_with_status, test_registry, test_tiers, tiers_file,
+};
+
+/// Runs the step's [`Loader::run`] and keeps its report lines.
+async fn run(tdb: &TestDatabase, registry: Arc<SystemCollectionRegistry>) -> (Result<Report, Failures>, Vec<Value>) {
+    let db = tdb.db();
+    let loader = Loader::new(registry, emitter(&db).await);
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    let out = move |line: &str| sink.lock().unwrap().push(serde_json::from_str::<Value>(line).unwrap());
+    let result = loader.run(&db, &out).await;
+    let lines = lines.lock().unwrap().clone();
+    (result, lines)
+}
+
+fn actions(items: &[Item]) -> Vec<(String, String, &'static str)> {
+    items
+        .iter()
+        .map(|i| {
+            (
+                i.collection.clone().or_else(|| i.resource.clone()).unwrap_or_default(),
+                i.natural_key.clone(),
+                i.action.as_str(),
+            )
+        })
+        .collect()
+}
+
+fn tools_with(edit: impl FnOnce(&mut Value)) -> String {
+    let mut tools: Value = serde_json::from_str(TOOLS).unwrap();
+    edit(&mut tools);
+    tools.to_string()
+}
+
+/// C26: every tenant gets its own definition rows; no row is shared and no policy shows one
+/// tenant's rows to another.
+#[sqlx::test(migrations = false)]
+async fn install_gives_each_tenant_its_own_definition_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let registry = test_registry();
+    let (a, b) = (tenant(&tdb, "acme").await, tenant(&tdb, "globex").await);
+    install(&tdb.db(), registry.clone(), a).await;
+    install(&tdb.db(), registry.clone(), b).await;
+
+    let served = i64::try_from(registry.collections().len()).unwrap();
+    for t in [a, b] {
+        let sql = format!(
+            "SELECT count(*) FROM collection WHERE tenant_id = '{}' AND active AND system_collection",
+            t.as_uuid()
+        );
+        assert_eq!(count(&tdb, &sql).await, served);
+    }
+    assert_eq!(
+        count(&tdb, "SELECT count(DISTINCT id) FROM collection").await,
+        2 * served,
+        "each tenant has its own ids"
+    );
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM pg_policies WHERE tablename IN ('collection', 'field', 'field_type', 'profile') \
+             AND policyname <> 'tenant_isolation'"
+        )
+        .await,
+        0,
+        "no system_rows_read policy"
+    );
+
+    // Through a tenant transaction, a tenant reads only its own rows.
+    let db = tdb.db();
+    let mut tx = crate::testing::begin(&db, a).await;
+    let collections = registry.get(COLLECTIONS).unwrap();
+    let rows = store::list(&mut Tx::Tenant(&mut tx), collections).await.unwrap();
+    assert_eq!(i64::try_from(rows.len()).unwrap(), served);
+}
+
+/// C6 (revised): the core field types are package records, installed into every tenant.
+#[sqlx::test(migrations = false)]
+async fn each_tenant_gets_its_own_core_entries(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let registry = test_registry();
+    let (a, b) = (tenant(&tdb, "acme").await, tenant(&tdb, "globex").await);
+    install(&tdb.db(), registry.clone(), a).await;
+    install(&tdb.db(), registry.clone(), b).await;
+    let entries = i64::try_from(registry.catalog().entries().count()).unwrap();
+    assert_eq!(count(&tdb, "SELECT count(*) FROM field_type").await, 2 * entries);
+
+    let db = tdb.db();
+    let mut tx = crate::testing::begin(&db, a).await;
+    let field_types = registry.get(core_model::kernel::FIELD_TYPES).unwrap();
+    let rows = store::list(&mut Tx::Tenant(&mut tx), field_types).await.unwrap();
+    assert_eq!(
+        i64::try_from(rows.len()).unwrap(),
+        entries,
+        "tenant A reads none of B's"
+    );
+    let provenance = format!(
+        "SELECT count(*) FROM package_resource WHERE tenant_id = '{}' AND resource_type = 'field-types' \
+         AND ownership = 'CREATED'",
+        a.as_uuid()
+    );
+    assert_eq!(count(&tdb, &provenance).await, entries);
+}
+
+/// R21: the definition rows follow the projection.
+#[sqlx::test(migrations = false)]
+async fn definition_rows_follow_the_projection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let mut admin = tdb.admin().await;
+    let row: (String, Option<String>, bool, i32, bool) = sqlx::query_as(
+        "SELECT path, display_name, active, current_version, system_collection FROM collection WHERE name = 'tools'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(row, ("/api/tools".into(), Some("Tools".into()), true, 1, true));
+    type FieldRow = (String, i32, bool, bool, bool, Option<String>, bool, Option<String>);
+    let fields: Vec<FieldRow> = sqlx::query_as(
+        "SELECT f.name, f.field_order, f.required, f.unique_constraint, f.indexed, f.default_value::text, f.immutable, \
+                f.column_name \
+         FROM field f JOIN collection c ON c.id = f.collection_id WHERE c.name = 'tools' ORDER BY f.field_order",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let names: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "createdAt",
+            "createdBy",
+            "updatedAt",
+            "updatedBy",
+            "name",
+            "code",
+            "serial",
+            "secret",
+            "stamp",
+            "size"
+        ],
+        "audit field rows first (R2)"
+    );
+    assert!(fields[1].4, "a reference is indexed");
+    assert!(fields[4].2, "name is required");
+    assert!(fields[4].4, "a unique field is indexed");
+    assert!(fields[6].6, "serial is immutable");
+    assert_eq!(fields[9].5.as_deref(), Some("3"));
+    assert_eq!(fields[8].7.as_deref(), Some("stamp"));
+    let reference: (Option<String>, bool, bool) = sqlx::query_as(
+        "SELECT f.relationship_type, f.reference_collection_id = t.id, f.cascade_delete \
+         FROM field f JOIN collection c ON c.id = f.collection_id \
+         JOIN collection t ON t.tenant_id = f.tenant_id AND t.name = f.reference_target \
+         WHERE c.name = 'fields' AND f.name = 'collectionId'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(reference, (Some("MASTER_DETAIL".into()), true, true));
+    let constraints: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT jsonb_object_keys(constraints) FROM field WHERE constraints IS NOT NULL ORDER BY 1",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert!(
+        constraints.iter().all(|k| [
+            "enumValues",
+            "maxLength",
+            "maxValue",
+            "minLength",
+            "minValue",
+            "pattern"
+        ]
+        .contains(&k.as_str())),
+        "{constraints:?}"
+    );
+}
+
+/// C4: a changed attribute is updated, with one version and one `ConfigChanged` per changed
+/// row; a removed field is deactivated.
+#[sqlx::test(migrations = false)]
+async fn updates_changed_attribute(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let tools = tools_with(|t| {
+        t["displayName"] = json!("Hand Tools");
+        t["fields"][1]["validation"] = json!({"maxLength": 20});
+    });
+    let mut files = TEST_FILES.to_vec();
+    files[0] = ("collections/tools.json", &tools);
+    let items = install(&tdb.db(), registry_of(&files, Vec::new()), a).await;
+    assert_eq!(
+        actions(&items),
+        [
+            ("collections".into(), "tools".into(), "UPDATE"),
+            ("fields".into(), "tools.code".into(), "UPDATE")
+        ]
+    );
+    let mut admin = tdb.admin().await;
+    let label: String = sqlx::query_scalar("SELECT display_name FROM collection WHERE name = 'tools'")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(label, "Hand Tools");
+}
+
+#[sqlx::test(migrations = false)]
+async fn deactivates_removed_field(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let tools = tools_with(|t| {
+        t["fields"].as_array_mut().unwrap().retain(|f| f["name"] != "stamp");
+    });
+    let mut files = TEST_FILES.to_vec();
+    files[0] = ("collections/tools.json", &tools);
+    let items = install(&tdb.db(), registry_of(&files, Vec::new()), a).await;
+    assert_eq!(
+        actions(&items),
+        [
+            ("fields".into(), "tools.size".into(), "UPDATE"),
+            ("fields".into(), "tools.stamp".into(), "DEACTIVATE")
+        ],
+        "size moved up one position (fieldOrder)"
+    );
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM field WHERE name = 'stamp' AND NOT active").await,
+        1,
+        "kept, inactive"
+    );
+}
+
+/// C4: one version (SYSTEM, `changed_by` NULL) and one tenant `ConfigChanged` (`userId` null)
+/// per changed row.
+#[sqlx::test(migrations = false)]
+async fn writes_version_and_event_per_changed_row(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    let items = install(&tdb.db(), test_registry(), a).await;
+    let created = i64::try_from(items.len()).unwrap();
+    assert_eq!(count(&tdb, "SELECT count(*) FROM record_version").await, created);
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM record_version WHERE change_source = 'SYSTEM' AND changed_by IS NULL \
+             AND change_type = 'CREATED'"
+        )
+        .await,
+        created
+    );
+    let config: Vec<(String, Value)> = events(&tdb)
+        .await
+        .into_iter()
+        .filter(|(s, _)| s.starts_with("kn.config."))
+        .collect();
+    assert_eq!(i64::try_from(config.len()).unwrap(), created);
+    assert!(
+        config
+            .iter()
+            .all(|(s, e)| s.ends_with(&a.as_uuid().to_string()) && e["userId"].is_null())
+    );
+    assert!(
+        !events(&tdb).await.iter().any(|(s, _)| s.starts_with("kelta.record.")),
+        "the loader emits no record events"
+    );
+
+    let tools = tools_with(|t| t["displayName"] = json!("Hand Tools"));
+    let mut files = TEST_FILES.to_vec();
+    files[0] = ("collections/tools.json", &tools);
+    install(&tdb.db(), registry_of(&files, Vec::new()), a).await;
+    assert_eq!(count(&tdb, "SELECT count(*) FROM record_version").await, created + 1);
+    let (subject, last) = events(&tdb).await.pop().unwrap();
+    assert!(subject.starts_with("kn.config.collections.changed."), "{subject}");
+    assert_eq!(last["payload"]["changedFields"], json!(["displayName"]));
+    assert_eq!(last["payload"]["version"], json!(2));
+}
+
+/// R22: nothing is deleted: a collection the package drops is deactivated and reported, a
+/// record it drops stays.
+#[sqlx::test(migrations = false)]
+async fn apply_never_deletes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let rows = count(&tdb, "SELECT count(*) FROM collection").await;
+    let fields = count(&tdb, "SELECT count(*) FROM field").await;
+    let profiles = profiles_with(|records| records.retain(|r| r["name"] != "Standard User"));
+    let registry = registry_of(
+        &[
+            ("collections/gadgets.json", GADGETS),
+            ("collections/entries.json", ENTRIES),
+            ("records/profiles.json", &profiles),
+        ],
+        Vec::new(),
+    );
+    let items = install(&tdb.db(), registry, a).await;
+    assert_eq!(
+        actions(&items),
+        [
+            ("collections".into(), "tools".into(), "ORPHANED"),
+            ("profiles".into(), "Standard User".into(), "ORPHANED")
+        ]
+    );
+    assert_eq!(count(&tdb, "SELECT count(*) FROM collection").await, rows);
+    assert_eq!(count(&tdb, "SELECT count(*) FROM field").await, fields);
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM collection WHERE name = 'tools' AND NOT active"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM profile WHERE name = 'Standard User'").await,
+        1
+    );
+}
+
+/// C30: `migrate` installs the tenants whose install is behind, skips the others, and writes
+/// `package_state`; a second run writes nothing and reports nothing.
+#[sqlx::test(migrations = false)]
+async fn skips_current_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let registry = test_registry();
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), registry.clone(), a).await;
+    let b = tenant(&tdb, "globex").await;
+    let (report, lines) = run(&tdb, registry.clone()).await;
+    let report = report.unwrap();
+    assert_eq!(
+        report.tenants,
+        TenantCounts {
+            installed: 1,
+            skipped: 1,
+            failed: 0
+        }
+    );
+    assert!(report.items.iter().all(|i| i.tenant == Some(b.as_uuid())));
+    assert_eq!(lines.last().unwrap()["kind"], "summary");
+    assert!(lines.iter().all(|l| l["step"] == STEP));
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM package_state WHERE package_key = 'core'").await,
+        1
+    );
+}
+
+/// C30, C4: on an up-to-date database the step reads `package_install` and writes nothing: no
+/// row, version or event, an empty item list and a summary of zeros.
+#[sqlx::test(migrations = false)]
+async fn second_run_reads_only_package_install(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let registry = registry_of(
+        &[
+            TEST_FILES,
+            &[("platform/test-tiers.json", tiers_file(&[("FREE", "Free")]).as_str())],
+        ]
+        .concat(),
+        vec![test_tiers()],
+    );
+    tenant(&tdb, "acme").await;
+    tenant(&tdb, "globex").await;
+    run(&tdb, registry.clone()).await.0.unwrap();
+    let before = written(&tdb).await;
+    let (report, _) = run(&tdb, registry).await;
+    let report = report.unwrap();
+    assert_eq!(report.items, Vec::new());
+    assert_eq!(
+        report.tenants,
+        TenantCounts {
+            installed: 0,
+            skipped: 2,
+            failed: 0
+        }
+    );
+    insta::assert_snapshot!(report.lines().join("\n"));
+    assert_eq!(written(&tdb).await, before, "no row, version or event written");
+}
+
+/// What a run may write: row counts, the latest `updated_at` of every table the step writes,
+/// and the outbox sequences.
+async fn written(tdb: &TestDatabase) -> String {
+    let mut admin = tdb.admin().await;
+    let mut parts = Vec::new();
+    for table in [
+        "collection",
+        "field",
+        "profile",
+        "field_type",
+        "record_version",
+        "package_resource",
+        "package_install",
+        "package_state",
+        "package_platform_resource",
+        "test_tier",
+    ] {
+        let column = if table == "record_version" {
+            "created_at"
+        } else {
+            "updated_at"
+        };
+        let sql = format!("SELECT count(*)::text || ' ' || coalesce(max({column})::text, '-') FROM {table}");
+        let part: String = sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+            .build_query_scalar()
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        parts.push(format!("{table}: {part}"));
+    }
+    for sequence in ["outbox_seq_seq", "platform_outbox_seq_seq"] {
+        let sql = format!("SELECT last_value::text || ' ' || is_called::text FROM {sequence}");
+        let part: String = sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+            .build_query_scalar()
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        parts.push(format!("{sequence}: {part}"));
+    }
+    parts.join("\n")
+}
+
+/// C30: a tenant whose install fails is rolled back alone; `package_state` waits until every
+/// tenant succeeded.
+#[sqlx::test(migrations = false)]
+async fn one_tenant_failure_rolls_back_only_that_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let registry = test_registry();
+    let a = tenant(&tdb, "acme").await;
+    let b = tenant(&tdb, "globex").await;
+    tdb.run_as_platform(&format!(
+        "ALTER TABLE profile ADD CONSTRAINT refuse_one_tenant CHECK (tenant_id <> '{}')",
+        b.as_uuid()
+    ))
+    .await;
+    let (result, lines) = run(&tdb, registry.clone()).await;
+    let failures = result.unwrap_err();
+    assert!(
+        failures.iter().any(|f| f.contains(&b.as_uuid().to_string())),
+        "{failures}"
+    );
+    let failed: Vec<&Value> = lines.iter().filter(|l| l["action"] == "FAILED").collect();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["tenant"], json!(b.as_uuid()));
+    assert!(
+        lines
+            .iter()
+            .filter(|l| l["kind"] == "item")
+            .all(|l| l["tenant"] == json!(a.as_uuid()) || l["action"] == "FAILED")
+    );
+    let summary = lines.last().unwrap();
+    assert_eq!(summary["tenants"], json!({"installed": 1, "skipped": 0, "failed": 1}));
+    for (t, n) in [(a, 1), (b, 0)] {
+        let sql = format!(
+            "SELECT count(*) FROM package_install WHERE tenant_id = '{}'",
+            t.as_uuid()
+        );
+        assert_eq!(count(&tdb, &sql).await, n);
+        let sql = format!("SELECT count(*) FROM collection WHERE tenant_id = '{}'", t.as_uuid());
+        assert_eq!(count(&tdb, &sql).await > 0, n == 1);
+    }
+    assert_eq!(count(&tdb, "SELECT count(*) FROM package_state").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn package_state_written_only_when_all_succeed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let registry = test_registry();
+    tenant(&tdb, "acme").await;
+    let b = tenant(&tdb, "globex").await;
+    tdb.run_as_platform(&format!(
+        "ALTER TABLE profile ADD CONSTRAINT refuse_one_tenant CHECK (tenant_id <> '{}')",
+        b.as_uuid()
+    ))
+    .await;
+    assert!(run(&tdb, registry.clone()).await.0.is_err());
+    assert_eq!(count(&tdb, "SELECT count(*) FROM package_state").await, 0);
+    tdb.run_as_platform("ALTER TABLE profile DROP CONSTRAINT refuse_one_tenant")
+        .await;
+    let report = run(&tdb, registry.clone()).await.0.unwrap();
+    assert_eq!(
+        report.tenants,
+        TenantCounts {
+            installed: 1,
+            skipped: 1,
+            failed: 0
+        }
+    );
+    let hash: String = {
+        let mut admin = tdb.admin().await;
+        sqlx::query_scalar("SELECT package_hash FROM package_state WHERE package_key = 'core'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    assert_eq!(hash, registry.package().hash);
+}
+
+#[sqlx::test(migrations = false)]
+async fn skips_decommissioned_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    tenant(&tdb, "acme").await;
+    let gone = tenant_with_status(&tdb, "globex", "DECOMMISSIONED").await;
+    let report = run(&tdb, test_registry()).await.0.unwrap();
+    assert_eq!(
+        report.tenants,
+        TenantCounts {
+            installed: 1,
+            skipped: 0,
+            failed: 0
+        }
+    );
+    let sql = format!("SELECT count(*) FROM collection WHERE tenant_id = '{}'", gone.as_uuid());
+    assert_eq!(count(&tdb, &sql).await, 0);
+}
+
+/// C10, check 8: a missing column fails `migrate` before any tenant is touched.
+#[sqlx::test(migrations = false)]
+async fn migrate_fails_on_missing_column(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    tenant(&tdb, "acme").await;
+    tdb.run_as_platform("ALTER TABLE tool DROP COLUMN serial; ALTER TABLE tool ALTER COLUMN size TYPE bigint")
+        .await;
+    let failures = run(&tdb, test_registry()).await.0.unwrap_err();
+    assert_eq!(
+        failures.iter().collect::<Vec<_>>(),
+        [
+            "collection tools: field serial: column tool.serial does not exist",
+            "collection tools: field size: column tool.size is bigint, the field type INTEGER needs integer",
+        ]
+    );
+    assert_eq!(count(&tdb, "SELECT count(*) FROM collection").await, 0);
+}
+
+/// C33: platform content is applied once per deployment, not per tenant, with provenance and
+/// one platform event per row.
+#[sqlx::test(migrations = false)]
+async fn platform_content_applied_once_per_deployment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    tenant(&tdb, "acme").await;
+    tenant(&tdb, "globex").await;
+    let tiers = tiers_file(&[("FREE", "Free"), ("PRO", "Professional")]);
+    let registry = registry_of(
+        &[TEST_FILES, &[("platform/test-tiers.json", tiers.as_str())]].concat(),
+        vec![test_tiers()],
+    );
+    let (report, lines) = run(&tdb, registry.clone()).await;
+    let report = report.unwrap();
+    let platform: Vec<_> = report.items.iter().filter(|i| i.resource.is_some()).collect();
+    assert_eq!(platform.len(), 2);
+    assert!(
+        platform
+            .iter()
+            .all(|i| i.action == Action::Create && i.tenant.is_none())
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["resource"] == "test-tiers" && l.get("tenant").is_none())
+    );
+    assert_eq!(count(&tdb, "SELECT count(*) FROM test_tier").await, 2);
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM package_platform_resource WHERE state = 'CURRENT' AND package_key = 'core'"
+        )
+        .await,
+        2
+    );
+    let (report, _) = run(&tdb, registry).await;
+    assert_eq!(report.unwrap().items, Vec::new(), "KEEP gets no line");
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_content_updates_changed_and_marks_orphans(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let first = tiers_file(&[("FREE", "Free"), ("PRO", "Professional")]);
+    let registry = registry_of(
+        &[TEST_FILES, &[("platform/test-tiers.json", first.as_str())]].concat(),
+        vec![test_tiers()],
+    );
+    run(&tdb, registry).await.0.unwrap();
+    let second = tiers_file(&[("FREE", "Free forever")]);
+    let registry = registry_of(
+        &[TEST_FILES, &[("platform/test-tiers.json", second.as_str())]].concat(),
+        vec![test_tiers()],
+    );
+    let report = run(&tdb, registry).await.0.unwrap();
+    assert_eq!(
+        actions(&report.items),
+        [
+            ("test-tiers".into(), "FREE".into(), "UPDATE"),
+            ("test-tiers".into(), "PRO".into(), "ORPHANED")
+        ]
+    );
+    let mut admin = tdb.admin().await;
+    let label: String = sqlx::query_scalar("SELECT label FROM test_tier WHERE code = 'FREE'")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(label, "Free forever");
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM test_tier WHERE code = 'PRO'").await,
+        1,
+        "never deleted"
+    );
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM package_platform_resource WHERE natural_key = 'PRO' AND state = 'ORPHANED'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_row_without_own_provenance_fails(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    tenant(&tdb, "acme").await;
+    tdb.run_as_platform(&format!(
+        "INSERT INTO test_tier (id, code, label, updated_at) VALUES ('{}', 'FREE', 'Mine', now())",
+        Uuid::now_v7()
+    ))
+    .await;
+    let tiers = tiers_file(&[("FREE", "Free"), ("PRO", "Professional")]);
+    let registry = registry_of(
+        &[TEST_FILES, &[("platform/test-tiers.json", tiers.as_str())]].concat(),
+        vec![test_tiers()],
+    );
+    let (result, lines) = run(&tdb, registry).await;
+    let failures = result.unwrap_err();
+    assert!(failures.iter().any(|f| f.contains("FREE")), "{failures}");
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l["kind"] == "item")
+            .map(|l| l["action"].clone())
+            .collect::<Vec<_>>(),
+        [json!("FAILED")],
+        "the resource rolled back: only its FAILED line"
+    );
+    assert_eq!(count(&tdb, "SELECT count(*) FROM test_tier").await, 1);
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM package_install").await,
+        0,
+        "no tenant touched"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_change_emits_one_platform_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let tiers = tiers_file(&[("FREE", "Free")]);
+    let registry = registry_of(
+        &[TEST_FILES, &[("platform/test-tiers.json", tiers.as_str())]].concat(),
+        vec![test_tiers()],
+    );
+    run(&tdb, registry).await.0.unwrap();
+    let platform: Vec<(String, Value)> = events(&tdb)
+        .await
+        .into_iter()
+        .filter(|(s, _)| s.starts_with("kn.config.test-tiers"))
+        .collect();
+    assert_eq!(platform.len(), 1);
+    let (subject, envelope) = &platform[0];
+    assert_eq!(subject, "kn.config.test-tiers.changed");
+    assert!(envelope["tenantId"].is_null());
+    assert_eq!(envelope["payload"]["change"], "created");
+    assert!(envelope["payload"]["version"].is_null());
+}

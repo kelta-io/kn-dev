@@ -1,0 +1,101 @@
+//! Who writes (spec p1/03 → Write-pipeline contract; spec p1/06 review 2026-11-01). Every
+//! pipeline write takes an [`Actor`]; there is no write without one.
+
+use kn_db::TenantId;
+use uuid::Uuid;
+
+use crate::history::ChangeSource;
+
+/// The caller of a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Actor {
+    /// A tenant user, through the API.
+    User {
+        /// The user's tenant.
+        tenant_id: TenantId,
+        /// The user.
+        user_id: Uuid,
+    },
+    /// A platform administrator acting on a tenant, through the API. Never stamped into the
+    /// tenant's audit columns; slice p1/06 records it in its platform audit.
+    PlatformAdmin {
+        /// The administrator.
+        user_id: Uuid,
+        /// The administrator's own tenant.
+        home_tenant_id: TenantId,
+    },
+    /// A platform writer: `migrate`, `package-install`, `converter`, `provisioning`,
+    /// `login-recording`.
+    Platform(&'static str),
+}
+
+impl Actor {
+    /// The label of `migrate`'s writes.
+    pub const MIGRATE: Actor = Actor::Platform("migrate");
+    /// The label of a package install outside `migrate` (provisioning, Phase 6 modules).
+    pub const PACKAGE_INSTALL: Actor = Actor::Platform("package-install");
+    /// The label of the Phase 7 converter's import.
+    pub const CONVERTER_LABEL: &'static str = "converter";
+
+    /// The user id stamped into `createdBy`, `updatedBy` and `changed_by`, and set as the
+    /// envelope's `userId`: only a [`Actor::User`] of `tenant` itself. Every other actor stamps
+    /// `NULL` (C27), so a foreign user id never lands in another tenant's rows.
+    pub fn stamp(&self, tenant: TenantId) -> Option<Uuid> {
+        match self {
+            Actor::User { tenant_id, user_id } if *tenant_id == tenant => Some(*user_id),
+            _ => None,
+        }
+    }
+
+    /// An API caller: read-only collections, server-only and system-maintained fields and the
+    /// system-definition guards apply to it (R4–R6, C23). A platform writer may write them.
+    pub fn is_api_caller(&self) -> bool {
+        matches!(self, Actor::User { .. } | Actor::PlatformAdmin { .. })
+    }
+
+    /// The history's `change_source`: `API` for a user, `IMPORT` for the converter, `SYSTEM`
+    /// for every other actor.
+    pub fn change_source(&self) -> ChangeSource {
+        match self {
+            Actor::User { .. } => ChangeSource::Api,
+            Actor::Platform(label) if *label == Self::CONVERTER_LABEL => ChangeSource::Import,
+            _ => ChangeSource::System,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_user_of_the_tenant_is_stamped() {
+        let tenant = TenantId::generate();
+        let other = TenantId::generate();
+        let user_id = Uuid::now_v7();
+        let user = Actor::User {
+            tenant_id: tenant,
+            user_id,
+        };
+        assert_eq!(user.stamp(tenant), Some(user_id));
+        assert_eq!(
+            user.stamp(other),
+            None,
+            "a foreign user id never lands in another tenant"
+        );
+        let admin = Actor::PlatformAdmin {
+            user_id,
+            home_tenant_id: tenant,
+        };
+        assert_eq!(admin.stamp(tenant), None);
+        assert_eq!(Actor::MIGRATE.stamp(tenant), None);
+        assert_eq!(user.change_source(), ChangeSource::Api);
+        assert_eq!(admin.change_source(), ChangeSource::System);
+        assert_eq!(Actor::MIGRATE.change_source(), ChangeSource::System);
+        assert_eq!(
+            Actor::Platform(Actor::CONVERTER_LABEL).change_source(),
+            ChangeSource::Import
+        );
+        assert!(user.is_api_caller() && admin.is_api_caller() && !Actor::MIGRATE.is_api_caller());
+    }
+}

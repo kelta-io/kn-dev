@@ -3,9 +3,10 @@
 //! [`service`] is the one value the binaries wire: `kn-core` runs it alone (split topology) and
 //! kn-dev's `kn` runs it beside identity and edge (all-in-one). It checks the schema, loads the
 //! outbox partitions and checks the streams at startup, runs the outbox relay once ready, and
-//! drains NATS before it closes the pool (slices p1/02, p1/05); later slices add the core's
-//! other startup tasks (registry load), background tasks and health checks here, and nowhere
-//! else.
+//! drains NATS before it closes the pool (slices p1/02, p1/05). It builds the system-collection
+//! registry and the hook bindings before it starts, and stays not ready until `migrate` has
+//! installed the embedded core package (slice p1/03). Later slices add the core's other startup
+//! tasks, background tasks and health checks here, and nowhere else.
 
 pub mod cli;
 mod lifecycle;
@@ -13,6 +14,7 @@ pub mod migrate;
 pub mod routes;
 pub mod schema;
 mod startup;
+pub mod wiring;
 
 #[cfg(test)]
 mod testing;
@@ -47,22 +49,27 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 /// [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the all-in-one binary.
 ///
 /// The pool and the NATS client connect in the background, so call it inside a tokio runtime
-/// (`kn_service::serve` does); a bad `DATABASE_URL` or an unreadable `NATS_CREDS_FILE` is the
-/// only error.
+/// (`kn_service::serve` does). It refuses to start on a bad `DATABASE_URL`, an unreadable
+/// `NATS_CREDS_FILE`, an embedded package that fails its checks, or a hook bound to a name that
+/// is neither a collection nor a platform resource (spec p1/03 C21).
 pub fn service(
     bootstrap: &Bootstrap,
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
+    let registry = wiring::registry().map_err(|problems| problems.join("; "))?;
+    // Slice p1/08 builds its write pipeline from these hooks; until then startup checks them.
+    wiring::hooks(&registry).map_err(|problems| problems.join("; "))?;
     let db = Db::connect(&bootstrap.database, DbOptions::default())?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
-    Ok(service_on(db, nats, migrate_command))
+    Ok(service_on(db, nats, migrate_command, &registry.package().hash))
 }
 
 /// The core service on a given pool and NATS connection: not ready until the schema is at head
-/// (spec p1/02 C16), the outbox partitions are loaded and the streams exist (spec p1/05 C15);
-/// then it relays the outbox. Shutdown drains NATS, then closes the pool (R20).
-pub(crate) fn service_on(db: Db, nats: Nats, migrate_command: &'static str) -> Service {
+/// (spec p1/02 C16), the core package with hash `package_hash` is installed (spec p1/03 C2), the
+/// outbox partitions are loaded and the streams exist (spec p1/05 C15); then it relays the
+/// outbox. Shutdown drains NATS, then closes the pool (R20).
+pub(crate) fn service_on(db: Db, nats: Nats, migrate_command: &'static str, package_hash: &str) -> Service {
     let outbox = Outbox::new();
     // Relay settings are compiled defaults until slice p1/04 serves `events.outbox.relay.*`.
     let relay = Arc::new(Relay::new(
@@ -73,6 +80,11 @@ pub(crate) fn service_on(db: Db, nats: Nats, migrate_command: &'static str) -> S
     ));
     let mut service = Service::new(SERVICE_NAME, routes::routes())
         .startup_task(startup::schema_check(db.clone(), migrate_command))
+        .startup_task(startup::package_check(
+            db.clone(),
+            package_hash.to_owned(),
+            migrate_command,
+        ))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {

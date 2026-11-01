@@ -1,0 +1,163 @@
+//! Provenance (spec p1/03 → Provenance contract, contract item 8): which package put a record
+//! there, whether the tenant changed it since, and what an upgrade or a removal may do to it.
+//! Rows live in `package_resource` (tenant) and `package_platform_resource` (platform).
+
+use core_model::Collection;
+use core_model::canonical::content_hash as hash_of;
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::store::Record;
+
+/// `ownership`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ownership {
+    /// The package created the record: it may update it while the tenant leaves it alone.
+    Created,
+    /// The record was there first: the package never writes it.
+    Adopted,
+}
+
+impl Ownership {
+    /// The column value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Ownership::Created => "CREATED",
+            Ownership::Adopted => "ADOPTED",
+        }
+    }
+
+    /// From the column value.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "CREATED" => Some(Ownership::Created),
+            "ADOPTED" => Some(Ownership::Adopted),
+            _ => None,
+        }
+    }
+}
+
+/// What the loader did with one item (the `migrate` report's `action`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Action {
+    /// Created.
+    Create,
+    /// Updated to the package content.
+    Update,
+    /// Deactivated (`active = false`): a definition row the package no longer has.
+    Deactivate,
+    /// Present without provenance: recorded as adopted, never written.
+    Adopt,
+    /// Nothing to do (no report line).
+    Keep,
+    /// The tenant changed it: never overwritten.
+    KeepModified,
+    /// The tenant deleted it: never re-created.
+    KeepDeleted,
+    /// The package no longer has it: kept, provenance marked or reported.
+    Orphaned,
+    /// The item could not be applied.
+    Failed,
+}
+
+impl Action {
+    /// Every action the report counts (all but `KEEP`), in report order.
+    pub const COUNTED: [Action; 8] = [
+        Action::Create,
+        Action::Update,
+        Action::Deactivate,
+        Action::Adopt,
+        Action::KeepModified,
+        Action::KeepDeleted,
+        Action::Orphaned,
+        Action::Failed,
+    ];
+
+    /// The report value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Action::Create => "CREATE",
+            Action::Update => "UPDATE",
+            Action::Deactivate => "DEACTIVATE",
+            Action::Adopt => "ADOPT",
+            Action::Keep => "KEEP",
+            Action::KeepModified => "KEEP_MODIFIED",
+            Action::KeepDeleted => "KEEP_DELETED",
+            Action::Orphaned => "ORPHANED",
+            Action::Failed => "FAILED",
+        }
+    }
+}
+
+/// The content hash of a record read back through `collection` (R28): SHA-256 of its canonical
+/// JSON without `id`, `tenantId`, the audit fields and the server-only fields.
+pub fn content_hash(collection: &Collection, record: &Record) -> String {
+    let server_only = collection.server_only();
+    let content: Record = record
+        .iter()
+        .filter(|(k, _)| {
+            k.as_str() != "id"
+                && k.as_str() != "tenantId"
+                && !collection.field(k).is_some_and(|f| f.audit)
+                && !server_only.contains(k)
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    hash_of(&Value::Object(content))
+}
+
+/// The apply rule for one package record in one tenant (Provenance contract table). `present`:
+/// the row exists; `provenance`: this package's row for the natural key, with its recorded
+/// hash; `current`: the row's hash now; `desired`: the hash of the package content.
+pub fn decide(
+    present: bool,
+    provenance: Option<(Ownership, Option<&str>)>,
+    current: Option<&str>,
+    desired: &str,
+) -> Action {
+    match (present, provenance) {
+        (false, None) => Action::Create,
+        (true, None) => Action::Adopt,
+        (false, Some(_)) => Action::KeepDeleted,
+        (true, Some((ownership, recorded))) => {
+            if recorded.is_none() || recorded != current {
+                Action::KeepModified
+            } else if ownership == Ownership::Adopted || recorded == Some(desired) {
+                Action::Keep
+            } else {
+                Action::Update
+            }
+        }
+    }
+}
+
+/// What a removal (Phase 6 module uninstall) does with one provenance row (R29).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removal {
+    /// Delete the resource.
+    Remove,
+    /// Leave it: adopted, unverifiable or modified.
+    Keep(&'static str),
+    /// The resource is gone already.
+    Nothing,
+}
+
+/// R29: `ADOPTED` → keep; resource gone → nothing; no recorded hash → keep (unverifiable);
+/// hash differs → keep (modified); `CREATED` and unchanged → remove.
+pub fn removal(ownership: Ownership, present: bool, recorded: Option<&str>, current: Option<&str>) -> Removal {
+    if ownership == Ownership::Adopted {
+        return Removal::Keep("adopted");
+    }
+    if !present {
+        return Removal::Nothing;
+    }
+    match recorded {
+        None => Removal::Keep("unverifiable"),
+        Some(recorded) if Some(recorded) != current => Removal::Keep("modified"),
+        Some(_) => Removal::Remove,
+    }
+}
+
+#[cfg(test)]
+mod tests;

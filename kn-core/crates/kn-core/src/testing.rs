@@ -51,6 +51,14 @@ pub(crate) async fn bare_nats() -> (NatsServer, Nats) {
     (server, nats)
 }
 
+/// The embedded core package's hash.
+pub(crate) fn core_hash() -> String {
+    match core_model::package::core() {
+        Ok(package) => package.hash,
+        Err(problems) => panic!("the core package: {problems:?}"),
+    }
+}
+
 /// The SQLSTATE of a database error, or "" for any other error.
 pub(crate) fn sqlstate(error: &sqlx::Error) -> String {
     error
@@ -75,10 +83,12 @@ impl Running {
             backoff_max: Duration::from_millis(200),
             ..Timings::default()
         };
+        let hash = core_hash();
         let process = Process::new(crate::BUILD).timings(timings).service(crate::service_on(
             db,
             nats,
             crate::schema::MIGRATE_COMMAND,
+            &hash,
         ));
         let readiness = process.readiness();
         let listener = match TcpListener::bind("127.0.0.1:0").await {

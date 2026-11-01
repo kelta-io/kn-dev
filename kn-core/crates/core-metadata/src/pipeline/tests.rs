@@ -1,0 +1,599 @@
+#![allow(clippy::unwrap_used)]
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+use super::*;
+use crate::hooks::{DeleteEffect, DeleteGuard, EffectHook};
+use crate::testing::{Fixture, begin, body, count, events};
+
+fn id(written: &Written) -> Uuid {
+    Uuid::parse_str(written.record["id"].as_str().unwrap()).unwrap()
+}
+
+fn codes(error: &WriteError) -> Vec<String> {
+    match error {
+        WriteError::Validation(errors) => errors
+            .iter()
+            .map(|e| format!("{}:{}", e.field.as_deref().unwrap_or("-"), e.code()))
+            .collect(),
+        other => vec![format!("{}:{}", other.status(), other.code())],
+    }
+}
+
+fn record_events(events: &[(String, Value)]) -> Vec<&(String, Value)> {
+    events
+        .iter()
+        .filter(|(s, _)| s.starts_with("kelta.record.changed."))
+        .collect()
+}
+
+fn config_events(events: &[(String, Value)]) -> Vec<&(String, Value)> {
+    events.iter().filter(|(s, _)| s.starts_with("kn.config.")).collect()
+}
+
+/// R5: an API caller's server-only value is dropped; a platform writer's is stored; the record
+/// event never carries it.
+#[sqlx::test(migrations = false)]
+async fn server_only_dropped_on_write_and_absent_on_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = f
+        .create(&f.user(), "tools", json!({"name": "a", "secret": "s"}))
+        .await
+        .unwrap();
+    assert_eq!(api.record["secret"], Value::Null);
+    let platform = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "b", "secret": "s"}))
+        .await
+        .unwrap();
+    assert_eq!(platform.record["secret"], "s");
+    let events = events(&f.tdb).await;
+    for (_, envelope) in record_events(&events) {
+        assert!(envelope["payload"]["data"].get("secret").is_none(), "{envelope}");
+        assert!(envelope["payload"]["data"].get("name").is_some());
+    }
+    let snapshot: Value = {
+        let mut admin = f.tdb.admin().await;
+        sqlx::query_scalar("SELECT snapshot FROM record_version WHERE record_id = $1")
+            .bind(id(&platform))
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    assert!(snapshot.get("secret").is_none(), "R31: no server-only value in history");
+}
+
+/// R6: an API caller may not set a system-maintained field; the same value is accepted on
+/// update; a platform writer may set it.
+#[sqlx::test(migrations = false)]
+async fn system_maintained_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let refused = f
+        .create(&f.user(), "tools", json!({"name": "a", "stamp": "x"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["stamp:systemMaintained"]);
+    let admin = Actor::PlatformAdmin {
+        user_id: Uuid::now_v7(),
+        home_tenant_id: f.tenant,
+    };
+    let refused = f
+        .create(&admin, "tools", json!({"name": "a", "stamp": "x"}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&refused),
+        ["stamp:systemMaintained"],
+        "a platform admin is an API caller"
+    );
+    f.create(&f.user(), "tools", json!({"name": "a", "stamp": null}))
+        .await
+        .unwrap();
+
+    let b = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "b", "stamp": "x"}))
+        .await
+        .unwrap();
+    assert_eq!(b.record["stamp"], "x");
+    f.update(&f.user(), "tools", id(&b), json!({"stamp": "x", "size": 6}))
+        .await
+        .unwrap();
+    let refused = f
+        .update(&f.user(), "tools", id(&b), json!({"stamp": "y"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["stamp:systemMaintained"]);
+    let changed = f
+        .update(&Actor::MIGRATE, "tools", id(&b), json!({"stamp": "y"}))
+        .await
+        .unwrap();
+    assert_eq!(changed.record["stamp"], "y");
+}
+
+/// R7: a collection-level immutable field refuses a change, accepts its stored value, and a
+/// blank value is dropped.
+#[sqlx::test(migrations = false)]
+async fn collection_immutable_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f
+        .create(&f.user(), "tools", json!({"name": "a", "code": "c1"}))
+        .await
+        .unwrap();
+    let refused = f
+        .update(&f.user(), "tools", id(&a), json!({"code": "c2"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["code:immutable"]);
+    if let WriteError::Validation(errors) = &refused {
+        assert_eq!(errors[0].message, "Field is immutable and cannot be updated");
+    }
+    for same in [json!("c1"), json!(""), json!("  "), Value::Null] {
+        let kept = f
+            .update(&f.user(), "tools", id(&a), json!({"code": same, "size": 4}))
+            .await
+            .unwrap();
+        assert_eq!(kept.record["code"], "c1", "{same}");
+    }
+    // `fields.collectionId` is immutable in the kernel (R7).
+    let fields = f.collection(core_model::kernel::FIELDS);
+    assert!(fields.is_immutable("collectionId") && fields.is_immutable("columnName"));
+}
+
+/// C8: the field-level flag follows the same rule; errors come sorted by field.
+#[sqlx::test(migrations = false)]
+async fn field_immutable_same_value_accepted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f
+        .create(&f.user(), "tools", json!({"name": "a", "serial": "s1", "code": "c1"}))
+        .await
+        .unwrap();
+    f.update(&f.user(), "tools", id(&a), json!({"serial": "s1"}))
+        .await
+        .unwrap();
+    let refused = f
+        .update(&f.user(), "tools", id(&a), json!({"serial": "s2", "code": "c2"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["code:immutable", "serial:immutable"]);
+}
+
+/// Spec p1/08 review (X9, Q20): body audit values and an update's `id` are ignored, never
+/// refused; the pipeline stamps its own.
+#[sqlx::test(migrations = false)]
+async fn body_audit_values_are_ignored(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let user = f.user();
+    let foreign = Uuid::now_v7();
+    let audit = json!({
+        "createdAt": "2000-01-01T00:00:00Z", "createdBy": foreign,
+        "updatedAt": "2000-01-01T00:00:00Z", "updatedBy": foreign
+    });
+    let mut create = audit.clone();
+    create["name"] = json!("a");
+    create["id"] = json!(foreign);
+    let a = f.create(&user, "tools", create).await.unwrap();
+    let Actor::User { user_id, .. } = user else {
+        unreachable!()
+    };
+    assert_ne!(id(&a), foreign);
+    assert_eq!(a.record["createdBy"], json!(user_id));
+    assert_eq!(a.record["updatedBy"], json!(user_id));
+    assert_ne!(a.record["createdAt"], "2000-01-01T00:00:00Z");
+
+    let mut update = audit;
+    update["id"] = json!(foreign);
+    update["size"] = json!(9);
+    let other = f.user();
+    let b = f.update(&other, "tools", id(&a), update).await.unwrap();
+    assert_eq!(id(&b), id(&a));
+    assert_eq!(b.record["createdAt"], a.record["createdAt"], "createdAt kept");
+    assert_eq!(b.record["createdBy"], json!(user_id), "createdBy kept");
+    let Actor::User { user_id: other_id, .. } = other else {
+        unreachable!()
+    };
+    assert_eq!(b.record["updatedBy"], json!(other_id));
+}
+
+/// C22: a foreign `tenantId` answers `400 systemMaintained` at `tenantId`; the bound one is
+/// accepted.
+#[sqlx::test(migrations = false)]
+async fn foreign_tenant_id_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let refused = f
+        .create(&f.user(), "tools", json!({"name": "a", "tenantId": Uuid::now_v7()}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["tenantId:systemMaintained"]);
+    f.create(&f.user(), "tools", json!({"name": "a", "tenantId": f.tenant.as_uuid()}))
+        .await
+        .unwrap();
+}
+
+/// R4: a read-only collection refuses every API write; a platform writer still writes.
+#[sqlx::test(migrations = false)]
+async fn read_only_refuses_api_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let refused = f
+        .create(
+            &f.user(),
+            "field-types",
+            json!({"key": "X", "displayName": "X", "storageType": "string"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["403:READ_ONLY_COLLECTION"]);
+}
+
+/// C23: system definition rows refuse API writes with `403`; `systemCollection` cannot be set.
+#[sqlx::test(migrations = false)]
+async fn system_definition_rows_refuse_api_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let db = f.tdb.db();
+    let (tools, code) = {
+        let mut tx = begin(&db, f.tenant).await;
+        let mut t = Tx::Tenant(&mut tx);
+        let tools = store::find_by(&mut t, f.collection("collections"), "name", &json!("tools"))
+            .await
+            .unwrap();
+        let code = store::find_by(&mut t, f.collection("fields"), "name", &json!("code"))
+            .await
+            .unwrap();
+        let tools_id = tools[0]["id"].as_str().unwrap().to_owned();
+        let code = code.into_iter().find(|r| r["collectionId"] == json!(tools_id)).unwrap();
+        (
+            Uuid::parse_str(&tools_id).unwrap(),
+            Uuid::parse_str(code["id"].as_str().unwrap()).unwrap(),
+        )
+    };
+    let refused = f
+        .update(&f.user(), "collections", tools, json!({"description": "mine"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["403:FORBIDDEN"]);
+    assert_eq!(
+        refused.to_string(),
+        "Collection 'tools' is defined by the core metadata package and cannot be changed through the API"
+    );
+    let refused = f.delete(&f.user(), "fields", code, true).await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Field 'code' on collection 'tools' is a system definition and cannot be written through the API"
+    );
+    let refused = f
+        .create(
+            &f.user(),
+            "fields",
+            json!({"collectionId": tools, "name": "extra", "type": "STRING"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["403:FORBIDDEN"]);
+    let refused = f
+        .create(
+            &f.user(),
+            "collections",
+            json!({"name": "mine", "systemCollection": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["systemCollection:systemMaintained"]);
+    f.update(
+        &Actor::MIGRATE,
+        "collections",
+        tools,
+        json!({"description": "platform"}),
+    )
+    .await
+    .unwrap();
+}
+
+/// C11: `data` and `log` collections write no version and no `ConfigChanged`.
+#[sqlx::test(migrations = false)]
+async fn data_and_log_kinds_write_no_version_or_config_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    for name in ["gadgets", "entries"] {
+        let a = f.create(&f.user(), name, json!({"name": "a"})).await.unwrap();
+        assert_eq!(a.version, None);
+        f.update(&f.user(), name, id(&a), json!({"name": "b"})).await.unwrap();
+        f.delete(&f.user(), name, id(&a), false).await.unwrap();
+    }
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM record_version").await, 0);
+    assert!(config_events(&events(&f.tdb).await).is_empty());
+}
+
+/// C11: every kind emits the record-change event.
+#[sqlx::test(migrations = false)]
+async fn every_kind_emits_the_record_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    for name in ["tools", "gadgets", "entries"] {
+        f.create(&f.user(), name, json!({"name": "a"})).await.unwrap();
+    }
+    let events = events(&f.tdb).await;
+    let subjects: Vec<&str> = record_events(&events).iter().map(|(s, _)| s.as_str()).collect();
+    let t = f.tenant.as_uuid();
+    assert_eq!(
+        subjects,
+        [
+            format!("kelta.record.changed.{t}.tools"),
+            format!("kelta.record.changed.{t}.gadgets"),
+            format!("kelta.record.changed.{t}.entries")
+        ]
+    );
+}
+
+/// C16: one `ConfigChanged` per committed write of a config record, with the version; a write
+/// that changes no tracked attribute writes neither version nor event.
+#[sqlx::test(migrations = false)]
+async fn one_config_changed_per_committed_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let user = f.user();
+    let a = f.create(&user, "tools", json!({"name": "a"})).await.unwrap();
+    f.update(&user, "tools", id(&a), json!({"size": 5})).await.unwrap();
+    let same = f.update(&user, "tools", id(&a), json!({"size": 5})).await.unwrap();
+    assert!(!same.changed && same.version.is_none());
+    f.delete(&user, "tools", id(&a), false).await.unwrap();
+    let events = events(&f.tdb).await;
+    let config = config_events(&events);
+    let t = f.tenant.as_uuid();
+    let Actor::User { user_id, .. } = user else {
+        unreachable!()
+    };
+    let seen: Vec<(String, Value, Value, Value)> = config
+        .iter()
+        .map(|(s, e)| {
+            assert_eq!(e["userId"], json!(user_id));
+            assert!(e["correlationId"].is_string());
+            (
+                s.clone(),
+                e["payload"]["change"].clone(),
+                e["payload"]["version"].clone(),
+                e["payload"]["changedFields"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (
+                format!("kn.config.tools.changed.{t}"),
+                json!("created"),
+                json!(1),
+                json!([])
+            ),
+            (
+                format!("kn.config.tools.changed.{t}"),
+                json!("updated"),
+                json!(2),
+                json!(["size"])
+            ),
+            (
+                format!("kn.config.tools.changed.{t}"),
+                json!("deleted"),
+                json!(3),
+                json!([])
+            )
+        ]
+    );
+    assert_eq!(record_events(&events).len(), 3);
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM record_version").await, 3);
+}
+
+/// C16: a rolled-back write enqueues nothing and leaves no version.
+#[sqlx::test(migrations = false)]
+async fn rollback_enqueues_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let actor = f.user();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let written = f
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            f.collection("tools"),
+            body(json!({"name": "a"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(written.pending.len(), 2, "ConfigChanged and the record event");
+    tx.rollback().await.unwrap();
+    assert!(events(&f.tdb).await.is_empty());
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM record_version").await, 0);
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM tool").await, 0);
+}
+
+/// C25.
+#[sqlx::test(migrations = false)]
+async fn new_ids_are_uuid_v7(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f.create(&f.user(), "tools", json!({"name": "a"})).await.unwrap();
+    let id = id(&a);
+    assert_eq!(id.get_version_num(), 7);
+    assert_eq!(a.record["id"].as_str().unwrap().len(), 36);
+}
+
+/// C27 and the spec p1/06 review: only a user of the tenant is stamped. A platform write, a
+/// platform admin and a user of another tenant stamp `NULL` (history `SYSTEM`, or `IMPORT`
+/// for the converter) and `userId: null`.
+#[sqlx::test(migrations = false)]
+async fn platform_write_stamps_null_actor(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let stranger = Actor::User {
+        tenant_id: kn_db::TenantId::generate(),
+        user_id: Uuid::now_v7(),
+    };
+    let admin = Actor::PlatformAdmin {
+        user_id: Uuid::now_v7(),
+        home_tenant_id: kn_db::TenantId::generate(),
+    };
+    let converter = Actor::Platform(Actor::CONVERTER_LABEL);
+    let cases = [
+        (Actor::MIGRATE, "SYSTEM"),
+        (converter, "IMPORT"),
+        (stranger, "API"),
+        (admin, "SYSTEM"),
+    ];
+    for (i, (actor, source)) in cases.iter().enumerate() {
+        let a = f
+            .create(actor, "tools", json!({"name": format!("t{i}")}))
+            .await
+            .unwrap();
+        assert_eq!(a.record["createdBy"], Value::Null, "{actor:?}");
+        assert_eq!(a.record["updatedBy"], Value::Null, "{actor:?}");
+        let mut admin = f.tdb.admin().await;
+        let (by, change_source): (Option<Uuid>, String) =
+            sqlx::query_as("SELECT changed_by, change_source FROM record_version WHERE record_id = $1")
+                .bind(id(&a))
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert_eq!(by, None, "{actor:?}");
+        assert_eq!(change_source, *source, "{actor:?}");
+    }
+    assert!(events(&f.tdb).await.iter().all(|(_, e)| e["userId"].is_null()));
+}
+
+/// Spec p1/07 review: a delete guard asks for confirmation unless the request is confirmed;
+/// effect hooks run after the store with the previous and stored record; delete effects
+/// after the delete, all in the write's transaction.
+#[sqlx::test(migrations = false)]
+async fn hooks_run_at_their_stages(pool: PgPoolOptions, connect: PgConnectOptions) {
+    type Log = Arc<Mutex<Vec<String>>>;
+    struct Recorder(Log);
+    impl EffectHook for Recorder {
+        fn after_write<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            previous: Option<&'a Record>,
+            stored: &'a Record,
+        ) -> BoxFuture<'a, Result<(), WriteError>> {
+            let line = format!(
+                "effect {} -> {}",
+                previous.map_or(Value::Null, |p| p["name"].clone()),
+                stored["name"]
+            );
+            self.0.lock().unwrap().push(line);
+            Box::pin(async { Ok(()) })
+        }
+    }
+    impl DeleteGuard for Recorder {
+        fn check<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            record: &'a Record,
+            confirmed: bool,
+        ) -> BoxFuture<'a, Result<(), WriteError>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("guard {} {confirmed}", record["name"]));
+            Box::pin(async move {
+                if confirmed {
+                    Ok(())
+                } else {
+                    let mut meta = serde_json::Map::new();
+                    meta.insert("records".into(), json!(1));
+                    Err(WriteError::ConfirmationRequired {
+                        detail: "confirm".into(),
+                        meta,
+                    })
+                }
+            })
+        }
+    }
+    impl DeleteEffect for Recorder {
+        fn after_delete<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            deleted: &'a Record,
+        ) -> BoxFuture<'a, Result<(), WriteError>> {
+            self.0.lock().unwrap().push(format!("deleted {}", deleted["name"]));
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let log: Log = Arc::default();
+    let recorder = Arc::new(Recorder(log.clone()));
+    let hooks = Hooks::builder()
+        .effect("gadgets", "recorder", recorder.clone())
+        .delete_guard("gadgets", "recorder", recorder.clone())
+        .delete_effect("gadgets", "recorder", recorder);
+    let f = Fixture::with_hooks(pool, connect, hooks).await;
+    let a = f.create(&f.user(), "gadgets", json!({"name": "a"})).await.unwrap();
+    f.update(&f.user(), "gadgets", id(&a), json!({"name": "b"}))
+        .await
+        .unwrap();
+    let refused = f.delete(&f.user(), "gadgets", id(&a), false).await.unwrap_err();
+    assert_eq!(refused.status(), 409);
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM gadget").await, 1);
+    f.delete(&f.user(), "gadgets", id(&a), true).await.unwrap();
+    assert_eq!(
+        *log.lock().unwrap(),
+        [
+            "effect null -> \"a\"",
+            "effect \"a\" -> \"b\"",
+            "guard \"b\" false",
+            "guard \"b\" true",
+            "deleted \"b\""
+        ]
+    );
+}
+
+/// C14: revert writes the old snapshot as an update (a new version); reverting to the current
+/// state writes nothing; a deleted record is `404`.
+#[sqlx::test(migrations = false)]
+async fn revert_restores_and_writes_a_new_version(pool: PgPoolOptions, connect: PgConnectOptions) {
+    struct Anyone;
+    impl RecordAccess for Anyone {
+        fn can_read(&self, _: &Collection, _: Uuid) -> bool {
+            true
+        }
+    }
+    let f = Fixture::new(pool, connect).await;
+    let user = f.user();
+    let a = f.create(&user, "tools", json!({"name": "a", "size": 1})).await.unwrap();
+    f.update(&user, "tools", id(&a), json!({"size": 2})).await.unwrap();
+    let db = f.tdb.db();
+    let revert = |version: i64| {
+        let db = db.clone();
+        let f = &f;
+        let target = id(&a);
+        async move {
+            let mut tx = begin(&db, f.tenant).await;
+            let request = Request {
+                actor: &user,
+                correlation_id: None,
+            };
+            let result = f
+                .pipeline
+                .revert(
+                    &mut Tx::Tenant(&mut tx),
+                    &request,
+                    f.collection("tools"),
+                    target,
+                    version,
+                    &Anyone,
+                )
+                .await;
+            f.finish(tx, result).await
+        }
+    };
+    let reverted = revert(1).await.unwrap();
+    assert_eq!(reverted.record["size"], 1);
+    assert_eq!(reverted.version, Some(3));
+    let again = revert(3).await.unwrap();
+    assert!(
+        !again.changed && again.version.is_none(),
+        "reverting to the current state writes nothing"
+    );
+    f.delete(&user, "tools", id(&a), false).await.unwrap();
+    assert_eq!(revert(1).await.unwrap_err().status(), 404, "no undelete (Q12)");
+}

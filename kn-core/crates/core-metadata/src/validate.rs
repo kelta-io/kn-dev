@@ -1,0 +1,208 @@
+//! The generic validator (R8–R16): one implementation for every collection, driven by the
+//! resolved definition and the field's storage type. Nothing switches on a field-type key.
+//!
+//! Per field, in this order: required → type → rules (min/max value, min/max length, pattern)
+//! → enum → unique → reference. A null value stops after the required check; a type error
+//! stops the field. Every field's errors come back together, in field order. On update only the
+//! fields in the body are checked. Values are coerced before (stage 6, R13).
+
+use core_catalogs::storage::is_canonical_uuid;
+use core_model::canonical::java_double;
+use core_model::{Collection, Field};
+use futures::future::BoxFuture;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::error::FieldError;
+use crate::messages::render;
+
+/// Create or update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Every field is checked.
+    Create,
+    /// Only the fields in the body are checked.
+    Update,
+}
+
+/// The two checks that need the database.
+pub trait Lookups: Send {
+    /// Whether another record of `collection` (not `except`) holds `value` in `field` (R15).
+    fn unique_taken<'a>(
+        &'a mut self,
+        collection: &'a Collection,
+        field: &'a Field,
+        value: &'a Value,
+        except: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<bool, sqlx::Error>>;
+
+    /// Whether `target` has a record `id`: `None` when no collection `target` exists (R16).
+    fn reference_exists<'a>(
+        &'a mut self,
+        target: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<bool>, sqlx::Error>>;
+}
+
+/// Validates `body` against `collection`. `except` is the updated record's id (R15).
+pub async fn validate(
+    collection: &Collection,
+    body: &Map<String, Value>,
+    mode: Mode,
+    except: Option<Uuid>,
+    lookups: &mut dyn Lookups,
+) -> Result<Vec<FieldError>, sqlx::Error> {
+    let mut errors = Vec::new();
+    for field in &collection.fields {
+        let name = field.name();
+        let present = body.contains_key(name);
+        if mode == Mode::Update && !present {
+            continue;
+        }
+        let value = body.get(name).unwrap_or(&Value::Null);
+        if !check_value(field, value, &mut errors) {
+            continue;
+        }
+        if field.spec.unique && lookups.unique_taken(collection, field, value, except).await? {
+            errors.push(FieldError::new(name, "unique", render("unique", &[])));
+        }
+        if let Some(target) = field.target() {
+            check_reference(field, target, value, lookups, &mut errors).await?;
+        }
+    }
+    Ok(errors)
+}
+
+/// The checks that need no database: required, type, rules, enum. `false` when the field
+/// stops here (null or a type error), so unique and reference are skipped.
+pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -> bool {
+    let name = field.name();
+    if value.is_null() {
+        if field.required {
+            errors.push(FieldError::new(name, "nullable", render("nullable", &[])));
+        }
+        return false;
+    }
+    if !field.storage().accepts(&field.config(), value) {
+        errors.push(FieldError::new(
+            name,
+            "type",
+            render("type", &[("type", &field.entry.key)]),
+        ));
+        return false;
+    }
+    let rules = &field.rules;
+    if let Some(n) = value.as_f64().filter(|_| value.is_number()) {
+        if let Some(min) = rules.min_value.filter(|min| n < *min) {
+            errors.push(FieldError::new(
+                name,
+                "minValue",
+                render("minValue", &[("n", &java_double(min))]),
+            ));
+        }
+        if let Some(max) = rules.max_value.filter(|max| n > *max) {
+            errors.push(FieldError::new(
+                name,
+                "maxValue",
+                render("maxValue", &[("n", &java_double(max))]),
+            ));
+        }
+    }
+    if let Value::String(s) = value {
+        // Java's String.length(): UTF-16 code units.
+        let length = s.encode_utf16().count();
+        if let Some(min) = rules.min_length.filter(|min| length < *min as usize) {
+            errors.push(FieldError::new(
+                name,
+                "minLength",
+                render("minLength", &[("n", &min.to_string())]),
+            ));
+        }
+        if let Some(max) = rules.max_length.filter(|max| length > *max as usize) {
+            errors.push(FieldError::new(
+                name,
+                "maxLength",
+                render("maxLength", &[("n", &max.to_string())]),
+            ));
+        }
+        if let Some(pattern) = &field.pattern
+            && !pattern.matches(s)
+        {
+            errors.push(FieldError::new(name, "pattern", render("pattern", &[])));
+        }
+    }
+    if let Some(allowed) = field.spec.enum_values.as_ref().filter(|a| !a.is_empty()) {
+        let text = match value {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        if !allowed.contains(&text) {
+            errors.push(FieldError::new(
+                name,
+                "enum",
+                render("enum", &[("values", &allowed.join(", "))]),
+            ));
+        }
+    }
+    true
+}
+
+async fn check_reference(
+    field: &Field,
+    target: &str,
+    value: &Value,
+    lookups: &mut dyn Lookups,
+    errors: &mut Vec<FieldError>,
+) -> Result<(), sqlx::Error> {
+    let name = field.name();
+    let text = match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let missing_target = || {
+        let mut meta = Map::new();
+        meta.insert("field".into(), Value::from(name));
+        meta.insert("targetCollection".into(), Value::from(target));
+        FieldError::new(
+            name,
+            "reference",
+            render("referenceTargetMissing", &[("collection", target)]),
+        )
+        .with_meta(meta)
+    };
+    let missing_record = || {
+        let mut meta = Map::new();
+        meta.insert("field".into(), Value::from(name));
+        meta.insert("value".into(), Value::from(text.clone()));
+        meta.insert("targetCollection".into(), Value::from(target));
+        FieldError::new(
+            name,
+            "reference",
+            render(
+                "reference",
+                &[("value", &text), ("collection", target), ("field", name)],
+            ),
+        )
+        .with_meta(meta)
+    };
+    // A string that is not a canonical UUID names no record (R16).
+    let id = match value {
+        Value::String(s) if is_canonical_uuid(s) => Uuid::parse_str(s).ok(),
+        _ => None,
+    };
+    match id {
+        None => match lookups.reference_exists(target, Uuid::nil()).await? {
+            None => errors.push(missing_target()),
+            Some(_) => errors.push(missing_record()),
+        },
+        Some(id) => match lookups.reference_exists(target, id).await? {
+            None => errors.push(missing_target()),
+            Some(false) => errors.push(missing_record()),
+            Some(true) => {}
+        },
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

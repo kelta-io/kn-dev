@@ -1,0 +1,16 @@
+{
+  "collection": "field-types",
+  "records": [
+    {"key": "STRING", "displayName": "String", "description": "Short text. A length limit is a validation rule.", "storageType": "string", "aliases": ["string"], "renderer": "string", "active": true},
+    {"key": "TEXT", "displayName": "Text", "description": "Long text.", "storageType": "text", "aliases": ["text"], "renderer": "string", "active": true},
+    {"key": "INTEGER", "displayName": "Integer", "description": "Whole number within 32 bits.", "storageType": "integer", "storageConfig": {"bits": 32}, "renderer": "number", "active": true},
+    {"key": "LONG", "displayName": "Long", "description": "Whole number within 64 bits.", "storageType": "integer", "storageConfig": {"bits": 64}, "renderer": "number", "active": true},
+    {"key": "DOUBLE", "displayName": "Number", "description": "Floating-point number.", "storageType": "float", "aliases": ["number"], "renderer": "number", "active": true},
+    {"key": "BOOLEAN", "displayName": "Boolean", "description": "True or false.", "storageType": "boolean", "aliases": ["boolean"], "renderer": "boolean", "active": true},
+    {"key": "DATE", "displayName": "Date", "description": "Calendar date (YYYY-MM-DD).", "storageType": "date", "aliases": ["date"], "renderer": "date", "active": true},
+    {"key": "DATETIME", "displayName": "Date and Time", "description": "Instant in time, served in UTC.", "storageType": "datetime", "aliases": ["datetime"], "renderer": "datetime", "active": true},
+    {"key": "JSON", "displayName": "JSON", "description": "Any JSON value: object, array, string, number or boolean.", "storageType": "json", "aliases": ["json", "object", "array"], "renderer": "json", "active": true},
+    {"key": "LOOKUP", "displayName": "Lookup", "description": "Optional reference to a record of another collection; cleared when the target is deleted.", "storageType": "reference", "aliases": ["lookup"], "relationship": "LOOKUP", "renderer": "master_detail", "active": true},
+    {"key": "MASTER_DETAIL", "displayName": "Master-Detail", "description": "Required reference to a parent record; deleted with its parent.", "storageType": "reference", "aliases": ["master_detail", "reference"], "relationship": "MASTER_DETAIL", "renderer": "master_detail", "active": true}
+  ]
+}

@@ -15,6 +15,9 @@ pub(crate) const SCHEMA_CHECK: &str = "schema check";
 /// Name of the outbox partition load.
 pub(crate) const OUTBOX_PARTITIONS: &str = "outbox partitions";
 
+/// Name of the package check.
+pub(crate) const PACKAGE_CHECK: &str = "package check";
+
 /// Name of the stream check.
 pub(crate) const STREAM_CHECK: &str = "stream check";
 
@@ -31,6 +34,31 @@ pub(crate) fn schema_check(db: Db, migrate_command: &'static str) -> StartupTask
 async fn check(db: &Db, migrate_command: &'static str) -> Result<(), BoxError> {
     check_schema(db, &schema::migrations(), migrate_command).await?;
     Ok(())
+}
+
+/// `serve` stays not ready until `migrate` has installed the embedded core package everywhere:
+/// the `package_state` row of `core` must hold `package_hash` (spec p1/03 C2). It reads that one
+/// row, never a definition row; while it is missing or different the task fails with "metadata
+/// behind: run `<migrate_command>`" and is retried.
+pub(crate) fn package_check(db: Db, package_hash: String, migrate_command: &'static str) -> StartupTask {
+    StartupTask::new(PACKAGE_CHECK, move || {
+        let (db, package_hash) = (db.clone(), package_hash.clone());
+        async move { check_package(&db, &package_hash, migrate_command).await }
+    })
+}
+
+async fn check_package(db: &Db, package_hash: &str, migrate_command: &'static str) -> Result<(), BoxError> {
+    let mut tx = db.begin_platform("package check").await?;
+    let installed: Option<String> = sqlx::query_scalar("SELECT package_hash FROM package_state WHERE package_key = $1")
+        .bind(core_model::package::CORE)
+        .fetch_optional(tx.conn())
+        .await?;
+    tx.rollback().await?;
+    match installed {
+        Some(hash) if hash == package_hash => Ok(()),
+        Some(_) => Err(format!("metadata behind: run `{migrate_command}` (the installed core package differs)").into()),
+        None => Err(format!("metadata behind: run `{migrate_command}` (the core package is not installed)").into()),
+    }
 }
 
 /// Reads the partition count from `outbox_partition` (spec p1/05 Q3): rows that are not
@@ -80,12 +108,12 @@ mod tests {
         let error = check(&tdb.db(), MIGRATE_COMMAND).await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "schema behind: run `kn-core migrate` (missing 0001, 0002)"
+            "schema behind: run `kn-core migrate` (missing 0001, 0002, 0003)"
         );
         let error = check(&tdb.db(), "kn migrate").await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "schema behind: run `kn migrate` (missing 0001, 0002)"
+            "schema behind: run `kn migrate` (missing 0001, 0002, 0003)"
         );
 
         let (_server, nats) = nats().await;
@@ -113,6 +141,49 @@ mod tests {
         check(&tdb.db(), MIGRATE_COMMAND).await.unwrap();
         let (_server, nats) = nats().await;
         let running = Running::start(tdb.db(), nats).await;
+        running.wait_ready().await;
+        assert_eq!(running.stop().await, Exit::Clean);
+    }
+
+    /// Spec p1/03 C2: `serve` stays not ready while `package_state` is missing or holds another
+    /// hash; the check names the migrate command and reads no definition row.
+    #[sqlx::test(migrations = false)]
+    async fn not_ready_until_package_state_matches(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let sets = [crate::schema::migrations()];
+        kn_db::migrate::run(&tdb.database(), &sets, &[], &kn_db::DbOptions::default())
+            .await
+            .unwrap();
+        let hash = crate::testing::core_hash();
+        let error = check_package(&tdb.db(), &hash, "kn migrate").await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "metadata behind: run `kn migrate` (the core package is not installed)"
+        );
+        let (_server, nats) = nats().await;
+        let running = Running::start(tdb.db(), nats).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!running.readiness.is_ready(), "ready without the core package");
+
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO package_state (id, package_key, version, package_hash, installed_at, updated_at) \
+             VALUES ($1, 'core', '0.0.0', 'another', now(), now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let error = check_package(&tdb.db(), &hash, MIGRATE_COMMAND).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "metadata behind: run `kn-core migrate` (the installed core package differs)"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!running.readiness.is_ready(), "ready on another package");
+
+        // An older or newer release's migrate writes its own hash; this one's makes it ready.
+        migrate(&tdb).await;
         running.wait_ready().await;
         assert_eq!(running.stop().await, Exit::Clean);
     }

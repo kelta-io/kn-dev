@@ -1,0 +1,665 @@
+//! The write pipeline (spec p1/03 → Write-pipeline contract): the stages every write to a
+//! system collection runs, in order. Slice p1/08's engine calls it for API writes; `migrate`
+//! and package installs call it as a platform actor. User collections run the same stages minus
+//! history and `ConfigChanged` (their `kind` is `data`).
+//!
+//! 1. Read-only (API callers).
+//! 2. Server-only attributes dropped (API callers).
+//! 3. Tenant column (C22).
+//! 4. System-maintained fields (API callers, R6).
+//! 5. Identity, audit and immutable fields (R3, R7, C8).
+//! 6. Coerce (R13), then defaults on create (defaults hooks, then field defaults, R14).
+//! 7. Validate (R8–R16).
+//! 8. Validator hooks (R11, C21).
+//! 9. Stamp (C25, C27).
+//! 10. Store; then (10b) effect hooks.
+//! 11. History (config kind, C12).
+//! 12. Events: `ConfigChanged` (config kind) and the record-change event (every kind), in the
+//!     write's transaction (C16).
+//!
+//! The caller commits with the returned receipts, then echoes them locally (C17).
+//!
+//! Deletes: read-only · delete guards (`409 CONFIRMATION_REQUIRED` unless confirmed) · delete ·
+//! delete effects · history · events.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use core_catalogs::Relationship;
+use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
+use core_model::{Collection, Kind, SystemCollectionRegistry, Tenancy};
+use core_outbox::{Emitter, Event, RecordChange, RecordWrite, record_key, record_subject};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use kn_nats::EventContext;
+use kn_outbox::{EventScope, PendingReceipt};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::actor::Actor;
+use crate::error::{FieldError, WriteError};
+use crate::history::{self, ChangeType, NewVersion, RecordAccess};
+use crate::hooks::{HookContext, Hooks};
+use crate::messages::render;
+use crate::store::{self, Record, Tx};
+use crate::validate::{self, Lookups, Mode};
+
+/// What the pipeline needs to know about the request.
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    /// Who writes.
+    pub actor: &'a Actor,
+    /// The request id (`meta.requestId`), the events' `correlationId`.
+    pub correlation_id: Option<&'a str>,
+}
+
+/// The outcome of a write.
+#[derive(Debug)]
+pub struct Written {
+    /// The stored record; the record as it was, for a delete.
+    pub record: Record,
+    /// The metadata version the write added.
+    pub version: Option<i64>,
+    /// The events enqueued; commit with them (`Outbox::commit`), then echo the receipts.
+    pub pending: Vec<PendingReceipt>,
+    /// Whether a tracked attribute changed (always on create and delete).
+    pub changed: bool,
+}
+
+/// The write pipeline, shared by every write path.
+#[derive(Clone)]
+pub struct Pipeline {
+    registry: Arc<SystemCollectionRegistry>,
+    hooks: Arc<Hooks>,
+    emitter: Emitter,
+}
+
+impl std::fmt::Debug for Pipeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pipeline")
+            .field("hooks", &self.hooks.bindings())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The current instant as stored and served.
+fn now() -> Value {
+    Value::String(jiff::Timestamp::now().to_string())
+}
+
+fn is_blank(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(s) => s.trim().is_empty(),
+        _ => false,
+    }
+}
+
+fn parse_id(record: &Record) -> Result<Uuid, WriteError> {
+    record
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(|| WriteError::Internal("a stored record without an id".into()))
+}
+
+/// The reference and unique checks against the write's transaction.
+struct DbLookups<'x, 'a, 'db> {
+    tx: &'x mut Tx<'a, 'db>,
+    registry: &'x SystemCollectionRegistry,
+}
+
+impl Lookups for DbLookups<'_, '_, '_> {
+    fn unique_taken<'a>(
+        &'a mut self,
+        collection: &'a Collection,
+        field: &'a core_model::Field,
+        value: &'a Value,
+        except: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<bool, sqlx::Error>> {
+        async move {
+            store::unique_taken(self.tx, collection, field, value, except)
+                .await
+                .map_err(to_sqlx)
+        }
+        .boxed()
+    }
+
+    fn reference_exists<'a>(
+        &'a mut self,
+        target: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<bool>, sqlx::Error>> {
+        async move {
+            let Some(collection) = self.registry.get(target) else {
+                return Ok(None);
+            };
+            if id.is_nil() {
+                return Ok(Some(false));
+            }
+            store::exists(self.tx, collection, id).await.map(Some).map_err(to_sqlx)
+        }
+        .boxed()
+    }
+}
+
+fn to_sqlx(error: WriteError) -> sqlx::Error {
+    match error {
+        WriteError::Database(e) => e,
+        other => sqlx::Error::Protocol(other.to_string()),
+    }
+}
+
+impl Pipeline {
+    /// A pipeline over the system collections of `registry`, with `hooks`, enqueueing events
+    /// through `emitter`.
+    pub fn new(registry: Arc<SystemCollectionRegistry>, hooks: Arc<Hooks>, emitter: Emitter) -> Self {
+        Self {
+            registry,
+            hooks,
+            emitter,
+        }
+    }
+
+    /// The system collections.
+    pub fn registry(&self) -> &SystemCollectionRegistry {
+        &self.registry
+    }
+
+    /// The emitter (its outbox commits the write).
+    pub fn emitter(&self) -> &Emitter {
+        &self.emitter
+    }
+
+    fn context<'a>(&'a self, collection: &'a Collection, actor: &'a Actor) -> HookContext<'a> {
+        HookContext {
+            collection,
+            actor,
+            registry: &self.registry,
+        }
+    }
+
+    /// Stages 1 to 5 shared by create and update: what remains of `body` to write.
+    fn screen(
+        &self,
+        tx: &Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        mut body: Record,
+        stored: Option<&Record>,
+    ) -> Result<Record, WriteError> {
+        let api = request.actor.is_api_caller();
+        // 1.
+        if api && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        // 2.
+        if api {
+            for field in collection.server_only() {
+                body.remove(&field);
+            }
+        }
+        // 3. (C22)
+        let tenant = tx.tenant();
+        if collection.tenancy() == Tenancy::Tenant
+            && let Some(sent) = body.remove("tenantId")
+        {
+            let bound = tenant.map(|t| Value::String(t.as_uuid().to_string()));
+            if !sent.is_null() && Some(&sent) != bound.as_ref() {
+                return Err(WriteError::field(FieldError::new(
+                    "tenantId",
+                    "systemMaintained",
+                    render(
+                        "systemMaintained",
+                        &[("field", "tenantId"), ("collection", collection.name())],
+                    ),
+                )));
+            }
+        }
+        // Unknown attributes are ignored (R17); identity and audit values are the platform's
+        // (R3, stage 5).
+        body.retain(|name, _| collection.field(name).is_some_and(|f| !f.audit));
+        let normalized = |name: &str, value: &Value| -> Value {
+            collection.field(name).map_or_else(
+                || value.clone(),
+                |f| {
+                    let coerced = f.storage().coerce(&f.config(), value.clone());
+                    f.storage().normalize(&f.config(), &coerced)
+                },
+            )
+        };
+        // 4. (R6)
+        if api {
+            let mut refused = Vec::new();
+            for field in collection.fields.iter().filter(|f| f.spec.system_maintained) {
+                let name = field.name();
+                let Some(value) = body.get(name) else { continue };
+                let same = match stored {
+                    None => value.is_null(),
+                    Some(stored) => normalized(name, value) == *stored.get(name).unwrap_or(&Value::Null),
+                };
+                if same {
+                    body.remove(name);
+                } else {
+                    refused.push(FieldError::new(
+                        name,
+                        "systemMaintained",
+                        render(
+                            "systemMaintained",
+                            &[("field", name), ("collection", collection.name())],
+                        ),
+                    ));
+                }
+            }
+            if !refused.is_empty() {
+                return Err(WriteError::Validation(refused));
+            }
+        }
+        // 5. (R7, C8): one rule for collection- and field-level immutability.
+        if let Some(stored) = stored {
+            let mut refused = Vec::new();
+            let immutable: Vec<String> = body
+                .keys()
+                .filter(|name| collection.is_immutable(name))
+                .cloned()
+                .collect();
+            for name in immutable {
+                let value = &body[&name];
+                if is_blank(value) || normalized(&name, value) == *stored.get(&name).unwrap_or(&Value::Null) {
+                    body.remove(&name);
+                } else {
+                    refused.push(FieldError::new(&name, "immutable", render("immutable", &[])));
+                }
+            }
+            if !refused.is_empty() {
+                refused.sort_by(|a, b| a.field.cmp(&b.field));
+                return Err(WriteError::Validation(refused));
+            }
+        }
+        Ok(body)
+    }
+
+    /// Stages 7 and 8.
+    async fn check(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: &Record,
+        mode: Mode,
+        stored: Option<&Record>,
+    ) -> Result<(), WriteError> {
+        let except = stored.map(parse_id).transpose()?;
+        let errors = {
+            let mut lookups = DbLookups {
+                tx,
+                registry: &self.registry,
+            };
+            validate::validate(collection, body, mode, except, &mut lookups).await?
+        };
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
+        let validators = &self.hooks.of(collection.name()).validators;
+        if validators.is_empty() {
+            return Ok(());
+        }
+        let mut after = stored.cloned().unwrap_or_default();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let mut errors = Vec::new();
+        for (_, hook) in validators {
+            let context = self.context(collection, request.actor);
+            errors.extend(hook.validate(context, tx, stored, &after).await?);
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(WriteError::Validation(errors))
+        }
+    }
+
+    /// Creates a record of `collection` from `body`.
+    pub async fn create(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+    ) -> Result<Written, WriteError> {
+        let mut body = self.screen(tx, request, collection, body, None)?;
+        // 6.
+        for (name, value) in &mut body {
+            if let Some(field) = collection.field(name) {
+                *value = field.storage().coerce(&field.config(), value.take());
+            }
+        }
+        for (_, hook) in &self.hooks.of(collection.name()).defaults {
+            let context = self.context(collection, request.actor);
+            hook.fill(context, tx, &mut body).await?;
+        }
+        for field in collection.fields.iter().filter(|f| !f.audit) {
+            if !body.contains_key(field.name())
+                && let Some(default) = &field.spec.default
+            {
+                body.insert(field.name().to_owned(), default.clone());
+            }
+        }
+        self.check(tx, request, collection, &body, Mode::Create, None).await?;
+        // 9.
+        let tenant = tx.tenant();
+        let actor_id = tenant
+            .and_then(|t| request.actor.stamp(t))
+            .map_or(Value::Null, |u| Value::String(u.to_string()));
+        let id = Uuid::now_v7();
+        body.insert("id".into(), Value::String(id.to_string()));
+        if collection.field("createdAt").is_some() {
+            let now = now();
+            body.insert("createdAt".into(), now.clone());
+            body.insert("updatedAt".into(), now);
+            body.insert("createdBy".into(), actor_id.clone());
+            body.insert("updatedBy".into(), actor_id);
+        }
+        // 10.
+        let stored = store::insert(tx, collection, &body).await?;
+        // 10b.
+        for (_, hook) in &self.hooks.of(collection.name()).effects {
+            let context = self.context(collection, request.actor);
+            hook.after_write(context, tx, None, &stored).await?;
+        }
+        let changed = history::created_fields(collection, &stored);
+        self.finish(
+            tx,
+            request,
+            collection,
+            id,
+            Change::Created { record: &stored },
+            changed,
+        )
+        .await
+        .map(|(version, pending)| Written {
+            record: stored,
+            version,
+            pending,
+            changed: true,
+        })
+    }
+
+    /// Updates record `id` of `collection` with `body` (the fields to change).
+    pub async fn update(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        body: Record,
+    ) -> Result<Written, WriteError> {
+        if request.actor.is_api_caller() && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        let before = store::find(tx, collection, id, true)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        let mut body = self.screen(tx, request, collection, body, Some(&before))?;
+        // 6.
+        for (name, value) in &mut body {
+            if let Some(field) = collection.field(name) {
+                *value = field.storage().coerce(&field.config(), value.take());
+            }
+        }
+        self.check(tx, request, collection, &body, Mode::Update, Some(&before))
+            .await?;
+        // 9.
+        if collection.field("updatedAt").is_some() {
+            let tenant = tx.tenant();
+            let actor_id = tenant
+                .and_then(|t| request.actor.stamp(t))
+                .map_or(Value::Null, |u| Value::String(u.to_string()));
+            body.insert("updatedAt".into(), now());
+            body.insert("updatedBy".into(), actor_id);
+        }
+        // 10.
+        let stored = store::update(tx, collection, id, &body)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        // 10b.
+        for (_, hook) in &self.hooks.of(collection.name()).effects {
+            let context = self.context(collection, request.actor);
+            hook.after_write(context, tx, Some(&before), &stored).await?;
+        }
+        let changed = history::changed_fields(collection, &before, &stored);
+        if changed.is_empty() {
+            // Nothing tracked changed: no version and no event (spec p1/05 R8).
+            return Ok(Written {
+                record: stored,
+                version: None,
+                pending: Vec::new(),
+                changed: false,
+            });
+        }
+        let written: Vec<String> = body.keys().cloned().collect();
+        let (version, pending) = self
+            .finish(
+                tx,
+                request,
+                collection,
+                id,
+                Change::Updated {
+                    before: &before,
+                    after: &stored,
+                    written: &written,
+                },
+                changed,
+            )
+            .await?;
+        Ok(Written {
+            record: stored,
+            version,
+            pending,
+            changed: true,
+        })
+    }
+
+    /// Deletes record `id` of `collection`. `confirmed` is the request's `?force=true`.
+    pub async fn delete(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        confirmed: bool,
+    ) -> Result<Written, WriteError> {
+        if request.actor.is_api_caller() && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        let before = store::find(tx, collection, id, true)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        let hooks = self.hooks.of(collection.name());
+        for (_, guard) in &hooks.delete_guards {
+            let context = self.context(collection, request.actor);
+            guard.check(context, tx, &before, confirmed).await?;
+        }
+        let deleted = store::delete(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
+        for (_, effect) in &hooks.delete_effects {
+            let context = self.context(collection, request.actor);
+            effect.after_delete(context, tx, &deleted).await?;
+        }
+        let (version, pending) = self
+            .finish(
+                tx,
+                request,
+                collection,
+                id,
+                Change::Deleted { before: &deleted },
+                Vec::new(),
+            )
+            .await?;
+        Ok(Written {
+            record: deleted,
+            version,
+            pending,
+            changed: true,
+        })
+    }
+
+    /// `POST /api/{collection}/{id}/_revert`: writes version `version`'s snapshot as an
+    /// ordinary update, as the caller. Reverting to the current state writes nothing; a
+    /// deleted record is `404` (no undelete, Q12).
+    pub async fn revert(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        version: i64,
+        access: &dyn RecordAccess,
+    ) -> Result<Written, WriteError> {
+        let target = history::get(tx, collection, id, version, access).await?;
+        let current = store::find(tx, collection, id, true)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        let body = history::revert_body(collection, &target.snapshot);
+        let differs = body.iter().any(|(k, v)| current.get(k) != Some(v));
+        if !differs {
+            return Ok(Written {
+                record: current,
+                version: None,
+                pending: Vec::new(),
+                changed: false,
+            });
+        }
+        self.update(tx, request, collection, id, body).await
+    }
+
+    /// Stages 11 and 12.
+    async fn finish(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        change: Change<'_>,
+        changed_fields: Vec<String>,
+    ) -> Result<(Option<i64>, Vec<PendingReceipt>), WriteError> {
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a system collection write needs a tenant".into()))?;
+        let actor_id = request.actor.stamp(tenant);
+        let (change_type, record, config_change) = match change {
+            Change::Created { record } => (ChangeType::Created, record, ConfigChange::Created),
+            Change::Updated { after, .. } => (ChangeType::Updated, after, ConfigChange::Updated),
+            Change::Deleted { before } => (ChangeType::Deleted, before, ConfigChange::Deleted),
+        };
+        // 11.
+        let version = if history::tracked(collection) {
+            Some(
+                history::write_version(
+                    tx,
+                    collection,
+                    NewVersion {
+                        record_id: id,
+                        change_type,
+                        record,
+                        changed_fields: changed_fields.clone(),
+                        changed_by: actor_id,
+                        source: request.actor.change_source(),
+                    },
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        // 12.
+        let context = EventContext {
+            correlation_id: request.correlation_id.map(str::to_owned),
+            user_id: actor_id,
+        };
+        let mut pending = Vec::new();
+        if collection.kind() == Kind::Config {
+            let parents = parents(collection, record);
+            let event = ConfigChanged {
+                collection: collection.name().to_owned(),
+                record_id: id,
+                change: config_change,
+                version,
+                changed_fields: match change {
+                    Change::Updated { .. } => changed_fields,
+                    _ => Vec::new(),
+                },
+                parents,
+            };
+            pending.push(match tx {
+                Tx::Tenant(tx) => emit_config_changed(&self.emitter, tx, &context, event).await?,
+                Tx::PlatformFor(tx, tenant) => {
+                    emit_platform_config_changed(&self.emitter, tx, EventScope::Tenant(*tenant), &context, event)
+                        .await?
+                }
+                Tx::Platform(_) => return Err(WriteError::Internal("a tenant event needs a tenant".into())),
+            });
+        }
+        let server_only = collection.server_only();
+        let write = RecordWrite {
+            collection: collection.name(),
+            record_id: id,
+            change: match change {
+                Change::Created { record } => RecordChange::Created { record },
+                Change::Updated { before, after, written } => RecordChange::Updated { before, after, written },
+                Change::Deleted { before } => RecordChange::Deleted { before },
+            },
+            server_only: &server_only,
+            contains_masked_fields: false,
+            owner_scoped: collection.spec.owner.is_some(),
+        };
+        pending.push(match tx {
+            Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, &context, write).await?,
+            Tx::PlatformFor(tx, tenant) => {
+                let payload = write.payload();
+                let event = Event {
+                    subject: record_subject(*tenant, collection.name())
+                        .map_err(|e| WriteError::Internal(e.to_string()))?,
+                    key: record_key(*tenant, collection.name(), id),
+                    event_type: payload.change_type.event_type(),
+                    payload,
+                };
+                self.emitter
+                    .emit_platform(tx, EventScope::Tenant(*tenant), &context, event)
+                    .await?
+            }
+            Tx::Platform(_) => return Err(WriteError::Internal("a tenant event needs a tenant".into())),
+        });
+        Ok((version, pending))
+    }
+}
+
+/// The `parents` of a `ConfigChanged`: each `MASTER_DETAIL` field and the parent id it holds.
+pub(crate) fn parents(collection: &Collection, record: &Record) -> BTreeMap<String, Uuid> {
+    collection
+        .fields
+        .iter()
+        .filter(|f| f.relationship() == Some(Relationship::MasterDetail))
+        .filter_map(|f| {
+            let id = record.get(f.name())?.as_str()?;
+            Some((f.name().to_owned(), Uuid::parse_str(id).ok()?))
+        })
+        .collect()
+}
+
+/// What a write did, for stages 11 and 12.
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Created {
+        record: &'a Record,
+    },
+    Updated {
+        before: &'a Record,
+        after: &'a Record,
+        written: &'a [String],
+    },
+    Deleted {
+        before: &'a Record,
+    },
+}
+
+#[cfg(test)]
+mod tests;

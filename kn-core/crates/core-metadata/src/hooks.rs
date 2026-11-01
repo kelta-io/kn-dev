@@ -1,0 +1,216 @@
+//! Hooks: code a slice binds to a collection by name, explicitly in `main()` (C21). There is
+//! no discovery and no switch that turns them off. [`Hooks::build`] refuses a name that is not
+//! a collection or a declared platform resource, so a typo fails startup instead of a hook
+//! that silently never runs.
+//!
+//! Kinds, by pipeline stage (spec p1/03 → Write-pipeline contract):
+//!
+//! - **defaults** (stage 6, create): fill absent values from data, e.g. slice p1/04's
+//!   `tenancy.default-tier` for `tenants.edition` (C32).
+//! - **validator** (stage 8): field errors, or a refusal (`403`, C23).
+//! - **effect** (stage 10b, spec p1/07 review 2026-11-01): after the store, in the same
+//!   transaction, with the stored and the previous record.
+//! - **delete guard** (before a delete): may refuse, or ask for confirmation with
+//!   `409 CONFIRMATION_REQUIRED` unless the request is `confirmed` (`?force=true`).
+//! - **delete effect** (after a delete, same transaction).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use core_model::{Collection, SystemCollectionRegistry};
+use futures::future::BoxFuture;
+
+use crate::actor::Actor;
+use crate::error::{FieldError, WriteError};
+use crate::store::{Record, Tx};
+
+/// What a hook sees of the write.
+#[derive(Clone, Copy, Debug)]
+pub struct HookContext<'a> {
+    /// The collection written.
+    pub collection: &'a Collection,
+    /// The caller.
+    pub actor: &'a Actor,
+    /// The system collections, to read related rows.
+    pub registry: &'a SystemCollectionRegistry,
+}
+
+/// Stage 6: fills absent values of a created record.
+pub trait DefaultsHook: Send + Sync {
+    /// Sets values on `record`.
+    fn fill<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a mut Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
+}
+
+/// Stage 8: checks the record to be stored.
+pub trait ValidatorHook: Send + Sync {
+    /// The problems with `after` (`before` on update), or a refusal.
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>>;
+}
+
+/// Stage 10b: runs after the store, in the same transaction.
+pub trait EffectHook: Send + Sync {
+    /// `stored` as written; `previous` on update.
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
+}
+
+/// Before a delete.
+pub trait DeleteGuard: Send + Sync {
+    /// Refuses, asks for confirmation (unless `confirmed`), or lets the delete go on.
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
+}
+
+/// After a delete, same transaction.
+pub trait DeleteEffect: Send + Sync {
+    /// `deleted` as it was.
+    fn after_delete<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        deleted: &'a Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
+}
+
+/// The hooks of one collection, in registration order.
+#[derive(Clone, Default)]
+pub struct CollectionHooks {
+    /// Stage 6.
+    pub defaults: Vec<(String, Arc<dyn DefaultsHook>)>,
+    /// Stage 8.
+    pub validators: Vec<(String, Arc<dyn ValidatorHook>)>,
+    /// Stage 10b.
+    pub effects: Vec<(String, Arc<dyn EffectHook>)>,
+    /// Before a delete.
+    pub delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
+    /// After a delete.
+    pub delete_effects: Vec<(String, Arc<dyn DeleteEffect>)>,
+}
+
+/// Every hook, by collection name.
+#[derive(Clone, Default)]
+pub struct Hooks {
+    by_collection: BTreeMap<String, CollectionHooks>,
+}
+
+static NONE: std::sync::LazyLock<CollectionHooks> = std::sync::LazyLock::new(CollectionHooks::default);
+
+impl Hooks {
+    /// Starts an explicit registration.
+    pub fn builder() -> HooksBuilder {
+        HooksBuilder::default()
+    }
+
+    /// The hooks bound to `collection`.
+    pub fn of(&self, collection: &str) -> &CollectionHooks {
+        self.by_collection.get(collection).unwrap_or(&NONE)
+    }
+
+    /// One line per binding: `<collection> <kind> <hook name>`, in registration order (the
+    /// startup snapshot of C21).
+    pub fn bindings(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (collection, hooks) in &self.by_collection {
+            let mut add = |kind: &str, names: Vec<&String>| {
+                lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
+            };
+            add("defaults", hooks.defaults.iter().map(|(n, _)| n).collect());
+            add("validator", hooks.validators.iter().map(|(n, _)| n).collect());
+            add("effect", hooks.effects.iter().map(|(n, _)| n).collect());
+            add("delete-guard", hooks.delete_guards.iter().map(|(n, _)| n).collect());
+            add("delete-effect", hooks.delete_effects.iter().map(|(n, _)| n).collect());
+        }
+        lines
+    }
+}
+
+/// Collects bindings; [`HooksBuilder::build`] checks the names.
+#[derive(Default)]
+pub struct HooksBuilder {
+    hooks: Hooks,
+}
+
+impl HooksBuilder {
+    fn entry(&mut self, collection: &str) -> &mut CollectionHooks {
+        self.hooks.by_collection.entry(collection.to_owned()).or_default()
+    }
+
+    /// Binds a defaults hook named `name` to `collection`.
+    #[must_use]
+    pub fn defaults(mut self, collection: &str, name: &str, hook: Arc<dyn DefaultsHook>) -> Self {
+        self.entry(collection).defaults.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a validator hook.
+    #[must_use]
+    pub fn validator(mut self, collection: &str, name: &str, hook: Arc<dyn ValidatorHook>) -> Self {
+        self.entry(collection).validators.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds an effect hook.
+    #[must_use]
+    pub fn effect(mut self, collection: &str, name: &str, hook: Arc<dyn EffectHook>) -> Self {
+        self.entry(collection).effects.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a delete guard.
+    #[must_use]
+    pub fn delete_guard(mut self, collection: &str, name: &str, hook: Arc<dyn DeleteGuard>) -> Self {
+        self.entry(collection).delete_guards.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a delete effect.
+    #[must_use]
+    pub fn delete_effect(mut self, collection: &str, name: &str, hook: Arc<dyn DeleteEffect>) -> Self {
+        self.entry(collection).delete_effects.push((name.to_owned(), hook));
+        self
+    }
+
+    /// The hooks, if every bound name is in `known` (collections and declared platform
+    /// resources); else every unknown name (C21).
+    pub fn build(self, known: &dyn Fn(&str) -> bool) -> Result<Hooks, Vec<String>> {
+        let unknown: Vec<String> = self
+            .hooks
+            .by_collection
+            .keys()
+            .filter(|name| !known(name))
+            .map(|name| format!("hook bound to {name}, which is neither a collection nor a platform resource"))
+            .collect();
+        if unknown.is_empty() {
+            Ok(self.hooks)
+        } else {
+            Err(unknown)
+        }
+    }
+}
+
+/// Whether `name` is a collection or a declared platform resource of `registry`: the names a
+/// hook or a `ConfigChanged` handler may bind to (C21).
+pub fn is_bindable(registry: &SystemCollectionRegistry, name: &str) -> bool {
+    registry.get(name).is_some() || registry.platform_resource(name).is_some()
+}
