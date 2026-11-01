@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
+use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap, ServiceVars};
 use kn_db::migrate::{Failures, Migrations, Step};
 use kn_nats::buckets::CORE_BUCKETS;
 use kn_nats::streams::{CORE_STREAMS, Provisioned, StreamValues};
@@ -145,17 +145,30 @@ pub fn main() -> ExitCode {
 }
 
 /// A migrate job that reads the `DATABASE_*` and `NATS_*` values, applies `migrations` and runs
-/// the steps `steps` builds on the NATS servers read. `kn-core migrate` and the all-in-one
-/// `kn migrate` both run it, with their own migrations and steps.
+/// the steps `steps` builds on the NATS servers read. `kn-core migrate` runs it; a binary that
+/// also runs other services (the all-in-one `kn migrate`) calls [`run_with`].
 pub fn run(
     binary: BuildInfo,
     migrations: Vec<Migrations>,
     steps: impl FnOnce(kn_config::Nats) -> Vec<Step>,
 ) -> ExitCode {
+    run_with(binary, migrations, steps, &[])
+}
+
+/// [`run`] in a binary whose other services read `KN_*` variables of their own (spec p1/09a
+/// §9 item 1): the config read accepts the names `declared` lists, so `kn migrate` starts in a
+/// container that holds kn-identity's (`[kn_identity::config::VARS]`). Every other unknown `KN_*`
+/// name is still refused.
+pub fn run_with(
+    binary: BuildInfo,
+    migrations: Vec<Migrations>,
+    steps: impl FnOnce(kn_config::Nats) -> Vec<Step>,
+    declared: &[ServiceVars],
+) -> ExitCode {
     let nats = match NatsBootstrap::from_env() {
         Ok(bootstrap) => bootstrap.nats,
         Err(nats_errors) => {
-            if let Err(database_errors) = DatabaseBootstrap::from_env() {
+            if let Err(database_errors) = DatabaseBootstrap::from_env_with(declared) {
                 for line in database_errors.to_string().lines() {
                     eprintln!("config error: {line}");
                 }
@@ -166,12 +179,13 @@ pub fn run(
             return ExitCode::from(EXIT_CONFIG);
         }
     };
-    kn_db::migrate::main_with(
+    kn_db::migrate::main_with_declared(
         binary.name,
         binary.version,
         migrations,
         steps(nats),
         Box::new(|database| Box::pin(core_settings::timeouts::migrate_options(database))),
+        declared,
     )
 }
 

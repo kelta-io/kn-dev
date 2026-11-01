@@ -3,15 +3,17 @@
 //!
 //! Subcommands replace profiles and toggles (spec p1/01, C19): `serve` never migrates, and
 //! `migrate` is the one schema writer. kn-dev's all-in-one `kn` embeds [`OutboxCommand`] and
-//! [`StreamsCommand`] in its own command line and runs them with [`outbox`] and [`streams`], so
+//! [`StreamsCommand`] in its own command line and runs them with [`outbox_with`] and
+//! [`streams_with`], passing the variables and outbox schemas of the other services it runs, so
 //! both binaries share one implementation of each operator command.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
+use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap, ServiceVars};
 use kn_db::{Db, DbOptions};
+use kn_outbox::QueueSchema;
 use kn_service::BoxError;
 use uuid::Uuid;
 
@@ -48,7 +50,8 @@ pub enum Command {
 /// `kn-core outbox …`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
 pub enum OutboxCommand {
-    /// Messages the relay could not publish (larger than the server takes), in both queues.
+    /// Messages the relay could not publish (larger than the server takes), in both queues of
+    /// every outbox the binary runs.
     Dead {
         /// What to do.
         #[command(subcommand)]
@@ -125,21 +128,64 @@ pub fn main() -> ExitCode {
     }
 }
 
-/// `outbox …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when it failed or
-/// found nothing to act on, `78` on a config problem.
+/// `outbox …` on kn-core's own outbox: reads only the `DATABASE_*` values. Exit `0` when done,
+/// `1` when it failed or found nothing to act on, `78` on a config problem.
 pub fn outbox(command: OutboxCommand) -> ExitCode {
+    outbox_with(command, &[], &[])
+}
+
+/// [`outbox`] in a binary that also runs other services (the all-in-one `kn`): the config read
+/// accepts the `KN_*` names `declared` lists (spec p1/09a §9 item 1), and `outbox dead` works on
+/// kn-core's queues and those of each schema in `modules` (a module's own outbox, spec p1/09b
+/// X3: `kn` passes kn-identity's `identity`).
+pub fn outbox_with(command: OutboxCommand, declared: &[ServiceVars], modules: &[QueueSchema]) -> ExitCode {
     match command {
         OutboxCommand::Dead { command } => {
-            let config = match DatabaseBootstrap::from_env() {
+            let config = match database_config(declared) {
                 Ok(config) => config,
-                Err(errors) => return config_errors(&errors),
+                Err(code) => return code,
             };
+            let schemas = outbox_schemas(modules);
             run_command(async move {
                 let db = Db::connect(&config.database, DbOptions::default())?;
-                let found = dead(&db, command, &mut std::io::stdout().lock()).await;
+                let found = dead(&db, command, &schemas, &mut std::io::stdout().lock()).await;
                 db.close().await;
                 found
             })
+        }
+    }
+}
+
+/// kn-core's queue schema, then each of `modules` once.
+fn outbox_schemas(modules: &[QueueSchema]) -> Vec<QueueSchema> {
+    let mut schemas = vec![QueueSchema::core()];
+    for schema in modules {
+        if !schemas.contains(schema) {
+            schemas.push(*schema);
+        }
+    }
+    schemas
+}
+
+/// The `DATABASE_*` values, accepting the `KN_*` names `declared` lists; exit `78` after
+/// printing every problem.
+fn database_config(declared: &[ServiceVars]) -> Result<DatabaseBootstrap, ExitCode> {
+    DatabaseBootstrap::from_env_with(declared).map_err(|errors| config_errors(&errors))
+}
+
+/// The `NATS_*` and `DATABASE_*` values of `streams sync`, accepting the `KN_*` names `declared`
+/// lists; exit `78` after printing every problem of both.
+fn stream_config(declared: &[ServiceVars]) -> Result<(NatsBootstrap, DatabaseBootstrap), ExitCode> {
+    match (NatsBootstrap::from_env(), DatabaseBootstrap::from_env_with(declared)) {
+        (Ok(nats), Ok(database)) => Ok((nats, database)),
+        (nats, database) => {
+            if let Err(errors) = database {
+                config_errors(&errors);
+            }
+            if let Err(errors) = nats {
+                config_errors(&errors);
+            }
+            Err(ExitCode::from(EXIT_CONFIG))
         }
     }
 }
@@ -149,19 +195,17 @@ pub fn outbox(command: OutboxCommand) -> ExitCode {
 /// all-in-one binary). Exit `0` when done, `1` when it failed, `78` on a config problem (every
 /// bad value of both at once).
 pub fn streams(binary: &'static str, command: StreamsCommand) -> ExitCode {
+    streams_with(binary, command, &[])
+}
+
+/// [`streams`] in a binary that also runs other services: the config read accepts the `KN_*`
+/// names `declared` lists (spec p1/09a §9 item 1).
+pub fn streams_with(binary: &'static str, command: StreamsCommand, declared: &[ServiceVars]) -> ExitCode {
     match command {
         StreamsCommand::Sync => {
-            let (nats, database) = match (NatsBootstrap::from_env(), DatabaseBootstrap::from_env()) {
-                (Ok(nats), Ok(database)) => (nats, database),
-                (nats, database) => {
-                    if let Err(errors) = database {
-                        config_errors(&errors);
-                    }
-                    if let Err(errors) = nats {
-                        config_errors(&errors);
-                    }
-                    return ExitCode::from(EXIT_CONFIG);
-                }
+            let (nats, database) = match stream_config(declared) {
+                Ok(config) => config,
+                Err(code) => return code,
             };
             run_command(async move {
                 let db = Db::connect(&database.database, DbOptions::default())?;
@@ -202,19 +246,34 @@ fn run_command(command: impl Future<Output = Result<bool, BoxError>>) -> ExitCod
     }
 }
 
-/// `outbox dead list|replay|discard` in one `PlatformTx` labelled `outbox-dead`, writing its
-/// report to `out`. `false` when the id names no dead row.
-pub async fn dead(db: &Db, command: DeadCommand, out: &mut dyn Write) -> Result<bool, BoxError> {
+/// `outbox dead list|replay|discard` over the queue tables of every schema in `schemas`, in
+/// one `PlatformTx` labelled `outbox-dead`, writing its report to `out`. `list` merges the
+/// schemas' rows, oldest first, at most `limit` in all; `replay` and `discard` act on the one
+/// schema that holds the id (ids are UUIDv7, unique across outboxes). `false` when the id names
+/// no dead row.
+pub async fn dead(
+    db: &Db,
+    command: DeadCommand,
+    schemas: &[QueueSchema],
+    out: &mut dyn Write,
+) -> Result<bool, BoxError> {
     let mut tx = db.begin_platform("outbox-dead").await?;
     let found = match command {
         DeadCommand::List { limit } => {
-            let rows = kn_outbox::dead::list(&mut tx, limit).await?;
-            writeln!(out, "id\tqueue\ttenant\tsubject\tbytes\tdead_at\treason")?;
-            for row in &rows {
+            let mut rows = Vec::new();
+            for schema in schemas {
+                for row in kn_outbox::dead::list_in(&mut tx, *schema, limit).await? {
+                    rows.push((schema.name(), row));
+                }
+            }
+            rows.sort_by_key(|(_, row)| (row.dead_at, row.id));
+            rows.truncate(usize::try_from(limit).unwrap_or(0));
+            writeln!(out, "id\tschema\tqueue\ttenant\tsubject\tbytes\tdead_at\treason")?;
+            for (schema, row) in &rows {
                 let tenant = row.tenant.map_or_else(|| "-".to_owned(), |t| t.to_string());
                 writeln!(
                     out,
-                    "{}\t{}\t{tenant}\t{}\t{}\t{}\t{}",
+                    "{}\t{schema}\t{}\t{tenant}\t{}\t{}\t{}\t{}",
                     row.id,
                     row.queue.as_str(),
                     row.subject,
@@ -226,12 +285,24 @@ pub async fn dead(db: &Db, command: DeadCommand, out: &mut dyn Write) -> Result<
             true
         }
         DeadCommand::Replay { id } => {
-            let found = kn_outbox::dead::replay(&mut tx, id).await?;
+            let mut found = false;
+            for schema in schemas {
+                if kn_outbox::dead::replay_in(&mut tx, *schema, id).await? {
+                    found = true;
+                    break;
+                }
+            }
             report(out, found, "replayed", id)?;
             found
         }
         DeadCommand::Discard { id } => {
-            let found = kn_outbox::dead::discard(&mut tx, id).await?;
+            let mut found = false;
+            for schema in schemas {
+                if kn_outbox::dead::discard_in(&mut tx, *schema, id).await? {
+                    found = true;
+                    break;
+                }
+            }
             report(out, found, "discarded", id)?;
             found
         }
@@ -394,7 +465,25 @@ mod tests {
         assert_eq!(e.exit_code(), 2);
     }
 
+    /// The insert of one dead tenant row into `$table`.
+    macro_rules! dead_insert {
+        ($table:literal) => {
+            concat!(
+                "INSERT INTO ",
+                $table,
+                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason) \
+                 VALUES (3, 41, $1, '00000000-0000-7000-8000-00000000000a', 'kelta.record.changed.a.orders', '{}', \
+                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded')"
+            )
+        };
+    }
+
     async fn dead_row(tdb: &TestDatabase, id: Uuid) {
+        dead_row_in(tdb, dead_insert!("outbox_dead"), id).await;
+    }
+
+    /// A dead tenant row, inserted by `insert` (a `dead_insert!` of the queue table).
+    async fn dead_row_in(tdb: &TestDatabase, insert: &'static str, id: Uuid) {
         let mut admin = tdb.admin().await;
         sqlx::raw_sql(
             "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
@@ -404,15 +493,7 @@ mod tests {
         .execute(&mut admin)
         .await
         .unwrap();
-        sqlx::query(
-            "INSERT INTO outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason) \
-             VALUES (3, 41, $1, '00000000-0000-7000-8000-00000000000a', 'kelta.record.changed.a.orders', '{}', \
-                     '\\x7b7d', now(), now(), 'MaxPayloadExceeded')",
-        )
-        .bind(id)
-        .execute(&mut admin)
-        .await
-        .unwrap();
+        sqlx::query(insert).bind(id).execute(&mut admin).await.unwrap();
     }
 
     async fn queue_counts(tdb: &TestDatabase) -> (i64, i64) {
@@ -433,7 +514,11 @@ mod tests {
         dead_row(&tdb, first).await;
 
         let mut out = Vec::new();
-        assert!(dead(&db, DeadCommand::List { limit: 10 }, &mut out).await.unwrap());
+        assert!(
+            dead(&db, DeadCommand::List { limit: 10 }, &core_only(), &mut out)
+                .await
+                .unwrap()
+        );
         let listed = String::from_utf8(out).unwrap();
         assert!(
             listed.contains(&first.to_string()) && listed.contains("MaxPayloadExceeded"),
@@ -441,18 +526,183 @@ mod tests {
         );
 
         let mut out = Vec::new();
-        assert!(dead(&db, DeadCommand::Replay { id: first }, &mut out).await.unwrap());
+        assert!(
+            dead(&db, DeadCommand::Replay { id: first }, &core_only(), &mut out)
+                .await
+                .unwrap()
+        );
         assert_eq!(String::from_utf8(out).unwrap(), format!("replayed {first}\n"));
         assert_eq!(queue_counts(&tdb).await, (1, 0));
 
         dead_row(&tdb, second).await;
         let mut out = Vec::new();
-        assert!(dead(&db, DeadCommand::Discard { id: second }, &mut out).await.unwrap());
+        assert!(
+            dead(&db, DeadCommand::Discard { id: second }, &core_only(), &mut out)
+                .await
+                .unwrap()
+        );
         assert_eq!(queue_counts(&tdb).await, (1, 0));
 
         let mut out = Vec::new();
-        assert!(!dead(&db, DeadCommand::Discard { id: second }, &mut out).await.unwrap());
+        assert!(
+            !dead(&db, DeadCommand::Discard { id: second }, &core_only(), &mut out)
+                .await
+                .unwrap()
+        );
         assert_eq!(String::from_utf8(out).unwrap(), format!("no dead row {second}\n"));
+    }
+
+    /// kn-core's queue schema alone, as `kn-core outbox dead` runs.
+    fn core_only() -> Vec<QueueSchema> {
+        outbox_schemas(&[])
+    }
+
+    /// Spec p1/09b X3: `outbox dead` in a binary that runs a module with its own outbox (`kn`
+    /// passes kn-identity's `identity`) lists both outboxes' rows with their schema, and
+    /// replays and discards a module row by its id alone.
+    #[sqlx::test(migrations = false)]
+    async fn outbox_dead_covers_module_outboxes(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let module = kn_db::SchemaName::parse("mod_a").unwrap();
+        tdb.run_as_platform(&kn_outbox::testing::tables_sql_in(&module)).await;
+        let db = tdb.db();
+        let schemas = outbox_schemas(&[QueueSchema::named(&module), QueueSchema::core()]);
+        assert_eq!(schemas.len(), 2, "core first, each schema once");
+        let (core_row, module_row, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        dead_row(&tdb, core_row).await;
+        dead_row_in(&tdb, dead_insert!("mod_a.outbox_dead"), module_row).await;
+
+        let mut out = Vec::new();
+        assert!(
+            dead(&db, DeadCommand::List { limit: 10 }, &schemas, &mut out)
+                .await
+                .unwrap()
+        );
+        let listed = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = listed.lines().collect();
+        assert_eq!(lines[0], "id\tschema\tqueue\ttenant\tsubject\tbytes\tdead_at\treason");
+        assert_eq!(lines.len(), 3, "{listed}");
+        assert!(listed.contains(&format!("{core_row}\tpublic\ttenant\t")), "{listed}");
+        assert!(listed.contains(&format!("{module_row}\tmod_a\ttenant\t")), "{listed}");
+        let mut out = Vec::new();
+        assert!(
+            dead(&db, DeadCommand::List { limit: 1 }, &schemas, &mut out)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            String::from_utf8(out).unwrap().lines().count(),
+            2,
+            "the limit is overall"
+        );
+        let mut out = Vec::new();
+        assert!(
+            dead(&db, DeadCommand::List { limit: 10 }, &core_only(), &mut out)
+                .await
+                .unwrap()
+        );
+        assert!(!String::from_utf8(out).unwrap().contains(&module_row.to_string()));
+
+        let mut out = Vec::new();
+        assert!(
+            dead(&db, DeadCommand::Replay { id: module_row }, &schemas, &mut out)
+                .await
+                .unwrap()
+        );
+        assert_eq!(String::from_utf8(out).unwrap(), format!("replayed {module_row}\n"));
+        let mut admin = tdb.admin().await;
+        let module_counts: (i64, i64) =
+            sqlx::query_as("SELECT (SELECT count(*) FROM mod_a.outbox), (SELECT count(*) FROM mod_a.outbox_dead)")
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert_eq!(module_counts, (1, 0));
+        assert_eq!(queue_counts(&tdb).await, (0, 1), "core's row is untouched");
+
+        dead_row_in(&tdb, dead_insert!("mod_a.outbox_dead"), other).await;
+        assert!(
+            dead(&db, DeadCommand::Discard { id: other }, &schemas, &mut Vec::new())
+                .await
+                .unwrap()
+        );
+        assert!(
+            !dead(&db, DeadCommand::Discard { id: other }, &schemas, &mut Vec::new())
+                .await
+                .unwrap()
+        );
+        assert!(
+            dead(&db, DeadCommand::Discard { id: core_row }, &schemas, &mut Vec::new())
+                .await
+                .unwrap()
+        );
+    }
+
+    /// The `KN_*` name the child process's environment holds besides kn-config's.
+    const MODULE_VARS: ServiceVars = ServiceVars {
+        service: "kn-module",
+        vars: &[kn_config::VarSpec {
+            name: "KN_MODULE_SECRET",
+            required: true,
+            default: None,
+            secret: true,
+            format: "anything",
+        }],
+    };
+
+    /// Spec p1/09a §9 item 1: the operator commands of a binary that runs another service
+    /// accept that service's declared `KN_*` variables and still refuse every other unknown one.
+    /// The configs read the process environment, so the checks run in a child process
+    /// (`declared_variables_child`) with an environment of its own.
+    #[sqlx::test(migrations = false)]
+    async fn declared_variables_are_accepted(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cli::tests::declared_variables_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env_clear()
+            .env("DATABASE_URL", tdb.database().connect_url().expose().to_string())
+            .env("NATS_URL", "nats://127.0.0.1:1")
+            .env("KN_MODULE_SECRET", "module-only")
+            .env("KN_LOG", "warn")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "the child ran the check: {stdout}");
+    }
+
+    #[test]
+    #[ignore = "run by declared_variables_are_accepted in a child process with its own environment"]
+    fn declared_variables_child() {
+        if std::env::var_os("KN_MODULE_SECRET").is_none() {
+            return; // not in the child (a run of every ignored test): nothing to check
+        }
+        let list = OutboxCommand::Dead {
+            command: DeadCommand::List { limit: 1 },
+        };
+        let refused = ExitCode::from(EXIT_CONFIG);
+        assert_eq!(outbox(list), refused, "KN_MODULE_SECRET is unknown to kn-core alone");
+        assert_eq!(outbox_with(list, &[MODULE_VARS], &[]), ExitCode::SUCCESS);
+        assert!(stream_config(&[]).is_err());
+        assert!(stream_config(&[MODULE_VARS]).is_ok());
+        assert_eq!(streams(crate::BUILD.name, StreamsCommand::Sync), refused);
+        let applied = crate::migrate::run_with(
+            crate::BUILD,
+            vec![crate::schema::migrations()],
+            |_| Vec::new(),
+            &[MODULE_VARS],
+        );
+        assert_eq!(applied, ExitCode::SUCCESS, "migrate accepts the declared name");
+        let refused_migrate = crate::migrate::run(crate::BUILD, vec![crate::schema::migrations()], |_| Vec::new());
+        assert_eq!(refused_migrate, refused);
     }
 
     /// Spec p1/05 C15, Q33: `streams sync` puts a stream back to its current values without a

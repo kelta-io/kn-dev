@@ -10,7 +10,10 @@ In steady state both queues are near-empty. Run the queries below as `kn_platfor
 superuser) on the primary; the app role sees nothing outside a transaction that binds it.
 
 The commands below are `kn-core`'s. On an all-in-one install run the same ones with `kn`
-(`kn outbox dead list`, `kn streams sync`): same arguments, same config, same exit codes.
+(`kn outbox dead list`, `kn streams sync`): same arguments, same config, same exit codes. `kn`
+also accepts the `KN_*` variables of the other services it runs (kn-identity's), and its
+`outbox dead` also covers their own outboxes (kn-identity's `identity.outbox_dead` and
+`identity.platform_outbox_dead`, spec p1/09b).
 
 ## Alerts
 
@@ -25,13 +28,14 @@ The commands below are `kn-core`'s. On an all-in-one install run the same ones w
 The relay moves a row to `outbox_dead` / `platform_outbox_dead` only on `MaxPayloadExceeded`:
 the body plus headers is above the server's `max_payload`. Every other error is retried.
 
-1. List them (both queues, oldest first):
+1. List them (both queues of every outbox, oldest first, at most `--limit` in all):
 
    ```bash
    kn-core outbox dead list --limit 50
    ```
 
-   Columns: id (the `Nats-Msg-Id`), queue, tenant, subject, body bytes, when it died, reason.
+   Columns: id (the `Nats-Msg-Id`), schema (`public` for kn-core's outbox; on `kn`, `identity`
+   for kn-identity's), queue, tenant, subject, body bytes, when it died, reason.
 2. Decide:
    - **The server limit is too low** (a legitimate event): raise `max_payload` in the NATS server
      config and restart NATS, then replay each row. A replay puts the row back into its queue
@@ -48,7 +52,8 @@ the body plus headers is above the server's `max_payload`. Every other error is 
      kn-core outbox dead discard <id>
      ```
 
-   Exit `0`: done. Exit `1`: no dead row with that id (or an error, printed on stderr).
+   `replay` and `discard` take the id alone: it names one row in one outbox. Exit `0`: done.
+   Exit `1`: no dead row with that id (or an error, printed on stderr).
 3. `kn.outbox.dead_rows` returns to 0 within `events.outbox.stats-interval-ms`.
 
 A tenant cannot be deleted while it has `outbox` rows (`ON DELETE RESTRICT`); the tenant

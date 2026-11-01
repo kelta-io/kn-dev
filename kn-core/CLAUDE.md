@@ -74,14 +74,20 @@ each new crate stays small (Gate 0 build budget).
   and `NATS_*` (it reads the settings tables, when they exist, for its lock timeout and the
   stream values); `serve` never migrates, creates no stream and writes nothing at start (spec
   p1/01, C19; p1/02, C15, C22; p1/05, C15; tested). `migrate::run()` is the job itself: kn-dev's
-  `kn migrate` calls it with every service's migrations and `kn::steps`.
+  `kn migrate` calls `migrate::run_with()` with every service's migrations, `kn::steps` and the
+  other services' `ServiceVars` (spec p1/09a §9 item 1: their `KN_*` names are accepted, every
+  other unknown one is still refused).
 - Operator commands: `kn-core outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and
   `kn-core streams sync` (`NATS_*`, and `DATABASE_*` for the stream settings). Exit `0` done, `1` failed or nothing found, `78`
   config. The clap types (`cli::OutboxCommand`, `DeadCommand`, `StreamsCommand`) and the runners
   (`cli::outbox(command)`, `cli::streams(binary, command)`; `cli::dead`, `cli::sync_streams`
   below them) are public: kn-dev's `kn` embeds the types in its own command line and calls the
-  runners with `"kn"`, so `kn outbox dead …` and `kn streams sync` are these commands, not
-  copies. A change to them is a change to `kn`'s command line too.
+  `_with` runners (`cli::outbox_with(command, declared, modules)`,
+  `cli::streams_with(binary, command, declared)`) with `"kn"`, the other services'
+  `ServiceVars` and their outbox schemas, so `kn outbox dead …` and `kn streams sync` are these
+  commands, not copies. `outbox dead` covers kn-core's queues and each module outbox passed
+  (`list` adds a `schema` column; `replay` and `discard` find the id in any of them). A change to
+  them is a change to `kn`'s command line too.
 
 ## Database
 
