@@ -1,6 +1,9 @@
 # P1.05 — Transactional outbox + `ConfigChanged` broadcast + record-change events
 
-> **Status:** ⚪ Draft
+> **Status:** ⚪ Draft — revised 2026-11-01 for spec 02's new database and schema conventions
+> (no system tenant, no shared rows, tenant and platform tables, `uuid` ids, each slice's own
+> migration), and for Craig's principles of the same day: do today's jobs with the simpler
+> design where one exists, and make data of what an operator could want different.
 > **Repos:** kn-sdk-rust, kn-core (Q17) · **Extractor session:** subagent of the "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at that SHA over any doc.
 
@@ -15,7 +18,8 @@ Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA.
 "Spike j" is `spikes/j-outbox/RESULT.md`, "spike h" is `spikes/h-no-redis/RESULT.md`, "spike a"
 is `spikes/a-tenant-tx/RESULT.md`. "Spec 01" to "spec 04" are the other Phase 1 specs in this
 folder; their types (`TenantTx`, `PlatformTx`, `TenantId`, `ConfigRegistry`, settings keys) are
-used here as defined there.
+used here as defined there. Every table here follows spec 02's schema conventions and policy
+contract; "tenant table" and "platform table" are spec 02's terms (revised 2026-11-01).
 
 ## 1. Scope
 
@@ -25,13 +29,15 @@ Inventory rows: `core.events.record-change-events`, `core.events.config-broadcas
 This slice makes every event Kelta Next publishes leave through a transactional outbox, so an
 event exists if and only if its write committed. It delivers:
 
-- **`kn-outbox`** (kn-sdk-rust): the outbox tables and migration, `enqueue` from a `TenantTx`
-  or (labelled, explicit tenant) from a `PlatformTx`, commit receipts, and the relay that
-  drains the outbox to NATS JetStream with de-duplication, per-record order and dead letters.
+- **`kn-outbox`** (kn-sdk-rust): the outbox table definitions (applied by a kn-core
+  migration), `enqueue` from a `TenantTx` or (labelled, with an explicit tenant or as a
+  platform event) from a `PlatformTx`, commit receipts, and the relay that drains the outbox to
+  NATS JetStream with de-duplication, per-record order and dead letters (revised 2026-11-01).
 - **`kn-nats`** (kn-sdk-rust): the NATS connection, the `PlatformEvent<T>` envelope and header
   constants, the stream declarations and their provisioning, the broadcast consumer (every
-  process, `reloaded` on a missed event), the work consumer (one process per group, redelivery,
-  dead letters, handler timeout), the stale-event filter, and the event metrics.
+  process, `reloaded` on a missed event), the stale-event filter, and the event metrics. The
+  work consumer (one process per group, redelivery, dead letters, handler timeout) is specified
+  here and built with its first user (Q11, revised 2026-11-01).
 - **`core-outbox`** (kn-core): `emit_record_changed`, which builds today's record-change event
   from a committed-to-be write inside the write's transaction, including the slim rule.
 - **`core-events`** (kn-core): the wiring 03 and 04 use for config broadcast: the
@@ -41,7 +47,8 @@ Slice 05 moves no gate journey by itself. Every Phase 1 write path depends on it
 `platform/` suite's lost-event check (`ROADMAP.md` → Acceptance suite) is first written here.
 The record-change event is a public contract (external consumers read `KELTA_RECORDS`), so it
 keeps today's subject, stream, envelope and payload; what changes is that it is never lost,
-never duplicated in the stream, ordered per record, and attributed to the acting user.
+never duplicated in the stream, ordered per record, and attributed to the acting user. Whether
+it is part of the `@contract` set is Q32 (revised 2026-11-01).
 
 ### Terms
 
@@ -54,6 +61,12 @@ never duplicated in the stream, ordered per record, and attributed to the acting
   their names. **Internal subject:** only Kelta processes use it; Kelta Next renames it to
   `kn.*` without a legacy mirror.
 - **Outbox row.** One message waiting to be published: subject, headers, payload, partition.
+- **Tenant event, platform event** (revised 2026-11-01). A tenant event belongs to one tenant:
+  its envelope `tenantId` and its `X-Tenant-Id` header name that tenant. A platform event
+  reports a change to a platform table and has no tenant: `tenantId` is `null` and it has no
+  `X-Tenant-Id`. No event carries a system or sentinel tenant (C27).
+- **Tenant queue, platform queue** (revised 2026-11-01). `outbox` (a tenant table) holds tenant
+  events; `platform_outbox` (a platform table) holds platform events. One relay drains both.
 - **Relay / drain task.** A task that claims one partition, publishes its rows in order,
   awaits the acks and deletes the acked rows, in one `PlatformTx`.
 - **Partition key.** The value hashed to pick a row's partition. Messages with one key are
@@ -78,41 +91,88 @@ never duplicated in the stream, ordered per record, and attributed to the acting
 | kv | `$KV.<bucket>.<key>` | the bucket's stream | the KV value, no envelope | (bucket, key) | slice 09b revocation (spike h #6) |
 | flow-publish | `kelta.event.<tenantId>.<topic>` (public, kept) | `KELTA_EVENTS` | today's flat JSON (R24) | (tenant, collectionId, recordId) | Phase 3 |
 
-One outbox table carries every family (Q5). The relay is subject-agnostic: it publishes the
-stored subject, headers and bytes.
+One outbox carries every family (Q5). The relay is subject-agnostic: it publishes the stored
+subject, headers and bytes.
+
+Tenant and platform events (revised 2026-11-01, C27, Q28): `record` and `flow-publish` events
+are always tenant events. `config`, `inval` and `kv` events are tenant events or platform
+events, by the scope they are enqueued with. A platform `config` event uses the subject
+`kn.config.<table>.changed` (no tenant token) and the partition key (table, recordId). A
+platform `inval` or `kv` event keeps its subject, which has no tenant token.
 
 ### Outbox contract
 
-- **Tables** (one migration, the next free number: `0004` if this slice is built before 03,
-  per Q1). Created by `kn_db::queue::create_queue("outbox")` as in spike j:
-  - `outbox` (`partition smallint`, `seq bigint` identity, `id uuid`, `tenant_id`, `kind text`
-    = the subject, `headers jsonb`, `payload bytea`, `attempts`, `max_attempts`, `run_at`,
-    `locked_by`, `locked_until`, `last_error`, `created_at`), primary key `(partition, seq)`
-    and no other index;
-  - `outbox_dead` (same columns plus `dead_at`, `reason`);
-  - `outbox_partition` (`partition smallint` primary key), one row per partition.
+- **Tables** (revised 2026-11-01). Each follows spec 02's conventions.
+
+  | Table | Tenancy (spec 02) | Written by | Read by | Today's equivalent (Phase 7 converter) |
+  |---|---|---|---|---|
+  | `outbox` | tenant table | `enqueue` (`TenantTx`, own tenant); `enqueue_platform` with `EventScope::Tenant` | relay (`PlatformTx`) | none: today publishes straight to NATS |
+  | `outbox_dead` | tenant table | relay (moves a row from `outbox`) | `kn-core outbox dead` (`PlatformTx`) | none |
+  | `platform_outbox` | platform table | `enqueue_platform` with `EventScope::Platform` | relay | none |
+  | `platform_outbox_dead` | platform table | relay | `kn-core outbox dead` | none |
+  | `outbox_partition` | platform table | the migration (one row per partition) | relay (claims) | none |
+  | `event_dead_letter` | platform table (Q30) | work consumer runtime (`PlatformTx`) | `kn-core events dead` | none. Today's `module_event_dead_letter` (`kelta-worker/src/main/resources/db/migration/V222__module_event_dead_letter.sql`) holds failed HTTP deliveries to external modules; it belongs to module event delivery (module host), not to this table |
+
+  Outbox tables hold operational state, not tenant data, so the converter writes none of them.
+
+- **Migration** (revised 2026-11-01). One kn-core migration, numbered in build order: the next
+  free number when this slice is built (`0002` with Q1's order; numbers are never reserved).
+  `outbox` references `tenant`, which spec 02's `0001` creates. The file holds the DDL that
+  `kn_db::queue` generates for the two queues, written out once: sqlx migrations are SQL, and an
+  applied file never changes (spec 02 R17). `kn_outbox::testing::check_queue_tables` checks a
+  migrated database against what the running `kn-outbox` expects (columns, keys, reloptions,
+  policies). A service with its own database applies the same file (Q4).
+- **Columns** (revised 2026-11-01).
+  - `outbox`: `partition smallint`, `seq bigint` identity, `id uuid` (the message id, sent as
+    `Nats-Msg-Id`), `tenant_id uuid NOT NULL REFERENCES tenant(id)`, `kind text` = the subject,
+    `headers jsonb`, `payload bytea`, `created_at timestamptz NOT NULL DEFAULT now()`. Primary
+    key `(partition, seq)` and no other index (Q29). Rows are inserted and deleted, never
+    updated, so there is no `updated_at`. Spike j's lease columns (`attempts`, `max_attempts`,
+    `run_at`, `locked_by`, `locked_until`, `last_error`) are not created: hold mode never
+    writes them, and the job queues that need them come with Phase 3 (C24, Q10).
+  - `outbox_dead`: the same columns plus `dead_at`, `reason`.
+  - `platform_outbox`, `platform_outbox_dead`: the same columns as `outbox` and `outbox_dead`
+    without `tenant_id`.
+  - `outbox_partition`: `partition smallint` primary key, one row per partition. Both queues
+    share it (see Relay).
   - `headers` is new against the spike: it holds `traceparent`, `tracestate` and, for
     `flow-publish`, `Kelta-Message-Key`.
-  - Owned by `kn_platform` (BYPASSRLS); the app role is a grantee. FORCE RLS with spec 02's
-    `tenant_isolation` policy **with `WITH CHECK`**, so a `TenantTx` inserts only its own
-    tenant's rows. `tenant_id` is the event's tenant, or the system tenant for shared rows.
-  - Per-table autovacuum: `autovacuum_vacuum_scale_factor = 0`,
-    `autovacuum_vacuum_threshold = 5000`, `autovacuum_vacuum_cost_delay = 0` (spike j §5).
-- **`event_dead_letter`** (same migration): `id`, `tenant_id`, `consumer`, `stream`,
-  `stream_seq`, `subject`, `event_id` (nullable), `headers jsonb`, `payload bytea`,
-  `deliveries`, `last_error`, `created_at`. RLS as above. Written by the work consumer runtime
-  through a `PlatformTx` labelled `event-dead-letter`.
+- **Access** (revised 2026-11-01). Owned by `kn_platform`; the app role has DML through spec
+  02's default privileges.
+  - `outbox` and `outbox_dead` carry spec 02's `tenant_isolation` policy, so a `TenantTx`
+    inserts and sees only its own tenant's rows (`WITH CHECK`).
+  - The platform tables have RLS enabled and forced and no policy, so only a `PlatformTx` reads
+    or writes them.
+  - A pinned role (spec 02 Q3) gets no privilege on any outbox table: a row names its own
+    subject, so only Kelta code may write one.
+  - The tenant foreign key is `ON DELETE RESTRICT` (spec 02 Q11): the tenant-deletion job
+    waits until the tenant's `outbox` rows are drained and deletes its `outbox_dead` rows.
+- Per-table autovacuum on `outbox` and `platform_outbox`: `autovacuum_vacuum_scale_factor = 0`,
+  `autovacuum_vacuum_threshold = 5000`, `autovacuum_vacuum_cost_delay = 0` (spike j §5).
+- **`event_dead_letter`** (revised 2026-11-01; platform table, Q30; built with the first work
+  consumer, Q11): `id uuid` (UUIDv7) primary key, `consumer text`, `stream text`,
+  `stream_seq bigint`, `subject text`, `event_id uuid` (nullable: an ingest message may have
+  none), `headers jsonb` (the message's own, including `X-Tenant-Id` when it had one),
+  `payload bytea`, `deliveries integer`, `last_error text`, `created_at`.
+  `UNIQUE (consumer, stream, stream_seq)`, and the insert is `ON CONFLICT DO NOTHING`, so a last
+  delivery that is redelivered (the ack lost after the insert) writes one row. Written by the
+  work consumer runtime through a `PlatformTx` labelled `event-dead-letter`.
 - **Enqueue API** (`kn_outbox`):
 
   ```rust
   pub struct OutboxMessage { pub subject: Subject, pub headers: Headers, pub payload: Bytes, pub key: PartitionKey }
+  pub enum EventScope { Tenant(TenantId), Platform }
   pub fn enqueue(tx: &mut TenantTx, msg: OutboxMessage) -> Result<PendingReceipt>;
-  pub fn enqueue_platform(tx: &mut PlatformTx, tenant: TenantId, label: &'static str, msg: OutboxMessage) -> Result<PendingReceipt>;
+  pub fn enqueue_platform(tx: &mut PlatformTx, scope: EventScope, label: &'static str, msg: OutboxMessage) -> Result<PendingReceipt>;
   pub async fn commit(tx: TenantTx, pending: Vec<PendingReceipt>) -> Result<Vec<OutboxReceipt>>;
   pub async fn commit_platform(tx: PlatformTx, pending: Vec<PendingReceipt>) -> Result<Vec<OutboxReceipt>>;
   ```
 
-  - `enqueue` takes the tenant from the transaction, never from the message.
+  - `enqueue` takes the tenant from the transaction, never from the message, and writes
+    `outbox`. A `TenantTx` cannot enqueue a platform event.
+  - `enqueue_platform` (revised 2026-11-01) writes `EventScope::Tenant(t)` to `outbox` with
+    tenant `t`, and `EventScope::Platform` to `platform_outbox`. A platform event has no tenant
+    at all; there is no system or sentinel tenant to pass (C27, Q28).
   - A `PendingReceipt` carries the id of the transaction that made it. `commit` refuses a
     pending receipt from another transaction (this needs a transaction id from kn-db, Q19).
   - `commit` commits the transaction, then turns each pending receipt into an
@@ -125,12 +185,18 @@ stored subject, headers and bytes.
 - **Relay.** Each `kn-core serve` process runs `outbox.relay.tasks` drain tasks (Q4). One drain
   iteration is one `PlatformTx` labelled `outbox-relay`:
   1. claim one partition row with `FOR UPDATE SKIP LOCKED`;
-  2. claim up to `outbox.relay.batch-size` rows of it in `seq` order;
+  2. claim up to `outbox.relay.batch-size` rows of that partition in total, in `seq` order
+     from `outbox`, then from `platform_outbox`;
   3. publish them pipelined on one connection, with the stored headers plus `Nats-Msg-Id`,
-     `X-Tenant-Id` and `Kelta-Outbox-Seq`;
+     `X-Tenant-Id` (from the row's `tenant_id`; tenant events only) and `Kelta-Outbox-Seq`;
   4. await the acks in order, each within `outbox.relay.ack-timeout-ms`;
   5. delete the acked prefix;
   6. commit.
+
+  (Revised 2026-11-01.) The relay is a platform path: one `PlatformTx` reads every tenant's
+  rows of the claimed partition, and it does not loop tenants (Q27). Its SQL is `kn_db::queue`'s
+  and touches only the outbox tables. The two queues share `outbox_partition`. A partition key
+  lives in one queue only, so per-key order holds, and the idle cost stays one claim per poll.
 
   A drain task keeps draining a partition until it is empty, then waits for a wake-up or the
   poll interval (`outbox.relay.poll-ms`). The relay transaction sets
@@ -153,7 +219,7 @@ stored subject, headers and bytes.
   transaction; the row lock is what makes `seq` order equal commit order for one record
   (spike j §4.4).
 - **Retention.** Rows are deleted on ack. JetStream is the replay log; the outbox is a buffer
-  that is near-empty in steady state. Dead rows stay until an operator runs
+  that is near-empty in steady state. Dead rows (in either queue) stay until an operator runs
   `kn-core outbox dead replay <id>` or `kn-core outbox dead discard <id>`.
 
 ### Envelope contract
@@ -162,9 +228,13 @@ Every family except `kv` and `flow-publish` uses the reference envelope, seriali
 keys in this order (golden in kn-protocol):
 
 ```json
-{"eventId":"<uuid v7>","eventType":"record.updated","tenantId":"<uuid>","correlationId":"<request id>","userId":"<acting user id or system>","timestamp":"2026-10-31T12:00:00.123456Z","payload":{}}
+{"eventId":"<uuid v7>","eventType":"record.updated","tenantId":"<uuid, or null>","correlationId":"<request id>","userId":"<acting principal's uuid, or null>","timestamp":"2026-10-31T12:00:00.123456Z","payload":{}}
 ```
 
+- `tenantId` is `null` only on a platform event; a record event always has one (revised
+  2026-11-01, C27).
+- `userId` is `null` when no principal acts, never the literal `system` (revised 2026-11-01,
+  C7, Q31).
 - `timestamp` is RFC 3339 UTC with a `Z` and up to 9 fraction digits.
 - `eventType` values: `record.created`, `record.updated`, `record.deleted` (kept),
   `kn.config.changed`, `kn.cache.invalidated` (new).
@@ -192,7 +262,7 @@ is `events.max-payload-bytes`; `0` means the server's `max_payload` minus 65 536
 | Header | Value | On |
 |---|---|---|
 | `Nats-Msg-Id` | the `eventId` (for `kv`, a UUIDv7 made at enqueue) | every outbox message |
-| `X-Tenant-Id` | the outbox row's tenant | every outbox message |
+| `X-Tenant-Id` | the outbox row's tenant | every tenant event; absent on a platform event (revised 2026-11-01) |
 | `Kelta-Outbox-Seq` | the outbox row's `seq`, decimal | every outbox message (Q2) |
 | `traceparent`, `tracestate` | the writing request's trace context | when a trace is active |
 | `Kelta-Message-Key` | `<tenantId>:<collectionId>` | `flow-publish` only (R24) |
@@ -221,6 +291,15 @@ with its declared subjects and stays not ready until then (spec 01 C10).
 A later slice or module adds its streams to the same declaration mechanism; its
 `provision-streams` runs in its own migrate job.
 
+(Revised 2026-11-01, Q33.) A declaration names the stream, its subject patterns and, for each
+pattern, its tenancy: `envelope` (tenant events, platform events, or both) or `ingest` (no
+envelope; the tenant is the subject token the declaration names). The consumers' tenant check
+reads it. The max age and duplicate window in the table are the seeded defaults of the platform
+settings `events.stream.<stream>.max-age-ms` and `events.stream.<stream>.duplicate-window-ms`.
+`provision-streams` applies the current values, and `kn-core streams sync` runs it alone, so an
+operator change takes effect without a deploy. A duplicate window below 2 minutes (or below the
+max age, when that is shorter) is refused (R13, C2).
+
 ### Consumer contract
 
 - **Broadcast consumer** (`kn_nats::broadcast`): an ordered consumer on a stream with a subject
@@ -234,7 +313,8 @@ A later slice or module adds its streams to the same declaration mechanism; its
   - It never uses a core NATS subscription on a stream subject (spike h: re-published
     duplicates reach core subscribers).
 - **Work consumer** (`kn_nats::work`): a durable pull consumer, explicit ack, one per consumer
-  group.
+  group. Built by the first slice that has a work consumer, from this contract (Q11, revised
+  2026-11-01).
   - A new durable starts at "new". An existing one keeps its position; a config change
     updates it in place.
   - The handler runs under `events.consumer.handler-timeout-ms`, which must be below the ack
@@ -243,12 +323,18 @@ A later slice or module adds its streams to the same declaration mechanism; its
   - The last allowed delivery (`events.consumer.max-deliver`) that fails writes an
     `event_dead_letter` row, increments `kn.events.consumer.dead_lettered`, and acks.
   - Handlers must be idempotent by `eventId`; state-applying handlers use the stale filter.
-- **Tenant check.** Both consumer kinds compare `X-Tenant-Id` with the envelope `tenantId`. A
-  mismatch is acked, discarded and counted. A missing header on `kelta.record.changed.>` or
-  `kn.>` is treated the same way. Ingest subjects (`kelta.trigger.>`,
-  `kelta.availability.event.>`) carry no envelope; their tenant is the subject's third token.
+- **Tenant check** (revised 2026-11-01). Both consumer kinds check each message against the
+  tenancy its stream declaration gives the subject (Q33):
+  - `envelope` subjects (`kelta.record.changed.>`, `kn.>`): `X-Tenant-Id` and the envelope
+    `tenantId` must be equal (a tenant event), or both absent on a pattern declared to take
+    platform events (`kn.config.*.changed`, `kn.inval.>`). Anything else (a mismatch, one side
+    only, or no tenant on a tenant-only pattern such as `kelta.record.changed.>`) is acked,
+    discarded and counted.
+  - `ingest` subjects (`kelta.trigger.>`, `kelta.availability.event.>`) carry no envelope; their
+    tenant is the subject token the declaration names (the third, as today).
 - **Stale filter** (`kn_nats::StaleFilter`): remembers the highest `Kelta-Outbox-Seq` seen per
-  (collection, recordId) for a bounded number of records and drops a message with a lower one.
+  (collection, recordId) for at most `events.stale-filter.max-records` records (revised
+  2026-11-01, Q33) and drops a message with a lower one.
 
 ### `ConfigChanged` transport contract (what this slice gives spec 03)
 
@@ -258,6 +344,10 @@ A later slice or module adds its streams to the same declaration mechanism; its
 - The payload is spec 03's `ConfigChanged` without the fields the envelope already has (Q20):
   `{collection, recordId, change, version, changedFields, parents}`, inside a
   `PlatformEvent` with `eventType` `kn.config.changed`.
+- (Revised 2026-11-01.) A write to a tenant's config rows emits a tenant event on
+  `kn.config.<collection>.changed.<tenantId>`; a write to a platform table (for example spec
+  04's platform and tier values) emits one platform event on `kn.config.<table>.changed`
+  (C27, Q28). Nothing is emitted under a system tenant.
 - `ConfigDelivery` is made only by the broadcast dispatcher (for a received message, including
   `reloaded`) and by `local_echo(&OutboxReceipt)`. The local echo and the later NATS delivery
   carry the same `eventId`, so a registry's seen-set applies the change once inside the
@@ -282,18 +372,23 @@ then seeds these definitions, all platform scope and exposure `platform`.
 | `outbox.relay.poll-ms` | 100 | poll fallback (Q8) |
 | `outbox.relay.ack-timeout-ms` | 5000 | per publish ack |
 | `outbox.relay.idle-in-transaction-timeout-ms` | 15000 | relay transaction guard |
-| `events.consumer.ack-wait-ms` | 30000 | work consumer ack wait |
-| `events.consumer.handler-timeout-ms` | 25000 | must be below the ack wait |
-| `events.consumer.max-deliver` | 5 | deliveries before the dead letter |
-| `events.consumer.nak-delay-ms` | 2000 | default redelivery delay |
+| `events.consumer.ack-wait-ms` | 30000 | work consumer ack wait (with the work consumer, Q11) |
+| `events.consumer.handler-timeout-ms` | 25000 | must be below the ack wait (with the work consumer) |
+| `events.consumer.max-deliver` | 5 | deliveries before the dead letter (with the work consumer) |
+| `events.consumer.nak-delay-ms` | 2000 | default redelivery delay (with the work consumer) |
 | `events.broadcast.idle-heartbeat-ms` | 5000 | broadcast consumer heartbeat |
 | `events.subscribe.retry-ms` | 5000 | retry of a failed subscribe at startup |
+| `events.stale-filter.max-records` | 100000 | records a `StaleFilter` remembers (revised 2026-11-01, Q33) |
+| `events.stream.<stream>.max-age-ms` | the declared max age | one per declared stream (revised 2026-11-01, Q33) |
+| `events.stream.<stream>.duplicate-window-ms` | the declared duplicate window | one per declared stream; at least 2 min or the max age (revised 2026-11-01, Q33) |
 
-The partition count and the stream table are code, not settings (Q3).
+The partition count and the stream names and subjects are code, not settings (Q3, Q33; revised
+2026-11-01).
 
 ### Metrics contract (OpenTelemetry)
 
-- `kn.outbox.depth` (gauge, per partition), `kn.outbox.oldest_age_seconds` (gauge),
+- `kn.outbox.depth` (gauge, per queue and partition; revised 2026-11-01),
+  `kn.outbox.oldest_age_seconds` (gauge, per queue),
   `kn.outbox.lag_seconds` (histogram, commit to ack), `kn.outbox.published`,
   `kn.outbox.duplicates` (acks flagged duplicate), `kn.outbox.transient_errors`,
   `kn.outbox.dead_letters` (counters).
@@ -301,9 +396,9 @@ The partition count and the stream table are code, not settings (Q3).
   `kn.events.consumer.failed`, `kn.events.consumer.dead_lettered`,
   `kn.events.consumer.discarded` (tenant check), `kn.events.consumer.reloaded` (counters),
   `kn.events.consumer.latency_seconds` (histogram).
-- Alerts shipped with the deploy templates: `outbox_dead` non-empty, `event_dead_letter`
-  non-empty, oldest outbox row older than 60 s, `pg_stat_activity.backend_xmin` age above
-  5 minutes (spike j §5).
+- Alerts shipped with the deploy templates: `outbox_dead` or `platform_outbox_dead` non-empty,
+  `event_dead_letter` non-empty (with the work consumer), oldest row of either queue older than
+  60 s, `pg_stat_activity.backend_xmin` age above 5 minutes (spike j §5; revised 2026-11-01).
 
 ## 2. Behavior to keep
 
@@ -348,7 +443,7 @@ The partition count and the stream table are code, not settings (Q3).
 | C4 | Per-record order is guaranteed across processes: partition by (tenant, collection, recordId), one drainer per partition, publish in `seq` order. A new header `Kelta-Outbox-Seq` lets a consumer drop a stale event per record (Q2). No order across records. | yes: new header; order holds across pods | Spike j §4. Today two pods writing one record can publish out of order. |
 | C5 | Record events are emitted only by the write pipeline (slice 08), after the row write, for every write that changes a row, including writes from flows, imports and services that go through the engine. The five hand-built record events are gone; their writes go through the engine (§4). | yes: one shape for all record events | Ordering needs the event after the row lock. Today's hand-built events have other shapes (§4). |
 | C6 | The tenant of the event, its subject and `X-Tenant-Id` come from the transaction's tenant, never from a record field and never a literal fallback. | no (except today's fallback case) | Rule 3. Today `QE:872-882` falls back to the literal `default`. |
-| C7 | `userId` is the acting principal: the authenticated user, the flow actor, or `system` for platform work. Today an update or delete event carries the record's creator. | yes | Today `QE:887-893` reads `createdBy` before `updatedBy`. Flows started by such an event run as, and stamp, the wrong user (`W/listener/FlowEventListener.java:107,155`; `W/service/FlowActorResolver.java:56-58`). |
+| C7 | (Revised 2026-11-01.) `userId` is the acting principal's id: the authenticated user or the flow actor. It is `null` when no principal acts (platform work such as `migrate`), never the literal `system`: non-UUID ids do not exist (spec 02 C10, Q31). Today an update or delete event carries the record's creator, and an event with neither `createdBy` nor `updatedBy` carries `system`. | yes | Today `QE:887-893` reads `createdBy` before `updatedBy` and falls back to `"system"`. Flows started by such an event run as, and stamp, the wrong user (`W/listener/FlowEventListener.java:107,155`; `W/service/FlowActorResolver.java:56-58`). |
 | C8 | `correlationId` is the request id of the writing request (the id error bodies carry as `meta.requestId`), or the flow execution's correlation id. Today it is always `null`. | yes | Tracing an event back to its request. |
 | C9 | `eventId` is a UUIDv7 (time-ordered) instead of v4. | yes (still a UUID) | Same id rule as spec 03 C25; sortable dead-letter and log searches. |
 | C10 | Oversize events: a record event over the limit is stored slim at enqueue time. Any other event over the limit, or a slim record event still over it, fails the write with `500 INTERNAL_ERROR` and rolls it back. | yes: such a write now fails instead of losing its event | Spike j decision 5. Today the event is logged and dropped. |
@@ -361,13 +456,14 @@ The partition count and the stream table are code, not settings (Q3).
 | C17 | A broadcast consumer recreates itself after a reconnect, two missed heartbeats or a consumer-sequence skip, and its handler first receives a `reloaded` delivery. | no (a process no longer stays stale) | Today broadcast consumers are ephemeral push consumers without a heartbeat (§4); spike h #15 saw the async-nats ordered consumer return only after missed heartbeats. |
 | C18 | Work consumers nak on a handler error or timeout instead of swallowing it; the handler timeout is below the ack wait; the last failed delivery goes to `event_dead_letter` with a metric; a new durable starts at "new". | yes: a transient failure is retried | Today handlers catch every exception and ack (`W/listener/FlowEventListener.java:166-169`, `W/listener/SearchIndexListener.java:109-111`), the last nak drops the message with a log line, and a new durable starts at "last". |
 | C19 | `kn_nats::StaleFilter` lets a state-applying consumer drop an event older than one it already applied for the same record. | no | Two replicas of a work consumer can apply one record's events out of order today (search index). |
-| C20 | A message on `kelta.record.changed.>` or `kn.>` without `X-Tenant-Id` is discarded and counted, like a mismatch (R12). | no (for Kelta's own publishers) | Today a missing header is accepted and the body's tenant is trusted. |
+| C20 | (Revised 2026-11-01.) An envelope message whose `X-Tenant-Id` and `tenantId` are not equal is discarded and counted, like a mismatch (R12). Both may be absent only on a subject pattern declared to take platform events (C27); a tenant-only subject such as `kelta.record.changed.>` without `X-Tenant-Id` is discarded. The tenancy of each subject comes from its stream declaration (Q33). | no (for Kelta's own publishers) | Today a missing header is accepted and the body's tenant is trusted. |
 | C21 | Cache invalidations (`kn.inval.<cache>.<key>`, stream `KN_INVAL`) and KV writes (`$KV.<bucket>.<key>`) go through the outbox. The mechanism ships here; slices 09b and 10 are its first users. | no | Spike h #6 and #15: a revocation or invalidation must not be lost or published for a rolled-back write. |
 | C22 | Outbox and consumer metrics are OpenTelemetry instruments (names in §1) that actually count, with shipped alerts. | no | Today `kelta.nats.publish.success`, `.failure` and `.dropped` are registered and never incremented (`NATS/NatsEventPublisher.java:128-148`). Spike j decision 11. |
 | C23 | Each process names its NATS connection after its binary. An optional credentials file and per-service publish and subscribe permissions are part of the deploy templates (Q12). | no | Today there is no NATS authentication in code; credentials can only come inside the URL (`NATS/NatsConnectionManager.java:26-39`). |
-| C24 | The outbox uses `kn_db::queue` in hold-in-transaction mode only. The lease mode (jobs, bulk work, flow steps) is designed by the Phase 3 flow slice on the same tables (Q10). | no | Spike j decisions 7 and 8 belong to the job families. |
-| C25 | `PlatformTx` code (`migrate`, platform services) enqueues through `enqueue_platform` with an explicit tenant and a label; a `TenantTx` enqueues only for its own tenant (RLS `WITH CHECK`). `migrate` emits the same events an API write would. | no | Spec 03 has `migrate` emit `ConfigChanged` under a `PlatformTx`; spike j allowed only `TenantTx` (Q21). |
+| C24 | (Revised 2026-11-01.) The outbox uses `kn_db::queue` in hold-in-transaction mode only, and its tables have only the columns that mode uses. The lease mode (jobs, bulk work, flow steps) and its columns are designed by the Phase 3 flow slice on its own queue tables, built with the same `kn_db::queue` code (Q10). | no | Spike j decisions 7 and 8 belong to the job families. |
+| C25 | (Revised 2026-11-01.) `PlatformTx` code (`migrate`, platform services) enqueues through `enqueue_platform` with an explicit `EventScope` and a label; a `TenantTx` enqueues only for its own tenant (RLS `WITH CHECK`). `migrate` emits the same events an API write would: one tenant event per tenant whose rows it wrote, and one platform event per platform-table change (C27). | no | Spec 03 has `migrate` emit `ConfigChanged` under a `PlatformTx`; spike j allowed only `TenantTx` (Q21). |
 | C26 | An `OutboxReceipt` exists only after the enqueuing transaction has committed, through `kn_outbox::commit`. | no | Spec 03's registry rule: `local_echo` must not compile for an uncommitted write. |
+| C27 | (New 2026-11-01.) No event carries a system or sentinel tenant. A change to one tenant's rows is a tenant event of that tenant, so package content installed into every tenant emits one event per tenant. A change to a platform table is one platform event: `tenantId` `null`, no `X-Tenant-Id`, a subject without a tenant token (`kn.config.<table>.changed`), stored in `platform_outbox`. Record events are always tenant events. | only to readers of internal subjects | Spec 02 C12 and Q9: no system tenant and no shared rows in storage. Today a change to a system-tenant row is published under that tenant or with no tenant at all (`W/listener/FieldConfigEventPublisher.java:116-140`; spec 03 C16). Q28. |
 
 ## 4. Not ported
 
@@ -387,13 +483,18 @@ The partition count and the stream table are code, not settings (Q3).
 | The `queueGroup` string on a subscription | unused by the pull consumer, whose durable name is the subscription name | `EV/EventSubscription.java:30,138-182`; `NATS/NatsSubscriptionManager.java:177-240` |
 | Swallow-and-ack in queue handlers | reference bug (C18) | `W/listener/FlowEventListener.java:166-169`; `W/listener/SearchIndexListener.java:109-111` |
 | The literal `default` tenant fallback | reference bug (C6) | `QE:872-882` |
-| `userId` from `createdBy` before `updatedBy` | reference bug (C7) | `QE:887-893` |
+| `userId` from `createdBy` before `updatedBy`, and the literal `system` when neither is set (revised 2026-11-01) | reference bug; non-UUID id (C7) | `QE:887-893` |
 | `kelta.nats.max-inflight-publishes`, `kelta.nats.connection-name` | no in-flight cap (C11); connection named after the binary (C23) | `NATS/NatsProperties.java:16-22` |
 | `NatsHealthIndicator` | NATS health is spec 01 R4 | spec 01 |
 
 ## 5. Open questions
 
 For Craig. Each with the extractor's recommendation.
+
+**Revised 2026-11-01** for spec 02's new database and schema conventions (accepted by Craig
+that day) and for his principles of the same day (simpler design where it does the same job;
+data, not hardcoded values): Q4, Q5, Q9, Q10, Q11 and Q21 are updated in place; Q27–Q33 are
+new.
 
 - **Q1. Slice order: build 05 before 03 and 04.** Spec 03 Q1 asks for it: 03's stage 12 and
   registry rule import 05's types (`OutboxReceipt`, `ConfigDelivery`), and its cross-process
@@ -415,11 +516,15 @@ For Craig. Each with the extractor's recommendation.
 - **Q4. Where relays run, and kn-identity.** *Recommendation:* every `kn-core serve` process
   runs 4 drain tasks (all-in-one and split). kn-identity embeds `kn-outbox` for its revocation
   writes and runs 2 drain tasks on the same tables if it shares the database; if it gets its
-  own database (slice 09a), it gets its own outbox tables from the same migration. No
-  separate relay deployment in Phase 1.
-- **Q5. One outbox for every family.** *Recommendation:* yes. One table, one relay, one set of
+  own database (slice 09a), that database applies the same outbox migration file. (Revised
+  2026-11-01.) `outbox` then needs a `tenant` table in that database for its foreign key;
+  slice 09a decides how kn-identity's database gets one. No separate relay deployment in
+  Phase 1.
+- **Q5. One outbox for every family.** *Recommendation:* yes. One outbox, one relay, one set of
   metrics; the record and config events of one write share a partition and keep their order;
-  spike j decision 10 found the mechanism subject-agnostic.
+  spike j decision 10 found the mechanism subject-agnostic. (Revised 2026-11-01.) The outbox is
+  two queues on shared partitions, a tenant queue and a platform queue (C27, Q28), because a
+  tenant table cannot hold a row without a tenant.
 - **Q6. Which publish errors are permanent.** *Recommendation:* only `MaxPayloadExceeded`.
   "No stream matches the subject" is a deploy error (a missing stream): retry and alert on
   oldest-row age rather than dead-letter, so nothing is lost while it is fixed.
@@ -434,14 +539,21 @@ For Craig. Each with the extractor's recommendation.
 - **Q9. Retention of `KN_CONFIG` and `KN_INVAL`.** Broadcast consumers start at "new" and
   reload after a gap, so retention serves debugging and the duplicate window only.
   *Recommendation:* `KN_CONFIG` 24 h (today `KELTA_CONFIG` keeps 7 d), `KN_INVAL` 5 min.
+  (Revised 2026-11-01.) These become the seeded defaults of the per-stream settings (Q33).
 - **Q10. Job-queue families (spike j decisions 7 and 8).** *Recommendation:* defer to the
   Phase 3 flow-engine slice: lease length, heartbeat, whether a killed worker's expired lease
   counts as an attempt, and the handler timeout. Phase 1 ships only the hold-in-transaction
-  mode the outbox uses.
+  mode the outbox uses. (Revised 2026-11-01.) The lease columns come with those queues: the
+  outbox tables do not carry them.
 - **Q11. Work consumers and `event_dead_letter` in Phase 1.** No Phase 1 slice has a work
-  consumer (search is Phase 2, flows Phase 3). *Recommendation:* ship the work consumer and
-  the dead-letter table here anyway, tested with an internal test consumer, because this slice
-  owns the subscription infrastructure and Phase 2 search needs it first.
+  consumer (search is Phase 2, flows Phase 3). *Recommendation (revised 2026-11-01):* build
+  the work consumer, `event_dead_letter`, the `events.consumer.*` settings and their tests with
+  their first user, the Phase 2 search slice, from the contract in this spec. Spec 02 brings
+  each table with the slice that first uses it (its C9 and Q7), and a consumer with no handler
+  could be tested only against a test double. This slice keeps what Phase 1 uses: the
+  connection, envelope, streams, broadcast consumer, stale filter and outbox (slices 03, 04,
+  09b and 10). The first draft shipped the work consumer here; R16, R17 and C18 stay in this
+  spec as its contract.
 - **Q12. NATS authentication and permissions.** Security-relevant. *Recommendation:* add an
   optional bootstrap variable `NATS_CREDS_FILE` to spec 01's table (a spec 01 change, M9) and
   ship a deploy template with per-service permissions: kn-core and kn-identity publish
@@ -485,9 +597,11 @@ For Craig. Each with the extractor's recommendation.
   `collection`, `recordId`, `change`, `version`, `changedFields`, `parents`, and `occurredAt`
   becomes the envelope's `timestamp`.
 - **Q21 (M3). Spec 03 has `migrate` emit `ConfigChanged` under a `PlatformTx`; spike j's
-  enqueue takes only a `TenantTx`.** *Recommendation:* `enqueue_platform` with an explicit
-  tenant and a label (C25). `migrate` uses the system tenant for shared rows and the row's
-  tenant otherwise.
+  enqueue takes only a `TenantTx`.** *Recommendation (revised 2026-11-01):* `enqueue_platform`
+  with an explicit `EventScope` and a label (C25). There are no shared rows and no system
+  tenant (spec 02 C12): `migrate` enqueues one tenant event per tenant whose rows it wrote (a
+  package installed into every tenant emits one event per tenant) and one platform event per
+  platform-table change (C27, Q28).
 - **Q22 (M4). Spec 04 Appendix A keeps `events.publish.max-in-flight` (default 1000).** This
   slice has no in-flight cap (C11). *Recommendation:* drop the key from spec 04; the relay's
   `outbox.relay.batch-size` bounds unacked publishes per task.
@@ -510,14 +624,91 @@ For Craig. Each with the extractor's recommendation.
   second process (p99 at 1k config writes per second over 60 s) and fails above 1 s; the
   number goes into this spec when it is built.
 
+### New database and Craig's principles (added 2026-11-01)
+
+- **Q27. The relay reads every tenant's rows through one `PlatformTx`; it does not loop
+  tenants.** Agent guide rule 4 says cross-tenant work loops tenants explicitly; spec 02 R8
+  lets platform paths see every tenant's rows. *Recommendation:* `PlatformTx`. The relay is a
+  platform path over a queue: it reads only the outbox tables, never reads tenant data, and
+  never interprets a payload. Its unit of work is a partition, which mixes tenants. A tenant
+  loop would multiply the idle claim queries by the tenant count and make one tenant's backlog
+  wait for every other tenant's turn. Isolation still holds where it matters: a `TenantTx`
+  writes only its own tenant's rows (`WITH CHECK`), and the relay takes `X-Tenant-Id` from the
+  row's `tenant_id`. If Craig agrees, rule 4's wording could say "cross-tenant work on tenant
+  data" (a guide edit after review).
+- **Q28. Events with no tenant.** Spec 02 removes the system tenant (its C12), so a change to a
+  platform table, such as spec 04's platform and tier values, has no tenant to publish under.
+  Options: (a) one platform event with no tenant; (b) one event per tenant. *Recommendation:*
+  (a), as C27: `tenantId` `null`, no `X-Tenant-Id`, a subject with no tenant token
+  (`kn.config.<table>.changed`; `kn.inval.<cache>.<key>` already has none), stored in
+  `platform_outbox`, a platform table that only a `PlatformTx` writes. The two queues share
+  `outbox_partition`, so the relay's idle cost stays one claim per poll. (b) would write one
+  row per tenant for one change, and every process would apply the same change once per
+  tenant. Changes to a tenant's own rows stay tenant events, one per tenant, including package
+  content installed into every tenant (C25). Knock-on: spec 03's subject rule ("a system-tenant
+  row carries the system tenant id") and spec 04's `<system tenant id>` subjects take this form.
+- **Q29. The queue tables' primary key.** Spec 02 convention 1 makes every primary key `uuid`,
+  so `check_catalog` would fail `(partition, seq)`, `seq` (the `_dead` tables) and `partition`
+  (`outbox_partition`). Spike j built the queue on `(partition, seq)` as the only index:
+  insert and delete touch one B-tree, and `seq` gives commit order within a partition. A `uuid`
+  key would add a second index to every insert and delete on the busiest table.
+  *Recommendation:* keep the queue keys. Every message row still has a `uuid` `id` (the message
+  id). `check_catalog` accepts the exception only for the tables `kn_db::queue` declares (an
+  explicit list exported by the crate, not a name pattern). Spec 02 gets a one-line exception.
+- **Q30. `event_dead_letter` is a platform table.** *Recommendation:* yes.
+  - Only platform paths touch it: the consumer runtime writes it, operators list, replay and
+    discard. It holds platform events as well as tenant events.
+  - With no foreign key to `tenant`, a dead-letter write never fails on a deleted tenant, and
+    a dead letter never blocks a tenant's deletion. The deletion job removes the tenant's rows
+    by `headers->>'X-Tenant-Id'`.
+  - The tenant stays visible in the stored headers.
+  - A later slice that shows dead letters to tenant admins adds its own tenant table, as
+    today's `module_event_dead_letter` does for module delivery.
+  - `outbox_dead` stays a tenant table: its rows are one tenant's events that never left, and
+    a replay moves them back to `outbox` unchanged.
+- **Q31. `userId` when no principal acts.** Today an event whose record has neither
+  `createdBy` nor `updatedBy` carries `"system"` (`QE:887-893`), a non-UUID id that spec 02 C10
+  removes. *Recommendation:* `null` (C7). Consumers already see `null` from today's hand-built
+  events (§4). A service principal with its own UUID would bring back a system user in
+  storage.
+- **Q32. No `@contract` tests in this slice.** The first draft marked 22 test-map rows "should
+  pass" on today's stack. Under the contract gate (ROADMAP → Acceptance) only a test of a Guiding
+  rule 1 item is `@contract`. This slice's three inventory rows are not `contract: true`. The
+  contract items it serves have their own `@contract` tests in their own slices:
+  `edge.realtime` (the realtime websocket, which carries record changes) and
+  `alerting.availability-matcher` (the ingest subject, Phase 6). *Recommendation:* no test here
+  is `@contract`, and every draft runs on Kelta Next only. `SHOW_TODAY=1` stays as a way to
+  compare with today, not as a gate. `kelta.record.changed.>` keeps its name, stream, envelope
+  and payload anyway: kn-edge's realtime bridge and module event delivery read them, and
+  keeping them costs nothing. It joins the contract only if Craig adds it.
+- **Q33. Values fixed in code that become data** (Craig, 2026-11-01: no hard coding where an
+  operator or a tenant could want a value different). *Recommendation:*
+  - Stream max age and duplicate window become platform settings,
+    `events.stream.<stream>.max-age-ms` and `.duplicate-window-ms`, seeded from each
+    declaration (Q9's values). `provision-streams` applies them at `migrate`, and
+    `kn-core streams sync` applies a change without a deploy. A duplicate window below
+    2 minutes (or the max age) is refused. Stream names and subjects stay in code: they are
+    what the code publishes and reads.
+  - Each subject pattern's tenancy (`envelope`, with or without platform events, or `ingest`
+    with its tenant token) is part of its stream declaration. The tenant check reads it, so a
+    module adds an ingest subject without changing `kn-nats`.
+  - The stale filter's capacity becomes `events.stale-filter.max-records` (default 100 000).
+  - These stay code: the partition count (Q3: every process must agree on it), the event
+    families' subjects and envelope (the contract, or the code that emits them), and the tenant
+    check itself (security).
+
 ## 6. Test map
 
-Black-box drafts are in `acceptance-drafts/p1-05/`. None has run yet. Those marked "should
-pass" check behavior kept from today and must pass on today's stack before kn-acceptance adopts
-them; "new-stack only" checks a deliberate change (`SHOW_TODAY=1` shows today's behavior). The
-drafts read NATS directly, as an external consumer of the public streams would, so they need the
-NATS URL of the stack. On kn the HTTP parts need slices 06, 07, 08, 09a and 10, so they first
-run at the Phase 1 gate.
+Black-box drafts are in `acceptance-drafts/p1-05/`. None has run yet. (Revised 2026-11-01.)
+No test here is `@contract` (Q32): every draft is a Kelta Next suite test in kn-acceptance
+`platform/` and runs on Kelta Next only. The first draft's "should pass" and "new-stack only"
+labels are gone from every row below. Drafts that check behavior kept from today still run on
+today's stack with `SHOW_TODAY=1`, for comparison only. The drafts read NATS directly, as an
+external consumer of the public streams would, so they need the NATS URL of the stack. On kn
+the HTTP parts need slices 06, 07, 08, 09a and 10, so they first run at the Phase 1 gate. The
+drafts were written against the first draft and are rewritten for this revision before review:
+their stack labels, the README's system-tenant note, C7's `null` `userId`, C27's platform
+events.
 
 Internal tests use spec 02's `sqlx::test` databases and a NATS server started by the test
 harness (`nats-server -js` in a container). "Crash suite" is spike j's `run-suite.sh`
@@ -525,97 +716,103 @@ scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `record-events.spec.ts › create publishes one record.created event` | `kn-acceptance` `platform/` (should pass; not yet run) |
-| R1 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `platform/` (should pass; not yet run) |
-| R1 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R1 | `record-events.spec.ts › create publishes one record.created event` | `kn-acceptance` `platform/` (not yet run) |
+| R1 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `platform/` (not yet run) |
+| R1 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `platform/` (not yet run) |
 | R1 | `core_query::it::system_collection_write_emits_record_event` | kn-core integration (slice 08) |
-| R2 | `record-events.spec.ts › refused writes publish nothing` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R2 | `record-events.spec.ts › refused writes publish nothing` | `kn-acceptance` `platform/` (not yet run) |
 | R2 | `kn_outbox::it::rollback_leaves_no_row` | kn-sdk-rust integration |
-| R3 | `record-events.spec.ts › create publishes one record.created event` (envelope keys) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R3 | `record-events.spec.ts › create publishes one record.created event` (envelope keys) | `kn-acceptance` `platform/` (not yet run) |
 | R3 | `core_outbox::tests::envelope_golden` (`insta` JSON snapshot) | kn-core unit |
-| R4 | `record-events.spec.ts › create publishes one record.created event` (payload keys) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R4 | `record-events.spec.ts › create publishes one record.created event` (payload keys) | `kn-acceptance` `platform/` (not yet run) |
 | R4 | `core_outbox::tests::payload_omitted_only_when_true` | kn-core unit |
-| R5 | `record-events.spec.ts › create publishes one record.created event` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R5 | `record-events.spec.ts › create publishes one record.created event` | `kn-acceptance` `platform/` (not yet run) |
 | R5 | `core_outbox::tests::created_payload_without_server_only_fields` | kn-core unit |
-| R6 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R6 | `record-events.spec.ts › update publishes one record.updated event` | `kn-acceptance` `platform/` (not yet run) |
 | R6 | `core_outbox::tests::changed_fields_skip_updated_at` | kn-core unit |
-| R7 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `platform/` (should pass; not yet run) |
-| R8 | `record-events.spec.ts › refused writes publish nothing` (unknown id cases) | `kn-acceptance` `platform/` (should pass; not yet run) |
-| R9 | `record-events.spec.ts › create publishes one record.created event` (flags `false` on a plain collection) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R7 | `record-events.spec.ts › delete publishes one record.deleted event` | `kn-acceptance` `platform/` (not yet run) |
+| R8 | `record-events.spec.ts › refused writes publish nothing` (unknown id cases) | `kn-acceptance` `platform/` (not yet run) |
+| R9 | `record-events.spec.ts › create publishes one record.created event` (flags `false` on a plain collection) | `kn-acceptance` `platform/` (not yet run) |
 | R9 | `core_outbox::tests::masked_and_owner_scoped_flags` | kn-core unit |
-| R10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`) | `kn-acceptance` `platform/` (not yet run) |
 | R10 | `core_outbox::tests::slim_over_limit`, `core_outbox::tests::limit_default_from_server_info` | kn-core unit |
-| R11 | `record-events.spec.ts › create publishes one record.created event` (headers) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R11 | `record-events.spec.ts › create publishes one record.created event` (headers) | `kn-acceptance` `platform/` (not yet run) |
 | R11 | `kn_outbox::it::relay_sets_headers` | kn-sdk-rust integration |
 | R12 | `kn_nats::consumer::tests::tenant_header_mismatch_is_discarded` | kn-sdk-rust unit |
-| R13 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | `kn-acceptance` `platform/` (should pass; not yet run) |
-| R14 | `streams.spec.ts › the other public streams keep their names, subjects and retention` | `kn-acceptance` `platform/` (should pass; not yet run; on kn by `KN_PHASE`) |
+| R13 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | `kn-acceptance` `platform/` (not yet run) |
+| R14 | `streams.spec.ts › the other public streams keep their names, subjects and retention` | `kn-acceptance` `platform/` (not yet run; on kn by `KN_PHASE`) |
 | R15 | `kn_nats::it::broadcast_reaches_every_process` | kn-sdk-rust integration |
-| R16 | `kn_nats::it::work_consumer_one_process_per_message`, `kn_nats::it::work_consumer_redelivers_after_nak` | kn-sdk-rust integration |
-| R17 | `kn_nats::it::durable_config_change_keeps_position` | kn-sdk-rust integration |
+| R16 | `kn_nats::it::work_consumer_one_process_per_message`, `kn_nats::it::work_consumer_redelivers_after_nak` | kn-sdk-rust integration, with the first work consumer (Q11; revised 2026-11-01) |
+| R17 | `kn_nats::it::durable_config_change_keeps_position` | kn-sdk-rust integration, with the first work consumer (Q11; revised 2026-11-01) |
 | R18 | `kn_nats::it::subscribe_retries_until_stream_exists` | kn-sdk-rust integration |
 | R19 | `kn_nats::it::reconnects_after_server_restart` | kn-sdk-rust integration |
 | R20 | `kn_core::lifecycle::tests::shutdown_drains_nats_before_db` | kn-core unit (spec 01 harness) |
 | R21 | `kn_nats::metrics::tests::consumer_instruments` | kn-sdk-rust unit |
-| R22 | `acceptance-drafts/p1-03/config-broadcast.sh` (spec 03 R25–R27), `acceptance-drafts/p1-04/settings-propagation.sh` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R22 | `acceptance-drafts/p1-03/config-broadcast.sh` (spec 03 R25–R27), `acceptance-drafts/p1-04/settings-propagation.sh` | `kn-acceptance` `platform/` (not yet run) |
 | R22 | `core_events::it::config_change_reaches_second_process` | kn-core integration |
 | R23 | `core_events::it::system_collection_record_event_evicts_cache_on_second_process` | kn-core integration (slice 08 owns the cache) |
 | R24 | `kn_outbox::tests::non_envelope_body_is_relayed_unchanged` | kn-sdk-rust unit |
 | R24 | Phase 3 flow slice draft `flows/publish-event.spec.ts` | `kn-acceptance` (written by the Phase 3 slice) |
 | R25 | `kn_nats::consumer::tests::ingest_tenant_from_subject` | kn-sdk-rust unit |
-| R26 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| R26 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `platform/` (not yet run) |
 | R26 | `kn_outbox::it::republish_inside_window_is_dropped` | kn-sdk-rust integration |
-| R27 | `record-events.spec.ts › another tenant's filter sees none of these events` (needs tenant B) | `kn-acceptance` `platform/` (should pass; not yet run) |
-| R28 | `record-events.spec.ts › sequential updates arrive in order` | `kn-acceptance` `platform/` (should pass; not yet run) |
-| C1 | `lost-event.spec.ts › no event is lost or invented when a writer is killed` (new-stack only; `KILL_CMD`) | `kn-acceptance` `platform/` (not yet run) |
+| R27 | `record-events.spec.ts › another tenant's filter sees none of these events` (needs tenant B) | `kn-acceptance` `platform/` (not yet run) |
+| R28 | `record-events.spec.ts › sequential updates arrive in order` | `kn-acceptance` `platform/` (not yet run) |
+| C1 | `lost-event.spec.ts › no event is lost or invented when a writer is killed` (`KILL_CMD`) | `kn-acceptance` `platform/` (not yet run) |
 | C1 | crash suite: `crash_relay_kill9`, `crash_writer_kill`, `rollback_mix` | kn-sdk-rust integration (nightly) |
-| C2 | `lost-event.spec.ts › every committed write publishes exactly one event` (unique `eventId`s) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| C2 | `lost-event.spec.ts › every committed write publishes exactly one event` (unique `eventId`s) | `kn-acceptance` `platform/` (not yet run) |
 | C2 | crash suite: `crash_between_ack_and_delete` | kn-sdk-rust integration (nightly) |
-| C3 | `lost-event.spec.ts › writes during a NATS outage keep their events` (new-stack only; `NATS_KILL_CMD`) | `kn-acceptance` `platform/` (not yet run) |
+| C3 | `lost-event.spec.ts › writes during a NATS outage keep their events` (`NATS_KILL_CMD`) | `kn-acceptance` `platform/` (not yet run) |
 | C3 | crash suite: `crash_nats_kill` | kn-sdk-rust integration (nightly) |
-| C4 | `record-events.spec.ts › Kelta-Outbox-Seq increases per record` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
+| C4 | `record-events.spec.ts › Kelta-Outbox-Seq increases per record` | `kn-acceptance` `platform/` (not yet run) |
 | C4 | `kn_outbox::tests::partition_is_stable_fnv1a` (golden values), `kn_outbox::it::one_drainer_per_partition`, `kn_outbox::it::per_record_order_under_concurrent_writers` | kn-sdk-rust unit and integration |
 | C5 | `core_query::it::every_write_path_emits_once` | kn-core integration (slice 08) |
-| C5 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `platform/` (should pass; not yet run) |
+| C5 | `lost-event.spec.ts › every committed write publishes exactly one event` | `kn-acceptance` `platform/` (not yet run) |
 | C6 | `core_outbox::tests::tenant_comes_from_tx` | kn-core unit |
-| C7 | `record-events.spec.ts › userId is the acting user` (new-stack only; needs `SECOND_TOKEN`) | `kn-acceptance` `platform/` (not yet run) |
-| C7 | `core_outbox::tests::user_id_is_actor` | kn-core unit |
-| C8 | `record-events.spec.ts › correlationId is set` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
+| C7 | `record-events.spec.ts › userId is the acting user` (needs `SECOND_TOKEN`) | `kn-acceptance` `platform/` (not yet run) |
+| C7 | `core_outbox::tests::user_id_is_actor`, `core_outbox::tests::user_id_null_without_principal` (revised 2026-11-01) | kn-core unit |
+| C8 | `record-events.spec.ts › correlationId is set` | `kn-acceptance` `platform/` (not yet run) |
 | C8 | `core_outbox::tests::correlation_id_is_request_id` | kn-core unit |
-| C9 | `record-events.spec.ts › eventId is a UUIDv7` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
-| C10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`; slim half) | `kn-acceptance` `platform/` (should pass; not yet run) |
+| C9 | `record-events.spec.ts › eventId is a UUIDv7` | `kn-acceptance` `platform/` (not yet run) |
+| C10 | `record-events.spec.ts › an oversized record publishes a slim event` (`LARGE_EVENT=1`; slim half) | `kn-acceptance` `platform/` (not yet run) |
 | C10 | `core_outbox::tests::non_record_event_over_limit_fails_write`, `core_outbox::tests::slim_still_over_limit_fails_write` | kn-core unit (no black-box way to make a slim event too big) |
 | C11 | `kn_outbox::it::ten_thousand_writes_no_drop` (burst above today's cap) | kn-sdk-rust integration |
 | C12 | `kn_outbox::it::max_payload_exceeded_dead_letters`, `kn_outbox::it::transient_error_blocks_only_its_partition` | kn-sdk-rust integration |
 | C12 | `kn_core::cli::it::outbox_dead_replay_and_discard` | kn-core integration |
 | C13 | `kn_outbox::it::commit_wakes_relay_in_process`, `kn_outbox::it::poll_picks_up_rows_from_another_process`, `kn_outbox::it::lag_p99_at_1k_per_second` | kn-sdk-rust integration |
 | C14 | `kn_outbox::it::ack_timeout_retries`, `kn_outbox::it::relay_tx_sets_idle_timeout` | kn-sdk-rust integration |
-| C14 | `kn_outbox::it::schema_snapshot` (`insta` of the tables, reloptions and policies) | kn-sdk-rust integration |
+| C14 | `kn_outbox::it::schema_snapshot` (`insta` of the six tables, reloptions and policies) (revised 2026-11-01) | kn-sdk-rust integration |
 | C15 | `kn_core::migrate::it::provision_streams_creates_and_updates`, `kn_core::migrate::it::provision_streams_fails_on_immutable_mismatch`, `kn_core::it::serve_not_ready_until_streams_exist` | kn-core integration |
-| C15 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
-| C16 | `config-events.spec.ts › creating a collection publishes one kn.config event with ids only` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
-| C16 | `config-events.spec.ts › adding a field publishes one kn.config event naming its collection` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
-| C16 | `config-events.spec.ts › a refused config write publishes nothing` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
+| C15 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | `kn-acceptance` `platform/` (not yet run) |
+| C15 | `kn_core::migrate::it::provision_streams_applies_stream_settings`, `kn_core::cli::it::streams_sync_applies_changed_max_age`, `kn_nats::tests::duplicate_window_below_floor_is_refused` (Q33) (revised 2026-11-01) | kn-core integration; kn-sdk-rust unit |
+| C16 | `config-events.spec.ts › creating a collection publishes one kn.config event with ids only` | `kn-acceptance` `platform/` (not yet run) |
+| C16 | `config-events.spec.ts › adding a field publishes one kn.config event naming its collection` | `kn-acceptance` `platform/` (not yet run) |
+| C16 | `config-events.spec.ts › a refused config write publishes nothing` | `kn-acceptance` `platform/` (not yet run) |
 | C17 | `kn_nats::it::broadcast_recreates_after_nats_restart_and_reloads`, `kn_nats::it::consumer_sequence_skip_delivers_reloaded` | kn-sdk-rust integration |
-| C18 | `kn_nats::it::handler_error_naks`, `kn_nats::it::handler_timeout_naks_before_ack_wait`, `kn_nats::it::last_failed_delivery_dead_letters`, `kn_nats::it::new_durable_starts_at_new` | kn-sdk-rust integration |
-| C19 | `kn_nats::stale::tests::drops_older_seq_for_same_record` | kn-sdk-rust unit |
-| C20 | `kn_nats::consumer::tests::missing_tenant_header_is_discarded` | kn-sdk-rust unit |
+| C18 | `kn_nats::it::handler_error_naks`, `kn_nats::it::handler_timeout_naks_before_ack_wait`, `kn_nats::it::last_failed_delivery_dead_letters`, `kn_nats::it::redelivered_last_delivery_dead_letters_once`, `kn_nats::it::new_durable_starts_at_new` (revised 2026-11-01) | kn-sdk-rust integration, with the first work consumer (Q11) |
+| C19 | `kn_nats::stale::tests::drops_older_seq_for_same_record`, `kn_nats::stale::tests::capacity_from_setting` (Q33) (revised 2026-11-01) | kn-sdk-rust unit |
+| C20 | `kn_nats::consumer::tests::missing_tenant_header_is_discarded`, `kn_nats::consumer::tests::platform_event_only_on_declared_pattern`, `kn_nats::consumer::tests::tenant_on_one_side_only_is_discarded`, `kn_nats::consumer::tests::tenancy_comes_from_stream_declaration` (revised 2026-11-01) | kn-sdk-rust unit |
 | C21 | `kn_outbox::it::inval_and_kv_messages_relay` | kn-sdk-rust integration |
-| C21 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` (new-stack only) | `kn-acceptance` `platform/` (not yet run) |
+| C21 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | `kn-acceptance` `platform/` (not yet run) |
 | C22 | `kn_outbox::metrics::tests::instruments_count`, `kn_nats::metrics::tests::consumer_instruments` | kn-sdk-rust unit |
 | C23 | `kn_nats::tests::connection_name_is_binary_name`; deploy template review (Q12) | kn-sdk-rust unit; reviewer bot |
-| C24 | `kn_outbox::it::schema_snapshot` (hold mode only: no lease columns used) | kn-sdk-rust integration |
-| C25 | `kn_outbox::it::tenant_tx_cannot_enqueue_for_other_tenant`, `kn_outbox::it::platform_enqueue_takes_explicit_tenant` | kn-sdk-rust integration |
-| C25 | `kn_core::migrate::it::package_apply_emits_config_changed` | kn-core integration |
+| C24 | `kn_outbox::it::schema_snapshot` (hold mode only: no lease columns) (revised 2026-11-01) | kn-sdk-rust integration |
+| C25 | `kn_outbox::it::tenant_tx_cannot_enqueue_for_other_tenant`, `kn_outbox::it::platform_enqueue_takes_explicit_scope` (revised 2026-11-01) | kn-sdk-rust integration |
+| C25 | `kn_core::migrate::it::package_apply_emits_one_config_event_per_tenant` (revised 2026-11-01) | kn-core integration |
 | C26 | `trybuild` `kn_outbox::ui::receipt_needs_commit`, `kn_outbox::tests::commit_refuses_foreign_pending` | kn-sdk-rust unit |
 | C26 | spec 03 `trybuild` `local_echo` refuses an uncommitted receipt | kn-core unit (spec 03) |
+| C27 | `kn_outbox::it::platform_event_has_no_tenant` (relayed with no `X-Tenant-Id` and `tenantId` `null`), `kn_outbox::it::tenant_tx_cannot_reach_platform_queue`, `kn_outbox::it::relay_drains_both_queues_per_partition`, `kn_outbox::it::pinned_role_has_no_outbox_privilege` (new 2026-11-01) | kn-sdk-rust integration |
+| C27 | `kn_core::schema::tests::catalog_follows_conventions` (outbox tables: tenant tables with `tenant_isolation`, platform tables with no policy); `kn_db::tests::check_catalog_accepts_only_declared_queue_tables` (Q29) (new 2026-11-01) | kn-core integration; kn-sdk-rust integration |
+| C27 | `core_events::it::platform_config_change_reaches_second_process` (`kn.config.<table>.changed`) (new 2026-11-01) | kn-core integration |
 
 The lost-event search assertion (`lost-event.spec.ts › the search index sees every committed
 create`, `SEARCH_CHECK=1`) maps to no rule of this slice; it runs on kn from `KN_PHASE=2` (Q18).
 
-Totals: 28 rules, 26 changes, 84 test-map rows (34 name a kn-acceptance draft: 32 in
-`acceptance-drafts/p1-05/`, one row for the existing p1-03 and p1-04 propagation drafts, one
-for a Phase 3 draft; 50 name an internal kn-sdk-rust or kn-core test or a review).
+Totals (revised 2026-11-01): 28 rules, 27 changes, 88 test-map rows (34 name a kn-acceptance
+draft: 32 in `acceptance-drafts/p1-05/`, one row for the existing p1-03 and p1-04 propagation
+drafts, one for a Phase 3 draft; 54 name an internal kn-sdk-rust or kn-core test or a review).
+None is `@contract` (Q32). The R16, R17 and C18 rows are built with the first work consumer
+(Q11).
 
 ## 7. Contracts touched
 
@@ -633,17 +830,26 @@ for a Phase 3 draft; 50 name an internal kn-sdk-rust or kn-core test or a review
   - No OpenAPI change and no new error code (C10 uses `INTERNAL_ERROR`).
 - NATS: streams `KELTA_RECORDS`, `KN_CONFIG`, `KN_INVAL` provisioned; subjects
   `kelta.record.changed.<tenantId>.<collectionName>`, `kn.config.<collection>.changed.<tenantId>`,
-  `kn.inval.<cache>.<key>`; headers `Nats-Msg-Id`, `X-Tenant-Id`, `Kelta-Outbox-Seq`,
-  `traceparent`, `tracestate`.
-- Database (kn-sdk-rust `kn-outbox/docs/schema.md`, linked from kn-core `docs/schema.md`): the
-  outbox migration (`outbox`, `outbox_dead`, `outbox_partition`, `event_dead_letter`); the
-  migrate step list gains `provision-streams` before `load-core-metadata-package`.
-- Rust API (rustdoc): `kn_outbox::{OutboxMessage, PartitionKey, PendingReceipt, OutboxReceipt,
-  enqueue, enqueue_platform, commit, commit_platform, Relay}`; `kn_nats::{Nats, PlatformEvent,
-  headers, StreamDecl, broadcast, work, StaleFilter, config::{ConfigRegistry, ConfigDelivery}}`;
-  `core_outbox::emit_record_changed`; `core_events::{ConfigChanged, emit_config_changed,
-  local_echo}` plus the re-exports (Q24); kn-db `TenantTx::id`, `PlatformTx::id` (Q19).
-- CLI: `kn-core outbox dead list|replay|discard`, `kn-core events dead list|replay|discard`.
+  `kn.config.<table>.changed` (platform events, revised 2026-11-01), `kn.inval.<cache>.<key>`;
+  headers `Nats-Msg-Id`, `X-Tenant-Id`, `Kelta-Outbox-Seq`, `traceparent`, `tracestate`.
+- Database (kn-sdk-rust `kn-outbox/docs/schema.md`, linked from kn-core `docs/schema.md`;
+  revised 2026-11-01): one kn-core migration with `outbox`, `outbox_dead` (tenant tables),
+  `platform_outbox`, `platform_outbox_dead`, `outbox_partition` (platform tables); the table
+  list and their tenancy go into kn-core `docs/schema.md`. `event_dead_letter` (platform
+  table) comes with the first work consumer (Q11). The migrate step list gains
+  `provision-streams` before `load-core-metadata-package`.
+- Rust API (rustdoc): `kn_outbox::{OutboxMessage, PartitionKey, EventScope, PendingReceipt,
+  OutboxReceipt, enqueue, enqueue_platform, commit, commit_platform, Relay, testing}`;
+  `kn_nats::{Nats, PlatformEvent, headers, StreamDecl, broadcast, work, StaleFilter,
+  config::{ConfigRegistry, ConfigDelivery}}`; `core_outbox::emit_record_changed`;
+  `core_events::{ConfigChanged, emit_config_changed, local_echo}` plus the re-exports (Q24);
+  kn-db `TenantTx::id`, `PlatformTx::id` (Q19), the `queue` module and its table list for
+  `check_catalog` (Q29) (revised 2026-11-01).
+- CLI: `kn-core outbox dead list|replay|discard` (both queues), `kn-core events dead
+  list|replay|discard` (with the work consumer), `kn-core streams sync` (Q33) (revised
+  2026-11-01).
+- Settings (revised 2026-11-01): `events.stale-filter.max-records` and the per-stream
+  `events.stream.<stream>.*` keys (Q33).
 - Bootstrap (spec 01): optional `NATS_CREDS_FILE` (Q12).
 
 ## 8. Docs to update
@@ -660,10 +866,15 @@ for a Phase 3 draft; 50 name an internal kn-sdk-rust or kn-core test or a review
 - `ROADMAP.md`: wake-up wording and crate list (Q25). Craig edits it after review.
 - `specs/p1/README.md`: the order and dependencies (Q1) and the repo column (Q17), after
   review; status cell now.
-- Spec 02 (Q19), spec 03 (Q20, Q24), spec 04 (Q22, Q23), spec 01 (Q12): one-line follow-ups
-  after review.
+- Spec 02 (Q19, and the queue-key exception of Q29), spec 03 (Q20, Q24, and Q28's platform
+  subject in place of the system-tenant id), spec 04 (Q22, Q23, and Q28 for platform and tier
+  values), spec 01 (Q12): one-line follow-ups after review (revised 2026-11-01).
+- Agent guide rule 4 wording, if Craig accepts Q27 (revised 2026-11-01).
+- `acceptance-drafts/p1-05/`: rewritten for this revision (Q32, C7, C27) (revised 2026-11-01).
 - `inventory/features.yaml` and `inventory/sources/nats-subjects.json`: Q15; the three rows
-  green when the drafts pass on both stacks.
+  green when this slice's tests pass on Kelta Next (revised 2026-11-01: none is `@contract`,
+  Q32). `core.events.subscription-infra` turns green for the work-consumer part with its first
+  user (Q11).
 - This status line.
 
 ## Appendix A — every NATS subject and stream today
