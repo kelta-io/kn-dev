@@ -1,80 +1,66 @@
 /**
  * P1.05 — shared environment and helpers for the drafts in this folder
- * (spec: kn-dev/specs/p1/05-outbox-events.md). Not a test file.
+ * (spec: kn-dev/specs/p1/05-outbox-events.md, reviewed 2026-11-01). Not a test file.
  *
  * Status: not yet run.
  *
- * The drafts drive writes over HTTP and read the resulting events from NATS JetStream, the way an
- * external consumer of the public streams would. They never publish to NATS.
+ * Kelta Next only: no case in this folder is `@contract`, and none runs on today's Kelta (spec
+ * Q32). The drafts drive writes over HTTP and read the resulting events straight from NATS
+ * JetStream with ordered consumers. The streams and subjects they read are internal (spec Q32):
+ * the drafts read them because they are what this slice delivers. They never publish to NATS and
+ * leave no durable consumer behind.
  *
  * Environment:
- *   API_BASE_URL        required. Base URL up to, not including, "/api", for tenant A. Through
- *                       the gateway that is "<gateway>/<tenant A slug>".
- *   API_TOKEN           required. Bearer token (access token or PAT) of a tenant A admin.
+ *   API_BASE_URL        Base URL up to, not including, "/api", for tenant A: "<edge>/<tenant A
+ *                       slug>". Every case that writes over HTTP needs it.
+ *   API_TOKEN           Bearer token (access token or PAT) of a tenant A admin. Needed with
+ *                       API_BASE_URL.
  *   SECOND_TOKEN        optional. Bearer token of a second tenant A admin (a different user).
  *                       The acting-user case skips without it.
  *   TENANT_B_BASE_URL   optional. Same as API_BASE_URL for a second tenant B; the cross-tenant
  *   TENANT_B_TOKEN      case skips without both. TENANT_B_TOKEN is a tenant B admin.
  *   NATS_URL            required. The stack's NATS server, e.g. "nats://nats:4222".
- *   NATS_USER           optional. NATS credentials, when the stack's NATS needs them.
+ *   NATS_CREDS_FILE     optional. A NATS credentials file, when the stack's NATS needs one
+ *                       (spec Q12).
+ *   NATS_USER           optional. Other NATS credentials, when the stack's NATS needs them.
  *   NATS_PASS
  *   NATS_TOKEN
- *   STACK               "today" (default) or "kn". "kn" runs the new-stack-only cases.
- *   SHOW_TODAY          optional. "1" runs the new-stack-only cases on today's stack as well,
- *                       so their expected failures show. Never set it in CI.
- *   KN_PHASE            optional. The highest kn phase the stack under test has built
- *                       (default 1). Cases for later-phase streams and the search check need it.
+ *   KN_PHASE            optional. The highest phase the stack under test has built (default 1).
+ *                       The later-phase streams and the search check need it.
+ *   KN_SLICES           optional. Comma-separated Phase 1 slices the stack has built, e.g.
+ *                       "01,02,05". A case that needs a slice not listed skips with "runs when …
+ *                       lands" (spec §6). Unset, or KN_PHASE 2 or later, means every Phase 1
+ *                       slice: the gate run, where nothing skips for this reason.
  *   READY_TIMEOUT_MS    optional. How long to wait for a new field or table to be usable
  *                       (default 30000).
  *   SETTLE_MS           optional. How long the event reader waits after the last message
  *                       before it stops (default 2000).
  *   EVENT_TIMEOUT_MS    optional. Upper bound for one event read (default 60000).
  *   LOAD_RECORDS        optional. Records created by the load cases (default 200).
- *   KILL_CMD            optional. Shell command that kills one writer process (a worker today,
- *   RECOVER_CMD         a kn-core process on kn), and the command that brings it back. The
- *                       writer-kill case skips without both.
+ *   KILL_CMD            optional. Shell command that kills one kn-core process (the all-in-one
+ *   RECOVER_CMD         `kn` process in that topology), and the command that brings it back.
+ *                       The writer-kill case skips without both.
  *   NATS_KILL_CMD       optional. Shell command that stops the NATS server without deleting its
  *   NATS_RECOVER_CMD    JetStream store, and the command that starts it again. The NATS-outage
  *                       case skips without both.
  *   RECOVER_TIMEOUT_MS  optional. How long to wait for the stack after a recover command
  *                       (default 180000).
  *   LARGE_EVENT         optional. "1" runs the oversized-record case.
+ *   LARGE_EVENT_BYTES   optional. The oversized body's length (default: just over the slim limit).
  *   SEARCH_CHECK        optional. "1" runs the search-index part of the lost-event check.
  */
 import { exec } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { expect, type APIRequestContext } from '@playwright/test';
-import { connect, DeliverPolicy, type JsMsg, type NatsConnection, type StreamInfo } from 'nats';
-
-export const STACK: 'today' | 'kn' = process.env.STACK === 'kn' ? 'kn' : 'today';
-export const SHOW_TODAY = process.env.SHOW_TODAY === '1';
-export const KN_PHASE = Number(process.env.KN_PHASE ?? '1');
-export const READY_TIMEOUT_MS = Number(process.env.READY_TIMEOUT_MS ?? '30000');
-export const SETTLE_MS = Number(process.env.SETTLE_MS ?? '2000');
-export const EVENT_TIMEOUT_MS = Number(process.env.EVENT_TIMEOUT_MS ?? '60000');
-export const LOAD_RECORDS = Number(process.env.LOAD_RECORDS ?? '200');
-export const RECOVER_TIMEOUT_MS = Number(process.env.RECOVER_TIMEOUT_MS ?? '180000');
-export const LARGE_EVENT = process.env.LARGE_EVENT === '1';
-export const SEARCH_CHECK = process.env.SEARCH_CHECK === '1';
-
-/** True when a new-stack-only case should run. */
-export const RUN_KN_ONLY = STACK === 'kn' || SHOW_TODAY;
-
-/** True when the stack under test serves something kn builds in `phase`. Today serves it all. */
-export function builtBy(phase: number): boolean {
-  return STACK === 'today' || KN_PHASE >= phase;
-}
-
-/** The record-change stream and subject prefix (spec R1, R13). */
-export const RECORDS_STREAM = 'KELTA_RECORDS';
-export const RECORD_SUBJECT_PREFIX = 'kelta.record.changed';
-
-/** The config stream on the new stack (spec C16). */
-export const KN_CONFIG_STREAM = 'KN_CONFIG';
-
-const NANOS_PER_MS = 1_000_000;
-export const HOUR_NS = 3_600_000 * NANOS_PER_MS;
-export const TWO_MINUTES_NS = 120_000 * NANOS_PER_MS;
+import {
+  connect,
+  credsAuthenticator,
+  DeliverPolicy,
+  type JsMsg,
+  type NatsConnection,
+  type StreamInfo,
+} from 'nats';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -93,18 +79,67 @@ function trimBase(value: string): string {
   return value.replace(/\/+$/, '');
 }
 
+export const KN_PHASE = Number(optional('KN_PHASE') ?? '1');
+export const READY_TIMEOUT_MS = Number(optional('READY_TIMEOUT_MS') ?? '30000');
+export const SETTLE_MS = Number(optional('SETTLE_MS') ?? '2000');
+export const EVENT_TIMEOUT_MS = Number(optional('EVENT_TIMEOUT_MS') ?? '60000');
+export const LOAD_RECORDS = Number(optional('LOAD_RECORDS') ?? '200');
+export const RECOVER_TIMEOUT_MS = Number(optional('RECOVER_TIMEOUT_MS') ?? '180000');
+export const LARGE_EVENT = optional('LARGE_EVENT') === '1';
+export const LARGE_EVENT_BYTES = optional('LARGE_EVENT_BYTES');
+export const SEARCH_CHECK = optional('SEARCH_CHECK') === '1';
+
+// ---------------------------------------------------------------------------------------------
+// What the stack has built
+// ---------------------------------------------------------------------------------------------
+
+/** True when the stack under test has built `phase` (KN_PHASE). */
+export function builtBy(phase: number): boolean {
+  return KN_PHASE >= phase;
+}
+
+/** "5" and "05" name the same slice; "9a" is "09a". */
+function sliceId(value: string): string {
+  const id = value.trim().toLowerCase();
+  return /^\d[a-z]?$/.test(id) ? `0${id}` : id;
+}
+
+const KN_SLICES = optional('KN_SLICES');
+const builtSlices: ReadonlySet<string> | null =
+  KN_SLICES === null ? null : new Set(KN_SLICES.split(',').map(sliceId).filter((id) => id !== ''));
+
+/**
+ * True when the stack has built every named Phase 1 slice. Unset KN_SLICES, or KN_PHASE 2 or
+ * later, means every Phase 1 slice.
+ */
+export function slicesBuilt(...slices: string[]): boolean {
+  if (builtBy(2) || builtSlices === null) {
+    return true;
+  }
+  return slices.every((slice) => builtSlices.has(sliceId(slice)));
+}
+
+/** The skip reason of a case the spec marks "runs when … lands" (spec §6). */
+export function runsWhen(...slices: string[]): string {
+  const verb = slices.length === 1 ? 'lands' : 'land';
+  return `runs when ${slices.join(' / ')} ${verb} (KN_SLICES=${KN_SLICES ?? ''})`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------------------------
 
 export interface Client {
   readonly label: string;
+  /** Empty when the variable is not set; `call` then refuses to run. */
   readonly base: string;
-  readonly token: string | null;
+  readonly token: string;
 }
 
-const apiBase = trimBase(required('API_BASE_URL'));
-export const tenantA: Client = { label: 'tenant A admin', base: apiBase, token: required('API_TOKEN') };
+const apiBase = trimBase(optional('API_BASE_URL') ?? '');
+
+/** Tenant A's admin. Every HTTP case needs API_BASE_URL and API_TOKEN. */
+export const tenantA: Client = { label: 'tenant A admin', base: apiBase, token: optional('API_TOKEN') ?? '' };
 
 const secondToken = optional('SECOND_TOKEN');
 export const secondUser: Client | null =
@@ -145,10 +180,13 @@ export async function call(
   path: string,
   body?: unknown,
 ): Promise<ApiResult> {
-  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
-  if (client.token !== null) {
-    headers.Authorization = `Bearer ${client.token}`;
+  if (client.base === '' || client.token === '') {
+    throw new Error(`${client.label}: API_BASE_URL and API_TOKEN are required (see README.md)`);
   }
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.api+json, application/json',
+    Authorization: `Bearer ${client.token}`,
+  };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/vnd.api+json';
   }
@@ -208,7 +246,7 @@ export function searchToken(): string {
   return `acc${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 }
 
-/** Tenant id of a non-platform admin: the one row its tenant list is narrowed to. */
+/** Tenant id of a tenant admin: the one row its tenant list is narrowed to. */
 export async function ownTenantId(request: APIRequestContext, client: Client): Promise<string> {
   const result = await call(request, client, 'GET', '/api/tenants');
   expect(result.status, JSON.stringify(result.body)).toBe(200);
@@ -230,6 +268,10 @@ export async function pool<T, R>(items: readonly T[], limit: number, fn: (item: 
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
   return results;
+}
+
+export function range(count: number): number[] {
+  return Array.from({ length: count }, (_, index) => index);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -356,13 +398,40 @@ export async function allRecordIds(request: APIRequestContext, client: Client, f
 }
 
 // ---------------------------------------------------------------------------------------------
+// Streams (spec §1 Streams contract)
+// ---------------------------------------------------------------------------------------------
+
+/** The record-change stream and subject prefix (internal, names kept; spec R1, R13, Q32). */
+export const RECORDS_STREAM = 'KELTA_RECORDS';
+export const RECORD_SUBJECT_PREFIX = 'kelta.record.changed';
+
+/** The config broadcast and cache-invalidation streams (spec C15, C16, C21). */
+export const CONFIG_STREAM = 'KN_CONFIG';
+export const INVAL_STREAM = 'KN_INVAL';
+
+const NANOS_PER_MS = 1_000_000;
+export const MINUTE_NS = 60_000 * NANOS_PER_MS;
+export const HOUR_NS = 60 * MINUTE_NS;
+export const TWO_MINUTES_NS = 2 * MINUTE_NS;
+
+/**
+ * The platform setting that holds a stream's max age or duplicate window (spec Streams, Q33):
+ * the stream name in lower case with "-" for "_".
+ */
+export function streamSetting(stream: string, key: 'max-age-ms' | 'duplicate-window-ms'): string {
+  return `events.stream.${stream.toLowerCase().replace(/_/g, '-')}.${key}`;
+}
+
+// ---------------------------------------------------------------------------------------------
 // NATS
 // ---------------------------------------------------------------------------------------------
 
 export async function natsConnect(): Promise<NatsConnection> {
+  const credsFile = optional('NATS_CREDS_FILE');
   return connect({
     servers: required('NATS_URL'),
     name: 'kn-acceptance-p1-05',
+    authenticator: credsFile !== null ? credsAuthenticator(readFileSync(credsFile)) : undefined,
     user: optional('NATS_USER') ?? undefined,
     pass: optional('NATS_PASS') ?? undefined,
     token: optional('NATS_TOKEN') ?? undefined,
@@ -407,7 +476,7 @@ export async function nextSeq(stream: string): Promise<number> {
   return withNats(async (nc) => {
     const info = await streamInfo(nc, stream);
     if (info === null) {
-      throw new Error(`stream ${stream} does not exist`);
+      throw new Error(`stream ${stream} does not exist (kn-core migrate provisions it)`);
     }
     return info.state.last_seq + 1;
   });
@@ -448,6 +517,8 @@ export function header(message: Captured, name: string): string | undefined {
 export interface CollectOptions {
   /** Stop as soon as this many messages arrived and SETTLE_MS passed without another one. */
   readonly expected?: number;
+  /** Stop as soon as this holds and `idleMs` passed without another message (replaces `expected`). */
+  readonly stopWhen?: (messages: readonly Captured[]) => boolean;
   readonly idleMs?: number;
   readonly timeoutMs?: number;
 }
@@ -455,7 +526,8 @@ export interface CollectOptions {
 /**
  * Reads every message of `stream` matching `filter` from `startSeq`, with an ordered consumer
  * (no durable state is left on the server). Stops after `idleMs` without a new message once
- * `expected` messages arrived (or at once when `expected` is not given), or at `timeoutMs`.
+ * `stopWhen` holds or `expected` messages arrived (at once when neither is given), or at
+ * `timeoutMs`.
  */
 export async function collect(
   stream: string,
@@ -477,7 +549,10 @@ export async function collect(
     const started = Date.now();
     let last = Date.now();
     const timer = setInterval(() => {
-      const enough = options.expected === undefined || out.length >= options.expected;
+      const enough =
+        options.stopWhen !== undefined
+          ? options.stopWhen(out)
+          : options.expected === undefined || out.length >= options.expected;
       if ((enough && Date.now() - last >= idleMs) || Date.now() - started >= timeoutMs) {
         messages.stop();
       }
@@ -515,15 +590,40 @@ export function dataOf(message: Captured, key: 'data' | 'previousData'): Record<
   return value;
 }
 
-/** The record events of one record, in stream order. */
+/** The events of one record, in stream order. */
 export function eventsFor(messages: readonly Captured[], recordId: string): Captured[] {
   return messages.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === recordId);
 }
 
+/**
+ * Waits for the event of a setup write (the first one whose payload names `recordId`) and
+ * returns the stream sequence after every message read so far. The outbox publishes after the
+ * commit (spec C1, C13), so a write's event can land after its HTTP response: a case that writes
+ * before it notes where its own reads start must wait for its setup's events first.
+ */
+export async function seqAfter(stream: string, filter: string, startSeq: number, recordId: string): Promise<number> {
+  const messages = await collect(stream, filter, startSeq, {
+    stopWhen: (out) => eventsFor(out, recordId).length > 0,
+    idleMs: 0,
+  });
+  expect(eventsFor(messages, recordId).length, `setup event of ${recordId} on ${filter}`).toBeGreaterThan(0);
+  return Math.max(...messages.map((message) => message.streamSeq)) + 1;
+}
+
+/** The payload's `changeType`, or "?" for a message without one. */
+export function changeTypeOf(message: Captured): string {
+  const payload = message.body.payload;
+  return isRecord(payload) ? String(payload.changeType) : '?';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Envelope (spec §1 Envelope contract, Headers contract)
+// ---------------------------------------------------------------------------------------------
+
 /** Envelope keys, in order (spec R3). */
 export const ENVELOPE_KEYS = ['eventId', 'eventType', 'tenantId', 'correlationId', 'userId', 'timestamp', 'payload'];
 
-/** Payload keys, in order, without `payloadOmitted` (spec R4). */
+/** Record-change payload keys, in order, without `payloadOmitted` (spec R4). */
 export const PAYLOAD_KEYS = [
   'collectionName',
   'recordId',
@@ -538,24 +638,39 @@ export const PAYLOAD_KEYS = [
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function sorted(keys: readonly string[]): string[] {
+/** RFC 3339 UTC with a `Z` and up to 9 fraction digits (spec Envelope contract). */
+export const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+
+export function sorted(keys: readonly string[]): string[] {
   return [...keys].sort();
 }
 
 /**
- * Checks what every record event must carry (spec R3, R4, R11, R27): the envelope and payload
- * keys, the subject's tenant and collection, and the de-duplication and tenant headers. Keys
- * are compared as sets; the key order is pinned on kn by the envelope golden unit test.
+ * Checks what every tenant event carries (spec Envelope and Headers contracts, C27): the
+ * envelope keys, the tenant in the body and in `X-Tenant-Id`, `Nats-Msg-Id` equal to the
+ * `eventId`, and a decimal `Kelta-Outbox-Seq`. Keys are compared as sets; the key order is
+ * pinned by kn-core's envelope golden.
+ */
+export function expectTenantEnvelope(message: Captured, tenantId: string): void {
+  expect(sorted(Object.keys(message.body))).toEqual(sorted(ENVELOPE_KEYS));
+  expect(String(message.body.eventId)).toMatch(UUID);
+  expect(message.body.tenantId, 'a tenant event names its tenant').toBe(tenantId);
+  const userId = message.body.userId;
+  expect(userId === null || UUID.test(String(userId)), `userId ${String(userId)} is a uuid or null (spec C7)`).toBe(true);
+  expect(String(message.body.timestamp)).toMatch(TIMESTAMP);
+  expect(header(message, 'Nats-Msg-Id')).toBe(message.body.eventId);
+  expect(header(message, 'X-Tenant-Id')).toBe(tenantId);
+  expect(header(message, 'Kelta-Outbox-Seq') ?? '', 'Kelta-Outbox-Seq present and decimal').toMatch(/^\d+$/);
+}
+
+/**
+ * Checks what every record event must carry (spec R3, R4, R11, R27): the tenant envelope, the
+ * subject's tenant and collection, and the payload keys.
  */
 export function expectRecordEvent(message: Captured, tenantId: string, collection: string): void {
   expect(message.subject).toBe(`${RECORD_SUBJECT_PREFIX}.${tenantId}.${collection}`);
-  expect(sorted(Object.keys(message.body))).toEqual(sorted(ENVELOPE_KEYS));
-  expect(String(message.body.eventId)).toMatch(UUID);
-  expect(message.body.tenantId).toBe(tenantId);
+  expectTenantEnvelope(message, tenantId);
   expect(['record.created', 'record.updated', 'record.deleted']).toContain(message.body.eventType);
-  expect(typeof message.body.timestamp).toBe('string');
-  expect(Number.isNaN(Date.parse(String(message.body.timestamp)))).toBe(false);
-  expect(String(message.body.timestamp)).toMatch(/Z$/);
   const payload = payloadOf(message);
   const omitted = payload.payloadOmitted === true;
   const expectedKeys = omitted ? PAYLOAD_KEYS.filter((key) => key !== 'data' && key !== 'previousData') : PAYLOAD_KEYS;
@@ -565,18 +680,6 @@ export function expectRecordEvent(message: Captured, tenantId: string, collectio
   }
   expect(payload.collectionName).toBe(collection);
   expect(['CREATED', 'UPDATED', 'DELETED']).toContain(payload.changeType);
-  expect(header(message, 'Nats-Msg-Id')).toBe(message.body.eventId);
-  expect(header(message, 'X-Tenant-Id')).toBe(tenantId);
-}
-
-/** The payload's `changeType`, or "?" for a message without one. */
-export function changeTypeOf(message: Captured): string {
-  const payload = message.body.payload;
-  return isRecord(payload) ? String(payload.changeType) : '?';
-}
-
-export function range(count: number): number[] {
-  return Array.from({ length: count }, (_, index) => index);
 }
 
 // ---------------------------------------------------------------------------------------------

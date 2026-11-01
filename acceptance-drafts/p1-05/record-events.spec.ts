@@ -1,21 +1,25 @@
 /**
- * P1.05 — record-change events as an external consumer sees them on KELTA_RECORDS
+ * P1.05 — record-change events on KELTA_RECORDS
  * (spec: kn-dev/specs/p1/05-outbox-events.md, R1–R11, R27, R28, C4, C7–C10).
  *
- * Status: not yet run.
+ * Status: not yet run. Kelta Next only; no case is `@contract` (spec Q32).
  *
  * Every case writes over HTTP, then reads the collection's subject from the stream sequence it
  * noted before the write. The fixture collection has a random name, so no other traffic shares
- * its subject. Environment: see support.ts.
+ * its subject. Every case writes records through the write pipeline, so the file runs when slice
+ * 08 lands. Environment: see support.ts.
  */
 import { expect, test } from '@playwright/test';
 import {
   type Captured,
   type Fixture,
+  type Resource,
   LARGE_EVENT,
+  LARGE_EVENT_BYTES,
   RECORDS_STREAM,
-  RUN_KN_ONLY,
+  RECORD_SUBJECT_PREFIX,
   UUID_V7,
+  call,
   changeTypeOf,
   collect,
   createFixture,
@@ -33,13 +37,16 @@ import {
   payloadOf,
   recordFilter,
   resourceOf,
+  runsWhen,
   secondUser,
+  seqAfter,
+  slicesBuilt,
   tenantA,
   tenantB,
   updateRecord,
-  call,
 } from './support';
 
+test.skip(!slicesBuilt('08'), runsWhen('08'));
 test.describe.configure({ mode: 'serial' });
 
 let fixture: Fixture | null = null;
@@ -67,6 +74,21 @@ async function eventsSince(start: number, expected: number): Promise<Captured[]>
   return collect(RECORDS_STREAM, recordFilter(fx().name), start, { expected });
 }
 
+/**
+ * Creates a setup record and waits for its CREATED event, which the outbox may publish after the
+ * HTTP response. Returns the record and the stream sequence where the case's own reads start.
+ */
+async function setupRecord(
+  request: Parameters<typeof createRecord>[0],
+  attributes: Record<string, unknown>,
+): Promise<{ record: Resource; start: number }> {
+  const before = await nextSeq(RECORDS_STREAM);
+  const created = await createRecord(request, tenantA, fx(), attributes);
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const record = resourceOf(created);
+  return { record, start: await seqAfter(RECORDS_STREAM, recordFilter(fx().name), before, record.id) };
+}
+
 test.describe('record-change events (kept behavior)', () => {
   test('create publishes one record.created event', async ({ request }) => {
     const start = await nextSeq(RECORDS_STREAM);
@@ -84,8 +106,8 @@ test.describe('record-change events (kept behavior)', () => {
     expect(payload.changeType).toBe('CREATED');
     expect(payload.previousData).toBeNull();
     expect(payload.changedFields).toEqual([]);
-    expect(payload.containsMaskedFields).toBe(false);
-    expect(payload.ownerScoped).toBe(false);
+    expect(payload.containsMaskedFields, 'no field of the fixture is masked').toBe(false);
+    expect(payload.ownerScoped, 'the fixture is not owner-scoped').toBe(false);
     const data = dataOf(event, 'data');
     expect(data.name).toBe('alpha');
     expect(data.note).toBe('n0');
@@ -93,8 +115,7 @@ test.describe('record-change events (kept behavior)', () => {
   });
 
   test('update publishes one record.updated event', async ({ request }) => {
-    const record = resourceOf(await createRecord(request, tenantA, fx(), { name: 'beta', note: 'n0', code: 'c-beta' }));
-    const start = await nextSeq(RECORDS_STREAM);
+    const { record, start } = await setupRecord(request, { name: 'beta', note: 'n0', code: 'c-beta' });
     const updated = await updateRecord(request, tenantA, fx(), record.id, { note: 'n1' });
     expect(updated.status, JSON.stringify(updated.body)).toBe(200);
 
@@ -119,8 +140,7 @@ test.describe('record-change events (kept behavior)', () => {
   });
 
   test('delete publishes one record.deleted event', async ({ request }) => {
-    const record = resourceOf(await createRecord(request, tenantA, fx(), { name: 'gamma', note: 'n0', code: 'c-gamma' }));
-    const start = await nextSeq(RECORDS_STREAM);
+    const { record, start } = await setupRecord(request, { name: 'gamma', note: 'n0', code: 'c-gamma' });
     const deleted = await deleteRecord(request, tenantA, fx(), record.id);
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(204);
 
@@ -138,8 +158,7 @@ test.describe('record-change events (kept behavior)', () => {
   });
 
   test('refused writes publish nothing', async ({ request }) => {
-    const record = resourceOf(await createRecord(request, tenantA, fx(), { name: 'delta', note: 'n0', code: 'c-delta' }));
-    const start = await nextSeq(RECORDS_STREAM);
+    const { record, start } = await setupRecord(request, { name: 'delta', note: 'n0', code: 'c-delta' });
     const unknownId = crypto.randomUUID();
 
     const missingRequired = await createRecord(request, tenantA, fx(), { name: 'no code' });
@@ -159,8 +178,7 @@ test.describe('record-change events (kept behavior)', () => {
   });
 
   test('sequential updates arrive in order', async ({ request }) => {
-    const record = resourceOf(await createRecord(request, tenantA, fx(), { name: 'epsilon', note: 'u00', code: 'c-epsilon' }));
-    const start = await nextSeq(RECORDS_STREAM);
+    const { record, start } = await setupRecord(request, { name: 'epsilon', note: 'u00', code: 'c-epsilon' });
     const notes = Array.from({ length: 10 }, (_, index) => `u${String(index + 1).padStart(2, '0')}`);
     for (const note of notes) {
       const result = await updateRecord(request, tenantA, fx(), record.id, { note });
@@ -174,11 +192,12 @@ test.describe('record-change events (kept behavior)', () => {
   test('an oversized record publishes a slim event', async ({ request }) => {
     test.skip(!LARGE_EVENT, 'needs LARGE_EVENT=1');
     test.setTimeout(180_000);
-    // The limit is the server's max_payload minus 64 KiB (spec R10); exceed it by 16 KiB.
+    // With events.max-payload-bytes at its default 0, the limit is the server's max_payload
+    // minus 65 536 bytes (spec R10, Q23); exceed it by 16 KiB.
     const nc = await natsConnect();
     const maxPayload = nc.info?.max_payload ?? 1_048_576;
     await nc.close();
-    const size = Number(process.env.LARGE_EVENT_BYTES ?? String(maxPayload - 65_536 + 16_384));
+    const size = Number(LARGE_EVENT_BYTES ?? String(maxPayload - 65_536 + 16_384));
 
     const start = await nextSeq(RECORDS_STREAM);
     const created = await createRecord(request, tenantA, fx(), {
@@ -215,24 +234,22 @@ test.describe('record-change events (kept behavior)', () => {
     const record = resourceOf(await createRecord(request, tenantA, fx(), { name: 'zeta', note: 'n0', code: 'c-zeta' }));
 
     const own = await eventsSince(start, 1);
-    expect(own.map((message) => message.subject)).toEqual([`kelta.record.changed.${tenantId}.${fx().name}`]);
-    const other = await collect(RECORDS_STREAM, `kelta.record.changed.${otherTenantId}.>`, start, {});
+    expect(own.map((message) => message.subject)).toEqual([`${RECORD_SUBJECT_PREFIX}.${tenantId}.${fx().name}`]);
+    const other = await collect(RECORDS_STREAM, `${RECORD_SUBJECT_PREFIX}.${otherTenantId}.>`, start, {});
     const leaked = other.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === record.id);
     expect(leaked).toEqual([]);
     expect(other.every((message) => message.body.tenantId === otherTenantId)).toBe(true);
   });
 });
 
-test.describe('record-change events (new stack only)', () => {
-  test.skip(!RUN_KN_ONLY, 'new-stack only; SHOW_TODAY=1 shows the expected failures on today');
-
+test.describe('record-change events (deliberate changes)', () => {
   test('userId is the acting user', async ({ request }) => {
     test.skip(secondUser === null, 'needs SECOND_TOKEN');
+    const start = await nextSeq(RECORDS_STREAM);
     const created = resourceOf(await createRecord(request, tenantA, fx(), { name: 'eta', note: 'n0', code: 'c-eta' }));
     const creator = created.attributes.createdBy;
     expect(typeof creator, 'createdBy is returned').toBe('string');
 
-    const start = await nextSeq(RECORDS_STREAM);
     const updated = await updateRecord(request, secondUser!, fx(), created.id, { note: 'by second user' });
     expect(updated.status, JSON.stringify(updated.body)).toBe(200);
     const editor = resourceOf(updated).attributes.updatedBy;
@@ -241,17 +258,18 @@ test.describe('record-change events (new stack only)', () => {
     const deleted = await deleteRecord(request, secondUser!, fx(), created.id);
     expect(deleted.status).toBe(204);
 
-    const messages = eventsFor(await eventsSince(start, 2), created.id);
-    expect(messages.map(changeTypeOf)).toEqual(['UPDATED', 'DELETED']);
-    expect(messages[0].body.userId, 'update event names the editor (spec C7)').toBe(editor);
-    expect(messages[1].body.userId, 'delete event names the deleting user (spec C7)').toBe(editor);
+    const messages = eventsFor(await eventsSince(start, 3), created.id);
+    expect(messages.map(changeTypeOf)).toEqual(['CREATED', 'UPDATED', 'DELETED']);
+    expect(messages[0].body.userId, 'create event names the creator (spec C7)').toBe(creator);
+    expect(messages[1].body.userId, 'update event names the editor, not the creator (spec C7)').toBe(editor);
+    expect(messages[2].body.userId, 'delete event names the deleting user (spec C7)').toBe(editor);
   });
 
   test('correlationId is set', async ({ request }) => {
     const start = await nextSeq(RECORDS_STREAM);
     const record = resourceOf(await createRecord(request, tenantA, fx(), { name: 'theta', note: 'n0', code: 'c-theta' }));
     const [event] = eventsFor(await eventsSince(start, 1), record.id);
-    expect(typeof event.body.correlationId).toBe('string');
+    expect(typeof event.body.correlationId, 'the writing request id (spec C8)').toBe('string');
     expect(String(event.body.correlationId).length).toBeGreaterThan(0);
   });
 
@@ -273,6 +291,7 @@ test.describe('record-change events (new stack only)', () => {
     expect(messages).toHaveLength(6);
     const seqs = messages.map((message) => header(message, 'Kelta-Outbox-Seq'));
     seqs.forEach((value) => expect(value ?? '', 'header present and decimal').toMatch(/^\d+$/));
+    // Compare values of one record only (spec Q2): nothing is promised across records.
     const numbers = seqs.map((value) => BigInt(value ?? '0'));
     for (let index = 1; index < numbers.length; index += 1) {
       expect(numbers[index] > numbers[index - 1], `seq ${numbers[index]} after ${numbers[index - 1]}`).toBe(true);
