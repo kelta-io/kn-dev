@@ -1077,7 +1077,8 @@ Where the build differs from the text above:
     - Every kn-acceptance suite of this slice (#12) is gated on `KN_SLICES` and waits for slices
       08, 09a and 10.
     - `KN_ASSERTION_PUBLIC_KEYS` joins compose and `kn` when `kn` pins kn-sdk-rust and kn-core
-      `v0.7.1`, after Craig merges the security PRs.
+      `v0.7.1`, after Craig merges the security PRs. (Done 2026-11-01 with slice 07's kn-dev PR:
+      `kn` on kn-core `v0.10.0` and kn-sdk-rust `v0.8.1`; compose sets a dev public key.)
 17. **Slice 08 wires:**
     - the record read check `core_authz::users::may_read` for `users` (C19);
     - `Actor::User` built from `Authenticator::signed_in` on every record route;

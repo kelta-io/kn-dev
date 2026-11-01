@@ -42,11 +42,13 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
         panic!("migrate: {}", e.lines().join("\n"));
     }
     let (url, nats_url) = (tdb.database().connect_url().expose().to_string(), nats.url());
+    let key = kn_service::assertion::testing::TestSigner::new().public_key_pem();
     let bootstrap = Bootstrap::from_vars([
         ("DATABASE_URL", url.as_str()),
         ("NATS_URL", nats_url.as_str()),
         ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
         ("KN_INTERNAL_TOKEN", "dev-internal-token-0123456789abcdef"),
+        ("KN_ASSERTION_PUBLIC_KEYS", key.as_str()),
     ])
     .unwrap();
     let mut process = Process::new(kn::BUILD).timings(Timings {

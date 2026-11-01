@@ -1,12 +1,20 @@
 # P1.07 — Collections, fields (basic types), relationships, DDL + reconcile, wizard API
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by the main Claude session under Craig's delegation
+> **Status:** 🔵 Building — the route mount remains (2026-11-01). Built and merged:
+> kelta-io/kn-sdk-rust#10 `v0.8.0` (the DDL session), kelta-io/kn-core#10 `v0.8.0` (everything
+> but the routes) and #12 (`_define` answers every error at once), kelta-io/kn-protocol#8,
+> kelta-io/kn-acceptance#14, and kn-dev (this spec's build PR: `kn` on kn-core `v0.10.0`, the
+> first release with both #12 and core-authz, and kn-sdk-rust `v0.8.1`). Remaining: mounting
+> `POST /api/collections/_define` and `GET /api/collections/{name}/schema` behind core-authz's
+> caller check, in their own security-path PR. §9 "As built" lists what differs from the text,
+> marked "(build 2026-11-01)".
+> Spec reviewed 2026-11-01 by the main Claude session under Craig's delegation
 > ("use your best judgement"): every §5 recommendation accepted as written, the product
 > decisions Q1–Q3 included. The spec 03 parts of Q5, Q6, Q8 and Q9 (effect and delete hooks,
 > the kernel `fields` attributes `immutable` and `columnName`, `UNIQUE (tenant_id, id)` on every
 > tenant table, `step` on the migrate report lines) are built by slice 03 and amended in spec 03
 > by its build PR. The spec 02 parts of Q4, Q7 and Q9 are built by this slice (spec 02 §9).
-> **Repos:** kn-core; kn-sdk-rust `kn-db` (the DDL session, Q4) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> **Repos:** kn-core; kn-sdk-rust `kn-db` (the DDL session, Q4) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of kn-dev orchestrator session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -558,3 +566,92 @@ kn-core core package: one setting definition, in spec 04's table form:
   `core.metadata.collection-wizard` turn green when built; `kelta_migrations` is noted as not
   ported (§4).
 - This status line, and the row in [`README.md`](README.md).
+
+## 9. As built (build 2026-11-01)
+
+What was built:
+
+- kn-sdk-rust #10 (`v0.8.0`): `TenantTx::ddl` and `DdlSession` (`schema()`, `apply(&DdlOp)`,
+  `catalog()`, `finish()`), `DbError::LockTimeout` and `DdlUnfinished`, `check_catalog` over a
+  schema list, convention 2 widened, the trybuild proof (spec 02 §9).
+- kn-core #10 (`v0.8.0`): migration `0006`, crate `core-storage`, the definition hooks,
+  `_define` and the schema read as functions, the `UserCollections` registry, the reconcile step,
+  the setting `metadata.ddl.lock-timeout-ms`. #12: `_define` reads the tenant's collections
+  before any write, so a taken name and a bad reference target are answered with the
+  document's other errors (C20; found by kn-acceptance).
+- kn-protocol #8: `openapi/core/collections.yaml`, the `collection-definition`,
+  `collection-schema` and `reconcile-report-line` schemas, seven error codes.
+- kn-acceptance #14: `api/tests/user-collection-storage.spec.ts` (`@contract`, R14, R16, R17;
+  `make contract-oracle` 64/64 twice on fresh stacks) and the Kelta Next suites, gated on
+  `KN_SLICES` (06, 07, 08, 09a, 10).
+- kn-dev: `kn` pinned to kn-core `v0.10.0` and kn-sdk-rust `v0.8.1`; `kn::steps()` now runs
+  `reconcile-collection-tables` after the package install. With core-authz in `v0.10.0`, `kn`
+  needs `KN_ASSERTION_PUBLIC_KEYS`: compose sets a dev public key until slice 10's edge derives
+  it.
+
+Remaining: the routes. `POST /api/collections/_define` and `GET /api/collections/{name}/schema`
+mount behind core-authz's `Authenticator` (and the `CUSTOMIZE_APPLICATION` check) in their own
+security-path PR on kn-core `v0.10.0` or later; until then they exist as `core_metadata::define::define`
+and `core_metadata::collection_schema::schema`. The router also maps the `SCHEMA_BUSY` answer's
+`Retry-After` and the C22 pointer (below).
+
+Where the build differs from the text above:
+
+1. **`DdlOp` has two more operations**, `AddSystemColumn` and `AddKey`: reconcile recreates a
+   missing system column or key (`pk_`, `tk_`, `fk_<t>_tenant`) one at a time instead of
+   recreating the table.
+2. **Hook API (spec 03's write pipeline).** `HookContext` gains `pipeline` (the nested writes of
+   the audit fields and of a deleted collection's fields) and `correlation_id`.
+   `DeleteGuard` gains `prepare`, run after every guard's `check` and before the row's delete:
+   the collection delete deletes its field rows there, through the pipeline, so each gets its
+   version and `ConfigChanged` (the composite key's `CASCADE` would remove them silently).
+   `WriteError` gains `Unavailable { code, detail, retry_after_secs }` (`503`), and `Conflict`
+   gains `meta` (C13's `meta.fields`).
+3. **Definition version** (item 10). `collection.definition_xact` (`xid8`, migration `0006`)
+   holds the last transaction that counted: a bump is `UPDATE … WHERE definition_xact IS
+   DISTINCT FROM pg_current_xact_id()`, and a create marks its own transaction, so `_define` and
+   a create with its audit fields stay at version 1.
+4. **The audit field rows are written by the platform actor `definitions`**
+   (`core_metadata::definitions::DEFINITIONS`), with `systemMaintained` true. Their
+   `createdBy` is therefore null, like every platform write. Their `indexed` is false: the
+   audit lookups have no key and no index (spec 03).
+5. **A collection delete's nested field deletes skip their column drops and their C11
+   confirmation**: the table drop follows in the same transaction, and C12 already confirmed.
+6. **Messages the spec left open:** a reference field without a target answers `A reference
+   field needs referenceTarget or referenceCollectionId` on `referenceTarget`; a target the
+   database refuses (no `UNIQUE (tenant_id, id)`, Q8) answers `Collection '<name>' cannot be a
+   reference target`; a field column over 63 bytes answers `Field name '<name>' is too long: its
+   column '<column>' exceeds 63 bytes`.
+7. **Pointers.** The pipeline names attributes (`displayFieldId`, `uniqueConstraint`); the
+   router turns them into pointers, so C22's `/data/relationships/displayFieldId` is the
+   route PR's. `_define` errors carry `fields/<i>/<key>` (document keys: `unique`, `default`,
+   `reference/collection`, `validation`, `typeConfig`) and the router prefixes
+   `/data/attributes/`.
+8. **`_define` checks in two passes before writing** (#12): `define::check` needs no database;
+   `stored_errors` reads the tenant's collections for a taken name and each reference target.
+   A field may reference the collection the document defines. The reserved route segments are
+   checked by the collection hook during the write (same code and pointer).
+9. **The reconcile step's lock timeout** is the platform value of
+   `metadata.ddl.lock-timeout-ms`, read through `core_settings::layers::job_registry` (migrate
+   has no settings registry).
+10. **Test locations.** The integration tests the test map names `core_storage::it::…`,
+    `core_storage::reconcile::it::…` and `core_metadata::define::it::all_or_nothing` live in
+    kn-core `collections::it` (only the core crate has the migrations and the hooks wired
+    together): `create_collection_then_record`, `failed_ddl_rolls_back_the_definition`,
+    `failed_definition_write_rolls_back_the_ddl`, `drop_table_in_delete_transaction`,
+    `only_the_writer_runs_ddl`, `user_table_passes_check_catalog`,
+    `version_increases_with_each_definition_write`, `reference_to_a_system_collection`,
+    `registry_loads_every_tenant_and_applies_deliveries`, `lock_timeout_answers_schema_busy`,
+    `concurrent_field_adds_serialize`, `reconcile_creates_missing_objects_and_is_idempotent`,
+    `reconcile_reports_orphans_and_keeps_them`, `reconcile_type_mismatch_fails_only_that_tenant`,
+    `reconcile_step_runs_in_migrate`, `all_or_nothing`, plus `definition_rules`,
+    `reference_attributes`, `deletes_that_destroy_data`, `audit_fields_refuse_api_writes`,
+    `unique_follows_the_flag` and `schema_lists_active_fields_in_order` for the §2/§3 rules the
+    HTTP drafts cover. `reserved_names_come_from_the_router` is kn-core
+    `wiring::tests` (the router is there); `core_metadata::collections::tests` has
+    `create_rules` and `reserved_name_is_refused`. C6's table-driven test is
+    `core_storage::naming::tests::column_name_is_snake_case_of_name` (the algorithm lives there);
+    `core_metadata::fields::tests::column_is_bounded_to_an_identifier` covers C8.
+    `object_names_are_bounded` is kn-db's (`names::bounded`).
+11. **No `step` schema existed** for migrate report lines in kn-protocol: the reconcile line has
+    its own schema, `reconcile-report-line.v1.schema.json`.
