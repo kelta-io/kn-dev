@@ -140,9 +140,10 @@ jobs:
   fails it, change detection included.
 - **Inputs:** `working-directory` (cargo workspace root, default `.`), `paths` (regex of changed
   paths that run the Rust jobs, default every path), `semver-checks` (libraries: compare with the
-  latest `v*` tag), `postgres` (database tests, below), `nats` (tests that need NATS with
-  JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw SQL and the
-  tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else).
+  latest `v*` tag), `run-ignored` (nextest's `--run-ignored` for the Tests step: `default`, or
+  `only` for a nightly caller, below), `postgres` (database tests, below), `nats` (tests that
+  need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
+  SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else).
 - **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
   semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`; no
   `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in Rust outside
@@ -157,6 +158,11 @@ jobs:
 - **`nats: true`** starts NATS 2.11 with JetStream on the node's Docker for the Tests step and
   exports `NATS_URL` (`nats://host:port`, no credentials). The container ends after 2 h even if
   the job dies.
+- **Nightly suites:** a slow or Docker-heavy suite is `#[ignore]`d, so pull requests skip it, and
+  a second caller, `.github/workflows/nightly.yml` (`schedule` and `workflow_dispatch`, job
+  `nightly`, `run-ignored: only`), runs every ignored test of the workspace on `main`. Its
+  `nightly / Quality Gate` is not a required check. kn-sdk-rust's runs the kn-outbox crash suite
+  (spec p1/05 C1–C3).
 - **Private crates:** the job token cannot read other private repos. A repo that depends on
   another `kn-*` repo holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
   repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
