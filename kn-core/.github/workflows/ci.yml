@@ -10,5 +10,5 @@ permissions:
 
 jobs:
   ci:
-    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@feature/p1-01-ci-template # TEMP: revert to @main before merge
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
     secrets: inherit
