@@ -1,6 +1,6 @@
 ---
 source: crates/kn-core/src/routes.rs
-assertion_line: 46
+assertion_line: 100
 expression: "lines.join(\"\\n\")"
 ---
 GET /actuator/health
@@ -8,3 +8,27 @@ GET /actuator/health/liveness
 GET /actuator/health/readiness
 GET /actuator/info
 GET /internal/settings/layers
+GET /internal/tenants
+GET /internal/tenants/{id}
+GET /internal/principals/{tenantId}/{userId}
+POST /internal/users/lookup
+POST /internal/users/{userId}/logins
+GET /{slug}/api/me/identity
+GET /{slug}/api/me/permissions
+GET /{slug}/api/admin/tenants
+POST /{slug}/api/admin/tenants
+GET /{slug}/api/admin/tenants/{id}
+PATCH /{slug}/api/admin/tenants/{id}
+GET /{slug}/api/admin/platform-admins
+POST /{slug}/api/admin/platform-admins
+DELETE /{slug}/api/admin/platform-admins/{id}
+GET /{slug}/api/me/settings
+GET /{slug}/api/me/settings/{key}
+GET /{slug}/api/admin/settings
+GET /{slug}/api/admin/settings/{key}
+PUT /{slug}/api/admin/settings/{key}/tenant
+DELETE /{slug}/api/admin/settings/{key}/tenant
+PUT /{slug}/api/admin/settings/{key}/tiers/{tier}
+DELETE /{slug}/api/admin/settings/{key}/tiers/{tier}
+PUT /{slug}/api/admin/settings/{key}/platform
+DELETE /{slug}/api/admin/settings/{key}/platform

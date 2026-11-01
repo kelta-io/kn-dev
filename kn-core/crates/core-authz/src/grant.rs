@@ -1,0 +1,465 @@
+//! The platform-admin grant (spec p1/06 C10, C23, C26; findings 7, 8, 9). The grant is platform
+//! data in `platform_admin`; no tenant confers it. An effective grant is one that is not revoked,
+//! whose user is `ACTIVE` in a routable tenant. `LAST_PLATFORM_ADMIN` refuses any write that
+//! would leave none: a revoke, a tenant leaving `ACTIVE`, a holder leaving `ACTIVE`. Each such
+//! writer first takes [`lock`] in its own transaction, so two of them cannot both pass.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::http::StatusCode;
+use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
+use core_metadata::Actor;
+use core_outbox::Emitter;
+use core_settings::TenantScopes;
+use core_tenancy::{PLATFORM_ADMINS, TenantRegistry, reads};
+use kn_db::{Db, DbError, PlatformTx, TenantId};
+use kn_nats::EventContext;
+use kn_outbox::{EventScope, PendingReceipt};
+use serde_json::{Value, json};
+use sqlx::{Executor, Postgres};
+use uuid::Uuid;
+
+use crate::error::ApiError;
+
+/// The error code of a write that would leave no effective grant.
+pub const LAST_PLATFORM_ADMIN: &str = "LAST_PLATFORM_ADMIN";
+/// Its detail.
+pub const LAST_PLATFORM_ADMIN_DETAIL: &str = "This would leave no platform admin";
+/// The error code of a second grant in effect for one user.
+pub const DUPLICATE: &str = "DUPLICATE";
+
+/// The label of the grant writes and counts.
+pub const GRANT_WRITE_TX: &str = "platform-admin-write";
+
+/// The transaction-scoped advisory lock every `LAST_PLATFORM_ADMIN` writer takes first (the key
+/// spells `kn_admin`).
+const LOCK_KEY: i64 = 0x6b6e_5f61_646d_696e;
+
+/// The grants not revoked whose tenant is `ACTIVE` (a read of the tenant list, X9).
+const GRANTS_OF_ACTIVE_TENANTS: &str = "SELECT pa.id, pa.grantee_tenant_id, pa.grantee_user_id \
+     FROM platform_admin pa JOIN tenant t ON t.id = pa.grantee_tenant_id \
+     WHERE pa.revoked_at IS NULL AND t.status = 'ACTIVE'";
+
+/// The `ACTIVE` users among `$2` in tenant `$1`.
+const ACTIVE_USERS: &str = "SELECT id FROM platform_user WHERE tenant_id = $1 AND id = ANY($2) AND status = 'ACTIVE'";
+
+/// Every grant not revoked.
+const LIST: &str = "SELECT id, grantee_tenant_id, grantee_user_id, \
+     (extract(epoch FROM created_at) * 1000000)::bigint FROM platform_admin WHERE revoked_at IS NULL \
+     ORDER BY created_at, id";
+
+/// The emails of `$2` in tenant `$1`.
+const EMAILS: &str = "SELECT id, email FROM platform_user WHERE tenant_id = $1 AND id = ANY($2)";
+
+/// The grantee, share-locked until the grant commits (C23 ordering with the holder stage).
+const GRANTEE: &str = "SELECT status, user_type FROM platform_user WHERE tenant_id = $1 AND id = $2 FOR SHARE";
+
+const INSERT: &str = "INSERT INTO platform_admin (id, grantee_tenant_id, grantee_user_id, created_by, updated_at) \
+     VALUES ($1, $2, $3, $4, now()) RETURNING (extract(epoch FROM created_at) * 1000000)::bigint";
+
+const FIND_IN_EFFECT: &str = "SELECT id FROM platform_admin \
+     WHERE grantee_tenant_id = $1 AND grantee_user_id = $2 AND revoked_at IS NULL";
+
+const REVOKE_TARGET: &str = "SELECT grantee_tenant_id, grantee_user_id FROM platform_admin \
+     WHERE id = $1 AND revoked_at IS NULL FOR UPDATE";
+
+const REVOKE: &str = "UPDATE platform_admin SET revoked_at = now(), revoked_by = $2, updated_at = now() WHERE id = $1";
+
+/// Takes the `LAST_PLATFORM_ADMIN` lock in the writing transaction (`conn` is its executor).
+pub async fn lock<'c>(conn: impl Executor<'c, Database = Postgres>) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(LOCK_KEY)
+        .execute(conn)
+        .await
+        .map(drop)
+}
+
+/// One grant in effect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grant {
+    /// The row.
+    pub id: Uuid,
+    /// The grantee's tenant.
+    pub tenant: TenantId,
+    /// The grantee.
+    pub user: Uuid,
+}
+
+/// The grant's reads and writes.
+#[derive(Clone)]
+pub struct Grants {
+    db: Db,
+    tenants: TenantRegistry,
+    emitter: Emitter,
+}
+
+impl std::fmt::Debug for Grants {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Grants").finish_non_exhaustive()
+    }
+}
+
+fn tenant_id(id: Uuid) -> Result<TenantId, ApiError> {
+    TenantId::from_uuid(id).map_err(|e| ApiError::internal(&e))
+}
+
+fn ts(micros: i64) -> String {
+    jiff::Timestamp::from_microsecond(micros)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_string()
+}
+
+/// The `platform-admins` resource document.
+fn grant_doc(id: Uuid, tenant: Uuid, user: Uuid, created: i64, extra: &[(&str, Value)]) -> Value {
+    let mut attributes = json!({
+        "granteeTenantId": tenant,
+        "granteeUserId": user,
+        "createdAt": ts(created),
+    });
+    if let Some(map) = attributes.as_object_mut() {
+        for (k, v) in extra {
+            map.insert((*k).to_owned(), v.clone());
+        }
+    }
+    json!({ "type": PLATFORM_ADMINS, "id": id, "attributes": attributes })
+}
+
+impl Grants {
+    /// Grants in `db`, grantee scopes from `tenants`, events through `emitter`.
+    pub fn new(db: Db, tenants: TenantRegistry, emitter: Emitter) -> Self {
+        Self { db, tenants, emitter }
+    }
+
+    /// Whether `user` of `tenant` holds a grant that is not revoked (a `PlatformTx` read).
+    pub async fn held(&self, tenant: TenantId, user: Uuid) -> Result<bool, DbError> {
+        crate::principal::grant_held(&self.db, tenant, user).await
+    }
+
+    /// The effective grants, without those `excluded` names. The caller holds [`lock`].
+    pub async fn effective(&self, excluded: impl Fn(&Grant) -> bool) -> Result<usize, ApiError> {
+        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(GRANTS_OF_ACTIVE_TENANTS).fetch_all(tx.conn()).await?;
+        tx.commit().await?;
+        let mut by_tenant: BTreeMap<TenantId, Vec<Uuid>> = BTreeMap::new();
+        for (id, tenant, user) in rows {
+            let grant = Grant {
+                id,
+                tenant: tenant_id(tenant)?,
+                user,
+            };
+            if !excluded(&grant) {
+                by_tenant.entry(grant.tenant).or_default().push(grant.user);
+            }
+        }
+        let mut count = 0;
+        for (tenant, users) in by_tenant {
+            let Some(scope) = self.tenants.scope(tenant).await.map_err(|e| ApiError::internal(&e))? else {
+                continue;
+            };
+            let mut tx = self.db.begin_tenant(&scope).await?;
+            let active: Vec<Uuid> = sqlx::query_scalar(ACTIVE_USERS)
+                .bind(tenant.as_uuid())
+                .bind(&users)
+                .fetch_all(tx.conn())
+                .await?;
+            tx.commit().await?;
+            count += active.len();
+        }
+        Ok(count)
+    }
+
+    /// `409 LAST_PLATFORM_ADMIN` when no effective grant would remain without `excluded`.
+    pub async fn ensure_one_remains(&self, excluded: impl Fn(&Grant) -> bool) -> Result<(), ApiError> {
+        if self.effective(excluded).await? == 0 {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                LAST_PLATFORM_ADMIN,
+                LAST_PLATFORM_ADMIN_DETAIL,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether `tenant` has a grantee with a grant not revoked.
+    pub async fn tenant_holds_grants(&self, tenant: TenantId) -> Result<bool, ApiError> {
+        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        let held: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM platform_admin WHERE grantee_tenant_id = $1 AND revoked_at IS NULL)",
+        )
+        .bind(tenant.as_uuid())
+        .fetch_one(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(held)
+    }
+
+    /// `GET /api/admin/platform-admins`: every grant not revoked, with the grantee's email (read
+    /// in its tenant's `TenantTx`) and the tenant's slug.
+    pub async fn list(&self) -> Result<Vec<Value>, ApiError> {
+        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        let rows: Vec<(Uuid, Uuid, Uuid, i64)> = sqlx::query_as(LIST).fetch_all(tx.conn()).await?;
+        tx.commit().await?;
+        let mut users: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+        for (_, tenant, user, _) in &rows {
+            users.entry(*tenant).or_default().insert(*user);
+        }
+        let mut emails: BTreeMap<(Uuid, Uuid), String> = BTreeMap::new();
+        for (tenant, ids) in users {
+            let id = tenant_id(tenant)?;
+            let Some(scope) = self.tenants.scope(id).await.map_err(|e| ApiError::internal(&e))? else {
+                continue;
+            };
+            let ids: Vec<Uuid> = ids.into_iter().collect();
+            let mut tx = self.db.begin_tenant(&scope).await?;
+            let found: Vec<(Uuid, String)> = sqlx::query_as(EMAILS)
+                .bind(tenant)
+                .bind(&ids)
+                .fetch_all(tx.conn())
+                .await?;
+            tx.commit().await?;
+            emails.extend(found.into_iter().map(|(user, email)| ((tenant, user), email)));
+        }
+        let mut docs = Vec::with_capacity(rows.len());
+        for (id, tenant, user, created) in rows {
+            let slug = self.tenants.get(tenant_id(tenant)?).map(|t| t.slug.clone());
+            docs.push(grant_doc(
+                id,
+                tenant,
+                user,
+                created,
+                &[("email", json!(emails.get(&(tenant, user)))), ("slug", json!(slug))],
+            ));
+        }
+        Ok(docs)
+    }
+
+    /// `POST /api/admin/platform-admins`: grants `user` of `tenant`, which must be an `ACTIVE`
+    /// `INTERNAL` user of a routable tenant (`400`); a second grant in effect is `409`
+    /// `DUPLICATE`. The grantee row stays share-locked until the grant commits (C23).
+    pub async fn grant(&self, actor: &Actor, tenant: Uuid, user: Uuid) -> Result<Value, ApiError> {
+        let bad_tenant = || {
+            ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "The grantee's tenant must be ACTIVE",
+                "/data/attributes/granteeTenantId",
+            )
+        };
+        let bad_user = || {
+            ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "The grantee must be an ACTIVE INTERNAL user of its tenant",
+                "/data/attributes/granteeUserId",
+            )
+        };
+        let id = TenantId::from_uuid(tenant).map_err(|_| bad_tenant())?;
+        let target = reads::tenant(&self.db, id).await?.ok_or_else(bad_tenant)?;
+        if !target.is_routable() {
+            return Err(bad_tenant());
+        }
+        let mut grantee_tx = self.db.begin_tenant(&target.scope()).await?;
+        let row: Option<(String, String)> = sqlx::query_as(GRANTEE)
+            .bind(tenant)
+            .bind(user)
+            .fetch_optional(grantee_tx.conn())
+            .await?;
+        if row
+            .as_ref()
+            .is_none_or(|(status, kind)| status != "ACTIVE" || kind != "INTERNAL")
+        {
+            grantee_tx.rollback().await?;
+            return Err(bad_user());
+        }
+        let grant_id = Uuid::now_v7();
+        let by = actor_user(actor);
+        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        let created: Result<i64, sqlx::Error> = sqlx::query_scalar(INSERT)
+            .bind(grant_id)
+            .bind(tenant)
+            .bind(user)
+            .bind(by)
+            .fetch_one(tx.conn())
+            .await;
+        let created = match created {
+            Ok(created) => created,
+            Err(e) if is_unique(&e) => {
+                tx.rollback().await?;
+                grantee_tx.rollback().await?;
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    DUPLICATE,
+                    "The user already holds the platform-admin grant",
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let pending = event(&self.emitter, &mut tx, actor, grant_id, ConfigChange::Created).await?;
+        self.emitter
+            .outbox()
+            .commit_platform(tx, vec![pending])
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        grantee_tx.commit().await?;
+        security(actor, "platform-admin.grant", tenant, Some(user));
+        Ok(grant_doc(grant_id, tenant, user, created, &[]))
+    }
+
+    /// `DELETE /api/admin/platform-admins/{id}`: sets `revoked_at` and `revoked_by` and keeps the
+    /// row (C26). A grant not in effect is `404`; the last effective grant is `409`.
+    pub async fn revoke(&self, actor: &Actor, id: Uuid) -> Result<(), ApiError> {
+        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        lock(tx.conn()).await?;
+        let target: Option<(Uuid, Uuid)> = sqlx::query_as(REVOKE_TARGET).bind(id).fetch_optional(tx.conn()).await?;
+        let Some((tenant, user)) = target else {
+            tx.rollback().await?;
+            return Err(ApiError::not_found(format!("Platform admin grant '{id}' not found")));
+        };
+        if let Err(e) = self.ensure_one_remains(|g| g.id == id).await {
+            tx.rollback().await?;
+            return Err(e);
+        }
+        sqlx::query(REVOKE)
+            .bind(id)
+            .bind(actor_user(actor))
+            .execute(tx.conn())
+            .await?;
+        let pending = event(&self.emitter, &mut tx, actor, id, ConfigChange::Updated).await?;
+        self.emitter
+            .outbox()
+            .commit_platform(tx, vec![pending])
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        security(actor, "platform-admin.revoke", tenant, Some(user));
+        Ok(())
+    }
+}
+
+/// A grant made by [`grant_platform_admin`].
+#[derive(Debug)]
+pub struct BootstrapGrant {
+    /// The grant in effect.
+    pub id: Uuid,
+    /// Its event, when this call made it; commit with it (`Outbox::commit_platform`).
+    pub pending: Vec<PendingReceipt>,
+}
+
+/// The grantee in a platform transaction: its tenant's status, its status and its type,
+/// share-locked until the transaction ends.
+const GRANTEE_IN_PLATFORM_TX: &str = "SELECT t.status, u.status, u.user_type FROM platform_user u \
+     JOIN tenant t ON t.id = u.tenant_id WHERE u.tenant_id = $1 AND u.id = $2 FOR SHARE OF u";
+
+/// The bootstrap grant of slice p1/09a and the recovery command (finding 7), in the caller's
+/// `PlatformTx`: the same transaction can have just provisioned the tenant and its first admin.
+/// The grantee must be an `ACTIVE` `INTERNAL` user of an `ACTIVE` tenant. A grant already in
+/// effect is answered as is, with no event; otherwise the row is written with no `grantedBy` (the
+/// platform writer `bootstrap`) and the platform event is enqueued in `tx`.
+pub async fn grant_platform_admin(
+    emitter: &Emitter,
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+    user: Uuid,
+) -> Result<BootstrapGrant, ApiError> {
+    let row: Option<(String, String, String)> = sqlx::query_as(GRANTEE_IN_PLATFORM_TX)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .fetch_optional(tx.conn())
+        .await?;
+    if row.as_ref().is_none_or(|(tenant_status, status, kind)| {
+        tenant_status != "ACTIVE" || status != "ACTIVE" || kind != "INTERNAL"
+    }) {
+        return Err(ApiError::invalid(
+            "The grantee must be an ACTIVE INTERNAL user of an ACTIVE tenant",
+        ));
+    }
+    let existing: Option<Uuid> = sqlx::query_scalar(FIND_IN_EFFECT)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .fetch_optional(tx.conn())
+        .await?;
+    if let Some(id) = existing {
+        return Ok(BootstrapGrant {
+            id,
+            pending: Vec::new(),
+        });
+    }
+    let actor = Actor::Platform("bootstrap");
+    let id = Uuid::now_v7();
+    let _created: i64 = sqlx::query_scalar(INSERT)
+        .bind(id)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .bind(None::<Uuid>)
+        .fetch_one(tx.conn())
+        .await?;
+    let pending = event(emitter, tx, &actor, id, ConfigChange::Created).await?;
+    security(&actor, "platform-admin.grant", tenant.as_uuid(), Some(user));
+    Ok(BootstrapGrant {
+        id,
+        pending: vec![pending],
+    })
+}
+
+/// The platform event `kn.config.platform-admins.changed`.
+async fn event(
+    emitter: &Emitter,
+    tx: &mut PlatformTx<'_>,
+    actor: &Actor,
+    id: Uuid,
+    change: ConfigChange,
+) -> Result<PendingReceipt, ApiError> {
+    let context = EventContext {
+        correlation_id: None,
+        user_id: actor_user(actor),
+    };
+    let changed = ConfigChanged {
+        collection: PLATFORM_ADMINS.to_owned(),
+        record_id: id,
+        change,
+        version: None,
+        changed_fields: Vec::new(),
+        parents: Default::default(),
+    };
+    emit_platform_config_changed(emitter, tx, EventScope::Platform, &context, changed)
+        .await
+        .map_err(|e| ApiError::internal(&e))
+}
+
+/// The user an actor names, for `created_by`, `revoked_by` and the event (never stamped into a
+/// tenant row).
+fn actor_user(actor: &Actor) -> Option<Uuid> {
+    match actor {
+        Actor::User { user_id, .. } | Actor::PlatformAdmin { user_id, .. } => Some(*user_id),
+        Actor::Platform(_) => None,
+    }
+}
+
+fn is_unique(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|e| e.code())
+        .is_some_and(|c| c == "23505")
+}
+
+/// One `security` line per platform action (C26): the actor, the action and the target; never an
+/// email or a token.
+pub fn security(actor: &Actor, action: &str, tenant: Uuid, user: Option<Uuid>) {
+    let (actor_tenant, actor_user) = match actor {
+        Actor::User { tenant_id, user_id } => (Some(tenant_id.as_uuid()), Some(*user_id)),
+        Actor::PlatformAdmin {
+            user_id,
+            home_tenant_id,
+        } => (Some(home_tenant_id.as_uuid()), Some(*user_id)),
+        Actor::Platform(_) => (None, None),
+    };
+    tracing::info!(
+        target: "security",
+        action,
+        actor_tenant_id = ?actor_tenant,
+        actor_user_id = ?actor_user,
+        actor_label = ?match actor { Actor::Platform(label) => Some(*label), _ => None },
+        tenant_id = %tenant,
+        user_id = ?user,
+        "platform action"
+    );
+}

@@ -28,6 +28,10 @@ fn valid_env(command: &mut Command, port: u16) -> &mut Command {
         .env("NATS_URL", "nats://127.0.0.1:1")
         .env("KELTA_ENCRYPTION_KEY", KEY)
         .env("KN_INTERNAL_TOKEN", "process-test-internal-token-0123456789")
+        .env(
+            "KN_ASSERTION_PUBLIC_KEYS",
+            kn_service::assertion::testing::TestSigner::new().public_key_pem(),
+        )
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
 }
@@ -116,7 +120,13 @@ fn bad_config_exits_78_names_every_variable_and_prints_no_value() {
         .unwrap();
     let stderr = String::from_utf8(stderr).unwrap();
     assert_eq!(status.code(), Some(78), "{stderr}");
-    for variable in ["DATABASE_URL", "NATS_URL", "KELTA_ENCRYPTION_KEY", "KN_LOOG"] {
+    for variable in [
+        "DATABASE_URL",
+        "NATS_URL",
+        "KELTA_ENCRYPTION_KEY",
+        "KN_ASSERTION_PUBLIC_KEYS",
+        "KN_LOOG",
+    ] {
         assert!(
             stderr
                 .lines()

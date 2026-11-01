@@ -66,7 +66,7 @@ async fn server_only_dropped_on_write_and_absent_on_read(pool: PgPoolOptions, co
 }
 
 /// R6: an API caller may not set a system-maintained field; the same value is accepted on
-/// update; a platform writer may set it.
+/// update; a trusted writer (a platform admin, a platform writer) may set it.
 #[sqlx::test(migrations = false)]
 async fn system_maintained_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
@@ -79,14 +79,14 @@ async fn system_maintained_rules(pool: PgPoolOptions, connect: PgConnectOptions)
         user_id: Uuid::now_v7(),
         home_tenant_id: f.tenant,
     };
-    let refused = f
-        .create(&admin, "tools", json!({"name": "a", "stamp": "x"}))
+    // Spec p1/06 Terms (trusted write): stage 4 binds `Actor::User` only.
+    let trusted = f
+        .create(&admin, "tools", json!({"name": "trusted", "stamp": "x"}))
         .await
-        .unwrap_err();
+        .unwrap();
     assert_eq!(
-        codes(&refused),
-        ["stamp:systemMaintained"],
-        "a platform admin is an API caller"
+        trusted.record["stamp"], "x",
+        "a platform admin writes as a trusted writer"
     );
     f.create(&f.user(), "tools", json!({"name": "a", "stamp": null}))
         .await

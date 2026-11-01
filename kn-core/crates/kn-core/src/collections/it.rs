@@ -126,7 +126,7 @@ impl Fixture {
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
-        let hooks = crate::wiring::hooks(&registry, &settings).unwrap();
+        let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter(&db).await);
         let loader = Loader::new(registry.clone(), emitter(&db).await);
         let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments));

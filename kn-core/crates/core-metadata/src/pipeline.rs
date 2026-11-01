@@ -41,7 +41,7 @@ use uuid::Uuid;
 use crate::actor::Actor;
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
-use crate::hooks::{EffectHook, HookContext, Hooks};
+use crate::hooks::{Access, EffectHook, HookContext, Hooks};
 use crate::messages::render;
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
@@ -182,6 +182,23 @@ impl Pipeline {
             emitter: &self.emitter,
             pipeline: self,
         }
+    }
+
+    /// Stage 1a: the collection's access hooks, in order; the first refusal answers.
+    async fn access(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        access: Access,
+        stored: Option<&Record>,
+        body: Option<&Record>,
+    ) -> Result<(), WriteError> {
+        for (_, hook) in &self.hooks.of(collection.name()).access {
+            let context = self.context(collection, request);
+            hook.check(context, tx, access, stored, body).await?;
+        }
+        Ok(())
     }
 
     /// Stages 1 to 5 shared by create and update: what remains of `body` to write.
@@ -365,6 +382,12 @@ impl Pipeline {
         body: Record,
         effects: &[&dyn EffectHook],
     ) -> Result<Written, WriteError> {
+        // 1, 1a.
+        if request.actor.is_api_caller() && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        self.access(tx, request, collection, Access::Create, None, Some(&body))
+            .await?;
         let mut body = self.screen(tx, request, collection, body, None)?;
         // 6.
         self.coerce_and_normalize(request, collection, None, &mut body)?;
@@ -450,6 +473,9 @@ impl Pipeline {
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        // 1a.
+        self.access(tx, request, collection, Access::Update, Some(&before), Some(&body))
+            .await?;
         let mut body = self.screen(tx, request, collection, body, Some(&before))?;
         // 6.
         self.coerce_and_normalize(request, collection, Some(&before), &mut body)?;
@@ -523,6 +549,9 @@ impl Pipeline {
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        // 1a.
+        self.access(tx, request, collection, Access::Delete, Some(&before), None)
+            .await?;
         let hooks = self.hooks.of(collection.name());
         for (_, guard) in &hooks.delete_guards {
             let context = self.context(collection, request);

@@ -3,19 +3,78 @@
 //! Every route the core service serves is added in [`routes`], through `kn_service::Routes`, so
 //! the snapshot below lists the full table a core listener serves (agent guide, rule 7). Accept
 //! a deliberate change with `cargo insta review`.
+//!
+//! The edge forwards a tenant's requests under its `/{slug}` prefix; each of those handlers
+//! verifies the request's `Kn-Assertion` against that slug first (spec p1/06 C22). The
+//! `/internal/**` routes are never forwarded: they check `KN_INTERNAL_TOKEN`.
 
+use axum::extract::FromRef;
+use core_authz::{AuthzState, InternalState};
+use core_settings::api::ApiState;
 use core_settings::internal::LayersState;
 use kn_service::{RouteEntry, Routes};
 
-/// The state core's handlers share.
-pub type CoreState = LayersState;
-
-fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
-    core_settings::internal::add(routes)
+/// The state core's handlers share: one part per route module.
+#[derive(Clone)]
+pub struct CoreState {
+    layers: LayersState,
+    settings: ApiState,
+    authz: AuthzState,
+    internal: InternalState,
 }
 
-/// The core service's routes: the internal settings layers endpoint (spec p1/04). Slice p1/06
-/// adds `/api/me` and mounts the settings API; slice p1/08 adds record CRUD.
+impl std::fmt::Debug for CoreState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoreState").finish_non_exhaustive()
+    }
+}
+
+impl CoreState {
+    /// The state of every core route.
+    pub fn new(layers: LayersState, settings: ApiState, authz: AuthzState, internal: InternalState) -> Self {
+        Self {
+            layers,
+            settings,
+            authz,
+            internal,
+        }
+    }
+}
+
+impl FromRef<CoreState> for LayersState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.layers.clone()
+    }
+}
+
+impl FromRef<CoreState> for ApiState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.settings.clone()
+    }
+}
+
+impl FromRef<CoreState> for AuthzState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.authz.clone()
+    }
+}
+
+impl FromRef<CoreState> for InternalState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.internal.clone()
+    }
+}
+
+fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
+    let routes = core_settings::internal::add(routes);
+    let routes = core_authz::internal::add(routes);
+    let routes = core_authz::api::add(routes);
+    core_settings::api::add(routes)
+}
+
+/// The core service's routes: the internal settings layers (spec p1/04) and tenancy reads (spec
+/// p1/06), `/api/me/**`, the platform tenant API and the settings API (spec p1/04, p1/06).
+/// Slice p1/08 adds record CRUD.
 pub fn routes(state: CoreState) -> Routes {
     table(Routes::new()).with_state(state)
 }
@@ -27,17 +86,12 @@ pub fn route_table() -> Vec<RouteEntry> {
 
 #[cfg(test)]
 mod tests {
-    use kn_service::{Process, Service, check_no_wildcard_under_api};
-
-    use super::*;
+    use kn_service::{Process, check_no_wildcard_under_api};
 
     fn listener_table() -> Vec<kn_service::RouteEntry> {
-        let source = kn_settings::testing::StaticLayers::new(kn_settings::Layers::default());
-        let settings = kn_settings::Settings::new(std::sync::Arc::new(source), kn_settings::Registry::default());
-        let state = CoreState::new(settings, kn_config::Secret::new("t".repeat(32)));
-        Process::new(crate::BUILD)
-            .service(Service::new(crate::SERVICE_NAME, routes(state)))
-            .route_table()
+        let mut table = Process::new(crate::BUILD).route_table();
+        table.extend(super::route_table());
+        table
     }
 
     #[test]

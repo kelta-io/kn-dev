@@ -277,11 +277,16 @@ mod tests {
     use crate::testing::{Running, bare_nats, migrate, migrated, nats};
 
     fn bootstrap() -> Bootstrap {
+        let key = kn_service::assertion::testing::TestSigner::new().public_key_pem();
         Bootstrap::from_vars([
-            ("DATABASE_URL", "postgres://kelta@db/kelta"),
-            ("NATS_URL", "nats://nats:4222"),
-            ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
-            ("KN_INTERNAL_TOKEN", crate::testing::INTERNAL_TOKEN),
+            ("DATABASE_URL", "postgres://kelta@db/kelta".to_owned()),
+            ("NATS_URL", "nats://nats:4222".to_owned()),
+            (
+                "KELTA_ENCRYPTION_KEY",
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_owned(),
+            ),
+            ("KN_INTERNAL_TOKEN", crate::testing::INTERNAL_TOKEN.to_owned()),
+            ("KN_ASSERTION_PUBLIC_KEYS", key),
         ])
         .unwrap()
     }

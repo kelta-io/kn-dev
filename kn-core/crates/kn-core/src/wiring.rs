@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use core_authz::Grants;
 use core_metadata::guards::SystemDefinitionGuard;
 use core_metadata::hooks::{Hooks, HooksBuilder, is_bindable};
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
@@ -24,12 +25,12 @@ pub fn platform_resources() -> Vec<PlatformResource> {
     resources
 }
 
-/// The first path segments under `/api/` of the core routes: no collection may take one
-/// (package check 2).
+/// The first path segments under a tenant's `/{slug}/api/` of the core routes: no collection may
+/// take one (package check 2).
 pub fn reserved_segments() -> Vec<String> {
     let segments: BTreeSet<String> = crate::routes::route_table()
         .iter()
-        .filter_map(|route| route.path.strip_prefix("/api/"))
+        .filter_map(|route| route.path.strip_prefix("/{slug}/api/"))
         .filter_map(|rest| rest.split('/').next())
         .filter(|segment| !segment.starts_with('{'))
         .map(str::to_owned)
@@ -60,10 +61,12 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
 
 /// Every hook binding of the core, in registration order: slice p1/03's guards, then slice
 /// p1/04's settings defaults and validators (C32), which read `settings`, then slice p1/06's
-/// `users` rules, then slice p1/07's collection and field rules (they read
+/// `users` access stages (permission, then grant holders, which read `grants`) and `users`
+/// rules, then slice p1/07's collection and field rules (they read
 /// `metadata.ddl.lock-timeout-ms` and the route segments).
-pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
+pub fn bind(builder: HooksBuilder, settings: &Settings, grants: &Grants) -> HooksBuilder {
     let builder = core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings);
+    let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
     core_metadata::definitions::bind(
         builder,
@@ -76,8 +79,8 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
 
 /// The core's hooks over `registry`: refused when a binding names neither a collection nor a
 /// declared platform resource (C21).
-pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings) -> Result<Hooks, Vec<String>> {
-    bind(Hooks::builder(), settings).build(&|name| is_bindable(registry, name))
+pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings, grants: &Grants) -> Result<Hooks, Vec<String>> {
+    bind(Hooks::builder(), settings, grants).build(&|name| is_bindable(registry, name))
 }
 
 #[cfg(test)]
@@ -143,17 +146,17 @@ mod tests {
     }
 
     /// C21: every binding, as startup registers it.
-    #[test]
-    fn bindings() {
-        let hooks = hooks(&registry().unwrap(), &settings()).unwrap();
+    #[tokio::test]
+    async fn bindings() {
+        let hooks = hooks(&registry().unwrap(), &settings(), &crate::testing::lazy_grants()).unwrap();
         insta::assert_snapshot!(hooks.bindings().join("\n"));
     }
 
     /// C21: a name that is neither a collection nor a platform resource refuses startup.
-    #[test]
-    fn startup_refuses_unknown_binding() {
+    #[tokio::test]
+    async fn startup_refuses_unknown_binding() {
         let registry = registry().unwrap();
-        let problems = match bind(Hooks::builder(), &settings())
+        let problems = match bind(Hooks::builder(), &settings(), &crate::testing::lazy_grants())
             .validator("groups", "typo", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
         {
@@ -167,8 +170,8 @@ mod tests {
     }
 
     /// C21: a declared platform resource is a valid binding name.
-    #[test]
-    fn binding_accepts_declared_platform_resource() {
+    #[tokio::test]
+    async fn binding_accepts_declared_platform_resource() {
         let resource = PlatformResource {
             name: "test-tiers".into(),
             table: "test_tier".into(),
@@ -181,7 +184,7 @@ mod tests {
         let mut resources = platform_resources();
         resources.push(resource);
         let registry = SystemCollectionRegistry::build(package, resources, &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
-        bind(Hooks::builder(), &settings())
+        bind(Hooks::builder(), &settings(), &crate::testing::lazy_grants())
             .validator("test-tiers", "tiers", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
             .unwrap();

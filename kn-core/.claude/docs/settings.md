@@ -43,8 +43,10 @@ Resolution is `user → profile → tenant → tier → platform → default` (k
 ## Writing
 
 `SettingsService::put(actor, request_id, key, &target, value)` runs checks 2, 3, 5, 6 and 7; the
-API (`core_settings::api`) runs 1 to 5 in order first (signed in, key visible, scope allowed,
-permission, tier exists), then reads the body.
+API (`core_settings::api`, under `/{slug}` on core's router) runs 1 to 5 in order first (signed
+in, key visible, scope allowed, permission, tier exists), then reads the body. Check 1 is the
+`PrincipalSource`: core-authz's `Authenticator` (the assertion, the tenant, the principal; spec
+p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
 
 - Value checks (`core_settings::value::check`): the size (`settings.value-max-bytes`, alone when
   it fails, code `maxBytes`), every failing schema keyword (codes `type`, `nullable`, `enum`,

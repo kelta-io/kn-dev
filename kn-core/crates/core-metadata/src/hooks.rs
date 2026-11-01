@@ -5,6 +5,9 @@
 //!
 //! Kinds, by pipeline stage (spec p1/03 → Write-pipeline contract):
 //!
+//! - **access** (stage 1a, create, update and delete, right after the read-only stage; spec
+//!   p1/06 Users contract, spec p1/08 access stage): may refuse the caller (`403`) before any
+//!   value is coerced or checked, so a refused caller learns nothing from a validation error.
 //! - **normalize** (stage 6, create and update, after coercion; spec p1/06 R12): rewrite the
 //!   written values into their stored form before anything checks them, e.g. a lower-cased email.
 //! - **defaults** (stage 6, create): fill absent values from data, e.g. slice p1/04's
@@ -47,6 +50,30 @@ pub struct HookContext<'a> {
     /// write implies through it, with their own hooks, versions and events (spec p1/07: a new
     /// user collection's audit fields, a deleted collection's fields).
     pub pipeline: &'a Pipeline,
+}
+
+/// What a write does, for an [`AccessHook`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// A create.
+    Create,
+    /// An update.
+    Update,
+    /// A delete.
+    Delete,
+}
+
+/// Stage 1a: may refuse the write before anything else reads its values.
+pub trait AccessHook: Send + Sync {
+    /// `stored` on update and delete; `body` (the values as sent) on create and update.
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
 }
 
 /// Stage 6, create and update: rewrites written values into their stored form.
@@ -135,6 +162,8 @@ pub trait DeleteEffect: Send + Sync {
 /// The hooks of one collection, in registration order.
 #[derive(Clone, Default)]
 pub struct CollectionHooks {
+    /// Stage 1a.
+    pub access: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 6, create and update.
     pub normalizers: Vec<(String, Arc<dyn NormalizeHook>)>,
     /// Stage 6.
@@ -176,6 +205,7 @@ impl Hooks {
             let mut add = |kind: &str, names: Vec<&String>| {
                 lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
             };
+            add("access", hooks.access.iter().map(|(n, _)| n).collect());
             add("normalize", hooks.normalizers.iter().map(|(n, _)| n).collect());
             add("defaults", hooks.defaults.iter().map(|(n, _)| n).collect());
             add("validator", hooks.validators.iter().map(|(n, _)| n).collect());
@@ -196,6 +226,13 @@ pub struct HooksBuilder {
 impl HooksBuilder {
     fn entry(&mut self, collection: &str) -> &mut CollectionHooks {
         self.hooks.by_collection.entry(collection.to_owned()).or_default()
+    }
+
+    /// Binds an access hook named `name` to `collection`.
+    #[must_use]
+    pub fn access(mut self, collection: &str, name: &str, hook: Arc<dyn AccessHook>) -> Self {
+        self.entry(collection).access.push((name.to_owned(), hook));
+        self
     }
 
     /// Binds a normalize hook named `name` to `collection`.

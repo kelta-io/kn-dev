@@ -8,14 +8,13 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::http::HeaderMap;
 use core_metadata::hooks::{HookContext, Hooks};
 use core_metadata::loader::Loader;
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, Pipeline, Request, WriteError};
 use core_model::SystemCollectionRegistry;
 use core_outbox::Emitter;
-use core_settings::api::{ApiState, PrincipalSource};
+use core_settings::api::{ApiState, PrincipalSource, Refusal, RequestHead};
 use core_settings::authz::{Principal, VIEW_SETUP};
 use core_settings::{SettingsFailure, SettingsService, Target};
 use futures::future::BoxFuture;
@@ -77,7 +76,7 @@ async fn emitter(db: &Db) -> Emitter {
 }
 
 async fn pipeline(db: &Db, registry: &Arc<SystemCollectionRegistry>, settings: &Settings) -> Pipeline {
-    let hooks = crate::wiring::hooks(registry, settings).unwrap();
+    let hooks = crate::wiring::hooks(registry, settings, &crate::testing::grants_on(db)).unwrap();
     Pipeline::new(registry.clone(), Arc::new(hooks), emitter(db).await)
 }
 
@@ -744,7 +743,7 @@ async fn fill(hooks: &Hooks, context: HookContext<'_>, tx: &mut Tx<'_, '_>, reco
 async fn tenant_and_user_defaults_follow_settings(pool: PgPoolOptions, connect: PgConnectOptions) {
     let fixture = Fixture::new(pool, connect).await;
     let f = &fixture;
-    let hooks = crate::wiring::hooks(&f.registry, &f.settings).unwrap();
+    let hooks = crate::wiring::hooks(&f.registry, &f.settings, &crate::testing::grants_on(&f.db)).unwrap();
     let actor = Actor::Platform("provisioning");
 
     let edition = || async {
@@ -865,17 +864,29 @@ async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect:
     );
 }
 
-/// The callers of the API tests, named by the `x-test-caller` header.
+/// The callers of the API tests, named by the `x-test-caller` header. Core's own source (the
+/// assertion check, core-authz) has its tests in `crate::authz_it`.
 struct Callers(Vec<(&'static str, Principal)>);
 
 impl PrincipalSource for Callers {
-    fn principal<'a>(&'a self, headers: &'a HeaderMap) -> BoxFuture<'a, Option<Principal>> {
+    fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Principal, Refusal>> {
         Box::pin(async move {
-            let name = headers.get("x-test-caller")?.to_str().ok()?;
-            self.0.iter().find(|(n, _)| *n == name).map(|(_, p)| p.clone())
+            let name = head
+                .headers
+                .get("x-test-caller")
+                .and_then(|v| v.to_str().ok())
+                .ok_or(Refusal::Unauthorized)?;
+            self.0
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, p)| p.clone())
+                .ok_or(Refusal::Unauthorized)
         })
     }
 }
+
+/// The tenant prefix the edge forwards under; [`Callers`] does not read it.
+const SLUG_PREFIX: &str = "/test-tenant";
 
 fn principal(tenant: &TenantScope, permissions: &[&str], platform_admin: bool, portal: bool) -> Principal {
     Principal {
@@ -932,7 +943,7 @@ impl Api {
         caller: Option<&str>,
         body: Option<String>,
     ) -> (StatusCode, Value) {
-        let mut request = self.http.request(method, format!("{}{path}", self.base));
+        let mut request = self.http.request(method, format!("{}{SLUG_PREFIX}{path}", self.base));
         if let Some(caller) = caller {
             request = request.header("x-test-caller", caller);
         }

@@ -47,10 +47,12 @@ impl Actor {
         }
     }
 
-    /// An API caller: read-only collections, server-only and system-maintained fields and the
-    /// system-definition guards apply to it (R4–R6, C23). A platform writer may write them.
+    /// An API caller (spec p1/06 Terms, Q2): read-only collections, server-only and
+    /// system-maintained fields and the system-definition guards apply to it (R4–R6, C23). A
+    /// trusted writer (`PlatformAdmin` on the platform tenant API, a platform writer) may write
+    /// them; every other stage still runs.
     pub fn is_api_caller(&self) -> bool {
-        matches!(self, Actor::User { .. } | Actor::PlatformAdmin { .. })
+        matches!(self, Actor::User { .. })
     }
 
     /// The history's `change_source`: `API` for a user, `IMPORT` for the converter, `SYSTEM`
@@ -96,6 +98,6 @@ mod tests {
             Actor::Platform(Actor::CONVERTER_LABEL).change_source(),
             ChangeSource::Import
         );
-        assert!(user.is_api_caller() && admin.is_api_caller() && !Actor::MIGRATE.is_api_caller());
+        assert!(user.is_api_caller() && !admin.is_api_caller() && !Actor::MIGRATE.is_api_caller());
     }
 }

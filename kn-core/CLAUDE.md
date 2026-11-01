@@ -19,9 +19,10 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash | p1/03 |
 | `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
 | `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
-| `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/api/me/settings`, `/api/admin/settings`; mounted by slice p1/06), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
+| `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/{slug}/api/me/settings`, `/{slug}/api/admin/settings`; the caller from a `PrincipalSource`, core-authz's in `serve`), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
 | `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
 | `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents) | p1/06 |
+| `crates/core-authz` | **security path** (CODEOWNERS). `caller` (`Authenticator`: the `Kn-Assertion` check, the URL's tenant, the principal; the `PrincipalSource` of the settings API), `principal` (the principal read, the grant read), `grant` (`Grants`: grant, revoke, list, `LAST_PLATFORM_ADMIN`; `grant_platform_admin` for slice p1/09a), `users` (the `users` permission and grant-holder access stages), `api` (`/{slug}/api/me/**`, the platform tenant API), `internal` (`/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`) | p1/06 |
 | `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table; the `warn-tenants-on-edge-segments` migrate step) | p1/06 |
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collections/_define`), `collection_schema` (`GET /api/collections/{name}/schema`) | p1/07 |
@@ -53,8 +54,11 @@ each new crate stays small (Gate 0 build budget).
   Then the `outbox relay` critical background task runs. Shutdown drains NATS (`Messaging`),
   then closes the pool (`Storage`). The `settings load` startup task subscribes to `KN_CONFIG`,
   then loads the tenant registry and the settings registry; the `settings events` critical
-  background task applies config events (the `tenants` handler first) and the backstop reload. `/internal/settings/layers` answers callers that
-  present `KN_INTERNAL_TOKEN` (bootstrap).
+  background task applies config events (the `tenants` handler first) and the backstop reload. `/internal/**` answers callers that
+  present `KN_INTERNAL_TOKEN` (bootstrap). Every `/{slug}/…` route verifies the edge's
+  `Kn-Assertion` against `KN_ASSERTION_PUBLIC_KEYS` (bootstrap, audience `kn-core`) before it
+  reads anything (spec p1/06 C22). `service_on` builds the write pipeline with core's hooks, the
+  `Provisioner`, the `Grants` and the `Authenticator` once, and hands them to the routes.
 - `migrate` (`migrate::main()`) is the only schema and stream writer and reads only `DATABASE_*`
   and `NATS_*` (it reads the settings tables, when they exist, for its lock timeout and the
   stream values); `serve` never migrates, creates no stream and writes nothing at start (spec
@@ -119,8 +123,11 @@ each new crate stays small (Gate 0 build budget).
 
 Everything goes through `service()` in `src/lib.rs`, explicitly:
 
-- **Route:** add it in `routes::routes()` with `Routes::get/post/…`, then accept the new
-  `route_table` snapshot (`cargo insta review`). No catch-all under `/api`.
+- **Route:** add it in `routes::table()` with `Routes::get/post/…` (a module's `add<S>` whose
+  state is a part of `routes::CoreState`, reached with `FromRef`), then accept the new
+  `route_table` snapshot (`cargo insta review`). No catch-all under `/api`. A tenant's route sits
+  under `/{slug}/…` and verifies its caller first (`core_authz::Authenticator`); an internal
+  route checks `KN_INTERNAL_TOKEN` first.
 - **Startup task** (must succeed before ready; retried with backoff):
   `.startup_task(StartupTask::new("name", || async { … }))`.
 - **Background task** (starts once ready, gets a `CancellationToken`):
@@ -189,7 +196,13 @@ Deep dive: [`.claude/docs/tenancy.md`](.claude/docs/tenancy.md). Spec p1/06.
   `tenant-provision`, then `Outbox::commit_platform` with its `pending`. Nothing else writes a
   `tenant` row.
 - **A `users` rule** is a hook in `core_identity_data::users`, bound in `users::bind`, so every
-  write path keeps it. The permission and grant-holder stages are core-authz's (security path).
+  write path keeps it. The permission and grant-holder stages are core-authz's (security path):
+  pipeline stage 1a (`AccessHook`), right after the read-only stage.
+- **Who calls:** only from the verified assertion (`Authenticator::signed_in`); never from a
+  header. The platform-admin flag is re-read from `platform_admin` per request.
+- **A trusted write** (`Actor::PlatformAdmin`, `Actor::Platform`) skips the read-only and
+  system-maintained stages; every other stage runs. Build `Actor::User` and
+  `Actor::PlatformAdmin` only from a verified assertion.
 
 ## User collections
 
@@ -232,7 +245,11 @@ history read both normally and under `predicate_only_tx`; a new statement joins 
 
 `kn-core`'s `tenancy::it` tests (spec p1/06 §6) provision tenants with a `Fixture` (settings
 loaded, the pipeline with core's hooks, a `Provisioner`) and check the registry, the internal
-reads, the `users` hooks and the sign-in reads.
+reads, the `users` hooks and the sign-in reads. `authz_it` (the security paths) provisions two
+tenants, grants the first one's admin, starts `testing::Running` and calls it over HTTP with
+assertions from `Running::signer` (`kn_service::assertion::testing::TestSigner`, the process's
+only key); the settings API tests prefix their paths with a slug their test `PrincipalSource`
+ignores. Hook-only unit tests take `testing::lazy_grants()` (a pool that never connects).
 
 `kn-core`'s `collections::it` tests (spec p1/07 §6) use the same pattern with one provisioned
 tenant: definition writes through the pipeline, the DDL they run, the definition version, the
@@ -252,7 +269,7 @@ filter.
 ## Dependencies
 
 `kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-service`, `kn-settings` and `kn-telemetry` come
-from the private `kn-sdk-rust` repo by git tag (`v0.8.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+from the private `kn-sdk-rust` repo by git tag (`v0.8.1`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

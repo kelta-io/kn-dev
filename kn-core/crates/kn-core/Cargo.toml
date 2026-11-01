@@ -15,7 +15,9 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+axum.workspace = true
 clap.workspace = true
+core-authz.workspace = true
 core-events.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
@@ -46,7 +48,7 @@ kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
-axum.workspace = true
+kn-service = { workspace = true, features = ["testing"] }
 tower.workspace = true
 reqwest.workspace = true
 tracing-subscriber.workspace = true

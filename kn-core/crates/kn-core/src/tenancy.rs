@@ -85,6 +85,9 @@ mod tests {
         table.extend(crate::routes::route_table());
         for route in &table {
             let first = route.path.trim_start_matches('/').split('/').next().unwrap_or("");
+            if first.starts_with('{') {
+                continue; // a tenant's `/{slug}/…` route
+            }
             assert!(segments.contains(first), "{} is not reserved", route.path);
         }
         assert!(

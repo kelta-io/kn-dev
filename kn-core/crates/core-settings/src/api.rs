@@ -1,14 +1,14 @@
 //! The settings read and write API (spec p1/04 → Read and write API contract; kn-protocol
-//! `openapi/core/settings.yaml`). The caller comes from a [`PrincipalSource`]: slice p1/06
-//! supplies it and mounts [`routes`] on core's router. Until then the routes are built and tested
-//! here but not served.
+//! `openapi/core/settings.yaml`). The caller comes from a [`PrincipalSource`] (core-authz's, spec
+//! p1/06). The routes sit under the edge's `/{slug}` prefix, which the assertion binds.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::extract::{FromRef, FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use core_metadata::{Actor, FieldError};
 use futures::future::BoxFuture;
@@ -26,10 +26,47 @@ pub const JSON_API: &str = "application/vnd.api+json";
 /// The request id header a caller may send; otherwise one is made.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
 
-/// Who is calling. Slice p1/06 implements it from the request's credentials.
+/// Who is calling. Core's implementation (core-authz, spec p1/06 → Caller identity contract)
+/// verifies the request's assertion and reads the principal.
 pub trait PrincipalSource: Send + Sync + 'static {
-    /// The signed-in caller of a request with `headers`; `None` when not signed in.
-    fn principal<'a>(&'a self, headers: &'a HeaderMap) -> BoxFuture<'a, Option<Principal>>;
+    /// The signed-in caller of a request, or why it is refused.
+    fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Principal, Refusal>>;
+}
+
+/// The parts of a request a [`PrincipalSource`] reads: the assertion binds the method and the
+/// path and query as the edge forwarded them (`/<slug>/api/…`).
+#[derive(Clone, Debug)]
+pub struct RequestHead {
+    /// The method.
+    pub method: Method,
+    /// The target, before any prefix is removed.
+    pub uri: Uri,
+    /// The headers.
+    pub headers: HeaderMap,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for RequestHead {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self {
+            method: parts.method.clone(),
+            uri: parts.uri.clone(),
+            headers: parts.headers.clone(),
+        })
+    }
+}
+
+/// Why a request has no caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// `401 UNAUTHORIZED`: no valid assertion, a `tid` of another tenant, no signed-in user, or a
+    /// user who is missing or not `ACTIVE`.
+    Unauthorized,
+    /// `404 TENANT_NOT_FOUND`: the URL's slug names no routable tenant.
+    TenantNotFound(String),
+    /// `503`: the caller could not be read (the cause is logged, never sent).
+    Unavailable(String),
 }
 
 /// The handlers' state.
@@ -46,20 +83,28 @@ impl ApiState {
     }
 }
 
-/// The settings routes.
+/// The settings routes on `routes` (core's router state gives an [`ApiState`]).
+pub fn add<S>(routes: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    ApiState: FromRef<S>,
+{
+    routes
+        .get("/{slug}/api/me/settings", list_me)
+        .get("/{slug}/api/me/settings/{key}", get_me)
+        .get("/{slug}/api/admin/settings", list_admin)
+        .get("/{slug}/api/admin/settings/{key}", get_admin)
+        .put("/{slug}/api/admin/settings/{key}/tenant", put_tenant)
+        .delete("/{slug}/api/admin/settings/{key}/tenant", delete_tenant)
+        .put("/{slug}/api/admin/settings/{key}/tiers/{tier}", put_tier)
+        .delete("/{slug}/api/admin/settings/{key}/tiers/{tier}", delete_tier)
+        .put("/{slug}/api/admin/settings/{key}/platform", put_platform)
+        .delete("/{slug}/api/admin/settings/{key}/platform", delete_platform)
+}
+
+/// The settings routes alone, with `state`.
 pub fn routes(state: ApiState) -> Routes {
-    Routes::<ApiState>::new()
-        .get("/api/me/settings", list_me)
-        .get("/api/me/settings/{key}", get_me)
-        .get("/api/admin/settings", list_admin)
-        .get("/api/admin/settings/{key}", get_admin)
-        .put("/api/admin/settings/{key}/tenant", put_tenant)
-        .delete("/api/admin/settings/{key}/tenant", delete_tenant)
-        .put("/api/admin/settings/{key}/tiers/{tier}", put_tier)
-        .delete("/api/admin/settings/{key}/tiers/{tier}", delete_tier)
-        .put("/api/admin/settings/{key}/platform", put_platform)
-        .delete("/api/admin/settings/{key}/platform", delete_platform)
-        .with_state(state)
+    add(Routes::<ApiState>::new()).with_state(state)
 }
 
 /// One JSON:API error.
@@ -91,6 +136,15 @@ impl ApiError {
             "UNAUTHORIZED",
             "Unauthorized",
             "Sign in first",
+        )
+    }
+
+    fn tenant_not_found(slug: &str) -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "TENANT_NOT_FOUND",
+            "Not Found",
+            format!("Tenant not found: {slug}"),
         )
     }
 
@@ -260,17 +314,25 @@ fn request_id(headers: &HeaderMap) -> String {
 }
 
 /// Check 1: signed in.
-async fn signed_in(state: &ApiState, headers: &HeaderMap) -> Result<Call, Errors> {
-    let request_id = request_id(headers);
-    match state.principals.principal(headers).await {
-        Some(principal) => Ok(Call { request_id, principal }),
-        None => Err(Errors(vec![ApiError::unauthorized()], request_id)),
+async fn signed_in(state: &ApiState, head: &RequestHead) -> Result<Call, Errors> {
+    let request_id = request_id(&head.headers);
+    match state.principals.principal(head).await {
+        Ok(principal) => Ok(Call { request_id, principal }),
+        Err(Refusal::Unauthorized) => Err(Errors(vec![ApiError::unauthorized()], request_id)),
+        Err(Refusal::TenantNotFound(slug)) => Err(Errors(vec![ApiError::tenant_not_found(&slug)], request_id)),
+        Err(Refusal::Unavailable(cause)) => {
+            tracing::error!(%cause, "read the caller");
+            Err(Errors(
+                vec![ApiError::unavailable("The caller could not be read")],
+                request_id,
+            ))
+        }
     }
 }
 
 /// `/api/admin/**`: never a portal user (R13).
-async fn admin(state: &ApiState, headers: &HeaderMap) -> Result<Call, Errors> {
-    let call = signed_in(state, headers).await?;
+async fn admin(state: &ApiState, head: &RequestHead) -> Result<Call, Errors> {
+    let call = signed_in(state, head).await?;
     if call.principal.portal {
         return Err(call.fail(ApiError::forbidden()));
     }
@@ -344,10 +406,10 @@ fn keys_filter(query: &HashMap<String, String>) -> Option<BTreeSet<String>> {
 
 async fn list_me(
     State(state): State<ApiState>,
-    headers: HeaderMap,
+    head: RequestHead,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, Errors> {
-    let call = signed_in(&state, &headers).await?;
+    let call = signed_in(&state, &head).await?;
     let view = tenant_view(&state, &call).await?;
     let keys = keys_filter(&query);
     let shape = Shape {
@@ -366,10 +428,10 @@ async fn list_me(
 
 async fn get_me(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path(key): Path<String>,
+    head: RequestHead,
+    Path((_, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    let call = signed_in(&state, &headers).await?;
+    let call = signed_in(&state, &head).await?;
     let view = tenant_view(&state, &call).await?;
     match view.definition(&key).filter(|d| authz::me_sees(d)) {
         Some(definition) => {
@@ -385,10 +447,10 @@ async fn get_me(
 
 async fn list_admin(
     State(state): State<ApiState>,
-    headers: HeaderMap,
+    head: RequestHead,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &headers).await?;
+    let call = admin(&state, &head).await?;
     if !call.principal.has(VIEW_SETUP) {
         return Err(call.fail(ApiError::forbidden()));
     }
@@ -427,10 +489,10 @@ async fn admin_read(state: &ApiState, call: &Call, key: &str) -> Result<Response
 
 async fn get_admin(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path(key): Path<String>,
+    head: RequestHead,
+    Path((_, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &headers).await?;
+    let call = admin(&state, &head).await?;
     if !call.principal.has(VIEW_SETUP) {
         return Err(call.fail(ApiError::forbidden()));
     }
@@ -440,12 +502,12 @@ async fn get_admin(
 /// Write checks 1 to 5, in order; then the body is read.
 async fn write_checks(
     state: &ApiState,
-    headers: &HeaderMap,
+    head: &RequestHead,
     key: &str,
     level: Level,
     tier: Option<&str>,
 ) -> Result<(Call, Target), Errors> {
-    let call = admin(state, headers).await?;
+    let call = admin(state, head).await?;
     let view = state.service.settings().platform();
     // 2. The key exists (and the caller may see it).
     let Some(definition) = view.definition(key).filter(|d| authz::admin_sees(&call.principal, d)) else {
@@ -505,13 +567,13 @@ fn body_value(body: &Bytes) -> Result<Value, String> {
 
 async fn put(
     state: ApiState,
-    headers: HeaderMap,
+    head: RequestHead,
     key: String,
     level: Level,
     tier: Option<String>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    let (call, target) = write_checks(&state, &headers, &key, level, tier.as_deref()).await?;
+    let (call, target) = write_checks(&state, &head, &key, level, tier.as_deref()).await?;
     let value = body_value(&body).map_err(|e| call.fail(ApiError::invalid_payload(e)))?;
     let actor = actor(&call.principal, &target);
     state
@@ -524,12 +586,12 @@ async fn put(
 
 async fn delete(
     state: ApiState,
-    headers: HeaderMap,
+    head: RequestHead,
     key: String,
     level: Level,
     tier: Option<String>,
 ) -> Result<Response, Errors> {
-    let (call, target) = write_checks(&state, &headers, &key, level, tier.as_deref()).await?;
+    let (call, target) = write_checks(&state, &head, &key, level, tier.as_deref()).await?;
     let actor = actor(&call.principal, &target);
     state
         .service
@@ -541,51 +603,51 @@ async fn delete(
 
 async fn put_tenant(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path(key): Path<String>,
+    head: RequestHead,
+    Path((_, key)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    put(state, headers, key, Level::Tenant, None, body).await
+    put(state, head, key, Level::Tenant, None, body).await
 }
 
 async fn delete_tenant(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path(key): Path<String>,
+    head: RequestHead,
+    Path((_, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    delete(state, headers, key, Level::Tenant, None).await
+    delete(state, head, key, Level::Tenant, None).await
 }
 
 async fn put_tier(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path((key, tier)): Path<(String, String)>,
+    head: RequestHead,
+    Path((_, key, tier)): Path<(String, String, String)>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    put(state, headers, key, Level::Tier, Some(tier), body).await
+    put(state, head, key, Level::Tier, Some(tier), body).await
 }
 
 async fn delete_tier(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path((key, tier)): Path<(String, String)>,
+    head: RequestHead,
+    Path((_, key, tier)): Path<(String, String, String)>,
 ) -> Result<Response, Errors> {
-    delete(state, headers, key, Level::Tier, Some(tier)).await
+    delete(state, head, key, Level::Tier, Some(tier)).await
 }
 
 async fn put_platform(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path(key): Path<String>,
+    head: RequestHead,
+    Path((_, key)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    put(state, headers, key, Level::Platform, None, body).await
+    put(state, head, key, Level::Platform, None, body).await
 }
 
 async fn delete_platform(
     State(state): State<ApiState>,
-    headers: HeaderMap,
-    Path(key): Path<String>,
+    head: RequestHead,
+    Path((_, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    delete(state, headers, key, Level::Platform, None).await
+    delete(state, head, key, Level::Platform, None).await
 }

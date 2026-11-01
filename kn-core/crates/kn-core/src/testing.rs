@@ -1,7 +1,15 @@
 //! Test support: migrated test databases and the core process on a loopback port.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
+
+use core_authz::Grants;
+use core_outbox::Emitter;
+use kn_outbox::Outbox;
+use kn_service::assertion::Verifier;
+use kn_service::assertion::testing::TestSigner;
+use uuid::Uuid;
 
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions};
@@ -69,11 +77,37 @@ pub(crate) fn sqlstate(error: &sqlx::Error) -> String {
         .unwrap_or_default()
 }
 
+/// The `users` access stages' grant reads on a pool that never connects (for tests that only
+/// build the hooks). Call it inside a tokio runtime.
+pub(crate) fn lazy_grants() -> Grants {
+    let database = match kn_config::DatabaseBootstrap::from_vars([("DATABASE_URL", "postgres://kn@127.0.0.1:9/kn")]) {
+        Ok(bootstrap) => bootstrap.database,
+        Err(e) => panic!("a lazy database: {e}"),
+    };
+    let db = match Db::connect(&database, DbOptions::default()) {
+        Ok(db) => db,
+        Err(e) => panic!("a lazy pool: {e}"),
+    };
+    grants_on(&db)
+}
+
+/// The grant reads and writes on `db`, with an outbox whose partitions are not loaded.
+pub(crate) fn grants_on(db: &Db) -> Grants {
+    Grants::new(
+        db.clone(),
+        core_tenancy::TenantRegistry::new(db.clone()),
+        Emitter::new(Outbox::new(), || None),
+    )
+}
+
 /// The core process (as `serve` wires it) on `db` and a loopback port, retrying startup quickly.
+/// It accepts the assertions of [`Running::signer`] (spec p1/06: tests before slice p1/10).
 pub(crate) struct Running {
     pub(crate) readiness: Readiness,
     /// The loopback address it listens on.
     pub(crate) addr: SocketAddr,
+    /// Signs the assertions it accepts.
+    pub(crate) signer: TestSigner,
     stop: SignalSender,
     task: JoinHandle<Exit>,
 }
@@ -108,16 +142,28 @@ impl Running {
             backoff_max: Duration::from_millis(200),
             ..Timings::default()
         };
-        let hash = core_hash();
-        let process = Process::new(crate::BUILD).timings(timings).service(crate::service_on(
-            db,
-            nats,
-            settings,
-            tenants,
-            kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
+        let signer = TestSigner::new();
+        let registry = match crate::wiring::registry() {
+            Ok(registry) => Arc::new(registry),
+            Err(problems) => panic!("the core registry: {problems:?}"),
+        };
+        let service = crate::service_on(
+            crate::Wiring {
+                db,
+                nats,
+                settings,
+                tenants,
+                registry,
+                verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
+                internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
+            },
             crate::schema::MIGRATE_COMMAND,
-            &hash,
-        ));
+        );
+        let service = match service {
+            Ok(service) => service,
+            Err(e) => panic!("wire the core service: {e}"),
+        };
+        let process = Process::new(crate::BUILD).timings(timings).service(service);
         let readiness = process.readiness();
         let listener = match TcpListener::bind("127.0.0.1:0").await {
             Ok(listener) => listener,
@@ -132,9 +178,22 @@ impl Running {
         Self {
             readiness,
             addr,
+            signer,
             stop,
             task,
         }
+    }
+
+    /// The `Kn-Assertion` of one request to `path_and_query` (`/<slug>/…`), for `tenant` and,
+    /// when signed in, `user`.
+    pub(crate) fn assertion(&self, tenant: Uuid, user: Option<Uuid>, method: &str, path_and_query: &str) -> String {
+        self.signer
+            .for_request(crate::AUDIENCE, tenant, user, method, path_and_query)
+    }
+
+    /// `http://<addr><path>`.
+    pub(crate) fn url(&self, path: &str) -> String {
+        format!("http://{}{path}", self.addr)
     }
 
     /// Waits up to 10 s for readiness.

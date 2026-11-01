@@ -1,0 +1,1082 @@
+//! Integration tests of slice p1/06's security paths (spec p1/06 §6) on the core process as
+//! `serve` wires it: the caller check (C22, C24), `/api/me` (R22–R28, C18), the platform tenant
+//! API and the grant (C2, C4, C10, C26), the `users` access stages (R15, C23) and the internal
+//! tenancy API. Callers sign with `kn_service::assertion::testing::TestSigner`.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use core_authz::grant::{LAST_PLATFORM_ADMIN, grant_platform_admin};
+use core_authz::users::{GRANT_HOLDER_DETAIL, INSUFFICIENT_DETAIL};
+use core_authz::{Grants, LAST_PLATFORM_ADMIN as LAST};
+use core_metadata::loader::Loader;
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, Pipeline, Request, WriteError};
+use core_model::SystemCollectionRegistry;
+use core_model::kernel::USERS;
+use core_outbox::Emitter;
+use core_settings::TenantScopes;
+use core_tenancy::provision::PROVISION_TX;
+use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
+use kn_db::testing::TestDatabase;
+use kn_db::{Db, TenantId, TenantScope};
+use kn_nats::testing::NatsServer;
+use kn_outbox::Outbox;
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tracing::field::{Field, Visit};
+use tracing_subscriber::Layer;
+use tracing_subscriber::layer::{Context, SubscriberExt as _};
+use uuid::Uuid;
+
+use crate::tenancy::CoreSegments;
+use crate::testing::INTERNAL_TOKEN as TOKEN;
+use crate::testing::{Running, migrated, nats};
+
+const PLATFORM: Actor = Actor::Platform("test");
+
+/// One provisioned tenant.
+#[derive(Clone, Debug)]
+struct T {
+    id: TenantId,
+    slug: &'static str,
+    admin: Uuid,
+}
+
+impl T {
+    fn uuid(&self) -> Uuid {
+        self.id.as_uuid()
+    }
+}
+
+/// Two tenants (`a`'s admin holds the only grant) and the core process serving them.
+struct Harness {
+    tdb: TestDatabase,
+    db: Db,
+    registry: Arc<SystemCollectionRegistry>,
+    pipeline: Pipeline,
+    grants: Grants,
+    emitter: Emitter,
+    a: T,
+    b: T,
+    running: Running,
+    http: reqwest::Client,
+    _server: NatsServer,
+}
+
+fn record(value: Value) -> Record {
+    match value {
+        Value::Object(map) => map.into_iter().collect(),
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn id_of(record: &Record) -> Uuid {
+    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+}
+
+async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &'static str) -> T {
+    let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
+    let new = NewTenant {
+        slug: slug.to_owned(),
+        name: format!("Tenant {slug}"),
+        edition: None,
+        admin_email: format!("admin@{slug}.example.com"),
+        admin_first_name: Some("Ada".into()),
+        admin_last_name: None,
+    };
+    let done = provisioner.provision(&mut tx, &PLATFORM, None, new).await.unwrap();
+    let id = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
+    emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+    T {
+        id,
+        slug,
+        admin: done.admin_user_id,
+    }
+}
+
+impl Harness {
+    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
+        settings.load().await.unwrap();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let emitter = Emitter::new(Outbox::connect(&db).await.unwrap(), || None);
+        let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
+        let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+        let loader = Loader::new(registry.clone(), emitter.clone());
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments));
+        let a = provision(&db, &provisioner, &emitter, "tenant-a").await;
+        let b = provision(&db, &provisioner, &emitter, "tenant-b").await;
+        let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
+        let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
+        emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+        let (server, nats) = nats().await;
+        let running = Running::start(db.clone(), nats).await;
+        running.wait_ready().await;
+        Self {
+            tdb,
+            db,
+            registry,
+            pipeline,
+            grants,
+            emitter,
+            a,
+            b,
+            running,
+            http: reqwest::Client::new(),
+            _server: server,
+        }
+    }
+
+    /// A signed request: the assertion names `tenant` and `user`, the URL `path`.
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        tenant: &T,
+        user: Option<Uuid>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let assertion = self.running.assertion(tenant.uuid(), user, method.as_str(), path);
+        let mut request = self
+            .http
+            .request(method, self.running.url(path))
+            .header(kn_service::assertion::HEADER, assertion);
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/vnd.api+json")
+                .body(body.to_string());
+        }
+        read(request.send().await.unwrap()).await
+    }
+
+    async fn get(&self, path: &str, tenant: &T, user: Uuid) -> (StatusCode, Value) {
+        self.call(Method::GET, path, tenant, Some(user), None).await
+    }
+
+    async fn internal(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = self.http.request(method, self.running.url(path));
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/json")
+                .body(body.to_string());
+        }
+        read(request.send().await.unwrap()).await
+    }
+
+    async fn scope(&self, tenant: &T) -> TenantScope {
+        TenantRegistry::new(self.db.clone())
+            .scope(tenant.id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn profile(&self, tenant: &T, name: &str) -> Uuid {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM profile WHERE tenant_id = $1 AND name = $2")
+            .bind(tenant.uuid())
+            .bind(name)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    async fn write_user(&self, tenant: &T, actor: &Actor, id: Option<Uuid>, body: Value) -> Result<Record, WriteError> {
+        let scope = self.scope(tenant).await;
+        let mut tx = self.db.begin_tenant(&scope).await.unwrap();
+        let request = Request {
+            actor,
+            correlation_id: None,
+        };
+        let users = self.registry.get(USERS).unwrap();
+        let written = match id {
+            None => {
+                self.pipeline
+                    .create(&mut Tx::Tenant(&mut tx), &request, users, record(body))
+                    .await
+            }
+            Some(id) => {
+                self.pipeline
+                    .update(&mut Tx::Tenant(&mut tx), &request, users, id, record(body))
+                    .await
+            }
+        };
+        match written {
+            Ok(written) => {
+                self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+                Ok(written.record)
+            }
+            Err(e) => {
+                tx.rollback().await.unwrap();
+                Err(e)
+            }
+        }
+    }
+
+    /// A user of `tenant` on the profile `profile`, made by a platform writer.
+    async fn user(&self, tenant: &T, email: &str, profile: &str) -> Uuid {
+        let profile = self.profile(tenant, profile).await;
+        let body = json!({"email": email, "firstName": "Test", "lastName": "User", "profileId": profile});
+        id_of(&self.write_user(tenant, &PLATFORM, None, body).await.unwrap())
+    }
+
+    async fn execute(&self, sql: &'static str, a: Uuid, b: Uuid) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(sql).bind(a).bind(b).execute(&mut admin).await.unwrap();
+    }
+}
+
+async fn read(response: reqwest::Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = response.bytes().await.unwrap();
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    };
+    (status, body)
+}
+
+fn code(body: &Value) -> &str {
+    body["errors"][0]["code"].as_str().unwrap_or_default()
+}
+
+fn detail(body: &Value) -> &str {
+    body["errors"][0]["detail"].as_str().unwrap_or_default()
+}
+
+fn me(tenant: &T, what: &str) -> String {
+    format!("/{}/api/me/{what}", tenant.slug)
+}
+
+fn admin_path(tenant: &T, rest: &str) -> String {
+    format!("/{}/api/admin/{rest}", tenant.slug)
+}
+
+fn forbidden_detail(error: &WriteError) -> &str {
+    match error {
+        WriteError::Forbidden(detail) => detail,
+        other => panic!("not a 403: {other:?}"),
+    }
+}
+
+// --- Caller identity (C22, C24) ---
+
+/// C22: no assertion is `401`, whatever identity headers a caller sends; a `tid` other than the
+/// URL's tenant is `401`; a `tid`-only assertion has no user; health needs no assertion.
+#[sqlx::test(migrations = false)]
+async fn the_caller_comes_only_from_the_assertion(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = me(&h.a, "identity");
+    let forged = h
+        .http
+        .get(h.running.url(&path))
+        .header("x-user-id", h.a.admin.to_string())
+        .header("x-tenant-id", h.a.uuid().to_string())
+        .header("x-user-profile-id", Uuid::now_v7().to_string())
+        .send()
+        .await
+        .unwrap();
+    let (status, body) = read(forged).await;
+    assert_eq!((status, code(&body)), (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"));
+
+    let (status, _) = h.call(Method::GET, &path, &h.b, Some(h.a.admin), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "tid of another tenant");
+    let (status, _) = h.call(Method::GET, &path, &h.a, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "no sub on a signed-in route");
+    // The assertion binds the method and the path: replayed on another route it fails.
+    let assertion = h
+        .running
+        .assertion(h.a.uuid(), Some(h.a.admin), "GET", &me(&h.a, "permissions"));
+    let replayed = h
+        .http
+        .get(h.running.url(&path))
+        .header(kn_service::assertion::HEADER, assertion)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replayed.status(), StatusCode::UNAUTHORIZED);
+
+    // A non-admin's forged headers do not make it a platform admin.
+    let forged_admin = h
+        .http
+        .get(h.running.url(&admin_path(&h.b, "tenants")))
+        .header(
+            kn_service::assertion::HEADER,
+            h.running
+                .assertion(h.b.uuid(), Some(h.b.admin), "GET", &admin_path(&h.b, "tenants")),
+        )
+        .header("x-user-id", h.a.admin.to_string())
+        .header("x-platform-admin", "true")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged_admin.status(), StatusCode::FORBIDDEN);
+
+    let health = h
+        .http
+        .get(h.running.url("/actuator/health/liveness"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+}
+
+/// C24: an unknown or suspended tenant is `404` `TENANT_NOT_FOUND` in core; a user who is missing
+/// or not `ACTIVE` is `401`.
+#[sqlx::test(migrations = false)]
+async fn core_checks_the_tenant_and_the_user(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let unknown = T {
+        id: h.b.id,
+        slug: "no-such-tenant",
+        admin: h.b.admin,
+    };
+    let (status, body) = h.get(&me(&unknown, "identity"), &unknown, unknown.admin).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "TENANT_NOT_FOUND"));
+    assert_eq!(detail(&body), "Tenant not found: no-such-tenant");
+
+    let (status, _) = h.get(&me(&h.b, "identity"), &h.b, Uuid::now_v7()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "unknown user");
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    assert_eq!(h.get(&me(&h.b, "identity"), &h.b, member).await.0, StatusCode::OK);
+    h.execute(
+        "UPDATE platform_user SET status = 'INACTIVE' WHERE tenant_id = $1 AND id = $2",
+        h.b.uuid(),
+        member,
+    )
+    .await;
+    assert_eq!(
+        h.get(&me(&h.b, "identity"), &h.b, member).await.0,
+        StatusCode::UNAUTHORIZED,
+        "inactive user"
+    );
+
+    let body = json!({"data": {"type": "tenants", "attributes": {"status": "SUSPENDED"}}});
+    let path = admin_path(&h.a, &format!("tenants/{}", h.b.uuid()));
+    let (status, _) = h.call(Method::PATCH, &path, &h.a, Some(h.a.admin), Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = h.get(&me(&h.b, "identity"), &h.b, h.b.admin).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "TENANT_NOT_FOUND"));
+}
+
+// --- /api/me (R22–R28, C18) ---
+
+/// R22, R23, R25, R28, C10: the caller's identity; every profile row, false ones included;
+/// `MANAGE_TENANTS` only from the grant. C18: read per request, with no event.
+#[sqlx::test(migrations = false)]
+async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.get(&me(&h.a, "identity"), &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["userId"], json!(h.a.admin));
+    assert_eq!(body["email"], json!("admin@tenant-a.example.com"));
+    assert_eq!(body["profileId"], json!(h.profile(&h.a, "System Administrator").await));
+    assert_eq!(body.as_object().unwrap().len(), 3);
+
+    let (_, body) = h.get(&me(&h.a, "permissions"), &h.a, h.a.admin).await;
+    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(true));
+    assert_eq!(body["systemPermissions"]["MANAGE_USERS"], json!(true));
+    assert_eq!(body["objectPermissions"], json!({}));
+    assert_eq!(body["fieldPermissions"], json!({}));
+    let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, h.b.admin).await;
+    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(false));
+
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
+    assert_eq!(body["systemPermissions"]["API_ACCESS"], json!(true));
+    assert_eq!(body["systemPermissions"]["MANAGE_USERS"], json!(false));
+    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(false));
+    // C18: a profile change shows on the next call.
+    let admin_profile = h.profile(&h.b, "System Administrator").await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+        .bind(admin_profile)
+        .bind(member)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
+    assert_eq!(body["systemPermissions"]["MANAGE_USERS"], json!(true));
+}
+
+/// C10 (finding 15): a profile row naming `MANAGE_TENANTS` never confers the grant.
+#[sqlx::test(migrations = false)]
+async fn profile_rows_never_confer_the_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let profile = h.profile(&h.b, "System Administrator").await;
+    h.execute(
+        "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, granted, updated_at) \
+         VALUES (gen_random_uuid(), $1, $2, 'MANAGE_TENANTS', true, now())",
+        h.b.uuid(),
+        profile,
+    )
+    .await;
+    let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, h.b.admin).await;
+    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(false));
+    assert_eq!(
+        h.get(&admin_path(&h.b, "tenants"), &h.b, h.b.admin).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let path = format!("/internal/principals/{}/{}", h.b.uuid(), h.b.admin);
+    let (status, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["platformAdmin"], json!(false));
+    assert!(
+        !body["systemPermissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MANAGE_TENANTS"))
+    );
+}
+
+// --- Platform tenant API (C2, C4, C5, C26, R5, R9–R11) ---
+
+/// R9, finding 13: only a platform admin, checked before the body is read.
+#[sqlx::test(migrations = false)]
+async fn the_platform_api_needs_the_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let own = format!("tenants/{}", h.b.uuid());
+    let grant = format!("platform-admins/{}", Uuid::now_v7());
+    for (method, rest, body) in [
+        (Method::GET, "tenants", None),
+        (Method::POST, "tenants", Some(json!("not a document"))),
+        (Method::GET, own.as_str(), None),
+        (
+            Method::PATCH,
+            own.as_str(),
+            Some(json!({"data": {"type": "tenants", "attributes": {"name": "Mine"}}})),
+        ),
+        (Method::GET, "platform-admins", None),
+        (
+            Method::POST,
+            "platform-admins",
+            Some(json!({"data": {"type": "platform-admins", "attributes": {
+                "granteeTenantId": h.b.uuid(), "granteeUserId": h.b.admin}}})),
+        ),
+        (Method::DELETE, grant.as_str(), None),
+    ] {
+        let path = admin_path(&h.b, rest);
+        let (status, body) = h.call(method.clone(), &path, &h.b, Some(h.b.admin), body).await;
+        assert_eq!(
+            (status, code(&body), detail(&body)),
+            (StatusCode::FORBIDDEN, "FORBIDDEN", "Platform admin required"),
+            "{method} {path}"
+        );
+    }
+}
+
+/// R5, R10, R11, C2, C4, C5, C11, C26: list, create, read, change and decommission a tenant.
+#[sqlx::test(migrations = false)]
+async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let call = |method: Method, rest: String, body: Option<Value>| {
+        let path = admin_path(&h.a, &rest);
+        let h = &h;
+        async move { h.call(method, &path, &h.a, Some(h.a.admin), body).await }
+    };
+    let (status, body) = call(Method::GET, "tenants".into(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let slugs: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["attributes"]["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(slugs, ["tenant-a", "tenant-b"]);
+    assert_eq!(body["meta"]["totalCount"], json!(2));
+    assert_eq!(body["meta"], body["metadata"]);
+    let (_, body) = call(
+        Method::GET,
+        "tenants?filter[slug][eq]=tenant-b&page[size]=500".into(),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["meta"]["pageSize"], json!(200));
+    assert_eq!(body["meta"]["requestedPageSize"], json!(500));
+
+    let create = json!({"data": {"type": "tenants", "attributes": {
+        "slug": " Tenant-C ", "name": "Tenant C", "adminEmail": "Admin@Tenant-C.example.com",
+        "status": "SUSPENDED", "parentTenantId": h.a.uuid()}}});
+    let (status, body) = call(Method::POST, "tenants".into(), Some(create.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attributes = &body["data"]["attributes"];
+    assert_eq!(attributes["slug"], json!("tenant-c"));
+    assert_eq!(attributes["status"], json!("ACTIVE"), "status is not on the allow-list");
+    assert_eq!(attributes["parentTenantId"], Value::Null);
+    let c = T {
+        id: TenantId::from_uuid(Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
+        slug: "tenant-c",
+        admin: Uuid::parse_str(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
+    };
+    // C11: the writing pod serves the new tenant at once (local echo).
+    assert_eq!(h.get(&me(&c, "identity"), &c, c.admin).await.0, StatusCode::OK);
+    let (status, body) = call(Method::POST, "tenants".into(), Some(create)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let reserved = json!({"data": {"type": "tenants", "attributes": {
+        "slug": "internal", "name": "Reserved", "adminEmail": "admin@reserved.example.com"}}});
+    let (status, body) = call(Method::POST, "tenants".into(), Some(reserved)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["errors"][0]["meta"]["constraint"], json!("reserved"));
+    let missing = json!({"data": {"type": "tenants", "attributes": {"slug": "tenant-d", "name": "D"}}});
+    let (status, body) = call(Method::POST, "tenants".into(), Some(missing)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/adminEmail")
+    );
+
+    let one = format!("tenants/{}", c.uuid());
+    let patch = |attributes: Value| Some(json!({"data": {"type": "tenants", "attributes": attributes}}));
+    let (status, body) = call(Method::GET, one.clone(), None).await;
+    assert_eq!(
+        (status, body["data"]["attributes"]["name"].clone()),
+        (StatusCode::OK, json!("Tenant C"))
+    );
+    let (status, body) = call(
+        Method::PATCH,
+        one.clone(),
+        patch(json!({"name": "Renamed", "slug": "tenant-c"})),
+    )
+    .await;
+    assert_eq!(
+        (status, body["data"]["attributes"]["name"].clone()),
+        (StatusCode::OK, json!("Renamed"))
+    );
+    let (status, body) = call(Method::PATCH, one.clone(), patch(json!({"slug": "tenant-z"}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["meta"]["constraint"], json!("immutable"));
+    // C26: the platform admin is never stamped into the target tenant.
+    let mut admin = h.tdb.admin().await;
+    let stamped: Option<Uuid> = sqlx::query_scalar("SELECT updated_by FROM tenant WHERE id = $1")
+        .bind(c.uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(stamped, None);
+
+    let (status, _) = call(Method::PATCH, one.clone(), patch(json!({"status": "SUSPENDED"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(h.get(&me(&c, "identity"), &c, c.admin).await.0, StatusCode::NOT_FOUND);
+    let (status, body) = call(Method::PATCH, one.clone(), patch(json!({"status": "PROVISIONING"}))).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "INVALID_STATUS_TRANSITION")
+    );
+    let (status, _) = call(Method::PATCH, one.clone(), patch(json!({"status": "ACTIVE"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(h.get(&me(&c, "identity"), &c, c.admin).await.0, StatusCode::OK);
+    let (status, _) = call(Method::PATCH, one.clone(), patch(json!({"status": "DECOMMISSIONED"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = call(Method::PATCH, one.clone(), patch(json!({"name": "Again"}))).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "INVALID_STATUS_TRANSITION")
+    );
+    let (status, _) = call(Method::DELETE, one, None).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    let (_, body) = call(Method::GET, "tenants?filter[status][eq]=DECOMMISSIONED".into(), None).await;
+    assert_eq!(body["meta"]["totalCount"], json!(1));
+}
+
+// --- The grant (C10, C23, C26; findings 7, 8, 9) ---
+
+/// C10, C26, findings 7 and 9: grant, list, duplicate, revoke (the row stays), and the last
+/// effective grant stays, whether by revoke or by suspending its tenant. A revoke stops the
+/// caller at once.
+#[sqlx::test(migrations = false)]
+async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let call = |method: Method, rest: String, body: Option<Value>| {
+        let path = admin_path(&h.a, &rest);
+        let h = &h;
+        async move { h.call(method, &path, &h.a, Some(h.a.admin), body).await }
+    };
+    let (status, body) = call(Method::GET, "platform-admins".into(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let first = body["data"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        body["data"][0]["attributes"]["email"],
+        json!("admin@tenant-a.example.com")
+    );
+    assert_eq!(body["data"][0]["attributes"]["slug"], json!("tenant-a"));
+
+    let (status, body) = call(Method::DELETE, format!("platform-admins/{first}"), None).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
+    let suspend = json!({"data": {"type": "tenants", "attributes": {"status": "SUSPENDED"}}});
+    let (status, body) = call(Method::PATCH, format!("tenants/{}", h.a.uuid()), Some(suspend)).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
+
+    let grant = |user: Uuid, tenant: Uuid| {
+        Some(json!({"data": {"type": "platform-admins", "attributes": {
+            "granteeTenantId": tenant, "granteeUserId": user}}}))
+    };
+    let (status, body) = call(
+        Method::POST,
+        "platform-admins".into(),
+        grant(Uuid::now_v7(), h.b.uuid()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "not a user: {body}");
+    let portal = h.user(&h.b, "portal@tenant-b.example.com", "Standard User").await;
+    h.execute(
+        "UPDATE platform_user SET user_type = 'PORTAL' WHERE tenant_id = $1 AND id = $2",
+        h.b.uuid(),
+        portal,
+    )
+    .await;
+    let (status, _) = call(Method::POST, "platform-admins".into(), grant(portal, h.b.uuid())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a portal user");
+    let (status, body) = call(Method::POST, "platform-admins".into(), grant(h.b.admin, h.b.uuid())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["type"], json!("platform-admins"));
+    let (status, body) = call(Method::POST, "platform-admins".into(), grant(h.b.admin, h.b.uuid())).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "DUPLICATE"));
+    let (_, body) = call(Method::GET, "platform-admins".into(), None).await;
+    assert_eq!(body["data"].as_array().unwrap().len(), 2);
+
+    let (status, _) = call(Method::DELETE, format!("platform-admins/{first}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let mut admin = h.tdb.admin().await;
+    let (revoked_at, revoked_by): (Option<i64>, Option<Uuid>) =
+        sqlx::query_as("SELECT extract(epoch FROM revoked_at)::bigint, revoked_by FROM platform_admin WHERE id = $1")
+            .bind(Uuid::parse_str(&first).unwrap())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert!(revoked_at.is_some(), "the row stays, revoked");
+    assert_eq!(revoked_by, Some(h.a.admin));
+    // The revoke stops the caller at once.
+    let (status, _) = call(Method::GET, "platform-admins".into(), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = h
+        .call(
+            Method::DELETE,
+            &admin_path(&h.b, &format!("platform-admins/{first}")),
+            &h.b,
+            Some(h.b.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "already revoked");
+}
+
+/// Finding 7: two concurrent revokes of the last two grants leave one effective grant.
+#[sqlx::test(migrations = false)]
+async fn concurrent_revokes_keep_one_effective_admin(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let mut admin = h.tdb.admin().await;
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM platform_admin WHERE revoked_at IS NULL ORDER BY id")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 2);
+    let (one, two) = tokio::join!(h.grants.revoke(&PLATFORM, ids[0]), h.grants.revoke(&PLATFORM, ids[1]));
+    let outcomes = [
+        one.map_err(|e| e.code().to_owned()),
+        two.map_err(|e| e.code().to_owned()),
+    ];
+    assert_eq!(outcomes.iter().filter(|o| o.is_ok()).count(), 1, "{outcomes:?}");
+    assert!(
+        outcomes
+            .iter()
+            .any(|o| o.as_ref().err().map(String::as_str) == Some(LAST_PLATFORM_ADMIN))
+    );
+    assert_eq!(h.grants.effective(|_| false).await.unwrap(), 1);
+}
+
+/// Finding 7: a users write that moves the last holder out of `ACTIVE` is refused.
+#[sqlx::test(migrations = false)]
+async fn deactivating_the_last_holder_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let platform_admin = Actor::PlatformAdmin {
+        user_id: h.a.admin,
+        home_tenant_id: h.a.id,
+    };
+    let inactive = json!({"status": "INACTIVE"});
+    match h
+        .write_user(&h.a, &platform_admin, Some(h.a.admin), inactive.clone())
+        .await
+    {
+        Err(WriteError::Conflict { code, .. }) => assert_eq!(code, LAST_PLATFORM_ADMIN),
+        other => panic!("not refused: {other:?}"),
+    }
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.write_user(&h.a, &platform_admin, Some(h.a.admin), inactive)
+        .await
+        .unwrap();
+    assert_eq!(h.grants.effective(|_| false).await.unwrap(), 1);
+}
+
+// --- The users access stages (R15, C23; findings 1, 11, 17) ---
+
+/// R15, findings 11 and 17: `Actor::User` needs `MANAGE_USERS` or `MODIFY_ALL_DATA` to create or
+/// update a user, before any value is checked; `PlatformAdmin` and `Platform` pass.
+#[sqlx::test(migrations = false)]
+async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let as_member = Actor::User {
+        tenant_id: h.b.id,
+        user_id: member,
+    };
+    let taken = json!({"email": "admin@tenant-b.example.com", "firstName": "Copy"});
+    let refused = h.write_user(&h.b, &as_member, None, taken).await.unwrap_err();
+    assert_eq!(forbidden_detail(&refused), INSUFFICIENT_DETAIL, "403, not 400 unique");
+    let refused = h
+        .write_user(&h.b, &as_member, Some(h.b.admin), json!({"firstName": "Eve"}))
+        .await
+        .unwrap_err();
+    assert_eq!(forbidden_detail(&refused), INSUFFICIENT_DETAIL);
+
+    let as_admin = Actor::User {
+        tenant_id: h.b.id,
+        user_id: h.b.admin,
+    };
+    let created = h
+        .write_user(&h.b, &as_admin, None, json!({"email": "new@tenant-b.example.com"}))
+        .await
+        .unwrap();
+    let platform_admin = Actor::PlatformAdmin {
+        user_id: h.a.admin,
+        home_tenant_id: h.a.id,
+    };
+    for actor in [platform_admin, PLATFORM] {
+        h.write_user(&h.b, &actor, Some(id_of(&created)), json!({"firstName": "Grace"}))
+            .await
+            .unwrap();
+    }
+}
+
+/// C23, finding 1: a principal field of a grant holder changes only by a platform admin; other
+/// fields by any users writer; a revoked grant no longer protects.
+#[sqlx::test(migrations = false)]
+async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let manager = h
+        .user(&h.b, "manager@tenant-b.example.com", "System Administrator")
+        .await;
+    let as_manager = Actor::User {
+        tenant_id: h.b.id,
+        user_id: manager,
+    };
+    for body in [
+        json!({"email": "moved@tenant-b.example.com"}),
+        json!({"username": "taken-over"}),
+        json!({"status": "INACTIVE"}),
+        json!({"profileId": h.profile(&h.b, "Standard User").await}),
+    ] {
+        let refused = h
+            .write_user(&h.b, &as_manager, Some(h.b.admin), body.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(forbidden_detail(&refused), GRANT_HOLDER_DETAIL, "{body}");
+    }
+    h.write_user(
+        &h.b,
+        &as_manager,
+        Some(h.b.admin),
+        json!({"firstName": "Kept", "email": " Admin@Tenant-B.example.com "}),
+    )
+    .await
+    .unwrap();
+    // A holder (Actor::User with the grant) may.
+    let as_holder = Actor::User {
+        tenant_id: h.b.id,
+        user_id: h.b.admin,
+    };
+    h.write_user(&h.b, &as_holder, Some(h.b.admin), json!({"username": "holder"}))
+        .await
+        .unwrap();
+    // Revoked: no longer protected.
+    let mut admin = h.tdb.admin().await;
+    let grant: Uuid =
+        sqlx::query_scalar("SELECT id FROM platform_admin WHERE grantee_user_id = $1 AND revoked_at IS NULL")
+            .bind(h.b.admin)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    h.grants.revoke(&PLATFORM, grant).await.unwrap();
+    h.write_user(
+        &h.b,
+        &as_manager,
+        Some(h.b.admin),
+        json!({"email": "moved@tenant-b.example.com"}),
+    )
+    .await
+    .unwrap();
+}
+
+/// C23: a grant waits for a users write holding the grantee's row, then sees what it wrote.
+#[sqlx::test(migrations = false)]
+async fn grant_and_holder_write_are_ordered_by_the_row_lock(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let scope = h.scope(&h.b).await;
+    let mut write = h.db.begin_tenant(&scope).await.unwrap();
+    sqlx::query("SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(write.conn())
+        .await
+        .unwrap();
+    let grants = h.grants.clone();
+    let (tenant, user) = (h.b.uuid(), h.b.admin);
+    let pending = tokio::spawn(async move { grants.grant(&PLATFORM, tenant, user).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!pending.is_finished(), "the grant waits for the row lock");
+    sqlx::query("UPDATE platform_user SET status = 'INACTIVE' WHERE tenant_id = $1 AND id = $2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(write.conn())
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+    let outcome = pending.await.unwrap();
+    assert_eq!(
+        outcome.unwrap_err().status(),
+        StatusCode::BAD_REQUEST,
+        "it read the committed row"
+    );
+}
+
+// --- Security log (C26, finding 9) ---
+
+/// The `action` of every `security` event.
+#[derive(Clone, Default)]
+struct Actions(Arc<Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> Layer<S> for Actions {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        struct Action(Option<String>, bool);
+        impl Visit for Action {
+            fn record_str(&mut self, field: &Field, value: &str) {
+                if field.name() == "action" {
+                    self.0 = Some(value.to_owned());
+                }
+                if value.contains('@') {
+                    self.1 = true;
+                }
+            }
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                let value = format!("{value:?}");
+                if field.name() == "action" {
+                    self.0 = Some(value.trim_matches('"').to_owned());
+                }
+                if value.contains('@') {
+                    self.1 = true;
+                }
+            }
+        }
+        if event.metadata().target() != "security" {
+            return;
+        }
+        let mut action = Action(None, false);
+        event.record(&mut action);
+        assert!(!action.1, "a security line holds no email");
+        if let Some(action) = action.0 {
+            self.0.lock().unwrap().push(action);
+        }
+    }
+}
+
+/// C26: a grant, a revoke, a tenant create and a status change each write one `security` line.
+#[sqlx::test(migrations = false)]
+async fn platform_actions_write_a_security_log_line(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let actions = Actions::default();
+    // `sqlx::test` runs on a current-thread runtime: the process's tasks run on this thread.
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(actions.clone()));
+    let h = Harness::new(pool, connect).await;
+    actions.0.lock().unwrap().clear();
+    let call = |method: Method, rest: String, body: Option<Value>| {
+        let path = admin_path(&h.a, &rest);
+        let h = &h;
+        async move { h.call(method, &path, &h.a, Some(h.a.admin), body).await }
+    };
+    let create = json!({"data": {"type": "tenants", "attributes": {
+        "slug": "tenant-c", "name": "C", "adminEmail": "admin@tenant-c.example.com"}}});
+    let (status, body) = call(Method::POST, "tenants".into(), Some(create)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let c = body["data"]["id"].as_str().unwrap().to_owned();
+    let suspend = json!({"data": {"type": "tenants", "attributes": {"status": "SUSPENDED"}}});
+    assert_eq!(
+        call(Method::PATCH, format!("tenants/{c}"), Some(suspend)).await.0,
+        StatusCode::OK
+    );
+    let grant = json!({"data": {"type": "platform-admins", "attributes": {
+        "granteeTenantId": h.b.uuid(), "granteeUserId": h.b.admin}}});
+    let (_, body) = call(Method::POST, "platform-admins".into(), Some(grant)).await;
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        call(Method::DELETE, format!("platform-admins/{id}"), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        *actions.0.lock().unwrap(),
+        [
+            "tenant.create",
+            "tenant.status.SUSPENDED",
+            "platform-admin.grant",
+            "platform-admin.revoke"
+        ]
+    );
+}
+
+// --- Internal tenancy API (C3, C20, C24, findings 13, 15, 18, 20) ---
+
+/// Finding 13: every internal route needs the internal token.
+#[sqlx::test(migrations = false)]
+async fn missing_or_wrong_internal_token_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let lookup = json!({"tenantId": h.a.uuid(), "login": "admin@tenant-a.example.com"});
+    let login = json!({"tenantId": h.a.uuid()});
+    let routes = [
+        (Method::GET, "/internal/tenants".to_owned(), None),
+        (Method::GET, format!("/internal/tenants/{}", h.a.uuid()), None),
+        (
+            Method::GET,
+            format!("/internal/principals/{}/{}", h.a.uuid(), h.a.admin),
+            None,
+        ),
+        (Method::POST, "/internal/users/lookup".to_owned(), Some(lookup)),
+        (
+            Method::POST,
+            format!("/internal/users/{}/logins", h.a.admin),
+            Some(login),
+        ),
+    ];
+    for (method, path, body) in &routes {
+        for token in [None, Some("wrong-token-0123456789abcdef0123456789")] {
+            let (status, _) = h.internal(method.clone(), path, token, body.clone()).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path} {token:?}");
+        }
+        let (status, _) = h.internal(method.clone(), path, Some(TOKEN), body.clone()).await;
+        assert!(status.is_success(), "{method} {path}: {status}");
+    }
+}
+
+/// C3, C20, C24, R19, R20: the internal reads answer the committed state; a tenant that is not
+/// routable has no principal and no sign-in.
+#[sqlx::test(migrations = false)]
+async fn internal_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.internal(Method::GET, "/internal/tenants", Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let slugs: Vec<&str> = body["tenants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(slugs, ["tenant-a", "tenant-b"]);
+    let (status, _) = h
+        .internal(
+            Method::GET,
+            &format!("/internal/tenants/{}", Uuid::now_v7()),
+            Some(TOKEN),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let principal = format!("/internal/principals/{}/{}", h.a.uuid(), h.a.admin);
+    let (status, body) = h.internal(Method::GET, &principal, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["platformAdmin"], json!(true));
+    assert_eq!(body["status"], json!("ACTIVE"));
+    assert!(
+        !body["systemPermissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MANAGE_TENANTS"))
+    );
+
+    let lookup = json!({"tenantId": h.b.uuid(), "login": " ADMIN@tenant-b.example.com "});
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            "/internal/users/lookup",
+            Some(TOKEN),
+            Some(lookup.clone()),
+        )
+        .await;
+    assert_eq!((status, body["userId"].clone()), (StatusCode::OK, json!(h.b.admin)));
+    let logins = format!("/internal/users/{}/logins", h.b.admin);
+    let login = json!({"tenantId": h.b.uuid()});
+    let (status, _) = h
+        .internal(Method::POST, &logins, Some(TOKEN), Some(login.clone()))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Suspend tenant b directly: the internal reads read the table, not a registry.
+    h.execute(
+        "UPDATE tenant SET status = 'SUSPENDED' WHERE id = $1 AND id <> $2",
+        h.b.uuid(),
+        Uuid::nil(),
+    )
+    .await;
+    let (_, body) = h
+        .internal(
+            Method::GET,
+            &format!("/internal/tenants/{}", h.b.uuid()),
+            Some(TOKEN),
+            None,
+        )
+        .await;
+    assert_eq!(body["status"], json!("SUSPENDED"));
+    let principal = format!("/internal/principals/{}/{}", h.b.uuid(), h.b.admin);
+    assert_eq!(
+        h.internal(Method::GET, &principal, Some(TOKEN), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.internal(Method::POST, "/internal/users/lookup", Some(TOKEN), Some(lookup))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.internal(Method::POST, &logins, Some(TOKEN), Some(login)).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// X4: the principal read carries its own tenant predicate: under `predicate_only_tx` (RLS off)
+/// tenant `b`'s transaction does not find tenant `a`'s user.
+#[sqlx::test(migrations = false)]
+async fn principal_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let scope_b = h.scope(&h.b).await;
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope_b).await.unwrap();
+    assert!(
+        core_authz::principal::read(&mut tx, h.a.admin, false)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        core_authz::principal::read(&mut tx, h.b.admin, false)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    tx.rollback().await.unwrap();
+}

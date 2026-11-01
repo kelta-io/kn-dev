@@ -4,9 +4,9 @@
 //! kn-dev's `kn` runs it beside identity and edge (all-in-one). It checks the schema, loads the
 //! outbox partitions and checks the streams at startup, runs the outbox relay once ready, and
 //! drains NATS before it closes the pool (slices p1/02, p1/05). It builds the system-collection
-//! registry and the hook bindings before it starts, and stays not ready until `migrate` has
-//! installed the embedded core package (slice p1/03) and the settings registry has loaded (slice
-//! p1/04). Later slices add the core's other startup
+//! registry, the hook bindings and the write pipeline before it starts, and stays not ready until
+//! `migrate` has installed the embedded core package (slice p1/03) and the tenant and settings
+//! registries have loaded (slices p1/04, p1/06). Later slices add the core's other startup
 //! tasks, background tasks and health checks here, and nowhere else.
 
 pub mod cli;
@@ -21,14 +21,25 @@ pub mod tenancy;
 pub mod wiring;
 
 #[cfg(test)]
+mod authz_it;
+#[cfg(test)]
 mod testing;
 
 use std::sync::Arc;
 
+use core_authz::{Authenticator, AuthzParts, AuthzState, Grants, InternalState};
+use core_metadata::Pipeline;
+use core_metadata::loader::Loader;
+use core_model::SystemCollectionRegistry;
+use core_settings::SettingsService;
+use core_settings::api::ApiState;
+use core_settings::internal::LayersState;
+use core_tenancy::{Provisioner, TenantRegistry};
 use kn_config::{Bootstrap, Secret};
 use kn_db::{Db, DbOptions};
 use kn_nats::{Nats, NatsOptions};
 use kn_outbox::{Outbox, Relay};
+use kn_service::assertion::{AssertionKeys, Verifier};
 use kn_service::{BackgroundTask, BoxError, BuildInfo, Service};
 use kn_settings::Settings;
 
@@ -48,6 +59,10 @@ pub const BUILD: BuildInfo = BuildInfo {
 /// Name of the outbox relay background task.
 pub const OUTBOX_RELAY: &str = "outbox relay";
 
+/// The `aud` of the assertions core accepts (spec p1/06 → Caller identity contract): the edge
+/// names the target service, whichever binary runs it.
+pub const AUDIENCE: &str = "kn-core";
+
 /// The core service. `binary` names the NATS connection (spec p1/05 C23: `kn-core`, or `kn`
 /// in the all-in-one binary). `migrate_command` is the command that migrates this binary's
 /// schema and streams, which the startup checks name while either is behind:
@@ -55,10 +70,11 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 ///
 /// The pool and the NATS client connect in the background, so call it inside a tokio runtime
 /// (`kn_service::serve` does). It refuses to start on a bad `DATABASE_URL`, an unreadable
-/// `NATS_CREDS_FILE`, an embedded package that fails its checks, or a hook bound to a name that
-/// is neither a collection nor a platform resource (spec p1/03 C21). Every runtime knob is a
-/// live setting (spec p1/04): the pool's timeouts, the relay, the broadcast, the shutdown and
-/// startup timings, the log filter, the sample ratio and the pattern backtrack limit.
+/// `NATS_CREDS_FILE`, a `KN_ASSERTION_PUBLIC_KEYS` entry that is not a P-256 public key, an
+/// embedded package that fails its checks, or a hook bound to a name that is neither a collection
+/// nor a platform resource (spec p1/03 C21). Every runtime knob is a live setting (spec p1/04):
+/// the pool's timeouts, the relay, the broadcast, the shutdown and startup timings, the log
+/// filter, the sample ratio and the pattern backtrack limit.
 pub fn service(
     bootstrap: &Bootstrap,
     binary: &'static str,
@@ -67,36 +83,68 @@ pub fn service(
     let (db, settings, tenants) = settings::connect(&bootstrap.database, DbOptions::default())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
-    // Slice p1/08 builds its write pipeline from these hooks; until then startup checks them.
-    wiring::hooks(&registry, &settings).map_err(|problems| problems.join("; "))?;
+    let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
-    Ok(service_on(
+    service_on(
+        Wiring {
+            db,
+            nats,
+            settings,
+            tenants,
+            registry: Arc::new(registry),
+            verifier: Verifier::new(keys, AUDIENCE),
+            internal_token: bootstrap.internal_token.clone(),
+        },
+        migrate_command,
+    )
+}
+
+/// What [`service_on`] wires the core service from.
+pub(crate) struct Wiring {
+    /// The pool.
+    pub(crate) db: Db,
+    /// The NATS connection.
+    pub(crate) nats: Nats,
+    /// The settings over `db` and `tenants`.
+    pub(crate) settings: Settings,
+    /// The tenant registry.
+    pub(crate) tenants: TenantRegistry,
+    /// The system-collection registry of the embedded core package.
+    pub(crate) registry: Arc<SystemCollectionRegistry>,
+    /// The `Kn-Assertion` verifier (audience [`AUDIENCE`]).
+    pub(crate) verifier: Verifier,
+    /// `KN_INTERNAL_TOKEN`.
+    pub(crate) internal_token: Secret<String>,
+}
+
+/// The core service on a given pool, NATS connection and settings: not ready until the schema
+/// is at head (spec p1/02 C16), the embedded core package is installed (spec p1/03 C2), the
+/// outbox partitions are loaded, the streams exist (spec p1/05 C15) and the tenant, settings and
+/// user-collection registries have loaded (spec p1/04, p1/06, p1/07); then it relays the outbox
+/// and applies config events. It builds the write pipeline with core's hooks, the provisioner, the grant and the
+/// caller check, and serves every route of [`routes`]. Shutdown drains NATS, then closes the
+/// pool (R20).
+pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Result<Service, BoxError> {
+    let Wiring {
         db,
         nats,
         settings,
         tenants,
-        bootstrap.internal_token.clone(),
-        migrate_command,
-        &registry.package().hash,
-    ))
-}
-
-/// The core service on a given pool, NATS connection and settings: not ready until the schema
-/// is at head (spec p1/02 C16), the core package with hash `package_hash` is installed (spec
-/// p1/03 C2), the outbox partitions are loaded, the streams exist (spec p1/05 C15) and the
-/// tenant, settings and user-collection registries have loaded (spec p1/04, p1/06, p1/07); then
-/// it relays the outbox and applies config events. `/internal/settings/layers` answers callers that present `internal_token`. Shutdown
-/// drains NATS, then closes the pool (R20).
-pub(crate) fn service_on(
-    db: Db,
-    nats: Nats,
-    settings: Settings,
-    tenants: core_tenancy::TenantRegistry,
-    internal_token: Secret<String>,
-    migrate_command: &'static str,
-    package_hash: &str,
-) -> Service {
+        registry,
+        verifier,
+        internal_token,
+    } = wiring;
     let outbox = Outbox::new();
+    let emitter = settings::emitter(outbox.clone(), &nats, &settings);
+    let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
+    let hooks = wiring::hooks(&registry, &settings, &grants).map_err(|problems| problems.join("; "))?;
+    let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+    let provisioner = Provisioner::new(
+        pipeline.clone(),
+        Loader::new(registry.clone(), emitter),
+        settings.clone(),
+        Arc::new(tenancy::CoreSegments),
+    );
     let relay = Arc::new(Relay::new(
         &db,
         outbox.clone(),
@@ -105,17 +153,32 @@ pub(crate) fn service_on(
     ));
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let dispatcher = settings::dispatcher(&settings, &tenants, &collections);
+    let auth = Authenticator::new(verifier, tenants.clone(), db.clone());
+    let state = routes::CoreState::new(
+        LayersState::new(settings.clone(), internal_token.clone()),
+        ApiState::new(
+            SettingsService::new(db.clone(), settings.clone(), pipeline.clone(), dispatcher.clone()),
+            Arc::new(auth.clone()),
+        ),
+        AuthzState::new(AuthzParts {
+            auth,
+            grants,
+            provisioner,
+            pipeline,
+            db: db.clone(),
+            tenants: tenants.clone(),
+            settings: settings.clone(),
+            dispatcher: dispatcher.clone(),
+        }),
+        InternalState::new(db.clone(), internal_token),
+    );
+    let package_hash = registry.package().hash.clone();
     let (settings_load, settings_events) =
         settings::tasks(nats.clone(), settings.clone(), tenants, collections, dispatcher);
-    let state = routes::CoreState::new(settings.clone(), internal_token);
     let mut service = Service::new(SERVICE_NAME, routes::routes(state))
         .timings(settings::timings(&settings))
         .startup_task(startup::schema_check(db.clone(), migrate_command))
-        .startup_task(startup::package_check(
-            db.clone(),
-            package_hash.to_owned(),
-            migrate_command,
-        ))
+        .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))
         .startup_task(settings_load)
@@ -128,5 +191,5 @@ pub(crate) fn service_on(
     for step in lifecycle::shutdown_steps(db, nats) {
         service = service.shutdown_step(step);
     }
-    service
+    Ok(service)
 }
