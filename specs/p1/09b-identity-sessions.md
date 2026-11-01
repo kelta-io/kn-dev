@@ -1518,7 +1518,8 @@ Where the build differs from the text above:
     `it::sessions`, `it::sweeps`, `it::password`, `it::secrets`, `it::store`, `it::outbox`).
 12. **No CORS preflight yet** on `/oauth2/revoke` and `/auth/password/change` (nor on
     userinfo, spec 09a §9 item 4); kn-identity's preflight routes are one follow-up for all
-    three.
+    three. (follow-up 2026-11-01) Built in kelta-io/kn-identity#11 with the claim-link mint's
+    (spec 11 X20); the answer is spec 09a §9 → Follow-ups → CORS preflights.
 13. **Conformance**: `conformance/first_sign_in.py` replaces the flagged bootstrap password once
     before the plans. The basic plan passes `oidcc-refresh-token`; its gate still fails only on
     the four 09a claim warnings it had before (`scope-profile`, `scope-email`,
@@ -1586,9 +1587,13 @@ Follow-ups:
   and `kn::tests::identity_markers_are_relayed` (C10, C18); the dev and test stacks give first
   access by claim link instead of a bootstrap password (X10), and `CLAUDE.md` → Dev stack names
   `KN_REVOCATIONS` and `KN_IDENTITY_TICKETS`.~~ Done in kelta-io/kn-dev#72 (items 14, 15).
-- kn-core: `kn outbox dead` names no schema yet: kn-identity's dead rows
+- ~~kn-core: `kn outbox dead` names no schema yet: kn-identity's dead rows
   (`identity.outbox_dead`) are reached through `kn_outbox::dead::*_in` until kn-core's
-  `OutboxCommand`, which `kn` embeds, gains a `--schema` option.
+  `OutboxCommand`, which `kn` embeds, gains a `--schema` option.~~ Done in kelta-io/kn-core#25
+  (`v0.17.0`) without a flag: `cli::outbox_with` takes the module outboxes the binary links,
+  `list` shows them all with a `schema` column, and `replay` / `discard` take the id alone
+  (kn-core `docs/runbooks/outbox.md`). `kn` passes `kn_identity::store::outbox_schema()` once it
+  moves to kn-core `v0.18.1`.
 - ~~The Kelta Next suites (kn-acceptance `kn/identity/`, `KN_SLICES` with `09b`) need their
   refresh client, a body-refresh test client in `identity.clients` (that README's Fixtures),
   which can be written once kn-core installs kn-identity's setting definitions (kn-core#20). Their
@@ -1621,8 +1626,8 @@ Follow-ups:
   revision in the event and a retry loop in every consumer. Until it lands,
   `identity-refresh-client.sh` writes the value a second time when kn-identity has not accepted
   the client after 5 s, and logs it.
-- kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
-  password change.
+- ~~kn-identity: CORS preflight routes (`Routes::options`) for userinfo, revocation and the
+  password change.~~ Built in kelta-io/kn-identity#11 (Craig's review), item 12.
 - **P4 (Craig, 2026-11-01): sign-out confirmation.** OIDF's `oidcc-rp-initiated-logout-no-params`
   and `-only-state` ended on REVIEW because end-session without `id_token_hint` answered the
   "Sign-out error" page (R10). Craig chose the confirmation RP-Initiated Logout §2 asks for
