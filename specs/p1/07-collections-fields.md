@@ -431,12 +431,13 @@ first; the rest are design calls this spec recommends.
   database, so they get no record-change event and no hooks, as today. *Recommendation:* keep
   the database cascade; slice 08 decides whether a parent delete publishes events for its
   children.
-- **Q13. Fields at `/api/fields` only (contradicts the p1-03 and p1-05 drafts).** Phase 1 writes
+- **Q13. Fields at `/api/fields` only (contradicts the P1.05 suite's fixture).** Phase 1 writes
   fields with `POST /api/fields` and `collectionId`, and reads them with
   `GET /api/fields?filter[collectionId][eq]=<id>` or the schema endpoint. The child route and
-  `?include=fields` are Phase 2 (§4). `acceptance-drafts/p1-05/support.ts` (`createFixture`) and
-  today's e2e data factory use both. *Recommendation:* change those drafts and the ported e2e
-  data factory when they land; build no one-off alias.
+  `?include=fields` are Phase 2 (§4). kn-acceptance `kn/platform/support/events.ts` (the P1.05
+  suite, `createFixture`) and today's e2e data factory use both. *Recommendation:* change that
+  suite before 07 and 08 land, and the e2e data factory when it is ported; build no one-off
+  alias.
 - **Q14. Build order.** Collections and fields are served by slice 08's engine, router and error
   envelope; 07's own endpoints need them too. *Recommendation:* 07 lands its hooks, engine,
   reconcile and registry with kn-core integration tests that call the pipeline in process (spec
@@ -484,7 +485,7 @@ none has run yet. kn-core tests use `kn_db::testing::TestDatabase` (`postgres: t
 | R23 | `collection-schema.spec.ts › the schema lists active fields in order`, `› an unknown or inactive collection is 404` | kn-acceptance `kn/api/` |
 | R24, R25, C21 | `reconcile.sh › a second migrate creates nothing`, `› a missing column is recreated`, `› an orphan is reported and kept`, `› a type mismatch fails migrate` | kn-acceptance `kn/platform/` |
 | R24, R25, C21 | `core_storage::reconcile::it::creates_missing_objects`, `::idempotent`, `::orphans_reported_not_dropped`, `::type_mismatch_fails_only_that_tenant`, `::report_lines` | kn-core integration |
-| R26 | spec 05 `record-events.spec.ts › create publishes one record.created event` (subject carries the name) | spec 05 draft |
+| R26 | spec 05 `record-events.spec.ts › create publishes one record.created event` (subject carries the name) | kn-acceptance `kn/platform/` (spec 05) |
 | C1 | `core_storage::it::failed_ddl_rolls_back_the_definition`, `::failed_definition_write_rolls_back_the_ddl`, `::drop_table_in_delete_transaction` | kn-core integration |
 | C1 | `user-tables.sh › every field row has its column` | kn-acceptance `kn/platform/` |
 | C2 | spec 03 `config-broadcast.sh` (registry refresh on the other replica); `core_storage::it::only_the_writer_runs_ddl` | spec 03 draft; kn-core integration |
@@ -546,7 +547,7 @@ kn-core core package: one setting definition, in spec 04's table form:
   section lists `reconcile-collection-tables` in `kn::steps()`.
 - Specs 02 and 03 when Q4–Q9 are decided: spec 02's `kn-db` API contract, conventions 2 and 7
   and Migrate contract step 5; spec 03's Write-pipeline contract, kernel `fields` and Tables.
-- The p1-03 and p1-05 drafts (Q13).
+- kn-acceptance `kn/platform/support/events.ts` and, when ported, the e2e data factory (Q13).
 - `inventory/features.yaml`: `core.metadata.collections`, `core.metadata.fields`,
   `core.metadata.relationships`, `core.storage.physical-ddl` and the API half of
   `core.metadata.collection-wizard` turn green when built; `kelta_migrations` is noted as not

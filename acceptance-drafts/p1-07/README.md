@@ -79,8 +79,8 @@ Cases, by name (Playwright titles; for the scripts, what a `PASS`/`FAIL`/`SKIP` 
 Rows of §6 that name other folders: R7 and C2 are spec 03's drafts
 ([`../p1-03/kn/api/system-collections.spec.ts`](../p1-03/kn/api/system-collections.spec.ts),
 [`../p1-03/kn/platform/config-broadcast.sh`](../p1-03/kn/platform/config-broadcast.sh)); R19 is
-[`../p1-03/api/validation.spec.ts`](../p1-03/api/validation.spec.ts); R26 is
-[`../p1-05/record-events.spec.ts`](../p1-05/record-events.spec.ts). Every other row of §6 is a
+[`../p1-03/api/validation.spec.ts`](../p1-03/api/validation.spec.ts); R26 is P1.05's
+`record-events.spec.ts`, now in kn-acceptance `kn/platform/`. Every other row of §6 is a
 kn-core or kn-sdk-rust test and is not repeated here.
 
 ## When each one runs
@@ -107,8 +107,8 @@ Phase 1 slice: the gate run, where nothing skips for this reason and a missing s
   `GET /api/fields?filter[collectionId][eq]=<id>&sort=fieldOrder`, and a reference target goes in
   as the `referenceCollectionId` relationship: the shapes kn-acceptance's
   `api/support/collections.ts` uses on today's Kelta. Phase 1 serves no
-  `/api/collections/{id}/fields` and no `?include=fields` (spec Q13); the P1.03 and P1.05 drafts
-  that use them change when they land.
+  `/api/collections/{id}/fields` and no `?include=fields` (spec Q13); the P1.05 suite in
+  kn-acceptance (`kn/platform/support/events.ts`) uses both and changes before 07 and 08 land.
 - `createUserCollection` waits until two reads in a row show the new route and every new field
   in the schema endpoint. Today's Kelta needs that wait (a field reaches the other replicas
   asynchronously). Kelta Next needs none, which `fields.spec.ts › a new field is writable at
