@@ -1,0 +1,131 @@
+//! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema writer, and
+//! `kn serve` stays not ready, naming `kn migrate`, until it has run (spec p1/02, C15, C16, R16).
+//! Compose runs the same two commands as the `kn-migrate` and `kn` services.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use kn_db::migrate::check_schema;
+use kn_db::testing::TestDatabase;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+fn kn() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kn"));
+    command.env_clear();
+    command
+}
+
+/// The app role's `DATABASE_URL` for a test database.
+fn database_url(tdb: &TestDatabase) -> String {
+    tdb.database().connect_url().expose().to_string()
+}
+
+/// `kn migrate` with nothing but `DATABASE_URL` (C15).
+fn migrate(url: &str) -> Output {
+    kn().arg("migrate").env("DATABASE_URL", url).output().unwrap()
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// `GET path` over a fresh connection; the status code, or `None` when nothing answers.
+fn status(port: u16, path: &str) -> Option<u16> {
+    let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    response.split_whitespace().nth(1)?.parse().ok()
+}
+
+fn wait_for(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < timeout, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn migrate_needs_only_database_values_and_reaches_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    for run in ["first", "second"] {
+        let Output { status, stdout, .. } = migrate(&url);
+        assert!(
+            status.success(),
+            "{run} run: {status}\n{}",
+            String::from_utf8_lossy(&stdout)
+        );
+    }
+    for set in kn::migrations() {
+        check_schema(&tdb.db(), &set, kn::MIGRATE_COMMAND).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let port = free_port();
+    let mut serve = kn()
+        .arg("serve")
+        .env("DATABASE_URL", &url)
+        .env("NATS_URL", "nats://127.0.0.1:1")
+        .env("KELTA_ENCRYPTION_KEY", KEY)
+        .env("SERVER_PORT", port.to_string())
+        .env("KN_LOG", "warn")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (lines, logged) = mpsc::channel();
+    let stdout = serve.stdout.take().unwrap();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    let behind = "schema behind: run `kn migrate` (missing 0001)";
+    let started = Instant::now();
+    loop {
+        let line = logged
+            .recv_timeout(Duration::from_secs(10).saturating_sub(started.elapsed()))
+            .expect("serve logged no schema check failure");
+        if line.contains(behind) {
+            break;
+        }
+    }
+    wait_for("the listener", Duration::from_secs(10), || {
+        status(port, "/actuator/health/liveness").is_some()
+    });
+    assert_eq!(status(port, "/actuator/health/readiness"), Some(503));
+
+    let migrated = migrate(&url);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    wait_for("readiness after kn migrate", Duration::from_secs(60), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+
+    let ok = Command::new("kill")
+        .args(["-TERM", &serve.id().to_string()])
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "kill -TERM failed");
+    assert_eq!(serve.wait().unwrap().code(), Some(0));
+}

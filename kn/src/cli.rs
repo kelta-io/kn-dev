@@ -18,7 +18,7 @@ pub struct Cli {
 pub enum Command {
     /// Serve every service on SERVER_PORT until SIGTERM (the default).
     Serve,
-    /// Apply every service's schema migrations, then exit.
+    /// Apply every service's schema migrations and post-migrate steps, then exit.
     Migrate,
 }
 
@@ -29,8 +29,9 @@ impl Cli {
     }
 }
 
-/// The binary's entry point: parse arguments (exit 2 on a usage error), read the bootstrap
-/// config (exit 78), then run the subcommand.
+/// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
+/// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, `migrate` only
+/// the `DATABASE_*` values (spec p1/02, C15).
 pub fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -40,12 +41,14 @@ pub fn main() -> ExitCode {
             return ExitCode::from(u8::try_from(code).unwrap_or(2));
         }
     };
-    let bootstrap = match kn_service::read_bootstrap() {
-        Ok(bootstrap) => bootstrap,
-        Err(code) => return code,
-    };
     match cli.command() {
-        Command::Serve => kn_service::serve(crate::BUILD, &bootstrap, crate::services),
-        Command::Migrate => crate::migrate(&bootstrap),
+        Command::Serve => {
+            let bootstrap = match kn_service::read_bootstrap() {
+                Ok(bootstrap) => bootstrap,
+                Err(code) => return code,
+            };
+            kn_service::serve(crate::BUILD, &bootstrap, crate::services)
+        }
+        Command::Migrate => crate::migrate(),
     }
 }

@@ -19,6 +19,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`gate0/`](gate0/) | Phase 0 gate reviews, starting with the 9f review (step 1) |
 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) | Org CI template every `kn-*` Rust repo calls (one required check, `Quality Gate`) |
 | [`kn/`](kn/) | The all-in-one `kn` binary: every service in one process (dev, CI, small installs) |
+| [`compose.yaml`](compose.yaml) | The dev stack: `kn` on Postgres and NATS, with the role init script in [`compose/`](compose/) and the `kn-migrate` one-shot service |
 
 ## Status
 

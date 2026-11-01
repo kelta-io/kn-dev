@@ -1,5 +1,5 @@
 //! One process, several listeners: every listener tells the truth about the whole process
-//! (spec p1/01, C16).
+//! (spec p1/01, C16), on a database `kn migrate` brought to head (spec p1/02, C16).
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
@@ -7,7 +7,10 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use kn_config::Bootstrap;
+use kn_db::DbOptions;
+use kn_db::testing::TestDatabase;
 use kn_service::{Exit, Process, Signals, Timings};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -28,10 +31,15 @@ async fn readiness(addresses: &[SocketAddr]) -> Vec<u16> {
     codes
 }
 
-#[tokio::test]
-async fn every_listener_reports_process_readiness() {
+#[sqlx::test(migrations = false)]
+async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    if let Err(e) = kn_db::migrate::run(&tdb.database(), &kn::migrations(), &kn::steps(), &DbOptions::default()).await {
+        panic!("migrate: {}", e.lines().join("\n"));
+    }
+    let url = tdb.database().connect_url().expose().to_string();
     let bootstrap = Bootstrap::from_vars([
-        ("DATABASE_URL", "postgres://kelta@db/kelta"),
+        ("DATABASE_URL", url.as_str()),
         ("NATS_URL", "nats://nats:4222"),
         ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
     ])
@@ -41,7 +49,7 @@ async fn every_listener_reports_process_readiness() {
         shutdown_deadline: Duration::from_secs(5),
         ..Timings::default()
     });
-    for service in kn::services(&bootstrap) {
+    for service in kn::services(&bootstrap).unwrap() {
         process = process.service(service);
     }
     let readiness_handle = process.readiness();
