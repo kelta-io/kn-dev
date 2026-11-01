@@ -975,7 +975,7 @@ streams, `kn serve` is ready only after it).
   migrate_command)`. See §9.
 - CLI: `kn-core outbox dead list|replay|discard` (both queues), `kn-core events dead
   list|replay|discard` (with the work consumer), `kn-core streams sync` (Q33) (revised
-  2026-11-01).
+  2026-11-01). The all-in-one `kn` runs the same `outbox dead` and `streams sync` (§9 item 10).
 - Settings (revised 2026-11-01; review 2026-11-01): every key of Settings, seeded by spec 04
   (its Seeded definitions and A.8): `events.max-payload-bytes`, `events.outbox.relay.*`,
   `events.broadcast.idle-heartbeat-ms`, `events.subscribe.retry-ms`,
@@ -1069,13 +1069,18 @@ the text above:
 9. **Measured.** Q26: p99 6.7 ms (§5). C13: `kn_outbox::it::lag_p99_at_1k_per_second` measured
    p99 16–52 ms locally and up to 199 ms on a shared CI runner beside other tests; it runs alone
    (`.config/nextest.toml`) and asserts half of the 1 s budget (500 ms), not spike j's 5 ms.
-10. **The crash suite runs nightly; the rest is not built here.** The crash suite
-    (`kn-outbox/tests/crash.rs`) is `#[ignore]`d, so pull requests skip it. kn-sdk-rust's
-    `.github/workflows/nightly.yml` (added 2026-11-01) runs it every night and on demand: the org
-    template with `run-ignored: only`, each scenario alone (`.config/nextest.toml`). The
-    all-in-one `kn` has no `outbox dead` or `streams sync` subcommand (run `kn-core`'s against
-    the same database and NATS). The deploy template's per-service NATS permissions and the
-    alerts (Q12, C22) come with the homelab-argo deployment of Kelta Next.
+10. **Built after: the crash suite's nightly run and `kn`'s operator commands; the rest is not
+    built here.** The crash suite (`kn-outbox/tests/crash.rs`) is `#[ignore]`d, so pull requests
+    skip it. kn-sdk-rust's `.github/workflows/nightly.yml` (added 2026-11-01) runs it every night
+    and on demand: the org template with `run-ignored: only`, each scenario alone
+    (`.config/nextest.toml`). The all-in-one `kn` gained `outbox dead` and `streams sync` after
+    the build (kelta-io/kn-core#11 `v0.9.0`, kelta-io/kn-dev#52): kn-core's clap types
+    (`kn_core::cli::{OutboxCommand, DeadCommand, StreamsCommand}`) and runners
+    (`kn_core::cli::{outbox, streams, dead, sync_streams}`) are public, and `kn`'s command line
+    embeds the types and calls `outbox(command)` and `streams("kn", command)`. One
+    implementation serves both binaries; `kn`'s connects to NATS as `kn` (C23). The deploy
+    template's per-service NATS permissions and the alerts (Q12, C22) come with the homelab-argo
+    deployment of Kelta Next.
 
 ## Appendix A — every NATS subject and stream today
 

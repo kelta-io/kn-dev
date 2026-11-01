@@ -25,14 +25,14 @@ print_stdout = "warn"
 # Pinned release tags of one releasable platform; distribution.yaml will list the same versions.
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.7.0" }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.7.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.7.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.7.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.0" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.9.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.0" }
 
 [dev-dependencies]
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.7.0", features = ["testing"] }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.7.0", features = ["testing"] }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.0", features = ["testing"] }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.8.0", features = ["testing"] }
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
 # Held below 1.54 for Pingora, like every kn crate.
 tokio = { version = ">=1.48, <1.54", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

@@ -185,9 +185,19 @@ with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust and kn-core).
 `kn::steps(nats)` in the same order (core's `provision-streams` first), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
-`kn migrate`". `kn`'s tests run on
-`postgres: true` databases (`kn_db::testing::TestDatabase`) and a NATS server in Docker
-(`kn_nats::testing::NatsServer`), like kn-core's.
+`kn migrate`".
+
+`kn outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and `kn streams sync`
+(`NATS_*`, and `DATABASE_*` for the stream settings) are kn-core's operator commands (spec p1/05,
+runbook kn-core `docs/runbooks/outbox.md`): `kn::cli::Command` embeds kn-core's clap types
+(`kn_core::cli::OutboxCommand`, `StreamsCommand`) and runs kn-core's runners
+(`kn_core::cli::outbox`, `kn_core::cli::streams(BUILD.name, …)`), so they take the same
+arguments, read the same config, exit the same way (`0`, `1`, `78`) and connect to NATS as `kn`.
+A service's command joins `kn` the same way: its crate makes the types and runner public, and
+`kn` embeds them; never copy one.
+
+`kn`'s tests run on `postgres: true` databases (`kn_db::testing::TestDatabase`) and a NATS server
+in Docker (`kn_nats::testing::NatsServer`), like kn-core's.
 
 ## Dev stack (`compose.yaml`)
 
@@ -209,7 +219,8 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   p1/05, C15). `kn` (serve) depends on it with `condition: service_completed_successfully`, so
   serve never starts against a schema migrate refused, and serve itself never migrates or
   creates a stream. Rerun it with `docker compose run --rm kn-migrate`; a second run applies
-  nothing.
+  nothing. The operator commands run in the `kn` container, which has the same values:
+  `docker compose exec kn kn outbox dead list`, `docker compose exec kn kn streams sync`.
 - **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
   head, the outbox partitions loaded and the streams present. `stop_grace_period` covers the
   30 s shutdown deadline.

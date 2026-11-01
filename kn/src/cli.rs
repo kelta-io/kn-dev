@@ -1,8 +1,14 @@
-//! The `kn` command line: `serve` (the default) and `migrate`, as in every split binary.
+//! The `kn` command line: `serve` (the default) and `migrate`, as in every split binary, and the
+//! core's operator commands `outbox dead` and `streams sync`.
+//!
+//! The operator commands are kn-core's own clap types and runners (`kn_core::cli`), embedded
+//! here, not copies: `kn outbox dead …` and `kn streams sync` take the same arguments, read the
+//! same config and exit with the same codes as `kn-core`'s, and connect as `kn`.
 
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use kn_core::cli::{OutboxCommand, StreamsCommand};
 
 /// Kelta Next, every service in one process.
 #[derive(Debug, Parser)]
@@ -20,6 +26,18 @@ pub enum Command {
     Serve,
     /// Apply every service's schema migrations and post-migrate steps, then exit.
     Migrate,
+    /// Inspect the transactional outbox.
+    Outbox {
+        /// What to do.
+        #[command(subcommand)]
+        command: OutboxCommand,
+    },
+    /// Manage the NATS streams.
+    Streams {
+        /// What to do.
+        #[command(subcommand)]
+        command: StreamsCommand,
+    },
 }
 
 impl Cli {
@@ -31,7 +49,9 @@ impl Cli {
 
 /// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
 /// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, `migrate` only
-/// the `DATABASE_*` and `NATS_*` values (spec p1/02, C15; spec p1/05).
+/// the `DATABASE_*` and `NATS_*` values (spec p1/02, C15; spec p1/05), `outbox dead` only the
+/// `DATABASE_*` values and `streams sync` the `NATS_*` and `DATABASE_*` values (it reads the
+/// stream settings, spec p1/04).
 pub fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -50,5 +70,68 @@ pub fn main() -> ExitCode {
             kn_service::serve(crate::BUILD, &bootstrap, crate::services)
         }
         Command::Migrate => crate::migrate(),
+        Command::Outbox { command } => kn_core::cli::outbox(command),
+        Command::Streams { command } => kn_core::cli::streams(crate::BUILD.name, command),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_core::cli::DeadCommand;
+
+    use super::*;
+
+    fn parse(args: &[&str]) -> Command {
+        Cli::try_parse_from(args).unwrap().command()
+    }
+
+    #[test]
+    fn serve_is_the_default() {
+        assert_eq!(parse(&["kn"]), Command::Serve);
+        assert_eq!(parse(&["kn", "serve"]), Command::Serve);
+        assert_eq!(parse(&["kn", "migrate"]), Command::Migrate);
+    }
+
+    #[test]
+    fn outbox_dead_parses_as_kn_cores() {
+        let id = "019a3f6e-0000-7000-8000-000000000001";
+        assert_eq!(
+            parse(&["kn", "outbox", "dead", "list", "--limit", "5"]),
+            Command::Outbox {
+                command: OutboxCommand::Dead {
+                    command: DeadCommand::List { limit: 5 }
+                }
+            }
+        );
+        assert_eq!(
+            parse(&["kn", "outbox", "dead", "discard", id]),
+            Command::Outbox {
+                command: OutboxCommand::Dead {
+                    command: DeadCommand::Discard {
+                        id: id.parse().unwrap()
+                    }
+                }
+            }
+        );
+        let e = Cli::try_parse_from(["kn", "outbox", "dead", "replay", "not-a-uuid"]).unwrap_err();
+        assert_eq!(e.exit_code(), 2);
+    }
+
+    #[test]
+    fn streams_sync_parses_as_kn_cores() {
+        assert_eq!(
+            parse(&["kn", "streams", "sync"]),
+            Command::Streams {
+                command: StreamsCommand::Sync
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_subcommand_is_a_usage_error() {
+        let e = Cli::try_parse_from(["kn", "bogus"]).unwrap_err();
+        assert_eq!(e.exit_code(), 2);
     }
 }
