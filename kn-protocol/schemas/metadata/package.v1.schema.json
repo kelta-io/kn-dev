@@ -81,6 +81,19 @@
           "description": "Every API write is refused (R4); platform writers still write.",
           "type": "boolean"
         },
+        "readPermission": {
+          "description": "The system permissions a read (list, get, `_history`, `_diff`) needs: one of them (spec\np1/08 Q9). Absent: none beyond the edge's `API_ACCESS`.",
+          "items": {
+            "pattern": "^[A-Z][A-Z0-9_]*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        },
         "table": {
           "description": "Its table in `public`.",
           "pattern": "^[a-z_][a-z0-9_]{0,62}$",
@@ -89,6 +102,19 @@
         "tenancy": {
           "$ref": "#/$defs/Tenancy",
           "description": "`tenant`, or `self` for the kernel `tenants` only."
+        },
+        "writePermission": {
+          "description": "The system permissions a write (create, update, delete, `_revert`) needs: one of them\n(spec p1/08 Q9). Absent: none beyond the edge's `API_ACCESS`.",
+          "items": {
+            "pattern": "^[A-Z][A-Z0-9_]*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
         }
       },
       "required": [
@@ -521,7 +547,13 @@
         "scope",
         "key"
       ],
-      "table": "setting_value"
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "setting_value",
+      "writePermission": [
+        "VIEW_SETUP"
+      ]
     },
     {
       "collection": "field-types",
@@ -1549,6 +1581,72 @@
           "label": "Largest internal page size",
           "schema": {
             "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "query",
+          "default": 200,
+          "description": "The most values an 'in' list filter may name; more answers 400 INVALID_QUERY.",
+          "exposure": "platform",
+          "key": "query.filter.in-max-values",
+          "label": "Largest in filter",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "query",
+          "default": 10000,
+          "description": "The most records a delete may remove with its MASTER_DETAIL cascade; past it the delete answers 409 CASCADE_TOO_LARGE and deletes nothing.",
+          "exposure": "platform",
+          "key": "query.cascade.max-records",
+          "label": "Largest cascade",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "api",
+          "default": 25,
+          "description": "How long a record request may run; past it the transaction rolls back and the answer is 503 QUERY_TIMEOUT. Below the 30 s shutdown deadline.",
+          "exposure": "platform",
+          "key": "api.request-timeout-seconds",
+          "label": "Request deadline",
+          "schema": {
+            "maximum": 29,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "api",
+          "default": 1,
+          "description": "The Retry-After of a 503 DATABASE_BUSY answer.",
+          "exposure": "platform",
+          "key": "api.retry-after-seconds",
+          "label": "Retry-After",
+          "schema": {
+            "maximum": 60,
             "minimum": 1,
             "type": "integer"
           }
