@@ -1,0 +1,4 @@
+# Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
+/crates/core-authz/   @cklinker
+/crates/core-modules/ @cklinker
+/.github/             @cklinker
