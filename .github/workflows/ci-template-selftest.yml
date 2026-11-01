@@ -1,0 +1,60 @@
+name: CI template self-test
+
+# Checks the org CI template (rust-ci.yml) itself: the gate logic and the timeout rule.
+
+on:
+  pull_request:
+    paths: [".github/**"]
+  push:
+    branches: [main]
+    paths: [".github/**"]
+
+permissions:
+  contents: read
+
+env:
+  YQ_IMAGE: mikefarah/yq:4.54.1
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12
+
+jobs:
+  gate:
+    name: Gate logic
+    runs-on: kn-runner
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Gate fails on a failed, cancelled or change-detection job; passes on skips
+        timeout-minutes: 3
+        run: .github/scripts/selftest-gate.sh docker run -i --rm "$YQ_IMAGE"
+
+  lint:
+    name: Workflow lint
+    runs-on: kn-runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # The runner's Docker daemon cannot see the checkout: stream .github into each container.
+      - name: actionlint
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          cid=$(docker create -w / "$ACTIONLINT_IMAGE" -color -config-file .github/actionlint.yaml .github/workflows/*.yml)
+          trap 'docker rm -f "$cid" > /dev/null' EXIT
+          tar -c .github | docker cp - "$cid:/"
+          docker start -a "$cid"
+      - name: Every job has timeout-minutes
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          cid=$(docker create -w / --entrypoint sh "$YQ_IMAGE" -c '
+            for f in .github/workflows/*.yml; do
+              F="$f" yq ".jobs | to_entries[] | select(.value.uses == null and .value[\"timeout-minutes\"] == null) | strenv(F) + \": \" + .key" "$f"
+            done')
+          trap 'docker rm -f "$cid" > /dev/null' EXIT
+          tar -c .github | docker cp - "$cid:/"
+          missing=$(docker start -a "$cid")
+          if [ -n "$missing" ]; then
+            printf '::error::job without timeout-minutes: %s\n' "$missing"
+            exit 1
+          fi
+          echo "Every job has timeout-minutes."
