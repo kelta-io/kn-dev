@@ -29,6 +29,14 @@ Built so far:
 | `schemas/settings/settings-layers.v1.schema.json` | The answer of `GET /internal/settings/layers`: definitions, tiers, platform and tier values, a tenant's layer |
 | `openapi/core/settings.yaml` | `/api/me/settings` and `/api/admin/settings` (spec p1/04): reads, the tenant, tier and platform write paths, their checks and errors |
 | `openapi/internal/settings.yaml` | `/internal/settings/layers`, authenticated with `KN_INTERNAL_TOKEN` |
+| `schemas/core/me-identity.v1.schema.json`, `me-permissions.v1.schema.json` | The answers of `GET /api/me/identity` and `GET /api/me/permissions` (spec p1/06). External contract: a change needs Craig |
+| `schemas/internal/tenancy-tenant.v1.schema.json` | A tenant as the internal tenancy API serves it (spec p1/06), and the `GET /internal/tenants` list |
+| `schemas/internal/principal.v1.schema.json` | The principal of `GET /internal/principals/{tenantId}/{userId}`; the platform-admin grant is `platformAdmin`, never a system permission |
+| `schemas/internal/user-lookup.v1.schema.json` | `POST /internal/users/lookup` (request and answer) and the `POST /internal/users/{userId}/logins` body |
+| `schemas/internal/kn-assertion.v1.schema.json` | The `Kn-Assertion` header the edge signs and every service verifies (spec p1/06): ES256 JWS header with `kid`, the claims `iss`, `aud`, `iat`, `exp`, `tid`, `sub`, `amr`, `htm`, `htu` |
+| `openapi/core/me.yaml` | `/api/me/identity` and `/api/me/permissions` (spec p1/06). External contract |
+| `openapi/core/platform-admin.yaml` | The platform tenant API (spec p1/06): `/api/admin/tenants` (list, provision, status and name changes) and `/api/admin/platform-admins` (grant, revoke) |
+| `openapi/internal/tenancy.yaml` | The internal tenancy API (spec p1/06): tenants, principals, user lookup and login recording, each route with its callers; `KN_INTERNAL_TOKEN` |
 | `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it |
 | `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees. None is public |
 

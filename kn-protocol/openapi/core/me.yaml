@@ -1,0 +1,88 @@
+# The caller's view of itself (spec p1/06 → `/api/me` contract, R22–R28). External contract
+# (ROADMAP → Guiding rule 1): the response shapes are kept exactly as today's Kelta answers them
+# and pinned by kn-acceptance's `@contract` tests (`api/tests/endpoints/apps-me.spec.ts`). A change
+# needs Craig. Errors use the JSON:API error envelope of slice p1/08 (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next /api/me
+  version: 1.0.0
+  description: |
+    Served by kn-core under the edge's `/<slug>` prefix. Each answer is built from the principal
+    core reads in the request's `TenantTx` by the verified `Kn-Assertion`'s `sub`, with no cache
+    (C18, C22). Core answers `401` `UNAUTHORIZED` when that user is missing from the tenant or not
+    `ACTIVE`, and `404` `TENANT_NOT_FOUND` for a tenant that is not routable (C24). The edge checks
+    first: no token is `401`; a caller without `API_ACCESS` gets `403` from the edge's route check
+    (R26).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+paths:
+  /api/me/identity:
+    get:
+      operationId: getMyIdentity
+      summary: The caller's user id, email and profile id (R22).
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: Exactly `userId`, `email` and `profileId`.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/core/me-identity.v1.schema.json' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/me/permissions:
+    get:
+      operationId: getMyPermissions
+      summary: The caller's system, object and field permissions (R23–R25, R28).
+      description: |
+        `systemPermissions` has one entry per permission row of the caller's profile, granted or
+        not, plus `MANAGE_TENANTS`, `true` exactly when the caller holds an effective platform-admin
+        grant (C10). Phase 1 answers `{}` for `objectPermissions` and `fieldPermissions` (C17).
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: Exactly the three maps.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/core/me-permissions.v1.schema.json' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token (or, from Phase 2, a personal access token), verified by the edge.
+  responses:
+    Error:
+      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+  schemas:
+    Errors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            required: [status, code, title, detail, meta]
+            properties:
+              status: { type: string }
+              code: { type: string }
+              title: { type: string }
+              detail: { type: string }
+              meta:
+                type: object
+                required: [requestId]
+                properties:
+                  requestId: { type: string }
+                  path: { type: string }

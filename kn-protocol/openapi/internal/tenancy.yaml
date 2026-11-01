@@ -1,0 +1,164 @@
+# Internal tenancy API (spec p1/06 → Internal tenancy API; C11, C14, C20, Q5, Q9). Never routed by
+# the edge (it answers 404 for `/internal/**` and `/<slug>/internal/**`, slice p1/10). Each route
+# names its callers: kn-edge (slice p1/10) and kn-identity (slices p1/09a, p1/09b).
+openapi: 3.1.0
+info:
+  title: Kelta Next internal tenancy
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. With one shared token any internal caller can call every route; per-caller
+    credentials replace it in Phase 4 (spec p1/04 Q6). Every caller sets a timeout (rule 8).
+
+    Core answers tenant data from the `tenant` table in a `PlatformTx` labelled
+    `internal-tenants`, never from its registry, so a core pod that has not yet applied an event
+    still answers the committed state. User data comes from a `TenantTx` of the named tenant.
+    A routable tenant is one whose status is `ACTIVE`.
+paths:
+  /internal/tenants:
+    get:
+      operationId: listInternalTenants
+      summary: Every tenant that is not `DECOMMISSIONED`.
+      description: |
+        Callers: kn-edge (slice p1/10, registry initial load) and kn-identity (slice p1/09a, the
+        slug-to-id map for sign-in). Each then follows `kn.config.tenants.>`. Replaces today's
+        `/internal/tenants/slug-map` (C11).
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The tenants.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/tenancy-tenant.v1.schema.json#/$defs/list' }
+        '401':
+          description: A missing or wrong internal token.
+  /internal/tenants/{id}:
+    get:
+      operationId: getInternalTenant
+      summary: One tenant, any status.
+      description: |
+        Callers: kn-edge and kn-identity, refreshing one registry entry on a
+        `kn.config.tenants.changed.<id>` delivery.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The tenant.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/tenancy-tenant.v1.schema.json' }
+        '400':
+          description: A malformed id.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such tenant.
+  /internal/principals/{tenantId}/{userId}:
+    get:
+      operationId: getPrincipal
+      summary: The principal a request runs as.
+      description: |
+        Callers: kn-edge (slice p1/10: route check and principal cache) and kn-identity (status
+        check, Q5). The platform-admin grant is read from `platform_admin` by tenant id and user
+        id in a `PlatformTx`; `systemPermissions` never lists `MANAGE_TENANTS`, only
+        `platformAdmin` carries the grant.
+
+        A caller that caches the answer drops the user's entry on `kn.inval.principal.<userId>`,
+        every entry of a tenant on `kn.config.profile-system-permissions.changed.<tenantId>`,
+        every entry on `kn.config.platform-admins.changed`, and the whole cache on a `reloaded`
+        delivery of any of the three. An entry lives at most `edge.principal-cache.ttl-seconds`.
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The principal, whatever the user's status; the caller decides on `status`.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/principal.v1.schema.json' }
+        '400':
+          description: A malformed id.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such user, or the tenant is missing or not routable.
+  /internal/users/lookup:
+    post:
+      operationId: lookupUser
+      summary: The user a sign-in names.
+      description: |
+        Caller: kn-identity only (slice p1/09a; R19, C14, C20). Matches the one user whose email
+        equals the normalized login (trimmed, lower-cased) or, failing that, whose username
+        equals it ignoring case. Only an `ACTIVE` user that is not `SERVICE`, in a routable
+        tenant, matches. kn-identity verifies a dummy hash on `404`, so both answers take the
+        same time.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/user-lookup.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/user-lookup.v1.schema.json' }
+        '400':
+          description: A malformed body.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No matching user.
+  /internal/users/{userId}/logins:
+    post:
+      operationId: recordLogin
+      summary: Records a successful sign-in.
+      description: |
+        Caller: kn-identity only (slice p1/09a; R20). Core sets `lastLoginAt` to now and adds 1 to
+        `loginCount` in the tenant's `TenantTx`. It leaves `updatedAt` and `updatedBy` alone:
+        this narrow update of two system-maintained fields is not a pipeline write, so it writes
+        no history and no record-change event.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/user-lookup.v1.schema.json#/$defs/login' }
+      responses:
+        '204':
+          description: Recorded.
+        '400':
+          description: A malformed id or body.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such user, the user is not `ACTIVE`, or the tenant is not routable.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

@@ -9,6 +9,42 @@ codes:
     source: parameter
     since: p1/04
     description: A settings write names a scope its definition's `allowedScopes` does not hold. `source.parameter` is `scope`; `meta.setting` is the key.
+  - code: TENANT_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "Tenant not found: <slug>"
+    since: p1/06
+    description: The URL names a slug that is unknown or whose tenant is not routable (only `ACTIVE` is). Answered by the edge, and by core on every request for a tenant that is no longer routable (spec p1/06 R6, C3, C24).
+  - code: PACKAGE_NOT_CURRENT
+    status: 503
+    title: Service Unavailable
+    detail: "This server's core package is not current; retry the request"
+    since: p1/06
+    description: Retryable. Tenant create reached a pod whose embedded core package differs from `package_state`, which happens during a rollout (spec p1/06 C21).
+  - code: INVALID_STATUS_TRANSITION
+    status: 409
+    title: Conflict
+    detail: "Tenant status cannot change from '<from>' to '<to>'"
+    since: p1/06
+    description: A tenant PATCH asks for a status transition the tenant lifecycle does not allow, or changes a `DECOMMISSIONED` tenant in any way (spec p1/06 C4).
+  - code: LAST_PLATFORM_ADMIN
+    status: 409
+    title: Conflict
+    detail: "This change would leave no platform admin"
+    since: p1/06
+    description: A grant revoke, a tenant status change or a users write would leave no effective platform-admin grant (a grant not revoked whose user is `ACTIVE` in a routable tenant; spec p1/06 C10).
+  - code: USER_ANONYMIZED
+    status: 409
+    title: Conflict
+    detail: "An anonymized user cannot be given another status"
+    since: p1/06
+    description: A users write sets `ANONYMIZED`, moves an anonymized user to another status, or gives one an email. Only anonymization sets the status (spec p1/06 R18).
+  - code: DUPLICATE
+    status: 409
+    title: Conflict
+    detail: "The user already holds the platform-admin grant"
+    since: p1/06
+    description: A platform-admin grant names a user that already holds a grant that is not revoked (spec p1/06 → Platform tenant API).
 constraints:
   - code: maxBytes
     since: p1/04
@@ -34,6 +70,9 @@ constraints:
   - code: uniqueItems
     since: p1/04
     description: An array repeats an item while `uniqueItems` is true.
+  - code: reserved
+    since: p1/06
+    description: A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`.
 meta:
   - key: setting
     since: p1/04

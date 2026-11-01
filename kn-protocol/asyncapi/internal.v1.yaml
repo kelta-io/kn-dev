@@ -58,7 +58,7 @@ channels:
     description: One per committed write to a tenant's `config` collection row. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
     parameters:
       collection:
-        description: The collection name, for example `setting-values` (spec p1/04; a tenant value changed) or `tenants` (a tenant row changed, its edition included).
+        description: The collection name, for example `setting-values` (spec p1/04; a tenant value changed), `tenants` (a tenant row changed, its status, name or edition; spec p1/06) or `profile-system-permissions` (a profile's system permissions changed; spec p1/06).
       tenantId:
         description: The tenant whose row changed.
     messages:
@@ -69,7 +69,7 @@ channels:
     description: One per committed change to a platform resource (a platform table spec p1/03 declares). Stream `KN_CONFIG`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`.
     parameters:
       resource:
-        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed) and `tiers` (`migrate` changed a `tier` row); later slices add theirs.
+        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed), `tiers` (`migrate` changed a `tier` row) and, from spec p1/06, `platform-admins` (a platform-admin grant was made or revoked); later slices add theirs.
     messages:
       configChanged:
         $ref: '#/components/messages/configChanged'
@@ -78,9 +78,9 @@ channels:
     description: Drop one cache entry on every process that holds it. Stream `KN_INVAL` (5 min, 2 min). Tenant or platform events.
     parameters:
       cache:
-        description: The cache name.
+        description: The cache name, for example `principal` (spec p1/06; a user's status, profile or type changed).
       key:
-        description: The entry key.
+        description: The entry key; for `principal`, the user id.
     messages:
       cacheInvalidated:
         $ref: '#/components/messages/cacheInvalidated'
