@@ -218,8 +218,8 @@ Identity (spec p1/09a) runs in the all-in-one topology: `kn::services(bootstrap,
 passes `Topology::AllInOne`, so its `GET /internal/jwks` joins the one listener next to core's
 `/internal/**`, and it reaches core on the loopback `SERVER_PORT` unless `KN_CORE_URL` is set.
 `kn::read_config()` reads `serve`'s two configs: `kn_config::Bootstrap` from every variable but
-kn-identity's (kn-sdk-rust v0.8.1 does not list them and would refuse them as unknown `KN_*`
-variables), then kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`,
+kn-identity's (kn-identity v0.1.2 does not yet declare them as kn-config `ServiceVars`, so
+kn-config would refuse them as unknown `KN_*` variables), then kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`,
 `KN_IDENTITY_HASH_KEY`, …); a problem in either exits `78`.
 
 `kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
@@ -278,7 +278,8 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   kn-migrate`; a second run applies nothing. The operator commands run in a one-off container
   of this service, which has only the database and NATS values: `docker compose run --rm
   kn-migrate outbox dead list`, `docker compose run --rm kn-migrate streams sync`. (Not in the
-  `kn` container: kn-sdk-rust v0.8.1 refuses its `KN_IDENTITY_HASH_KEY` as an unknown variable.)
+  `kn` container: kn-core's runners refuse its `KN_IDENTITY_HASH_KEY` as an unknown variable
+  until kn-identity declares its variables.)
 - **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
   `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
   grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters, changed at the
