@@ -19,6 +19,15 @@ info:
     and `{I}/userinfo` otherwise, and it carries `client_id` and `scope` (an array). Every verifier
     checks `iss`, `aud`, `typ`, `exp` and the signature, and refuses `alg` other than RS256.
 
+    **Claims** (spec p1/09a → Claims, Craig 2026-11-01). The ID token carries the ID-token claims
+    (`IdTokenClaims`) and, beyond them, only what the client's `idTokenClaims` lists: the scope's
+    claims (`email`, `profile`) are served by userinfo, never by the code-flow ID token. The
+    `claims` request parameter is not supported (`claims_parameter_supported: false`); `acr`
+    joins the ID token only when `acr_values` asks for `password`. Userinfo answers `sub`, then
+    for `email` the `email` and `email_verified` (always `false`: addresses are not verified),
+    and for `profile` the claims a user holds: `name`, `given_name` and `family_name` when set,
+    `preferred_username` and `updated_at`. The other standard `profile` claims are never served.
+
     Slice p1/09b adds the `refresh_token` grant (rotation on every use; a reused refresh token
     revokes its whole grant), RFC 7009 revocation at `{I}/oauth2/revoke`, and RP-Initiated Logout
     1.0 at `{I}/connect/logout`. Every token belongs to a grant (one sign-in of one client); a
@@ -80,8 +89,8 @@ paths:
         - { name: code_challenge_method, in: query, schema: { const: S256 } }
         - { name: prompt, in: query, schema: { enum: [none, login] } }
         - { name: max_age, in: query, schema: { type: integer, minimum: 0 } }
-        - { name: claims, in: query, schema: { type: string } }
-        - { name: acr_values, in: query, schema: { type: string } }
+        - { name: claims, in: query, description: "Not supported (`claims_parameter_supported: false`): a JSON object is ignored, anything else is `invalid_request`.", schema: { type: string } }
+        - { name: acr_values, in: query, description: "`password` puts `acr: password` in the ID token, the only way to ask for `acr`; other values are ignored.", schema: { type: string } }
       responses:
         '303': { description: 'To the sign-in form, or to `redirect_uri` with `code`, `state` and `iss` (or `error`, `state`, `iss`).' }
         '400': { description: "An unknown client or a redirect URI its rule refuses (HTML page)." }
@@ -418,7 +427,7 @@ paths:
       security: [{ bearer: [] }]
       responses:
         '200':
-          description: The claims of the token's scope.
+          description: 'The claims of the token''s scope (`Cache-Control: no-store`).'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UserInfo' }
@@ -531,9 +540,9 @@ components:
         token_endpoint_auth_methods_supported: { type: array, items: { enum: [client_secret_basic, client_secret_post, none] } }
         code_challenge_methods_supported: { type: array, items: { const: S256 } }
         scopes_supported: { type: array, items: { type: string } }
-        claims_supported: { type: array, items: { type: string } }
+        claims_supported: { type: array, description: "The claims of `IdTokenClaims`, the access token's and `UserInfo`'s.", items: { type: string } }
         acr_values_supported: { type: array, items: { type: string } }
-        claims_parameter_supported: { type: boolean }
+        claims_parameter_supported: { const: false, description: "The `claims` request parameter is not supported (spec p1/09a → Claims)." }
         request_parameter_supported: { const: false }
         request_uri_parameter_supported: { const: false }
         authorization_response_iss_parameter_supported: { const: true }
@@ -557,8 +566,9 @@ components:
           revocation_endpoint_auth_methods_supported: [client_secret_basic, client_secret_post, none]
           code_challenge_methods_supported: [S256]
           scopes_supported: [openid, profile, email]
+          claims_supported: [iss, sub, aud, exp, iat, auth_time, nonce, acr, azp, at_hash, sid, email, email_verified, name, given_name, family_name, preferred_username, updated_at, tenant_id, profile_id, profile_name, user_type]
           acr_values_supported: [password]
-          claims_parameter_supported: true
+          claims_parameter_supported: false
           request_parameter_supported: false
           request_uri_parameter_supported: false
           authorization_response_iss_parameter_supported: true
@@ -616,19 +626,65 @@ components:
         access_token: { type: string }
         token_type: { const: Bearer }
         expires_in: { type: integer, minimum: 60, maximum: 86400 }
-        id_token: { type: string }
+        id_token: { type: string, description: "Compact JWS (RS256, header without `typ`) of `IdTokenClaims`." }
         scope: { type: string }
         refresh_token: { type: string, description: "Opaque: 32 bytes from the OS CSPRNG, base64url (43 characters). Works exactly once; only its SHA-256 is stored." }
         refresh_expires_in: { type: integer, minimum: 1, description: "A client with `refreshTokenCookie` only: the seconds until the refresh token in the cookie expires." }
+    IdTokenClaims:
+      type: object
+      description: |
+        The payload of an ID token (spec p1/09a → Tokens, Claims). Only the claims below: the
+        scope's claims (`email`, `profile`) are not in it (userinfo serves them); a client's
+        `idTokenClaims` adds claims from `email`, `name`, `preferred_username`, `tenant_id`,
+        `profile_id`, `profile_name` and `user_type` (the SPA client lists all 7).
+      required: [iss, sub, aud, azp, auth_time, at_hash, iat, exp, jti]
+      properties:
+        iss: { type: string, format: uri }
+        sub: { type: string, format: uuid }
+        aud: { type: array, items: { type: string }, minItems: 1, maxItems: 1, description: "`[client_id]`." }
+        azp: { type: string }
+        auth_time: { type: integer }
+        nonce: { type: string, description: "When the authorization request sent one; never on a refreshed ID token." }
+        at_hash: { type: string }
+        sid: { type: string, format: uuid, description: "The session's public id; absent for direct login." }
+        acr: { const: password, description: "Only when `acr_values` asked for `password`." }
+        iat: { type: integer }
+        exp: { type: integer }
+        jti: { type: string, format: uuid }
+        email: { type: string, description: "Only when the client's `idTokenClaims` lists it." }
+        name: { type: string, description: "As `email`." }
+        preferred_username: { type: string, description: "As `email`." }
+        tenant_id: { type: string, format: uuid, description: "As `email`." }
+        profile_id: { type: string, format: uuid, description: "As `email`, when the user has a profile." }
+        profile_name: { type: string, description: "As `profile_id`." }
+        user_type: { enum: [INTERNAL, PORTAL], description: "As `email`." }
     UserInfo:
       type: object
+      description: |
+        `sub`, then the claims of the access token's scope (spec p1/09a → Userinfo, Claims):
+        `email` gives `email` and `email_verified`; `profile` gives `name`, `preferred_username`,
+        `updated_at`, and `given_name` and `family_name` when the user has them. No other claim
+        is served.
       required: [sub]
+      additionalProperties: false
       properties:
         sub: { type: string, format: uuid }
-        email: { type: string }
-        email_verified: { type: boolean }
-        name: { type: string }
-        preferred_username: { type: string }
+        email: { type: string, description: "Scope `email`." }
+        email_verified: { const: false, description: "Scope `email`. Always `false`: Kelta does not verify addresses." }
+        name: { type: string, description: "Scope `profile`: the display name (first and last name, or the email when both are blank)." }
+        given_name: { type: string, description: "Scope `profile`, when the user has a first name." }
+        family_name: { type: string, description: "Scope `profile`, when the user has a last name." }
+        preferred_username: { type: string, description: "Scope `profile`: the email." }
+        updated_at: { type: integer, description: "Scope `profile`: the user's last change, in seconds since the epoch." }
+      examples:
+        - sub: 019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801
+          email: ada@example.com
+          email_verified: false
+          name: Ada Lovelace
+          given_name: Ada
+          family_name: Lovelace
+          preferred_username: ada@example.com
+          updated_at: 1793525400
     OAuthError:
       type: object
       required: [error]
