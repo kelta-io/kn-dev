@@ -1,11 +1,12 @@
 # P1.08 — JSON:API record CRUD, list query, optimistic locking, error envelope
 
-> **Status:** 🟡 Build in PRs (2026-11-01). Merged: kelta-io/kn-sdk-rust#13 `v0.10.0` (X10),
-> kelta-io/kn-protocol#12 and #14, kelta-io/kn-core#17 (`v0.13.0`, tagged on #18) and #19, kelta-io/kn-acceptance#15
-> (the `@contract` cases passed on today's Kelta), kn-dev #55 and this PR. Awaiting Craig:
-> kelta-io/kn-core#21 (security path: the record gate, the permission stage, `users`' permissions as
-> data, the `/api/tenants` view). `kn` stays on kn-core `v0.11.0` until kn-identity links kn-core
-> `v0.13.x` (§9). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)".
+> **Status:** ✅ Built (2026-11-01). Merged: kelta-io/kn-sdk-rust#13 `v0.10.0` (X10),
+> kelta-io/kn-protocol#12 and #14, kelta-io/kn-core#17 (`v0.13.0`, tagged on #18), #19 and #21
+> (security path, reviewed by Craig: the record gate, the permission stage, `users`' permissions
+> as data, the `/api/tenants` view; released in kn-core `v0.14.1`), kelta-io/kn-acceptance#15 (the
+> `@contract` cases passed on today's Kelta), and kn-dev #55 and #61. `kn` moves to kn-core
+> `v0.14.1` with kn-identity's next release, which must link the same kn-core and kn-sdk-rust
+> (§9). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)".
 > Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 30 review findings accepted as amended. The access-hook paths (finding 9) are kn-core authz: those PRs need Craig's review and never auto-merge.
 > Q1 and X8 depend on kn-acceptance PR #3 (`feature/api-suite`, the `api/` suite) merging: the `KA/` citations and the `@contract` tags they move live there.
 > **Repos:** kn-core; kn-protocol (record API, error envelope, the package schema's `readPermission` and `writePermission`, the API prefix list); kn-sdk-rust (`kn-db` amendments, X10); kn-acceptance (the `@contract` record tests, Q1) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of the kn-dev orchestrator session, 2026-11-01

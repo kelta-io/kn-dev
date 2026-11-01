@@ -665,7 +665,7 @@
     Records resolve by id or display field (golden get_by_display_field). Never map `/**` under `/api`: the 4-segment catch-all shadows it (concerns.md).
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
     planned: api/ @contract — create, read, update and delete a tenant-collection record over JSON:API
-    Slice p1/08 built 2026-11-01 (kn-core v0.13.0, #19; the gate in #21, a security PR awaiting Craig): one route shape `/{slug}/api/{collection}[/{id}]` for every system and user collection (no per-collection route, no catch-all), resolved per request; reads are sea-query `SELECT`s of the served columns in a `REPEATABLE READ READ ONLY` `TenantTx`, writes go through spec 03's pipeline; the delete cascade (`MASTER_DETAIL` children, `LOOKUP` clears, `query.cascade.max-records`, `409 CASCADE_TOO_LARGE`); spec 03's `_history`, `_diff` and `_revert` mount on the same routes; who may call is each collection's `readPermission` / `writePermission` (data). kn-core `records_it` and its 40 router goldens cover spec p1/08 §6's internal rules; the `@contract` cases passed on today's Kelta (kn-acceptance #15); the Kelta Next suites run when slices 09a and 10 land, so the row stays open until they pass.
+    Slice p1/08 built 2026-11-01 (kn-core v0.13.0, #19; the gate in #21, merged after Craig's review, v0.14.1): one route shape `/{slug}/api/{collection}[/{id}]` for every system and user collection (no per-collection route, no catch-all), resolved per request; reads are sea-query `SELECT`s of the served columns in a `REPEATABLE READ READ ONLY` `TenantTx`, writes go through spec 03's pipeline; the delete cascade (`MASTER_DETAIL` children, `LOOKUP` clears, `query.cascade.max-records`, `409 CASCADE_TOO_LARGE`); spec 03's `_history`, `_diff` and `_revert` mount on the same routes; who may call is each collection's `readPermission` / `writePermission` (data). kn-core `records_it` and its 40 router goldens cover spec p1/08 §6's internal rules; the `@contract` cases passed on today's Kelta (kn-acceptance #15); the Kelta Next suites run when slices 09a and 10 land, so the row stays open until they pass.
 
 - id: core.query.list-query
   name: "List queries: filter, sort, paginate, sparse fieldsets"
@@ -1470,7 +1470,7 @@
     - "kn-acc:ui/tests/admin/security/users.spec.ts"
   notes: |
     `/users` carries no permission wrapper (delegated admins use it); `/users/:id` requires MANAGE_USERS.
-    Slice p1/06 building 2026-11-01 (kn-core v0.7.0; the permission and grant-holder stages in kn-core#9, awaiting Craig): the `users` hooks (login names normalized and unique both ways, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal.<userId>`), the sign-in lookup and login recording for kn-identity, and the pipeline's access stage 1a with `users-permission` and `grant-holders`. kn-core `tenancy::it` and `authz_it` cover the internal rules; kn-acceptance `kn/api/tests/users.spec.ts` runs when slices 08, 09a and 10 land, so the row stays open until it passes.
+    Slice p1/06 built 2026-11-01 (kn-core v0.7.0; the permission and grant-holder stages in kn-core#9, merged after Craig's review, v0.10.0): the `users` hooks (login names normalized and unique both ways, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal.<userId>`), the sign-in lookup and login recording for kn-identity, and the pipeline's access stage 1a with `users-permission` and `grant-holders`. kn-core `tenancy::it` and `authz_it` cover the internal rules; kn-acceptance `kn/api/tests/users.spec.ts` runs when slices 08, 09a and 10 land, so the row stays open until it passes.
 
 - id: core.identity-data.invites-resets
   name: "User invites and admin-triggered password reset"
@@ -1558,7 +1558,7 @@
     `/api/whoami` is not routed through the gateway (internal). The SPA must never call an authenticated API during bootstrap (401 loops login).
     planned: authz/ — `/api/me` effective permissions match what the request path enforces
     planned: api/ @contract — `/api/me` returns the caller and its effective permissions
-    Slice p1/06 building 2026-11-01 (kn-core#9, awaiting Craig): `/{slug}/api/me/identity` and `/{slug}/api/me/permissions` read the principal per request from the verified `Kn-Assertion` (`kn_service::assertion`, kn-sdk-rust#8); `MANAGE_TENANTS` only from the platform-admin grant. kn-core `authz_it` covers the internal rules; the `@contract` cases (kn-acceptance `api/tests/endpoints/apps-me.spec.ts`) pass on today's Kelta and run on Kelta Next when slices 09a and 10 land, so the row stays open until they pass there.
+    Slice p1/06 built 2026-11-01 (kn-core#9, merged after Craig's review, v0.10.0): `/{slug}/api/me/identity` and `/{slug}/api/me/permissions` read the principal per request from the verified `Kn-Assertion` (`kn_service::assertion`, kn-sdk-rust#8); `MANAGE_TENANTS` only from the platform-admin grant. kn-core `authz_it` covers the internal rules; the `@contract` cases (kn-acceptance `api/tests/endpoints/apps-me.spec.ts`) pass on today's Kelta and run on Kelta Next when slices 09a and 10 land, so the row stays open until they pass there.
 
 - id: core.identity-data.self-profile
   name: "Member self-profile (own name, locale, timezone)"
@@ -3614,7 +3614,7 @@
     - "kn-acc:identity/tests/sign-in.spec.ts › Refresh-token rotation › *"
   notes: |
     Paths read from code (spec p1/09a R1); OIDF conformance (spike e) is the real oracle. `/oauth2/revoke` moved to `identity.sessions-signout` (slice p1/09b); `/oauth2/introspect` to `identity.connected-app-oauth` (no caller, spec p1/09a "Not ported").
-    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): crate `kn-identity`: the per-tenant issuer `{KELTA_AUTH_ISSUER_URI}/{slug}`, discovery (and the RFC 8414 path), JWKS, authorize (PKCE S256), token (`none`, `client_secret_basic`, `client_secret_post`), userinfo, schema `identity` and the KV buckets `KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`; `kn` runs it all-in-one. Contract: kn-protocol `openapi/identity/oidc.yaml` (#10). The row stays open until the identity/ @contract suite and the OIDF job pass (follow-ups).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): crate `kn-identity`: the per-tenant issuer `{KELTA_AUTH_ISSUER_URI}/{slug}`, discovery (and the RFC 8414 path), JWKS, authorize (PKCE S256), token (`none`, `client_secret_basic`, `client_secret_post`), userinfo, schema `identity` and the KV buckets `KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`; `kn` runs it all-in-one. Contract: kn-protocol `openapi/identity/oidc.yaml` (#10). The row stays open until the identity/ @contract suite and the OIDF job pass (follow-ups).
     planned: identity/ @contract — OIDC discovery, auth code + PKCE token exchange, JWKS and userinfo
 
 - id: identity.consent
@@ -3703,7 +3703,7 @@
     - "kn-acc:ui/tests/auth/real-sign-in.spec.ts"
   notes: |
     Kelta Next must verify today's `{bcrypt}` hashes (spike g). Kelta Next table: `identity.password_credential` (was `user_credential`).
-    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): the sign-in form (one argon2id and one bcrypt verification for every outcome, the failure floor and jitter, lockout under the user lock, bcrypt to argon2id rehash), the password rules (length, common passwords, personal data). The row stays open until the identity/ sign-in suite passes (follow-up).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): the sign-in form (one argon2id and one bcrypt verification for every outcome, the failure floor and jitter, lockout under the user lock, bcrypt to argon2id rehash), the password rules (length, common passwords, personal data). The row stays open until the identity/ sign-in suite passes (follow-up).
 
 - id: identity.direct-login
   name: "Direct login (test-only token endpoint)"
@@ -3726,7 +3726,7 @@
     - "kn-acc:identity/tests/password-policy.spec.ts › Lockout › *"
     - "kn-acc:identity/tests/sign-in.spec.ts › Direct login › *"
   notes: |
-    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): `POST {issuer}/auth/direct-login`, served only when the process sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` and the setting `identity.direct-login.enabled` is true; the dev stack never sets the variable. The row stays open until kn-acceptance's `directLogin` helper uses the path (follow-up).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): `POST {issuer}/auth/direct-login`, served only when the process sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` and the setting `identity.direct-login.enabled` is true; the dev stack never sets the variable. The row stays open until kn-acceptance's `directLogin` helper uses the path (follow-up).
 
 - id: identity.sessions-signout
   name: "Sessions, sign-out and session revocation"
@@ -3829,7 +3829,7 @@
     - "harness:BaselineAdminPasswordScenarioTest#baselinePasswordIsRejected"
     - "harness:BaselineAdminPasswordScenarioTest#bootLogNamesTheAccountButNotTheValue"
   notes: |
-    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev wiring awaiting Craig): `kn bootstrap` (crate `kn-identity-admin`, wired by kn-dev `kn/src/identity_commands.rs`): provisions the first tenant, grants the platform-admin role when no one holds an effective grant, and stores `KELTA_BOOTSTRAP_ADMIN_PASSWORD` with `force_change` or writes a claim link only to the `0600` file `--claim-link-out`; `--reset-admin-credential` is the recovery. The dev stack runs it as `kn-bootstrap`. The row stays open until kn-acceptance `identity-bootstrap.sh` passes (follow-up).
+    Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): `kn bootstrap` (crate `kn-identity-admin`, wired by kn-dev `kn/src/identity_commands.rs`): provisions the first tenant, grants the platform-admin role when no one holds an effective grant, and stores `KELTA_BOOTSTRAP_ADMIN_PASSWORD` with `force_change` or writes a claim link only to the `0600` file `--claim-link-out`; `--reset-admin-credential` is the recovery. The dev stack runs it as `kn-bootstrap`. The row stays open until kn-acceptance `identity-bootstrap.sh` passes (follow-up).
 
 - id: identity.email-verification
   name: "Email verification"
