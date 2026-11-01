@@ -20,6 +20,8 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) | Org CI template every `kn-*` Rust repo calls (one required check, `Quality Gate`) |
 | [`kn/`](kn/) | The all-in-one `kn` binary: every service in one process (dev, CI, small installs) |
 | [`compose.yaml`](compose.yaml) | The dev stack: `kn` on Postgres and NATS, with the role init script in [`compose/`](compose/) and the `kn-migrate` one-shot service |
+| [`compose.test.yaml`](compose.test.yaml) | The test stack override: the dev stack behind the test edge, with direct login allowed (spec p1/09a §6) |
+| [`tools/test-edge/`](tools/test-edge/) | The test edge: a test-only stand-in for slice p1/10's edge that routes, strips, verifies bearer tokens and signs `Kn-Assertion`; never deployed |
 
 ## Status
 
