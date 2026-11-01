@@ -31,7 +31,7 @@ impl Cli {
 
 /// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
 /// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, `migrate` only
-/// the `DATABASE_*` values (spec p1/02, C15).
+/// the `DATABASE_*` and `NATS_*` values (spec p1/02, C15; spec p1/05).
 pub fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,

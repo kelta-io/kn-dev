@@ -1,5 +1,6 @@
 //! One process, several listeners: every listener tells the truth about the whole process
-//! (spec p1/01, C16), on a database `kn migrate` brought to head (spec p1/02, C16).
+//! (spec p1/01, C16), on a database and NATS `kn migrate` brought to head (spec p1/02, C16;
+//! spec p1/05, C15).
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
@@ -9,6 +10,7 @@ use std::time::Duration;
 use kn_config::Bootstrap;
 use kn_db::DbOptions;
 use kn_db::testing::TestDatabase;
+use kn_nats::testing::NatsServer;
 use kn_service::{Exit, Process, Signals, Timings};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -34,13 +36,15 @@ async fn readiness(addresses: &[SocketAddr]) -> Vec<u16> {
 #[sqlx::test(migrations = false)]
 async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
-    if let Err(e) = kn_db::migrate::run(&tdb.database(), &kn::migrations(), &kn::steps(), &DbOptions::default()).await {
+    let nats = NatsServer::start();
+    let steps = kn::steps(nats.config());
+    if let Err(e) = kn_db::migrate::run(&tdb.database(), &kn::migrations(), &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }
-    let url = tdb.database().connect_url().expose().to_string();
+    let (url, nats_url) = (tdb.database().connect_url().expose().to_string(), nats.url());
     let bootstrap = Bootstrap::from_vars([
         ("DATABASE_URL", url.as_str()),
-        ("NATS_URL", "nats://nats:4222"),
+        ("NATS_URL", nats_url.as_str()),
         ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
     ])
     .unwrap();
@@ -60,7 +64,9 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
     let (signals, rx) = Signals::channel();
     let running = tokio::spawn(process.run(vec![first, second], rx));
 
-    for _ in 0..500 {
+    // Ready once the schema is at head and the streams exist; the NATS client connects in the
+    // background.
+    for _ in 0..1500 {
         if readiness_handle.is_ready() {
             break;
         }

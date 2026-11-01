@@ -1899,6 +1899,7 @@
     finding: zero black-box test of event delivery; the Kelta Next lost-event check (kill mid-write) has no equivalent today.
     planned: slice p1/05
     Lost-event check (spec p1/05 Q18, Q32): a Kelta Next test in kn-acceptance `kn/platform/`, not `@contract`. Kill the core mid-write; Phase 1 asserts exactly one stream event per committed write and none for an uncommitted one; the search-index assertion turns on in Phase 2 and the flow assertion in Phase 3, in the same test.
+    Slice p1/05 built 2026-11-01 (kn-sdk-rust and kn-core v0.4.0): the outbox and relay, `core_outbox::Emitter::emit_record_changed`, `KELTA_RECORDS` provisioned by `kn-core migrate`. kn-acceptance `kn/platform/tests/streams.spec.ts` passes; `record-events.spec.ts` and `lost-event.spec.ts` run when slice 08 emits from the write pipeline, so the row stays open until they pass.
 
 - id: core.events.config-broadcast
   name: "Configuration change broadcast"
@@ -1920,6 +1921,7 @@
     finding: CLAUDE.md's NATS table says `kelta.config.collection.changed.<tenantId>`, but the last token is the collection id (`CollectionConfigEventPublisher.java:41`).
     untestable: multi-pod refresh needs a second pod; covered by the new-stack-only `metadata-contract/` NATS refresh check.
     Split with `core.metadata.system-collections-package` (spec p1/03 Q13, spec p1/05 Q24): slice p1/05 owns the transport (outbox relay, `KN_CONFIG` stream, broadcast consumer), gap detection and the registry types in kn-sdk-rust `kn_nats::config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`); slice p1/03 owns per-collection emission and the `ConfigRegistry` bindings in kn-core.
+    Slice p1/05 built the transport 2026-11-01 (kn-sdk-rust and kn-core v0.4.0): `core_events::emit_config_changed` reaches a second process's `ConfigDispatcher` (commit to handler p99 6.7 ms at 1000 writes/s, spec p1/05 Q26). kn-acceptance `kn/platform/tests/config-events.spec.ts` runs when slices 03 and 07 land; the row stays open until it passes.
 
 - id: core.events.subscription-infra
   name: "NATS subscription manager (retry, lag polling)"
@@ -1937,6 +1939,7 @@
   notes: |
     untestable: internal plumbing with no public surface.
     Slice p1/05 builds the broadcast consumer; the work consumer (redelivery, dead letters, handler timeout) and its `events.consumer.*` settings come with their first user, the Phase 2 search slice (spec p1/05 Q11). The row turns green for that part then.
+    Slice p1/05 built the broadcast consumer 2026-11-01 (kn-sdk-rust v0.4.0 `kn_nats::Broadcast`: subscribe retry, recreate after a reconnect, missed heartbeats or a sequence skip, `reloaded` after a recreate or a handler error).
 
 - id: core.events.worker-assignment
   name: "Worker assignment change events"
