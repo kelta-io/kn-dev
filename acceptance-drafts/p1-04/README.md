@@ -143,21 +143,11 @@ failed; a run that stops before its verdict prints one `FAIL` line saying so.
 - They do not test propagation to kn-edge or kn-identity (C10, C21): no Phase 1 setting has an
   edge or identity effect a client can see. `kn_settings::client::*` covers them.
 
-## Open points in spec 04
+## Limits
 
-- **Validation error code on generic CRUD.** Spec 04's error table answers a schema or scope
-  failure with code `VALIDATION_FAILED` and `meta.constraint` (C3, C20). Spec 03 R10, which is
-  contract for record writes, says a field error's `code` is the constraint itself. The generic
-  `setting-values` path (C20's `generic CRUD refuses platform and tier scopes`) goes through
-  spec 03's validator. The drafts follow spec 04; the two specs should agree.
-- **Who is a platform admin.** Every platform and tier write, every platform-exposure read and
-  the Phase 2 governor-limits writes wait on slice 06's grant (Q23). Until then they skip, so
-  R6's `unknown tier code is 400` and the whole of R7's chain cannot run in Phase 1 before slice
-  06. Through which tenant base URL a platform admin calls `/api/admin/settings` is also slice
-  06's.
-- **Tier code case.** Write check 5 says codes "are stored upper case". It does not say whether
-  `/tiers/professional` resolves (as R6's governor-limits write is case-insensitive) or answers
-  `400`. Not tested.
+- **Platform admin.** Every platform and tier write, every platform-exposure read and the
+  Phase 2 governor-limits writes wait on slice 06's grant (spec 04 Q23). Until then they skip,
+  so R6's `unknown tier code is 400` and R7's chain do not run in Phase 1 before slice 06.
 - **The definition document and C8.** §1's read document has no `secret` or `restartRequired`
   field, so the black-box case can only check that neither is ever `true`. The load check is
   kn-core's unit test.
