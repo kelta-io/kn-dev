@@ -23,7 +23,7 @@ Built so far:
 | `schemas/metadata/collection-schema.v1.schema.json` | The answer of `GET /api/collections/{name}/schema` (spec p1/07): today's plain-JSON shape |
 | `schemas/metadata/reconcile-report-line.v1.schema.json` | A report line of `migrate`'s `reconcile-collection-tables` step (spec p1/07): item lines and the summary, each with `step` |
 | `schemas/metadata/record-version.v1.schema.json` | The `record-versions` resource of the metadata history endpoints (`_history`, `_history/{version}`) |
-| `schemas/metadata/metadata-diff.v1.schema.json`, `metadata-revert.v1.schema.json` | The `metadata-diffs` resource (`_diff`) and the `metadata-reverts` request body (`_revert`). Slice p1/08 mounts the endpoints and adds them to the OpenAPI |
+| `schemas/metadata/metadata-diff.v1.schema.json`, `metadata-revert.v1.schema.json` | The `metadata-diffs` resource (`_diff`) and the `metadata-reverts` request body (`_revert`). Their routes are in `openapi/core/records.yaml` |
 | `schemas/settings/setting-definition.v1.schema.json` | One setting definition (spec p1/04): a record of a package's `platform/setting-definitions.json` and the definition the settings API serves; `owner` is system-maintained |
 | `schemas/settings/definition-schema.v1.schema.json` | The JSON Schema subset a definition's `schema` may use, and the keyword → constraint code map |
 | `schemas/settings/setting-value.v1.schema.json` | The `setting-values` record (tenant values, Phase 1) and the settings write body |
@@ -40,6 +40,9 @@ Built so far:
 | `openapi/core/me.yaml` | `/api/me/identity` and `/api/me/permissions` (spec p1/06). External contract |
 | `openapi/core/platform-admin.yaml` | The platform tenant API (spec p1/06): `/api/admin/tenants` (list, provision, status and name changes) and `/api/admin/platform-admins` (grant, revoke) |
 | `openapi/core/collections.yaml` | `POST /api/collections/_define` and `GET /api/collections/{name}/schema` (spec p1/07): the one-call collection create and the schema read, their errors |
+| `openapi/core/records.yaml` | The record API (spec p1/08): `GET`/`POST /api/{collection}`, `GET`/`PUT`/`PATCH`/`DELETE /api/{collection}/{id}`, the list grammar (`page[…]`, `sort`, `filter[…][…]` with the operator and type matrix, `fields`, `fields[…]`, `include` refused in Phase 1), `ETag`, `If-Match`, `X-Request-Id`, the media types, and spec p1/03's `_history`, `_history/{version}`, `_diff` and `_revert`. Components `resource`, `single-document`, `list-document`, `write-document`. External contract: a change needs Craig |
+| `schemas/jsonapi/error-document.schema.json` | The JSON:API error envelope every route answers (spec p1/08 → Error envelope contract): `status` as a string, `code`, `title`, a non-empty `detail`, `source.pointer` / `source.parameter`, `meta.requestId` always and `meta.path` when there is no `source`. Every core OpenAPI file references it |
+| `public-api/api-prefixes.yaml` | The `/api/` first segments owned by the external contract or by a service other than kn-core, each with its owner (spec p1/08 → Routing contract). kn-core reserves them as collection names; kn-edge routes them (spec p1/10). Schema: `schemas/public-api/api-prefixes.v1.schema.json`. Adding one needs Craig |
 | `openapi/internal/tenancy.yaml` | The internal tenancy API (spec p1/06): tenants, principals, user lookup and login recording, each route with its callers; `KN_INTERNAL_TOKEN` |
 | `schemas/internal/edge-route.v1.schema.json` | The edge route registry (spec p1/10): one route entry, a package's `routes.json` (`$defs.routesFile`) and the answer of core's `GET /internal/edge-routes` (`{version, routes}`). `target.service` and `target.handler` are enums. kn-sdk-rust's `kn-routes` holds the same types and the table validator |
 | `schemas/internal/edge-route-policies.v1.schema.json` | The answer of core's `GET /internal/edge-route-policies`: the platform Cedar policy set and its version (spec p1/10) |
@@ -52,14 +55,14 @@ Built so far:
 | `openapi/identity/oidc.yaml` | The per-tenant OIDC provider (spec p1/09a): discovery (and the RFC 8414 path), JWKS, authorize, sign-in, token, userinfo, claim page, test-only direct login. External contract: a change needs Craig |
 | `openapi/identity/admin.yaml` | `POST {issuer}/claim-links` (spec p1/09a → Claim links): the JSON:API mint request and answer, `409 CONFLICT` |
 | `openapi/identity/internal.yaml` | `GET /internal/jwks` on kn-identity's internal listener, the edge's key feed (spec p1/10 X8); `KN_INTERNAL_TOKEN` |
-| `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it |
+| `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it, and `notServed`: today's codes Kelta Next never answers |
 | `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees. None is public |
 
 `npm ci && npm run check` validates every schema, its embedded examples, the event catalog and its
 golden files, the file and local `$ref`s of every AsyncAPI and OpenAPI document, the error
-catalog, and the system-module packages (`routes.json` against `edge-route.v1`, setting definitions
-against `setting-definition.v1` and their namespaces) (`scripts/validate.mjs`); CI runs it on
-`kn-runner`.
+catalog, the system-module packages (`routes.json` against `edge-route.v1`, setting definitions
+against `setting-definition.v1` and their namespaces), and the API prefix list (sorted, each segment
+once, none a kn-core static segment) (`scripts/validate.mjs`); CI runs it on `kn-runner`.
 
 Planned:
 
@@ -68,7 +71,7 @@ Planned:
 | `module/openapi.yaml` | Module protocol v2: the manifest, actions, hooks, events, services, routes, UI contributions and settings. It grows from the external-module protocol v1 in today's Kelta (`docs/module-protocol/openapi.yaml`). |
 | `module/manifest.schema.json` | The JSON Schema of the module manifest, including the embedded metadata package |
 | `internal/` | The internal contract for system modules (edge, identity): principal resolution, tenant and domain resolution, the route registry feed, policy sets, rate-limit config |
-| `public-api/` | The snapshot of today's public surface: the captured `/api/docs`, the endpoint index and the error catalog. Kelta Next must keep it black-box compatible. |
+| `public-api/` | The snapshot of today's public surface: the captured `/api/docs`, the endpoint index and the error catalog. Kelta Next must keep it black-box compatible. (`api-prefixes.yaml` is built.) |
 | `events/` | Event schemas: platform events, record and config changes, module triggers |
 | `crates/kn-protocol-types` | Generated Rust types |
 | `packages/protocol` | Generated `@kn/protocol` TypeScript types |

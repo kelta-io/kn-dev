@@ -11,7 +11,10 @@
 //      exists, and a `#/…` fragment after it at a member of that file; every OpenAPI document
 //      is version 3.1 and every local `#/…` $ref in it resolves;
 //   5. errors.yaml validates against schemas/errors/error-catalog.v1.schema.json and lists each
-//      code once.
+//      code once, a `notServed` code never also in `codes`;
+//   6. the system-module packages (below);
+//   7. public-api/api-prefixes.yaml validates against its schema, is sorted by segment, names each
+//      segment once, and holds no first segment of a kn-core static `/api/` route.
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
@@ -22,7 +25,7 @@ import YAML from 'yaml'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const failures = []
-const counts = { schemas: 0, examples: 0, catalogEntries: 0, asyncapiRefs: 0, openapiRefs: 0, errorCodes: 0 }
+const counts = { schemas: 0, examples: 0, catalogEntries: 0, asyncapiRefs: 0, openapiRefs: 0, errorCodes: 0, apiPrefixes: 0 }
 const fail = (where, message) => failures.push(`${where}: ${message}`)
 const rel = (p) => relative(root, p)
 const readData = (p) => (p.endsWith('.json') ? JSON.parse(readFileSync(p, 'utf8')) : YAML.parse(readFileSync(p, 'utf8')))
@@ -168,7 +171,7 @@ if (existsSync(errorsFile)) {
   const errors = readData(errorsFile)
   const checkErrors = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/errors/error-catalog.v1.schema.json')
   if (!checkErrors(errors)) fail(rel(errorsFile), formatErrors(checkErrors.errors))
-  for (const list of ['codes', 'constraints', 'meta']) {
+  for (const list of ['codes', 'constraints', 'meta', 'notServed']) {
     const names = new Set()
     for (const entry of errors[list] ?? []) {
       counts.errorCodes++
@@ -176,6 +179,10 @@ if (existsSync(errorsFile)) {
       if (names.has(name)) fail(rel(errorsFile), `${list}: ${name} is listed twice`)
       names.add(name)
     }
+  }
+  const served = new Set((errors.codes ?? []).map((entry) => entry.code))
+  for (const entry of errors.notServed ?? []) {
+    if (served.has(entry.code)) fail(rel(errorsFile), `${entry.code} is in codes and in notServed`)
   }
 }
 
@@ -210,10 +217,36 @@ for (const file of walk(packagesDir, (p) => p.endsWith('/platform/setting-defini
   }
 }
 
+// 7. The API prefix list (spec p1/08 Routing contract, finding 22). kn-core reserves each segment as
+// a collection name and serves its own static segments itself, so a listed segment that is the first
+// segment of a static `/api/<segment>/…` path in openapi/core/*.yaml is a mistake.
+const prefixesFile = join(root, 'public-api/api-prefixes.yaml')
+if (existsSync(prefixesFile)) {
+  const doc = readData(prefixesFile)
+  const check = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/public-api/api-prefixes.v1.schema.json')
+  if (!check(doc)) fail(rel(prefixesFile), formatErrors(check.errors))
+  const coreStatic = new Set()
+  for (const file of walk(join(root, 'openapi/core'), (p) => p.endsWith('.yaml'))) {
+    for (const path of Object.keys(readData(file).paths ?? {})) {
+      const segment = path.split('/')[2]
+      if (path.startsWith('/api/') && segment && !segment.startsWith('{')) coreStatic.add(segment)
+    }
+  }
+  const segments = (doc.prefixes ?? []).map((p) => p.segment)
+  counts.apiPrefixes = segments.length
+  segments.forEach((segment, i) => {
+    if (segments.indexOf(segment) !== i) fail(rel(prefixesFile), `${segment} is listed twice`)
+    if (i > 0 && segments[i - 1] > segment) fail(rel(prefixesFile), `${segment} is out of order: the list is sorted by segment`)
+    if (coreStatic.has(segment)) fail(rel(prefixesFile), `${segment} is a kn-core static segment (openapi/core), not a prefix of another owner`)
+  })
+} else {
+  fail('public-api/api-prefixes.yaml', 'missing')
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL ${f}`)
   process.exit(1)
 }
 console.log(
-  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files`,
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes`,
 )

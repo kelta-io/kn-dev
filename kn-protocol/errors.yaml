@@ -1,6 +1,15 @@
 # Kelta Next error catalog (schemas/errors/error-catalog.v1.schema.json). Each slice adds the codes
 # it introduces, in the PR that builds them; slice p1/08 adds the record API's codes and the
 # envelope's own rules (one renderer, `meta.requestId` on every error).
+#
+# Every error is the envelope of schemas/jsonapi/error-document.schema.json (spec p1/08 → Error
+# envelope contract): `{"errors": [{status, code, title, detail, source?, meta}]}`. `meta.requestId`
+# is the request id: the edge's `X-Request-Id` when it is 1–64 characters of `[A-Za-z0-9._-]`, else a
+# UUIDv7, also sent as the `X-Request-Id` response header and used as the `correlationId` of the
+# request's events (spec p1/08 C4). An error without `source` also has `meta.path`. A query-parameter
+# error has `source.parameter`, and `source.pointer` too when it names a field (C14). No error carries
+# database internals (`meta.sqlState`, SQL text, constraint names). On the record routes the codes,
+# statuses and the envelope are the external contract (ROADMAP → Guiding rule 1): a change needs Craig.
 codes:
   - code: SCOPE_NOT_ALLOWED
     status: 400
@@ -14,7 +23,7 @@ codes:
     title: Not Found
     detail: "Tenant not found: <slug>"
     since: p1/06
-    description: The URL names a slug that is unknown or whose tenant is not routable (only `ACTIVE` is). Answered by the edge, and by core on every request for a tenant that is no longer routable (spec p1/06 R6, C3, C24).
+    description: The URL names a slug that is unknown or whose tenant is not routable (only `ACTIVE` is). Answered by the edge, and by core on every core route, the record routes included, for a tenant that is unknown or no longer routable, after the `Kn-Assertion` check (spec p1/06 R6, C3, C24; spec p1/08 Request contract step 2).
   - code: PACKAGE_NOT_CURRENT
     status: 503
     title: Service Unavailable
@@ -106,25 +115,25 @@ codes:
     title: Unauthorized
     detail: "Missing Authorization header"
     since: p1/10
-    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`."
+    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`. Core answers it too on every core route, the record routes included, with the detail `Authentication required`: a `Kn-Assertion` that is missing, bad or expired, or whose `tid` is not the URL's tenant; a principal missing or not `ACTIVE`; an anonymous caller on a record route that no access hook of the collection admits (spec p1/06 C22, C24; spec p1/08 Request contract steps 2, 4 and 7)."
   - code: FORBIDDEN
     status: 403
     title: Forbidden
     detail: "Insufficient permissions: <permission> required"
     since: p1/10
-    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS)."
+    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34)."
   - code: NOT_FOUND
     status: 404
     title: Not Found
     detail: "No route for <METHOD> <path>"
     since: p1/10
-    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23)."
+    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23). Core answers it on the record routes with `Collection '<name>' not found` (unknown or inactive collection), `Record '<id>' not found in collection '<name>'` (no such record, a malformed id or another tenant's record) and `No handler for <METHOD> <path>` (a path core's router does not serve, a sub-resource path included until Phase 2), with `meta.path` (spec p1/08 R2, R3, R5, C1, C2)."
   - code: METHOD_NOT_ALLOWED
     status: 405
     title: Method Not Allowed
     detail: "Method <METHOD> is not allowed"
     since: p1/10
-    description: "A route matches the path but not the method (with `Allow`), or `TRACE` (spec p1/10 Matching 7, C21)."
+    description: "A route matches the path but not the method (with `Allow`), or `TRACE` (spec p1/10 Matching 7, C21). Core answers it by path shape with `Method <METHOD> is not supported for this endpoint`, a `GET` on a static write-only path included (spec p1/08 R3, C3)."
   - code: PAYLOAD_TOO_LARGE
     status: 413
     title: Payload Too Large
@@ -155,6 +164,81 @@ codes:
     detail: "The service did not answer in time"
     since: p1/10
     description: "An upstream connect, read or write timeout before the response started (spec p1/10 Limits, C16)."
+  - code: READ_ONLY_COLLECTION
+    status: 403
+    title: Forbidden
+    detail: "Collection '<name>' is read-only"
+    since: p1/03
+    description: "Any write (create, update, delete, `_revert`) to a read-only collection, before anything about the caller's body is looked at (spec p1/03 R4; spec p1/08 Request contract step 6, R25). Reads work as usual. `meta.path`."
+  - code: VALIDATION_FAILED
+    status: 400
+    title: Validation Error
+    detail: "<the validator hook's message>"
+    source: pointer
+    since: p1/03
+    description: "A validator hook error with no code. Its pointer is `/data/attributes/<field>`, or `/data/attributes/_record` when it names no field (spec p1/03 R11)."
+  - code: INVALID_PAYLOAD
+    status: 400
+    title: Bad Request
+    detail: "Request body is missing or could not be parsed as JSON"
+    since: p1/08
+    description: "A write body that is missing or not JSON, or (detail `Request body must be a JSON object`) a body or a `data` member that is not a JSON object (spec p1/08 R20, R33). `meta.path`."
+  - code: INVALID_QUERY
+    status: 400
+    title: Bad Request
+    detail: "Filter field does not exist in collection '<collection>'"
+    source: parameter
+    since: p1/08
+    description: "A list or get query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`), and `source.pointer` is `/data/attributes/<field>` when the error names a field. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1)."
+  - code: STALE_WRITE
+    status: 409
+    title: Conflict
+    detail: "This record was modified since you opened it. Reload the latest version and try again."
+    since: p1/08
+    description: "`If-Match` on `PUT`, `PATCH` or `DELETE` is not blank, not `*` and not the current `ETag` of the row locked in the write's transaction; nothing is written. A missing record answers `404` first, and a stale write with an invalid body answers this before validation (spec p1/08 R30, C5). `meta.path`."
+  - code: UNIQUE_VIOLATION
+    status: 409
+    title: Conflict
+    detail: "Unique constraint violation: field '<field>' in collection '<collection>' already has value '<value>'"
+    source: pointer
+    since: p1/08
+    description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields. The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23)."
+  - code: REFERENCED_RECORD
+    status: 409
+    title: Conflict
+    detail: "Record '<id>' in collection '<collection>' is still referenced by other records and cannot be deleted"
+    since: p1/08
+    description: "A delete that a restricting reference still points at (`23503` on delete; spec p1/08 R27, C23). Nothing is deleted. `meta.path`."
+  - code: CASCADE_TOO_LARGE
+    status: 409
+    title: Conflict
+    detail: "Deleting record '<id>' would delete more than <n> records"
+    since: p1/08
+    description: "A delete whose `MASTER_DETAIL` cascade collects more records than the setting `query.cascade.max-records` (`<n>`). Nothing is deleted. `meta.counts` maps each collection name to the records collected from it (spec p1/08 C22, Q12)."
+  - code: UNSUPPORTED_MEDIA_TYPE
+    status: 415
+    title: Unsupported Media Type
+    detail: "Content-Type '<as sent>' is not supported"
+    since: p1/08
+    description: "A `POST`, `PUT` or `PATCH` whose `Content-Type` is not `application/json` or an `application/*+json` type (parameters ignored), or (detail `Content-Type is required`) one with no `Content-Type` (spec p1/08 R33). `meta.path`."
+  - code: INTERNAL_ERROR
+    status: 500
+    title: Internal Server Error
+    detail: "An unexpected error occurred"
+    since: p1/08
+    description: "Anything unexpected, logged as a defect: no stack trace, SQL, constraint or internal name reaches the body (spec p1/08 R34). Includes an RLS refusal (`42501`), an unmapped constraint, and a data error a checked list query must never cause (`22P02`, `22007`, `22008`, `42883`) (C23). `meta.requestId` is what to report."
+  - code: QUERY_TIMEOUT
+    status: 503
+    title: Service Unavailable
+    detail: "The request took longer than the allowed time"
+    since: p1/08
+    description: "A statement timed out (`57014`), or the request passed the setting `api.request-timeout-seconds`; the transaction rolled back and nothing was written. Narrow the query before retrying (spec p1/08 C23, Q4; Request contract step 4)."
+  - code: DATABASE_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "The database is busy; retry shortly"
+    since: p1/08
+    description: "Retryable, with `Retry-After` from the setting `api.retry-after-seconds`: no database connection within the pool's acquire timeout, a deadlock (`40P01`), a serialization failure (`40001`), or a collection definition that changed again during the request's one retry. Nothing was written (spec p1/08 C21, C23, Q4)."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -183,13 +267,76 @@ constraints:
   - code: reserved
     since: p1/06
     description: A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`.
+  - code: nullable
+    since: p1/03
+    description: "A required field (or a setting value) is null or missing: `Field is required` (spec p1/03 R9; spec p1/04 `type` with a null value)."
+  - code: type
+    since: p1/03
+    description: "A value that is not of the field's type after coercion: `Invalid type, expected <KEY>` (spec p1/03 R9, R12, R13). Also a setting value that fails the schema's `type` (spec p1/04)."
+  - code: minValue
+    since: p1/03
+    description: "A number below the field's minimum: `Value must be >= <n>` (spec p1/03 R9). Also a setting's `minimum` or `exclusiveMinimum` (spec p1/04)."
+  - code: maxValue
+    since: p1/03
+    description: "A number above the field's maximum: `Value must be <= <n>` (spec p1/03 R9). Also a setting's `maximum` or `exclusiveMaximum` (spec p1/04)."
+  - code: minLength
+    since: p1/03
+    description: "A string shorter than the field's minimum: `Length must be >= <n>` (spec p1/03 R9)."
+  - code: maxLength
+    since: p1/03
+    description: "A string longer than the field's maximum: `Length must be <= <n>` (spec p1/03 R9)."
+  - code: pattern
+    since: p1/03
+    description: "A string that does not match the field's pattern: `Value does not match required pattern` (spec p1/03 R9)."
+  - code: enum
+    since: p1/03
+    description: "A value outside the field's allowed values: `Value must be one of: <a, b>` (spec p1/03 R9). Also a setting's `enum` or `const`, and a tier code that names no tier (spec p1/04)."
+  - code: picklist
+    since: p1/03
+    description: "A value that is not an option of the field's picklist: `Value '<v>' is not a valid picklist option` (spec p1/03 R9)."
+  - code: unique
+    since: p1/03
+    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`."
+  - code: immutable
+    since: p1/03
+    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7)."
+  - code: systemMaintained
+    since: p1/03
+    description: "An API create with a non-null value, or an update with a different value, of a system-maintained field: `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."
+  - code: reference
+    since: p1/03
+    description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23)."
 meta:
   - key: records
     since: p1/07
     description: The records a confirmed delete would destroy (`CONFIRMATION_REQUIRED`).
   - key: fields
     since: p1/07
-    description: The ids of the fields that reference a collection (`COLLECTION_REFERENCED`).
+    description: The ids of the fields that reference a collection (`COLLECTION_REFERENCED`); the names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26).
   - key: setting
     since: p1/04
     description: The setting key a settings error is about.
+  - key: field
+    since: p1/03
+    description: The field a `reference` error is about (spec p1/03 R16).
+  - key: value
+    since: p1/03
+    description: The reference value that names no record (`reference`, spec p1/03 R16).
+  - key: targetCollection
+    since: p1/03
+    description: The reference's target collection (`reference`, spec p1/03 R16).
+  - key: path
+    since: p1/08
+    description: Every error without `source`. The request path as the service received it, without the tenant prefix or the query string (`/api/…`; spec p1/08 → Error envelope contract).
+  - key: counts
+    since: p1/08
+    description: Per collection name, the records a refused cascade collected (`CASCADE_TOO_LARGE`, spec p1/08 C22).
+notServed:
+  - code: STORAGE_ERROR
+    status: 500
+    since: p1/08
+    description: "Today's answer to every database error that is not a client SQL state. Kelta Next maps database errors by kind instead: `QUERY_TIMEOUT`, `DATABASE_BUSY`, `UNIQUE_VIOLATION`, `REFERENCED_RECORD`, `reference`, or `INTERNAL_ERROR` (spec p1/08 C23, C29)."
+  - code: JSONAPI_PARSE_ERROR
+    status: 500
+    since: p1/08
+    description: Today's gateway failing to parse a worker's answer. The Kelta Next edge never parses answers (spec p1/08 → Not ported).

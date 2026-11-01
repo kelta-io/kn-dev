@@ -295,7 +295,7 @@ components:
                 slug: { type: string }
                 name: { type: string }
                 edition: { type: string }
-                adminEmail: { type: string, description: The first admin's email; trimmed, lower-cased and checked like `users.email`. }
+                adminEmail: { type: string, description: "The first admin's email; trimmed, lower-cased and checked like `users.email`." }
                 adminFirstName: { type: string }
                 adminLastName: { type: string }
     TenantUpdate:
@@ -358,28 +358,4 @@ components:
               properties:
                 granteeTenantId: { type: string, format: uuid }
                 granteeUserId: { type: string, format: uuid }
-    Errors:
-      type: object
-      required: [errors]
-      properties:
-        errors:
-          type: array
-          items:
-            type: object
-            required: [status, code, title, detail, meta]
-            properties:
-              status: { type: string }
-              code: { type: string }
-              title: { type: string }
-              detail: { type: string }
-              source:
-                type: object
-                properties:
-                  pointer: { type: string }
-                  parameter: { type: string }
-              meta:
-                type: object
-                required: [requestId]
-                properties:
-                  requestId: { type: string }
-                  path: { type: string }
+    Errors: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

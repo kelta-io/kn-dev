@@ -66,23 +66,4 @@ components:
         application/vnd.api+json:
           schema: { $ref: '#/components/schemas/Errors' }
   schemas:
-    Errors:
-      type: object
-      required: [errors]
-      properties:
-        errors:
-          type: array
-          items:
-            type: object
-            required: [status, code, title, detail, meta]
-            properties:
-              status: { type: string }
-              code: { type: string }
-              title: { type: string }
-              detail: { type: string }
-              meta:
-                type: object
-                required: [requestId]
-                properties:
-                  requestId: { type: string }
-                  path: { type: string }
+    Errors: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

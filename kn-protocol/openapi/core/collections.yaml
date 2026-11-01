@@ -120,27 +120,4 @@ components:
               - { $ref: '#/components/schemas/Resource' }
               - properties:
                   type: { const: fields }
-    Errors:
-      type: object
-      required: [errors]
-      properties:
-        errors:
-          type: array
-          items:
-            type: object
-            required: [status, code, title, detail, meta]
-            properties:
-              status: { type: string }
-              code: { type: string }
-              title: { type: string }
-              detail: { type: string }
-              source:
-                type: object
-                properties:
-                  pointer: { type: string }
-                  parameter: { type: string }
-              meta:
-                type: object
-                required: [requestId]
-                properties:
-                  requestId: { type: string }
+    Errors: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

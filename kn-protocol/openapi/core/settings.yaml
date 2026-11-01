@@ -115,7 +115,7 @@ paths:
       operationId: deleteTenantSetting
       summary: Removes the caller's tenant value (inherit). Idempotent.
       responses:
-        '204': { description: Removed, or nothing was stored. }
+        '204': { description: 'Removed, or nothing was stored.' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -142,7 +142,7 @@ paths:
       operationId: deleteTierSetting
       summary: Removes a tier value. Idempotent.
       responses:
-        '204': { description: Removed, or nothing was stored. }
+        '204': { description: 'Removed, or nothing was stored.' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -164,7 +164,7 @@ paths:
       operationId: deletePlatformSetting
       summary: Removes the platform value. Idempotent.
       responses:
-        '204': { description: Removed, or nothing was stored. }
+        '204': { description: 'Removed, or nothing was stored.' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -217,28 +217,5 @@ components:
           properties:
             requestId: { type: string }
     Errors:
-      type: object
-      required: [errors]
-      properties:
-        errors:
-          type: array
-          items:
-            type: object
-            required: [status, code, title, detail, meta]
-            properties:
-              status: { type: string }
-              code: { type: string }
-              title: { type: string }
-              detail: { type: string }
-              source:
-                type: object
-                properties:
-                  pointer: { type: string }
-                  parameter: { type: string }
-              meta:
-                type: object
-                required: [requestId]
-                properties:
-                  requestId: { type: string }
-                  setting: { type: string }
-                  path: { type: string }
+      $ref: '../../schemas/jsonapi/error-document.schema.json'
+      description: A settings error also has `meta.setting`, the key (errors.yaml).
