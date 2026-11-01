@@ -9,8 +9,8 @@ nothing else.
 | | |
 |---|---|
 | Repository | [`kelta-io/pingora`](https://github.com/kelta-io/pingora) |
-| Tag | `0.9.0-kn.2` (base: Pingora `0.9.0`) |
-| Fork PR | kelta-io/pingora#1 |
+| Tag | `0.9.0-kn.3` (base: Pingora `0.9.0`) |
+| Fork PRs | kelta-io/pingora#1 (patches (a)–(d), tags `0.9.0-kn.1`, `0.9.0-kn.2`), kelta-io/pingora#2 (patch (e), tag `0.9.0-kn.3`) |
 | Crates | `pingora-core`, `-proxy`, `-http`, `-error` `0.9`, default features off, no TLS (Traefik terminates TLS) |
 
 Every Pingora crate in the tree comes from the fork through `[patch.crates-io]` in the
@@ -27,6 +27,7 @@ cap: patch (a) carries the tokio 1.54 fix.
 | (b) | `pingora-core/src/protocols/http/v1/common.rs` | `MAX_HEADER_SIZE` 65536, so a head over 64 KiB is refused before buffering | — | `proxy_it::head_over_64_kib_is_refused_before_buffering` |
 | (c) | `pingora-core/src/protocols/http/v1/server.rs` | refuses `Content-Length` with `Transfer-Encoding`, any `Transfer-Encoding` other than one final `chunked`, and a bare LF in the head (`InvalidHTTPHeader` → `400`). Pingora's head rewrite otherwise hides them from the edge's framing check | — | `proxy_it::smuggling_corpus` |
 | (d) | `pingora-core/Cargo.toml` | `flate2` on its pure-Rust `rust_backend` instead of `zlib-ng`: no cmake and no C build at compile time, which suits the static musl build (fork PR kelta-io/pingora#1, second commit; tag `0.9.0-kn.2`) | — | CI's `ci / Rust` job builds without cmake |
+| (e) | `pingora-proxy/src/proxy_trait.rs`, `pingora-proxy/src/lib.rs`; `pingora-core/src/protocols/http/server.rs`, `v1/server.rs`, `subrequest/server.rs` | `ProxyHttp::early_error_response(session, status, error)`: `handle_new_request` calls it instead of writing Pingora's bare `400` (a head it cannot read or validate: a malformed line, the 64 KiB cap, the framing check of (c), several `Host` headers, userinfo, an absolute-form authority that differs from `Host`) or `405` (`CONNECT`). The default writes the old response. `ServerSession::req_header_opt()` returns the header when one was parsed, without panicking. The adapter answers `Edge::early_reply` (fork PR kelta-io/pingora#2; tag `0.9.0-kn.3`) | — | fork: `pingora-proxy` `tests::early_error_response_*`; kn-edge: `proxy_it::early_refusals_are_edge_errors`, `connect_is_405_with_the_envelope_and_closes`, `head_over_64_kib_is_refused_before_buffering`, `smuggling_corpus` |
 
 Every patch's test runs on every CI run (`crates/kn-edge/tests/`).
 
@@ -71,6 +72,22 @@ Every patch's test runs on every CI run (`crates/kn-edge/tests/`).
   unbounded; the adapter's head deadline bounds it), `set_read_timeout` = body-read idle,
   `set_write_timeout` = write idle, and the connection's peer and PROXY source as the connection
   user context (`on_connection_reuse`).
+- Early refusals (patch (e)): `EdgeProxy::early_error_response` turns what Pingora refused
+  before any other hook into an `Edge::early_reply` (spec p1/10 → Responses → Edge errors):
+  - `CONNECT`: `405` `METHOD_NOT_ALLOWED`, no `Allow`.
+  - A head over the 64 KiB cap: `431` `REQUEST_HEADERS_TOO_LARGE` with the
+    `edge.request.max-header-bytes` limit. Pingora reports it as one more `InvalidHTTPHeader`,
+    so the adapter tells it apart by Pingora's message (`"Request header larger than …"`);
+    `proxy_it::head_over_64_kib_is_refused_before_buffering` fails if a bump changes it.
+  - Any other head: `400`, in the pipeline's order. A parsed head that fails a framing rule is
+    `BAD_REQUEST`; one whose target is not origin-form (an absolute-form authority that differs
+    from `Host`) is `INVALID_PATH`; the rest (no parsed head, several `Host` headers, …) is
+    `BAD_REQUEST`.
+
+  Each answer carries the `api` profile, `X-Request-Id` and `Connection: close`, never `Server`,
+  and the connection closes. `Content-Type` follows the parsed head's `Accept`; `meta.path` is
+  its target without the query, or empty when no head was parsed. A malformed or oversized head
+  is a `request.refused` security event.
 - Upstream: `HttpPeer` on a resolved address (async DNS, cached 10 s), the plan's timeouts,
   `HttpUpstreamRequestPolicy::deny_upgrades()` on every non-`ws` route, the pooled connection's
   idle timeout from `edge.upstream.idle-timeout-ms`.
@@ -84,8 +101,10 @@ gap; each is a candidate patch.
 |---|---|---|---|---|
 | R1 | A client that closes after sending part of its request head is logged at `ERROR` ("Fail to proxy … while reading request headers") before any hook runs | `pingora-proxy/src/lib.rs` `handle_new_request` | log noise only (M5 covers every disconnect after the head) | log at `debug`, or hand the error to a hook |
 | R2 | After an upstream body write fails (write timeout), Pingora still waits for an early upstream response ("send error, draining read buf") | `pingora-proxy/src/proxy_h1.rs` | the `504` comes when the response timeout passes too, not at the write timeout (`proxy_it::write_timeout_is_504`) | end the request on `WriteTimedout` before the response started |
-| R3 | `CONNECT` (`405`) and a head Pingora cannot parse or over 64 KiB (`400`) are Pingora's own bare answers, with `Server: Pingora` | `handle_new_request` | the two listed exceptions of spec C5 (`proxy_it::connect_is_a_bare_405_and_closes`) | route both through a hook |
 | R4 | Pingora percent-encodes a raw control byte in the request target before the edge sees it (`a\x01b` arrives as `a%01b`) | `pingora-http` | path hygiene still refuses it (`400` `INVALID_PATH`), but the error's `meta.path` shows the encoded form | refuse instead of encoding |
+
+R3 is closed: `CONNECT` and the heads Pingora refused with its own bare `400` and `Server:
+Pingora` reach the adapter through patch (e) (`0.9.0-kn.3`) and get the edge's envelope (below).
 
 ## Fallback (axum + hyper, 1–2 weeks)
 

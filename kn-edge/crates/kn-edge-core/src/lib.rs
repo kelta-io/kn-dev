@@ -28,7 +28,9 @@
 //! When the upstream answers, [`Edge::on_upstream_response`] says whether to pass the response
 //! with the plan's [`ResponseEdits`] or to refuse it (a `101` on a route that denies upgrades is
 //! a `502`). Transport failures (refused, reset, timeouts, a chunked body over the limit) become
-//! replies through [`Edge::failure_reply`]. The listener-level settings (connection cap,
+//! replies through [`Edge::failure_reply`]. A request Pingora refuses before any filter runs (a
+//! head it cannot parse or validate, one over its cap, `CONNECT`) is answered with
+//! [`Edge::early_reply`], so no answer of the edge is Pingora's bare one. The listener-level settings (connection cap,
 //! keep-alive, downstream deadlines, PROXY senders) come from [`Edge::listener_settings`], read
 //! for each accepted connection.
 //!
@@ -73,6 +75,6 @@ pub mod trace;
 pub mod testing;
 
 pub use pipeline::{
-    Decision, Edge, EdgeOptions, Failure, ForwardPlan, ListenerSettings, Phase, Reply, RequestHead, ResponseEdits,
-    UpstreamTimeouts, UpstreamVerdict,
+    Decision, EarlyHead, EarlyRefusal, Edge, EdgeOptions, Failure, ForwardPlan, ListenerSettings, Phase, Reply,
+    RequestHead, ResponseEdits, UpstreamTimeouts, UpstreamVerdict,
 };

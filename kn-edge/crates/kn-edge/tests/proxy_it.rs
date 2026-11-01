@@ -98,6 +98,9 @@ async fn smuggling_corpus() {
         let _ = client.try_write(&bytes).await;
         let mut statuses = Vec::new();
         while let Some(response) = client.response_within(Duration::from_secs(5), false).await {
+            // Refused by the edge's framing check or by the fork's (Pingora's early refusal):
+            // the same envelope either way.
+            assert_early_error(&response, 400, "BAD_REQUEST", name);
             statuses.push(response.status);
         }
         // Whatever reached the upstream has arrived by now.
@@ -349,6 +352,46 @@ fn assert_edge_answer(response: &common::Response, what: &str) {
     );
 }
 
+/// An edge error before a route matched: the envelope with `code`, `meta.requestId` =
+/// `X-Request-Id`, the `api` profile, and no `Server` header at all.
+fn assert_edge_error(response: &common::Response, status: u16, code: &str, what: &str) {
+    assert_eq!(response.status, status, "{what}: {}", response.text());
+    assert_edge_answer(response, what);
+    assert!(response.header("server").is_none(), "{what}: a Server header");
+    let body = response.json();
+    let error = &body["errors"][0];
+    assert_eq!(error["code"], code, "{what}: {}", response.text());
+    assert_eq!(error["status"], status.to_string(), "{what}");
+    assert!(error["meta"]["path"].is_string(), "{what}: no meta.path");
+    assert_eq!(
+        Some(error["meta"]["requestId"].as_str().unwrap_or_default()),
+        response.header("x-request-id"),
+        "{what}: meta.requestId is not X-Request-Id"
+    );
+    assert!(
+        response
+            .header("content-type")
+            .is_some_and(|v| v == "application/json" || v == "application/vnd.api+json"),
+        "{what}: {:?}",
+        response.header("content-type")
+    );
+    for (name, value) in [
+        ("x-content-type-options", "nosniff"),
+        ("x-frame-options", "DENY"),
+        ("cache-control", "no-store"),
+        ("content-security-policy", "default-src 'none'; frame-ancestors 'none'"),
+    ] {
+        assert_eq!(response.header(name), Some(value), "{what}: {name}");
+    }
+}
+
+/// An edge error for a request Pingora refused before any filter (fork patch (e)), or a framing
+/// refusal of the pipeline: [`assert_edge_error`], and `Connection: close`.
+fn assert_early_error(response: &common::Response, status: u16, code: &str, what: &str) {
+    assert_edge_error(response, status, code, what);
+    assert!(response.closes(), "{what}: no Connection: close");
+}
+
 /// C5 (finding 15): every answer a filter can reach is the edge's: the envelope, `X-Request-Id`,
 /// never `Server: Pingora` or its placeholder `Date`.
 #[tokio::test]
@@ -386,9 +429,10 @@ async fn no_response_carries_server_pingora() {
     }
 }
 
-/// C5 (finding 15): `CONNECT` is one of Pingora's two listed answers: a bare `405`, then close.
+/// C5 (2026-11-01 acceptance run): Pingora refuses `CONNECT` before any filter; fork patch (e)
+/// hands it to the edge, which answers `405 METHOD_NOT_ALLOWED` with its envelope, then closes.
 #[tokio::test]
-async fn connect_is_a_bare_405_and_closes() {
+async fn connect_is_405_with_the_envelope_and_closes() {
     let upstream = Upstream::ok().await;
     let edge = Running::start(upstream.addr, &[]).await;
     let mut client = edge.connect().await;
@@ -396,9 +440,124 @@ async fn connect_is_a_bare_405_and_closes() {
         .write(b"CONNECT app.example.test:443 HTTP/1.1\r\nHost: app.example.test:443\r\n\r\n")
         .await;
     let response = client.response().await.expect("an answer");
-    assert_eq!(response.status, 405);
+    assert_early_error(&response, 405, "METHOD_NOT_ALLOWED", "CONNECT");
+    assert_eq!(response.json()["errors"][0]["detail"], "Method CONNECT is not allowed");
+    assert!(response.header("allow").is_none());
     assert!(client.closed_within(PATIENCE).await);
     assert!(upstream.seen().is_empty());
+}
+
+/// C5 (2026-11-01 acceptance run): every head Pingora refuses before any filter (fork patch (e))
+/// gets the edge's envelope and headers, never Pingora's bare `400` with `Server: Pingora`, and
+/// the connection closes. Pingora's refusals and the pipeline's answer the same.
+#[tokio::test]
+async fn early_refusals_are_edge_errors() {
+    let upstream = Upstream::ok().await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let cases: Vec<(&str, Vec<u8>, u16, &str)> = vec![
+        // Pingora: the target's authority differs from Host.
+        (
+            "absolute-form, other authority",
+            request("GET", "http://acc.example.invalid/acme/api/public/x", &[], b""),
+            400,
+            "INVALID_PATH",
+        ),
+        (
+            "absolute-form with userinfo",
+            request("GET", "http://user@app.example.test/acme/api/public/x", &[], b""),
+            400,
+            "INVALID_PATH",
+        ),
+        (
+            "two Host headers",
+            b"GET /acme/api/public/x HTTP/1.1\r\nHost: app.example.test\r\nHost: other.example.test\r\n\r\n".to_vec(),
+            400,
+            "BAD_REQUEST",
+        ),
+        (
+            "malformed header line",
+            b"GET /acme/api/public/x HTTP/1.1\r\nHost: app.example.test\r\nno colon here\r\n\r\n".to_vec(),
+            400,
+            "BAD_REQUEST",
+        ),
+        (
+            "malformed request line",
+            b"GET /acme/api/public/x HTTP/1.1 extra\r\nHost: app.example.test\r\n\r\n".to_vec(),
+            400,
+            "BAD_REQUEST",
+        ),
+        (
+            "Content-Length and Transfer-Encoding (fork patch (c))",
+            b"POST /acme/api/public/x HTTP/1.1\r\nHost: app.example.test\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".to_vec(),
+            400,
+            "BAD_REQUEST",
+        ),
+        (
+            "Content-Length not a number",
+            b"POST /acme/api/public/x HTTP/1.1\r\nHost: app.example.test\r\nContent-Length: x\r\n\r\n".to_vec(),
+            400,
+            "BAD_REQUEST",
+        ),
+    ];
+    for (what, bytes, status, code) in cases {
+        let mut client = edge.connect().await;
+        let _ = client.try_write(&bytes).await;
+        let response = client.response().await.unwrap_or_else(|| panic!("{what}: no answer"));
+        assert_early_error(&response, status, code, what);
+        if code == "INVALID_PATH" {
+            assert_eq!(
+                response.json()["errors"][0]["detail"],
+                "The request path is not in canonical form",
+                "{what}"
+            );
+        }
+        assert!(
+            client.closed_within(PATIENCE).await,
+            "{what}: the connection stayed open"
+        );
+    }
+    assert!(upstream.seen().is_empty());
+
+    // The pipeline answers an absolute-form target with the edge's own authority (step 5) the
+    // same way, on a connection it keeps open.
+    let response = edge.get("http://app.example.test/acme/api/public/x", &[]).await;
+    assert_edge_error(&response, 400, "INVALID_PATH", "absolute-form, own authority");
+    assert!(upstream.seen().is_empty());
+
+    // A parsed head keeps its `Accept`; meta.path is the target without its query.
+    let response = edge
+        .send(&request(
+            "GET",
+            "http://acc.example.invalid/acme/api/public/x?q=1",
+            &[("Accept", "application/vnd.api+json")],
+            b"",
+        ))
+        .await;
+    assert_early_error(&response, 400, "INVALID_PATH", "JSON:API Accept");
+    assert_eq!(response.header("content-type"), Some("application/vnd.api+json"));
+    assert_eq!(
+        response.json()["errors"][0]["meta"]["path"],
+        "http://acc.example.invalid/acme/api/public/x"
+    );
+
+    // HEAD: the headers only.
+    let mut client = edge.connect().await;
+    client
+        .write(&request(
+            "HEAD",
+            "http://acc.example.invalid/acme/api/public/x",
+            &[],
+            b"",
+        ))
+        .await;
+    let response = client.head_response().await.expect("an answer to HEAD");
+    assert_eq!(response.status, 400);
+    assert_edge_answer(&response, "HEAD");
+    assert!(response.header("x-request-id").is_some());
+    assert!(
+        client.closed_within(PATIENCE).await,
+        "HEAD: a body or an open connection"
+    );
 }
 
 /// C28 (finding 1): no h2c, neither by prior knowledge nor by upgrade.
@@ -442,20 +601,23 @@ async fn head_over_64_kib_is_refused_before_buffering() {
     let upstream = Upstream::ok().await;
     let edge = Running::start(upstream.addr, &[]).await;
     let mut client = edge.connect().await;
-    client
-        .write(b"GET /acme/api/public/x HTTP/1.1\r\nHost: app.example.test\r\n")
-        .await;
-    // 72 KiB of headers and no end of head: the edge must answer without waiting for it.
+    // One byte over the 64 KiB cap and no end of head: the edge must answer without waiting for
+    // the rest. Exactly 65537 bytes, so the edge has read them all when it answers and closes (a
+    // close with unread bytes would reset the connection before the client reads the answer).
+    let mut head = b"GET /acme/api/public/x HTTP/1.1\r\nHost: app.example.test\r\n".to_vec();
     let line = format!("X-Fill: {}\r\n", "a".repeat(1014));
-    for _ in 0..72 {
-        if !client.try_write(line.as_bytes()).await {
-            break;
-        }
+    while head.len() + line.len() <= 65_537 {
+        head.extend_from_slice(line.as_bytes());
     }
-    let response = client.response().await;
-    if let Some(response) = response {
-        assert_eq!(response.status, 400);
-    }
+    head.resize(65_537, b'a');
+    assert!(client.try_write(&head).await);
+    let response = client.response().await.expect("an answer");
+    // Fork patch (e): the edge's 431, with the setting's limit (16384 seeded), not Pingora's 400.
+    assert_early_error(&response, 431, "REQUEST_HEADERS_TOO_LARGE", "head over 64 KiB");
+    assert_eq!(
+        response.json()["errors"][0]["detail"],
+        "The request headers are larger than 16384 bytes"
+    );
     assert!(client.closed_within(PATIENCE).await);
     assert!(upstream.seen().is_empty());
 }

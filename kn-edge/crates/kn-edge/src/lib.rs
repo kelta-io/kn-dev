@@ -11,7 +11,7 @@
 //!   The split binary (`kn-edge serve`) and the all-in-one `kn` both build it.
 //! - [`bind`]: the public listener's socket.
 //!
-//! Pingora comes from the fork `kelta-io/pingora` (tag `0.9.0-kn.2`, `docs/pingora.md`); its
+//! Pingora comes from the fork `kelta-io/pingora` (tag `0.9.0-kn.3`, `docs/pingora.md`); its
 //! `ServerConf` is built in code, and no Pingora `Server`, signal handler or YAML file is used.
 
 use std::net::SocketAddr;

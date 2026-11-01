@@ -14,6 +14,9 @@
 //! - `fail_to_connect`, `error_while_proxy`, `fail_to_proxy`: transport failures become
 //!   [`Edge::failure_reply`]; Pingora writes no answer of its own. Only an idempotent request on a
 //!   reused pooled connection that failed before any response byte is retried, once.
+//! - `early_error_response` (fork patch (e)): a request Pingora refuses before any other hook (a
+//!   head it cannot parse or validate, one over its 64 KiB cap, `CONNECT`) gets
+//!   [`Edge::early_reply`], not Pingora's bare answer.
 //! - `suppress_error_log`: downstream errors are counted (`kn_edge_downstream_closed_total`, M5)
 //!   and the edge's own failures are logged here at `warn`, so Pingora logs neither at `error`.
 //! - `logging`: [`Edge::record_response`] for forwarded responses.
@@ -31,9 +34,11 @@ use http::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
 use http::{HeaderMap, Method, StatusCode};
 use kn_edge_core::metrics::metrics;
 use kn_edge_core::{
-    Decision, Edge, Failure, ForwardPlan, Phase, Reply, RequestHead, UpstreamVerdict, audit, client_ip,
+    Decision, EarlyHead, EarlyRefusal, Edge, Failure, ForwardPlan, Phase, Reply, RequestHead, UpstreamVerdict, audit,
+    client_ip,
 };
 use kn_service::Readiness;
+use pingora_core::protocols::http::ServerSession;
 use pingora_core::upstreams::peer::{HttpPeer, HttpUpstreamRequestPolicy};
 use pingora_error::{Error, ErrorSource, ErrorType, Result};
 use pingora_http::{RequestHeader, ResponseHeader};
@@ -208,29 +213,56 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
     first.to_str().ok()?.trim().parse().ok()
 }
 
-/// Writes one answer the edge made: a [`Reply`] of the core, a failure reply or the health
-/// router's answer. The connection closes after it when the reply says so, and when the request's
-/// body was not read (the next request could not be framed).
-async fn write_reply(session: &mut Session, reply: &Reply, head_request: bool) -> Result<()> {
+/// A status whose response has no body.
+fn is_bodyless(status: StatusCode) -> bool {
+    status.is_informational() || status == StatusCode::NO_CONTENT || status == StatusCode::NOT_MODIFIED
+}
+
+/// The response head of an edge answer, with `Content-Length` when the status has a body.
+fn response_header(reply: &Reply) -> Result<ResponseHeader> {
     let mut response = ResponseHeader::build(reply.status, Some(reply.headers.len() + 3))?;
     for (name, value) in &reply.headers {
         response.append_header(name.clone(), value.clone())?;
     }
-    let bodyless = reply.status.is_informational()
-        || reply.status == StatusCode::NO_CONTENT
-        || reply.status == StatusCode::NOT_MODIFIED;
-    if !bodyless && !reply.headers.contains_key(CONTENT_LENGTH) {
+    if !is_bodyless(reply.status) && !reply.headers.contains_key(CONTENT_LENGTH) {
         response.insert_header(CONTENT_LENGTH, reply.body.len())?;
     }
+    Ok(response)
+}
+
+/// Writes one answer the edge made: a [`Reply`] of the core, a failure reply or the health
+/// router's answer. The connection closes after it when the reply says so, and when the request's
+/// body was not read (the next request could not be framed).
+async fn write_reply(session: &mut Session, reply: &Reply, head_request: bool) -> Result<()> {
+    let response = response_header(reply)?;
     if reply.close || !session.is_body_empty() {
         session.set_keepalive(None);
     }
-    let send_body = !head_request && !bodyless && !reply.body.is_empty();
+    let send_body = !head_request && !is_bodyless(reply.status) && !reply.body.is_empty();
     session.write_response_header(Box::new(response), !send_body).await?;
     if send_body {
         session.write_response_body(Some(reply.body.clone()), true).await?;
     }
     Ok(())
+}
+
+/// What Pingora refused before any other hook ran. `error` is `None` only for `CONNECT` (the
+/// fork's `early_error_response` contract). A head over the fork's cap (patch (b)) is the one
+/// `InvalidHTTPHeader` told apart by its message, Pingora's `"Request header larger than …"`;
+/// `proxy_it::head_over_64_kib_is_refused_before_buffering` fails if a Pingora bump changes it.
+fn early_refusal(error: Option<&Error>) -> EarlyRefusal {
+    match error {
+        None => EarlyRefusal::Connect,
+        Some(error)
+            if error
+                .context
+                .as_ref()
+                .is_some_and(|context| context.as_str().starts_with("Request header larger than")) =>
+        {
+            EarlyRefusal::HeadTooLarge
+        }
+        Some(_) => EarlyRefusal::InvalidHead,
+    }
 }
 
 /// The failure of an upstream-side error.
@@ -331,6 +363,35 @@ impl ProxyHttp for EdgeProxy {
                 ctx.plan = Some(plan);
                 Ok(false)
             }
+        }
+    }
+
+    /// A request Pingora refused before any other hook (fork patch (e)): the edge's envelope and
+    /// headers instead of Pingora's bare `400`/`405`. Pingora closes the connection after it.
+    async fn early_error_response(&self, session: &mut ServerSession, _status: u16, error: Option<&Error>) {
+        let refusal = early_refusal(error);
+        let header = session.req_header_opt();
+        let head = header.map(|header| EarlyHead {
+            version: header.version,
+            target: header.raw_path(),
+            headers: &header.headers,
+        });
+        let head_request = header.is_some_and(|header| header.method == Method::HEAD);
+        let span = trace::request_span(header.map_or("-", |header| header.method.as_str()));
+        let client = session
+            .client_addr()
+            .and_then(|address| address.as_inet())
+            .map(|address| address.ip());
+        let reply = self.edge.early_reply(refusal, head, client);
+        span.record("http.response.status_code", reply.status.as_u16());
+        let body = if head_request { Bytes::new() } else { reply.body.clone() };
+        let written = match response_header(&reply) {
+            Ok(response) => session.write_error_response(response, body).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = written {
+            // The client went away before the answer: nothing more to say.
+            tracing::debug!(error_type = e.etype().as_str(), "early refusal not written");
         }
     }
 
@@ -613,6 +674,26 @@ mod tests {
         );
         assert_eq!(content_length(&headers(&[("content-length", "x")])), None);
         assert_eq!(content_length(&headers(&[])), None);
+    }
+
+    #[test]
+    fn early_refusals_are_classified() {
+        assert_eq!(early_refusal(None), EarlyRefusal::Connect);
+        // Pingora's message for a head over MAX_HEADER_SIZE (pingora-core v1/server.rs).
+        let over_cap = Error::explain(
+            ErrorType::InvalidHTTPHeader,
+            format!("Request header larger than {}", 65_536),
+        );
+        assert_eq!(early_refusal(Some(&over_cap)), EarlyRefusal::HeadTooLarge);
+        let mismatch = Error::explain(
+            ErrorType::InvalidHTTPHeader,
+            "Host header differs from request-target authority",
+        );
+        assert_eq!(early_refusal(Some(&mismatch)), EarlyRefusal::InvalidHead);
+        assert_eq!(
+            early_refusal(Some(&Error::new(ErrorType::InvalidHTTPHeader))),
+            EarlyRefusal::InvalidHead
+        );
     }
 
     #[test]

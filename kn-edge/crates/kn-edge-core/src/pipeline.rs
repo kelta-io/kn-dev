@@ -264,6 +264,43 @@ pub enum UpstreamVerdict {
     Refuse(Reply),
 }
 
+/// A request Pingora refused before any filter ran (spec p1/10 → Responses → Edge errors). The
+/// adapter learns of it in the fork's `early_error_response` hook and answers
+/// [`Edge::early_reply`] instead of Pingora's bare response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EarlyRefusal {
+    /// The head could not be parsed, or Pingora's validation refused it: a malformed request
+    /// line or header, ambiguous framing (the fork's check), several `Host` headers, userinfo,
+    /// or a target authority that differs from `Host`.
+    InvalidHead,
+    /// The head passed Pingora's head cap (64 KiB in the fork) before it was complete.
+    HeadTooLarge,
+    /// `CONNECT`.
+    Connect,
+}
+
+/// The head of a request Pingora refused, when Pingora parsed it before refusing.
+#[derive(Clone, Copy)]
+pub struct EarlyHead<'a> {
+    /// The HTTP version.
+    pub version: Version,
+    /// The request target, byte for byte.
+    pub target: &'a [u8],
+    /// The client's headers.
+    pub headers: &'a HeaderMap,
+}
+
+impl fmt::Debug for EarlyHead<'_> {
+    /// Never the header values or the query.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EarlyHead")
+            .field("version", &self.version)
+            .field("path", &audit::loggable_path(self.target))
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
 /// A transport failure while forwarding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -580,7 +617,12 @@ impl Edge {
     }
 
     /// Step 14 on an edge reply.
-    fn finish(&self, answer: &Answer, mut reply: Reply) -> Decision {
+    fn finish(&self, answer: &Answer, reply: Reply) -> Decision {
+        Decision::Reply(self.finish_reply(answer, reply))
+    }
+
+    /// Step 14 on an edge reply, as a [`Reply`].
+    fn finish_reply(&self, answer: &Answer, mut reply: Reply) -> Reply {
         self.inner
             .settings
             .parsed()
@@ -599,7 +641,7 @@ impl Edge {
             reply.headers.insert(CONNECTION, HeaderValue::from_static("close"));
         }
         metrics().request(&answer.route_id, reply.status.as_u16());
-        Decision::Reply(reply)
+        reply
     }
 
     fn refuse(&self, answer: &Answer, error: &EdgeError) -> Decision {
@@ -607,6 +649,70 @@ impl Edge {
             answer,
             render(error, &answer.request_id, &answer.meta_path, answer.json_api),
         )
+    }
+
+    /// The answer to a request Pingora refused before any filter ran: the envelope with the
+    /// `api` profile and `X-Request-Id`, and `Connection: close` (the connection always closes).
+    /// `head` is the head Pingora parsed before refusing it, when it parsed one; `client` is the
+    /// connection's client address, for the security event.
+    ///
+    /// - [`EarlyRefusal::Connect`]: `405 METHOD_NOT_ALLOWED`, no `Allow` (like a method outside
+    ///   the route grammar).
+    /// - [`EarlyRefusal::HeadTooLarge`]: `431 REQUEST_HEADERS_TOO_LARGE` with the
+    ///   `edge.request.max-header-bytes` limit: a head over the fork's cap is over any value of
+    ///   the setting.
+    /// - [`EarlyRefusal::InvalidHead`], in the pipeline's order: a parsed head that fails a
+    ///   framing rule is `400 BAD_REQUEST`; else a target that is not origin-form (an absolute-form
+    ///   authority that differs from `Host`, say) is `400 INVALID_PATH`; anything else is
+    ///   `400 BAD_REQUEST`.
+    pub fn early_reply(&self, refusal: EarlyRefusal, head: Option<EarlyHead<'_>>, client: Option<IpAddr>) -> Reply {
+        let refused = |reason: &str| {
+            if let Some(client) = client {
+                audit::request_refused(client, reason);
+            }
+        };
+        let error = match refusal {
+            EarlyRefusal::Connect => EdgeError::MethodNotAllowed {
+                method: "CONNECT".to_owned(),
+                allow: Vec::new(),
+            },
+            EarlyRefusal::HeadTooLarge => {
+                refused("head-too-large");
+                EdgeError::HeadersTooLarge(self.inner.settings.platform().u64(MAX_HEADER_BYTES))
+            }
+            EarlyRefusal::InvalidHead => match head {
+                Some(head) => match framing::check(head.version, head.headers) {
+                    Err(framing) => {
+                        refused(framing.as_str());
+                        EdgeError::BadRequest
+                    }
+                    Ok(_) if head.target.first() != Some(&b'/') => {
+                        tracing::debug!(reason = "not-origin-form", "request path refused");
+                        EdgeError::InvalidPath
+                    }
+                    Ok(_) => {
+                        refused("malformed-head");
+                        EdgeError::BadRequest
+                    }
+                },
+                None => {
+                    refused("malformed-head");
+                    EdgeError::BadRequest
+                }
+            },
+        };
+        let answer = Answer {
+            request_id: RequestId::generate().as_str().to_owned(),
+            meta_path: head.map(|head| audit::loggable_path(head.target)).unwrap_or_default(),
+            json_api: head.is_some_and(|head| wants_json_api(head.headers)),
+            profile: DEFAULT_PROFILE.to_owned(),
+            route_id: "-".to_owned(),
+            cors: None,
+            draining: false,
+        };
+        let mut reply = render(&error, &answer.request_id, &answer.meta_path, answer.json_api);
+        reply.close = true;
+        self.finish_reply(&answer, reply)
     }
 
     /// Steps 1–14 for one request head.
@@ -1008,6 +1114,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::errors::{JSON, JSON_API};
     use crate::settings::{CORS_ORIGINS, MAX_BODY_BYTES};
     use crate::testing::{self, EdgeBuilder};
 
@@ -1254,6 +1361,132 @@ mod tests {
         );
         assert_eq!(body["errors"][0]["meta"]["path"], "/api/users");
         assert!(!reply.close);
+    }
+
+    /// C5 (2026-11-01 acceptance run): the refusals Pingora makes before any filter get the
+    /// edge's envelope, the `api` profile, `X-Request-Id` and `Connection: close`.
+    #[tokio::test]
+    async fn early_refusals_are_edge_errors() {
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(MAX_HEADER_BYTES, json!(8192));
+        let edge = builder.build_loaded().await;
+        let mut json_api = HeaderMap::new();
+        json_api.insert("accept", HeaderValue::from_static("application/vnd.api+json"));
+        let mut framing = HeaderMap::new();
+        framing.insert("content-length", HeaderValue::from_static("1"));
+        framing.insert("transfer-encoding", HeaderValue::from_static("chunked"));
+        let empty = HeaderMap::new();
+        let head = |target: &'static [u8], headers| EarlyHead {
+            version: Version::HTTP_11,
+            target,
+            headers,
+        };
+        let client: Option<IpAddr> = Some("203.0.113.9".parse().unwrap());
+        // The refusal, the parsed head, then the status, code, `meta.path` and media type.
+        type Case<'a> = (EarlyRefusal, Option<EarlyHead<'a>>, u16, &'a str, &'a str, &'a str);
+        let cases: Vec<Case<'_>> = vec![
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"http://other.example.test/acme/api/users?q=1", &json_api)),
+                400,
+                "INVALID_PATH",
+                "http://other.example.test/acme/api/users",
+                JSON_API,
+            ),
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"/acme/api/users", &framing)),
+                400,
+                "BAD_REQUEST",
+                "/acme/api/users",
+                JSON,
+            ),
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"/acme/api/users", &empty)),
+                400,
+                "BAD_REQUEST",
+                "/acme/api/users",
+                JSON,
+            ),
+            (EarlyRefusal::InvalidHead, None, 400, "BAD_REQUEST", "", JSON),
+            (
+                EarlyRefusal::HeadTooLarge,
+                None,
+                431,
+                "REQUEST_HEADERS_TOO_LARGE",
+                "",
+                JSON,
+            ),
+            (
+                EarlyRefusal::Connect,
+                Some(head(b"app.example.test:443", &empty)),
+                405,
+                "METHOD_NOT_ALLOWED",
+                "app.example.test:443",
+                JSON,
+            ),
+        ];
+        for (refusal, early, status, code, path, media) in cases {
+            let what = format!("{refusal:?} {early:?}");
+            let reply = edge.early_reply(refusal, early, client);
+            assert_eq!(reply.status, status, "{what}");
+            assert!(reply.close, "{what}");
+            assert_eq!(reply.headers.get("connection").unwrap(), "close", "{what}");
+            assert_eq!(reply.headers.get("content-type").unwrap(), media, "{what}");
+            assert_eq!(
+                reply.headers.get("x-content-type-options").unwrap(),
+                "nosniff",
+                "{what}"
+            );
+            assert_eq!(reply.headers.get("cache-control").unwrap(), "no-store", "{what}");
+            assert!(reply.headers.get("allow").is_none(), "{what}");
+            assert!(reply.headers.get("server").is_none(), "{what}");
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            let error = &body["errors"][0];
+            assert_eq!(error["code"], code, "{what}");
+            assert_eq!(error["status"], status.to_string(), "{what}");
+            assert_eq!(error["meta"]["path"], path, "{what}");
+            assert_eq!(
+                reply.headers.get("x-request-id").unwrap().to_str().unwrap(),
+                error["meta"]["requestId"],
+                "{what}"
+            );
+        }
+        let too_large = edge.early_reply(EarlyRefusal::HeadTooLarge, None, None);
+        let body: Value = serde_json::from_slice(&too_large.body).unwrap();
+        assert_eq!(
+            body["errors"][0]["detail"],
+            "The request headers are larger than 8192 bytes"
+        );
+        let connect = edge.early_reply(EarlyRefusal::Connect, None, None);
+        let body: Value = serde_json::from_slice(&connect.body).unwrap();
+        assert_eq!(body["errors"][0]["detail"], "Method CONNECT is not allowed");
+    }
+
+    /// An early refusal of a malformed or oversized head is a security event; one of an
+    /// absolute-form target is not (like step 5's `INVALID_PATH`).
+    #[tokio::test]
+    async fn early_refusals_log_security_events() {
+        let edge = EdgeBuilder::new().build_loaded().await;
+        let client: Option<IpAddr> = Some("203.0.113.9".parse().unwrap());
+        let empty = HeaderMap::new();
+        let logs = testing::capture_logs(|| {
+            edge.early_reply(EarlyRefusal::InvalidHead, None, client);
+            edge.early_reply(EarlyRefusal::HeadTooLarge, None, client);
+            edge.early_reply(
+                EarlyRefusal::InvalidHead,
+                Some(EarlyHead {
+                    version: Version::HTTP_11,
+                    target: b"http://other.example.test/x",
+                    headers: &empty,
+                }),
+                client,
+            );
+        });
+        assert!(logs.contains("malformed-head"), "{logs}");
+        assert!(logs.contains("head-too-large"), "{logs}");
+        assert_eq!(logs.matches("request.refused").count(), 2, "{logs}");
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-edge"
@@ -85,13 +85,13 @@ regex = "1"
 # applies only in a workspace root, so kn-dev's `kn` carries the same table. CI's fork check fails
 # unless `cargo tree -i pingora-core` shows this source.
 [patch.crates-io]
-pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
-pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.2" }
+pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }

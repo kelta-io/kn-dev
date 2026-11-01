@@ -28,7 +28,7 @@ minutes after creating it that auto-merge is still off.
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
 | `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
 | `listener` | the public listener as a kn-service `Intake`: its own accept loop, the connection cap, PROXY, Pingora's HTTP/1 session loop, the head deadline and keep-alive wait, the drain; `ServerConf` built in code | Listeners and trust; Limits → Downstream deadlines |
-| `proxy` | `EdgeProxy`, the `ProxyHttp` impl: every hook calls the seam; the upstream peer and pool; `failure_reply` for every transport failure; M5's error-log suppression | the seam |
+| `proxy` | `EdgeProxy`, the `ProxyHttp` impl: every hook calls the seam; the upstream peer and pool; `failure_reply` for every transport failure; `early_reply` for every refusal Pingora makes before a filter (fork patch (e)); M5's error-log suppression | the seam |
 | `proxy_protocol` | PROXY v1/v2 (`ppp`): trust before any read, the header timeout, exact reads | M3 |
 | `trace`, `cli` | the request span and the upstream `traceparent`; `kn-edge [serve]` | Observability; Bootstrap config |
 
@@ -73,6 +73,11 @@ It decides nothing itself.
   - `BodyTooLarge` answers `413` and closes both connections.
 - After every forwarded request, call `Edge::record_response(&plan, status)` with the status the
   client got. The edge's own replies are counted inside `decide`.
+- When Pingora refuses a request before any filter (the fork's `early_error_response`: a head it
+  cannot parse or validate, one over its 64 KiB cap, `CONNECT`): write
+  `Edge::early_reply(EarlyRefusal, Option<EarlyHead>, client)`. It answers the envelope with the
+  `api` profile and `Connection: close` (`400` `BAD_REQUEST` or `INVALID_PATH`, `431`, `405`), so
+  no answer is Pingora's bare one.
 - Per accepted connection: `Edge::listener_settings()`. It holds the PROXY mode and trusted
   senders, the header timeout, the connection cap, keep-alive, the header-read, body-idle and
   write-idle deadlines, the upstream idle timeout and the header byte limit.
@@ -98,9 +103,10 @@ It decides nothing itself.
   requests (`TaskTracker`).
 - `EdgeProxy` (`proxy.rs`) maps Pingora's hooks to the seam. The connection's peer and PROXY
   source reach each request through Pingora's connection user context. `fail_to_proxy` writes
-  only edge replies (`Edge::failure_reply` or the refusal), never Pingora's; a downstream error
-  is counted, not answered; `suppress_error_log` keeps both out of Pingora's `ERROR` log;
-  `request_summary` prints the method and path only.
+  only edge replies (`Edge::failure_reply` or the refusal), never Pingora's;
+  `early_error_response` (fork patch (e)) writes `Edge::early_reply` for what Pingora refuses
+  before any other hook; a downstream error is counted, not answered; `suppress_error_log` keeps
+  both out of Pingora's `ERROR` log; `request_summary` prints the method and path only.
 - Pingora's `ServerConf` is built in code: `threads = 1` (the pool is
   `upstream_keepalive_pool_size × threads`), `max_retries = 2` (one retry), the grace fields
   inert.
