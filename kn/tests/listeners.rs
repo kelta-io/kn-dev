@@ -1,13 +1,13 @@
 //! One process, several listeners: every listener tells the truth about the whole process
 //! (spec p1/01, C16), on a database and NATS `kn migrate` brought to head (spec p1/02, C16;
-//! spec p1/05, C15).
+//! spec p1/05, C15). Readiness includes identity's settings load, which calls core's internal
+//! settings route over the process's own listener (spec p1/09a).
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use kn_config::Bootstrap;
 use kn_db::DbOptions;
 use kn_db::testing::TestDatabase;
 use kn_nats::testing::NatsServer;
@@ -42,13 +42,22 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
         panic!("migrate: {}", e.lines().join("\n"));
     }
     let (url, nats_url) = (tdb.database().connect_url().expose().to_string(), nats.url());
+    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addresses = [first.local_addr().unwrap(), second.local_addr().unwrap()];
     let key = kn_service::assertion::testing::TestSigner::new().public_key_pem();
-    let bootstrap = Bootstrap::from_vars([
+    let core_url = format!("http://{}", addresses[0]);
+    let jwk_set = kn_identity::keys::testing::jwk_set();
+    let (bootstrap, identity) = kn::config_from([
         ("DATABASE_URL", url.as_str()),
         ("NATS_URL", nats_url.as_str()),
         ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
         ("KN_INTERNAL_TOKEN", "dev-internal-token-0123456789abcdef"),
         ("KN_ASSERTION_PUBLIC_KEYS", key.as_str()),
+        ("KELTA_AUTH_ISSUER_URI", "http://localhost:8080"),
+        ("JWK_SET", jwk_set.as_str()),
+        ("KN_IDENTITY_HASH_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"),
+        ("KN_CORE_URL", core_url.as_str()),
     ])
     .unwrap();
     let mut process = Process::new(kn::BUILD).timings(Timings {
@@ -56,14 +65,11 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
         shutdown_deadline: Duration::from_secs(5),
         ..Timings::default()
     });
-    for service in kn::services(&bootstrap).unwrap() {
+    for service in kn::services(&bootstrap, &identity).unwrap() {
         process = process.service(service);
     }
     let readiness_handle = process.readiness();
 
-    let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addresses = [first.local_addr().unwrap(), second.local_addr().unwrap()];
     let (signals, rx) = Signals::channel();
     let running = tokio::spawn(process.run(vec![first, second], rx));
 

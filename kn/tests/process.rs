@@ -1,6 +1,7 @@
-//! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema and stream
-//! writer, and `kn serve` stays not ready, naming `kn migrate`, until it has run (spec p1/02,
-//! C15, C16, R16; spec p1/05, C15).
+//! The real `kn` binary as a child process: `kn migrate` is the all-in-one schema, stream and
+//! bucket writer, and `kn serve` stays not ready, naming `kn migrate`, until it has run (spec
+//! p1/02, C15, C16, R16; spec p1/05, C15; spec p1/09a). `kn bootstrap` is kn-identity's
+//! (spec p1/09a → Bootstrap); kn-identity tests what it does, these tests that `kn` wires it.
 //! Compose runs the same two commands as the `kn-migrate` and `kn` services. The operator
 //! commands `kn outbox dead` and `kn streams sync` are kn-core's, run as `kn` (spec p1/05, C12,
 //! C15, C23); kn-core tests what they do, these tests that `kn` wires them.
@@ -20,6 +21,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 const INTERNAL_TOKEN: &str = "dev-internal-token-0123456789abcdef";
+const HASH_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
 fn kn() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_kn"));
@@ -107,6 +109,9 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
             "KN_ASSERTION_PUBLIC_KEYS",
             kn_service::assertion::testing::TestSigner::new().public_key_pem(),
         )
+        .env("KELTA_AUTH_ISSUER_URI", format!("http://localhost:{port}"))
+        .env("JWK_SET", kn_identity::keys::testing::jwk_set())
+        .env("KN_IDENTITY_HASH_KEY", HASH_KEY)
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
         .stdout(Stdio::piped())
@@ -218,5 +223,44 @@ async fn streams_sync_connects_as_kn(pool: PgPoolOptions, connect: PgConnectOpti
         .env("DATABASE_URL", &url)
         .output()
         .unwrap();
+    assert_eq!(unconfigured.status.code(), Some(78));
+}
+
+/// `kn bootstrap` runs kn-identity's bootstrap as `kn`: it provisions the tenant and grants its
+/// admin once, a rerun changes nothing, the password reaches neither stdout nor stderr, and no
+/// config exits `78`.
+#[sqlx::test(migrations = false)]
+async fn bootstrap_provisions_once_and_prints_no_password(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    let password = "kn-wiring-correct-horse-battery-0123";
+    let bootstrap = || {
+        kn().arg("bootstrap")
+            .env("DATABASE_URL", &url)
+            .env("KELTA_AUTH_ISSUER_URI", "https://auth.example.test")
+            .env("KN_BOOTSTRAP_TENANT_SLUG", "acme")
+            .env("KN_BOOTSTRAP_TENANT_NAME", "Acme")
+            .env("KN_BOOTSTRAP_ADMIN_EMAIL", "admin@example.test")
+            .env("KELTA_BOOTSTRAP_ADMIN_PASSWORD", password)
+            .output()
+            .unwrap()
+    };
+    for (run, provisioned) in [("first", true), ("second", false)] {
+        let Output { status, stdout, stderr } = bootstrap();
+        let (stdout, stderr) = (String::from_utf8_lossy(&stdout), String::from_utf8_lossy(&stderr));
+        assert!(status.success(), "{run} run: {status}\n{stderr}");
+        assert!(stdout.is_empty(), "{run} run printed to stdout:\n{stdout}");
+        assert!(!stderr.contains(password), "{run} run printed the password");
+        assert!(
+            stderr.contains(&format!("provisioned={provisioned}"))
+                || stderr.contains(&format!("\"provisioned\":{provisioned}")),
+            "{run} run: expected provisioned={provisioned}:\n{stderr}"
+        );
+    }
+
+    let unconfigured = kn().arg("bootstrap").env("DATABASE_URL", &url).output().unwrap();
     assert_eq!(unconfigured.status.code(), Some(78));
 }

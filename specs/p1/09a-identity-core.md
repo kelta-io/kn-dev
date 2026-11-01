@@ -1,6 +1,6 @@
 # P1.09a — Identity core: OIDC authorization code + PKCE, password sign-in, direct login, bootstrap admin
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged: kelta-io/kn-identity#1 (the service and `kn-identity-admin`, tagged `v0.1.0`). Awaiting Craig: this spec's kn-dev build PR (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It carries the spec 06 review decisions that bind 09a (kn-dev#33,
 > comment 6555568220, accepted 2026-11-01): claim-link rules, grant-holder protection, no user
@@ -20,7 +20,7 @@
 > **Repos:** kn-identity (the provider, and the logic of `kn bootstrap` and
 > `kn identity-client-secret`; review 2026-11-01, finding 9); kn-core (the internal-API changes
 > of X1); kn-protocol; kn-dev (the wiring of those two subcommands, the dev and test stacks, the
-> CI template's `nats` input) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> CI template's `nats` input) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** implementer subagent of kn-dev orchestrator session, 2026-11-01
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -1646,3 +1646,103 @@ input (X14).
   the second listener and its one route; kn-identity's route-table snapshot covers both
   routers.
 - This status line.
+
+## 9. As built (build 2026-11-01)
+
+What was built:
+
+- kelta-io/kn-identity#1 (merged, tagged `v0.1.0`; pins kn-sdk-rust `v0.8.1` and kn-core `v0.10.0`):
+  - crate `kn-identity`: `service()`, the split binary (`serve`, `migrate`), every route of
+    "OIDC contract", claim links, direct login, the internal listener, schema `identity`
+    (migrations), the three KV buckets and the `provision-identity-buckets` step;
+  - crate `kn-identity-admin`: `kn bootstrap` and `kn identity-client-secret`;
+  - repo settings: private, ruleset `protect-main` as kn-core's, `delete_branch_on_merge`,
+    auto-merge disallowed, `.github/CODEOWNERS` `* @cklinker`; CI on the org template with
+    `postgres: true` and `nats: true`.
+- kelta-io/kn-protocol#10: `openapi/identity/oidc.yaml` (external), `admin.yaml`,
+  `internal.yaml`, `schemas/identity/clients.v1.schema.json`, and the package
+  `packages/system-modules/kn-identity/` (`package.json`, `platform/setting-definitions.json`).
+- kn-dev#50: the CI template's `nats` input (X14).
+- kn-dev (this spec's build PR, awaiting Craig): `kn` runs identity, `kn migrate` provisions its
+  buckets, `kn bootstrap` and `kn identity-client-secret` (`kn/src/identity_commands.rs`,
+  `.github/CODEOWNERS`), the dev stack's `kn-bootstrap` service and identity values, the
+  inventory rows.
+
+Where the build differs from the text above:
+
+1. **Identity's bootstrap variables are not in kn-sdk-rust's `kn-config` yet** (§7, X13).
+   kn-sdk-rust `v0.8.1` refuses an unknown `KN_*` variable, so kn-identity's
+   `config::split_vars` takes its own variables out before `kn_config` reads the rest, in
+   `kn-identity serve`, `kn serve` (`kn::read_config`) and both admin commands. Effect: kn-core's
+   operator commands (`kn outbox dead`, `kn streams sync`) and `kn migrate` refuse a process
+   environment that holds `KN_IDENTITY_HASH_KEY`; the dev stack runs them in a one-off
+   `kn-migrate` container. Follow-up: kn-sdk-rust lists the variables, then `split_vars` goes.
+2. **Bucket sizes** (X9). `provision-identity-buckets` creates each bucket with the default of
+   `identity.stream.<slug>.max-bytes`: core does not install a module package's setting
+   definitions yet (spec 04 Q5), so no other value can be set. Follow-up in kn-core: install
+   module definitions; the step then reads the platform value.
+3. **Settings come from core's layers with a compiled fallback.** kn-identity reads its settings
+   through `kn_settings::HttpLayers` (`/internal/settings/layers`) for the prefixes `identity.`,
+   `platform.`, `service.`, `cache.`, `telemetry.`, `events.broadcast.` and `events.subscribe.`,
+   and compiles in
+   its own `setting-definitions.json` (byte-identical to kn-protocol's copy) as the fallback
+   registry, so a key core does not know answers its default. The tenant-value check of
+   `identity.session.max-age-seconds` (09b finding 19) and the `identity.clients` validator
+   exist as functions; core's validator hook for module definitions runs them later (kn-core
+   follow-up).
+4. **No CORS preflight route.** `kn_service::Routes` has no `OPTIONS` registration, so the
+   token and userinfo endpoints answer CORS headers on the actual request only. The token
+   request is a simple form POST and needs no preflight; a cross-origin browser call to userinfo
+   with an `Authorization` header does, and waits for kn-sdk-rust `Routes::options`
+   (follow-up).
+5. **All-in-one internal route** (X12). `kn` passes `Topology::AllInOne`: `GET /internal/jwks`
+   joins the process's one listener next to core's `/internal/**`, and identity reaches core on
+   the loopback `SERVER_PORT` unless `KN_CORE_URL` is set. A set `KN_IDENTITY_INTERNAL_PORT`
+   also starts the separate listener. The split binary requires both `KN_CORE_URL` and
+   `KN_IDENTITY_INTERNAL_PORT`.
+6. **Tenant transactions use the data schema `identity`.** `store::scope(tenant)` builds the
+   `TenantScope` with schema `identity`, where kn-identity's tenant tables live; kn-identity
+   reads no table of a tenant's data schema and so needs no lookup of core's. RLS is the tenant
+   boundary, as for core's tenant tables.
+7. **Bootstrap finds an existing admin by SQL in the `bootstrap` `PlatformTx`**
+   (`platform_user` by tenant and normalized email), after `core_tenancy::registry::read_all`
+   finds the tenant: the command links kn-core and runs before core serves, so it does not call
+   `/internal/users/lookup`. It builds core's write pipeline as kn-core's own service does
+   (settings, registry, emitter, grants, hooks) and commits the provisioning and the grant with
+   their events through the outbox. A password that breaks the rules exits `1` after the core
+   steps committed; a rerun with a valid password finishes the first access (bootstrap is
+   idempotent).
+8. **The admin commands read their own config.** `kn-identity-admin`'s `bootstrap::main` and
+   `clients::main` read the config, start telemetry on stderr and run on a current-thread
+   runtime, so `kn/src/identity_commands.rs` only parses arguments (finding 9 asked it to read
+   the config too; this keeps the security path smaller).
+9. **`kn identity-client-secret` exits `1` for every seeded client.** All seeded clients are
+   public, and `identity.clients` cannot be changed until core installs module definitions
+   (item 2), so no confidential client exists yet. `clients::set_secret` takes the client list as
+   a parameter; its tests use a confidential client.
+10. **Failure timing (R11, finding 8).** `it::failure_timing_is_equal` checks that every
+    failure kind's work stays under the failure floor at the 99th percentile and that the
+    trimmed means (10 % cut at each end) of the four kinds are within 10 ms. Medians within 5 ms
+    failed about one run in seven on the 0–50 ms jitter alone. The test runs alone
+    (`.config/nextest.toml`).
+11. **Tracing capture in tests.** A test that captures tracing events with a thread-default
+    subscriber keeps a second, no-op `tracing::Dispatch` alive: with only one dispatcher
+    registered, callsite interest is cached from whichever thread registers first, and a
+    parallel test's events were lost.
+12. **kn-protocol paths.** The client schema is `schemas/identity/clients.v1.schema.json` (the
+    repo's `.v1` naming, not `clients.schema.json`), and the identity package lives in
+    `packages/system-modules/kn-identity/` next to the `routes.json` slice 10 added, not in
+    `packages/identity/`.
+13. **Dev stack.** `compose.yaml` gives `kn` the issuer base `http://localhost:<port>`, a
+    well-known dev RSA key (`JWK_SET`, kid `kn-dev`) and a dev `KN_IDENTITY_HASH_KEY`, and runs
+    `kn-bootstrap` (tenant `KN_DEV_TENANT_SLUG`, default `dev`; dev password
+    `KN_DEV_ADMIN_PASSWORD`, at least 15 characters) before `kn`. Every identity route answers 401 until
+    the edge signs the `Kn-Assertion`. `compose.test.yaml` (the test edge,
+    `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) is a follow-up.
+
+Not built yet (follow-ups): `tools/test-edge` and `compose.test.yaml`; the kn-acceptance suites
+(`identity-bootstrap.sh`, `claim-links.spec.ts`, the OIDC `@contract` tests, `directLogin` on
+`{issuer}/auth/direct-login`); the OIDF conformance job; `docs/asvs.json` and its check;
+kn-sdk-rust (identity's variables in `kn-config`, `Routes::options`); kn-core (installable
+module setting definitions and their validators, `platform.ui-base-url`, the `identity` schema
+in `docs/schema.md`); kn-identity's first tag, then `kn`'s pin moves from the commit to it.

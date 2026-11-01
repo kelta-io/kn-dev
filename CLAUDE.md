@@ -87,7 +87,8 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
-    p1/11): CODEOWNERS + required human review, never auto-merge. Auto-merge has appeared on
+    p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a): CODEOWNERS + required human
+    review, never auto-merge, although other kn-dev PRs are. Auto-merge has appeared on
     security PRs unasked before: check the PR ~10 minutes after creating it.
 
 ## Pitfalls carried over from the reference
@@ -180,13 +181,21 @@ process for dev, CI and small installs. It wires the same `service()` values as 
 binaries; `kn::services()` is the only list, and a test asserts it equals the union of
 `kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. Dependencies are
 pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
-with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust and kn-core).
+with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core and kn-identity).
+
+Identity (spec p1/09a) runs in the all-in-one topology: `kn::services(bootstrap, identity)`
+passes `Topology::AllInOne`, so its `GET /internal/jwks` joins the one listener next to core's
+`/internal/**`, and it reaches core on the loopback `SERVER_PORT` unless `KN_CORE_URL` is set.
+`kn::read_config()` reads `serve`'s two configs: `kn_config::Bootstrap` from every variable but
+kn-identity's (kn-sdk-rust v0.8.1 does not list them and would refuse them as unknown `KN_*`
+variables), then kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`,
+`KN_IDENTITY_HASH_KEY`, …); a problem in either exits `78`.
 
 `kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
 `kn::migrations()` (core first, then each module in dependency order) and runs
 `kn::steps(nats)` in the same order (core's `provision-streams`, then
 `load-core-metadata-package`, `reconcile-collection-tables` and
-`warn-tenants-on-edge-segments`), reading only the
+`warn-tenants-on-edge-segments`, then identity's `provision-identity-buckets`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
 `kn migrate`".
@@ -200,8 +209,19 @@ arguments, read the same config, exit the same way (`0`, `1`, `78`) and connect 
 A service's command joins `kn` the same way: its crate makes the types and runner public, and
 `kn` embeds them; never copy one.
 
+`kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
+<client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).
+`kn/src/identity_commands.rs` (a security path, `.github/CODEOWNERS`) only parses the arguments
+with `kn-identity-admin`'s clap types and calls its runners, which own the config, the database
+work and the exit codes (`0`, `1`, `2`, `78`). Bootstrap provisions the first tenant, grants its
+admin the platform-admin role when no one holds an effective grant, and gives the admin a first
+credential: `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (stored with `force_change`) or a claim link written
+only to the new `0600` file `--claim-link-out`. Neither command prints a password, a link or a
+secret. A split install runs `kn bootstrap` from the `kn` image as a Job.
+
 `kn`'s tests run on `postgres: true` databases (`kn_db::testing::TestDatabase`) and a NATS server
-in Docker (`kn_nats::testing::NatsServer`), like kn-core's.
+in Docker (`kn_nats::testing::NatsServer`), like kn-core's. Test builds compile kn-identity's
+password hashing (`argon2`, `bcrypt`, …) at `opt-level = 3`, as kn-identity's workspace does.
 
 ## Dev stack (`compose.yaml`)
 
@@ -216,20 +236,33 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
   `kn_app` (LOGIN, NOINHERIT, member of `kn_platform`) and the database `kelta_next` owned by
   `kn_platform`, with collation and ctype `C` (spec p1/08 X10: text sorts byte-wise, as in
   production). A change to it needs `docker compose down -v`. Never create roles in a migration.
-- **`nats`**: JetStream on the `nats-data` volume, healthy once JetStream answers
-  (`/healthz?js-enabled-only=true` on the monitor port 8222, not published).
+- **`nats`**: NATS 2.11 (identity's KV buckets need it, spec p1/09a) with JetStream on the
+  `nats-data` volume, healthy once JetStream answers (`/healthz?js-enabled-only=true` on the
+  monitor port 8222, not published).
 - **`kn-migrate`**: a one-shot service running `kn migrate` with only `DATABASE_URL`,
   `DATABASE_PASSWORD` and `NATS_URL`: it applies the schema, then provisions the streams (spec
-  p1/05, C15). `kn` (serve) depends on it with `condition: service_completed_successfully`, so
-  serve never starts against a schema migrate refused, and serve itself never migrates or
-  creates a stream. Rerun it with `docker compose run --rm kn-migrate`; a second run applies
-  nothing. The operator commands run in the `kn` container, which has the same values:
-  `docker compose exec kn kn outbox dead list`, `docker compose exec kn kn streams sync`.
+  p1/05, C15) and identity's KV buckets. `kn` (serve) depends on it with `condition:
+  service_completed_successfully`, so serve never starts against a schema migrate refused, and
+  serve itself never migrates or creates a stream. Rerun it with `docker compose run --rm
+  kn-migrate`; a second run applies nothing. The operator commands run in a one-off container
+  of this service, which has only the database and NATS values: `docker compose run --rm
+  kn-migrate outbox dead list`, `docker compose run --rm kn-migrate streams sync`. (Not in the
+  `kn` container: kn-sdk-rust v0.8.1 refuses its `KN_IDENTITY_HASH_KEY` as an unknown variable.)
+- **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
+  `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
+  grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters, changed at the
+  first sign-in). `kn` depends on it like on `kn-migrate`. A rerun changes nothing. A claim link
+  instead of a password: `kn bootstrap --claim-link-out <path>` on a path in a mounted volume,
+  for an admin without a credential; the link is never printed.
 - **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
-  head, the outbox partitions loaded and the streams present. `stop_grace_period` covers the
+  head, the outbox partitions loaded, the streams and identity's buckets present, and identity's
+  settings loaded from core over the loopback listener. `stop_grace_period` covers the
   30 s shutdown deadline.
-- Dev values only (passwords, encryption key, internal token, an assertion public key whose
-  private key nobody holds, so signed-in routes answer 401 until the edge joins); ports bind to
+- Dev values only (passwords, encryption key, internal token, identity's RSA signing key
+  `JWK_SET` and `KN_IDENTITY_HASH_KEY`, an assertion public key whose private key nobody holds, so
+  signed-in routes and every identity route answer 401 until the edge joins). The issuer base
+  `KELTA_AUTH_ISSUER_URI` is the stack's own origin until then. `compose.yaml` never sets
+  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; only the test stack's override will. Ports bind to
   127.0.0.1 and move with `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and `KN_DEV_NATS_PORT`.
   These are compose variables, never read by a kn binary. kn-acceptance's `kn/platform/` suite
   reads the streams through the published NATS port. Later slices add their services here.
