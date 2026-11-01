@@ -1,7 +1,7 @@
 /**
  * P1.09b — self-service password change and the forced change at sign-in (spec:
  * kn-dev/specs/p1/09b-identity-sessions.md, §1 "Password change", "Forced change at sign-in",
- * R13, R14, C15, C16).
+ * R13, R14, C15, C16, and (review 2026-11-01, finding 1) the user lock at code redemption).
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (P1.09a's test stack until slice 10;
  * the edge checks need slice 10, `edgeChecks()`). The change route is a kn-identity public route:
@@ -10,12 +10,14 @@
  *
  * The forced-change case uses up its account: after it, FORCED_PASSWORD no longer signs in. Run
  * kn/platform/identity-sessions.sh with a new FORCED_PASSWORD before the next run. Its account is
- * a bootstrap admin, whose password 09a always flags.
+ * a bootstrap admin, whose password 09a always flags. (review 2026-11-01, finding 9) The lockout
+ * case locks a second such account (FORCED_LOCKOUT_*), made by the same script run.
  */
 import { expect, test } from '@playwright/test';
 import {
   ALLOW_MUTATION,
   Browser,
+  LOCKOUT_THRESHOLD,
   WAITS,
   WAITS_09B,
   admin,
@@ -40,6 +42,7 @@ import {
   newVerifier,
   optional,
   putSetting,
+  redeemLater,
   refresh,
   refreshOk,
   refusedAtEdge,
@@ -48,10 +51,10 @@ import {
   setUserStatus,
   showsForm,
   signInWith,
-  silentCode,
   slicesBuilt,
   spa,
   tokenRequest,
+  unredeemedCode,
   type ApiResult,
   type Credentials,
   type OidcClient,
@@ -81,7 +84,7 @@ async function signsIn(playwright: Parameters<typeof Browser.open>[0], client: O
 }
 
 test.describe('self-service change', () => {
-  test('a user changes their password and keeps only this session', async ({ playwright, request }) => {
+  test('a user changes their password and keeps only this grant', async ({ playwright, request }) => {
     const client = need(spa, WAITS_09B.spa);
     const api = need(admin, WAITS.admin);
     test.skip(!ALLOW_MUTATION, WAITS.mutation);
@@ -95,9 +98,10 @@ test.describe('self-service change', () => {
       const next = newPassword();
       const answer = await changePassword(request, mine.accessToken, { currentPassword: user.password, newPassword: next });
       expect(answer.status, JSON.stringify(answer.body)).toBe(204);
-      // C15: the caller's grant and session stay exactly as they were
-      expect(await silentCode(here, client)).toBe(true);
+      // C15: the caller's grant stays exactly as it was...
       await refreshOk(request, client.clientId, mine.refreshToken as string);
+      // ...(review 2026-11-01, finding 13) but every browser session ends, this one included
+      expect(await showsForm(here, client)).toBe(true);
       if (edgeChecks()) {
         expect(await edgeStatus(request, mine.accessToken)).toBe(200);
       }
@@ -110,6 +114,31 @@ test.describe('self-service change', () => {
       // The old password is gone, the new one signs in
       expect(await signsIn(playwright, client, old)).toBe(false);
       expect(await signsIn(playwright, client, { username: user.email, password: next })).toBe(true);
+    } finally {
+      await here.dispose();
+      await there.dispose();
+      await setUserStatus(request, api, user.id, 'INACTIVE');
+    }
+  });
+
+  test('a code issued in another browser before the change is refused after it', async ({ playwright, request }) => {
+    const client = need(spa, WAITS_09B.spa);
+    const api = need(admin, WAITS.admin);
+    test.skip(!ALLOW_MUTATION, WAITS.mutation);
+    const user = await newUser(playwright, request, api);
+    const here = await Browser.open(playwright);
+    const there = await Browser.open(playwright);
+    try {
+      const old: Credentials = { username: user.email, password: user.password };
+      const mine = await signInWith(here, client, old);
+      await signInWith(there, client, old);
+      // (review 2026-11-01, finding 1) a code taken from the other session and kept unredeemed,
+      // as a thief with a copy of that cookie would...
+      const kept = await unredeemedCode(there, client);
+      const answer = await changePassword(request, mine.accessToken, { currentPassword: user.password, newPassword: newPassword() });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+      // ...is refused after the change: redemption re-reads the session under the user lock
+      expectInvalidGrant(await redeemLater(request, kept));
     } finally {
       await here.dispose();
       await there.dispose();
@@ -243,6 +272,9 @@ test.describe('forced change', () => {
       expect(started.last.status, started.last.text.slice(0, 300)).toBe(200);
       expect(started.last.title).toBe('Change Password — Kelta Platform');
       expect(started.last.text).toContain('You must change your password before continuing.');
+      // (review 2026-11-01, finding 15) form-action allows the client's origin, so the redirect
+      // that ends a successful change is not blocked
+      expect(started.last.headers['content-security-policy'] ?? '').toContain(new URL(callbackUri).origin);
       let form = formWith(started.last, 'newPassword');
       expect(form, 'the change form').not.toBeNull();
       expect(form?.inputs).toEqual(expect.arrayContaining(['currentPassword', 'newPassword', 'confirmPassword']));
@@ -291,6 +323,55 @@ test.describe('forced change', () => {
     } finally {
       await browser.dispose();
       await stranger.dispose();
+    }
+  });
+
+  test('a wrong current password on the change form counts toward lockout', async ({ playwright }) => {
+    const issuer = optional('FORCED_LOCKOUT_ISSUER');
+    const username = optional('FORCED_LOCKOUT_USERNAME');
+    const password = optional('FORCED_PASSWORD');
+    const redirectUri = optional('FORCED_LOCKOUT_REDIRECT_URI');
+    test.skip(issuer === null || username === null || password === null || redirectUri === null, WAITS_09B.forcedLockout);
+    const forcedIssuer = issuer as string;
+    const current = password as string;
+    const callbackUri = redirectUri as string;
+    const credentials: Credentials = { username: username as string, password: current };
+    const browser = await Browser.open(playwright, forcedIssuer);
+    try {
+      const { document } = await getDiscovery(browser.request, forcedIssuer);
+      const params = defaultParams(newVerifier(), { clientId: env.clientId, redirectUri: callbackUri });
+      const started = await runAuthorize(browser, authorizeUrl(document, params), callbackUri, credentials);
+      expect(started.last.title).toBe('Change Password — Kelta Platform');
+      let form = formWith(started.last, 'newPassword');
+      expect(form, 'the change form').not.toBeNull();
+      const next = newPassword();
+      const attempt = async (currentPassword: string, label: string): Promise<void> => {
+        const live = form as NonNullable<typeof form>;
+        const page = await browser.postForm(live.action, { ...live.hidden, currentPassword, newPassword: next, confirmPassword: next });
+        expect(page.status, `${label}: ${page.text.slice(0, 300)}`).toBe(200);
+        expect(page.text, label).toContain('Current password is incorrect.');
+        form = formWith(page, 'newPassword');
+        expect(form, `${label}: the form again`).not.toBeNull();
+      };
+      // (review 2026-11-01, finding 9) C16: each wrong current password counts, as at sign-in
+      for (let i = 0; i < LOCKOUT_THRESHOLD; i++) {
+        await attempt(`${current}-wrong-${i}`, `attempt ${i + 1}`);
+      }
+      // Locked now: the right current password gets the same answer, and changes nothing
+      await attempt(current, 'locked');
+      // A fresh sign-in with the right password is refused too: no change form, no code
+      const fresh = await Browser.open(playwright, forcedIssuer);
+      try {
+        const again = defaultParams(newVerifier(), { clientId: env.clientId, redirectUri: callbackUri });
+        const result = await runAuthorize(fresh, authorizeUrl(document, again), callbackUri, credentials);
+        expect(result.callback).toBeNull();
+        expect(result.last.title).not.toBe('Change Password — Kelta Platform');
+      } finally {
+        await fresh.dispose();
+      }
+      test.info().annotations.push({ type: 'forced-lockout-account', description: 'locked: rerun kn/platform/identity-sessions.sh' });
+    } finally {
+      await browser.dispose();
     }
   });
 });

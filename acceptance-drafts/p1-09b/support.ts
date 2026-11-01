@@ -1,13 +1,14 @@
 /**
  * P1.09b — shared helpers for the drafts in this folder (spec:
- * kn-dev/specs/p1/09b-identity-sessions.md, draft 2026-11-01). Not a test file.
+ * kn-dev/specs/p1/09b-identity-sessions.md, reviewed 2026-11-01). Not a test file.
  *
  * Status: not yet run.
  *
  * It re-exports P1.09a's support (the OIDC browser driver, JWT checks, the API, claim-link and
  * setting fixtures, the environment) and adds refresh, end-session, revocation and
  * password-change helpers. `api/oidc-sessions.spec.ts` is `@contract`: it runs on today's Kelta
- * first, then on Kelta Next. Every other draft here is a Kelta Next suite (spec §6): it runs on
+ * first, then on Kelta Next. (review 2026-11-01, finding 8) The refresh rotation cases that
+ * kn-acceptance's identity/ suite already tags `@contract` are not copied here. Every other draft here is a Kelta Next suite (spec §6): it runs on
  * P1.09a's test stack once 09b lands, and its edge checks join once slice 10 lands (`edgeChecks()`;
  * the test edge has no revocation view).
  *
@@ -35,6 +36,15 @@
  *                      tenant, and a callback of OIDC_CLIENT_ID for that tenant.
  *                      kn/platform/identity-sessions.sh makes one when FORCED_PASSWORD is set and
  *                      prints the other three. The forced-change case uses the account up.
+ *   FORCED_LOCKOUT_ISSUER, FORCED_LOCKOUT_USERNAME, FORCED_LOCKOUT_REDIRECT_URI
+ *                      (review 2026-11-01, finding 9) a second flagged account with the same
+ *                      FORCED_PASSWORD, for the change form's lockout case, which locks it.
+ *                      kn/platform/identity-sessions.sh prints them with the FORCED_* values.
+ *   LOCKOUT_THRESHOLD  optional, default 5: the stack's platform value of
+ *                      identity.password.lockout-threshold (P1.09a), for the forced accounts'
+ *                      tenants, where the suite has no tenant admin to set it.
+ *   TENANT_B_ISSUER    P1.09a's second tenant: the cross-tenant case presents this tenant's
+ *                      tokens there.
  */
 import { randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext, type APIResponse, type PlaywrightWorkerArgs } from '@playwright/test';
@@ -43,6 +53,7 @@ import {
   authorizeUrl,
   call,
   claimUser,
+  codeFlow,
   createUser,
   defaultParams,
   env,
@@ -52,6 +63,7 @@ import {
   newVerifier,
   optional,
   reach,
+  redeem,
   runAuthorize,
   signIn,
   slicesBuilt,
@@ -95,6 +107,9 @@ export function cli(): OidcClient {
 
 export const REVOCATION_BOUND_MS = Number(optional('REVOCATION_BOUND_MS') ?? '1500');
 
+/** The stack's platform identity.password.lockout-threshold (P1.09a; seeded 5). */
+export const LOCKOUT_THRESHOLD = Number(optional('LOCKOUT_THRESHOLD') ?? '5');
+
 /**
  * True when the stack's edge has the revocation view: API_BASE_URL is set and slice 10 is built.
  * P1.09a's test edge forwards to core but has no view, so a revoked token passes it until expiry.
@@ -117,6 +132,8 @@ export const WAITS_09B = {
   spa: 'needs OIDC_SPA_CLIENT_ID and OIDC_SPA_REDIRECT_URI: the platform SPA client (refresh tokens)',
   edge: "needs API_BASE_URL and slice 10: the edge's revocation view",
   forced: 'needs FORCED_ISSUER, FORCED_USERNAME, FORCED_PASSWORD and FORCED_REDIRECT_URI (kn/platform/identity-sessions.sh)',
+  forcedLockout:
+    'needs FORCED_LOCKOUT_ISSUER, FORCED_LOCKOUT_USERNAME, FORCED_LOCKOUT_REDIRECT_URI and FORCED_PASSWORD (kn/platform/identity-sessions.sh)',
 } as const;
 
 /** A random value that is not a token kn-identity issued (43 base64url characters, like one). */
@@ -205,6 +222,21 @@ export function expectInvalidGrant(answer: Fetched): void {
   expect(oauthError(answer), answer.text.slice(0, 300)).toBe('invalid_grant');
 }
 
+/**
+ * (review 2026-11-01, finding 1) A code from this browser's session, not redeemed: the code an
+ * attacker with a copy of the session cookie keeps in hand. Fails the test when SSO gives none.
+ */
+export async function unredeemedCode(browser: Browser, client: OidcClient): Promise<CodeFlow> {
+  const flow = await codeFlow(browser, { clientId: client.clientId, redirectUri: client.redirectUri });
+  expect(flow.sawForm, 'the code comes from the session (SSO), not a new sign-in').toBe(false);
+  return flow;
+}
+
+/** Redeems a code taken with `unredeemedCode`, from any client context. */
+export async function redeemLater(request: APIRequestContext, flow: CodeFlow, issuer = env.issuer): Promise<Fetched> {
+  return redeem(request, flow, {}, issuer);
+}
+
 /** One authorization request in this browser, without signing in: SSO answers a code, else the form. */
 export async function authorizeOnce(browser: Browser, client: OidcClient): Promise<AuthorizeResult> {
   const { document } = await getDiscovery(browser.request, browser.issuer);
@@ -283,9 +315,20 @@ export async function revoke(request: APIRequestContext, form: Record<string, st
 // The edge
 // ---------------------------------------------------------------------------------------------
 
-/** The status of `GET /api/me/identity` with a bearer token on API_BASE_URL. */
-export async function edgeStatus(request: APIRequestContext, accessToken: string): Promise<number> {
+/**
+ * API_BASE_URL with its last path segment (the tenant slug) replaced: the edge base of another
+ * tenant (review 2026-11-01, finding 9).
+ */
+export function edgeBaseFor(slug: string): string {
   const base = env.apiBase;
+  if (base === null) {
+    throw new Error('API_BASE_URL is required for edge checks');
+  }
+  return base.replace(/\/[^/]+$/, `/${slug}`);
+}
+
+/** The status of `GET /api/me/identity` with a bearer token on API_BASE_URL, or on `base`. */
+export async function edgeStatus(request: APIRequestContext, accessToken: string, base = env.apiBase): Promise<number> {
   if (base === null) {
     throw new Error('API_BASE_URL is required for edge checks');
   }

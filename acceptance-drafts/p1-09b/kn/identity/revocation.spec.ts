@@ -4,7 +4,9 @@
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (P1.09a's test stack until slice 10;
  * the edge checks need slice 10, `edgeChecks()`). Today's Kelta answers `401` to a public client
- * here (spike e §5), so none of this is `@contract`. Status: not yet run.
+ * here (spike e §5), so none of this is `@contract`. (review 2026-11-01, finding 8) The one shared
+ * answer, `401` `invalid_client` without client authentication, is the `@contract` case in
+ * api/oidc-sessions.spec.ts. Status: not yet run.
  * Environment: ../../support.ts.
  */
 import { expect, test } from '@playwright/test';
@@ -111,12 +113,12 @@ test('an unknown or malformed token answers 200', async ({ playwright, request }
   }
 });
 
-test('a public client must send client_id', async ({ playwright, request }) => {
+test('a refused revocation ends nothing', async ({ playwright, request }) => {
   const client = need(spa, WAITS_09B.spa);
   const browser = await Browser.open(playwright);
   try {
     const tokens = await signInWith(browser, client);
-    // §1 step 1: no client, no revocation
+    // §1 step 1: no client or an unknown client, no revocation
     const anonymous = await revoke(request, { token: tokens.refreshToken as string });
     expect(anonymous.status, anonymous.text.slice(0, 300)).toBe(401);
     expect(oauthError(anonymous)).toBe('invalid_client');
@@ -130,22 +132,40 @@ test('a public client must send client_id', async ({ playwright, request }) => {
   }
 });
 
-test('a token of another client is refused and stays valid', async ({ playwright, request }) => {
+test("a public client cannot revoke or probe another client's token", async ({ playwright, request }) => {
   const client = need(spa, WAITS_09B.spa);
   const browser = await Browser.open(playwright);
   try {
     const tokens = await signInWith(browser, client);
-    // Q7: RFC 7009 §2.1, refused with invalid_request; nothing revoked
+    // (review 2026-11-01, finding 11) Q7: a public caller gets the answer of an unknown token,
+    // 200 with an empty body, so it learns nothing about the family; nothing is revoked
     for (const token of [tokens.refreshToken as string, tokens.accessToken]) {
-      const answer = await revoke(request, { token, client_id: cli().clientId });
-      expect(answer.status, answer.text.slice(0, 300)).toBe(400);
-      expect(oauthError(answer)).toBe('invalid_request');
+      expectRevoked(await revoke(request, { token, client_id: cli().clientId }));
     }
     expect((await userinfo(request, tokens.accessToken)).status).toBe(200);
     if (edgeChecks()) {
       expect(await edgeStatus(request, tokens.accessToken)).toBe(200);
     }
     await refreshOk(request, client.clientId, tokens.refreshToken as string);
+  } finally {
+    await browser.dispose();
+  }
+});
+
+test('revoking a rotated refresh token ends the live family', async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const browser = await Browser.open(playwright);
+  try {
+    const first = await signInWith(browser, client);
+    const second = await refreshOk(request, client.clientId, first.refreshToken as string);
+    // (review 2026-11-01, finding 9) C9: the rotated token still names its grant, so revoking it
+    // ends the whole family, the newer refresh token and access token included
+    expectRevoked(await revoke(request, { token: first.refreshToken as string, client_id: client.clientId }));
+    expectInvalidGrant(await refresh(request, client.clientId, second.refreshToken));
+    expect((await userinfo(request, second.accessToken)).status).toBe(401);
+    if (edgeChecks()) {
+      await refusedAtEdge(request, second.accessToken);
+    }
   } finally {
     await browser.dispose();
   }

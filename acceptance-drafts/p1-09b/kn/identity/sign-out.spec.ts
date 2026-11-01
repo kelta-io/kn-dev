@@ -1,6 +1,7 @@
 /**
  * P1.09b — end-session beyond the external contract, and sessions ended by events (spec:
- * kn-dev/specs/p1/09b-identity-sessions.md, R10, R12, C5–C8, C12).
+ * kn-dev/specs/p1/09b-identity-sessions.md, R10, R12, C5–C8, C12, and (review 2026-11-01,
+ * finding 1) the user lock at code redemption).
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (P1.09a's test stack until slice 10;
  * the edge checks need slice 10, `edgeChecks()`). Status: not yet run.
@@ -24,6 +25,7 @@ import {
   newUser,
   postLogoutUri,
   randomToken,
+  redeemLater,
   refresh,
   refreshOk,
   refusedAtEdge,
@@ -34,6 +36,7 @@ import {
   silentCode,
   slicesBuilt,
   spa,
+  unredeemedCode,
   userinfo,
   type Page,
 } from '../../support';
@@ -56,10 +59,15 @@ test("end-session revokes the session's refresh tokens", async ({ playwright, re
   try {
     const first = await signInWith(browser, client);
     const second = await refreshOk(request, client.clientId, first.refreshToken as string);
-    const page = await endSession(browser, [
-      ['id_token_hint', second.idToken ?? first.idToken],
-      ['post_logout_redirect_uri', postLogoutUri(client)],
-    ]);
+    // (review 2026-11-01, finding 17) POST, as kn-shell signs out: the hint stays out of URLs
+    const page = await endSession(
+      browser,
+      [
+        ['id_token_hint', second.idToken ?? first.idToken],
+        ['post_logout_redirect_uri', postLogoutUri(client)],
+      ],
+      'POST',
+    );
     expect(page.status).toBe(302);
     // C5: the family ends with the session
     expectInvalidGrant(await refresh(request, client.clientId, second.refreshToken));
@@ -80,6 +88,21 @@ test("end-session refuses the session's access tokens at the edge", async ({ pla
     expect((await userinfo(request, tokens.accessToken)).status).toBe(401);
     const took = await refusedAtEdge(request, tokens.accessToken);
     test.info().annotations.push({ type: 'revocation-ms', description: String(took) });
+  } finally {
+    await browser.dispose();
+  }
+});
+
+test('a code issued before end-session is refused after it', async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const browser = await Browser.open(playwright);
+  try {
+    const tokens = await signInWith(browser, client);
+    // (review 2026-11-01, finding 1) a code taken from the session and kept unredeemed...
+    const kept = await unredeemedCode(browser, client);
+    await endSession(browser, [['id_token_hint', tokens.idToken]], 'POST');
+    // ...is refused once the session has ended: redemption re-reads the session under the lock
+    expectInvalidGrant(await redeemLater(request, kept));
   } finally {
     await browser.dispose();
   }
@@ -123,6 +146,32 @@ test('end-session works after the session has ended and twice with one hint', as
   } finally {
     await signedIn.dispose();
     await other.dispose();
+  }
+});
+
+test("end-session with another user's hint keeps this browser's session", async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const api = need(admin, WAITS.admin);
+  test.skip(!ALLOW_MUTATION, WAITS.mutation);
+  const other = await newUser(playwright, request, api);
+  const victim = await Browser.open(playwright);
+  const attacker = await Browser.open(playwright);
+  try {
+    await signInWith(victim, client);
+    const cookie = await victim.sessionCookie();
+    expect(cookie, "the victim's session cookie").not.toBeNull();
+    const own = await signInWith(attacker, client, { username: other.email, password: other.password });
+    // (review 2026-11-01, finding 12) a top-level GET in the victim's browser with the
+    // attacker's own valid hint: it ends the attacker's session, never the victim's
+    const page = await endSession(victim, [['id_token_hint', own.idToken]]);
+    expect(page.status, page.text.slice(0, 300)).toBe(200);
+    expect(page.headers['set-cookie'] ?? '').not.toContain(`${cookie?.name ?? ''}=`);
+    expect(await victim.sessionCookie(), "the victim's cookie stays").not.toBeNull();
+    expect(await silentCode(victim, client), "the victim's session stays").toBe(true);
+  } finally {
+    await victim.dispose();
+    await attacker.dispose();
+    await setUserStatus(request, api, other.id, 'INACTIVE');
   }
 });
 

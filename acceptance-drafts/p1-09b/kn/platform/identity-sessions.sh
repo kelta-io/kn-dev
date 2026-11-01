@@ -19,7 +19,9 @@
 # flagged credential must be changed at sign-in, then continues to the client. With
 # FORCED_PASSWORD set, this script makes its account: it bootstraps one more tenant whose admin
 # has that password, flagged, and prints FORCED_ISSUER, FORCED_USERNAME and FORCED_REDIRECT_URI
-# for the Playwright run. It never prints the password.
+# for the Playwright run. (review 2026-11-01, finding 9) It also bootstraps a second such tenant
+# for the change form's lockout case and prints FORCED_LOCKOUT_ISSUER, FORCED_LOCKOUT_USERNAME
+# and FORCED_LOCKOUT_REDIRECT_URI. It never prints the password.
 #
 # Environment: lib.sh's connection variables (PROBE_PASSWORD is not needed), plus
 #   ISSUER_BASE             required. The stack's KELTA_AUTH_ISSUER_URI, as this script reaches it.
@@ -28,8 +30,10 @@
 #                           (default kn).
 #   DIRECT_LOGIN            "1" when the stack has direct login on (09a's test stack).
 #   FORCED_PASSWORD         optional. Makes the forced-change account (above).
-#   OIDC_REDIRECT_URI       optional. Printed as FORCED_REDIRECT_URI: the CLI's loopback callback
-#                           serves every tenant.
+#   OIDC_REDIRECT_URI       optional. The CLI's loopback callback of the OIDC_ISSUER tenant. Its
+#                           origin plus "/<slug>/auth/callback" is printed as FORCED_REDIRECT_URI
+#                           (and FORCED_LOCKOUT_REDIRECT_URI): 09a's loopback rule takes any port
+#                           but the tenant's own slug in the path (review 2026-11-01).
 #   SETTLE_SECONDS          how long a new tenant may take to reach kn-identity (default 5).
 #   RUN_TIMEOUT             seconds per command (default 120).
 #   KN_PLATFORM_LIB         path of P1.02's lib.sh.
@@ -122,19 +126,37 @@ else
   fi
 fi
 
-# --- the forced-change account for kn/identity/password-change.spec.ts
-if [[ -n "${FORCED_PASSWORD:-}" ]]; then
-  slug_f="$(new_slug)"
-  bootstrap forced "$slug_f" "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$FORCED_PASSWORD"
-  if ((RC != 0)) || [[ "$(credential_row "$slug_f")" != 'true|'* ]]; then
-    fail "forced-change account" "exit $RC or no flagged credential for $slug_f"
-  else
-    echo "FORCED_ISSUER=$ISSUER_BASE/$slug_f"
-    echo "FORCED_USERNAME=$slug_f@example.com"
-    if [[ -n "${OIDC_REDIRECT_URI:-}" ]]; then
-      echo "FORCED_REDIRECT_URI=$OIDC_REDIRECT_URI"
-    fi
+# callback_for <slug>: the origin of OIDC_REDIRECT_URI plus the tenant's callback path, or empty.
+callback_for() {
+  local uri="${OIDC_REDIRECT_URI:-}" scheme rest
+  [[ -z "$uri" ]] && return 0
+  scheme="${uri%%://*}"
+  rest="${uri#*://}"
+  printf '%s://%s/%s/auth/callback' "$scheme" "${rest%%/*}" "$1"
+}
+
+# forced_account <label> <prefix>: bootstraps a tenant whose admin has FORCED_PASSWORD, flagged,
+# and prints <prefix>_ISSUER, <prefix>_USERNAME and <prefix>_REDIRECT_URI.
+forced_account() {
+  local label="$1" prefix="$2" slug callback
+  slug="$(new_slug)"
+  bootstrap "$label" "$slug" "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$FORCED_PASSWORD"
+  if ((RC != 0)) || [[ "$(credential_row "$slug")" != 'true|'* ]]; then
+    fail "$label account" "exit $RC or no flagged credential for $slug"
+    return 0
   fi
+  echo "${prefix}_ISSUER=$ISSUER_BASE/$slug"
+  echo "${prefix}_USERNAME=$slug@example.com"
+  callback="$(callback_for "$slug")"
+  if [[ -n "$callback" ]]; then
+    echo "${prefix}_REDIRECT_URI=$callback"
+  fi
+}
+
+# --- the forced-change accounts for kn/identity/password-change.spec.ts
+if [[ -n "${FORCED_PASSWORD:-}" ]]; then
+  forced_account forced FORCED
+  forced_account forced-lockout FORCED_LOCKOUT
 fi
 
 finish

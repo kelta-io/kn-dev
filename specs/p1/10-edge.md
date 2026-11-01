@@ -1392,6 +1392,42 @@ the KV watch on `KN_REVOCATIONS`.
   owner slice 09b" becomes `KN_REVOCATIONS` (`$KV.KN_REVOCATIONS.>`, `max_age` 86520 s, duplicate
   window 2 min), owner slice 10. *Recommendation:* spec 05's table follows when slice 10 is
   built.
+- **X19. Spec 09b as reviewed** (spec 09b review 2026-11-01, kn-dev#43 comment 6556827919; its
+  findings 2, 3, 4, 5 and 17, recorded there as X20). Slice 10's part of that review, for
+  slice 10's build:
+  - **The `iat` rule** (its finding 2). An access token whose `iat` is earlier than its
+    principal's or its tenant's `statusChangedAt`, truncated to whole seconds, answers `401`
+    like a revoked token (`auth.refused`, reason `revoked`). Both values come in answers the
+    edge already caches: the principal, and the tenant registry's `/internal/tenants` (spec 06
+    adds the field, stamped by a database trigger whenever `status` changes; spec 09b X17). A
+    token issued in the same second as the change is left to its markers. It is today's rule
+    (`G/auth/RevokedUserFilter.java:108-116`) without a marker, and it does what the dropped
+    `user.` family did. Test `::token_issued_before_status_change_is_401`.
+  - **The view keeps entries until `expiresAtMs`** (its finding 3). When the server's delete
+    marker for a `j.` key arrives before the entry's `expiresAtMs` on the edge's clock (the
+    writer's clock ahead of the edge's), the view keeps the entry until `expiresAtMs`. So the
+    120 s margin covers only the edge's skew (spec 09b X18). Test
+    `kn_revocation::it::early_delete_keeps_the_entry_until_expires_at` (kn-sdk-rust).
+  - **Staleness** (its finding 5). A gauge `edge_revocation_view_staleness_seconds` (spec 09b's
+    name; with this spec's prefix, `kn_edge_revocation_view_staleness_seconds`): the seconds
+    since the view last confirmed it is current with the bucket (a delivered change or the
+    watch's idle heartbeat). An alert rule in the edge's alert rules fires when it stays above
+    a threshold (recommended: 30 s for 2 min).
+  - **`edge.revocation.max-stale-seconds`** (its finding 5): integer 0–3600, platform scope,
+    seeded `0` = disabled. Above 0, while the view is staler than that, the edge answers `503`
+    (`Retry-After: 1`) on every authenticated route; public routes keep working. It is an
+    operator's opt-in to fail closed during a NATS or relay outage. Without it, a token revoked
+    during an outage passes the edge for the outage plus 1 s, at most its own lifetime (3600 s
+    for a client that can refresh, 86400 s otherwise; spec 09a Clients as amended).
+  - **Writers** (its finding 4). kn-identity's markers come from kn-identity's own outbox and
+    relay (spec 09b O2), not from the shared outbox that "Revocation view" names; core's PAT
+    markers stay on core's outbox. The edge only reads, so the view does not change.
+  - **No query string in logs** (its finding 17). Neither the access log nor a span records the
+    query string of a route owned by kn-identity: end-session's `GET` carries `id_token_hint`.
+    A test in the observability suite.
+
+  *Recommendation:* slice 10's build applies these items, adds the setting to Settings and the
+  gauge to Observability, and lists the tests in §6.
 
 ## 6. Test map
 
