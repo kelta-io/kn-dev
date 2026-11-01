@@ -16,7 +16,27 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 699
+    "testLine": 723
+  },
+  {
+    "errorCodes": [
+      "systemMaintained"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_create_foreign_tenant.json",
+    "id": "router-golden:child_create_foreign_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "child_create_foreign_tenant",
+    "path": "/api/accounts/acc-1/contacts",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 731
   },
   {
     "errorCodes": [
@@ -34,7 +54,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 719
+    "testLine": 755
   },
   {
     "errorCodes": [
@@ -52,7 +72,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 713
+    "testLine": 749
   },
   {
     "errorCodes": [
@@ -73,7 +93,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 707
+    "testLine": 743
   },
   {
     "errorCodes": [],
@@ -92,7 +112,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 805
+    "testLine": 841
   },
   {
     "errorCodes": [],
@@ -111,7 +131,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 818
+    "testLine": 854
   },
   {
     "errorCodes": [
@@ -131,7 +151,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 810
+    "testLine": 846
   },
   {
     "errorCodes": [
@@ -149,7 +169,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 844
+    "testLine": 880
   },
   {
     "errorCodes": [
@@ -169,7 +189,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 823
+    "testLine": 859
   },
   {
     "errorCodes": [
@@ -189,7 +209,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 836
+    "testLine": 872
   },
   {
     "errorCodes": [
@@ -207,7 +227,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 840
+    "testLine": 876
   },
   {
     "errorCodes": [
@@ -228,7 +248,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 828
+    "testLine": 864
   },
   {
     "errorCodes": [
@@ -248,7 +268,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 832
+    "testLine": 868
   },
   {
     "errorCodes": [],
@@ -266,7 +286,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 670
+    "testLine": 694
   },
   {
     "errorCodes": [
@@ -284,7 +304,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 678
+    "testLine": 702
   },
   {
     "errorCodes": [
@@ -304,7 +324,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 674
+    "testLine": 698
   },
   {
     "errorCodes": [
@@ -324,7 +344,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 686
+    "testLine": 710
   },
   {
     "errorCodes": [
@@ -345,7 +365,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 690
+    "testLine": 714
   },
   {
     "errorCodes": [],
@@ -364,7 +384,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 695
+    "testLine": 719
   },
   {
     "errorCodes": [
@@ -384,7 +404,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 682
+    "testLine": 706
   },
   {
     "errorCodes": [],
@@ -402,7 +422,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 645
+    "testLine": 669
   },
   {
     "errorCodes": [],
@@ -420,7 +440,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 649
+    "testLine": 673
   },
   {
     "errorCodes": [],
@@ -438,7 +458,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 654
+    "testLine": 678
   },
   {
     "errorCodes": [
@@ -456,7 +476,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 658
+    "testLine": 682
   },
   {
     "errorCodes": [
@@ -474,7 +494,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 666
+    "testLine": 690
   },
   {
     "errorCodes": [
@@ -492,7 +512,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 662
+    "testLine": 686
   },
   {
     "errorCodes": [],
@@ -512,7 +532,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 749
+    "testLine": 785
   },
   {
     "errorCodes": [
@@ -533,7 +553,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 731
+    "testLine": 767
   },
   {
     "errorCodes": [],
@@ -553,7 +573,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 765
+    "testLine": 801
   },
   {
     "errorCodes": [
@@ -573,7 +593,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 771
+    "testLine": 807
   },
   {
     "errorCodes": [
@@ -593,7 +613,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 795
+    "testLine": 831
   },
   {
     "errorCodes": [
@@ -613,7 +633,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 789
+    "testLine": 825
   },
   {
     "errorCodes": [],
@@ -633,7 +653,28 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 723
+    "testLine": 759
+  },
+  {
+    "errorCodes": [
+      "systemMaintained"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/child_put_foreign_tenant.json",
+    "id": "router-golden:child_put_foreign_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "child_put_foreign_tenant",
+    "path": "/api/accounts/acc-1/contacts/con-1",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "getById",
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 737
   },
   {
     "errorCodes": [
@@ -654,7 +695,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 739
+    "testLine": 775
   },
   {
     "errorCodes": [],
@@ -674,7 +715,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 757
+    "testLine": 793
   },
   {
     "errorCodes": [
@@ -692,7 +733,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 801
+    "testLine": 837
   },
   {
     "errorCodes": [
@@ -710,7 +751,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 777
+    "testLine": 813
   },
   {
     "errorCodes": [
@@ -730,7 +771,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 783
+    "testLine": 819
   },
   {
     "errorCodes": [
@@ -769,7 +810,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 513
+    "testLine": 525
   },
   {
     "errorCodes": [],
@@ -825,7 +866,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 503
+    "testLine": 515
   },
   {
     "errorCodes": [],
@@ -848,13 +889,33 @@
     "testLine": 491
   },
   {
-    "errorCodes": [],
-    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_system_explicit_tenant.json",
-    "id": "router-golden:create_system_explicit_tenant",
+    "errorCodes": [
+      "systemMaintained"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_system_foreign_tenant.json",
+    "id": "router-golden:create_system_foreign_tenant",
     "line": null,
     "mappedFromTest": true,
     "method": "POST",
-    "name": "create_system_explicit_tenant",
+    "name": "create_system_foreign_tenant",
+    "path": "/api/ui-menus",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 497
+  },
+  {
+    "errorCodes": [],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_system_matching_tenant.json",
+    "id": "router-golden:create_system_matching_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_system_matching_tenant",
     "path": "/api/ui-menus",
     "query": null,
     "status": 201,
@@ -865,7 +926,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 497
+    "testLine": 503
   },
   {
     "errorCodes": [
@@ -883,7 +944,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 509
+    "testLine": 521
   },
   {
     "errorCodes": [
@@ -901,7 +962,27 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 517
+    "testLine": 529
+  },
+  {
+    "errorCodes": [
+      "systemMaintained"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/create_user_foreign_tenant.json",
+    "id": "router-golden:create_user_foreign_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "POST",
+    "name": "create_user_foreign_tenant",
+    "path": "/api/accounts",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 509
   },
   {
     "errorCodes": [],
@@ -977,7 +1058,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 610
+    "testLine": 634
   },
   {
     "errorCodes": [],
@@ -996,7 +1077,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 627
+    "testLine": 651
   },
   {
     "errorCodes": [
@@ -1016,7 +1097,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 620
+    "testLine": 644
   },
   {
     "errorCodes": [
@@ -1036,7 +1117,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 612
+    "testLine": 636
   },
   {
     "errorCodes": [
@@ -1054,7 +1135,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 630
+    "testLine": 654
   },
   {
     "errorCodes": [
@@ -1074,7 +1155,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 616
+    "testLine": 640
   },
   {
     "errorCodes": [],
@@ -1093,7 +1174,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 635
+    "testLine": 659
   },
   {
     "errorCodes": [
@@ -1111,7 +1192,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 632
+    "testLine": 656
   },
   {
     "errorCodes": [],
@@ -1129,7 +1210,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 868
+    "testLine": 904
   },
   {
     "errorCodes": [],
@@ -1147,7 +1228,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 862
+    "testLine": 898
   },
   {
     "errorCodes": [],
@@ -1165,7 +1246,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 855
+    "testLine": 891
   },
   {
     "errorCodes": [],
@@ -1905,7 +1986,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 550
+    "testLine": 562
   },
   {
     "errorCodes": [
@@ -1926,7 +2007,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 556
+    "testLine": 568
   },
   {
     "errorCodes": [
@@ -1948,7 +2029,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 570
+    "testLine": 582
   },
   {
     "errorCodes": [],
@@ -1967,7 +2048,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 563
+    "testLine": 575
   },
   {
     "errorCodes": [
@@ -1988,7 +2069,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 577
+    "testLine": 589
   },
   {
     "errorCodes": [],
@@ -2007,7 +2088,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 534
+    "testLine": 546
   },
   {
     "errorCodes": [],
@@ -2026,7 +2107,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 540
+    "testLine": 552
   },
   {
     "errorCodes": [],
@@ -2046,7 +2127,27 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 599
+    "testLine": 623
+  },
+  {
+    "errorCodes": [
+      "systemMaintained"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/patch_system_foreign_tenant.json",
+    "id": "router-golden:patch_system_foreign_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PATCH",
+    "name": "patch_system_foreign_tenant",
+    "path": "/api/ui-menus/menu-1",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 607
   },
   {
     "errorCodes": [
@@ -2064,7 +2165,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 595
+    "testLine": 619
   },
   {
     "errorCodes": [
@@ -2085,7 +2186,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 583
+    "testLine": 595
   },
   {
     "errorCodes": [
@@ -2103,7 +2204,27 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 589
+    "testLine": 601
+  },
+  {
+    "errorCodes": [
+      "systemMaintained"
+    ],
+    "file": "kelta-platform/runtime/runtime-core/src/test/resources/router-golden/put_user_foreign_tenant.json",
+    "id": "router-golden:put_user_foreign_tenant",
+    "line": null,
+    "mappedFromTest": true,
+    "method": "PUT",
+    "name": "put_user_foreign_tenant",
+    "path": "/api/accounts/acc-1",
+    "query": null,
+    "status": 400,
+    "storageOps": [
+      "userIdResolver.resolve"
+    ],
+    "tenantWrapper": "tenantA",
+    "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
+    "testLine": 613
   },
   {
     "errorCodes": [],
@@ -2122,7 +2243,7 @@
     ],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 528
+    "testLine": 540
   },
   {
     "errorCodes": [
@@ -2140,7 +2261,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 883
+    "testLine": 919
   },
   {
     "errorCodes": [
@@ -2158,7 +2279,7 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 887
+    "testLine": 923
   },
   {
     "errorCodes": [
@@ -2176,6 +2297,6 @@
     "storageOps": [],
     "tenantWrapper": "tenantA",
     "testFile": "kelta-platform/runtime/runtime-core/src/test/java/io/kelta/runtime/router/DynamicCollectionRouterGoldenTest.java",
-    "testLine": 879
+    "testLine": 915
   }
 ]

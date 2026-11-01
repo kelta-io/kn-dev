@@ -175,7 +175,7 @@
     ],
     "subjectEvidence": true,
     "publishSites": [
-      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:43"
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:51"
     ],
     "subscribers": [
       {
@@ -198,7 +198,7 @@
       }
     ],
     "eventTypeSites": [
-      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:440"
+      "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySyncService.java:458"
     ],
     "streams": [
       "KELTA_CONFIG"
@@ -709,14 +709,14 @@
       }
     ],
     "eventTypeSites": [
-      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleConfigEventPublisher.java:46"
+      "kelta-worker/src/main/java/io/kelta/worker/module/ModuleConfigEventPublisher.java:45"
     ],
     "streams": [
       "KELTA_CONFIG"
     ],
     "noStream": false,
-    "inClaudeMdTable": false,
-    "claudeMdPattern": null
+    "inClaudeMdTable": true,
+    "claudeMdPattern": "kelta.config.module.changed.<tenantId>.<moduleId>"
   },
   {
     "id": "nats-subject:kelta.config.page.changed",
@@ -988,7 +988,7 @@
       "kelta-worker/src/main/java/io/kelta/worker/event/NatsRecordEventPublisher.java:30",
       "kelta-worker/src/main/java/io/kelta/worker/module/ModuleEventDeliveryListener.java:71",
       "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:260",
-      "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:464"
+      "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:484"
     ],
     "subscribers": [
       {
@@ -1048,7 +1048,7 @@
     ],
     "eventTypeSites": [
       "kelta-worker/src/main/java/io/kelta/worker/service/MigrationExecutionService.java:258",
-      "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:462"
+      "kelta-worker/src/main/java/io/kelta/worker/service/ModuleServicePrincipalService.java:482"
     ],
     "streams": [
       "KELTA_RECORDS"

@@ -7,3 +7,5 @@ out/cerbos-config.yaml
 out/cedar/
 out/cerbos-*.log
 out/cerbos_push*.json
+# Prod-clone data (rows, script bodies, queries, fixtures): never committed.
+/prod/

@@ -66,7 +66,7 @@
   {
     "id": "endpoint:ai:GET /api/ai/config",
     "file": "kelta-ai/src/main/java/io/kelta/ai/controller/AiConfigController.java",
-    "line": 27,
+    "line": 70,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "ai",
@@ -258,7 +258,7 @@
   {
     "id": "endpoint:ai:PUT /api/ai/config",
     "file": "kelta-ai/src/main/java/io/kelta/ai/controller/AiConfigController.java",
-    "line": 47,
+    "line": 90,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "ai",
@@ -324,7 +324,7 @@
   {
     "id": "endpoint:auth:GET /.well-known/openid-configuration",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 94,
+    "line": 95,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -374,7 +374,7 @@
   {
     "id": "endpoint:auth:GET /connect/logout",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 94,
+    "line": 95,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -424,7 +424,7 @@
   {
     "id": "endpoint:auth:GET /login/oauth2/code/{registrationId}",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 259,
+    "line": 260,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -490,7 +490,7 @@
   {
     "id": "endpoint:auth:GET /oauth2/authorization/{registrationId}",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 259,
+    "line": 260,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -660,7 +660,7 @@
   {
     "id": "endpoint:auth:GET /userinfo",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 94,
+    "line": 95,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -678,7 +678,7 @@
   {
     "id": "endpoint:auth:POST /auth/direct-login",
     "file": "kelta-auth/src/main/java/io/kelta/auth/controller/DirectLoginController.java",
-    "line": 65,
+    "line": 78,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "auth",
@@ -822,7 +822,7 @@
   {
     "id": "endpoint:auth:POST /connect/logout",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 94,
+    "line": 95,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -872,7 +872,7 @@
   {
     "id": "endpoint:auth:POST /login",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 192,
+    "line": 194,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -1142,7 +1142,7 @@
   {
     "id": "endpoint:auth:POST /userinfo",
     "file": "kelta-auth/src/main/java/io/kelta/auth/config/AuthorizationServerConfig.java",
-    "line": 94,
+    "line": 95,
     "type": "endpoint",
     "source": "framework-inferred",
     "inferred": true,
@@ -1336,7 +1336,7 @@
   {
     "id": "endpoint:worker:DELETE /api/admin/profiles/{profileId}/custom-rules/{ruleId}",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/CustomRuleController.java",
-    "line": 144,
+    "line": 156,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -1478,25 +1478,9 @@
     "staticRoute": "me"
   },
   {
-    "id": "endpoint:worker:DELETE /api/modules/signing-keys/{id}",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleSigningKeyController.java",
-    "line": 213,
-    "type": "endpoint",
-    "source": "spring-mapping",
-    "service": "worker",
-    "module": null,
-    "method": "DELETE",
-    "path": "/api/modules/signing-keys/{id}",
-    "controller": "ModuleSigningKeyController",
-    "javaMethod": "deleteKey",
-    "collapsedDepthVariants": 0,
-    "publicIndex": true,
-    "staticRoute": "modules"
-  },
-  {
     "id": "endpoint:worker:DELETE /api/modules/{moduleId}",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 429,
+    "line": 284,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -1512,7 +1496,7 @@
   {
     "id": "endpoint:worker:DELETE /api/modules/{moduleId}/x/**",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java",
-    "line": 101,
+    "line": 86,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2008,7 +1992,7 @@
   {
     "id": "endpoint:worker:GET /api/admin/profiles/{profileId}/custom-rules",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/CustomRuleController.java",
-    "line": 44,
+    "line": 65,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2680,7 +2664,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/executions/{executionId}",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 208,
+    "line": 218,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2696,7 +2680,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/executions/{executionId}/steps",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 227,
+    "line": 243,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2712,7 +2696,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/record-executions",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 338,
+    "line": 362,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2728,7 +2712,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/resources",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 388,
+    "line": 425,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2744,7 +2728,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/{flowId}/flow-executions",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 366,
+    "line": 401,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2760,7 +2744,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/{flowId}/runs",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowScheduleStatusController.java",
-    "line": 99,
+    "line": 109,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2776,7 +2760,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/{flowId}/schedule",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowScheduleStatusController.java",
-    "line": 49,
+    "line": 56,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2792,7 +2776,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/{flowId}/versions",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 443,
+    "line": 480,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2808,7 +2792,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/{flowId}/versions/{versionNumber}",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 455,
+    "line": 494,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -2824,7 +2808,7 @@
   {
     "id": "endpoint:worker:GET /api/flows/{flowId}/webhook-url",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowWebhookController.java",
-    "line": 308,
+    "line": 309,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3096,7 +3080,7 @@
   {
     "id": "endpoint:worker:GET /api/modules",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 139,
+    "line": 122,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3126,17 +3110,17 @@
     "staticRoute": "modules"
   },
   {
-    "id": "endpoint:worker:GET /api/modules/signing-keys",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleSigningKeyController.java",
-    "line": 96,
+    "id": "endpoint:worker:GET /api/modules/self/credentials/{name}",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleCredentialController.java",
+    "line": 63,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
     "module": null,
     "method": "GET",
-    "path": "/api/modules/signing-keys",
-    "controller": "ModuleSigningKeyController",
-    "javaMethod": "listKeys",
+    "path": "/api/modules/self/credentials/{name}",
+    "controller": "ModuleCredentialController",
+    "javaMethod": "read",
     "collapsedDepthVariants": 0,
     "publicIndex": true,
     "staticRoute": "modules"
@@ -3144,7 +3128,7 @@
   {
     "id": "endpoint:worker:GET /api/modules/{moduleId}/actions",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 557,
+    "line": 387,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3160,7 +3144,7 @@
   {
     "id": "endpoint:worker:GET /api/modules/{moduleId}/health",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 628,
+    "line": 449,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3176,7 +3160,7 @@
   {
     "id": "endpoint:worker:GET /api/modules/{moduleId}/provisioned-resources",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 591,
+    "line": 418,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3192,7 +3176,7 @@
   {
     "id": "endpoint:worker:GET /api/modules/{moduleId}/ui-bundle.js",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 682,
+    "line": 485,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3208,7 +3192,7 @@
   {
     "id": "endpoint:worker:GET /api/modules/{moduleId}/uninstall-plan",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 265,
+    "line": 218,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -3224,7 +3208,7 @@
   {
     "id": "endpoint:worker:GET /api/modules/{moduleId}/x/**",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java",
-    "line": 101,
+    "line": 86,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -4488,7 +4472,7 @@
   {
     "id": "endpoint:worker:PATCH /api/modules/{moduleId}/x/**",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java",
-    "line": 101,
+    "line": 86,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -4904,7 +4888,7 @@
   {
     "id": "endpoint:worker:POST /api/admin/profiles/{profileId}/custom-rules",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/CustomRuleController.java",
-    "line": 53,
+    "line": 78,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5640,7 +5624,7 @@
   {
     "id": "endpoint:worker:POST /api/flows/executions/{executionId}/cancel",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 177,
+    "line": 186,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5656,7 +5640,7 @@
   {
     "id": "endpoint:worker:POST /api/flows/executions/{executionId}/retry",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 266,
+    "line": 286,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5672,7 +5656,7 @@
   {
     "id": "endpoint:worker:POST /api/flows/{flowId}/execute",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 77,
+    "line": 86,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5688,7 +5672,7 @@
   {
     "id": "endpoint:worker:POST /api/flows/{flowId}/publish",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/FlowExecutionController.java",
-    "line": 403,
+    "line": 440,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5896,7 +5880,7 @@
   {
     "id": "endpoint:worker:POST /api/modules/install",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 152,
+    "line": 136,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5910,25 +5894,9 @@
     "staticRoute": "modules"
   },
   {
-    "id": "endpoint:worker:POST /api/modules/install-jar",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 288,
-    "type": "endpoint",
-    "source": "spring-mapping",
-    "service": "worker",
-    "module": null,
-    "method": "POST",
-    "path": "/api/modules/install-jar",
-    "controller": "ModuleController",
-    "javaMethod": "installModuleWithJar",
-    "collapsedDepthVariants": 0,
-    "publicIndex": true,
-    "staticRoute": "modules"
-  },
-  {
     "id": "endpoint:worker:POST /api/modules/plan",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 198,
+    "line": 166,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -5942,49 +5910,33 @@
     "staticRoute": "modules"
   },
   {
-    "id": "endpoint:worker:POST /api/modules/signing-keys",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleSigningKeyController.java",
-    "line": 124,
+    "id": "endpoint:worker:POST /api/modules/self/tasks/complete",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleTaskController.java",
+    "line": 64,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
     "module": null,
     "method": "POST",
-    "path": "/api/modules/signing-keys",
-    "controller": "ModuleSigningKeyController",
-    "javaMethod": "addKey",
+    "path": "/api/modules/self/tasks/complete",
+    "controller": "ModuleTaskController",
+    "javaMethod": "complete",
     "collapsedDepthVariants": 0,
     "publicIndex": true,
     "staticRoute": "modules"
   },
   {
-    "id": "endpoint:worker:POST /api/modules/signing-keys/{id}/activate",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleSigningKeyController.java",
-    "line": 195,
+    "id": "endpoint:worker:POST /api/modules/self/tasks/heartbeat",
+    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleTaskController.java",
+    "line": 82,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
     "module": null,
     "method": "POST",
-    "path": "/api/modules/signing-keys/{id}/activate",
-    "controller": "ModuleSigningKeyController",
-    "javaMethod": "activateKey",
-    "collapsedDepthVariants": 0,
-    "publicIndex": true,
-    "staticRoute": "modules"
-  },
-  {
-    "id": "endpoint:worker:POST /api/modules/signing-keys/{id}/retire",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleSigningKeyController.java",
-    "line": 182,
-    "type": "endpoint",
-    "source": "spring-mapping",
-    "service": "worker",
-    "module": null,
-    "method": "POST",
-    "path": "/api/modules/signing-keys/{id}/retire",
-    "controller": "ModuleSigningKeyController",
-    "javaMethod": "retireKey",
+    "path": "/api/modules/self/tasks/heartbeat",
+    "controller": "ModuleTaskController",
+    "javaMethod": "heartbeat",
     "collapsedDepthVariants": 0,
     "publicIndex": true,
     "staticRoute": "modules"
@@ -5992,7 +5944,7 @@
   {
     "id": "endpoint:worker:POST /api/modules/webhooks/{tenantId}/{moduleId}",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleWebhookController.java",
-    "line": 75,
+    "line": 65,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -6008,7 +5960,7 @@
   {
     "id": "endpoint:worker:POST /api/modules/{moduleId}/disable",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 385,
+    "line": 259,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -6024,7 +5976,7 @@
   {
     "id": "endpoint:worker:POST /api/modules/{moduleId}/enable",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 340,
+    "line": 238,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -6040,7 +5992,7 @@
   {
     "id": "endpoint:worker:POST /api/modules/{moduleId}/upgrade",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleController.java",
-    "line": 240,
+    "line": 193,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -6056,7 +6008,7 @@
   {
     "id": "endpoint:worker:POST /api/modules/{moduleId}/x/**",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java",
-    "line": 101,
+    "line": 86,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -7000,7 +6952,7 @@
   {
     "id": "endpoint:worker:PUT /api/admin/profiles/{profileId}/custom-rules/{ruleId}",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/CustomRuleController.java",
-    "line": 101,
+    "line": 118,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",
@@ -7112,7 +7064,7 @@
   {
     "id": "endpoint:worker:PUT /api/modules/{moduleId}/x/**",
     "file": "kelta-worker/src/main/java/io/kelta/worker/controller/ModuleHttpController.java",
-    "line": 101,
+    "line": 86,
     "type": "endpoint",
     "source": "spring-mapping",
     "service": "worker",

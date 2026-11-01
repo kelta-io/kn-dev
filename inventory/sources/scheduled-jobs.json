@@ -231,7 +231,7 @@
   {
     "id": "scheduled-job:worker:CerbosPolicySeeder.startHeartbeat#scheduleAtFixedRate",
     "file": "kelta-worker/src/main/java/io/kelta/worker/service/CerbosPolicySeeder.java",
-    "line": 177,
+    "line": 185,
     "type": "periodic-executor",
     "service": "worker",
     "class": "CerbosPolicySeeder",
@@ -296,7 +296,7 @@
   {
     "id": "scheduled-job:worker:FlowResumePollerConfig.pollAndResume",
     "file": "kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java",
-    "line": 49,
+    "line": 65,
     "type": "spring-scheduled",
     "service": "worker",
     "class": "FlowResumePollerConfig",
@@ -325,24 +325,6 @@
     "propertyId": "property:worker:kelta.mailbox.sla.poll-interval-ms",
     "attributes": {
       "fixedDelayString": "${kelta.mailbox.sla.poll-interval-ms:60000}"
-    }
-  },
-  {
-    "id": "scheduled-job:worker:ModuleLoadRetryScheduler.retryPendingLoads",
-    "file": "kelta-worker/src/main/java/io/kelta/worker/module/ModuleLoadRetryScheduler.java",
-    "line": 44,
-    "type": "spring-scheduled",
-    "service": "worker",
-    "class": "ModuleLoadRetryScheduler",
-    "method": "retryPendingLoads",
-    "trigger": "fixedDelay",
-    "expression": "${kelta.modules.load-retry.poll-interval-ms:15000}",
-    "propertyKey": "kelta.modules.load-retry.poll-interval-ms",
-    "defaultValue": "15000",
-    "propertyId": "property:worker:kelta.modules.load-retry.poll-interval-ms",
-    "attributes": {
-      "fixedDelayString": "${kelta.modules.load-retry.poll-interval-ms:15000}",
-      "initialDelayString": "${kelta.modules.load-retry.poll-interval-ms:15000}"
     }
   },
   {

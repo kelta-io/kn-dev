@@ -7,11 +7,19 @@
 //!   kn-script-spike bench      cold start per invocation (p50/p99), throughput, memory
 //!   kn-script-spike calibrate  fuel burned per second of QuickJS work on this machine
 //!   kn-script-spike probe <js> run one script on both back ends
+//!   kn-script-spike coldstart-corpus [n]
+//!                              every corpus case n times per back-end configuration: cold start
+//!                              (instantiate + script) per invocation on the corpus's own scripts
+//!
+//! `KN_SPIKE_DATA=<dir>` points `corpus`, `bench` and `coldstart-corpus` at a separate corpus
+//! (see `corpus.rs`); `KN_MEMORY_LIMIT_MIB` / `KN_OUTPUT_CAP_MIB` raise the per-instance memory cap
+//! and the response cap of both back ends.
 
 mod compare;
 mod corpus;
 mod dynamic;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -52,6 +60,32 @@ fn wasm_engine(mut config: WasmConfig) -> Result<WasmScriptEngine> {
     WasmScriptEngine::new(&load_engine_wasm()?, config).map_err(|e| anyhow::anyhow!("{e:#}"))
 }
 
+fn env_mib(name: &str) -> Option<usize> {
+    std::env::var(name)
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .map(|m| m * 1024 * 1024)
+}
+
+/// Applies `KN_MEMORY_LIMIT_MIB` / `KN_OUTPUT_CAP_MIB` to a Wasm configuration.
+pub fn memory_overrides(mut config: WasmConfig) -> WasmConfig {
+    if let Some(b) = env_mib("KN_MEMORY_LIMIT_MIB") {
+        config.memory_limit_bytes = b;
+    }
+    if let Some(b) = env_mib("KN_OUTPUT_CAP_MIB") {
+        config.output_cap_bytes = b;
+    }
+    config
+}
+
+/// Applies `KN_MEMORY_LIMIT_MIB` to the rquickjs configuration.
+pub fn quickjs_overrides(mut config: QuickJsConfig) -> QuickJsConfig {
+    if let Some(b) = env_mib("KN_MEMORY_LIMIT_MIB") {
+        config.memory_limit_bytes = b;
+    }
+    config
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -60,6 +94,7 @@ fn main() -> Result<()> {
         Some("bench") => bench(&args[1..]),
         Some("calibrate") => calibrate(),
         Some("coldstart") => coldstart(&args[1..]),
+        Some("coldstart-corpus") => coldstart_corpus(&args[1..]),
         Some("dynamic") => dynamic::run(&args[1..]),
         Some("memory") => memory(),
         Some("random") => random_check(),
@@ -307,6 +342,142 @@ fn coldstart(args: &[String]) -> Result<()> {
         Value::Object(row),
     );
     let out = spike_dir().join("results/coldstart.json");
+    std::fs::write(&out, serde_json::to_string_pretty(&Value::Object(report))?)?;
+    println!("-> {}", out.display());
+    Ok(())
+}
+
+/// Cold start on the corpus's own scripts: every case `n` times (cases whose request is over
+/// 1 MiB: `n / 100`, at least 3) after 3 warm-ups, per Wasm configuration, plus rquickjs.
+/// Reports per-invocation totals and instantiation (which includes serializing the request),
+/// per request-size bucket and per first tag, and the time to serialize each request.
+fn coldstart_corpus(args: &[String]) -> Result<()> {
+    let n: usize = args.first().and_then(|s| s.parse().ok()).unwrap_or(200);
+    const BUCKETS: [(&str, usize); 3] = [
+        ("request <= 64 KiB", 64 << 10),
+        ("request 64 KiB - 1 MiB", 1 << 20),
+        ("request > 1 MiB", usize::MAX),
+    ];
+    let bucket = |bytes: usize| BUCKETS.iter().position(|b| bytes <= b.1).unwrap_or(2);
+    let mut cases = Vec::new();
+    let mut serialize: Vec<Vec<f64>> = vec![Vec::new(); 3];
+    for (f, _) in corpus::corpus_files()? {
+        for c in corpus::load_cases(&f)? {
+            if c.tags.iter().any(|t| t == "limit" || t == "slow") {
+                continue;
+            }
+            let req = corpus::to_request(&c);
+            let t0 = Instant::now();
+            let bytes = kn_script_api::runner_request_json(&req).len();
+            serialize[bucket(bytes)].push(t0.elapsed().as_secs_f64() * 1e6);
+            let tag = c.tags.first().cloned().unwrap_or_default();
+            cases.push((c.id, tag, bytes, req));
+        }
+    }
+    let mut report = serde_json::Map::new();
+    report.insert("cases".into(), json!(cases.len()));
+    let mut sizes = serde_json::Map::new();
+    for (i, (name, _)) in BUCKETS.iter().enumerate() {
+        let b: Vec<f64> = cases
+            .iter()
+            .filter(|c| bucket(c.2) == i)
+            .map(|c| c.2 as f64)
+            .collect();
+        sizes.insert(
+            (*name).into(),
+            json!({ "requestBytes": summary(b), "serializeMicros": summary(serialize[i].clone()) }),
+        );
+    }
+    report.insert("buckets".into(), Value::Object(sizes));
+    let iters = |bytes: usize| {
+        if bytes > (1 << 20) {
+            (n / 100).max(3)
+        } else {
+            n
+        }
+    };
+    let variants: [(&str, WasmConfig); 2] = [
+        ("pool (madvise reset), fuel+epoch", WasmConfig::default()),
+        (
+            "pool + keep 4 MiB resident, epoch only",
+            WasmConfig {
+                keep_resident_bytes: 4 << 20,
+                time: TimeLimit::Epoch {
+                    tick: Duration::from_millis(10),
+                },
+                ..WasmConfig::default()
+            },
+        ),
+    ];
+    for (label, cfg) in variants {
+        let engine = wasm_engine(memory_overrides(cfg))?;
+        let mut total: Vec<Vec<f64>> = vec![Vec::new(); 3];
+        let mut inst: Vec<Vec<f64>> = vec![Vec::new(); 3];
+        let mut by_tag: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        let mut worst_case_p99 = vec![(0.0f64, String::new()); 3];
+        let mut failures = BTreeMap::<String, usize>::new();
+        for (id, tag, bytes, req) in &cases {
+            for _ in 0..3 {
+                let _ = engine.execute_with_stats(req);
+            }
+            let b = bucket(*bytes);
+            let mut mine = Vec::new();
+            for _ in 0..iters(*bytes) {
+                let t0 = Instant::now();
+                let (r, st) = engine.execute_with_stats(req);
+                let us = t0.elapsed().as_secs_f64() * 1e6;
+                if !r.success {
+                    *failures.entry(id.clone()).or_default() += 1;
+                }
+                total[b].push(us);
+                inst[b].push(st.instantiate.as_secs_f64() * 1e6);
+                by_tag.entry(tag.clone()).or_default().push(us);
+                mine.push(us);
+            }
+            mine.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let p99 = percentile(&mine, 0.99);
+            if p99 > worst_case_p99[b].0 {
+                worst_case_p99[b] = (p99, id.clone());
+            }
+        }
+        let mut row = serde_json::Map::new();
+        for (i, (name, _)) in BUCKETS.iter().enumerate() {
+            row.insert(
+                (*name).into(),
+                json!({ "invocationMicros": summary(total[i].clone()),
+                        "instantiateMicros": summary(inst[i].clone()),
+                        "worstCaseP99Micros": worst_case_p99[i].0, "worstCase": worst_case_p99[i].1 }),
+            );
+        }
+        row.insert(
+            "byTagInvocationMicros".into(),
+            Value::Object(by_tag.into_iter().map(|(k, v)| (k, summary(v))).collect()),
+        );
+        row.insert("failedInvocationsByCase".into(), json!(failures));
+        println!("{label}: {}", Value::Object(row.clone()));
+        report.insert(label.into(), Value::Object(row));
+    }
+    let q = QuickJsEngine::new(quickjs_overrides(QuickJsConfig::default()));
+    let mut total: Vec<Vec<f64>> = vec![Vec::new(); 3];
+    for (_, _, bytes, req) in &cases {
+        for _ in 0..iters(*bytes) {
+            let t0 = Instant::now();
+            let _ = q.execute(req);
+            total[bucket(*bytes)].push(t0.elapsed().as_secs_f64() * 1e6);
+        }
+    }
+    let row: serde_json::Map<String, Value> = BUCKETS
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| ((*name).to_owned(), summary(total[i].clone())))
+        .collect();
+    println!("rquickjs: {}", Value::Object(row.clone()));
+    report.insert(
+        "rquickjs (fresh runtime per call)".into(),
+        Value::Object(row),
+    );
+    let out = corpus::results_dir().join("coldstart-corpus.json");
+    std::fs::create_dir_all(corpus::results_dir())?;
     std::fs::write(&out, serde_json::to_string_pretty(&Value::Object(report))?)?;
     println!("-> {}", out.display());
     Ok(())
@@ -593,7 +764,7 @@ fn bench(args: &[String]) -> Result<()> {
         }),
     );
 
-    let out = spike_dir().join("results/bench.json");
+    let out = corpus::results_dir().join("bench.json");
     std::fs::write(
         &out,
         serde_json::to_string_pretty(&Value::Object(report.clone()))?,

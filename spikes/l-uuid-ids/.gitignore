@@ -1,2 +1,4 @@
 /.work/
 /target/
+# Prod-clone data (rows, script bodies, queries, fixtures): never committed.
+/prod/

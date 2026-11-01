@@ -44,7 +44,8 @@ pub fn push_all(url: &str, policies_dir: &Path, tenants: &[String]) -> Vec<PushR
         let policy: Value =
             serde_json::from_str(&std::fs::read_to_string(&f).expect("policy file")).expect("json");
         let body = json!({ "policies": [policy] });
-        // the store can lag the health endpoint on a fresh container: retry a few times
+        // the store can lag the health endpoint on a fresh container, and 0.42's sqlite store
+        // answers SQLITE_BUSY (HTTP 500) while it compiles the previous push: retry
         let mut attempt = 0;
         let (status, text) = loop {
             let mut resp = agent
@@ -55,7 +56,7 @@ pub fn push_all(url: &str, policies_dir: &Path, tenants: &[String]) -> Vec<PushR
             let status = resp.status().as_u16();
             let text = resp.body_mut().read_to_string().unwrap_or_default();
             attempt += 1;
-            if (200..300).contains(&status) || attempt >= 5 {
+            if (200..300).contains(&status) || attempt >= 20 {
                 break (status, text);
             }
             std::thread::sleep(Duration::from_millis(500));

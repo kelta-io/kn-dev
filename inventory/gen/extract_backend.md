@@ -13,7 +13,7 @@ timestamps. Two consecutive runs diff clean. Every item has `id`, `file` (repo-r
 `line`. IDs come from names, never from line numbers. The exceptions are a second anonymous
 handler or executor call in the same method, which gets `#2`.
 
-Numbers below are for reference SHA `ef88109646df22b979fea913a0791732a4f6e0df`.
+Numbers below are for reference SHA `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 
 ## How Java is read
 
@@ -33,7 +33,7 @@ and `kelta-modules/*`. Tests, `kelta-test-harness`, `examples/` and frontend cod
 
 ## Kinds
 
-### endpoints — 515 (451 endpoints + 64 routes)
+### endpoints — 512 (448 endpoints + 64 routes)
 
 **How.** The script finds every `@{Get,Post,Put,Patch,Delete,Request}Mapping`. A class-level
 mapping is joined with each method mapping. Multi-path arrays are expanded as a cross product.
@@ -96,7 +96,7 @@ agree with the doc for all 95 rows. Field total is 1234.
 through a helper rather than an inline `.addField(FieldDefinition.x("name"…))` would be counted
 but would have no name. None exist today.
 
-### flow-handlers — 44 (30 action handlers, 9 state types, 5 trigger types)
+### flow-handlers — 35 (21 action handlers, 9 state types, 5 trigger types)
 
 **How.**
 
@@ -104,7 +104,7 @@ but would have no name. None exist today.
   `new ActionHandler() {…}`. The key comes from the `return` of `getActionTypeKey()`, resolved
   through constants.
 - `registeredBy` and `constructedAt` come from `new XActionHandler(` sites (`CoreActionsModule`,
-  `IntegrationModule`, `FlowConfig`, `BillingModule`, `ExternalModuleRegistry`).
+  `IntegrationModule`, `FlowConfig`, `ExternalModuleRegistry`).
 - `inFlowsDoc` and `retiredPerFlowsDoc` come from `docs/authoring/flows.md` → "All accepted
   resources". It lists 16 accepted keys plus retired `DELAY` and `CREATE_TASK`. All 18 are found
   in code.
@@ -112,19 +112,20 @@ but would have no name. None exist today.
   `XStateExecutor`.
 - Trigger types come from the `flowType` enum of the `flows` system collection.
 
-**Result.** The 30 action handlers break down as follows:
+**Result.** The 21 action handlers break down as follows:
 
 - 20 static platform keys: 16 accepted, 2 retired, and the worker-only `ANONYMIZE_USER` and
   `SUBMIT_FOR_APPROVAL`, which are not in `flows.md`.
-- 7 `billing:*` module keys.
-- 3 handlers with dynamic keys (`dynamicKey: true`): `RemoteActionHandler` (external modules) and
-  2 anonymous stubs in `ModuleRegistrar`. Their keys come from module manifests at runtime.
+- 1 handler with dynamic keys (`dynamicKey: true`): `RemoteActionHandler` (external modules). Its
+  keys come from module manifests at runtime. The 7 `billing:*` JAR handlers and the 2 anonymous
+  `ModuleRegistrar` stubs went with the JAR module path (slice 9g); the billing actions are now
+  in `modules` → `module:kelta-billing`.
 
 **Gaps.** A handler is not marked when it is registered only conditionally. `SqlQueryActionHandler`
 is gated in `IntegrationModule`, for example, and the condition is not captured. Handler config
 schemas and descriptors are not extracted (only `hasDescriptor`).
 
-### scheduled-jobs — 26 (19 `@Scheduled`, 3 periodic executors, 4 delayed tasks)
+### scheduled-jobs — 25 (18 `@Scheduled`, 3 periodic executors, 4 delayed tasks)
 
 **How.**
 
@@ -185,7 +186,7 @@ schemas and descriptors are not extracted (only `hasDescriptor`).
 - Publish and subscribe calls through other APIs (raw `Connection.publish`) are not separated.
 - Payload types are not extracted.
 
-### properties — 357
+### properties — 350
 
 **How.**
 
@@ -193,18 +194,18 @@ schemas and descriptors are not extracted (only `hasDescriptor`).
   come from the composed node tree, and sequences of mappings become `key[i].sub`.
 - All `kelta.*` keys are kept. A Spring-standard key (`server|spring|management|logging`) is kept
   only when it binds an env var, because those are deployment knobs.
-- `${ENV:${ENV2:default}}` chains are parsed into `envVars` (205 distinct), `propertyRefs` and
+- `${ENV:${ENV2:default}}` chains are parsed into `envVars` (203 distinct), `propertyRefs` and
   `default`. SpEL `#{…}` defaults are kept intact.
 - Java references are attached as `javaRefs`: `@Value` (resolved as a string expression first),
   other `${kelta…}` placeholders, `getProperty("kelta…")` and `@ConditionalOnProperty`.
-- A key that Java reads but no config file declares becomes `declaredIn: java-only` (75), with
+- A key that Java reads but no config file declares becomes `declaredIn: java-only` (70), with
   its code default.
 - `@ConfigurationProperties("kelta.x")` becomes a `kelta.x.*` item, `declaredIn:
   configuration-properties-prefix` (11).
 - The packaged `runtime-core/application.properties` is its own service
   (`runtime:runtime-core`). It is inherited by worker, ai, mcp and auth.
 
-**Split.** 271 from config files (196 `kelta`, 75 env-bound Spring keys), 75 java-only, 11
+**Split.** 269 from config files (194 `kelta`, 75 env-bound Spring keys), 70 java-only, 11
 prefixes. There is no documented expected count.
 
 **Gaps.**
@@ -216,7 +217,7 @@ prefixes. There is no documented expected count.
 - Deployment-only env vars (homelab-argo manifests, docker-compose) are out of scope.
 - The `module:*` and `runtime:*` Java refs are attached to every service that declares the key.
 
-### tables — 156 (150 live, 6 dropped)
+### tables — 157 (150 live, 7 dropped)
 
 kelta-ai runs its own Flyway set (`kelta-ai/src/main/resources/db/migration`, V1–V6); its 6
 tables are ids `table:ai:<name>` with `service: ai`. The worker set below is ids `table:<name>`.
@@ -227,8 +228,9 @@ comments stripped. The script records `CREATE [UNLOGGED] TABLE [IF NOT EXISTS]`,
 last event. `systemCollections` links tables to system collection `tableName`s. All 95 system
 collection tables are created by migrations.
 
-The head is `V222__module_event_dead_letter.sql`, over 62 migrations. 105 tables come from
-`V1__baseline.sql`. The 6 dropped tables are the legacy `billing_*` tables (V207, V209).
+The head is `V227__flow_execution_started_by_source.sql`, over 68 migrations. 105 tables come
+from `V1__baseline.sql`. The 7 dropped tables are the legacy `billing_*` tables (V207, V209) and
+`tenant_module_signing_key` (V226, the JAR-path contract migration).
 
 **Gaps.**
 
@@ -240,7 +242,7 @@ The head is `V222__module_event_dead_letter.sql`, over 62 migrations. 105 tables
 - Tables owned by other stores are not migrations. Spring Session / SAS tables are in the baseline
   if they exist at all.
 
-### error-codes — 95 (93 documented codes in 54 table rows, + 2 deliberately undocumented)
+### error-codes — 102 (100 documented codes, + 2 deliberately undocumented)
 
 **How.**
 
@@ -341,16 +343,24 @@ has `getKey()`, `getDisplayName()` and the matching `credential-schemas/<key>.in
 is no expected count. A credential type contributed by a runtime module would be missed; none
 exists.
 
-### modules — 14
+### modules — 17
 
-- 1 runtime module from `kelta-modules/*/src/main/resources/kelta-module.json` (`kelta-billing`).
-  The item has its manifest fields, action-handler keys, collections (with field counts),
-  permissions and webhook handler key. Before-save hooks and service classes are taken from the
-  module class source.
+- Runtime JAR modules from `kelta-modules/*/src/main/resources/kelta-module.json`. None since
+  slice 9g (kelta#2128) removed the in-process JAR path; the extractor still reads one if it
+  reappears. The item has its manifest fields, action-handler keys, collections (with field
+  counts), permissions and webhook handler key; before-save hooks and service classes are taken
+  from the module class source.
+- External modules on the Rust module SDK, from `kelta-modules/*/src/manifest.rs`
+  (`kelta-billing`, type `external-module`). The manifest is builder code, so the item is read by
+  pattern: module id, action keys, collection constants (field counts are not resolved), hooks,
+  service ports, routes, schedules, credential and system permissions, webhook and UI bundle
+  path.
 - 3 compiled-in `KeltaModule`s (`kelta-core-actions`, `kelta-integration`, `kelta-schema`), with
   the handlers and hooks they construct.
-- 10 external-module protocol operations from `docs/module-protocol/openapi.yaml`, each with
-  `operationId`, method, path and tags. The protocol is version `1.0.0-draft`.
+- 13 external-module protocol operations from `docs/module-protocol/openapi.yaml`, each with
+  `operationId`, method, path and tags. The protocol is version `1.0.0-draft`. The three added
+  since `ef8810964` are the module-to-platform calls of 9e.1/9h: `readModuleCredential`,
+  `completeModuleTask`, `heartbeatModuleTask`.
 
 **Gaps.** The manifest-v2 JSON schema, the worker's module host endpoints (those are in
 `endpoints`, under `/api/modules/**`) and the module UI-bundle contract are not decomposed here.

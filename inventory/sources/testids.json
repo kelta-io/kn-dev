@@ -505,13 +505,15 @@
       "e2e-tests/pages/modules.page.ts"
     ],
     "foundInKeltaWebPackages": "none",
-    "foundInUi": "none",
+    "foundInUi": "template",
     "id": "testid:^module-card-",
     "line": 28,
     "match": "prefix",
     "specs": [],
     "staticPrefix": null,
-    "uiFiles": [],
+    "uiFiles": [
+      "kelta-ui/app/src/pages/ModulesPage/ModulesPage.tsx"
+    ],
     "value": "module-card-"
   },
   {
@@ -6749,35 +6751,13 @@
   },
   {
     "dynamic": false,
-    "file": "e2e-tests/pages/modules.page.ts",
-    "files": [
-      "e2e-tests/pages/modules.page.ts"
-    ],
-    "foundInKeltaWebPackages": "template",
-    "foundInUi": "template",
-    "id": "testid:module-cards",
-    "line": 14,
-    "match": "exact",
-    "specs": [],
-    "staticPrefix": null,
-    "uiFiles": [
-      "kelta-ui/app/src/App.tsx",
-      "kelta-ui/app/src/components/AttachmentsSection/FileViewer.tsx",
-      "kelta-ui/app/src/components/CalendarMonthView/CalendarMonthView.tsx",
-      "kelta-ui/app/src/components/CalendarMonthView/monthMath.ts",
-      "kelta-ui/app/src/components/ColumnPicker/storage.ts"
-    ],
-    "value": "module-cards"
-  },
-  {
-    "dynamic": false,
     "file": "e2e-tests/tests/admin/integrations/modules.spec.ts",
     "files": [
       "e2e-tests/tests/admin/integrations/modules.spec.ts"
     ],
     "foundInKeltaWebPackages": "template",
     "foundInUi": "template",
-    "id": "testid:module-external-e2e-billing",
+    "id": "testid:module-card-e2e-billing",
     "line": 168,
     "match": "exact",
     "specs": [
@@ -6791,7 +6771,25 @@
       "kelta-ui/app/src/components/CalendarMonthView/monthMath.ts",
       "kelta-ui/app/src/components/ColumnPicker/storage.ts"
     ],
-    "value": "module-external-e2e-billing"
+    "value": "module-card-e2e-billing"
+  },
+  {
+    "dynamic": false,
+    "file": "e2e-tests/pages/modules.page.ts",
+    "files": [
+      "e2e-tests/pages/modules.page.ts"
+    ],
+    "foundInKeltaWebPackages": "template",
+    "foundInUi": "literal",
+    "id": "testid:module-cards",
+    "line": 14,
+    "match": "exact",
+    "specs": [],
+    "staticPrefix": null,
+    "uiFiles": [
+      "kelta-ui/app/src/pages/ModulesPage/ModulesPage.tsx"
+    ],
+    "value": "module-cards"
   },
   {
     "dynamic": false,
