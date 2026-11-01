@@ -89,9 +89,9 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
     p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's
-    trust in `kn serve`, spec p1/10): CODEOWNERS + required human
-    review, never auto-merge, although other kn-dev PRs are. Auto-merge has appeared on
-    security PRs unasked before: check the PR ~10 minutes after creating it.
+    trust in `kn serve`, spec p1/10): CODEOWNERS + required human review, never auto-merge,
+    although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
+    check the PR ~10 minutes after creating it.
     **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
     `kelta-io/kn-*` git dependencies in `Cargo.toml` (plus the package `version` and comments)
     and the matching `Cargo.lock`, with every check green, is merged without Craig's review:
