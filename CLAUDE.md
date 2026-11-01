@@ -27,8 +27,11 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 - An **extractor** agent reads the inventory rows, the reference code, its docs and existing
   specs, and writes the slice spec from [`specs/_template.md`](specs/_template.md) plus the new
   acceptance tests.
-- The new acceptance tests must **pass on today's Kelta first**. A test that only passes on the
-  new stack proves nothing about parity.
+- Kelta Next differs from today's Kelta on purpose (ROADMAP → Guiding rule 1). Only a test of
+  the external contract is tagged `@contract`, and it must **pass on today's Kelta first**.
+  Every other slice test runs only on Kelta Next. The extractor reads `kn-acceptance`'s
+  reference suites to see how today's Kelta behaves, then records each kept or changed behavior
+  in the spec.
 - Craig reviews the **spec**, not the Rust. Security slices also get the reviewer bot on the
   spec.
 - An **implementer** agent, in a different session, builds the slice. The extractor and the
