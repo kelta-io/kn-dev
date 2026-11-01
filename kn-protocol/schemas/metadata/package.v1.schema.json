@@ -695,6 +695,579 @@
       ]
     },
     {
+      "description": "Whether a profile holds one system permission (spec p1/06 X1). Read-only in Phase 1: the core package installs each profile's grants; Phase 2 adds the editor.",
+      "displayName": "Profile system permissions",
+      "fields": [
+        {
+          "description": "The profile that holds or lacks the permission.",
+          "name": "profileId",
+          "reference": {
+            "collection": "profiles",
+            "relationshipName": "System Permissions"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it.",
+          "name": "permissionName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
+          "description": "Whether the profile holds the permission.",
+          "name": "granted",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "profileId",
+        "permissionName"
+      ],
+      "name": "profile-system-permissions",
+      "naturalKey": [
+        "profileId",
+        "permissionName"
+      ],
+      "readOnly": true,
+      "table": "profile_system_permission"
+    },
+    {
+      "collection": "profile-system-permissions",
+      "records": [
+        {
+          "granted": true,
+          "permissionName": "API_ACCESS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "System Administrator"
+        },
+        {
+          "granted": true,
+          "permissionName": "API_ACCESS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": true,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "Standard User"
+        },
+        {
+          "granted": false,
+          "permissionName": "API_ACCESS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": true,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "Read Only"
+        },
+        {
+          "granted": true,
+          "permissionName": "API_ACCESS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "Marketing User"
+        },
+        {
+          "granted": true,
+          "permissionName": "API_ACCESS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "Contract Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "API_ACCESS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": true,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "Solution Manager"
+        },
+        {
+          "granted": false,
+          "permissionName": "API_ACCESS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "CUSTOMIZE_APPLICATION",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_APPROVALS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CONNECTED_APPS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_CREDENTIALS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_DELEGATED_ADMINS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_GROUPS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_SHARING",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_USERS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MANAGE_WORKFLOWS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "MODIFY_ALL_DATA",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_CREDENTIALS",
+          "profileId": "Minimum Access"
+        },
+        {
+          "granted": false,
+          "permissionName": "VIEW_SETUP",
+          "profileId": "Minimum Access"
+        }
+      ]
+    },
+    {
       "records": [
         {
           "code": "FREE",
@@ -1027,6 +1600,44 @@
             "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
             "type": "string",
             "x-kn-check": "tier-code"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "tenancy",
+          "default": [],
+          "description": "Slugs no new tenant may take, in addition to every top-level path segment the edge serves (spec p1/06 C6). Operator additions only, for example brand words; the edge's own segments are never listed here.",
+          "exposure": "platform",
+          "key": "tenancy.reserved-slugs",
+          "label": "Reserved tenant slugs",
+          "schema": {
+            "items": {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "tenancy",
+          "default": "System Administrator",
+          "description": "The profile of the first admin user a new tenant gets (spec p1/06 C8). The name of a profile the core package installs.",
+          "exposure": "platform",
+          "key": "tenancy.admin-profile",
+          "label": "First admin's profile",
+          "schema": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-check": "core-profile"
           }
         },
         {
