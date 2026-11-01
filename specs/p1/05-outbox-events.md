@@ -311,6 +311,7 @@ with its declared subjects and stays not ready until then (spec 01 C10).
 | `KELTA_VIDEO_SESSION` | `kelta.video.session.>` | 24 h | 2 min | kn-telehealth module | 6 |
 | `KELTA_CHAT` | `kelta.chat.message.>`, `kelta.chat.conversation.>` | 24 h | 2 min | kn-telehealth module | 6 (Q13) |
 | KV bucket streams | `$KV.<bucket>.>` | per bucket | per bucket | slice 09b | 1 |
+| `KN_REVOCATIONS` (KV) | `$KV.KN_REVOCATIONS.>` | 86520 s, fixed in code (no setting; `provision-streams` and `streams sync` set a differing value back) | 2 min | slice 09b (X4) | 1 |
 
 A later slice or module adds its streams to the same declaration mechanism; its
 `provision-streams` runs in its own migrate job.
@@ -587,6 +588,11 @@ new.
   tables or on its own database. *Decided* (review 2026-11-01): defer to slice 09a. Until 09a
   decides how kn-identity reaches core's data, kn-identity writes no core table, the outbox
   included, and runs no relay; spec 04 states the same rule for settings.
+  (spec 09b build 2026-11-01, its X3) Decided by spec 09b as O2: kn-identity runs its own
+  outbox, spec 05's queue tables in schema `identity`, and its own relay, through `kn-outbox`'s
+  queue schema parameter (`QueueSchema::named`, kn-sdk-rust `v0.11.0`). It still writes no core
+  table. A module may hold the same queue tables in its own schema; its relay publishes only the
+  subjects its NATS permissions allow (kn-identity: `$KV.KN_REVOCATIONS.j.>`).
 - **Q5. One outbox for every family.** *Recommendation:* yes. One outbox, one relay, one set of
   metrics; the record and config events of one write share a partition and keep their order;
   spike j decision 10 found the mechanism subject-agnostic. (Revised 2026-11-01.) The outbox is

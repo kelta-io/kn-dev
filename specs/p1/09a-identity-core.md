@@ -894,6 +894,11 @@ and counted.
   (spec 09b review 2026-11-01, its finding 4) 09b adds kn-identity's own outbox in schema
   `identity` and its own relay, built on spec 05's `kn-outbox` (spec 09b Q4, O2); it still
   writes no core table.
+- (spec 09b build 2026-11-01, its X7) As built by 09b: kn-identity also publishes
+  `$KV.KN_IDENTITY_TICKETS.>` (its fourth bucket) and, through its relay, `$KV.KN_REVOCATIONS.j.>`,
+  the one subject family outside its own buckets in its NATS permissions; it also consumes
+  `kn.config.tenants.>` with the durable work consumer `kn-identity-tenant-sweep` (the
+  registry's broadcast consumer is unchanged).
 
 ### Settings (spec 04 definitions, owner `module:kn-identity`, in kn-protocol's identity package)
 
@@ -970,6 +975,11 @@ parsed to its last use, and appears in no log line, trace attribute, metric labe
   value and the anonymous id; the `auth_request` id; the authorization code; the
   `code_verifier`; a client secret in a request; the claim token (in the mint's `url`, the claim
   form's field and its post); the issued access and ID tokens; `id_token_hint`.
+- (spec 09b build 2026-11-01, its X19) **09b adds:** stored, the refresh-token hash
+  `identity.grant_token.refresh_hash`; in transit, the presented refresh token (parameter or
+  cookie), `/oauth2/revoke`'s `token`, `currentPassword`, `newPassword`, `confirmPassword` and the
+  change ticket. The bodies and query strings of `I/oauth2/revoke`, `I/connect/logout`,
+  `I/change-password` and `I/auth/password/change` are never logged or traced.
 
 The bodies of `POST I/login`, `I/claim`, `I/oauth2/token` and `I/auth/direct-login` are never
 logged or traced, and no span records a query string or cookie of a kn-identity route. The
