@@ -1,11 +1,15 @@
 /**
- * P1.06 — `/api/me` (spec: kn-dev/specs/p1/06-tenants-users-me.md, R22–R26, R28, C10).
+ * P1.06 — `/api/me` (spec: kn-dev/specs/p1/06-tenants-users-me.md, R22–R26, R28, C10;
+ * reviewed 2026-11-01).
  *
  * `@contract`: every case here must pass on today's Kelta first, then on Kelta Next
  * (`/api/me` is external contract, ROADMAP → Guiding rule 1). The cases check only what both
  * stacks answer the same way: the response shapes, the caller's own identity, and the
  * system permissions today's provisioning grants. They never check `objectPermissions` or
  * `fieldPermissions` contents, which are `{}` on Kelta Next until Phase 2 (spec C17).
+ * A refused system permission is asserted `false`, never merely "not true": both stacks carry
+ * a `false` entry for every core permission the profile does not hold (spec R25, review
+ * finding 12), so a missing entry fails.
  * Status: not yet run. Environment: see ../support.ts.
  */
 import { test, expect } from '@playwright/test';
@@ -18,6 +22,7 @@ import {
   isRecord,
   member,
   need,
+  noApiAccess,
   platform,
   profileId,
   systemPermissionsOf,
@@ -98,15 +103,15 @@ test.describe('/api/me', () => {
     for (const name of ['API_ACCESS', 'VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_USERS', 'MODIFY_ALL_DATA']) {
       expect(system[name], name).toBe(true);
     }
-    expect(system.MANAGE_TENANTS, 'a tenant admin is not a platform admin').not.toBe(true);
+    expect(system.MANAGE_TENANTS, 'a tenant admin is not a platform admin').toBe(false);
   });
 
   test("a member's permissions are its profile's", { tag: '@contract' }, async ({ request }) => {
-    // spec R25: today's Standard User grants
+    // spec R25: today's Standard User grants; a refused name is present and false
     const system = await systemPermissionsOf(request, need(member, WAITS.member));
     expect(system.API_ACCESS).toBe(true);
     for (const name of ['MANAGE_USERS', 'CUSTOMIZE_APPLICATION', 'VIEW_SETUP', 'MODIFY_ALL_DATA', 'MANAGE_TENANTS']) {
-      expect(system[name], name).not.toBe(true);
+      expect(system[name], name).toBe(false);
     }
   });
 
@@ -121,6 +126,16 @@ test.describe('/api/me', () => {
     for (const path of ['/api/me/identity', '/api/me/permissions']) {
       const result = await call(request, anonymous, 'GET', path);
       expect(result.status, `${path}: ${JSON.stringify(result.body)}`).toBe(401);
+    }
+  });
+
+  test('a caller without API_ACCESS gets 403', { tag: '@contract' }, async ({ request }) => {
+    // spec R26 (review finding 12): today's Minimum Access and Read Only profiles lack API_ACCESS
+    // (W/listener/TenantProvisioningHook.java:215-230); the route check refuses before /api/me
+    const client = need(noApiAccess, WAITS.noApiAccess);
+    for (const path of ['/api/me/identity', '/api/me/permissions']) {
+      const result = await call(request, client, 'GET', path);
+      expect(result.status, `${path}: ${JSON.stringify(result.body)}`).toBe(403);
     }
   });
 });

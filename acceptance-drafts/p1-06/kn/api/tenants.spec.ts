@@ -1,7 +1,8 @@
 /**
  * P1.06 — tenants: the read-only `tenants` collection, the platform tenant API, provisioning,
  * slugs, statuses and platform-admin grants (spec: kn-dev/specs/p1/06-tenants-users-me.md,
- * R1–R6, R9, R10, C1–C6, C9–C11).
+ * R1–R6, R9, R10, C1–C6, C9–C11; reviewed 2026-11-01: C4, C10 and the negative cases of
+ * review finding 13).
  *
  * Kelta Next suite for kn-acceptance `kn/api/`; no case is `@contract` (spec §6: the tenants
  * admin API is outside the external contract). Status: not yet run. Environment: see
@@ -18,15 +19,20 @@ import {
   anonymousAt,
   call,
   createTenant,
+  createUser,
+  deactivateUser,
   errorsOf,
   eventually,
   expectError,
+  grantPlatformAdmin,
   identityOf,
+  member,
   need,
   ownTenantId,
   platform,
   resourceOf,
   resourcesOf,
+  revokePlatformAdmin,
   runsWhen,
   setTenantStatus,
   slicesBuilt,
@@ -36,7 +42,11 @@ import {
   type CreatedTenant,
 } from '../../support';
 
+/** A UUID no row has: the 403 cases must answer before any lookup. */
+const NO_SUCH_ID = '00000000-0000-7000-8000-000000000000';
+
 const created: CreatedTenant[] = [];
+const madeUsers: string[] = [];
 
 function platformForMutation(): Client {
   test.skip(!ALLOW_MUTATION, WAITS.mutation);
@@ -61,6 +71,9 @@ async function routableStatus(request: APIRequestContext, slug: string): Promise
 }
 
 test.afterAll(async ({ request }) => {
+  for (const id of madeUsers) {
+    await deactivateUser(request, id);
+  }
   if (platform === null) {
     return;
   }
@@ -98,6 +111,21 @@ test.describe('the platform tenant API', () => {
     expectError(await call(request, admin, 'GET', '/api/admin/platform-admins'), 403, 'FORBIDDEN');
   });
 
+  test('a tenant admin cannot change its own tenant through the platform API', async ({ request }) => {
+    // spec R9, C2 (review finding 13): edition and status of its own tenant, admin and member
+    const id = await ownTenantId(request, admin);
+    const callers = member === null ? [admin] : [admin, member];
+    for (const client of callers) {
+      for (const attributes of [{ edition: 'ENTERPRISE' }, { status: 'SUSPENDED' }, { name: 'x' }]) {
+        const result = await call(request, client, 'PATCH', `/api/admin/tenants/${id}`, {
+          data: { type: 'tenants', id, attributes },
+        });
+        expectError(result, 403, 'FORBIDDEN');
+      }
+      expectError(await call(request, client, 'GET', `/api/admin/tenants/${id}`), 403, 'FORBIDDEN');
+    }
+  });
+
   test('a platform admin lists every tenant', async ({ request }) => {
     // spec R5: the platform list is not narrowed to the caller's tenant
     const client = need(platform, WAITS.platform);
@@ -117,6 +145,17 @@ test.describe('the platform tenant API', () => {
     expect(resourceOf(one).attributes.status).toBe('ACTIVE');
     expect(typeof resourceOf(one).attributes.edition, 'edition filled from tenancy.default-tier').toBe('string');
     await eventually(`the edge serves ${tenant.slug}`, async () => (await routableStatus(request, tenant.slug)) === 200);
+  });
+
+  test('create ignores status and parentTenantId', async ({ request }) => {
+    // spec Tenant lifecycle contract (review finding 16): the write is built from an allow-list
+    const client = platformForMutation();
+    const parent = await ownTenantId(request, admin);
+    const tenant = await newTenant(request, { status: 'SUSPENDED', parentTenantId: parent });
+    const one = await call(request, client, 'GET', `/api/admin/tenants/${tenant.id}`);
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(resourceOf(one).attributes.status).toBe('ACTIVE');
+    expect(resourceOf(one).attributes.parentTenantId ?? null).toBeNull();
   });
 
   test('create trims and lower-cases the slug', async ({ request }) => {
@@ -208,6 +247,19 @@ test.describe('the platform tenant API', () => {
     }
   });
 
+  test('a decommissioned tenant cannot be changed', async ({ request }) => {
+    // spec C4 (review finding 16): any PATCH of a DECOMMISSIONED tenant is 409
+    const client = platformForMutation();
+    const tenant = await newTenant(request);
+    expect((await setTenantStatus(request, client, tenant.id, 'DECOMMISSIONED')).status).toBe(200);
+    for (const attributes of [{ name: `Renamed ${tenant.slug}` }, { edition: 'ENTERPRISE' }]) {
+      const result = await call(request, client, 'PATCH', `/api/admin/tenants/${tenant.id}`, {
+        data: { type: 'tenants', id: tenant.id, attributes },
+      });
+      expectError(result, 409, 'INVALID_STATUS_TRANSITION');
+    }
+  });
+
   test('a decommissioned tenant is not routable', async ({ request }) => {
     // spec R6
     const client = platformForMutation();
@@ -233,31 +285,82 @@ test.describe('the platform tenant API', () => {
 });
 
 test.describe('platform-admin grants', () => {
+  test('a tenant admin cannot grant itself platform admin', async ({ request }) => {
+    // spec C10 (review finding 13): POST and DELETE are 403 for a tenant admin and a member
+    const tenantId = await ownTenantId(request, admin);
+    const callers = member === null ? [admin] : [admin, member];
+    for (const client of callers) {
+      const self = await identityOf(request, client);
+      expectError(await grantPlatformAdmin(request, client, tenantId, self.userId), 403, 'FORBIDDEN');
+      expectError(await revokePlatformAdmin(request, client, NO_SUCH_ID), 403, 'FORBIDDEN');
+      expectError(await call(request, client, 'GET', '/api/admin/platform-admins'), 403, 'FORBIDDEN');
+    }
+    const permissions = await call(request, admin, 'GET', '/api/me/permissions');
+    expect((permissions.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
+  });
+
   test('platform admins are granted and revoked', async ({ request }) => {
     // spec C10: a grant is a platform_admin row; MANAGE_TENANTS follows it
     const client = platformForMutation();
     const adminIdentity = await identityOf(request, admin);
     const tenantId = await ownTenantId(request, admin);
-    const granted = await call(request, client, 'POST', '/api/admin/platform-admins', {
-      data: { type: 'platform-admins', attributes: { granteeTenantId: tenantId, granteeUserId: adminIdentity.userId } },
-    });
+    const granted = await grantPlatformAdmin(request, client, tenantId, adminIdentity.userId);
     expect(granted.status, JSON.stringify(granted.body)).toBe(201);
     const grantId = resourceOf(granted).id;
     try {
       const permissions = await call(request, admin, 'GET', '/api/me/permissions');
       expect((permissions.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(true);
-      expectError(
-        await call(request, client, 'POST', '/api/admin/platform-admins', {
-          data: { type: 'platform-admins', attributes: { granteeTenantId: tenantId, granteeUserId: adminIdentity.userId } },
-        }),
-        409,
-        'DUPLICATE',
-      );
+      expectError(await grantPlatformAdmin(request, client, tenantId, adminIdentity.userId), 409, 'DUPLICATE');
     } finally {
-      expect((await call(request, client, 'DELETE', `/api/admin/platform-admins/${grantId}`)).status).toBe(204);
+      expect((await revokePlatformAdmin(request, client, grantId)).status).toBe(204);
     }
     const after = await call(request, admin, 'GET', '/api/me/permissions');
-    expect((after.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).not.toBe(true);
+    expect((after.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
+    // spec C26: a revoked grant keeps its row, is no longer listed, and cannot be revoked twice
+    const listed = resourcesOf(await call(request, client, 'GET', '/api/admin/platform-admins')).map((row) => row.id);
+    expect(listed).not.toContain(grantId);
+    expect((await revokePlatformAdmin(request, client, grantId)).status).toBe(404);
+  });
+
+  test('a grant needs an ACTIVE INTERNAL user of a routable tenant', async ({ request }) => {
+    // spec platform tenant API, C10 (review finding 13): each case answers 400
+    const client = platformForMutation();
+    const tenantId = await ownTenantId(request, admin);
+
+    const portal = await createUser(request, { email: uniqueEmail(), userType: 'PORTAL' });
+    madeUsers.push(portal);
+    expectError(await grantPlatformAdmin(request, client, tenantId, portal), 400);
+
+    const inactive = await createUser(request, { email: uniqueEmail() });
+    madeUsers.push(inactive);
+    await deactivateUser(request, inactive);
+    expectError(await grantPlatformAdmin(request, client, tenantId, inactive), 400);
+
+    const suspended = await newTenant(request);
+    expect((await setTenantStatus(request, client, suspended.id, 'SUSPENDED')).status).toBe(200);
+    expectError(await grantPlatformAdmin(request, client, suspended.id, suspended.adminUserId), 400);
+  });
+
+  test('suspending the tenant of the last platform admin is refused', async ({ request }) => {
+    // spec C10 (review finding 7): LAST_PLATFORM_ADMIN counts effective grants, not rows.
+    // Runs only when every grant lives in the platform admin's own tenant. If the stack is
+    // wrong, this case locks its platform admins out: recover with 09a's bootstrap grant
+    // command. Throwaway stack only.
+    const client = platformForMutation();
+    const own = await ownTenantId(request, client);
+    const grants = resourcesOf(await call(request, client, 'GET', '/api/admin/platform-admins'));
+    const elsewhere = grants.filter((row) => row.attributes.granteeTenantId !== own).length;
+    test.skip(
+      grants.length === 0 || elsewhere > 0,
+      `${elsewhere} grants live in another tenant; this case needs every grant in the platform admin's own tenant`,
+    );
+    for (const status of ['SUSPENDED', 'DECOMMISSIONED']) {
+      const result = await setTenantStatus(request, client, own, status);
+      if (result.status === 200 && status === 'SUSPENDED') {
+        await setTenantStatus(request, client, own, 'ACTIVE');
+      }
+      expectError(result, 409, 'LAST_PLATFORM_ADMIN');
+    }
   });
 
   test('the last platform admin cannot be removed', async ({ request }) => {

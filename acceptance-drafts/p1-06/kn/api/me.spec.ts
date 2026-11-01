@@ -1,6 +1,6 @@
 /**
  * P1.06 — `/api/me` on Kelta Next only (spec: kn-dev/specs/p1/06-tenants-users-me.md, R24,
- * R27, C17).
+ * R27, C17; reviewed 2026-11-01).
  *
  * Kelta Next suite for kn-acceptance `kn/api/`. The contract cases are in ../../api/me.spec.ts;
  * these check what only Kelta Next answers: the Phase 1 empty maps, and that what `/api/me`
@@ -46,19 +46,19 @@ test.describe('/api/me on Kelta Next', () => {
     const allowed = await call(request, admin, 'POST', '/api/users', body());
     expect(allowed.status, JSON.stringify(allowed.body)).toBe(201);
     await deactivateUser(request, String((allowed.body.data as Record<string, unknown>).id));
-    expect(memberPermissions.MANAGE_USERS).not.toBe(true);
+    expect(memberPermissions.MANAGE_USERS).toBe(false);
     expect((await call(request, memberClient, 'POST', '/api/users', body())).status).toBe(403);
 
     // VIEW_SETUP: the settings admin read (spec 04)
     if (slicesBuilt('04')) {
       expect(adminPermissions.VIEW_SETUP).toBe(true);
       expect((await call(request, admin, 'GET', '/api/admin/settings')).status).toBe(200);
-      expect(memberPermissions.VIEW_SETUP).not.toBe(true);
+      expect(memberPermissions.VIEW_SETUP).toBe(false);
       expect((await call(request, memberClient, 'GET', '/api/admin/settings')).status).toBe(403);
     }
 
     // MANAGE_TENANTS: the platform tenant API
-    expect(adminPermissions.MANAGE_TENANTS).not.toBe(true);
+    expect(adminPermissions.MANAGE_TENANTS).toBe(false);
     expect((await call(request, admin, 'GET', '/api/admin/tenants')).status).toBe(403);
   });
 

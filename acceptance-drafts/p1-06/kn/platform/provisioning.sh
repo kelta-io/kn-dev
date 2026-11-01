@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # P1.06 — tenant provisioning as the database sees it (spec:
-# kn-dev/specs/p1/06-tenants-users-me.md, Tenant lifecycle contract, R3, R4, C1, C7, C8, C17).
+# kn-dev/specs/p1/06-tenants-users-me.md, Tenant lifecycle contract, R3, R4, C1, C7, C8, C17,
+# C26; reviewed 2026-11-01).
 #
 # Draft for kn-acceptance `kn/platform/` (Kelta Next suite), Kelta Next only. Status: not yet
 # run.
@@ -15,15 +16,19 @@
 #   a created tenant is ACTIVE with its data schema name       R3, C7
 #   a created tenant has the current core package              R3
 #   a created tenant has one admin on the admin profile        R4, C8
+#   provisioning stamps no actor in the new tenant             C26 (review finding 21)
 #   profile grants are installed read-only                     C17
-#   a failed create leaves nothing                             C1 (ALLOW_MUTATION=1)
+#   a failed create leaves nothing                             C1
+#   tenancy.admin-profile refuses a name that is not a core    C8 (review finding 14;
+#     profile                                                     ALLOW_MUTATION=1)
 #
 # Environment: lib.sh's connection variables (PROBE_PASSWORD is not needed), plus
 #   PLATFORM_BASE_URL   required. "<edge>/<slug of a tenant the platform admin belongs to>".
 #   PLATFORM_TOKEN      required. Bearer token of a platform admin (spec C10).
-#   ALLOW_MUTATION      optional. "1" runs the failed-create case, which points the platform
-#                       setting tenancy.admin-profile at a missing profile for a moment. Every
-#                       tenant created on the stack meanwhile fails: use a throwaway stack.
+#   ALLOW_MUTATION      optional. "1" runs the admin-profile case, which tries to point the
+#                       platform setting tenancy.admin-profile at a missing profile. The stack
+#                       must refuse it; if it does not, every tenant created meanwhile fails
+#                       until the case restores the setting: use a throwaway stack.
 #   KN_PLATFORM_LIB     optional. Path of P1.02's lib.sh (default: its place in kn-dev's
 #                       acceptance-drafts; in kn-acceptance `kn/platform/` it sits next to this
 #                       script, so set it there).
@@ -55,12 +60,13 @@ create_body() {
   jq -cn --arg slug "$1" '{data: {type: "tenants", attributes: {slug: $slug, name: ("Acceptance " + $slug), adminEmail: ("acc-" + $slug + "@example.com")}}}'
 }
 
-created_id=""
+created_ids=()
 decommission() {
-  if [[ -n "$created_id" ]]; then
-    api PATCH "/api/admin/tenants/$created_id" \
-      "$(jq -cn --arg id "$created_id" '{data: {type: "tenants", id: $id, attributes: {status: "DECOMMISSIONED"}}}')" >/dev/null || true
-  fi
+  local id
+  for id in "${created_ids[@]}"; do
+    api PATCH "/api/admin/tenants/$id" \
+      "$(jq -cn --arg id "$id" '{data: {type: "tenants", id: $id, attributes: {status: "DECOMMISSIONED"}}}')" >/dev/null || true
+  done
 }
 on_exit decommission
 
@@ -75,6 +81,7 @@ if [[ "$status" != 201 ]]; then
   finish
 fi
 created_id="$(jq -r '.data.id' <<<"$body")"
+created_ids+=("$created_id")
 admin_user_id="$(jq -r '.meta.adminUserId // empty' <<<"$body")"
 id_sql="$(sql_lit "$created_id")::uuid"
 
@@ -122,6 +129,19 @@ else
   fail "$case_name" "users=$users matching=$matching (want one ACTIVE INTERNAL user, no username, on '$admin_profile', id = meta.adminUserId)"
 fi
 
+# --- provisioning stamps no actor in the new tenant ------------------------------------------
+# A platform-admin write stamps NULL in the target tenant (spec C26, review finding 21): another
+# tenant's user id never shows in this tenant's audit columns.
+
+case_name="provisioning stamps no actor in the new tenant"
+row="$(admin_sql "SELECT count(*) FILTER (WHERE created_by IS NOT NULL OR updated_by IS NOT NULL)
+                  FROM platform_user WHERE tenant_id = $id_sql")"
+if [[ "$row" == 0 ]]; then
+  pass "$case_name"
+else
+  fail "$case_name" "$row users of the new tenant carry a created_by or updated_by (want none)"
+fi
+
 # --- profile grants are installed read-only ---------------------------------------------------
 
 case_name="profile grants are installed read-only"
@@ -136,40 +156,51 @@ if [[ "$admin_api" == 1 && "$manage_tenants" == 0 && "$profiles_with_rows" -ge 7
 else
   fail "$case_name" "admin API_ACCESS rows=$admin_api MANAGE_TENANTS rows=$manage_tenants profiles=$profiles_with_rows (want 1, 0, >= 7)"
 fi
-# The read-only part is the API's: kn/api/system-collections (spec 03 R4) covers
-# profile-system-permissions once it is listed there.
+# The read-only part is the API's: this folder's kn/api/system-collections.spec.ts
+# (`profile-system-permissions is read-only`) covers it.
 
 # --- a failed create leaves nothing ----------------------------------------------------------
+# The admin email fails the users pattern (R12) after the tenant row and the core package are
+# written (Tenant lifecycle contract steps 2-4), so the whole transaction must roll back. An
+# implementation that checks the email first passes too; kn-core's
+# provision::tests::failure_rolls_back_everything covers a failure at every step.
 
 case_name="a failed create leaves nothing"
+bad_slug="$(slug_for)"
+bad_body="$(jq -cn --arg slug "$bad_slug" '{data: {type: "tenants", attributes: {slug: $slug, name: ("Acceptance " + $slug), adminEmail: "not-an-email"}}}')"
+reply="$(api POST /api/admin/tenants "$bad_body")"
+status="${reply%%$'\n'*}"
+if [[ "$status" == 201 ]]; then
+  created_ids+=("$(jq -r '.data.id' <<<"${reply#*$'\n'}")")
+fi
+rows="$(admin_sql "SELECT count(*) FROM tenant WHERE slug = $(sql_lit "$bad_slug")")"
+if [[ "$status" == 400 && "$rows" == 0 ]]; then
+  pass "$case_name" "answered $status"
+else
+  fail "$case_name" "answered $status, tenant rows with the slug: $rows (want 400, 0)"
+fi
+
+# --- tenancy.admin-profile refuses a name that is not a core profile --------------------------
+# Spec Q8 (review finding 14): a value check refuses it at write, so a bad value can never make
+# every create answer 500.
+
+case_name="tenancy.admin-profile refuses a name that is not a core profile"
 if [[ "${ALLOW_MUTATION:-}" != 1 ]]; then
-  skip "$case_name" "points tenancy.admin-profile at a missing profile; set ALLOW_MUTATION=1 on a throwaway stack"
+  skip "$case_name" "writes a platform setting if the stack wrongly accepts it; set ALLOW_MUTATION=1 on a throwaway stack"
 else
   restore_setting() {
     api DELETE /api/admin/settings/tenancy.admin-profile/platform >/dev/null || true
   }
-  on_exit restore_setting
   missing="acc-p106 missing profile $(rand_hex 4)"
   put="$(api PUT /api/admin/settings/tenancy.admin-profile/platform \
     "$(jq -cn --arg v "$missing" '{data: {type: "setting-values", attributes: {value: $v}}}')")"
-  if [[ "${put%%$'\n'*}" != 200 ]]; then
-    fail "$case_name" "could not set tenancy.admin-profile: ${put}"
+  put_status="${put%%$'\n'*}"
+  if [[ "$put_status" == 400 ]]; then
+    pass "$case_name"
   else
-    sleep 2 # the setting reaches every replica within 1 s (spec 04 C16)
-    bad_slug="$(slug_for)"
-    reply="$(api POST /api/admin/tenants "$(create_body "$bad_slug")")"
-    status="${reply%%$'\n'*}"
-    # The failed tenant's id is unknown, so the user check looks for the admin email.
-    left="$(admin_sql "SELECT (SELECT count(*) FROM tenant WHERE slug = $(sql_lit "$bad_slug")),
-                              (SELECT count(*) FROM platform_user WHERE email = $(sql_lit "acc-$bad_slug@example.com"))")"
-    IFS='|' read -r rows users <<<"$left"
-    if [[ "$status" =~ ^5 && "$rows" == 0 && "$users" == 0 ]]; then
-      pass "$case_name" "answered $status"
-    else
-      fail "$case_name" "answered $status, tenant rows with the slug: $rows, admin users: $users (want a 5xx, 0, 0)"
-    fi
+    restore_setting
+    fail "$case_name" "PUT answered $put_status (want 400): ${put#*$'\n'}"
   fi
-  restore_setting
 fi
 
 finish

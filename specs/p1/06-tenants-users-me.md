@@ -1,11 +1,11 @@
 # P1.06 — Tenants, users, `/api/me`
 
-> **Status:** ⚪ Draft
+> **Status:** 🟡 Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#33 comment 6555568220) and the main Claude session under Craig's delegation: all findings accepted, P1–P4 and Q1–Q13 accepted as amended. Security slice (Q11): Craig reviews this spec and every kn-core/kn-sdk-rust code PR of slice 06; none auto-merges.
 > Written for spec 02's new database (no system tenant, no shared rows, tenant and platform
 > tables, `uuid` ids, each slice's own migration) and Craig's principles of 2026-11-01: keep
 > every job today's Kelta does, with the simplest sound design; make data of what a tenant or
 > operator could want different; do not build what production never used.
-> **Repos:** kn-core, kn-protocol · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> **Repos:** kn-core, kn-sdk-rust, kn-protocol (review 2026-11-01: kn-sdk-rust holds `TenantStatus` and the assertion verifier) · **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -20,7 +20,8 @@ Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA.
 (`TenantTx`, `PlatformTx`, `TenantScope`, `ConfigRegistry`, `ConfigDelivery`, `PrincipalScopes`,
 `apply_package`, `enqueue_platform`, tenant table, platform table, platform event) are used here
 as defined there. "Prod" numbers are aggregates read from today's production database on
-2026-11-01; no identifier is copied here.
+2026-11-01; no identifier is copied here. "Finding N" is item N of the review comment named in
+the status line.
 
 ## 1. Scope
 
@@ -43,6 +44,9 @@ This slice gives kn-core its tenants, its users and the caller's view of itself.
 - **`/api/me`** (`core-identity-data`): `GET /api/me/identity` and `GET /api/me/permissions`.
   Both are external contract (ROADMAP → Guiding rule 1); their response shapes are kept
   exactly and pinned by `@contract` tests.
+- **Caller identity** (review 2026-11-01, finding 2): the verifier of the edge-signed
+  assertion in kn-sdk-rust `kn-service`, and how core builds its caller and spec 03's `Actor`
+  from it (Caller identity contract, C22).
 - **The internal tenancy API** (`/internal/tenants…`, `/internal/principals…`,
   `/internal/users…`): what kn-edge (slice 10) and kn-identity (slices 09a, 09b) read from core.
   Neither process reads a core table (spec 04 C21, spec 05 Q4).
@@ -55,26 +59,31 @@ user that this slice's provisioning or users API created.
 
 Out of scope, owned elsewhere:
 
-- **Slice 10:** tenant resolution at the edge, JWT and PAT authentication, and the route check.
+- **Slice 10:** tenant resolution at the edge, JWT and PAT authentication, the route check, and
+  the assertion signer (Caller identity contract).
 - **Slices 09a and 09b:** credentials, sign-in, claim links (P2), sessions and token revocation.
 - **Slice 07 and spec 02 Q10:** the data schema's contents and its name rule.
 - **Phase 2:**
   - `core.authz.profiles`: profiles' object and field permissions, Cedar and the permissions
-    catalog.
+    catalog. It lifts the Phase 1 read-only flag of `profiles` and `profile-system-permissions`
+    (C25, X1).
   - `core.identity-data.invites-resets`: invites and admin password reset, with kn-notify.
+  - Setting another tenant's protected values (spec 04 Q23; X10).
 - **Later:**
   - Self-profile `/api/me/profile` (`core.identity-data.self-profile`).
   - Anonymization (`core.identity-data.anonymization`).
   - Custom domains and `/api/whoami`.
   - Tenant deletion (a later platform job, spec 02 Q11).
 - **Phase 5:** portal sign-in and JIT provisioning.
-- **Phase 4:** module service principals (`SERVICE` users).
+- **Phase 4:** module service principals (`SERVICE` users) and per-caller internal credentials
+  (spec 04 Q6).
 - **Phase 6:** sandboxes (`parentTenantId`, kn-environments).
 - **The feature that creates them:** per-tenant database logins (spec 02 Q3).
 
-Dependencies: slice 03 (kernel, write pipeline, `apply_package`, `package_state`), slice 04
-(edition check, `tenancy.default-tier`, the user locale and timezone defaults, `PrincipalScopes`),
-slice 05 (outbox, `ConfigChanged`, `inval` events). `specs/p1/README.md` lists only 03 (Q12).
+Dependencies: slice 03 (kernel, write pipeline, `apply_package`, `package_state`, the `Actor`),
+slice 04 (edition check, `tenancy.default-tier`, the user locale and timezone defaults,
+`PrincipalScopes`), slice 05 (outbox, `ConfigChanged`, `inval` events). `specs/p1/README.md`
+lists 03, 04 and 05 (Q12; review 2026-11-01).
 
 ### Terms
 
@@ -83,9 +92,11 @@ slice 05 (outbox, `ConfigChanged`, `inval` events). `specs/p1/README.md` lists o
 | tenant registry | The in-process `ConfigRegistry` of every tenant row: id, slug, status, edition and data schema. |
 | routable | (new) A tenant whose status is `ACTIVE`. Only a routable tenant answers requests or lets its users sign in (C3, P1). The rule is one function, `TenantStatus::is_routable`, in kn-sdk-rust, used by core and the edge. |
 | provisioning | Creating a tenant. One `PlatformTx` writes the tenant row, the core package and the first admin user, then commits (C1). |
-| platform admin | (spec 04 Terms) A principal whose user has a `platform_admin` row and is `ACTIVE` in a routable tenant. The grant is platform data. No tenant can confer it on itself (C10). |
-| principal | The signed-in caller as core sees it: tenant id, user id, email, user type, status, profile id, the profile's system permissions, and the platform-admin flag. |
-| trusted write | A write through slice 08's write pipeline by a platform writer (`migrate`, a package install, provisioning, the platform tenant API) instead of an API caller. Spec 03's stage 1 (read-only, R4 there) and stage 4 (system-maintained, R6 there) bind API callers only; every other stage runs (Q2). |
+| assertion | (review 2026-11-01) The short-lived ES256 JWT that the edge signs for every request it forwards, in the header `Kn-Assertion`. A service learns its caller only from it (Caller identity contract, C22). |
+| effective grant | (review 2026-11-01) A `platform_admin` row that is not revoked, whose user is `ACTIVE` in a routable tenant. `LAST_PLATFORM_ADMIN` counts effective grants (C10). |
+| platform admin | (spec 04 Terms; review 2026-11-01) A principal whose user holds an effective grant. The grant is platform data. No tenant can confer it on itself (C10), and only platform admins manage a grant holder's account (C23). |
+| principal | The signed-in caller as core sees it: tenant id, user id, email, user type, status, profile id, the profile's system permissions, and the platform-admin flag. Core reads it by the verified assertion's `tid` and `sub` (C22). |
+| trusted write | (review 2026-11-01, finding 11) A write through slice 08's write pipeline whose actor is not an API caller: spec 03's `Actor::PlatformAdmin` (the platform tenant API, provisioning included) or `Actor::Platform` (`migrate`, a package install). Spec 03's stage 1 (read-only, R4 there) and stage 4 (system-maintained, R6 there) bind `Actor::User` only; every other stage runs (Q2). |
 
 ### Tables and migration
 
@@ -98,9 +109,67 @@ in addition to spec 03's Tables section.
 | Table | Kind | This migration | Today's source | Converter |
 |---|---|---|---|---|
 | `tenant` | self-scoped (spec 02 `0001`) | `CHECK (slug ~ '^[a-z][a-z0-9-]{1,61}[a-z0-9]$')`; `0001` has only `UNIQUE` and a length check. No new column. | `tenant` (`MIG/V1__baseline.sql:2532-2555`, `:4607`) | Spec 03. Also: the row is imported with status `PROVISIONING` and set `ACTIVE` when the import ends (C4). `DECOMMISSIONED` tenants (15 in prod, all sandboxes) are not moved. |
-| `platform_user` | tenant | `UNIQUE (tenant_id, email)`. A unique index on `(tenant_id, lower(username))` where `username` is not null. An index on `(tenant_id, status)`. | `platform_user` (`MIG/V1__baseline.sql:1907-1934`, `:4999`) | Spec 03. Also: imported rows are not re-validated (5 prod users have an email with no `@`; the pattern runs only when `email` is next written). Duplicate usernames and usernames equal to another user's email are listed in the dry-run report and need a decision before cutover (C14). `SERVICE` rows wait for their module (Phase 4 and 6). `phone_number`, `email_verified`, `email_verification_token`, `email_verification_expires_at` and `welcomed_at` are dropped (§4). |
-| `profile_system_permission` | tenant; child of `profile` | (X1) `id`, `tenant_id`, `profile_id` (composite FK to `profile`, `ON DELETE CASCADE`), `permission_name` (`text`, ≤ 100), `granted` (`boolean`), the audit columns; `UNIQUE (tenant_id, profile_id, permission_name)` | `profile_system_permission` (6873 rows in 29 tenants) | The tenant's rows for core permissions. `MANAGE_TENANTS` rows are dropped (C10). Module permission rows move with their module (Phase 6). |
-| `platform_admin` | platform | `id`, `grantee_tenant_id`, `grantee_user_id`, `created_at`, `created_by` (`uuid`, no FK, spec 03 audit rule); FK `(grantee_tenant_id, grantee_user_id) REFERENCES platform_user (tenant_id, id) ON DELETE RESTRICT`; `UNIQUE (grantee_tenant_id, grantee_user_id)`. RLS forced, no policy. The columns are not named `tenant_id`: a platform table has no `tenant_id` (spec 02 convention 4; like `tenant_db_role.pinned_tenant_id`). | none. Today the grant is the profile permission `MANAGE_TENANTS` (17 prod users in 3 tenants hold it). | Nothing. The system tenant is not moved (spec 03 C26). After cutover the bootstrap admin (slice 09a) grants the operators' users (P3). |
+| `platform_user` | tenant | `UNIQUE (tenant_id, email)`. (review 2026-11-01, finding 19) `CHECK (email = lower(email))`, so case variants cannot exist. A unique index on `(tenant_id, lower(username))` where `username` is not null. An index on `(tenant_id, status)`. | `platform_user` (`MIG/V1__baseline.sql:1907-1934`, `:4999`) | Spec 03. Also: imported rows are not re-validated (5 prod users have an email with no `@`; the pattern runs only when `email` is next written). (review 2026-11-01, finding 19) Emails are lower-cased on import. The dry-run report lists, and a decision is needed before cutover for: emails that collide once lower-cased, duplicate usernames ignoring case, a username equal to another user's email ignoring case (C14), and usernames outside the username pattern. `SERVICE` rows wait for their module (Phase 4 and 6). `phone_number`, `email_verified`, `email_verification_token`, `email_verification_expires_at` and `welcomed_at` are dropped (§4). |
+| `profile_system_permission` | tenant; child of `profile` | (X1) `id`, `tenant_id`, `profile_id` (composite FK to `profile`, `ON DELETE CASCADE`), `permission_name` (`text`, ≤ 100), `granted` (`boolean`), the audit columns; `UNIQUE (tenant_id, profile_id, permission_name)` | `profile_system_permission` (6873 rows in 29 tenants) | The tenant's rows for core permissions (X1 lists them). `MANAGE_TENANTS` rows are dropped (C10). Module permission rows move with their module (Phase 6). |
+| `platform_admin` | platform | `id`, `grantee_tenant_id`, `grantee_user_id`, `created_at`, `created_by` (`uuid`, no FK, spec 03 audit rule); (review 2026-11-01, finding 9) `revoked_at` and `revoked_by` (nullable; a revoke keeps the row, C26); FK `(grantee_tenant_id, grantee_user_id) REFERENCES platform_user (tenant_id, id) ON DELETE RESTRICT`; `UNIQUE (grantee_tenant_id, grantee_user_id) WHERE revoked_at IS NULL`. RLS forced, no policy. The columns are not named `tenant_id`: a platform table has no `tenant_id` (spec 02 convention 4; like `tenant_db_role.pinned_tenant_id`). This slice declares it as the platform resource `platform-admins` (spec 03 Terms; finding 15). The registry loads only rows with `revoked_at IS NULL`. | none. Today the grant is the profile permission `MANAGE_TENANTS` (17 prod users in 3 tenants hold it). | Nothing. The system tenant is not moved (spec 03 C26). After cutover the bootstrap admin (slice 09a) grants the operators' users (P3). |
+
+### Caller identity contract (review 2026-11-01, finding 2)
+
+Core learns who calls only from an assertion that the edge signs. Slice 06 builds the verifier;
+slice 10 builds the signer. Today the gateway stamps identity headers (`X-User-Profile-Id` and
+others) that the worker trusts, and a write with no identity headers is admitted as internal
+(`W/listener/IdentityCollectionGuardHook.java:42`, `:138-140`): any pod that reaches the
+worker's port can act as any user (C22).
+
+- **The assertion.** For every request it forwards to a service, the edge (slice 10) signs a
+  short-lived JWT and sends it in the header `Kn-Assertion`:
+  - algorithm ES256, signed with `aws-lc-rs`; the JWT header's `kid` is the RFC 7638
+    thumbprint of the signing key's public key;
+  - claims: `iss` = `kn-edge`; `aud` = the target service name (`kn-core`, `kn-identity`, …);
+    `iat`; `exp` at most 60 s after `iat`; `tid` = the resolved tenant id; and, when the request
+    is authenticated, `sub` = the user id and `amr` = `oidc` or `pat`.
+- **Stripping.** Before it forwards a request, the edge removes any client-supplied
+  `Kn-Assertion` and every identity-like header (`X-User-*`, `X-Tenant-*`, `X-Forwarded-User`
+  and the like; slice 10 names the full list).
+- **Verification.** Every service verifies the assertion with one shared verifier in kn-sdk-rust
+  `kn-service` (`kn_service::assertion`). It checks:
+  - the signature, against `KN_ASSERTION_PUBLIC_KEYS`. This is a bootstrap value: one or more
+    PEM P-256 public keys, so a key can rotate (the edge signs with a new key once every service
+    lists it; the old key is removed after). It is bootstrap because services need it before
+    the settings service is reachable (ROADMAP → Guiding rule 5). The `kid` picks the listed
+    key; an unknown `kid` fails.
+  - `iss`, and `aud` against the service's own name.
+  - `exp`, allowing 5 s of clock skew. An assertion whose `exp` is more than 60 s after `iat`
+    fails.
+  - `tid` must equal the tenant of the URL the request addresses. Core resolves the URL's
+    `/<slug>` prefix through its tenant registry.
+- **Refusals.** A missing or invalid assertion answers `401` `UNAUTHORIZED`. Exceptions:
+  - the actuator health endpoints (`/actuator/health/**`) need no assertion;
+  - routes that the registry declares public still need an assertion, with `tid` only (no
+    `sub`), for example the anonymous tenant view (R8).
+
+  The internal API (`/internal/**`) is not an edge route. The edge never forwards it, and it
+  authenticates with `KN_INTERNAL_TOKEN` instead (Internal tenancy API).
+- **No other source.** Core never reads `X-User-*`, `X-Tenant-*` or any similar header. A request
+  without a verified `sub` is anonymous. A missing identity never means "internal" or "trusted".
+- **The actor.** The `Actor` that core passes to the write pipeline is spec 03's (finding 11;
+  the slice 03 build adds it to spec 03's pipeline). This spec does not redefine it. Core builds
+  it only from a verified assertion: `Actor::User` for an API caller, and
+  `Actor::PlatformAdmin` on the platform tenant API once the grant check passed.
+  `Actor::Platform(label)` is for platform writes that have no request (`migrate`, a package
+  install). No write is actor-less.
+- **Order in core.** For a forwarded request, core:
+  1. verifies the assertion (`401`);
+  2. resolves the URL's tenant (`404` `TENANT_NOT_FOUND` when it is unknown or not routable,
+     C24);
+  3. compares `tid` with it (`401`);
+  4. on a non-public route, reads the principal by `sub` in the request's `TenantTx` (`401`
+     when the user is missing or not `ACTIVE`, C24).
+- **Tests before slice 10.** Phase 1 tests that run before slice 10 lands sign with a test
+  signer (`kn_service::assertion::testing::TestSigner`). The test lists its public key in
+  `KN_ASSERTION_PUBLIC_KEYS`.
+- Spec 01's bootstrap table gains a `KN_ASSERTION_PUBLIC_KEYS` row when this slice is built
+  (§8). Slice 10 adds the signing key's bootstrap value.
 
 ### Tenant lifecycle contract
 
@@ -109,14 +178,17 @@ in addition to spec 03's Tables section.
 - `slug`, `name` and `adminEmail` are required.
 - `edition`, `adminFirstName` and `adminLastName` are optional.
 
-Every other attribute is ignored (spec 03 R17), including `status` and `parentTenantId`.
+(review 2026-11-01, finding 16) The write is built from an allow-list: `slug`, `name` and
+`edition` for the tenant, and the three `admin…` attributes for the first admin. Every other
+attribute is ignored, including `status` and `parentTenantId`.
 In one `PlatformTx` labelled `tenant-provision`:
 
 1. Refuse with `503` `PACKAGE_NOT_CURRENT` (retryable) when this pod's embedded core package
    hash differs from `package_state` (spec 03 Q20; C21).
 2. Trusted write of the `tenants` row with a new UUIDv7 id:
    - The slug is trimmed and lower-cased (R1), then checked against the kernel rules (R2) and the
-     reserved list (C6).
+     reserved segments (C6). A concurrent duplicate slug (`23505`) answers `400` `unique`, never
+     `500` (finding 16).
    - `edition` is checked against `tier`; when it is absent, `tenancy.default-tier` fills it
      (spec 04 Q28).
    - `status` is `ACTIVE`.
@@ -133,31 +205,48 @@ In one `PlatformTx` labelled `tenant-provision`:
    - `ConfigChanged` `created` on `kn.config.tenants.changed.<id>`.
    - The package install's own events.
    - The record-change events for the admin user (spec 05).
-6. Commit. On the writing pod the tenant registry applies the local echo. The edge and every
-   other pod apply the broadcast (C11).
+6. Commit. On the writing pod the tenant registry applies the local echo. The edge, kn-identity
+   and every other pod apply the broadcast (C11).
 
-The answer is `201` with the tenant document and `meta.adminUserId`. Any error rolls the whole
-transaction back and leaves no row: there is no `PROVISIONING` tenant to repair (C1).
+The actor of steps 2 and 4 is `Actor::PlatformAdmin`, which stamps `NULL` in the new tenant
+(C26). The create writes one `security` log line (C26). The answer is `201` with the tenant
+document and `meta.adminUserId`. Any error rolls the whole transaction back and leaves no row:
+there is no `PROVISIONING` tenant to repair (C1).
 
 **Status** (`PATCH /api/admin/tenants/{id}` with `status`). The allowed transitions are
 `ACTIVE → SUSPENDED`, `SUSPENDED → ACTIVE`, and `ACTIVE` or `SUSPENDED → DECOMMISSIONED`.
 `DECOMMISSIONED` is terminal and keeps the slug taken. `PROVISIONING → ACTIVE` is the converter's
 alone. Any other transition answers `409` `INVALID_STATUS_TRANSITION` (C4). The write runs in the
 target tenant's own `TenantTx` (rule 4: the registry gives its `TenantScope` whatever its status).
-It is a trusted write with history, and it emits `ConfigChanged` `updated`.
+It is a trusted write with history, and it emits `ConfigChanged` `updated`. (review 2026-11-01)
+A change that takes the tenant out of `ACTIVE` answers `409` `LAST_PLATFORM_ADMIN` when it would
+leave no effective grant (C10, finding 7). Every status change writes one `security` log line
+(C26).
 
 **Other changes** (`PATCH /api/admin/tenants/{id}` with `name` or `edition`): a trusted write in
 the target tenant's `TenantTx`. `slug` is immutable (C5): a different value answers `400`
-`immutable` (spec 03 R7).
+`immutable` (spec 03 R7). (review 2026-11-01, finding 16) A PATCH is built from the allow-list
+`name`, `edition` and `status`; every other attribute except `slug` is ignored. Any PATCH of a
+`DECOMMISSIONED` tenant answers `409` `INVALID_STATUS_TRANSITION`.
 
 **Delete**: not offered (spec 02 Q11). `DELETE /api/admin/tenants/{id}` answers `405`.
 
 ### Platform tenant API (C2)
 
 Only a platform admin may call it. Anyone else gets `403` `FORBIDDEN`, detail `Platform admin
-required`, checked before the body is read. It is reachable through any tenant URL the platform
-admin is signed in to, like spec 04's platform routes (spec 04 Q23 follow-up). `admin` is already
-a reserved `/api` segment (spec 04, Value API), so no collection can shadow it.
+required`, checked before the body is read. (review 2026-11-01, finding 3) The check re-reads
+the caller's grant row (`platform_admin` by `(tenant id, user id)`, not revoked) in a `PlatformTx`,
+never the registry, so a revoke stops the caller at once. Core has already refused a caller that
+is not `ACTIVE` or whose tenant is not routable (C24). It is reachable through any tenant URL the
+platform admin is signed in to, like spec 04's platform routes (spec 04 Q23 follow-up). `admin` is
+already a reserved `/api` segment (spec 04, Value API), so no collection can shadow it.
+
+**Reads of the tenant list** (review 2026-11-01, finding 8). The `tenant` table is the platform's
+list of tenants (self-scoped, spec 02). Three readers read it whole, each in one labelled
+`PlatformTx` that reads no tenant table: the registry loader (`tenant-registry`), the internal
+tenant reads (`internal-tenants`) and `GET /api/admin/tenants` (`tenants-list`). Agent guide rule
+4 and spec 02 R7 name only `migrate` and the outbox relay; they gain "reads of the tenant list"
+(X9). Every other cross-tenant step below loops tenants, one `TenantTx` each.
 
 | Method | Path | Does |
 |---|---|---|
@@ -165,9 +254,30 @@ a reserved `/api` segment (spec 04, Value API), so no collection can shadow it.
 | GET | `/api/admin/tenants/{id}` | One tenant, or `404`. |
 | POST | `/api/admin/tenants` | Provisioning (above). |
 | PATCH | `/api/admin/tenants/{id}` | `name`, `edition`, `status` (above). |
-| GET | `/api/admin/platform-admins` | Every grant: `granteeTenantId`, `granteeUserId`, the user's `email` and the tenant's `slug`, `createdAt`. |
-| POST | `/api/admin/platform-admins` | `{granteeTenantId, granteeUserId}` → `201` with the grant (type `platform-admins`). The user must be an `ACTIVE` `INTERNAL` user of a routable tenant (else `400` with a pointer). A duplicate answers `409` `DUPLICATE`. Written in a `PlatformTx`; emits the platform event `kn.config.platform-admins.changed`. |
-| DELETE | `/api/admin/platform-admins/{id}` | Removes a grant → `204`. Removing the last grant answers `409` `LAST_PLATFORM_ADMIN`. Emits the platform event. |
+| GET | `/api/admin/platform-admins` | Every grant that is not revoked: `granteeTenantId`, `granteeUserId`, the user's `email` and the tenant's `slug`, `createdAt`. (review 2026-11-01, finding 8) It reads `platform_admin` in a `PlatformTx`, then each grantee's email in that tenant's `TenantTx`, one per grantee tenant. The slug comes from the tenant registry (slugs never change, C5). |
+| POST | `/api/admin/platform-admins` | `{granteeTenantId, granteeUserId}` → `201` with the grant (type `platform-admins`). The user must be an `ACTIVE` `INTERNAL` user of a routable tenant (else `400` with a pointer). A duplicate of a grant that is not revoked answers `409` `DUPLICATE`. (review 2026-11-01, finding 8) It reads the grantee in the grantee tenant's `TenantTx` with a share lock on the user row, then inserts the row in a `PlatformTx`, and holds the share lock until that commits (C23). Emits the platform event `kn.config.platform-admins.changed` and one `security` log line (C26). |
+| DELETE | `/api/admin/platform-admins/{id}` | Revokes a grant → `204`: (review 2026-11-01, finding 9) it sets `revoked_at` and `revoked_by` and keeps the row. A grant already revoked answers `404`. A revoke that would leave no effective grant answers `409` `LAST_PLATFORM_ADMIN` (below). Emits the platform event and one `security` log line. |
+
+**`LAST_PLATFORM_ADMIN`** (review 2026-11-01, finding 7). `409` `LAST_PLATFORM_ADMIN` refuses any
+write that would leave no effective grant:
+
+- a grant revoke;
+- a status change that takes a tenant whose users hold grants out of `ACTIVE`;
+- a users write that moves a grant holder out of `ACTIVE` (only a platform admin can make one,
+  C23).
+
+The writing transaction first takes one transaction-scoped advisory lock (`pg_advisory_xact_lock`
+on a fixed platform key), then counts effective grants other than the ones it removes. The count
+reads like the grant list: `platform_admin` in a `PlatformTx`, then each grantee in its tenant's
+`TenantTx`, and the tenant's status from the tenant list. The lock serializes the three writers,
+so two concurrent revokes cannot both succeed. The recovery when every platform admin is lost
+anyway (for example a deleted identity credential) is the `kn-core` command that runs 09a's
+bootstrap grant (`grant_platform_admin`).
+
+**Security log** (review 2026-11-01, finding 9). Every grant, revoke, tenant create and tenant
+status change writes one structured `tracing` event with target `security` at INFO: the actor's
+tenant id and user id, the action, and the target (tenant id, and user id for a grant). It never
+holds an email or a token.
 
 ### Users contract
 
@@ -175,15 +285,33 @@ The `users` kernel collection (spec 03; table `platform_user`; kind `data`) keep
 through `/api/users`, with these rules in its write path (validator hooks and permission
 stage, so they hold for every write path, atomic operations and import included):
 
-- **Permission.** A create or update needs the principal's `MANAGE_USERS` or `MODIFY_ALL_DATA`.
-  Without either it answers `403` `FORBIDDEN`, detail `Insufficient permissions to modify users`
-  (R15). A read needs `VIEW_ALL_DATA`, `MODIFY_ALL_DATA` or `MANAGE_USERS` until Phase 2 adds
-  object grants (C19). The edge's route check (slice 10) applies the same rule first.
+- **Permission.** (review 2026-11-01, findings 11 and 17) The users permission stage runs right
+  after the read-only stage (spec 03 stage 1), before coercion and validation. A refused caller
+  never learns from a validation error whether an email exists. It checks `Actor::User`: a
+  create or update needs the principal's `MANAGE_USERS` or `MODIFY_ALL_DATA`. Without either it
+  answers `403` `FORBIDDEN`, detail `Insufficient permissions to modify users` (R15). It admits
+  `Actor::PlatformAdmin` and `Actor::Platform`. A read needs `VIEW_ALL_DATA`, `MODIFY_ALL_DATA` or
+  `MANAGE_USERS` until Phase 2 adds object grants (C19). The edge's route check (slice 10) applies
+  the same rule first.
+- **Platform admins** (review 2026-11-01, finding 1; C23). A write that changes `email`,
+  `username`, `status`, `userType` or `profileId` of a user who holds a `platform_admin` row
+  that is not revoked answers `403` `FORBIDDEN`, detail `Platform admins are managed by platform
+  admins`, unless the caller is a platform admin. The stage runs right after the permission
+  stage. The write first locks the target user row, then reads the grant from `platform_admin` by
+  `(tenant id, user id)` in a `PlatformTx`, never from the registry. With the grant create's share
+  lock, this orders the check and a concurrent grant. A platform admin who is not a user of the
+  holder's tenant revokes the grant first, or acts through a platform admin of that tenant.
 - **Email** (R12, R13, C13): trimmed and lower-cased on create and on every update that sets it.
   The pattern is the field's `validation.pattern` (data). The value is unique per tenant
-  (`unique: true`, so a duplicate answers the validator's `400` `unique`).
-- **Username** (C14): optional, trimmed. It is unique per tenant ignoring case. It may not equal
-  another user's email in the tenant (`400` `unique`, pointer `/data/attributes/username`).
+  (`unique: true`, so a duplicate answers the validator's `400` `unique`). (review 2026-11-01,
+  finding 19) An email equal to another user's username, ignoring case, answers `400` `unique`,
+  pointer `/data/attributes/email`.
+- **Username** (C14): optional, trimmed. (review 2026-11-01, finding 19) It matches the field's
+  `validation.pattern` (data), seeded `^[A-Za-z0-9._@+-]+$`: ASCII only, so "ignoring case"
+  means the same in Rust and in Postgres `lower()`. It is unique per tenant, compared with
+  `lower()`. It may not equal another user's email, ignoring case (`400` `unique`, pointer
+  `/data/attributes/username`). Both directions are checked, so a login name resolves to at most
+  one user.
 - **Defaults** (R14): `status` `ACTIVE`, `userType` `INTERNAL`, `loginCount` `0`, `mfaEnabled`
   `false` (kernel); `locale` and `timezone` from spec 04's settings.
 - **System-maintained** (C15): `lastLoginAt`, `loginCount`, `mfaEnabled`. Only core's login
@@ -194,6 +322,8 @@ stage, so they hold for every write path, atomic operations and import included)
     later anonymization feature sets it.
   - A write that moves an `ANONYMIZED` user to another status, or gives it an email, answers the
     same `409`.
+  - (review 2026-11-01, finding 7) A write that moves a grant holder out of `ACTIVE` answers `409`
+    `LAST_PLATFORM_ADMIN` when it would leave no effective grant.
 - **`SERVICE` users** (R21): the `userType` enum is `INTERNAL`/`PORTAL`, so a create with
   `SERVICE` answers `400` `enum`. An API update or delete of a `SERVICE` row (imported, Phase 4)
   answers `403` `FORBIDDEN`, detail `Service principals are managed by their module`.
@@ -208,14 +338,22 @@ stage, so they hold for every write path, atomic operations and import included)
 It has kind `config` and `readOnly: true` in Phase 1. The core package ships one record per
 profile and core permission, `granted` true or false, from today's provisioning grants. Two
 kinds of grant are left out (spec 03 Q2): `MANAGE_TENANTS`, and every permission a module owns.
-The core permission names are today's `ALL_PERMISSIONS` minus those
-(`W/listener/TenantProvisioningHook.java:60-71`). Phase 2 lifts `readOnly` and adds the editor
-and Cedar.
+(review 2026-11-01, finding 24) X1 lists the 15 core permission names. Phase 2 lifts `readOnly`
+and adds the editor and Cedar. (finding 15) Phase 2's editor refuses a row that names a
+platform-only permission (`MANAGE_TENANTS`) with `400`.
+
+(review 2026-11-01, finding 5) `profiles` (spec 03's core package collection) is `readOnly: true`
+in Phase 1 too (C25, X2). Phase 2 (`core.authz.profiles`) lifts it and adds
+`kn.config.profiles.changed.<tenantId>` to the edge's principal-cache drops.
 
 ### `/api/me` contract (R22–R28)
 
 Served by kn-core under the edge's `/<slug>` prefix. Each answer is built from the principal,
-read in the request's `TenantTx` by the authenticated user id (C18), with no cache.
+read in the request's `TenantTx` by the verified assertion's `sub` (C18, C22), with no cache.
+(review 2026-11-01, finding 6) Core answers `401` `UNAUTHORIZED` when that user is missing from
+the request's `TenantTx` or its `status` is not `ACTIVE`, and `404` `TENANT_NOT_FOUND` for a
+tenant that is not routable (`TenantStatus::is_routable`). The edge checks first; core's checks
+are not optional (C24).
 
 `GET /api/me/identity` → `200`:
 
@@ -234,8 +372,9 @@ read in the request's `TenantTx` by the authenticated user id (C18), with no cac
 ```
 
 - `systemPermissions` has one entry per `profile_system_permission` row of the caller's profile
-  (`true` or `false`). It also has `MANAGE_TENANTS`, which is `true` exactly when the principal
-  holds the platform-admin grant. It is never read from a profile row (C10).
+  (`true` or `false`). (review 2026-11-01, finding 12) It always has `MANAGE_TENANTS`, which is
+  `true` exactly when the principal holds an effective grant and `false` otherwise. It is never
+  read from a profile row (C10).
 - In Phase 1 `objectPermissions` and `fieldPermissions` are `{}`: Phase 1 has no object or field
   grants, and slice 10's route check enforces none. Today's client reads a missing collection as
   permissive and a missing field as `VISIBLE` (R27). So what `/api/me` says matches what the
@@ -247,17 +386,23 @@ read in the request's `TenantTx` by the authenticated user id (C18), with no cac
 
 ### Internal tenancy API (what slices 09a, 09b and 10 build on)
 
-Internal only: the edge never routes it. It is authenticated like every internal call
-(`KN_INTERNAL_TOKEN`, spec 04 Q6). Every remote call has a timeout (rule 8). Core answers
-tenant data from its registry and user data from a `TenantTx` of the named tenant.
+Internal only: the edge never routes it (it answers `404` for `/internal/**` and
+`/<slug>/internal/**`, slice 10). It is authenticated like every internal call
+(`KN_INTERNAL_TOKEN`, spec 04 Q6), compared in constant time; a missing or wrong token answers
+`401`. Every remote call has a timeout (rule 8). (review 2026-11-01, finding 3) Core answers
+tenant data from the `tenant` table in a `PlatformTx` labelled `internal-tenants`, never from
+its registry: a core pod that has not yet applied an event still answers the committed state.
+User data comes from a `TenantTx` of the named tenant. (finding 20) `openapi/internal/tenancy.yaml`
+names the callers of each route. With one shared token any internal caller can call every route;
+per-caller credentials are the Phase 4 follow-up of spec 04 Q6.
 
 | Method | Path | Answers | For |
 |---|---|---|---|
-| GET | `/internal/tenants` | Every tenant that is not `DECOMMISSIONED`: `id`, `slug`, `status`, `edition`. | Edge registry initial load (slice 10). It replaces `/internal/tenants/slug-map` (C11). |
-| GET | `/internal/tenants/{id}` | One tenant, or `404`. | Edge registry refresh on a `kn.config.tenants.>` delivery. |
-| GET | `/internal/principals/{tenantId}/{userId}` | The principal: `userId`, `tenantId`, `email`, `userType`, `status`, `profileId`, `systemPermissions` (names granted), `platformAdmin`. `404` when the user or a routable tenant is missing. | Edge route check and principal cache (slice 10). The cache is dropped on `kn.inval.principal.<userId>`, on `kn.config.profile-system-permissions.changed.<tenantId>` and on `kn.config.platform-admins.changed`. |
-| POST | `/internal/users/lookup` | `{tenantId, login}` → the one user whose email equals the normalized login or, failing that, whose username equals it ignoring case. Only an `ACTIVE`, non-`SERVICE` user of a routable tenant matches. Answers `{userId, email, profileId, userType, displayName}` or `404`. | Sign-in (09a; R19, C14, C20). |
-| POST | `/internal/users/{userId}/logins` | `{tenantId, at}` → sets `lastLoginAt`, increments `loginCount` (trusted write). `204`. | Sign-in success (09a; R20). |
+| GET | `/internal/tenants` | Every tenant that is not `DECOMMISSIONED`: `id`, `slug`, `status`, `edition`. | Registry initial load of kn-edge (slice 10) and (review 2026-11-01, finding 20) kn-identity (slice 09a, which needs the slug-to-id map for sign-in). It replaces `/internal/tenants/slug-map` (C11). |
+| GET | `/internal/tenants/{id}` | One tenant, or `404`. | Registry refresh of kn-edge and kn-identity on a `kn.config.tenants.>` delivery. |
+| GET | `/internal/principals/{tenantId}/{userId}` | The principal: `userId`, `tenantId`, `email`, `userType`, `status`, `profileId`, `systemPermissions` (names granted), `platformAdmin`. `404` when the user or a routable tenant is missing. (review 2026-11-01) The grant is read from `platform_admin` by `(tenantId, userId)` in a `PlatformTx` (finding 3). `systemPermissions` never contains `MANAGE_TENANTS`; only `platformAdmin` carries the grant (finding 15). | Edge route check and principal cache (slice 10); kn-identity's status check (Q5). The edge drops a cached principal on `kn.inval.principal.<userId>`. (review 2026-11-01, finding 4) `kn.config.profile-system-permissions.changed.<tenantId>` drops every entry of that tenant; `kn.config.platform-admins.changed` drops every entry; a `reloaded` delivery on any of the three subscriptions drops the whole cache. An entry lives at most `edge.principal-cache.ttl-seconds`. |
+| POST | `/internal/users/lookup` | `{tenantId, login}` → the one user whose email equals the normalized login or, failing that, whose username equals it ignoring case. Only an `ACTIVE`, non-`SERVICE` user of a routable tenant matches. Answers `{userId, email, profileId, userType, displayName}` or `404`. | Sign-in (09a; R19, C14, C20). Caller: kn-identity only. |
+| POST | `/internal/users/{userId}/logins` | (review 2026-11-01, finding 18) Body `{tenantId}`. Core sets `lastLoginAt = now()` and adds 1 to `loginCount` in the tenant's `TenantTx`, and leaves `updatedAt` and `updatedBy` alone: it is a narrow update of the two system-maintained fields, not a pipeline write, so it writes no history and no record-change event (today's `W/filter/LoginTrackingFilter.java:366` is a direct update too). `204`. A missing or non-`ACTIVE` user answers `404`. | Sign-in success (09a; R20). Caller: kn-identity only. |
 
 ### What other slices get from this one
 
@@ -270,20 +415,42 @@ tenant data from its registry and user data from a `TenantTx` of the named tenan
   - 07 never names a schema from a slug.
 - **Slice 08:**
   - The write pipeline's trusted entry, for a `TenantTx` and for a `PlatformTx` with an explicit
-    tenant (Q2).
+    tenant (Q2). (review 2026-11-01) Every write carries spec 03's `Actor`; core builds
+    `Actor::User` and `Actor::PlatformAdmin` only from a verified assertion (C22).
   - `tenants` is `readOnly` and self-scoped. The anonymous `/api/tenants` view carries only
     `name` and `slug` (spec 04 R3).
-  - `users` has a delete refusal and a permission stage.
+  - (review 2026-11-01, finding 5) `profiles` and `profile-system-permissions` are `readOnly` in
+    Phase 1 (C25, X1).
+  - `users` has a delete refusal, a permission stage and the grant-holder stage (C23). (review
+    2026-11-01, finding 17) Both stages run right after the read-only stage, before coercion and
+    validation.
 - **Slice 09a:**
   - Sign-in reads users only through `/internal/users/lookup`, and records logins through
     `/internal/users/{userId}/logins`. It writes no core table (spec 05 Q4).
+  - (review 2026-11-01, finding 20) kn-identity keeps its own slug-to-id map from
+    `/internal/tenants` plus `kn.config.tenants.>`.
+  - (review 2026-11-01) kn-identity verifies the edge's assertion with `kn-service`'s verifier on
+    every route the edge forwards to it; its sign-in routes are public routes (`tid` only, C22).
   - Provisioning creates the first admin with no credential. 09a's claim link is the first
-    access (P2).
+    access (P2). (review 2026-11-01, finding 10) The claim link meets P2's rules: at least 128
+    bits from a CSPRNG; only its hash stored, as `Secret<T>`; bound to (tenant id, user id);
+    works only while the user is `ACTIVE` with no credential; expires after an identity setting
+    with an upper bound (seeded 24 h); revoked when redeemed, when a newer link is minted and on
+    any `kn.inval.principal.<userId>`; never logged, never in a URL query (fragment or POST body
+    only); shown with `Cache-Control: no-store`; every mint and redeem in the `security` log.
+    In Phase 1 a platform admin mints links for any tenant's users, and a caller with
+    `MANAGE_USERS` for its own tenant's users. 09a's tests: replay, expired, wrong tenant, after
+    deactivation.
+  - (review 2026-11-01, finding 10) Sign-in answers an unknown login and a wrong password with the
+    same body and timing: it verifies a dummy hash when `/internal/users/lookup` answers `404`.
+  - (review 2026-11-01, finding 1) No credential-setting flow (claim link, reset, invite,
+    federation link) runs for a grant holder unless a platform admin or the user starts it.
   - The bootstrap step provisions the first tenant with core's `provision_tenant(&mut PlatformTx,
     NewTenant) -> ProvisionedTenant`, then calls `grant_platform_admin(&mut PlatformTx, TenantId,
     UserId)`. Both are core library functions, so in the all-in-one binary they are called
     directly. A split install runs them as a `kn-core` command, like `migrate`. Its values come
-    from 09a's bootstrap config, never from code (rule 0).
+    from 09a's bootstrap config, never from code (rule 0). (review 2026-11-01, finding 7) The
+    same command is the recovery when no effective grant is left.
   - The token `sub` is the user's UUID.
 - **Slice 09b:**
   - It consumes `kn.inval.principal.<userId>` and ends the user's sessions and refresh tokens
@@ -292,22 +459,41 @@ tenant data from its registry and user data from a `TenantTx` of the named tenan
     reactivation. Today's marker refuses it until it expires
     (`W/listener/UserSessionRevocationHook.java:34-36`). Spike h's revocation watch is the
     expected home.
+  - (review 2026-11-01, finding 23) kn-identity refuses refresh for a tenant that is not
+    routable, and ends every session of a tenant when the tenant leaves `ACTIVE` (from
+    `kn.config.tenants.>`).
+  - (review 2026-11-01, finding 1) No credential-setting flow (reset, password change by an
+    admin) runs for a grant holder unless a platform admin or the user starts it.
+- **Phase 2 and Phase 5 identity rows** (`core.identity-data.invites-resets`, federation and JIT;
+  review 2026-11-01, finding 1): no credential-setting flow (invite, reset, federation link, JIT
+  match by email) runs for a grant holder unless a platform admin or the user starts it.
 - **Slice 10:**
+  - (review 2026-11-01, finding 2) It signs the assertion of the Caller identity contract for
+    every forwarded request, and strips any client-supplied `Kn-Assertion` and identity-like
+    header. Its signing key is a bootstrap value of kn-edge. Test: `the edge strips client
+    identity headers`.
   - Its tenant registry comes from `/internal/tenants` plus `kn.config.tenants.>`, and only a
     routable tenant is served. Every other slug answers `404` `TENANT_NOT_FOUND` (R6, C3).
   - The principal comes from `/internal/principals/…`, cached and invalidated as above. A
-    principal whose user is not `ACTIVE` is refused with `401` (R17).
+    principal whose user is not `ACTIVE` is refused with `401` (R17). (review 2026-11-01,
+    finding 4) A `reloaded` delivery drops the whole cache, and an entry lives at most
+    `edge.principal-cache.ttl-seconds`; tests in §6 (Q4 row).
   - Routes `/api/me/**` need `API_ACCESS` (R26). `/api/admin/tenants` and
     `/api/admin/platform-admins` need a signed-in user, and core checks the grant.
-  - The seeded `tenancy.reserved-slugs` contains every top-level path segment the edge serves
-    (C6, Q7).
+  - (review 2026-11-01, finding 13) `/internal/**` and `/<slug>/internal/**` answer `404`.
+  - (review 2026-11-01, finding 14) Its own top-level path segments come from its router and the
+    route registry (agent guide rule 7), never a hand-kept list. Its fixed routes are registry
+    data, so provisioning reads every segment the edge serves from the registry (C6). Its
+    route-table snapshot test asserts the router serves no top-level segment missing from that
+    set.
 
 ### Settings (spec 04 definitions, core package)
 
 | Key | Type | Default | Scope | Read by |
 |---|---|---|---|---|
-| `tenancy.reserved-slugs` | array of slug strings | `["api", "actuator", "platform", "internal", "otel", "scim", "auth", "ws"]` (today's edge list, `G/filter/TenantSlugExtractionFilter.java:57-59`) | platform | provisioning (C6); slice 10's snapshot test (Q7) |
-| `tenancy.admin-profile` | string (a core-package profile name) | `System Administrator` | platform | provisioning (C8) |
+| `tenancy.reserved-slugs` | array of slug strings | (review 2026-11-01, finding 14) `[]`: it holds only operator additions (for example brand words). The edge's own segments are never listed here (C6). | platform | provisioning (C6) |
+| `tenancy.admin-profile` | string (a core-package profile name) | `System Administrator`. (review 2026-11-01, finding 14) A value check at write refuses a name that is not a core-package profile (`400`). | platform | provisioning (C8) |
+| `edge.principal-cache.ttl-seconds` | integer 1–3600 | (review 2026-11-01, finding 4) `300` | platform | slice 10's principal cache (Q4) |
 
 The existing keys `tenancy.default-tier`, `users.locale.default` and `users.timezone.default`
 (spec 04) are used here unchanged.
@@ -352,17 +538,17 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 | C1 | Provisioning is one `PlatformTx`: create answers `201` with an `ACTIVE` tenant, or fails and writes nothing. Today the row commits as `PROVISIONING` and the seeding runs after, with errors logged and swallowed (`W/listener/TenantProvisioningHook.java:156-159`); 2 prod tenants are stuck in `PROVISIONING`. | yes: no polling for `ACTIVE`, no half-made tenant | One transaction is the simplest correct design; `apply_package` already takes a `PlatformTx` (spec 03) |
 | C2 | Platform tenant management moves to `/api/admin/tenants` and `/api/admin/platform-admins`. The `tenants` collection is `readOnly` through the generic API: `POST`, `PATCH` and `DELETE /api/tenants` answer `403` `READ_ONLY_COLLECTION` for everyone. Today's `TenantManagementScopeFilter` rebinding (`W/filter/TenantManagementScopeFilter.java:20-37`) is gone. | yes: new paths | Generic CRUD runs in the URL tenant's `TenantTx`; a cross-tenant list needs a `PlatformTx`. A distinct route keeps rule 4 by type instead of a special case in the generic path |
 | C3 | Only an `ACTIVE` tenant is routable. `SUSPENDED`, `PROVISIONING` and `DECOMMISSIONED` answer like an unknown slug (`404` `TENANT_NOT_FOUND`). Today `SUSPENDED` and `PROVISIONING` stay routable and suspension only drops limit and IP-allowlist enforcement (`W/repository/BootstrapRepository.java:24-37`), while the UI promises "Users will not be able to access this tenant's data". | yes | P1. 0 prod tenants are suspended. Today's suspension weakens security instead of stopping access |
-| C4 | Status transitions are checked (Tenant lifecycle contract); another one answers `409` `INVALID_STATUS_TRANSITION`. `PROVISIONING` is set only by the converter's import. Today any enum value is accepted. | yes | `DECOMMISSIONED` is terminal today in practice (sandboxes); the code should say so |
+| C4 | Status transitions are checked (Tenant lifecycle contract); another one answers `409` `INVALID_STATUS_TRANSITION`. `PROVISIONING` is set only by the converter's import. Today any enum value is accepted. (review 2026-11-01, finding 16) Any PATCH of a `DECOMMISSIONED` tenant, `name` and `edition` included, answers the same `409`. | yes | `DECOMMISSIONED` is terminal today in practice (sandboxes); the code should say so |
 | C5 | `slug` is immutable after create (`immutableFields`). Today the API accepts a new slug, which strands the slug-named schema (`HOOKS/TenantLifecycleHook.java` has no update check; `:79-94` names the schema by slug). | yes: `400` `immutable` | Slugs are in bookmarked URLs and in OIDC redirect URIs (contract). A rename is a later platform job if it is ever needed |
-| C6 | Create refuses a slug in the setting `tenancy.reserved-slugs`: `400`, constraint `reserved`, pointer `/data/attributes/slug`. Today nothing refuses `api` or `auth`, and such a tenant can never be reached. | yes | Reference bug; the list is data (rule 1), seeded with today's edge segments |
+| C6 | (review 2026-11-01, finding 14) Create refuses a slug equal to a top-level path segment the edge serves, or listed in the setting `tenancy.reserved-slugs`: `400`, constraint `reserved`, pointer `/data/attributes/slug`. The edge's segments come from its router and the route registry (agent guide rule 7), never a hand-kept list; the setting only adds to them (seeded `[]`). `migrate` logs a warning naming any tenant whose slug equals an edge segment, since a new edge route can land after the tenant. Today nothing refuses `api` or `auth`, and such a tenant can never be reached. | yes | Reference bug. The edge's segments are mechanism, so an operator cannot shrink them; an operator's additions are data (rule 1) |
 | C7 | The data schema is named `t_` + the 32 hex digits of the tenant id; provisioning writes the name and creates no schema (slice 07 creates it on first use). Today it is the slug, created after commit with errors logged (`HOOKS/TenantLifecycleHook.java:79-94`). | no | Spec 02 Q10; spec 07 Storage contract 1 |
 | C8 | The first admin user is made from `adminEmail` (required), `adminFirstName` and `adminLastName`. There is no `<slug>-admin` username, no `@kelta.local` placeholder email and no fixed "System" / "Administrator" names. The profile is the one named by `tenancy.admin-profile`. | yes | Rule 1; with a required email the placeholder and the later "set the admin's email" step are not needed |
 | C9 | First access to a new tenant is a claim link from kn-identity (slice 09a) for a user with no credential. In Phase 1 the link is shown to the platform admin; from Phase 2 kn-notify mails it. `POST /api/tenants/{id}/admin-invite` and the transient invite at create are not ported. | yes | P2. Invites need kn-notify (Phase 2); 0 requests to admin-invite in 30 days |
-| C10 | The platform-admin grant is a `platform_admin` row managed by platform admins, never a profile permission. `/api/me/permissions` reports it as `MANAGE_TENANTS`; a profile row named `MANAGE_TENANTS` is never shipped or imported. | yes: new API; a tenant cannot grant itself `MANAGE_TENANTS` | Spec 04 Q2, Q23: a tenant must never confer the grant on itself |
+| C10 | The platform-admin grant is a `platform_admin` row managed by platform admins, never a profile permission. `/api/me/permissions` reports it as `MANAGE_TENANTS`; a profile row named `MANAGE_TENANTS` is never shipped or imported, and `/internal/principals` never lists it (finding 15). (review 2026-11-01, finding 7) `LAST_PLATFORM_ADMIN` (`409`) refuses any write that would leave no effective grant: a revoke, a status change of a tenant whose users hold grants, and a users write that moves a grant holder out of `ACTIVE`. The count runs under one advisory lock. | yes: new API; a tenant cannot grant itself `MANAGE_TENANTS` | Spec 04 Q2, Q23: a tenant must never confer the grant on itself. Counting rows instead of effective grants lets a suspension or a deactivation lock every platform admin out |
 | C11 | The edge sees a new or changed tenant within the broadcast delay (`kn.config.tenants.>`). Today it polls `/internal/tenants/slug-map` (43,942 requests in 30 days) and a new tenant can wait 60 s. | yes: faster | Rule 3; spec 05's broadcast |
 | C12 | Users are not deleted through the API: `DELETE /api/users/{id}` answers `403`. Deactivation (`status`) is the way. | yes | 0 user deletes in today's setup audit trail since it began (2026-03-08), against 212 user updates; the UI says users are "deactivated rather than deleted" (`UI/pages/UsersPage/UsersPage.tsx:171`). A delete strands references to the user |
 | C13 | `users.email` is declared `unique` with its pattern as `validation.pattern`, so the generic validator answers a duplicate (`400` `unique`) and a bad email (`400` `pattern`, "Value does not match required pattern"). Today a duplicate is a database error and the pattern is hook code with its own message "Invalid email format". | yes: error codes and text | Data over code (rule 1); the API definition matches the table's constraint |
-| C14 | A login name resolves to at most one user. Usernames are unique per tenant ignoring case, and a username may not equal another user's email. Lookup tries the email first, then the username. Today the match is `(email = ? OR username = ?)` and the first unordered row wins (`A/service/KeltaUserDetailsService.java:51-77`). | yes | Reference bug. Prod has 3 duplicate-username pairs and 2 usernames equal to another user's email: the converter's dry-run lists them |
+| C14 | A login name resolves to at most one user. Usernames are unique per tenant ignoring case, and a username may not equal another user's email. Lookup tries the email first, then the username. Today the match is `(email = ? OR username = ?)` and the first unordered row wins (`A/service/KeltaUserDetailsService.java:51-77`). (review 2026-11-01, finding 19) The conflict is checked in both directions, ignoring case. Usernames match an ASCII `validation.pattern`, so Rust and `lower()` agree. Emails are stored lower-case (`CHECK`), and the converter lower-cases imported ones. | yes | Reference bug. Prod has 3 duplicate-username pairs and 2 usernames equal to another user's email: the converter's dry-run lists them |
 | C15 | `lastLoginAt`, `loginCount` and `mfaEnabled` are `systemMaintained`: an API value answers `400` `systemMaintained` (spec 03 R6). Today an admin can write them. | yes | Only sign-in (and later MFA enrolment) knows these facts |
 | C16 | Losing access goes through events. A user write that changes `status`, `profileId`, `userType`, `email` or `username` enqueues `kn.inval.principal.<userId>` in its transaction. The edge drops the cached principal and refuses the next request when the user is not `ACTIVE`; kn-identity ends the sessions. Today it is best-effort after-commit calls plus a `user:revoked:<tenant>:<user>` marker (`W/listener/UserSessionRevocationHook.java:23-37`). | no: same outcome, never lost | Rule 8: an event must not be lost (spec 05 C21) |
 | C17 | Phase 1 ships each profile's system-permission grants read-only (`profile-system-permissions`, X1). `/api/me/permissions` answers `{}` for `objectPermissions` and `fieldPermissions` until Phase 2. | yes: empty maps | Phase 1 enforces only system permissions; R27 keeps the client permissive |
@@ -370,6 +556,11 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 | C19 | In Phase 1 reading `users` needs `VIEW_ALL_DATA`, `MODIFY_ALL_DATA` or `MANAGE_USERS`. Today reads need the `users` collection grant or the Cerbos override permissions (`G/service/RouteConfigService.java:283-286`, `:348`); there are no object grants until Phase 2. | yes: a user admin with only `MANAGE_USERS` can list users | The user admin page is gated on `MANAGE_USERS` today |
 | C20 | Sign-in refuses users of a tenant that is not routable. Today's login query never reads the tenant's status. | yes | Follows C3 |
 | C21 | Create answers `503` `PACKAGE_NOT_CURRENT` while this pod's core package hash differs from `package_state` (during a rollout). | yes (rare) | Spec 03 Q20: only an up-to-date pod installs content |
+| C22 | (review 2026-11-01, finding 2) A service learns its caller only from the edge-signed assertion (Caller identity contract). Core never reads identity headers, and a request with no verified identity is anonymous, never internal. Today the gateway stamps identity headers that the worker trusts, and a write with no identity headers is admitted as internal (`W/listener/IdentityCollectionGuardHook.java:42`, `:138-140`). | no (internal hop) | Any pod that reaches core's port could otherwise act as any user. One signed, short-lived, audience-bound proof is the simplest sound design; the module protocol already uses ES256 assertions |
+| C23 | (review 2026-11-01, finding 1) A grant holder's account is managed only by platform admins: a write that changes its `email`, `username`, `status`, `userType` or `profileId` answers `403` `FORBIDDEN` for any other caller. Today only the system tenant's admins hold `MANAGE_TENANTS`, so a tenant admin never manages a platform admin. | yes: `403` for a tenant admin on a grant holder | Under P3 any tenant's user can hold the grant. Without this rule a tenant admin could move the holder's sign-in email to an address it controls and take over a platform admin |
+| C24 | (review 2026-11-01, finding 6) Core itself refuses a user that is missing or not `ACTIVE` (`401`) and a tenant that is not routable (`404` `TENANT_NOT_FOUND`), on every request. Today the worker trusts the gateway's checks. | no: the edge answers the same first | During the broadcast delay, or with a stale edge cache, a deactivated user or a suspended tenant would otherwise still act through core |
+| C25 | (review 2026-11-01, finding 5) `profiles` is `readOnly` in Phase 1: every API write answers `403` `READ_ONLY_COLLECTION`. Today profile writes need `MANAGE_USERS` or the collection grant (`G/service/RouteConfigService.java:347-349`). | yes: until Phase 2 | Phase 1 has no object grants, so a writable `profiles` would let any `API_ACCESS` caller delete the admin profile: `users.profileId` is set to `NULL` (tenant lockout) and no principal event is sent. ROADMAP Phase 1 says "profiles read" |
+| C26 | (review 2026-11-01, findings 9 and 21) Platform actions leave a durable trail outside the target tenant: a revoked grant keeps its row (`revoked_at`, `revoked_by`), and every grant, revoke, tenant create and tenant status change writes one `security` log line. A platform-admin write stamps `NULL` in the target tenant, with `change_source` `SYSTEM` (spec 03 C27). Today the grant is a profile permission whose changes are in the tenant's setup audit trail, and writes carry the actor's user id. | yes: `createdBy` and `updatedBy` are `null` on platform-admin writes | The platform event lasts 24 h; who granted what must outlive it. Another tenant's user id must not show in a tenant's audit columns, metadata versions or `ConfigChanged` `userId` |
 
 ## 4. Not ported
 
@@ -390,8 +581,12 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 | Suspension dropping limits and IP-allowlist enforcement | Reference bug: suspension loosened security (C3) | `W/repository/BootstrapRepository.java:29-37` |
 | Tenant delete | A later platform job (spec 02 Q11) | the client has no delete; `UI/pages/TenantsPage/TenantsPage.tsx` |
 | Setting a user to `LOCKED` or `PENDING_ACTIVATION` from a Phase 1 flow | The enum keeps both values (spec 03), but no Phase 1 code sets them; JIT and delegated admin set `PENDING_ACTIVATION` (Phase 5 and later), and lockout lives in identity's credential row | 0 prod users in either status; `W/controller/InternalBootstrapController.java:459`; `W/controller/DelegatedUserAdminController.java:163` |
+| (review 2026-11-01) Gateway-stamped identity headers (`X-User-*`) and the "no identity headers means internal" admission | Replaced by the edge-signed assertion (C22) | `W/listener/IdentityCollectionGuardHook.java:42`, `:138-140` |
 
 ## 5. Open questions
+
+(review 2026-11-01) Every product decision and design call below is accepted as recommended;
+P2, P3, Q2, Q4, Q7, Q8 and Q11 as amended here. X9–X11 are added.
 
 ### Product decisions for Craig
 
@@ -402,16 +597,33 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
   has ever been suspended, so nothing depends on today's behavior.
 - **P2. First access to a new tenant in Phase 1.** Today the admin claims the account through
   an invite mail. Phase 1 has no mail (kn-notify is Phase 2). *Recommendation:* kn-identity
-  (slice 09a) mints a claim link for a user with no credential: single use, short-lived (a
-  setting 09a names). A platform admin requests the link and hands it over. In Phase 2 kn-notify
-  mails the same link. The alternative is to have no claim path until Phase 2, which leaves
-  every tenant except the bootstrap one unusable in Phase 1, the acceptance stack included.
+  (slice 09a) mints a claim link for a user with no credential. A platform admin requests the
+  link and hands it over. In Phase 2 kn-notify mails the same link. The alternative is to have no
+  claim path until Phase 2, which leaves every tenant except the bootstrap one unusable in Phase
+  1, the acceptance stack included. (review 2026-11-01, finding 10) The link is the only way into
+  a new tenant, so 09a must meet these rules:
+  - The token has at least 128 bits from a CSPRNG. Only its hash is stored, as `Secret<T>`.
+  - It is bound to (tenant id, user id). It works only while the user is `ACTIVE` and has no
+    credential.
+  - It expires after an identity setting with an upper bound (seeded 24 h).
+  - It is revoked when it is redeemed, when a newer link is minted, and on any
+    `kn.inval.principal.<userId>`.
+  - It is never logged and never sent to a server in a URL query (fragment or POST body only).
+    The response that shows it is `Cache-Control: no-store`.
+  - Every mint and redeem writes a `security` log line (C26).
+  - In Phase 1 a platform admin mints links for any tenant's users, and a caller with
+    `MANAGE_USERS` for its own tenant's users, never for a grant holder (C23). Without the
+    second rule every user a tenant admin creates in Phase 1 waits for a platform admin.
+  - Sign-in answers an unknown login and a wrong password with the same body and timing: it
+    verifies a dummy hash when `/internal/users/lookup` answers `404`.
 - **P3. Who may be a platform admin, and what happens to today's?** *Recommendation:* any
   `ACTIVE` `INTERNAL` user of a routable tenant, granted by a platform admin or by the
-  bootstrap step. There is no special operator tenant in code (spec 02 Q9), and the last grant
-  cannot be removed. The converter does not carry today's holders over. Today 17 users in 3
-  tenants hold `MANAGE_TENANTS`, and the system tenant is not moved. The bootstrap admin grants
-  the operators again after cutover. Craig should confirm the 3 tenants are expected.
+  bootstrap step. There is no special operator tenant in code (spec 02 Q9). The converter does
+  not carry today's holders over. Today 17 users in 3 tenants hold `MANAGE_TENANTS`, and the
+  system tenant is not moved. The bootstrap admin grants the operators again after cutover.
+  Craig should confirm the 3 tenants are expected. (review 2026-11-01, findings 1 and 7) A grant
+  holder's account is managed only by platform admins (C23), and no write may leave no effective
+  grant (C10); the bootstrap grant command is the recovery.
 - **P4. May a tenant admin rename its own tenant?** Today only a platform admin can. Nothing
   shows a need. *Recommendation:* no in Phase 1. If wanted later, the platform tenant API's
   `name` write gets a second, tenant-scoped route.
@@ -427,7 +639,11 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
     without the read-only and system-maintained stages.
   - Changes to an existing tenant run in that tenant's `TenantTx`. Provisioning runs in one
     `PlatformTx` with an explicit tenant, like `apply_package`.
-  - The audit columns stamp the platform admin's user id (no FK, spec 03 Q23).
+  - (review 2026-11-01, finding 11) The actor is spec 03's `Actor::PlatformAdmin`, built from the
+    verified assertion once the grant check passed (C22).
+  - (review 2026-11-01, finding 21) A platform-admin write stamps `NULL` in the target tenant,
+    with `change_source` `SYSTEM` (spec 03 C27). The actor is recorded in the `security` log
+    line (C26).
   - Slice 08 names the entry. Spec 03 R4 and R6 already bind "API callers" only.
 - **Q3. Data schema at provisioning (spec 07 Storage contract 1).** Spec 07 settles it: the
   DDL engine creates the schema on first use (`CREATE SCHEMA IF NOT EXISTS … AUTHORIZATION
@@ -437,9 +653,19 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
   This spec's earlier draft created the schema in the provisioning transaction; it now follows 07.
 - **Q4. Principal resolution and caching.** *Recommendation:*
   - Core reads the principal per request in the request's `TenantTx` (one indexed join of
-    `platform_user`, `profile_system_permission` and the platform-admin registry), with no cache.
-  - Only the edge caches, keyed by `(tenantId, userId)`, and drops entries on the three events
-    in the internal API table.
+    `platform_user` and `profile_system_permission`), by the verified assertion's `sub` (C22),
+    with no cache. The platform-admin flag comes from the platform-admin registry. The paths
+    where the grant authorizes a write re-read `platform_admin` in a `PlatformTx`: the platform
+    tenant API and the grant-holder rule (C23).
+  - (review 2026-11-01, finding 6) Core answers `401` when the user is missing from the request's
+    `TenantTx` or not `ACTIVE`, and `404` `TENANT_NOT_FOUND` for a tenant that is not routable.
+    The edge checks first; core's checks are not optional (C24).
+  - Only the edge caches, keyed by `(tenantId, userId)`. (review 2026-11-01, finding 4) It drops
+    an entry on `kn.inval.principal.<userId>`, every entry of a tenant on
+    `kn.config.profile-system-permissions.changed.<tenantId>`, every entry on
+    `kn.config.platform-admins.changed`, and the whole cache on a `reloaded` delivery of any of
+    the three subscriptions. An entry lives at most `edge.principal-cache.ttl-seconds` (seeded
+    300), like spec 04 C11's backstop: `KN_INVAL` keeps messages only 5 minutes.
   - This keeps one invalidation path, and a deactivated user's next request is refused within
     the broadcast delay (C16).
 - **Q5. Invalidation subject.** *Recommendation:* the tenant `inval` event
@@ -450,23 +676,31 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 - **Q6. Login lookup.** *Recommendation:* C14. The converter's dry-run lists every tenant with a
   duplicate username or a username equal to another user's email. The operator fixes them
   before cutover. Kelta Next refuses new ones.
-- **Q7. One list of reserved slugs.** *Recommendation:* the setting `tenancy.reserved-slugs` is
-  the list provisioning checks. Slice 10's route-table snapshot test asserts that every top-level
-  path segment the edge serves is in the seeded default, so a new edge route cannot silently
-  collide with a tenant. An operator may add entries (for example brand words).
+- **Q7. One set of reserved slugs.** (review 2026-11-01, finding 14) *Recommendation:*
+  provisioning refuses every top-level path segment the edge serves plus
+  `tenancy.reserved-slugs`. The edge's segments come from its router and the route registry
+  (agent guide rule 7), never a hand-kept list: slice 10's fixed routes are registry data, and its
+  route-table snapshot test asserts the router serves no top-level segment missing from that
+  set. So a new edge route cannot silently collide with a new tenant, and an operator cannot
+  shrink the set. `tenancy.reserved-slugs` holds only operator additions (for example brand
+  words), seeded `[]`. `migrate` warns about an existing tenant whose slug equals an edge
+  segment.
 - **Q8. Which profile the first admin gets.** *Recommendation:* the setting
   `tenancy.admin-profile` (seeded `System Administrator`), not a name in code (rule 1). A kn-core
-  test asserts the seeded value names a core-package profile. When the named profile is missing
-  after the install, provisioning rolls back and answers `500` (a configuration error, logged
-  with the setting's key).
+  test asserts the seeded value names a core-package profile. (review 2026-11-01, finding 14) A
+  value check refuses, at write, a name that is not a core-package profile (`400`). If the
+  profile is still missing after the install (a later package dropped it), provisioning rolls
+  back and answers `500` (a configuration error, logged with the setting's key).
 - **Q9. What the edge reads.** *Recommendation:* `/internal/tenants` returns status, and the edge
   applies `TenantStatus::is_routable` from kn-sdk-rust. So core and edge share one rule and the
   edge can answer `404` for a known but suspended slug without a call to core.
 - **Q10. Reading users in Phase 1.** *Recommendation:* C19. Phase 2's object grants replace it.
 - **Q11. Security handling of this slice.** The platform-admin grant, the users permission
-  stage and `/api/me` are kn-core authz paths (agent guide rule 10). *Recommendation:* the
-  kn-core implementation PR gets CODEOWNERS review and is never auto-merged, and this spec gets
-  the reviewer bot like 09a, 09b and 10.
+  stage, the caller identity verifier and `/api/me` are kn-core and kn-sdk-rust authz paths
+  (agent guide rule 10). *Recommendation:* the kn-core and kn-sdk-rust implementation PRs get
+  CODEOWNERS review and are never auto-merged, and this spec gets the reviewer bot like 09a, 09b
+  and 10. (review 2026-11-01) Accepted: slice 06 is a security slice. Craig reviews this spec and
+  every code PR of the slice; `specs/p1/README.md` marks row 06 and lists it in its closing note.
 - **Q12. Slice order.** *Recommendation:* 06 depends on 03, 04 and 05 in `specs/p1/README.md`:
   - 04: the edition check, the default tier, the user defaults and `PrincipalScopes`.
   - 05: the outbox, `ConfigChanged` and `inval`.
@@ -474,7 +708,7 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 - **Q13. Users of a decommissioned tenant.** *Recommendation:* they stay, and cannot sign in
   (C20). 15 prod users sit in decommissioned tenants, which the converter does not move.
 
-### Mismatches with specs 02–05
+### Mismatches with specs 02–05 and the agent guide
 
 - **X1. Spec 03 Q2 (profile grants in Phase 2) against what Phase 1 needs.** Spec 03 Q2 ships
   the seven profiles in Phase 1 and their grants with `profile-system-permissions` in Phase 2.
@@ -488,13 +722,39 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
   in Phase 1 with `readOnly: true`. Its table is created by this slice's migration, and its
   records are the seven profiles' grants from spec 03 Q2's list. Phase 2 lifts `readOnly` and
   adds the editor. Spec 03 Q2 then reads "grants ship read-only in Phase 1 (spec 06 X1)".
+
+  (review 2026-11-01, finding 24) Today's `ALL_PERMISSIONS` has 28 names
+  (`W/listener/TenantProvisioningHook.java:60-71`). The core package ships rows for these 15,
+  each profile's `granted` value from today's provisioning grants:
+  `API_ACCESS`, `CUSTOMIZE_APPLICATION`, `MANAGE_APPROVALS`, `MANAGE_CONNECTED_APPS`,
+  `MANAGE_CREDENTIALS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_GROUPS`, `MANAGE_LISTVIEWS`,
+  `MANAGE_SHARING`, `MANAGE_USERS`, `MANAGE_WORKFLOWS`, `MODIFY_ALL_DATA`, `VIEW_ALL_DATA`,
+  `VIEW_CREDENTIALS`, `VIEW_SETUP`. Their owners are core crates (ROADMAP → core workspace:
+  `core-authz`, `core-flows`, `core-approvals`, `core-tenancy`'s credentials vault,
+  `core-identity-data`, `core-ui-meta`). It ships no `MANAGE_TENANTS` row (C10). The other 12
+  belong to the module that owns them (ROADMAP → Modules) and ship with it:
+
+  | Module | Permissions |
+  |---|---|
+  | `kn-analytics` | `MANAGE_REPORTS`, `VIEW_ANALYTICS` |
+  | `kn-billing` | `MANAGE_BILLING` |
+  | `kn-campaigns` | `MANAGE_CAMPAIGNS` |
+  | `kn-dataops` | `MANAGE_DATA` |
+  | `kn-environments` | `MANAGE_SANDBOXES` |
+  | `kn-external-data` | `MANAGE_API_SPECS`, `VIEW_API_SPECS` |
+  | `kn-notify` | `MANAGE_EMAIL_TEMPLATES` |
+  | `kn-support` | `MANAGE_SUPPORT_MAILBOX`, `VIEW_SUPPORT_MAILBOX` |
+  | `kn-telehealth` | `MANAGE_CHAT` |
 - **X2. Spec 03 Kernel contract: kernel declarations this slice changes.** Spec 03 keeps
   today's definitions "field for field" except where it says otherwise, and leaves endpoints and
   hooks to this slice. *Recommendation:* in its PR this slice changes the kernel declarations
   in `core-model`, and spec 03 gets a follow-up line listing them:
   - `tenants`: `readOnly: true` (C2) and `immutableFields: ["slug"]` (C5).
   - `users.email`: `unique: true` and `validation.pattern` (C13).
+  - `users.username`: `validation.pattern` `^[A-Za-z0-9._@+-]+$` (C14; review 2026-11-01,
+    finding 19).
   - `users`: `lastLoginAt`, `loginCount` and `mfaEnabled` become `systemMaintained: true` (C15).
+  - `profiles`: `readOnly: true` in Phase 1 (C25; review 2026-11-01, finding 5).
 - **X3. Spec 03 Kernel contract, `userType`.** The enum is `INTERNAL`/`PORTAL`. Prod has 6
   `SERVICE` rows (5 active) and today's `CHECK` allows `SERVICE` (`MIG/V220…:21`). There is no
   conflict in Phase 1. *Recommendation:* Phase 4 adds `SERVICE` to the stored values, and the
@@ -502,7 +762,8 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 - **X4. Spec 02 §6 R9 test map.** It names "slice 06's tenant registry" as the first repository
   tested under `predicate_only_tx`. The registry loads every tenant in a `PlatformTx`, with no
   tenant predicate to test. *Recommendation:* the first `predicate_only_tx` repositories are this
-  slice's users repository and the `/api/me` principal read (both `TenantTx`). Spec 02's line is
+  slice's users repository, the `/api/me` principal read, and (review 2026-11-01, finding 8) the
+  grantee reads of the grant list and the grant create (all `TenantTx`). Spec 02's line is
   updated to say so.
 - **X5. Spec 04 R2 and its draft.** A member's `PATCH /api/tenants/{id}` answers `403`. With C2
   the code is `READ_ONLY_COLLECTION`, and it is answered for every caller before the body is
@@ -511,73 +772,96 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
   *Recommendation:* no change to spec 04; slice 08 keeps that order.
 - **X6. Spec 04 Q26 (a profile or user delete removes its setting values first).** This is
   moot in Phase 1: spec 04 Q29 removed profile and user values, and this slice deletes no user
-  or profile (C12). *Recommendation:* no change.
+  or profile (C12, C25). *Recommendation:* no change.
 - **X7. Spec 04 Q23 and Terms.** "If slice 06 creates an operator tenant": it does not (P3). The
   grant is the platform table that Q23 recommends. `PrincipalScopes` gets its flag from the
   platform-admin registry. No mismatch.
 - **X8. Spec 05 Q4 (kn-identity writes no core table until 09a decides).** The internal API
   gives 09a sign-in and login recording with no core table write by kn-identity.
   *Recommendation:* 09a adopts it, and spec 05 Q4's open point closes there.
+- **X9. Agent guide rule 4 and spec 02 R7 (review 2026-11-01, finding 8).** Both allow a
+  cross-tenant `PlatformTx` only for platform infrastructure (`migrate`, the outbox relay). This
+  slice reads the tenant list (`tenant`, self-scoped) whole in three labelled `PlatformTx`s that
+  read no tenant table: the registry loader, the internal tenant reads and
+  `GET /api/admin/tenants`. Every other cross-tenant step loops tenants, one `TenantTx` each.
+  *Recommendation:* both texts gain "reads of the tenant list" (follow-up, §8).
+- **X10. Spec 04 Q23 (setting another tenant's protected values; review 2026-11-01, finding 22).**
+  Spec 04 Q23 says this slice's platform tenant API calls `core-settings`' write function with
+  that tenant's `TenantTx`. This slice does not offer that route. *Recommendation:* deferred to
+  Phase 2, with tenant quotas. Until then, protected tenant-scope settings work at tier and
+  platform level (spec 04 Q23). Spec 04 gets a follow-up line (§8).
+- **X11. Spec 03's `Actor` and C27 (review 2026-11-01, findings 11 and 21).** This spec uses spec
+  03's `Actor` and does not redefine it. It needs `Actor::PlatformAdmin` to stamp `NULL` with
+  `change_source` `SYSTEM`, like `Actor::Platform` (C26). *Recommendation:* if the slice 03 build
+  stamps the platform admin's user id instead, spec 03 gets this rule as a follow-up (§8).
 
 ## 6. Test map
 
 `@contract` covers only `/api/me` (R22–R26, R28). Tenant resolution (R6) is contract but its
 `@contract` test is slice 10's (`edge.tenant-resolution`); this slice adds a Kelta Next case for
 the routable rule. Every other rule is a Kelta Next test (spec 03 Q22: system-collection and
-admin APIs are not contract). Drafts: `acceptance-drafts/p1-06/`.
+admin APIs are not contract). Drafts: `acceptance-drafts/p1-06/`. (review 2026-11-01) kn-core
+tests that need a caller sign with `kn_service::assertion::testing::TestSigner` (C22).
 
 | Rule | Test | Where |
 |---|---|---|
 | R1 | `tenants.spec.ts › create trims and lower-cases the slug` | `kn-acceptance` `kn/api/` (not yet run) |
-| R2 | `tenants.spec.ts › create refuses a slug outside the pattern`, `› create refuses a duplicate slug`; `core_tenancy::provision::tests::slug_rules` | `kn-acceptance` `kn/api/`; kn-core unit |
+| R2 | `tenants.spec.ts › create refuses a slug outside the pattern`, `› create refuses a duplicate slug`; `core_tenancy::provision::tests::slug_rules`, (review 2026-11-01, finding 16) `::concurrent_duplicate_slug_is_400_unique` | `kn-acceptance` `kn/api/`; kn-core unit and integration |
 | R3 | `tenants.spec.ts › create answers an ACTIVE tenant`; `provisioning.sh › a created tenant is ACTIVE with its data schema name`, `› a created tenant has the current core package`, `› a created tenant has one admin on the admin profile` | `kn-acceptance` `kn/api/`, `kn/platform/` |
 | R4 | `provisioning.sh › a created tenant has one admin on the admin profile`; `tenants.spec.ts › the first admin can claim the tenant` (runs when 09a lands) | `kn-acceptance` `kn/platform/`, `kn/api/` |
 | R5 | `tenants.spec.ts › a platform admin lists every tenant`, `› a platform admin changes name and edition`, `› suspend and reactivate` | `kn-acceptance` `kn/api/` |
 | R6 | slice 10's `@contract` case (unknown slug is 404); `tenants.spec.ts › a decommissioned tenant is not routable` | `kn-acceptance` `api/` (slice 10); `kn/api/` |
 | R7 | spec 03's `system-collections.spec.ts › tenants lists only the caller's tenant`; spec 04's `tenant-settings.spec.ts › another tenant's row is 404` | `kn-acceptance` `kn/api/`, `kn/platform/` (drafted there) |
 | R8 | spec 04's `tenant-settings.spec.ts › anonymous tenant view has only name and slug` | `kn-acceptance` `kn/platform/` (drafted there) |
-| R9 | `tenants.spec.ts › a tenant admin cannot use the platform tenant API`; spec 04's `› member cannot write tenant settings` | `kn-acceptance` `kn/api/`, `kn/platform/` |
+| R9 | `tenants.spec.ts › a tenant admin cannot use the platform tenant API`, (review 2026-11-01, finding 13) `› a tenant admin cannot change its own tenant through the platform API`; spec 04's `› member cannot write tenant settings` | `kn-acceptance` `kn/api/`, `kn/platform/` |
 | R10 | `tenants.spec.ts › a decommissioned tenant keeps its slug` | `kn-acceptance` `kn/api/` |
 | R11 | `core_tenancy::api::tests::status_change_runs_in_the_target_tenant_tx` | kn-core integration (Postgres) |
 | R12 | `users.spec.ts › create trims and lower-cases the email`, `› an update lower-cases the email`, `› an email outside the pattern is refused` | `kn-acceptance` `kn/api/` |
 | R13 | `users.spec.ts › a duplicate email is refused, whatever its case` | `kn-acceptance` `kn/api/` |
 | R14 | `users.spec.ts › defaults fill a new user` | `kn-acceptance` `kn/api/` |
-| R15 | `users.spec.ts › a member cannot write users`; `core_identity_data::users::tests::atomic_operations_check_the_permission` | `kn-acceptance` `kn/api/`; kn-core integration |
+| R15 | `users.spec.ts › a member cannot write users`, (review 2026-11-01, finding 17) `› a member creating a user with an existing email gets 403`; `core_identity_data::users::tests::atomic_operations_check_the_permission`, (finding 11) `::permission_stage_by_actor` (`Actor::User` checked; `Actor::PlatformAdmin` and `Actor::Platform` admitted) | `kn-acceptance` `kn/api/`; kn-core integration and unit |
 | R16 | spec 03's `kn/api/validation.spec.ts` (R7 there) and `users.spec.ts › userType cannot change` | `kn-acceptance` `kn/api/` |
 | R17 | `users.spec.ts › a deactivated user's token stops working` (runs when 09a and 10 land) | `kn-acceptance` `kn/api/` |
 | R18 | `users.spec.ts › ANONYMIZED cannot be set through the API` | `kn-acceptance` `kn/api/` |
 | R19 | `core_identity_data::internal::tests::lookup_matches_email_then_username`, `::lookup_skips_inactive_and_service_users`; slice 09a's sign-in suites | kn-core integration; 09a |
-| R20 | `core_identity_data::internal::tests::record_login_sets_last_login_and_count` | kn-core integration |
+| R20 | `core_identity_data::internal::tests::record_login_sets_last_login_and_count` (and leaves `updatedAt` and `updatedBy`; review 2026-11-01, finding 18), `::record_login_is_404_for_a_missing_or_inactive_user` | kn-core integration |
 | R21 | `users.spec.ts › SERVICE cannot be created through the API`; `core_identity_data::users::tests::service_user_update_and_delete_refused` (fixture row) | `kn-acceptance` `kn/api/`; kn-core integration |
 | R22 | `me.spec.ts › identity answers the caller @contract`, `› a member's identity is its own @contract` | `kn-acceptance` `api/` `@contract` (today's Kelta first) |
 | R23 | `me.spec.ts › permissions answers the three maps @contract` | `kn-acceptance` `api/` `@contract` |
 | R24 | `core_identity_data::me::tests::no_profile_gives_empty_maps`. No black-box case: a caller with no profile holds no `API_ACCESS`, so the route check answers `403` first (R26) | kn-core unit |
-| R25 | `me.spec.ts › a tenant admin holds its admin permissions @contract`, `› a member's permissions are its profile's @contract` | `kn-acceptance` `api/` `@contract` |
-| R26 | `me.spec.ts › without a token /api/me is 401 @contract` | `kn-acceptance` `api/` `@contract` |
+| R25 | `me.spec.ts › a tenant admin holds its admin permissions @contract`, `› a member's permissions are its profile's @contract` ((review 2026-11-01, finding 12) each refused name is asserted `false`, not merely "not `true`", so a missing entry fails) | `kn-acceptance` `api/` `@contract` |
+| R26 | `me.spec.ts › without a token /api/me is 401 @contract`, (review 2026-11-01, finding 12) `› a caller without API_ACCESS gets 403 @contract` (a Minimum Access user) | `kn-acceptance` `api/` `@contract` |
 | R27 | `me.spec.ts › what /api/me says matches what the API enforces` (Kelta Next) | `kn-acceptance` `kn/api/` |
 | R28 | `me.spec.ts › a platform admin holds MANAGE_TENANTS @contract` | `kn-acceptance` `api/` `@contract` |
-| C1 | `provisioning.sh › a failed create leaves nothing` (needs `ALLOW_MUTATION`); `core_tenancy::provision::tests::failure_rolls_back_everything` | `kn-acceptance` `kn/platform/`; kn-core integration |
+| C1 | `provisioning.sh › a failed create leaves nothing` (an `adminEmail` outside the pattern); `core_tenancy::provision::tests::failure_rolls_back_everything`, (review 2026-11-01, finding 13) `::every_written_row_has_the_new_tenant_id` (every tenant table: provisioning runs with RLS bypassed) | `kn-acceptance` `kn/platform/`; kn-core integration |
 | C2 | `tenants.spec.ts › tenants is read-only through the generic API`, `› a tenant admin cannot use the platform tenant API`; router snapshot of `/api/admin/tenants` | `kn-acceptance` `kn/api/`; kn-core route-table snapshot |
-| C3 | `tenants.spec.ts › a suspended tenant is not routable` | `kn-acceptance` `kn/api/` |
-| C4 | `tenants.spec.ts › status transitions are checked`; `core_tenancy::lifecycle::tests::transition_table` | `kn-acceptance` `kn/api/`; kn-core unit |
+| C3 | `tenants.spec.ts › a suspended tenant is not routable`; (review 2026-11-01, findings 3 and 13) `core_tenancy::internal::tests::tenant_read_is_current_before_the_registry_applies` (commit a status change, call the endpoint before the local echo is applied, expect the new status), `::tenants_excludes_decommissioned` | `kn-acceptance` `kn/api/`; kn-core integration |
+| C4 | `tenants.spec.ts › status transitions are checked`, (review 2026-11-01, finding 16) `› a decommissioned tenant cannot be changed`; `core_tenancy::lifecycle::tests::transition_table` | `kn-acceptance` `kn/api/`; kn-core unit |
 | C5 | `tenants.spec.ts › the slug cannot change` | `kn-acceptance` `kn/api/` |
-| C6 | `tenants.spec.ts › create refuses a reserved slug` | `kn-acceptance` `kn/api/` |
+| C6 | `tenants.spec.ts › create refuses a reserved slug`; (review 2026-11-01, finding 14) `core_tenancy::provision::tests::reserved_segments_come_from_the_route_registry`, `::reserved_slugs_setting_only_adds`, `core_tenancy::migrate::tests::warns_about_a_tenant_on_an_edge_segment`; slice 10's route-table snapshot test (every served top-level segment is in the registry set) | `kn-acceptance` `kn/api/`; kn-core unit; kn-edge |
 | C7 | `provisioning.sh › a created tenant is ACTIVE with its data schema name` | `kn-acceptance` `kn/platform/` |
-| C8 | `provisioning.sh › a created tenant has one admin on the admin profile`; `core_tenancy::provision::tests::admin_profile_setting_names_a_package_profile` | `kn-acceptance` `kn/platform/`; kn-core unit |
+| C8 | `provisioning.sh › a created tenant has one admin on the admin profile`, (review 2026-11-01, finding 14) `› tenancy.admin-profile refuses a name that is not a core profile`; `core_tenancy::provision::tests::admin_profile_setting_names_a_package_profile` | `kn-acceptance` `kn/platform/`; kn-core unit |
 | C9 | `tenants.spec.ts › the first admin can claim the tenant` (runs when 09a lands) | `kn-acceptance` `kn/api/` |
-| C10 | `tenants.spec.ts › platform admins are granted and revoked`, `› the last platform admin cannot be removed`; `me.spec.ts › a platform admin holds MANAGE_TENANTS @contract`; `core_tenancy::grant::tests::profile_rows_never_confer_the_grant` | `kn-acceptance` `kn/api/`, `api/`; kn-core integration |
+| C10 | `tenants.spec.ts › platform admins are granted and revoked`, `› the last platform admin cannot be removed`; `me.spec.ts › a platform admin holds MANAGE_TENANTS @contract`; `core_tenancy::grant::tests::profile_rows_never_confer_the_grant`. (review 2026-11-01) Finding 13: `tenants.spec.ts › a tenant admin cannot grant itself platform admin`, `› a grant needs an ACTIVE INTERNAL user of a routable tenant`; `system-collections.spec.ts › profile-system-permissions is read-only`. Finding 7: `tenants.spec.ts › suspending the tenant of the last platform admin is refused`; `core_tenancy::grant::tests::concurrent_revokes_keep_one_effective_admin`, `::deactivating_the_last_holder_is_refused`. Finding 15: `core_identity_data::internal::tests::principal_never_lists_manage_tenants` | `kn-acceptance` `kn/api/`, `api/`; kn-core integration |
 | C11 | `tenants.spec.ts › create answers an ACTIVE tenant` (the new slug answers within `SETTLE_MS`) | `kn-acceptance` `kn/api/` |
 | C12 | `users.spec.ts › users cannot be deleted through the API` | `kn-acceptance` `kn/api/` |
 | C13 | `users.spec.ts › a duplicate email is refused, whatever its case`, `› an email outside the pattern is refused` | `kn-acceptance` `kn/api/` |
-| C14 | `users.spec.ts › a duplicate username is refused`, `› a username equal to another user's email is refused`; `core_identity_data::internal::tests::lookup_matches_email_then_username` | `kn-acceptance` `kn/api/`; kn-core integration |
+| C14 | `users.spec.ts › a duplicate username is refused`, `› a username equal to another user's email is refused`, (review 2026-11-01, finding 19) `› an email equal to another user's username is refused`, `› a username outside the pattern is refused`; `core_identity_data::internal::tests::lookup_matches_email_then_username` | `kn-acceptance` `kn/api/`; kn-core integration |
 | C15 | `users.spec.ts › login fields are system-maintained` | `kn-acceptance` `kn/api/` |
-| C16 | `core_identity_data::users::tests::status_change_enqueues_principal_inval` (in the write's transaction; none on a rolled-back write); `users.spec.ts › a deactivated user's token stops working` | kn-core integration; `kn-acceptance` `kn/api/` |
-| C17 | `me.spec.ts › Phase 1 object and field permissions are empty` (`KN_PHASE` 1 only); `provisioning.sh › profile grants are installed read-only` | `kn-acceptance` `kn/api/`, `kn/platform/` |
+| C16 | `core_identity_data::users::tests::each_listed_field_enqueues_principal_inval` ((review 2026-11-01, finding 13) `status`, `profileId`, `email`, `username`, and `userType` through a trusted write; in the write's transaction; none on a rolled-back write); `users.spec.ts › a deactivated user's token stops working` | kn-core integration; `kn-acceptance` `kn/api/` |
+| C17 | `me.spec.ts › Phase 1 object and field permissions are empty` (`KN_PHASE` 1 only); `provisioning.sh › profile grants are installed read-only`; `system-collections.spec.ts › profile-system-permissions is read-only` | `kn-acceptance` `kn/api/`, `kn/platform/` |
 | C18 | `core_identity_data::me::tests::reads_the_principal_per_request` (a profile change shows on the next call with no event) | kn-core integration |
 | C19 | `users.spec.ts › a member cannot write users` (and cannot read them) | `kn-acceptance` `kn/api/` |
 | C20 | `core_identity_data::internal::tests::lookup_refuses_users_of_a_suspended_tenant` | kn-core integration |
 | C21 | `core_tenancy::provision::tests::refuses_while_the_package_is_behind` | kn-core integration |
-| X4 | every users and `/api/me` repository test under `predicate_only_tx` (by-id read and update of tenant B's user return nothing) | kn-core integration |
+| C22 | (review 2026-11-01, finding 2) `kn_service::assertion::tests::missing_assertion_is_401`, `::wrong_aud_is_401`, `::wrong_iss_is_401`, `::expired_is_401` (past `exp` plus 5 s), `::skew_within_5s_is_accepted`, `::lifetime_over_60s_is_401`, `::bad_signature_is_401`, `::unknown_kid_is_401`, `::rotated_key_is_accepted_while_listed` (and refused once removed); `core_api::identity::tests::tid_other_than_the_url_tenant_is_401`, `::forged_identity_headers_without_assertion_are_401`, `::public_route_takes_a_tid_only_assertion`, `::health_needs_no_assertion`, `::actor_comes_only_from_the_assertion`; `caller-identity.spec.ts › client identity headers are ignored`; slice 10's `the edge strips client identity headers` | kn-sdk-rust unit; kn-core integration; `kn-acceptance` `kn/api/`; kn-edge |
+| C23 | (review 2026-11-01, finding 1) `users.spec.ts › a tenant admin cannot change a platform admin's email or status`; `core_identity_data::users::tests::grant_holder_is_managed_by_platform_admins` (each listed field; `Actor::User` without the grant refused, with it admitted; a revoked grant no longer protects), `::grant_and_holder_write_are_ordered_by_the_row_lock` | `kn-acceptance` `kn/api/`; kn-core unit and integration |
+| C24 | (review 2026-11-01, findings 6 and 13) `core_identity_data::me::tests::inactive_user_is_401`, `::unknown_user_is_401`; `core_api::identity::tests::suspended_tenant_is_404_in_core`; `core_identity_data::internal::tests::principal_is_404_for_a_suspended_tenant` | kn-core integration |
+| C25 | (review 2026-11-01, finding 5) `system-collections.spec.ts › profiles is read-only in Phase 1` | `kn-acceptance` `kn/api/` |
+| C26 | (review 2026-11-01, findings 9 and 21) `core_tenancy::grant::tests::revoke_keeps_the_row`; `core_tenancy::api::tests::platform_actions_write_a_security_log_line`, `::platform_admin_write_stamps_null_in_the_target_tenant`; `provisioning.sh › provisioning stamps no actor in the new tenant` | kn-core integration; `kn-acceptance` `kn/platform/` |
+| Q4 | (review 2026-11-01, finding 4) slice 10's `principal_cache::tests::reloaded_drops_everything`, `::profile_permissions_change_drops_the_tenant`, `::platform_admins_change_drops_everything`, `::entries_expire_after_the_ttl` | kn-edge unit |
+| Internal API | (review 2026-11-01, finding 13) `core_api::internal::tests::missing_or_wrong_internal_token_is_401`; `caller-identity.spec.ts › the edge never routes the internal API` (`/internal/**` and `/<slug>/internal/**` answer `404`) | kn-core integration; `kn-acceptance` `kn/api/` |
+| X4 | every users and `/api/me` repository test under `predicate_only_tx` (by-id read and update of tenant B's user return nothing); (review 2026-11-01, finding 8) `core_tenancy::grant::tests::grantee_reads_are_tenant_bound` under `predicate_only_tx` | kn-core integration |
 
 ## 7. Contracts touched
 
@@ -591,9 +875,16 @@ kn-protocol:
   `/api/admin/platform-admins`, `/api/admin/platform-admins/{id}`.
 - `openapi/internal/tenancy.yaml` (new): `/internal/tenants`, `/internal/tenants/{id}`,
   `/internal/principals/{tenantId}/{userId}`, `/internal/users/lookup`,
-  `/internal/users/{userId}/logins`. Generated Rust types are used by kn-edge and kn-identity.
+  `/internal/users/{userId}/logins` (body `{tenantId}`, review 2026-11-01). Generated Rust types
+  are used by kn-edge and kn-identity. (review 2026-11-01, finding 20) Each route names its
+  callers.
+- (review 2026-11-01, finding 2) `schemas/internal/kn-assertion.v1.json` (new): the
+  `Kn-Assertion` header and its claims (`iss`, `aud`, `iat`, `exp`, `tid`, `sub`, `amr`), the
+  ES256 algorithm and the `kid` rule. kn-edge signs to it and `kn-service` verifies against it
+  (rule 9).
 - `openapi/core/system-collections.yaml` (slice 03's generated file): `tenants` read-only,
-  `users` without `DELETE`, `profile-system-permissions` read-only.
+  `users` without `DELETE`, `profile-system-permissions` read-only, (review 2026-11-01)
+  `profiles` read-only in Phase 1.
 - Events (slice 03's `config-changed.v1` and spec 05's `cache-invalidated.v1`; no new schema):
   - `kn.config.tenants.changed.<tenantId>`;
   - `kn.config.profile-system-permissions.changed.<tenantId>`;
@@ -606,17 +897,29 @@ kn-protocol:
     `LAST_PLATFORM_ADMIN` (409);
   - new constraint code `reserved`;
   - kept code `USER_ANONYMIZED` (409).
-- Core package: setting definitions `tenancy.reserved-slugs` and `tenancy.admin-profile`; the
-  `profile-system-permissions` collection and its records (X1).
-- kn-sdk-rust: `TenantStatus` with `is_routable` (shared by core and edge, Q9).
+- Core package: setting definitions `tenancy.reserved-slugs`, `tenancy.admin-profile` and
+  (review 2026-11-01) `edge.principal-cache.ttl-seconds`; the `profile-system-permissions`
+  collection and its records (X1); the platform resource declaration `platform-admins`
+  (`platform_admin`, finding 15).
+- kn-sdk-rust:
+  - `TenantStatus` with `is_routable` (shared by core and edge, Q9).
+  - (review 2026-11-01, finding 2) `kn-service`: the assertion verifier
+    (`kn_service::assertion`) and its test signer (`kn_service::assertion::testing::TestSigner`).
+  - `kn-config`: the bootstrap value `KN_ASSERTION_PUBLIC_KEYS`.
 
 ## 8. Docs to update
 
 - kn-core:
-  - `docs/schema.md`: `platform_admin`, `profile_system_permission`, the `tenant` slug `CHECK`,
-    the `platform_user` indexes.
-  - `CLAUDE.md`: the `core-tenancy` and `core-identity-data` crates and the internal API.
-  - `.claude/docs/tenancy.md` (new): provisioning, statuses, the platform-admin grant.
+  - `docs/schema.md`: `platform_admin` (with `revoked_at`, `revoked_by`),
+    `profile_system_permission`, the `tenant` slug `CHECK`, the `platform_user` indexes and the
+    email `CHECK`.
+  - `CLAUDE.md`: the `core-tenancy` and `core-identity-data` crates, the internal API, and how
+    core builds its caller from the assertion.
+  - `.claude/docs/tenancy.md` (new): provisioning, statuses, the platform-admin grant,
+    effective grants and `LAST_PLATFORM_ADMIN`, the `security` log line.
+- kn-sdk-rust (review 2026-11-01):
+  - `CLAUDE.md` / README: `kn_service::assertion` (verifier, test signer, key rotation) and the
+    `KN_ASSERTION_PUBLIC_KEYS` row of `kn-config`.
 - `inventory/features.yaml`:
   - `core.tenancy.tenants`: owns `/api/admin/tenants` and `/api/admin/platform-admins` instead of
     `endpoint:worker:POST /api/tenants/{id}/admin-invite` (C9, moved to 09a's claim link); tests
@@ -627,11 +930,19 @@ kn-protocol:
 
   Each row turns green when its `@contract` tests pass on both stacks and its Kelta Next tests
   pass on Kelta Next.
-- `specs/p1/README.md`: row 06 depends on 03, 04, 05 (Q12); status.
+- `specs/p1/README.md`: (review 2026-11-01, done in the review PR) row 06 depends on 03, 04, 05
+  (Q12), is marked "(security)", lists kn-sdk-rust and kn-protocol, and is in the closing note's
+  list of security slices; status.
 - Follow-ups for their owners, not edited here:
-  - spec 03 Q2 and Kernel contract (X1, X2);
-  - spec 02's §6 R9 line (X4);
-  - spec 05 Q4 when 09a adopts the internal API (X8).
+  - spec 03 Q2 and Kernel contract (X1, X2), and the `Actor::PlatformAdmin` stamp (X11);
+  - spec 02's §6 R9 line (X4), and spec 02 R7 with agent guide rule 4: "reads of the tenant
+    list" (X9);
+  - spec 05 Q4 when 09a adopts the internal API (X8);
+  - (review 2026-11-01) spec 01's bootstrap table gains a `KN_ASSERTION_PUBLIC_KEYS` row (one or
+    more PEM P-256 public keys; required; read by `kn-service`) when slice 06 is built;
+  - (review 2026-11-01, finding 22) spec 04 Q23: setting another tenant's protected values is
+    deferred to Phase 2, with tenant quotas (X10);
+  - (review 2026-11-01, finding 20) spec 04 Q6: per-caller internal credentials in Phase 4.
 - kn-acceptance:
   - `api/README.md`'s `@contract` table gains the `/api/me` rows.
   - `api/support/tenants.ts` `provisionTenant` gets a Kelta Next branch: `POST
