@@ -6,7 +6,11 @@
 > comment 6555568220, accepted 2026-11-01): claim-link rules, grant-holder protection, no user
 > enumeration, the edge's assertion, and identity's calls into core. Where the decisions as
 > relayed to this extractor differ from spec 06 as merged (#37), this spec follows spec 06 and
-> says so (X3).
+> says so (X3). (spec 10 review 2026-11-01) Amended by spec 10's review (kn-dev#41): the access
+> token's audience and `client_id` (C34), the lifetime bound the edge enforces, the claim-link
+> redeem check for a new grant holder, the reserved issuer segment, and `GET /internal/jwks` on
+> an internal listener, which slice 09a's build adds. Each change is marked "(spec 10 review
+> 2026-11-01)".
 > **Repos:** kn-identity (the provider, and the logic of `kn bootstrap` and
 > `kn identity-client-secret`; review 2026-11-01, finding 9); kn-core (the internal-API changes
 > of X1); kn-protocol; kn-dev (the wiring of those two subcommands, the dev and test stacks, the
@@ -101,8 +105,13 @@ signer. `specs/p1/README.md` lists 06, 04, 05 (X11).
    assertion. kn-identity's router serves `/{slug}/…`.
 2. The issuer base may be its own origin (today's shape, for example `https://auth.example.com`)
    or a path on the app origin (`https://example.com/auth`). (review 2026-11-01, finding 22)
-   The base's first path segment is an edge segment in the route registry (slice 10 handoff),
-   so spec 06 C6 refuses it as a slug; `tenancy.reserved-slugs` stays `[]`. (review 2026-11-01,
+   The base's first path segment is an edge segment (slice 10 handoff). (spec 10 review
+   2026-11-01, its finding 20 and X16; replaces "so spec 06 C6 refuses it as a slug;
+   `tenancy.reserved-slugs` stays `[]`", which was stale) Core reads the reserved segments from
+   the route registry, but the issuer base is a bootstrap value core does not read yet (spec 10
+   Q7). Until it does, an operator whose issuer base has a path adds its first segment to
+   `tenancy.reserved-slugs`, and the edge logs an error at startup when a routable tenant's slug
+   equals it. (review 2026-11-01,
    finding 23) **Production uses a separate origin for the issuer base.** On the app origin the
    provider shares an origin with the shell and, from Phase 4, with module components: any
    script there could drive it with the user's cookie, read its pages and redeem codes with its
@@ -127,7 +136,10 @@ signer. `specs/p1/README.md` lists 06, 04, 05 (X11).
    from core.
 5. **Internal routes** (`/internal/…`) are never forwarded by the edge (spec 06 finding 13).
    (review 2026-11-01, finding 22) kn-identity serves none in 09a. How the edge reads the
-   public key set (the public JWKS, or an internal route) is slice 10's decision.
+   public key set (the public JWKS, or an internal route) is slice 10's decision. (spec 10
+   review 2026-11-01, its X8) Decided: kn-identity serves one internal route,
+   `GET /internal/jwks`, on a second listener (`KN_IDENTITY_INTERNAL_PORT`) that only the edge
+   reaches, with `KN_INTERNAL_TOKEN` (Internal calls). Slice 09a's build adds it (§8).
 6. kn-identity calls core only on routes spec 06 defines and names it as a caller of:
    `/internal/tenants` and `/internal/tenants/{id}` (its registry), `/internal/principals/
    {tenantId}/{userId}` (mint authorization, the redeem check, spec 06 Q5, and (review
@@ -298,7 +310,10 @@ failure or timeout answers `503` `{"error":"temporarily_unavailable"}`; it never
 **Tokens.** Both are compact JWS, RS256. (review 2026-11-01, finding 1; Q12 as amended) The
 access token's header is `{"kid","alg","typ":"at+jwt"}` (RFC 9068 §2.1, header only); the ID
 token's is `{"kid","alg"}` with no `typ` (spike e §3.1). The two tokens share the key, `iss` and
-`aud`, so the header is what keeps an ID token from being used as a bearer token.
+`aud`, so the header is what keeps an ID token from being used as a bearer token. (spec 10
+review 2026-11-01, its finding 12; C34) They no longer share `aud`: the access token's `aud` is
+the resource it is for, and it names its client in `client_id` (RFC 9068 §2.2, §3). An ID token
+now fails both the header check and the edge's audience check.
 
 **Bearer verification** (review 2026-11-01, finding 1). Every verifier of a kn-identity bearer
 token (userinfo here, the edge in slice 10, kn-core if it ever verifies one) requires all of:
@@ -311,7 +326,8 @@ refresh JWT).
 |---|---|---|
 | `iss` | `I` | `I` |
 | `sub` | the user's UUID (C3, P2) | same |
-| `aud` | `[client_id]` | `[client_id]` |
+| `aud` | (spec 10 review 2026-11-01, C34) `["I/api"]`, the tenant API's resource identifier, when the client has `apiAccess`; else `["I/userinfo"]` | `[client_id]` |
+| `client_id` | (spec 10 review 2026-11-01, C34) the client's id | — (`azp` and `aud` name it) |
 | `azp`, `auth_time`, `nonce` (when sent), `at_hash` | — | yes |
 | `sid` | — | the session's public id (a UUIDv7 stored in the session, never the cookie value; C24) |
 | `acr` | — | `password`, when `acr_values` or the `claims` parameter asks |
@@ -320,10 +336,15 @@ refresh JWT).
 | `email`, `preferred_username` (= email), `tenant_id`, `profile_id`, `profile_name`, `user_type`, `auth_method` (`internal`) | always (R16) | — |
 | `email`, `name`, `preferred_username`, `tenant_id`, `profile_id`, `user_type`, `profile_name` | — | the scope's standard claims, plus the client's `idTokenClaims` list (C12); the SPA client lists these 7 |
 
-No access token is issued without a tenant (R16). Lifetimes come from the client (C15).
+No access token is issued without a tenant (R16). Lifetimes come from the client (C15). (spec 10
+review 2026-11-01, its finding 8) An access token's `exp` − `iat` is at most 86400 s: the edge
+refuses a longer-lived token (spec 10 check 8a), and spec 09b sizes the revocation bucket on
+that bound.
 
 **Userinfo.** The bearer token must pass bearer verification (above) with `iss` = `I`
-(another tenant's token is refused) and must not be revoked (C13). kn-identity then calls
+(another tenant's token is refused) and must not be revoked (C13). (spec 10 review 2026-11-01)
+Userinfo does not check `aud`: every access token of the issuer, `I/api` or `I/userinfo`,
+reaches it. kn-identity then calls
 `POST /internal/users/lookup {tenantId, login: <token email>}`; a `404` or a different `userId`
 than `sub` → `401` with `WWW-Authenticate: Bearer error="invalid_token"` (C14). The answer is
 `sub` plus the scope's claims from the lookup: `email` for `email`; `name` (display name) and
@@ -345,7 +366,9 @@ answers `503`; it never answers a token it could not check.
   `Secret<T>`.
 - All tenants share the key set in Phase 1. Every tenant's `I/oauth2/jwks` serves the same
   public set. (review 2026-11-01, finding 22) There is no `GET /internal/jwks` in 09a; slice 10
-  decides how the edge reads the set.
+  decides how the edge reads the set. (spec 10 review 2026-11-01, its X8) Slice 10 decided:
+  `GET /internal/jwks` on the internal listener answers the same public set as `I/oauth2/jwks`
+  (public members only), and slice 09a's build adds it (Internal calls, §8).
 - Rotation (each step a restart, documented in kn-identity `docs/keys.md`): add the new key as
   public-only and wait at least the JWKS cache age plus the edge's key refresh; make it the
   private key and keep the old one public-only; remove the old one after the longest token
@@ -501,7 +524,12 @@ The review's decision 1 and 2, as rules:
   admin for a grant holder. The target must be an `ACTIVE` `INTERNAL` user of a routable tenant.
 - **Grant holders.** No credential flow (claim link now; reset, invite and federation link
   later) runs for a grant holder unless a platform admin or that user starts it. `kn bootstrap`
-  is an operator action at platform level and counts as a platform admin.
+  is an operator action at platform level and counts as a platform admin. (spec 10 review
+  2026-11-01) The rule holds at redeem too: a link records whether a platform admin (or
+  `kn bootstrap`) minted it, and a link to a user who became a grant holder after a
+  non-platform-admin minted it is refused at redeem (claim page, step 3). A grant emits
+  `kn.config.platform-admins.changed`, not `kn.inval.principal.<userId>` (spec 06), so the
+  event handler does not revoke such a link.
 
 **Mint route (kn-identity):** `POST I/claim-links`, the one kn-identity route the edge
 authenticates (Topology 4). A platform admin signed in to any tenant mints for another tenant
@@ -525,7 +553,8 @@ and answers use the JSON:API document and error envelope of the admin APIs.
 
 kn-identity reads both principals (caller and target) from core, then, in one `TenantTx` of the
 target's tenant: checks that no credential exists, revokes the user's open links (reason
-`superseded`), inserts the new one with the target's email as `login`, commits, logs. The `url`
+`superseded`), inserts the new one with the target's email as `login` (and, spec 10 review
+2026-11-01, `minted_by_platform_admin` from the caller's principal), commits, logs. The `url`
 is under the target tenant's issuer.
 
 **Claim page (kn-identity):** `GET I/claim` answers the static form (title "Set your password",
@@ -540,7 +569,10 @@ page loads, today's reset-page names). `POST I/claim`, sent only when the user s
    field; the link stays open.
 3. Read the user's principal (`/internal/principals/{tenantId}/{userId}`); `404`, not
    `ACTIVE`, not `INTERNAL` or another email than the stored one → revoke the link (reason
-   `user-changed`) and answer the "Link expired" page.
+   `user-changed`) and answer the "Link expired" page. (spec 10 review 2026-11-01) So does a
+   principal with `platformAdmin` `true` when the link's `minted_by_platform_admin` is `false`
+   (reason `grant-holder`): the user became a grant holder after a tenant admin minted the
+   link, and only a platform admin may start a grant holder's credential flow.
 4. In one `TenantTx`: lock the link row, re-check it is open, insert the argon2id credential
    (`UNIQUE (tenant_id, user_id)` refuses a second), mark the link redeemed, commit.
 5. `200` "Your password is set. Sign in with it." with a "Continue to sign in" link to
@@ -632,7 +664,8 @@ not on a loopback host.
 | `redirectRule`, `redirectUris` | the rule (table above) and its URIs |
 | `scopes` | allowed scopes |
 | `requirePkce` | (review 2026-11-01, finding 20) defaults to `true` for every client; must be `true` for a public client; a confidential client may set `false` (spike e decision 4) |
-| `accessTokenTtlSeconds`, `idTokenTtlSeconds` | lifetimes; (review 2026-11-01, finding 7) each 60–86400, so every token and the code bucket's `max_age` are bounded |
+| `accessTokenTtlSeconds`, `idTokenTtlSeconds` | lifetimes; (review 2026-11-01, finding 7) each 60–86400, so every token and the code bucket's `max_age` are bounded. (spec 10 review 2026-11-01, its finding 8) 86400 is the upper bound of `accessTokenTtlSeconds` and may not be raised: the edge refuses an access token whose `exp` − `iat` exceeds it (spec 10 check 8a), and the revocation bucket's `max_age` (86520 s, spec 09b) is sized on it |
+| `apiAccess` | (spec 10 review 2026-11-01, its finding 12; C34) boolean, default `false`: the client's access tokens get `aud` `I/api` and reach the tenant API through the edge. A client without it gets `aud` `I/userinfo`, which the edge refuses |
 | `idTokenClaims` | extra ID-token claims beyond the scope's (C12) |
 
 Seeded default: today's two system clients with today's ids
@@ -642,6 +675,9 @@ required, no consent:
 - the platform SPA: `origin-tenant-callback` on `["http://localhost:5173/auth/callback"]`
   (today's default UI base), access 3600 s, ID token 1800 s, `idTokenClaims` = today's 7;
 - the CLI: `loopback-tenant-callback`, access 900 s, ID token 1800 s, no extra claims.
+
+(spec 10 review 2026-11-01) Both seeded clients have `apiAccess` `true`: they call the API
+today.
 
 Refresh lifetimes join in 09b. A secret for a confidential client is set only with
 `kn identity-client-secret <clientId> --out <path>`, which needs only the `DATABASE_*` values
@@ -671,7 +707,7 @@ business data). Its migrations run in `kn migrate` after core's, with history ta
 | Table | Kind | Columns |
 |---|---|---|
 | `identity.password_credential` | tenant | `id`, `tenant_id`, `user_id`, `password_hash text NOT NULL CHECK (password_hash <> '')` (read as `Secret<String>`), `failed_attempts integer NOT NULL DEFAULT 0`, `locked_until timestamptz`, `password_set_at timestamptz NOT NULL`, (review 2026-11-01, finding 17) `force_change boolean NOT NULL DEFAULT false` (set by `kn bootstrap`'s password; 09b enforces it), `created_at`, `updated_at`; `UNIQUE (tenant_id, user_id)`; `FOREIGN KEY (tenant_id, user_id) REFERENCES platform_user (tenant_id, id) ON DELETE RESTRICT` |
-| `identity.claim_link` | tenant | `id`, `tenant_id`, `user_id`, `token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32)` (`Secret`), `login text NOT NULL`, `expires_at`, `created_by_tenant_id uuid`, `created_by_user_id uuid` (no FK, null for `kn bootstrap`), `redeemed_at`, `revoked_at`, `revoke_reason text`, `created_at`, `updated_at`; one open link per user: `UNIQUE (tenant_id, user_id) WHERE redeemed_at IS NULL AND revoked_at IS NULL`; same FK as above |
+| `identity.claim_link` | tenant | `id`, `tenant_id`, `user_id`, `token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32)` (`Secret`), `login text NOT NULL`, `expires_at`, `created_by_tenant_id uuid`, `created_by_user_id uuid` (no FK, null for `kn bootstrap`), (spec 10 review 2026-11-01) `minted_by_platform_admin boolean NOT NULL` (true for a platform admin and for `kn bootstrap`), `redeemed_at`, `revoked_at`, `revoke_reason text`, `created_at`, `updated_at`; one open link per user: `UNIQUE (tenant_id, user_id) WHERE redeemed_at IS NULL AND revoked_at IS NULL`; same FK as above |
 | `identity.client_secret` | platform | `id`, `client_id text NOT NULL UNIQUE`, (review 2026-11-01, finding 6) `secret_hash bytea NOT NULL CHECK (octet_length(secret_hash) = 32)` (the HMAC-SHA-256, read as `Secret<[u8; 32]>`), `created_at`, `updated_at` |
 
 NATS KV buckets (NATS ≥ 2.11, `allow_msg_ttl`, history 1, file storage, replicas 3 in
@@ -722,7 +758,9 @@ are written directly and not through the outbox (X8).
 Every call carries `KN_INTERNAL_TOKEN` (spec 04 Q6), compared in constant time by the callee
 (spike g §4 item 7); per-caller credentials are Phase 4 (spec 06, X3). Every route below is
 spec 06's or spec 04's and names kn-identity as a caller there. (review 2026-11-01, finding 22)
-kn-identity serves no internal route in 09a; the draft's `GET /internal/jwks` is gone.
+kn-identity serves no internal route in 09a; the draft's `GET /internal/jwks` is gone. (spec 10
+review 2026-11-01, its X8) It is back: slice 10 reads the key set from it, and slice 09a's
+build adds it (last row).
 
 | From → to | Call | For | Timeout |
 |---|---|---|---|
@@ -731,9 +769,12 @@ kn-identity serves no internal route in 09a; the draft's `GET /internal/jwks` is
 | kn-identity → core | `POST /internal/users/lookup` `{tenantId, login}` | sign-in, userinfo | same |
 | kn-identity → core | `POST /internal/users/{userId}/logins` `{tenantId}`; core stamps the time | sign-in success | same |
 | kn-identity → core | `GET /internal/settings/layers` (spec 04 C21) | its settings | the kn-settings client's |
+| (spec 10 review 2026-11-01) kn-edge → kn-identity | `GET /internal/jwks` on the internal listener (`KN_IDENTITY_INTERNAL_PORT`), `KN_INTERNAL_TOKEN` compared in constant time; answers the public set of Keys, `Cache-Control: no-store` | the edge's key cache (spec 10 Keys) | the edge's |
 
 (review 2026-11-01, finding 22) No service calls kn-identity's internal API in 09a: it has none
-(Topology 5).
+(Topology 5). (spec 10 review 2026-11-01) Superseded: the edge calls `GET /internal/jwks`. The
+internal listener serves only `/internal/**`, and the public listener serves no `/internal/**`
+route, so the edge's refusal to route `/internal/**` (Topology 5) is not the only guard.
 
 The tenant registry mutates only in its `kn.config.tenants.>` handler (rule 3); a `reloaded`
 delivery reloads it from `/internal/tenants`. Until the first load succeeds, kn-identity is not
@@ -812,6 +853,7 @@ password and lockout bounds are chosen so that no allowed value fails ASVS 5.0 L
 | `KN_CORE_URL` | kn-identity `serve` | yes in split; wired by `main()` in the all-in-one binary | core's internal address (spec 04 Q6) |
 | `KN_INTERNAL_TOKEN` | kn-identity `serve` | yes (spec 04 Q6) | the shared internal secret. Secret. |
 | `KN_ASSERTION_PUBLIC_KEYS` | kn-identity `serve` | yes (spec 06 Caller identity contract) | the edge's public keys, a list for rotation |
+| `KN_IDENTITY_INTERNAL_PORT` | kn-identity `serve` | yes in split; the all-in-one binary wires the internal router in `main()` (spec 01 Q10) | (spec 10 review 2026-11-01, its X8) the internal listener's port; `GET /internal/jwks` only. Must differ from the public port |
 | `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` | kn-identity `serve` | no, default `false` | `true` or `false` |
 | `KN_BOOTSTRAP_TENANT_SLUG`, `KN_BOOTSTRAP_TENANT_NAME`, `KN_BOOTSTRAP_ADMIN_EMAIL` | `kn bootstrap` | yes | slug grammar of spec 06; a valid email |
 | `KELTA_BOOTSTRAP_ADMIN_PASSWORD` | `kn bootstrap` | no | Secret. Read once. |
@@ -894,6 +936,9 @@ sends it on every `https` response, kn-identity's included.
     declares, not a hand-kept list (rule 7).
   - (review 2026-11-01, finding 22) The issuer base's first path segment (when the base has a
     path) is an edge segment in the route registry, so spec 06 C6 refuses it as a slug.
+    (spec 10 review 2026-11-01, its finding 20) Corrected: core does not read the issuer base
+    yet (spec 10 Q7), so until it does an operator adds that segment to
+    `tenancy.reserved-slugs` (Topology 2).
   - (review 2026-11-01, finding 21) Route RFC 8414's path-inserted metadata URL,
     `{origin}/.well-known/oauth-authorization-server{base path}/{slug}`, to kn-identity's
     `/{slug}/.well-known/oauth-authorization-server`, after resolving the slug like any other
@@ -902,7 +947,11 @@ sends it on every `https` response, kn-identity's included.
     (review 2026-11-01, finding 22: 09a has no `GET /internal/jwks`). Spec 10's draft (kn-dev#41,
     its X8) chooses `GET /internal/jwks` on an internal listener; if its review keeps that, the
     route, its contract in kn-protocol and the second listener (X12) are slice 10's work in
-    kn-identity, behind kn-identity's CODEOWNERS. (review 2026-11-01,
+    kn-identity, behind kn-identity's CODEOWNERS. (spec 10 review 2026-11-01) Its review kept
+    it and moved the work here: slice 09a's build adds the route, its contract
+    (`kn-protocol/openapi/identity/internal.yaml`) and the listener on
+    `KN_IDENTITY_INTERNAL_PORT` (§8). The edge also requires the access token's `aud` to contain
+    `I/api` (C34) and its `exp` − `iat` to be at most 86400 s. (review 2026-11-01,
     finding 1) Bearer verification as 09a defines it: header `typ` = `at+jwt`, `alg` = `RS256`,
     a known `kid`, no `crit`; so an ID token, `alg: none` and `HS*` are refused. Then
     `iss` must equal `{issuer base}/{slug}` of the request's tenant, and `tenant_id` the
@@ -990,12 +1039,13 @@ sends it on every `https` response, kn-identity's included.
 | C25 | kn-identity's HTML pages send a strict CSP, `frame-ancestors 'none'`, `no-store` and `no-referrer`. (review 2026-11-01, finding 5) `base-uri 'none'`; the sign-in page's `form-action` names its own origin and the pending request's redirect origin, so the post-sign-in redirect works in Chromium. HSTS is the edge's (finding 10). | yes (headers) | ASVS 5.0 V3 (review 2026-11-01, finding 10); clickjacking on the sign-in form |
 | C26 | The sign-in page text comes from a seeded template (data) rendered at runtime; its defaults are today's markup and text. | no | Rule 1; per-tenant theming later (Q10) |
 | C27 | `GET I/login` with no pending request answers the "Sign-in error" page (`400`). Today `/login?tenant=…` shows a form whose success lands on kelta-auth's own root. | yes | A sign-in with no client has nowhere to go |
-| C28 | (review 2026-11-01, finding 1) The access token's header carries `typ: at+jwt` (RFC 9068 §2.1), and every bearer verifier requires it with `RS256` and a known `kid`: an ID token, `alg: none` and `HS*` are refused as bearer tokens. Today no token has a `typ`, and the gateway accepts an ID token as a bearer token (`G/auth/DynamicReactiveJwtDecoder.java:155-171`). | yes: the access token's header | Both tokens share key, `iss` and `aud`; an ID token travels less carefully (the SPA keeps it, end-session receives it in a query) |
+| C28 | (review 2026-11-01, finding 1) The access token's header carries `typ: at+jwt` (RFC 9068 §2.1), and every bearer verifier requires it with `RS256` and a known `kid`: an ID token, `alg: none` and `HS*` are refused as bearer tokens. Today no token has a `typ`, and the gateway accepts an ID token as a bearer token (`G/auth/DynamicReactiveJwtDecoder.java:155-171`). | yes: the access token's header | Both tokens share key, `iss` and `aud` ((spec 10 review 2026-11-01) `aud` no longer, C34); an ID token travels less carefully (the SPA keeps it, end-session receives it in a query) |
 | C29 | (review 2026-11-01, finding 21) The metadata document is also served at RFC 8414's path-inserted URL, `{origin}/.well-known/oauth-authorization-server{issuer path}`. Today only the appended form exists (one issuer with no path, where both are the same URL). | yes: a new URL | With a path in the issuer, OAuth-only clients request the inserted form |
 | C30 | (review 2026-11-01, findings 10 and 13; Q18) The session cookie is `__Host-<cookie-name>-<tenant id>` with `Path=/` (one per tenant), `SameSite=Lax` by default, and `Secure` from the issuer base's scheme; `identity.session.cookie-secure` is gone. Today one `kelta_auth_session` cookie with `SameSite=None` (`AY:110-123`), which only SAML's cross-site POST needs. | yes: cookie name and attributes | ASVS 5.0 cookie rules (`__Host-`); `Lax` adds a CSRF defense next to C5's binding |
 | C31 | (review 2026-11-01, finding 21) `identity.session.max-age-seconds` is an absolute lifetime. Today's 8 h `authenticated-timeout` is an idle timeout (`AY:108-110`); 09b adds the idle timeout. | yes: a session ends 8 h after sign-in even when in use | 09a creates and reads sessions only (Q13) |
 | C32 | (review 2026-11-01, findings 10 and 22) New-password rules: minimum length 15 (today 8), maximum 128; the dictionary check matches the whole value against a bundled list of at least 10,000 common passwords (today: a password containing any of 105 listed words is refused). | yes: users choosing a password | ASVS 5.0 L2; NIST SP 800-63B-4; passphrases are no longer blocked |
 | C33 | (review 2026-11-01, findings 6, 7 and 22) A sign-in that cannot be checked (core or KV unreachable, a full bucket, a full hashing queue) answers `503` "Sign-in is temporarily unavailable" and counts nothing. Today a lookup failure fails like a wrong password. | yes | Fail closed without telling a user with a right password that it is wrong |
+| C34 | (spec 10 review 2026-11-01, its finding 12 and X14) The access token's `aud` is the resource it is for: `I/api` (the tenant API's resource identifier) for a client with `apiAccess`, else `I/userinfo`; it carries a `client_id` claim (RFC 9068 §2.2, §3). Today `aud` is `[client_id]` and there is no `client_id` claim. The edge requires `I/api` (spec 10 check 6a). | yes: the access token's `aud` and `client_id` claims | RFC 9068; API access becomes client data (`apiAccess`), and an ID token (`aud` the client) fails the audience check as well as the header check |
 
 ## 4. Not ported
 
@@ -1154,6 +1204,9 @@ fixes, with the choices recorded where each is applied.
   `{issuer base}/{slug}` tokens. Every bearer verifier (userinfo, the edge, kn-core if it ever
   verifies) requires `typ: at+jwt`, `RS256` and a known `kid`, and refuses `alg: none`, `HS*`
   and any `crit`. An ID token is refused as a bearer token (C28).
+  (spec 10 review 2026-11-01, its finding 12: amended again) The claims follow RFC 9068 too:
+  `aud` is `I/api` for a client with `apiAccess` (else `I/userinfo`), not the client id, and a
+  `client_id` claim names the client (C34). `scope` stays a JSON array.
 - **Q13. Session scope in 09a.** *Recommendation:* create and read only, with the absolute
   `identity.session.max-age-seconds`. Idle timeout, touch, sign-out and listing are 09b's. A
   per-tenant cookie path keeps two tenants' sessions apart in one browser.
@@ -1284,7 +1337,8 @@ fixes, with the choices recorded where each is applied.
   edge reaches, like the other services behind the edge. Its internal router
   (`/internal/jwks`) binds a second listener that only the edge reaches. No mismatch, noted for
   the wiring. (review 2026-11-01, finding 22) 09a has no internal route, so no second listener;
-  slice 10 adds one if it chooses an internal key route.
+  slice 10 adds one if it chooses an internal key route. (spec 10 review 2026-11-01, its X8)
+  Slice 10 chose it; slice 09a's build adds the listener on `KN_IDENTITY_INTERNAL_PORT` (§8).
 - **X13. Spec 01 C19 (subcommands `serve` and `migrate`).** 09a adds `bootstrap` and
   `identity-client-secret` to the `kn` binary. *Recommendation:* spec 01's subcommand list and
   its exit codes (`1` for "no such admin user" and a password-rule failure, `78` for bootstrap
@@ -1364,12 +1418,13 @@ input (X14).
 | C10, C11 | `kn/identity/oidc.spec.ts › request objects, repeated parameters and non-openid scopes are refused`, `› the authorization response carries iss`, `› prompt=none without a session answers login_required`, `› a signed-in browser gets a code at once, and max_age=0 asks again`; (review 2026-11-01, findings 6 and 25) `› prompt values are checked and handled`, `› oversized parameters are refused`; `identity_oidc::authorize::tests::oversized_parameters_are_refused`, `::challenge_must_be_43_base64url`, `::prompt_values`; the OIDF basic and config plans | Kelta Next suite; kn-identity unit; kn-identity CI |
 | C13 | `kn/identity/oidc.spec.ts › reusing a code revokes its tokens at userinfo` | Kelta Next suite |
 | C14 | `kn/identity/oidc.spec.ts › userinfo refuses a deactivated user's token` | Kelta Next suite |
-| C15, Q1 | `identity_settings::tests::clients_schema_refuses_public_without_pkce`, `::refuses_duplicate_ids`; (review 2026-11-01, finding 20) `::require_pkce_defaults_true`, `::clients_refuse_non_https_fragment_userinfo_wildcard`, `::clients_change_logs_a_security_line`, `::platform_only_keys_have_platform_exposure`; `identity_oidc::token::tests::unlisted_method_public_secret_or_other_client_id_is_invalid_client`; `kn/identity/oidc.spec.ts › a client added to the setting works without a restart`, `› a public client without PKCE is refused by the setting`, `› a redirect URI with a fragment, userinfo or wildcard is refused by the setting` | kn-identity unit; Kelta Next suite |
+| C15, Q1 | `identity_settings::tests::clients_schema_refuses_public_without_pkce`, `::refuses_duplicate_ids`; (review 2026-11-01, finding 20) `::require_pkce_defaults_true`, `::clients_refuse_non_https_fragment_userinfo_wildcard`, `::clients_change_logs_a_security_line`, `::platform_only_keys_have_platform_exposure`; (spec 10 review 2026-11-01, its finding 8) `::access_token_ttl_above_86400_is_refused`, `identity_oidc::claims::tests::access_token_lifetime_is_at_most_one_day`; `identity_oidc::token::tests::unlisted_method_public_secret_or_other_client_id_is_invalid_client`; `kn/identity/oidc.spec.ts › a client added to the setting works without a restart`, `› a public client without PKCE is refused by the setting`, `› a redirect URI with a fragment, userinfo or wildcard is refused by the setting` | kn-identity unit; Kelta Next suite |
 | C16 | `identity_oidc::token::tests::client_secret_basic_and_post`, `::two_auth_methods_is_invalid_request`, `::bad_secret_is_401_with_www_authenticate`, (review 2026-11-01, finding 6) `::client_secret_check_is_a_constant_time_hmac`; `identity-bootstrap.sh › a client secret is written only to its --out file and stored only as an HMAC`, `› identity-client-secret without --out exits 2`, (finding 25) `› a second run replaces the secret` | kn-identity unit; `kn/platform/` |
 | C19, Q5 | `kn/identity/claim-links.spec.ts › *`; `identity_claim::mint::tests::authz_matrix` (stub principals: platform admin, `MANAGE_USERS` own and other tenant, member, grant-holder target, inactive and portal targets, non-routable tenant, no `sub`, caller not `ACTIVE`, core timeout); (review 2026-11-01, finding 16) `::concurrent_mints_leave_one_open_link` (and `409` on a second collision) | Kelta Next suite; kn-identity unit and integration |
 | Claim-link token, hash, expiry, single use | `kn/identity/claim-links.spec.ts › a tenant admin mints a link and the user sets a password`, `› a link works once` (replay), `› a newer link revokes the older`, `› a link stops working when the user changes` (after deactivation, after an email change), `› a link of another tenant is refused`, `› a mint for a user who is not ACTIVE is refused`, `› the claim page refuses a weak or mismatched password and keeps the link` ((review 2026-11-01, finding 15) the token comes back in the hidden field), (finding 15) `› a token in the query never redeems`, (finding 5) `› a real browser opens a claim link and sets a password` (Chromium), (finding 25) `› claim responses are not cached and send no referrer`; `identity-bootstrap.sh › no claim token or password is stored or logged in clear`; `identity_claim::tests::token_has_256_bits`, `::stored_hash_is_not_serializable` (trybuild), `::expired_link_is_refused` (test clock), `::ttl_setting_bounds`, `::inval_event_revokes_open_links`, `::gap_sweep_revokes_links_of_changed_users`, `::concurrent_redeems_store_one_credential`, (finding 16) `::inval_older_than_the_link_keeps_it`, `::sweep_runs_at_start` | Kelta Next suite; `kn/platform/`; kn-identity unit and integration |
 | Claim-link audit | `identity_claim::tests::every_mint_redeem_and_revoke_logs_one_security_line` (captured `tracing` output, no token) | kn-identity unit |
 | Grant holders, who may mint | `kn/identity/claim-links.spec.ts › only a platform admin mints for a platform admin`, `› a tenant admin cannot mint for another tenant` | Kelta Next suite |
+| Grant holders, at redeem (spec 10 review 2026-11-01) | `identity_claim::redeem::tests::new_grant_holder_with_a_tenant_admin_link_is_refused` (revoked, reason `grant-holder`, "Link expired" page, no credential written), `::grant_holder_with_a_platform_admin_link_redeems`, `::bootstrap_link_counts_as_platform_admin`; `kn/identity/claim-links.spec.ts › a link minted by a tenant admin stops working when the user becomes a platform admin` (needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`) | kn-identity unit and integration; Kelta Next suite |
 | C20, Q3 | `identity_store::kv::tests::pending_request_taken_once`, `::code_redeemed_once_under_race`, `::ttl_expires_keys`; (review 2026-11-01, finding 7) `::expired_but_present_entry_is_refused` (test clock), `::single_use_leaves_no_permanent_marker`, `::code_update_sends_expected_sequence_and_ttl`, `::kv_unavailable_fails_closed`, `::every_call_has_a_timeout`; (finding 6) `::pending_flood_does_not_block_codes`, `::value_size_is_checked_before_write`; `kn migrate` integration `provisions_identity_buckets` (four buckets, each `max_age`, `max_bytes` from its setting) | kn-identity integration (NATS 2.11, `nats: true`) |
 | Hashing pool (finding 6) | `identity_password::tests::saturated_pool_answers_503_and_counts_nothing` | kn-identity unit |
 | C21, C23 | `identity_core_client::tests::calls_only_spec_06_routes` (the client's route list equals the Internal calls table); `::every_call_has_a_timeout` (a stub that never answers); `::logins_sends_tenant_id_only` | kn-identity unit |
@@ -1383,9 +1438,11 @@ input (X14).
 | C31 | (review 2026-11-01, finding 21) `identity_session::tests::max_age_is_absolute` | kn-identity unit |
 | C32 | (review 2026-11-01, findings 10 and 22) `kn/identity/claim-links.spec.ts › the claim page refuses a weak or mismatched password and keeps the link` (a 14-character password is refused by the seeded minimum, and a passphrase holding a listed word is accepted); `identity_password::policy::tests::dictionary_is_a_whole_value_match`, `::bundled_list_has_at_least_10000_entries` | Kelta Next suite; kn-identity unit |
 | C33, Q16 | (review 2026-11-01, findings 7 and 22) `identity_oidc::tests::core_or_kv_outage_answers_503_and_counts_nothing` | kn-identity unit |
+| C34 (spec 10 review 2026-11-01) | `identity_oidc::claims::tests::api_access_client_gets_the_api_audience`, `::client_without_api_access_gets_the_userinfo_audience`, `::client_id_claim_names_the_client`, `::id_token_aud_stays_the_client`; `identity_settings::tests::api_access_defaults_false_and_seeded_clients_have_it`; `kn/identity/oidc.spec.ts › the access token's aud is the tenant API and it carries client_id`; slice 10: `kn/edge/jwt.spec.ts › the real access token names the tenant API audience and its client` | kn-identity unit; Kelta Next suite; slice 10 |
+| Internal key route (spec 10 review 2026-11-01, its X8) | `identity_service::internal::tests::jwks_needs_the_internal_token`, `::jwks_is_the_public_set_only`, `::internal_listener_serves_only_internal_routes`, `::public_listener_serves_no_internal_route`; `bootstrap::tests::internal_port_required_in_split_and_distinct` | kn-identity unit |
 | Session user check (finding 3) | `kn/identity/oidc.spec.ts › a deactivated user's session gets no code`; `identity_oidc::authorize::tests::session_user_check` (`404`, not `ACTIVE`, another `userType`, core timeout) | Kelta Next suite; kn-identity unit |
 | Secrets (finding 18) | `identity_service::tests::no_secret_reaches_tracing` (captures every `tracing` event of a full flow, sign-in to userinfo plus a claim and a direct login, and asserts none of the values listed in Secrets appears) | kn-identity integration |
-| Topology | `identity_service::tests::route_table_snapshot` (rule 7; no wildcard under `/{slug}`; (review 2026-11-01, finding 22) no `/internal/**` route in 09a) | kn-identity unit |
+| Topology | `identity_service::tests::route_table_snapshot` (rule 7; no wildcard under `/{slug}`; (review 2026-11-01, finding 22) no `/internal/**` route in 09a; (spec 10 review 2026-11-01) superseded: the public router has no `/internal/**` route, and the internal router has only `GET /internal/jwks`) | kn-identity unit |
 | Code location (finding 9) | kn-dev `.github/CODEOWNERS` names kn-identity's owners for `kn/src/identity_commands.rs`; the 09a build PR's review checks that file holds only argument parsing and calls into `kn-identity-admin` | kn-dev review |
 | Q2 | kn-identity CI `conformance` job on the test stack: basic plan 0 FAILURE, 0 WARNING; config plan PASSED; the REVIEW modules are asserted by the R4, C10 and C11 cases | kn-identity CI |
 | Q15 | `asvs-map` CI check: every ASVS 5.0.0 L2 id of the chapters in Q15 is in `docs/asvs.json`, each with a test that exists or an approved "not applicable" reason | kn-identity CI |
@@ -1396,11 +1453,14 @@ input (X14).
 - `kn-protocol/openapi/identity/oidc.yaml` (new, external): the routes of "OIDC contract" with
   the discovery, token, error and userinfo schemas; marked contract per ROADMAP rule 1.
   (review 2026-11-01) It also lists the RFC 8414 path-inserted metadata URL (finding 21) and the
-  access token's `typ: at+jwt` header (finding 1).
+  access token's `typ: at+jwt` header (finding 1). (spec 10 review 2026-11-01) And the access
+  token's `aud` (`I/api` or `I/userinfo`) and `client_id` claims (C34).
 - `kn-protocol/openapi/identity/admin.yaml` (new): `POST I/claim-links` (JSON:API document and
   error envelope; (review 2026-11-01, finding 16) with the `409 CONFLICT` answer).
 - (review 2026-11-01, finding 22) No `kn-protocol/openapi/identity/internal.yaml`: 09a has no
-  internal route. Slice 10 adds one if it chooses an internal key route.
+  internal route. Slice 10 adds one if it chooses an internal key route. (spec 10 review
+  2026-11-01, its X8) It does: `kn-protocol/openapi/identity/internal.yaml` with
+  `GET /internal/jwks` (the RFC 7517 set, public members only), added by slice 09a's build.
 - `kn-protocol/openapi/internal/tenancy.yaml` (spec 06's): the lookup answer adds
   `profileName`; (review 2026-11-01, finding 3) the principal answer adds `displayName` and
   `profileName` (X1).
@@ -1411,7 +1471,9 @@ input (X14).
   `identity.session.cookie-secure` and `identity.password.common-passwords`.
 - `kn-protocol/schemas/identity/clients.schema.json`: the client object ((review 2026-11-01,
   finding 20) `requirePkce` defaults to `true`; redirect URIs refuse non-absolute, non-https
-  except loopback, fragment, userinfo and `*`; token lifetimes bounded 60–86400).
+  except loopback, fragment, userinfo and `*`; token lifetimes bounded 60–86400). (spec 10 review
+  2026-11-01) `apiAccess` (boolean, default `false`; the seeded SPA and CLI clients `true`), and
+  the 86400 upper bound of `accessTokenTtlSeconds` noted as fixed by the edge's check 8a.
 - The route registry entries of kn-identity's public routes and of `POST I/claim-links`
   (authenticated), in the form slice 10 defines. (review 2026-11-01, findings 21 and 22) Also
   the RFC 8414 path-inserted metadata URL, and the issuer base's first path segment as a
@@ -1458,4 +1520,10 @@ input (X14).
   kn-identity process once the split topology runs there.
 - Spec 01 (X13, X14), spec 04 (X4, X5), spec 05 (X6–X9), spec 06 (X1, X2): each by the PR that
   builds the change, as the X items say. `specs/p1/README.md` (X11): done in this review PR.
+- (spec 10 review 2026-11-01, its X8) **Slice 09a's build adds `GET /internal/jwks` and the
+  internal listener** on `KN_IDENTITY_INTERNAL_PORT` (Internal calls, Bootstrap config), its
+  contract `kn-protocol/openapi/identity/internal.yaml`, the variable in kn-sdk-rust
+  `kn-config`, and the all-in-one wiring in `kn` (spec 01 Q10). kn-identity `CLAUDE.md` lists
+  the second listener and its one route; kn-identity's route-table snapshot covers both
+  routers.
 - This status line.

@@ -8,8 +8,10 @@
 # Lifecycle (needs a split compose stack: kn-edge, kn-core and NATS as separate services; the
 # all-in-one `kn` starts the edge and core together, so it cannot run these):
 #   1. readiness stays 503 while core is down at start: stop the edge and core, start the edge
-#      alone; for HOLD_SECONDS liveness answers 200, readiness and a public request answer 503,
-#      and the container keeps running;
+#      alone; for HOLD_SECONDS liveness answers 200 (on the health listener when set, and on the
+#      public listener: review 2026-11-01, finding 6, health is built in on every listener and
+#      answers before the route table loads), readiness and a public request answer 503, and
+#      the container keeps running;
 #   2. ready once core is up: start core; readiness answers 200 within RECOVER_SECONDS;
 #   3. readiness stays 200 when NATS goes down after start: stop NATS; for HOLD_SECONDS
 #      readiness answers 200 and an edge-local route still answers; NATS is started again.
@@ -73,7 +75,7 @@ container_state() {
 # --- lifecycle ------------------------------------------------------------------------------
 
 lifecycle() {
-  local probe="${HEALTH_URL:-$EDGE_URL}" initial after ok_live=1 ok_ready=1 ok_public=1 ready=0 ok_nats=1 _
+  local probe="${HEALTH_URL:-$EDGE_URL}" initial after ok_live=1 ok_live_public=1 ok_ready=1 ok_public=1 ready=0 ok_nats=1 _
   restore() {
     timeout 90 "${COMPOSE_CMD[@]}" start "$NATS_SERVICE" "$CORE_SERVICE" >/dev/null 2>&1 || true
     timeout 90 "${COMPOSE_CMD[@]}" up -d "$EDGE_SERVICE" >/dev/null 2>&1 || true
@@ -91,17 +93,19 @@ lifecycle() {
   initial="$(container_state)"
   for _ in $(seq 1 "$HOLD_SECONDS"); do
     [[ "$(code_of "$probe/actuator/health/liveness")" == "200" ]] || ok_live=0
+    # (review 2026-11-01, finding 6) the public listener's built-in liveness, before any table
+    [[ "$(code_of "$EDGE_URL/actuator/health/liveness")" == "200" ]] || ok_live_public=0
     [[ "$(code_of "$probe/actuator/health/readiness")" == "503" ]] || ok_ready=0
     # Before ready, the public listener answers 503 (Startup, readiness and shutdown).
     [[ "$(code_of "$EDGE_URL/robots.txt")" == "503" ]] || ok_public=0
     sleep 1
   done
   after="$(container_state)"
-  if ((ok_ready == 1 && ok_live == 1 && ok_public == 1)) && [[ "$initial" == "$after" && "$after" == running* ]]; then
+  if ((ok_ready == 1 && ok_live == 1 && ok_live_public == 1 && ok_public == 1)) && [[ "$initial" == "$after" && "$after" == running* ]]; then
     pass "readiness stays 503 while core is down at start"
   else
     fail "readiness stays 503 while core is down at start" \
-      "live=$ok_live ready503=$ok_ready public503=$ok_public before='$initial' after='$after'"
+      "live=$ok_live live_public=$ok_live_public ready503=$ok_ready public503=$ok_public before='$initial' after='$after'"
   fi
 
   compose start "$CORE_SERVICE"

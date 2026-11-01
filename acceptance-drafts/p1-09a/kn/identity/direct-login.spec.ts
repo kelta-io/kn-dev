@@ -93,9 +93,13 @@ test.describe('on', () => {
     expect(typeof access.claims.tenant_id).toBe('string');
     expect(typeof access.claims.user_type).toBe('string');
     expect(String(access.claims.email).toLowerCase()).toBe(env.username.toLowerCase());
-    // aud and lifetimes come from identity.direct-login.client-id's client
-    expect(audiences(access.claims).length).toBe(1);
-    expect(audiences(id.claims)).toEqual(audiences(access.claims));
+    // aud and lifetimes come from identity.direct-login.client-id's client. (spec 10 review
+    // 2026-11-01, C34) The access token's aud is the resource (`I/api` for a client with
+    // `apiAccess`, else `I/userinfo`) and `client_id` names the client; the ID token's aud is the
+    // client.
+    expect(audiences(id.claims).length).toBe(1);
+    expect(access.claims.client_id).toBe(audiences(id.claims)[0]);
+    expect([[`${env.issuer}/api`], [`${env.issuer}/userinfo`]]).toContainEqual(audiences(access.claims));
   });
 
   test('a tenantSlug field must name the path\'s tenant', async ({ request }) => {

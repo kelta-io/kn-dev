@@ -5,7 +5,7 @@
  *
  * Kelta Next suite: runs on Kelta Next only, once slices 06 and 09a land; before slice 10 on the
  * test stack (spec §6). Status: not yet run. Every case creates users: it needs API_BASE_URL,
- * API_TOKEN and ALLOW_MUTATION=1. The grant-holder case also needs a platform admin. Created
+ * API_TOKEN and ALLOW_MUTATION=1. The grant-holder cases also need a platform admin. Created
  * users are deactivated at the end (Kelta Next has no user delete). Expiry is a kn-identity
  * integration test with a test clock (the setting's minimum is 300 s). The "a real browser"
  * case needs Playwright's Chromium.
@@ -304,6 +304,29 @@ test('only a platform admin mints for a platform admin', async ({ request }) => 
     const byPlatform = await mintClaimLink(request, api, user.id, tenantId);
     expect(byPlatform.status, JSON.stringify(byPlatform.body)).toBe(201);
     expect(new URL(claimUrlOf(byPlatform)).pathname).toBe(`${new URL(env.issuer).pathname}/claim`);
+  } finally {
+    await call(request, api, 'DELETE', `/api/admin/platform-admins/${grantId}`);
+  }
+});
+
+test('a link minted by a tenant admin stops working when the user becomes a platform admin', async ({ playwright, request }) => {
+  // spec Claim links → Grant holders, claim page step 3 (spec 10 review 2026-11-01): a grant
+  // emits no kn.inval.principal event, so the redeem check refuses the link (reason grant-holder)
+  const api = need(platform, WAITS.platform);
+  const user = await newUser(request);
+  const tenantId = await ownTenantId(request, admin as ApiClient);
+  const url = claimUrlOf(await mintClaimLink(request, admin as ApiClient, user.id));
+  const granted = await call(request, api, 'POST', '/api/admin/platform-admins', {
+    data: { type: 'platform-admins', attributes: { granteeTenantId: tenantId, granteeUserId: user.id } },
+  });
+  expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+  const grantId = String(isRecord(granted.body.data) ? granted.body.data.id : '');
+  try {
+    expectExpired((await redeem(playwright, url)).page, 'tenant admin link after the grant');
+    // a platform admin's link still works
+    const byPlatform = await mintClaimLink(request, api, user.id, tenantId);
+    expect(byPlatform.status, JSON.stringify(byPlatform.body)).toBe(201);
+    expect((await redeem(playwright, claimUrlOf(byPlatform))).page.status).toBe(200);
   } finally {
     await call(request, api, 'DELETE', `/api/admin/platform-admins/${grantId}`);
   }

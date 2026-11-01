@@ -1,15 +1,20 @@
 /**
  * P1.10 — routing on Kelta Next (spec: kn-dev/specs/p1/10-edge.md, Route registry contract,
- * R15, R18, C4, C21, C23).
+ * R15, R18, R21, C4, C21, C23).
  *
  * Kelta Next suite for kn-acceptance `kn/edge/`. Unknown paths, internal APIs and services'
  * actuators never reach a service. Spec 06's `caller-identity.spec.ts › the edge never routes
  * the internal API` covers `/internal/**`; this file adds the rest. The dot-segment cases use
- * `sendRaw`: the Playwright client would remove the segments before sending.
+ * `sendRaw`: the Playwright client would remove the segments before sending. (review 2026-11-01,
+ * finding 3) Every ambiguous path answers `400` `INVALID_PATH` with one detail; (finding 14) a
+ * first segment `internal` or `actuator` after the slug is `404` on every base, the issuer's
+ * included.
  * Status: not yet run. Environment: see ../../support.ts.
  */
 import { test, expect } from '@playwright/test';
-import { admin, anonymous, edgeRoot, expectEdgeError, send, sendRaw, show } from '../../support';
+import { WAITS, admin, anonymous, edgeRoot, expectEdgeError, need, optional, send, sendRaw, show } from '../../support';
+
+const NOT_CANONICAL = 'The request path is not in canonical form';
 
 test.describe('routing', () => {
   test('root and robots.txt answer as today', async ({ request }) => {
@@ -41,8 +46,9 @@ test.describe('routing', () => {
         const reply = await send(request, client, 'GET', path);
         expect(reply.status, `${client.label} ${path}: ${show(reply)}`).toBe(404);
       }
+      // (review 2026-11-01, finding 3) path hygiene runs before routing: 400, never 404 or 200
       const dotted = await sendRaw(client, 'GET', '/api/../internal/tenants');
-      expect([400, 404], `${client.label}: ${show(dotted)}`).toContain(dotted.status);
+      expectEdgeError(dotted, 400, 'INVALID_PATH', NOT_CANONICAL);
     }
   });
 
@@ -63,7 +69,53 @@ test.describe('routing', () => {
     // spec C21, pipeline step 5: raw or percent-encoded, in any position after the base
     for (const path of ['/api/../collections', '/api/./collections', '/api/%2e%2e/collections', '/api/%2E/collections', '/api/collections/%2e%2E', '/api/.%2e/x']) {
       const reply = await sendRaw(admin, 'GET', path);
-      expectEdgeError(reply, 400, 'INVALID_PATH', 'The path contains a dot segment');
+      expectEdgeError(reply, 400, 'INVALID_PATH', NOT_CANONICAL);
+    }
+  });
+
+  test('an ambiguous path is 400 INVALID_PATH', async () => {
+    // spec R21, Matching 6 (review 2026-11-01, finding 3): refused, never decoded
+    const paths = [
+      '/%61pi/collections', // an encoded unreserved character is not read as `api`
+      '/api/%63ollections',
+      '/api/collections/%7Ex',
+      '/api//collections', // an empty segment
+      '/api/collections;jsessionid=x', // matrix parameters
+      '/api/collections\\x', // a raw backslash
+      '/api/collections/%00', // encoded control characters
+      '/api/collections/%1f',
+      '/api/collections/%7F',
+    ];
+    for (const path of paths) {
+      const reply = await sendRaw(admin, 'GET', path);
+      expectEdgeError(reply, 400, 'INVALID_PATH', NOT_CANONICAL);
+    }
+    // `%2F` stays inside one segment: no route has that literal, so 404, not 400
+    const slash = await sendRaw(admin, 'GET', '/api%2Fcollections');
+    expectEdgeError(slash, 404, 'NOT_FOUND');
+  });
+
+  test('an absolute-form target is 400', async () => {
+    // spec Matching 6 (review 2026-11-01, finding 3): only origin-form targets, so an authority in
+    // the target can never differ from Host
+    const base = new URL(admin.base);
+    const pathname = base.pathname.replace(/\/+$/, '');
+    for (const authority of [base.origin, 'http://acc-p110.invalid']) {
+      const reply = await sendRaw(admin, 'GET', '', { rawTarget: `${authority}${pathname}/api/collections` });
+      expectEdgeError(reply, 400, 'INVALID_PATH', NOT_CANONICAL);
+    }
+  });
+
+  test('internal and actuator under the issuer are 404', async ({ request }) => {
+    // spec Matching 3a, C23 (review 2026-11-01, finding 14): kn-identity's `/{slug}/**` never
+    // reaches an upstream's internal API or actuator
+    const issuer = need(optional('OIDC_ISSUER'), WAITS.issuer).replace(/\/+$/, '');
+    for (const token of [null, admin.token]) {
+      const client = { label: token === null ? 'issuer, anonymous' : 'issuer, admin token', base: issuer, token };
+      for (const path of ['/internal/jwks', '/internal/tenants', '/actuator/health', '/actuator/metrics']) {
+        const reply = await send(request, client, 'GET', path);
+        expectEdgeError(reply, 404, 'NOT_FOUND');
+      }
     }
   });
 

@@ -3,7 +3,8 @@
  *
  * `@contract` (inventory `edge.pat-auth`: "a PAT authenticates; a revoked PAT answers 401"). They
  * run on today's Kelta now (KN_TARGET=reference). On Kelta Next they skip until the PAT slice
- * lands (spec Q1: Phase 2 unless Craig pulls it into Phase 1); set KN_PATS=1 then. Bodies differ
+ * lands (spec Q1, decided 2026-11-01: Phase 2, and the Phase 1 gate has no PAT row); set
+ * KN_PATS=1 then. In Phase 1 Kelta Next answers every `klt_` token `401`. Bodies differ
  * on purpose (today `{"error": {…}}`, Kelta Next the envelope, spec C5): the cases check status
  * only. Every minted PAT is revoked at the end.
  * Status: not yet run. Environment: see ../support.ts.

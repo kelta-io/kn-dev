@@ -4,10 +4,12 @@
  *
  * Kelta Next suite for kn-acceptance `kn/edge/`. Checks the seeded profiles (`api`, `identity`);
  * a stack with a changed `edge.response-headers` value fails these cases on purpose.
+ * (review 2026-11-01, Q2 and finding 22) Security headers are not external contract: the baseline
+ * case, drafted as `api/security-headers.spec.ts` `@contract`, moved here untagged.
  * Status: not yet run. Environment: see ../../support.ts.
  */
 import { test, expect } from '@playwright/test';
-import { WAITS, admin, anonymous, edgeRoot, need, optional, send, type Reply } from '../../support';
+import { WAITS, admin, anonymous, edgeRoot, need, optional, send, show, type Reply } from '../../support';
 
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
@@ -29,6 +31,18 @@ function expectApiProfile(reply: Reply, label: string): void {
 }
 
 test.describe('response headers', () => {
+  test('API responses carry the baseline security headers', async ({ request }) => {
+    // spec R12 (moved from api/, untagged: Q2, finding 22): a proxied core `200`
+    const reply = await send(request, admin, 'GET', '/api/me/identity');
+    expect(reply.status, show(reply)).toBe(200);
+    const headers = reply.headers;
+    expect(headers['x-content-type-options'], JSON.stringify(headers)).toBe('nosniff');
+    expect(headers['x-frame-options'], JSON.stringify(headers)).toBe('DENY');
+    expect(headers['strict-transport-security'] ?? '', JSON.stringify(headers)).toMatch(/max-age=\d+/);
+    expect(headers['referrer-policy'], JSON.stringify(headers)).toBe('strict-origin-when-cross-origin');
+    expect(headers['cache-control'] ?? '', JSON.stringify(headers)).toContain('no-store');
+  });
+
   test('edge errors carry the api profile', async ({ request }) => {
     expectApiProfile(await send(request, anonymous, 'GET', '/api/collections'), 'edge 401');
     expectApiProfile(await send(request, edgeRoot, 'GET', '/no-such-route'), 'edge 404');
