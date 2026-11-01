@@ -142,7 +142,8 @@ jobs:
   `kn_test`, and exports `DATABASE_URL` (the superuser on `kn_test`: the `sqlx::test` master),
   `PGBOUNCER_URL` (host and port) and `SQLX_OFFLINE=true`. `kn_db::testing` gives each test
   database the rest of the role contract (spec p1/02 §6). The containers end after 2 h even if
-  the job dies.
+  the job dies. Locally, `eval "$(scripts/test-db.sh up)"` runs the same step on your Docker;
+  `scripts/test-db.sh down` removes it.
 - **Private crates:** the job token cannot read other private repos. A repo that depends on
   another `kn-*` repo holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
   repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
