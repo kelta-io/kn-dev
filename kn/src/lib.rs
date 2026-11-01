@@ -9,7 +9,8 @@ pub mod cli;
 use std::process::ExitCode;
 
 use kn_config::Bootstrap;
-use kn_service::{BuildInfo, Service};
+use kn_db::migrate::{Migrations, Step};
+use kn_service::{BoxError, BuildInfo, Service};
 
 /// Name and version of the `kn` binary.
 pub const BUILD: BuildInfo = BuildInfo {
@@ -17,18 +18,35 @@ pub const BUILD: BuildInfo = BuildInfo {
     version: env!("CARGO_PKG_VERSION"),
 };
 
+/// The command that migrates `kn`'s schema; each service's schema check names it while the
+/// schema is behind.
+pub const MIGRATE_COMMAND: &str = "kn migrate";
+
 /// Every split binary and the services it runs. `kn` runs their union.
 pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[(kn_core::BUILD.name, kn_core::SERVICE_NAMES)];
 
 /// The services `kn` runs. Identity (p1/09a) and edge (p1/10) join here, each through its own
-/// `service()` function, and their split binaries join [`SPLIT_BINARIES`].
-pub fn services(bootstrap: &Bootstrap) -> Vec<Service> {
-    vec![kn_core::service(bootstrap)]
+/// `service()` function, and their split binaries join [`SPLIT_BINARIES`]. Call it inside a
+/// tokio runtime: the database pools connect lazily.
+pub fn services(bootstrap: &Bootstrap) -> Result<Vec<Service>, BoxError> {
+    Ok(vec![kn_core::service(bootstrap, MIGRATE_COMMAND)?])
 }
 
-/// Applies every service's schema migrations, in dependency order.
-pub fn migrate(bootstrap: &Bootstrap) -> ExitCode {
-    kn_core::migrate(bootstrap)
+/// Every service's migrations, in dependency order: core first, then each module, whose
+/// migrations may reference core tables but never the reverse (spec p1/02, Q7).
+pub fn migrations() -> Vec<Migrations> {
+    vec![kn_core::schema::migrations()]
+}
+
+/// Every service's post-migrate steps, in the same order as [`migrations`].
+pub fn steps() -> Vec<Step> {
+    kn_core::migrate::steps()
+}
+
+/// The `migrate` subcommand: reads only the `DATABASE_*` values, applies [`migrations`] and
+/// runs [`steps`]. Exit `0` when everything succeeded, `1` otherwise, `78` on a config problem.
+pub fn migrate() -> ExitCode {
+    kn_db::migrate::main(BUILD.name, BUILD.version, migrations(), steps())
 }
 
 #[cfg(test)]
@@ -39,15 +57,15 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn all_in_one_runs_the_union_of_split_services() {
+    #[tokio::test]
+    async fn all_in_one_runs_the_union_of_split_services() {
         let bootstrap = Bootstrap::from_vars([
             ("DATABASE_URL", "postgres://kelta@db/kelta"),
             ("NATS_URL", "nats://nats:4222"),
             ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
         ])
         .unwrap();
-        let all_in_one: Vec<&str> = services(&bootstrap).iter().map(Service::name).collect();
+        let all_in_one: Vec<&str> = services(&bootstrap).unwrap().iter().map(Service::name).collect();
         let split: BTreeSet<&str> = SPLIT_BINARIES
             .iter()
             .flat_map(|(_, names)| names.iter().copied())
@@ -61,6 +79,17 @@ mod tests {
             all_in_one.len(),
             split.len(),
             "a service is wired twice: {all_in_one:?}"
+        );
+    }
+
+    #[test]
+    fn migrations_start_with_core_and_name_each_repo_once() {
+        let repos: Vec<&str> = migrations().iter().map(Migrations::repo).collect();
+        assert_eq!(repos.first(), Some(&"core"), "core migrates first: {repos:?}");
+        assert_eq!(
+            repos.iter().collect::<BTreeSet<_>>().len(),
+            repos.len(),
+            "a repo's migrations are listed twice: {repos:?}"
         );
     }
 }

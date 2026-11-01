@@ -1,0 +1,91 @@
+# Kelta Next dev stack: the all-in-one `kn` on one Postgres and one NATS (spec p1/01, p1/02).
+#
+#   GH_TOKEN=$(gh auth token) docker compose up --build --wait
+#
+# Postgres starts with the role contract (compose/postgres/10-kelta-next.sh): `kn_platform`,
+# the app role `kn_app` and the new database `kelta_next`. `kn-migrate` runs `kn migrate` once
+# with only the database values; `kn` serves after it exited 0, and is healthy once ready.
+# Later slices add their services here (Garage, Mailpit, Keycloak, …; ROADMAP → Repos).
+#
+# Dev only: the passwords and the encryption key are well-known dev values. Never put real data
+# in this stack. Ports bind to 127.0.0.1; KN_DEV_HTTP_PORT and KN_DEV_POSTGRES_PORT move them.
+
+name: kelta-next
+
+x-kn-image: &kn-image
+  image: kelta-next/kn:dev
+  build:
+    context: kn
+    secrets: [github_token]
+
+# The only values `kn migrate` reads (C15).
+x-database: &database
+  DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+  DATABASE_PASSWORD: kn-dev
+
+services:
+  postgres:
+    # The image CI's `postgres: true` runs (.github/workflows/rust-ci.yml, POSTGRES_IMAGE).
+    image: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+    environment:
+      POSTGRES_PASSWORD: postgres
+      APP_ROLE: kn_app
+      APP_PASSWORD: kn-dev
+      APP_DATABASE: kelta_next
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./compose/postgres/10-kelta-next.sh:/docker-entrypoint-initdb.d/10-kelta-next.sh:ro
+    ports:
+      - 127.0.0.1:${KN_DEV_POSTGRES_PORT:-5432}:5432
+    healthcheck:
+      # TCP, not the socket: the init scripts run on a socket-only server first.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, kelta_next]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  nats:
+    image: nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+
+  kn-migrate:
+    <<: *kn-image
+    command: [migrate]
+    environment:
+      <<: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  kn:
+    <<: *kn-image
+    command: [serve]
+    environment:
+      <<: *database
+      NATS_URL: nats://nats:4222
+      KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+    ports:
+      - 127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      # `serve` never migrates (C22); it starts once `kn migrate` succeeded (R13).
+      kn-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Readiness decides by status alone (spec p1/01, R11): 503 until the schema check passes.
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/actuator/health/readiness]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # The 5 s drain plus the rest of the 30 s shutdown deadline (spec p1/01, C7).
+    stop_grace_period: 35s
+
+secrets:
+  github_token:
+    environment: GH_TOKEN
+
+volumes:
+  postgres-data:

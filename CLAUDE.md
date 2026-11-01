@@ -168,6 +168,35 @@ binaries; `kn::services()` is the only list, and a test asserts it equals the un
 pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
 with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust and kn-core).
 
+`kn migrate` is the all-in-one schema writer (spec p1/02): it applies `kn::migrations()` (core
+first, then each module in dependency order) and runs `kn::steps()` in the same order, reading
+only the `DATABASE_*` values. A service with a schema joins both lists, and its `service()` gets
+`kn::MIGRATE_COMMAND`, so a schema that is behind logs "run `kn migrate`". `kn`'s tests run on
+`postgres: true` databases (`kn_db::testing::TestDatabase`), like kn-core's.
+
+## Dev stack (`compose.yaml`)
+
+`docker compose up --build --wait` (with `GH_TOKEN=$(gh auth token)` for the build, which reads
+the private `kn-*` repos through the BuildKit secret `github_token`) runs `kn` on Postgres 15
+and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, plus busybox's
+`wget` for the healthcheck.
+
+- **Role init script** (`compose/postgres/10-kelta-next.sh`): on an empty data volume the
+  postgres image runs it once as the superuser. It creates the database and role contract of
+  spec p1/02 (kn-core `docs/schema.md`): `kn_platform` (NOLOGIN, BYPASSRLS), the app role
+  `kn_app` (LOGIN, NOINHERIT, member of `kn_platform`) and the database `kelta_next` owned by
+  `kn_platform`. A change to it needs `docker compose down -v`. Never create roles in a migration.
+- **`kn-migrate`**: a one-shot service running `kn migrate` with only `DATABASE_URL` and
+  `DATABASE_PASSWORD`. `kn` (serve) depends on it with `condition:
+  service_completed_successfully`, so serve never starts against a schema migrate refused, and
+  serve itself never migrates. Rerun it with `docker compose run --rm kn-migrate`; a second run
+  applies nothing.
+- **`kn`** is healthy once `/actuator/health/readiness` answers 200, which needs the schema at
+  head. `stop_grace_period` covers the 30 s shutdown deadline.
+- Dev values only (passwords, encryption key); ports bind to 127.0.0.1 and move with
+  `KN_DEV_HTTP_PORT` and `KN_DEV_POSTGRES_PORT`. These are compose variables, never read by a kn
+  binary. Later slices add their services here.
+
 ## Cross-repo discipline
 
 Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The

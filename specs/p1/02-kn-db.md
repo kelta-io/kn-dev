@@ -1,12 +1,17 @@
 # P1.02 — `kn-db`: `TenantTx`/`PlatformTx`, fail-closed platform role, per-tx timeouts, explicit tenant predicate, Kelta Next's own database and schema conventions, migrate job
 
-> **Status:** 🔵 Building — Craig accepted every recommendation in §5 on 2026-11-01. Rewritten
+> **Status:** ✅ Built (kelta-io/kn-dev#16, kelta-io/kn-sdk-rust#2 `v0.2.0`, kelta-io/kn-core#3
+> `v0.2.0`, kelta-io/kn-dev#PR) — Craig accepted every recommendation in §5 on 2026-11-01. The
+> acceptance drafts in `acceptance-drafts/p1-02/` have not run yet (they wait for kn-acceptance's
+> `platform/` suite, kelta-io/kn-acceptance#5); `core.storage.rls` and
+> `core.storage.migrate-job` stay open until they pass. The homelab-argo `kelta-next/` database,
+> managed roles and PreSync migrate Job (§8) follow in homelab-argo. Rewritten
 > the same day on Craig's review of the first draft: Kelta Next
 > gets a **new database**, tenants arrive by per-tenant migration (ROADMAP Phase 7), the schema
 > is Kelta Next's own design with breaking changes allowed, and features nobody uses are not
 > built until a tenant needs them. The first draft copied today's schema into `0001`; it is in
 > git history (commit `6e4ffd9`).
-> **Repos:** kn-sdk-rust, kn-core · **Extractor session:** first draft by a subagent of the
+> **Repos:** kn-sdk-rust, kn-core, kn-dev · **Extractor session:** first draft by a subagent of the
 > "Kelta Rust rewrite plan" session (local_459fbf38), 2026-10-31; rewrite by the p1/01
 > implementer session, 2026-11-01 · **Implementer session:** Claude Code session in kn-sdk-rust
 > (p1/02 implementer), 2026-10-31
@@ -87,7 +92,7 @@ module tables (each module repo); the converter (Phase 7).
    instead, agent guide rule 1). Every table has `created_at timestamptz NOT NULL DEFAULT now()`;
    a table whose rows change also has `updated_at timestamptz NOT NULL`, set by the application.
 7. **Names.** snake_case, singular table names, no `kelta_` / `kn_` prefixes except on objects
-   that exist once per database (`kn_platform`, `_kn_migrations_<repo>`).
+   that exist once per database (`kn_platform`, `kn_pinned_tenant()`, `_kn_migrations_<repo>`).
 8. **Extensions** are created by the migration of the first slice that needs one, never "just
    in case" (`pg_trgm` and `vector` are available in the image).
 
@@ -100,12 +105,15 @@ Starting point: spike a's `crates/kn-db` (`src/tx.rs`, `src/tenant.rs`) and its 
 compile-fail fixtures. The shape below is binding; names may change in review.
 
 - `TenantId`: a `Uuid` newtype. `TenantId::parse(&str)` accepts only the canonical 36-character
-  hyphenated form (either case) and refuses empty, nil and anything else. `Display` is lower
-  case. No `Default`, no `From<Uuid>`, no `From<&str>`.
+  hyphenated form (either case) and refuses empty, nil and anything else; `TenantId::generate()`
+  makes a new UUIDv7 (convention 1). `Display` is lower case. No `Default`, no `From<Uuid>`, no
+  `From<&str>`.
 - `TenantScope { id: TenantId, data_schema: SchemaName }`. `SchemaName` is a validated Postgres
   identifier (≤ 63 bytes, the identifier rules of spike a). The tenant registry (slice 06) is
   the only producer; slice 07 decides the name (Q10).
-- `Db`: hides the pool. `Db::connect(&Bootstrap, DbOptions)`. No `pool()`, no `raw_pool()`.
+- `Db`: hides the pool. `Db::connect(&kn_config::Database, DbOptions)` takes the `DATABASE_*`
+  part of the bootstrap and connects lazily (inside a tokio runtime). No `pool()`, no
+  `raw_pool()`.
 - `db.begin_tenant(&TenantScope) -> Result<TenantTx<'_>>` and
   `db.begin_platform(label: &'static str) -> Result<PlatformTx<'_>>`. The label is recorded on
   the transaction's span, so every platform path is visible in traces.
@@ -117,9 +125,18 @@ compile-fail fixtures. The shape below is binding; names may change in review.
 - `TenantTx::tenant_predicate(TableTenancy) -> Predicate` builds the explicit predicate (R9)
   for sea-query and for static SQL. `TableTenancy` is `Tenant` (`tenant_id = $t`) or
   `SelfScoped` (the `tenant` table, `id = $t`). There is no shared-rows variant (C12).
+- `TenantTx::user_table(&str) -> Result<UserTable>`: a table in the tenant's data schema, the
+  only way to name one (C7).
 - `DbError` has distinct variants for statement timeout (`57014`), pool-acquire timeout, RLS
   refusal (`42501`) and foreign-key refusal (`23503`); slice 08 maps them to the error envelope.
-- `kn_db::migrate::run(&Bootstrap, &Migrator, steps)`: see the migrate contract below.
+- `kn_db::migrate`: `Migrations::new(repo, sqlx::migrate!(…))` (one repo's set and its history
+  table), `Step` (a named post-migrate step on a `PlatformTx`) and `Failures` (collects a
+  step's failures), `run(&Database, &[Migrations], &[Step], &DbOptions) -> Result<Report,
+  MigrateError>`, `main(binary, version, sets, steps) -> ExitCode` (a binary's whole `migrate`
+  subcommand) and `check_schema(&Db, &Migrations, command)` (the `serve` check). See the migrate
+  contract below.
+- `kn_db::testing` (feature `testing`): `TestDatabase` (a `sqlx::test` database given the role
+  contract, directly or through PgBouncer), `check_catalog` and `predicate_only_tx` (§6).
 
 Message sent by `begin_tenant` (one simple-query message, so one round trip; the UUID and
 numbers are validated, so nothing is escaped):
@@ -179,26 +196,34 @@ so the statement errors instead of reading anything.
 
 `kn_pinned_tenant()` and `tenant_db_role` (Q3) keep today's shape
 (`MIG/V201__rls_pin_db_roles.sql:12-29`) with `uuid` types: `SECURITY DEFINER`, `STABLE`, keyed
-on `session_user`, `search_path = pg_catalog, public`. `tenant_db_role` is a platform table.
+on `session_user`, `search_path = pg_catalog, public`, executable by `PUBLIC`. `tenant_db_role`
+is a platform table: `id uuid` primary key, `role_name text UNIQUE`, `pinned_tenant_id uuid
+REFERENCES tenant (id) ON DELETE RESTRICT`, `created_at`.
 
-`0001` grants the app role `SELECT, INSERT, UPDATE, DELETE` on `tenant` and runs
+`0001` first runs
 `ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO <app role>`
-(and the sequence equivalent), so tables created later are usable without a per-table grant.
+(and the sequence equivalent), so `tenant` and every table created later are usable without a
+per-table grant.
 Platform tables are still unreadable outside a `PlatformTx`: the grant passes, RLS with no
 policy returns nothing. The app role's name reaches the migration through the migrate
 connection's `session_user`, never through a template (R18).
 
 ### Migrate contract (`kn-core migrate`)
 
-1. Read the bootstrap config. Only the `DATABASE_*` values are required (C15).
+1. Read `kn_config::DatabaseBootstrap`: the `DATABASE_*` values plus the optional telemetry
+   and `KN_LOG` values, nothing else (C15). A problem exits `78`.
 2. Open one dedicated connection as the app role. Check the role shape: not superuser, not
-   BYPASSRLS, member of `kn_platform`, and `kn_platform` is BYPASSRLS. Any mismatch → exit `1`
-   with one line per problem.
-3. `SET ROLE kn_platform; SET statement_timeout = 0; SET lock_timeout = '<ms>'` (Q4).
-4. Run the sqlx migrator (`sqlx::migrate!("./migrations")`) with history table
-   `_kn_migrations_core` (Q5), `locking: true`, `ignore_missing: true`. It takes a Postgres
-   advisory lock, refuses a dirty or checksum-mismatched history, and applies each pending
-   migration in its own transaction.
+   BYPASSRLS, `NOINHERIT`, member of `kn_platform`; `kn_platform` is BYPASSRLS and NOLOGIN; the
+   database and `public` are owned by `kn_platform`. Any mismatch → exit `1` with one line per
+   problem.
+3. `SET ROLE kn_platform; SET statement_timeout = 0`, then take the migrate advisory lock with no
+   time limit (a second run waits for the first, C19), then `SET lock_timeout = '<ms>'` (Q4) for
+   the migrations.
+4. For each repo's set, in dependency order (core first, Q7), run the sqlx migrator with history
+   table `_kn_migrations_<repo>` (Q5), `locking: true`, `ignore_missing: true`. It refuses a
+   dirty or checksum-mismatched history and applies each pending migration in its own
+   transaction. `migrate` enables and forces RLS on each history table (convention 4: a
+   platform table).
 5. Run the post-migrate steps in the order `main()` lists them, each in its own `PlatformTx`.
    Slice 02 lists none. Later slices append theirs (for example slice 03 installs the core
    metadata package into every tenant, slice 07 applies DDL for every active collection). A step
@@ -207,7 +232,9 @@ connection's `session_user`, never through a template (R18).
 
 `serve` adds one slice 01 startup task: read `_kn_migrations_core`. Every embedded version must
 be applied with a matching checksum. Versions the binary does not know are allowed. Otherwise
-the task fails (and is retried) with the log line "schema behind: run `kn-core migrate`".
+the task fails (and is retried) with the log line "schema behind: run `<command>` (missing …)",
+where the command is the binary's own: `kn-core migrate`, or `kn migrate` in the all-in-one
+binary (`kn_core::service(&Bootstrap, migrate_command)`).
 
 ## 2. Behavior to keep
 
@@ -321,7 +348,8 @@ PRs.
   grep rule (C6) and the RLS-off test double (§6). Repositories may live in any kn-core crate.
 - **Q7. Tables arrive with their slice.** *Recommendation:* `0001` creates only `tenant`, with
   the columns `TenantScope` needs (`id`, `slug`, `data_schema`, `status`, `created_at`,
-  `updated_at`); slice 06 adds the rest. Slices 03–08 each add their tables in their own
+  `updated_at`; `status` is text with a `CHECK` on today's values `PROVISIONING`, `ACTIVE`,
+  `SUSPENDED`, `DECOMMISSIONED`); slice 06 adds the rest. Slices 03–08 each add their tables in their own
   migrations. In the all-in-one binary `kn migrate` runs core's migrator first, then each
   module's, in dependency order; module migrations may reference core tables, never the reverse.
 - **Q8. Children carry `tenant_id` with composite foreign keys (C11).** *Recommendation:* yes.
@@ -403,14 +431,14 @@ create a tenant table and a child table that follow the conventions, inside the 
 | R7 | `kn_db::tests::tenant_id_refuses_nil_empty_and_non_uuid` + trybuild `TenantId::default()` / `"".into()` | kn-sdk-rust unit + compile-fail |
 | R8 | `kn_db::tests::platform_tx_sees_every_tenant` | kn-sdk-rust integration |
 | R9 | `kn_db::tests::tenant_predicate_shapes` (rendered SQL for each `TableTenancy`) | kn-sdk-rust unit |
-| R9 | every kn-core repository test under `predicate_only_tx` (by-id read, update and delete of B's row return nothing) | kn-core integration |
+| R9 | every kn-core repository test under `predicate_only_tx` (by-id read, update and delete of B's row return nothing). Slice 02 has no repository; the first is slice 06's tenant registry. The double itself: `kn_db::tests::predicate_only_tx_isolates_by_the_predicate_alone` | kn-core integration (from slice 06); kn-sdk-rust integration |
 | R10 | `kn_db::tests::pinned_role_sees_only_its_tenant` (no, empty and foreign binding), `::pinned_role_cannot_read_platform_tables` | kn-sdk-rust integration |
 | R11 | `kn_core::migrate::tests::refuses_superuser_and_bypassrls_app_role`; `rls-isolation.sh › every service session is the app role` | kn-core integration; kn-acceptance `platform/` (draft to rewrite) |
 | R12 | `kn_db::tests::default_pool_options` | kn-sdk-rust unit |
-| R13 | `kn_core::cli::tests::serve_never_runs_the_migrator` + compose `depends_on: service_completed_successfully` review | kn-core unit |
-| R14 | `kn_core::migrate::tests::binds_no_listener`; `migrate-job.sh › migrate exits 0` | kn-core integration; kn-acceptance `platform/` (draft to rewrite) |
-| R15 | `kn_core::migrate::tests::step_collects_all_failures_then_fails`; `migrate-job.sh › bad database password exits non-zero` | kn-core unit; kn-acceptance `platform/` (draft to rewrite) |
-| R16 | `migrate-job.sh › second run adds no history rows and leaves the schema unchanged` | kn-acceptance `platform/` (draft to rewrite) |
+| R13 | `kn_core::cli::tests::serve_never_runs_the_migrator`; kn-dev `compose.yaml` (`kn` depends on `kn-migrate` with `service_completed_successfully`); kn `tests/process.rs › serve_names_kn_migrate_until_migrated` | kn-core unit; kn-dev review; kn integration |
+| R14 | kn-core `tests/process.rs › binds_no_listener`, `› migrate_exits_0_and_a_second_run_changes_nothing`; `migrate-job.sh › migrate exits 0` | kn-core integration (the real binary); kn-acceptance `platform/` (draft to rewrite) |
+| R15 | `kn_core::migrate::tests::step_collects_all_failures_then_fails`, kn-core `tests/process.rs › migrate_failure_exits_1`, `kn_db::tests::migrate_steps_run_in_order_and_collect_failures`; `migrate-job.sh › bad database password exits non-zero` | kn-core unit and integration; kn-sdk-rust integration; kn-acceptance `platform/` (draft to rewrite) |
+| R16 | `kn_core::migrate::tests::empty_database_migrates_to_head` (second run applies nothing), kn `tests/process.rs › migrate_needs_only_database_values_and_reaches_head`; `migrate-job.sh › second run adds no history rows and leaves the schema unchanged` | kn-core integration; kn integration; kn-acceptance `platform/` (draft to rewrite) |
 | R17 | `kn_core::migrate::tests::tampered_checksum_fails` | kn-core integration |
 | R18 | `kn_core::schema::tests::dollar_brace_survives_migration` | kn-core integration |
 | R19 | `kn_core::migrate::tests::unknown_applied_version_is_accepted` | kn-core integration |
@@ -420,7 +448,7 @@ create a tenant table and a child table that follow the conventions, inside the 
 | C3 | `kn_db::tests::platform_tx_leaves_no_session_state` | kn-sdk-rust integration |
 | C4 | `kn_db::tests::begin_is_one_message` (counts protocol messages with a proxy) | kn-sdk-rust integration |
 | C5 | `kn_db::tests::statement_timeout_cancels_and_frees_connection` (`pg_sleep` past the limit → `StatementTimeout`; next acquire is immediate) | kn-sdk-rust integration |
-| C6 | `kn_db::tests::predicate_gives_index_scan` (EXPLAIN) + CI grep rule self-test | kn-sdk-rust integration; kn-core CI |
+| C6 | `kn_db::tests::predicate_gives_index_scan` (EXPLAIN) + the SQL guard in the template's `Wiring` job, self-tested by `ci-template-selftest.yml` | kn-sdk-rust integration; kn-dev CI |
 | C7 | `kn_db::tests::user_table_ref_needs_tenant_scope` (trybuild: no schema-less resolver exists) | kn-sdk-rust compile-fail |
 | C8 | `kn_core::migrate::tests::empty_database_migrates_to_head` (a new, empty database provisioned by the role contract reaches head in one run) | kn-core integration |
 | C9 | `kn_core::schema::tests::core_tables_are_exactly` (snapshot of the table list; a new table updates it in the PR that adds it) | kn-core integration (insta) |
@@ -429,16 +457,22 @@ create a tenant table and a child table that follow the conventions, inside the 
 | C12 | covered by R1's catalog check (no policy other than `tenant_isolation`; platform tables have none) | — |
 | C13 | `migrate-job.sh › history recorded in _kn_migrations_core` | kn-acceptance `platform/` (draft to rewrite) |
 | C14 | `kn_core::schema::tests::fresh_install_has_no_seed_rows` (slice 02 seeds nothing; later slices replace this with their own seed test) | kn-core integration |
-| C15 | `kn_core::migrate::tests::needs_only_database_values` | kn-core unit |
-| C16 | `kn_core::startup::tests::schema_behind_keeps_process_not_ready`, `::newer_schema_is_ready` | kn-core integration |
+| C15 | `kn_core::migrate::tests::needs_only_database_values`; kn `tests/process.rs › migrate_needs_only_database_values_and_reaches_head` (only `DATABASE_URL` set) | kn-core unit; kn integration |
+| C16 | `kn_core::startup::tests::schema_behind_keeps_process_not_ready`, `::newer_schema_is_ready`; kn `tests/process.rs › serve_names_kn_migrate_until_migrated` (503 and "run `kn migrate`" until it runs, then 200) | kn-core integration; kn integration |
 | C17 | `kn_core::schema::tests::app_role_has_dml_only` (cannot `ALTER`, `DROP POLICY` or `DISABLE ROW LEVEL SECURITY`) | kn-core integration |
-| C18 | `kn_core::migrate::tests::refuses_superuser_and_bypassrls_app_role` | kn-core integration |
-| C19 | `migrate-job.sh › two concurrent runs both succeed with no duplicate history` | kn-acceptance `platform/` (draft to rewrite) |
+| C18 | `kn_core::migrate::tests::refuses_superuser_and_bypassrls_app_role`, `kn_db::tests::migrate_checks_the_role_contract` (superuser, not a member of `kn_platform`, `INHERIT`) | kn-core integration; kn-sdk-rust integration |
+| C19 | `kn_db::tests::concurrent_migrate_runs_apply_once`; `migrate-job.sh › two concurrent runs both succeed with no duplicate history` | kn-sdk-rust integration; kn-acceptance `platform/` (draft to rewrite) |
 | C20 | `kn_core::migrate::tests::dirty_history_refuses` | kn-core integration |
 | C21 | `kn_db::tests::long_transaction_logs_warning` (paused clock) | kn-sdk-rust unit |
 | C22 | `kn_core::cli::tests::serve_writes_nothing` | kn-core integration |
 
 Totals: 20 rules, 22 changes.
+
+Also built, beyond the map: `kn_db::tests::migrate_applies_as_platform_then_schema_is_current`
+(objects owned by `kn_platform`, history table RLS forced); kn-core `tests/process.rs ›
+sigterm_drains_then_exits_0` on a migrated database; kn
+`tests/listeners.rs › every_listener_reports_process_readiness` and
+`tests::migrations_start_with_core_and_name_each_repo_once`.
 
 ## 7. Contracts touched
 
@@ -447,11 +481,16 @@ Totals: 20 rules, 22 changes.
   conventions, the role contract, the policy contract, the history table name and the
   post-migrate step list. Module repos follow it (their migrations run as `kn_platform`,
   inherit the default privileges and pass `check_catalog`).
-- Rust API in kn-sdk-rust: `kn_db::{Db, DbOptions, TenantId, TenantScope, SchemaName,
-  TenantTx, PlatformTx, TenantConn, PlatformConn, TableTenancy, DbError, migrate, testing}`,
-  with rustdoc and `cargo-semver-checks`.
-- The compose files in kn-dev gain the `kn-migrate` one-shot service and a Postgres init script
-  for the two roles and the new database.
+- Rust API in kn-sdk-rust v0.2.0: `kn_db::{Db, DbOptions, TenantId, TenantScope, SchemaName,
+  TenantTx, PlatformTx, TenantConn, PlatformConn, TableTenancy, Predicate, UserTable, DbError,
+  migrate, testing}`; `kn_config::DatabaseBootstrap` (what `migrate` reads); `kn_service::serve`
+  takes a fallible `FnOnce(&Bootstrap) -> Result<Vec<Service>, BoxError>`, since a service now
+  builds a pool. Rustdoc and `cargo-semver-checks` (minor bump before 1.0).
+- Rust API in kn-core v0.2.0: `kn_core::service(&Bootstrap, migrate_command)`,
+  `kn_core::schema::{migrations, MIGRATE_COMMAND}`, `kn_core::migrate::{steps, main}`.
+- kn-dev's dev stack `compose.yaml` (new): Postgres with the role init script
+  (`compose/postgres/10-kelta-next.sh`), the `kn-migrate` one-shot service and `kn` serve after
+  it, built from `kn/Dockerfile`.
 
 ## 8. Docs to update
 

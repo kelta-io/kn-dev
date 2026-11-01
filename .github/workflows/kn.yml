@@ -16,4 +16,5 @@ jobs:
     with:
       working-directory: kn
       paths: '^(kn/|\.github/workflows/(kn|rust-ci)\.yml$)'
+      postgres: true
     secrets: inherit
