@@ -3657,7 +3657,7 @@
     - "kn-acc:identity/tests/sign-in.spec.ts › Refresh-token rotation › *"
   notes: |
     Public SPA client gets rotating refresh tokens (30-day idle). finding: zero black-box test of refresh rotation; idle logout was a real prod bug (2026-10).
-    Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 open for Craig's review; kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): the refresh grant with rotation under the user lock, reuse revoking the family, 30-day idle and 90-day absolute limits (tenants may only shorten), the refresh cookie `__Secure-kn_rt` for `refreshTokenCookie` clients, and `POST /oauth2/revoke` (RFC 7009, owned by `identity.sessions-signout` here). Contract: kn-protocol `openapi/identity/oidc.yaml`. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/refresh.spec.ts`, `refresh-cookie.spec.ts`, `revocation.spec.ts` (`KN_SLICES` 09b).
+    Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): the refresh grant with rotation under the user lock, reuse revoking the family, 30-day idle and 90-day absolute limits (tenants may only shorten), the refresh cookie `__Secure-kn_rt` for `refreshTokenCookie` clients, and `POST /oauth2/revoke` (RFC 7009, owned by `identity.sessions-signout` here). Contract: kn-protocol `openapi/identity/oidc.yaml`. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/refresh.spec.ts`, `refresh-cookie.spec.ts`, `revocation.spec.ts` (`KN_SLICES` 09b).
     planned: identity/ — refresh-token rotation; reuse of a rotated token is refused
     planned: identity/ @contract — refresh grant rotates the token; a rotated token's reuse is refused
 
@@ -3755,7 +3755,7 @@
     - "kn-acc:identity/tests/sign-in.spec.ts › Sign-out › *"
     - "kn-acc:ui/tests/auth/logout.spec.ts"
   notes: |
-    Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 open for Craig's review; kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): browser sessions in NATS KV with idle and absolute limits and a throttled touch, `GET`/`POST /connect/logout` (RP-Initiated Logout 1.0), the revoke procedure with `KN_REVOCATIONS` markers through kn-identity's own outbox, and the user and tenant status sweeps. Not ported (spec p1/09b §4): `POST`/`DELETE /auth/session` and the internal revoke-sessions route. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/sign-out.spec.ts` (`KN_SLICES` 09b).
+    Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): browser sessions in NATS KV with idle and absolute limits and a throttled touch, `GET`/`POST /connect/logout` (RP-Initiated Logout 1.0), the revoke procedure with `KN_REVOCATIONS` markers through kn-identity's own outbox, and the user and tenant status sweeps. Not ported (spec p1/09b §4): `POST`/`DELETE /auth/session` and the internal revoke-sessions route. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/sign-out.spec.ts` (`KN_SLICES` 09b).
 
 - id: identity.forgot-password
   name: "Forgot / reset password"
@@ -3816,7 +3816,7 @@
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › an admin reset revokes the user's refresh tokens and forces a change at the next sign-in"
   notes: |
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
-    Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 open for Craig's review; kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): `POST /auth/password/change` (bearer, JSON:API per kn-protocol `openapi/identity/account.yaml`) and the forced change at sign-in for a bootstrap password (`POST /change-password`, ticket in `KN_IDENTITY_TICKETS`); `GET /change-password` is not served (the form is the sign-in post's answer). Black-box: kn-acceptance `kn/identity/password-change.spec.ts` and `kn/platform/identity-sessions.sh` (`KN_SLICES` 09b).
+    Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): `POST /auth/password/change` (bearer, JSON:API per kn-protocol `openapi/identity/account.yaml`) and the forced change at sign-in for a bootstrap password (`POST /change-password`, ticket in `KN_IDENTITY_TICKETS`); `GET /change-password` is not served (the form is the sign-in post's answer). Black-box: kn-acceptance `kn/identity/password-change.spec.ts` and `kn/platform/identity-sessions.sh` (`KN_SLICES` 09b).
 
 - id: identity.bootstrap-admin
   name: "Platform admin bootstrap password"
