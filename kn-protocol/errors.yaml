@@ -1,0 +1,40 @@
+# Kelta Next error catalog (schemas/errors/error-catalog.v1.schema.json). Each slice adds the codes
+# it introduces, in the PR that builds them; slice p1/08 adds the record API's codes and the
+# envelope's own rules (one renderer, `meta.requestId` on every error).
+codes:
+  - code: SCOPE_NOT_ALLOWED
+    status: 400
+    title: Bad Request
+    detail: "Setting '<key>' cannot hold a value at scope '<scope>'"
+    source: parameter
+    since: p1/04
+    description: A settings write names a scope its definition's `allowedScopes` does not hold. `source.parameter` is `scope`; `meta.setting` is the key.
+constraints:
+  - code: maxBytes
+    since: p1/04
+    description: The value is larger than `settings.value-max-bytes` bytes as compact JSON.
+  - code: format
+    since: p1/04
+    description: A string fails the schema's `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, `cidr`).
+  - code: multipleOf
+    since: p1/04
+    description: A number is not a multiple of the schema's `multipleOf`.
+  - code: required
+    since: p1/04
+    description: An object lacks a member the schema's `required` lists.
+  - code: additionalProperties
+    since: p1/04
+    description: An object has a member the schema's `properties` does not name while `additionalProperties` is false (or the member fails that schema).
+  - code: minItems
+    since: p1/04
+    description: An array has fewer items than `minItems`.
+  - code: maxItems
+    since: p1/04
+    description: An array has more items than `maxItems`.
+  - code: uniqueItems
+    since: p1/04
+    description: An array repeats an item while `uniqueItems` is true.
+meta:
+  - key: setting
+    since: p1/04
+    description: The setting key a settings error is about.

@@ -21,10 +21,20 @@ Built so far:
 | `schemas/metadata/field-type.v1.schema.json` | One `field-types` record (the catalog entry). Generated from kn-core's `core-catalogs`; its `examples` are the Phase 1 basic types |
 | `schemas/metadata/record-version.v1.schema.json` | The `record-versions` resource of the metadata history endpoints (`_history`, `_history/{version}`) |
 | `schemas/metadata/metadata-diff.v1.schema.json`, `metadata-revert.v1.schema.json` | The `metadata-diffs` resource (`_diff`) and the `metadata-reverts` request body (`_revert`). Slice p1/08 mounts the endpoints and adds them to the OpenAPI |
+| `schemas/settings/setting-definition.v1.schema.json` | One setting definition (spec p1/04): a record of a package's `platform/setting-definitions.json` and the definition the settings API serves; `owner` is system-maintained |
+| `schemas/settings/definition-schema.v1.schema.json` | The JSON Schema subset a definition's `schema` may use, and the keyword → constraint code map |
+| `schemas/settings/setting-value.v1.schema.json` | The `setting-values` record (tenant values, Phase 1) and the settings write body |
+| `schemas/settings/effective-setting.v1.schema.json` | An item of the settings read API: value, source, chain, definition |
+| `schemas/settings/tier.v1.schema.json` | One tier: a record of core's `platform/tiers.json` |
+| `schemas/settings/settings-layers.v1.schema.json` | The answer of `GET /internal/settings/layers`: definitions, tiers, platform and tier values, a tenant's layer |
+| `openapi/core/settings.yaml` | `/api/me/settings` and `/api/admin/settings` (spec p1/04): reads, the tenant, tier and platform write paths, their checks and errors |
+| `openapi/internal/settings.yaml` | `/internal/settings/layers`, authenticated with `KN_INTERNAL_TOKEN` |
+| `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it |
 | `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees. None is public |
 
-`npm ci && npm run check` validates every schema, its embedded examples, the catalog and its
-golden files (`scripts/validate.mjs`); CI runs it on `kn-runner`.
+`npm ci && npm run check` validates every schema, its embedded examples, the event catalog and its
+golden files, the file and local `$ref`s of every AsyncAPI and OpenAPI document, and the error
+catalog (`scripts/validate.mjs`); CI runs it on `kn-runner`.
 
 Planned:
 

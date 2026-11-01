@@ -58,7 +58,7 @@ channels:
     description: One per committed write to a tenant's `config` collection row. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
     parameters:
       collection:
-        description: The collection name.
+        description: The collection name, for example `setting-values` (spec p1/04; a tenant value changed) or `tenants` (a tenant row changed, its edition included).
       tenantId:
         description: The tenant whose row changed.
     messages:
@@ -69,7 +69,7 @@ channels:
     description: One per committed change to a platform resource (a platform table spec p1/03 declares). Stream `KN_CONFIG`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`.
     parameters:
       resource:
-        description: The platform resource name (for example `tiers` for the table `tier`).
+        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed) and `tiers` (`migrate` changed a `tier` row); later slices add theirs.
     messages:
       configChanged:
         $ref: '#/components/messages/configChanged'

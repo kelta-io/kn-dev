@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+  "title": "Setting definition schema subset v1",
+  "description": "The JSON Schema 2020-12 subset a setting definition's `schema` may use (spec p1/04 → Definition contract, Q11): `type` (one type or a type array, where `null` may appear), `enum`, `const`, the numeric bounds, `multipleOf`, the string lengths, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the kn format `cidr`), `items`, the array bounds, `uniqueItems`, `properties`, `required`, `additionalProperties`, the annotations `title`, `description`, `examples`, and `x-kn-` annotations for the editor. Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`, `patternProperties`, …) is refused, so the generic editor can render every setting. A failing value is answered with one field error per failing keyword (keyword → constraint code: `type` → `type`, or `nullable` for a null value; `enum`, `const` → `enum`; `minimum`, `exclusiveMinimum` → `minValue`; `maximum`, `exclusiveMaximum` → `maxValue`; every other keyword → its own name).",
+  "$ref": "#/$defs/schema",
+  "$defs": {
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-kn-": true
+      },
+      "properties": {
+        "type": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/typeName"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typeName"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ]
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1
+        },
+        "const": true,
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "exclusiveMinimum": {
+          "type": "number"
+        },
+        "exclusiveMaximum": {
+          "type": "number"
+        },
+        "multipleOf": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minLength": {
+          "$ref": "#/$defs/count"
+        },
+        "maxLength": {
+          "$ref": "#/$defs/count"
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A pattern in kn's regex syntax (fancy-regex, spec p1/03 Q16; backtracking capped by `metadata.validation.regex-backtrack-limit`). As JSON Schema says, it matches anywhere in the string unless anchored."
+        },
+        "format": {
+          "enum": [
+            "uri",
+            "email",
+            "hostname",
+            "ipv4",
+            "ipv6",
+            "cidr"
+          ]
+        },
+        "items": {
+          "$ref": "#/$defs/schema"
+        },
+        "minItems": {
+          "$ref": "#/$defs/count"
+        },
+        "maxItems": {
+          "$ref": "#/$defs/count"
+        },
+        "uniqueItems": {
+          "type": "boolean"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/schema"
+          }
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/schema"
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "examples": {
+          "type": "array"
+        }
+      }
+    },
+    "typeName": {
+      "enum": [
+        "null",
+        "boolean",
+        "integer",
+        "number",
+        "string",
+        "array",
+        "object"
+      ]
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "examples": [
+    {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    {
+      "type": "string",
+      "maxLength": 35,
+      "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$"
+    },
+    {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "cidr"
+      },
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "x-kn-placeholder": "https://example.com"
+    }
+  ]
+}

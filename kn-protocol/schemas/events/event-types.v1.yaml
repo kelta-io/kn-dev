@@ -27,7 +27,7 @@ eventTypes:
     examples: [examples/record-changed.deleted.json]
   - eventType: kn.config.changed
     payload: config-changed.v1.schema.json
-    subject: kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform)
+    subject: kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform). Spec p1/04 adds kn.config.setting-values.changed.<tenantId>, kn.config.setting-definitions.changed, kn.config.setting-platform-values.changed and kn.config.tiers.changed
     stream: KN_CONFIG
     scope: tenant-or-platform
     since: p1/03

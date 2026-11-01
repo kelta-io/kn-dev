@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/tier.v1.schema.json",
+  "title": "Tier v1",
+  "description": "One tier (a tenant's edition; spec p1/04 Q28): a record of core's platform content `platform/tiers.json` (resource `tiers`, natural key `code`), written by `migrate` into the platform table `tier`. A tenant's `edition` names a tier by `code`; tier values reference it by `id`. Codes are upper case: a code in a path or body is trimmed and upper-cased before the lookup. `migrate` seeds FREE, PROFESSIONAL, ENTERPRISE and UNLIMITED; the Phase 2 `tiers` catalog extends the table. `id` is a UUIDv7 the platform assigns: a package file never carries it.",
+  "type": "object",
+  "required": [
+    "code",
+    "label"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Served only; never in a package file."
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "examples": [
+    {
+      "code": "PROFESSIONAL",
+      "label": "Professional"
+    },
+    {
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0301",
+      "code": "FREE",
+      "label": "Free"
+    }
+  ]
+}

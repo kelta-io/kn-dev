@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/setting-value.v1.schema.json",
+  "title": "Setting value v1",
+  "description": "The attributes of a `setting-values` record (spec p1/04 → Value contract): one tenant value of one setting. The collection is a tenant table (`setting_value`) behind slice 03's generic CRUD, history and `ConfigChanged`; natural key (`scope`, `key`). Phase 1 stores tenant values only (Q29): profile and user values add `profileId` and `userId` when the first setting needs them, and a `platform` or `tier` scope fails validation with constraint `enum` (platform and tier values are platform data, written only through `/api/admin/settings/{key}/platform` and `/tiers/{tier}`). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission, the size (`settings.value-max-bytes`), then the schema. `$defs.writeDocument` is the body of a `PUT` on `/api/admin/settings/{key}/…`.",
+  "type": "object",
+  "required": [
+    "scope",
+    "key",
+    "value"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "scope": {
+      "enum": [
+        "tenant"
+      ],
+      "description": "Immutable. Phase 1 holds tenant values only; `profile` and `user` join with their values (Q29)."
+    },
+    "key": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Immutable. A defined key whose `allowedScopes` holds `scope`."
+    },
+    "value": {
+      "description": "Any JSON value that passes the definition's schema; JSON `null` only when the schema allows it. At most `settings.value-max-bytes` bytes as compact JSON."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "createdBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    }
+  },
+  "$defs": {
+    "writeDocument": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "setting-values"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "properties": {
+                "value": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "scope": "tenant",
+      "key": "query.page-size.default",
+      "value": 50
+    },
+    {
+      "scope": "tenant",
+      "key": "users.timezone.default",
+      "value": "Europe/Amsterdam",
+      "createdAt": "2026-11-01T12:00:00Z",
+      "createdBy": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401",
+      "updatedAt": "2026-11-01T12:00:00Z",
+      "updatedBy": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401"
+    }
+  ]
+}

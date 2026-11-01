@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/setting-definition.v1.schema.json",
+  "title": "Setting definition v1",
+  "description": "One setting definition (spec p1/04 → Definition contract): a record of a package's platform content `platform/setting-definitions.json` (resource `setting-definitions`, natural key `key`), and the definition the settings API and the internal layers endpoint serve. `migrate` applies a package's definitions once per deployment into the platform table `setting_definition`; no API writes them. `owner` is system-maintained: the loader sets it from the package (`core`, or `module:<id>`), so a package file never carries it. The definition checks refuse a key outside the owner package's `settingNamespaces`, a `schema` outside definition-schema.v1, a `default` that fails the schema, `secret` or `restartRequired` true, and a key another package owns. A duration or size key ends in its unit: `-ms`, `-seconds`, `-minutes`, `-hours`, `-days` or `-bytes`.",
+  "type": "object",
+  "required": [
+    "key",
+    "label",
+    "category",
+    "schema",
+    "default",
+    "allowedScopes",
+    "exposure"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,7}$",
+      "description": "Natural key. The first segment is the namespace, which the owner package lists in `settingNamespaces`."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000,
+      "default": ""
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Groups settings for search and the editor (`db`, `identity.sessions`, …)."
+    },
+    "schema": {
+      "$ref": "definition-schema.v1.schema.json"
+    },
+    "default": {
+      "description": "Any JSON value that passes `schema`. The effective value when no scope holds one."
+    },
+    "allowedScopes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scope"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Where values may be stored. Order is ignored: resolution is always user → profile → tenant → tier → platform → default."
+    },
+    "exposure": {
+      "enum": [
+        "client",
+        "admin",
+        "platform"
+      ],
+      "description": "`client`: any signed-in user of the tenant reads the effective value (`/api/me/settings`). `admin`: callers with `VIEW_SETUP`. `platform`: platform admins only."
+    },
+    "writePermission": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "default": "CUSTOMIZE_APPLICATION",
+      "description": "The system permission a tenant-scope (and, later, profile-scope) write needs."
+    },
+    "userEditable": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true and `user` is allowed, a user may write their own user value."
+    },
+    "protected": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, a tenant-scope write also needs the platform-admin grant."
+    },
+    "secret": {
+      "const": false,
+      "default": false,
+      "description": "Always false: a secret is a credential, never a setting (kn rule 5)."
+    },
+    "restartRequired": {
+      "const": false,
+      "default": false,
+      "description": "Always false: every setting is read live."
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
+      "description": "System-maintained: the package the definition comes from. Served by the API; never in a package file."
+    }
+  },
+  "$defs": {
+    "scope": {
+      "enum": [
+        "platform",
+        "tier",
+        "tenant",
+        "profile",
+        "user"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "key": "query.page-size.default",
+      "label": "Default page size",
+      "description": "Records per page when a list request names no page size.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "db.tenant-tx.statement-timeout-ms",
+      "label": "Tenant transaction statement timeout",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "owner": "core"
+    }
+  ]
+}

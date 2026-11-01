@@ -1,0 +1,244 @@
+# Settings read and write API (spec p1/04 → Read and write API contract). Admin and `me` APIs:
+# outside the external contract (ROADMAP → Guiding rule 1). Errors use the JSON:API error envelope
+# of slice p1/08 (`errors.yaml`); every error has `meta.requestId`, a settings error also
+# `meta.setting`. Phase 1 builds tenant, tier and platform values (Q29): the profile and user
+# write paths and `PUT`/`DELETE /api/me/settings/{key}` join when those values land.
+openapi: 3.1.0
+info:
+  title: Kelta Next settings API
+  version: 1.0.0
+  description: |
+    Precedence: user → profile → tenant → tier → platform → default, narrowed by each
+    definition's `allowedScopes`; the lowest scope with a value wins and replaces the whole value
+    below it. A tenant request reads platform data (definitions, platform and tier values, the
+    tier list) only through core's in-memory registry.
+
+    Write checks, in this order (the first failing one answers; a schema failure lists every
+    failing keyword): signed in (401) → the key exists, and for `/api/me` it is `client` (404) →
+    the scope is allowed (400 `SCOPE_NOT_ALLOWED`) → the caller's permission (403; the body is not
+    read before this) → the tier exists (400 `enum`) → the size (400 `maxBytes`) → the schema
+    (400, one error per failing keyword, `code` the constraint, `source.pointer`
+    `/data/attributes/value` plus the instance location).
+
+    Permissions: reads of `/api/admin/settings` need `VIEW_SETUP`, and a `platform`-exposure key
+    is `404` for anyone but a platform admin. A tenant value needs the definition's
+    `writePermission` (default `CUSTOMIZE_APPLICATION`), plus the platform-admin grant when the
+    definition is `protected`. Tier and platform values need the platform-admin grant. Portal
+    users never reach `/api/admin/**`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+paths:
+  /api/me/settings:
+    get:
+      operationId: listMySettings
+      summary: The effective value of every `client` setting for the caller.
+      parameters:
+        - name: filter[key][in]
+          in: query
+          required: false
+          description: Comma-separated keys.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Items carry `key`, `value` and `source` only.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingList' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/me/settings/{key}:
+    parameters:
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: getMySetting
+      summary: One `client` setting. Any other key answers 404, so admin keys cannot be probed.
+      responses:
+        '200':
+          description: The setting.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/settings:
+    get:
+      operationId: listAdminSettings
+      summary: Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition.
+      parameters:
+        - name: filter[key][in]
+          in: query
+          required: false
+          schema: { type: string }
+        - name: filter[category][eq]
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Items carry `key`, `value`, `source` and `definition`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingList' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/admin/settings/{key}:
+    parameters:
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: getAdminSetting
+      summary: One setting with its definition and its chain.
+      responses:
+        '200':
+          description: The setting with `chain` and `definition`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/settings/{key}/tenant:
+    parameters:
+      - $ref: '#/components/parameters/key'
+    put:
+      operationId: putTenantSetting
+      summary: Sets the caller's tenant value.
+      requestBody: { $ref: '#/components/requestBodies/Value' }
+      responses:
+        '200': { $ref: '#/components/responses/Written' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteTenantSetting
+      summary: Removes the caller's tenant value (inherit). Idempotent.
+      responses:
+        '204': { description: Removed, or nothing was stored. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/settings/{key}/tiers/{tier}:
+    parameters:
+      - $ref: '#/components/parameters/key'
+      - name: tier
+        in: path
+        required: true
+        description: A tier code; trimmed and upper-cased before the lookup. An unknown code answers 400 `enum`, `source.parameter` `tier`.
+        schema: { type: string }
+    put:
+      operationId: putTierSetting
+      summary: Sets a tier value (platform admin; a platform table, written in a PlatformTx).
+      requestBody: { $ref: '#/components/requestBodies/Value' }
+      responses:
+        '200': { $ref: '#/components/responses/Written' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteTierSetting
+      summary: Removes a tier value. Idempotent.
+      responses:
+        '204': { description: Removed, or nothing was stored. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/settings/{key}/platform:
+    parameters:
+      - $ref: '#/components/parameters/key'
+    put:
+      operationId: putPlatformSetting
+      summary: Sets the platform value (platform admin; a platform table, written in a PlatformTx).
+      requestBody: { $ref: '#/components/requestBodies/Value' }
+      responses:
+        '200': { $ref: '#/components/responses/Written' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deletePlatformSetting
+      summary: Removes the platform value. Idempotent.
+      responses:
+        '204': { description: Removed, or nothing was stored. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  parameters:
+    key:
+      name: key
+      in: path
+      required: true
+      schema: { type: string, maxLength: 128 }
+  requestBodies:
+    Value:
+      required: true
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/writeDocument' }
+  responses:
+    Written:
+      description: The same document a GET of the setting answers (read-after-write).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+    Error:
+      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+  schemas:
+    EffectiveSettingDocument:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
+        meta:
+          type: object
+          required: [requestId]
+          properties:
+            requestId: { type: string }
+    EffectiveSettingList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
+        meta:
+          type: object
+          required: [requestId]
+          properties:
+            requestId: { type: string }
+    Errors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            required: [status, code, title, detail, meta]
+            properties:
+              status: { type: string }
+              code: { type: string }
+              title: { type: string }
+              detail: { type: string }
+              source:
+                type: object
+                properties:
+                  pointer: { type: string }
+                  parameter: { type: string }
+              meta:
+                type: object
+                required: [requestId]
+                properties:
+                  requestId: { type: string }
+                  setting: { type: string }
+                  path: { type: string }

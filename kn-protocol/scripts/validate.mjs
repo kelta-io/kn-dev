@@ -7,7 +7,11 @@
 //      that exist, and each example file it names validates against the envelope and its
 //      payload schema, with the envelope's keys in the contract's order and the eventType
 //      the catalog entry names;
-//   4. every relative file $ref in asyncapi/*.yaml points at a file that exists.
+//   4. every relative file $ref in asyncapi/*.yaml and openapi/**/*.yaml points at a file that
+//      exists, and a `#/…` fragment after it at a member of that file; every OpenAPI document
+//      is version 3.1 and every local `#/…` $ref in it resolves;
+//   5. errors.yaml validates against schemas/errors/error-catalog.v1.schema.json and lists each
+//      code once.
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
@@ -18,7 +22,7 @@ import YAML from 'yaml'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const failures = []
-const counts = { schemas: 0, examples: 0, catalogEntries: 0, asyncapiRefs: 0 }
+const counts = { schemas: 0, examples: 0, catalogEntries: 0, asyncapiRefs: 0, openapiRefs: 0, errorCodes: 0 }
 const fail = (where, message) => failures.push(`${where}: ${message}`)
 const rel = (p) => relative(root, p)
 const readData = (p) => (p.endsWith('.json') ? JSON.parse(readFileSync(p, 'utf8')) : YAML.parse(readFileSync(p, 'utf8')))
@@ -108,22 +112,70 @@ for (const entry of catalog.eventTypes ?? []) {
 }
 
 // 4.
-for (const file of walk(join(root, 'asyncapi'), (p) => p.endsWith('.yaml'))) {
-  const refs = []
-  const collect = (node) => {
-    if (Array.isArray(node)) node.forEach(collect)
-    else if (node && typeof node === 'object') {
-      for (const [k, v] of Object.entries(node)) {
-        if (k === '$ref' && typeof v === 'string' && !v.startsWith('#')) refs.push(v)
-        else collect(v)
-      }
+const pointer = (doc, fragment) => {
+  let node = doc
+  for (const raw of fragment.replace(/^\//, '').split('/')) {
+    if (raw === '') continue
+    const part = raw.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (node === null || typeof node !== 'object' || !(part in node)) return undefined
+    node = node[part]
+  }
+  return node
+}
+const collectRefs = (node, refs = []) => {
+  if (Array.isArray(node)) node.forEach((n) => collectRefs(n, refs))
+  else if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === '$ref' && typeof v === 'string') refs.push(v)
+      else collectRefs(v, refs)
     }
   }
-  collect(readData(file))
-  for (const ref of refs) {
+  return refs
+}
+const checkRefs = (file, doc, counter) => {
+  for (const ref of collectRefs(doc)) {
+    counts[counter]++
+    const [path, fragment] = ref.split('#')
+    if (path === '') {
+      if (pointer(doc, fragment ?? '') === undefined) fail(rel(file), `$ref ${ref} does not resolve`)
+      continue
+    }
+    const target = resolve(dirname(file), path)
+    if (!existsSync(target)) {
+      fail(rel(file), `$ref ${ref} does not exist`)
+      continue
+    }
+    if (fragment && pointer(readData(target), fragment) === undefined) fail(rel(file), `$ref ${ref} does not resolve`)
+  }
+}
+for (const file of walk(join(root, 'asyncapi'), (p) => p.endsWith('.yaml'))) {
+  const doc = readData(file)
+  for (const ref of collectRefs(doc).filter((r) => !r.startsWith('#'))) {
     counts.asyncapiRefs++
     const target = resolve(dirname(file), ref.split('#')[0])
     if (!existsSync(target)) fail(rel(file), `$ref ${ref} does not exist`)
+  }
+}
+for (const file of walk(join(root, 'openapi'), (p) => p.endsWith('.yaml'))) {
+  const doc = readData(file)
+  if (!/^3\.1\.\d+$/.test(String(doc.openapi))) fail(rel(file), `openapi ${doc.openapi}: every document is OpenAPI 3.1`)
+  checkRefs(file, doc, 'openapiRefs')
+}
+
+// 5.
+const errorsFile = join(root, 'errors.yaml')
+if (existsSync(errorsFile)) {
+  const errors = readData(errorsFile)
+  const checkErrors = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/errors/error-catalog.v1.schema.json')
+  if (!checkErrors(errors)) fail(rel(errorsFile), formatErrors(checkErrors.errors))
+  for (const list of ['codes', 'constraints', 'meta']) {
+    const names = new Set()
+    for (const entry of errors[list] ?? []) {
+      counts.errorCodes++
+      const name = entry.code ?? entry.key
+      if (names.has(name)) fail(rel(errorsFile), `${list}: ${name} is listed twice`)
+      names.add(name)
+    }
   }
 }
 
@@ -132,5 +184,5 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log(
-  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs`,
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes`,
 )

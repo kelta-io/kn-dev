@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/errors/error-catalog.v1.schema.json",
+  "title": "Error catalog v1 (errors.yaml)",
+  "description": "The error codes Kelta Next answers in the JSON:API error envelope (`{\"errors\": [{status, code, title, detail, source?, meta}]}`, as slice p1/08 defines it). `codes` are request-level codes; `constraints` are field-error codes (status 400, title `Validation Error`, `source.pointer` naming the member); `meta` lists the keys a code may add to an error's `meta` besides `requestId`. Each slice adds the codes it introduces, in the PR that builds them.",
+  "type": "object",
+  "required": [
+    "codes",
+    "constraints",
+    "meta"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "codes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "status",
+          "title",
+          "detail",
+          "since"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "The detail text; `<name>` marks a value filled in per error."
+          },
+          "source": {
+            "enum": [
+              "pointer",
+              "parameter"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z]*$"
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "meta": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "since",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z]*$"
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
