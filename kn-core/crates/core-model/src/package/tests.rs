@@ -424,3 +424,34 @@ fn unknown_permission_name_is_refused() {
     let known = crate::registry::known_permissions(&crate::package::core().unwrap());
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && !known.contains("MANAGE_TENANTS"));
 }
+
+/// Spec p1/11 X6: every Phase 1 field type names the shell control that renders it (spec p1/11
+/// → Field controls); the keys are catalog data, so a module's type can name its own.
+#[test]
+fn every_phase1_field_type_has_a_catalog_renderer() {
+    let expected = [
+        ("STRING", "text"),
+        ("TEXT", "textarea"),
+        ("INTEGER", "integer"),
+        ("LONG", "integer"),
+        ("DOUBLE", "number"),
+        ("BOOLEAN", "checkbox"),
+        ("DATE", "date"),
+        ("DATETIME", "datetime"),
+        ("JSON", "json"),
+        ("LOOKUP", "reference"),
+        ("MASTER_DETAIL", "reference"),
+    ];
+    let package = core().unwrap();
+    let records = &package.records_of("field-types").unwrap().records;
+    let renderers: Vec<(&str, &str)> = records
+        .iter()
+        .map(|r| {
+            (
+                r["key"].as_str().unwrap(),
+                r.get("renderer").and_then(Value::as_str).unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(renderers, expected);
+}

@@ -434,6 +434,23 @@
       "exposure": "platform"
     },
     {
+      "key": "ui.http.timeout-ms",
+      "label": "Shell request timeout",
+      "description": "How long the shell waits for an API or issuer answer before it shows a retry (spec p1/11). Until the shell has read the settings it uses the default.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 120000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "users.locale.default",
       "label": "Default locale",
       "description": "The locale of a new user who names none.",

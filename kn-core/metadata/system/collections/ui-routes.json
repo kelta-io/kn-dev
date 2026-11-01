@@ -1,0 +1,111 @@
+{
+  "name": "ui-routes",
+  "displayName": "UI routes",
+  "description": "The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.",
+  "table": "ui_route",
+  "readOnly": true,
+  "displayField": "name",
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.)."
+    },
+    {
+      "name": "path",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200,
+        "pattern": "^(/|(/([a-z0-9][a-z0-9._-]*|:[a-z][a-zA-Z0-9]*))+)$"
+      },
+      "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws."
+    },
+    {
+      "name": "area",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "setup",
+        "app"
+      ],
+      "description": "Who the route is for."
+    },
+    {
+      "name": "chrome",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "setup",
+        "app",
+        "none"
+      ],
+      "description": "The frame around the page."
+    },
+    {
+      "name": "target",
+      "type": "JSON",
+      "required": true,
+      "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1)."
+    },
+    {
+      "name": "title",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The page title and the setup hub entry; plain text in Phase 1."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "Shown on the setup hub."
+    },
+    {
+      "name": "icon",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50
+      },
+      "description": "A name of the catalog's icon set."
+    },
+    {
+      "name": "permissions",
+      "type": "JSON",
+      "description": "System permissions, any of which opens the route (at most 10); empty or absent means none."
+    },
+    {
+      "name": "setupCategory",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A ui-setup-categories name: the route is a setup hub entry."
+    },
+    {
+      "name": "enabled",
+      "type": "BOOLEAN",
+      "default": true,
+      "description": "A disabled row is not routed."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "default": 0,
+      "description": "Order on the setup hub and in collisions."
+    }
+  ]
+}

@@ -119,11 +119,14 @@ mod tests {
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
         // Spec p1/09a X4e: the claim page's link, blank (no link) until Phase 2.
         ("platform.ui-base-url", r#""""#, "P", "platform", false),
+        // Spec p1/11 → Settings this slice reads or adds (X18).
+        ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
     /// core `setting` row of Appendix A.
     const APPENDIX_A: &[(&str, &str, &str, &str)] = &[
+        ("ui.http.timeout-ms", "P1·11", "P T", "30000"),
         ("telemetry.traces.sample-ratio", "P1·04", "P", "1.0"),
         ("db.pool.acquire-timeout-ms", "P1·04", "P", "20000"),
         (

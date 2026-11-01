@@ -1,6 +1,7 @@
-//! The system modules' packages (spec p1/04 Q5; spec p1/10 → Sources, Settings): kn-edge and
-//! kn-identity have no `migrate` of their own in Phase 1, so kn-core's carries their package files
-//! and is their one writer. Phase 4's module manifests replace this.
+//! The system modules' packages (spec p1/04 Q5; spec p1/10 → Sources, Settings): kn-edge,
+//! kn-identity and kn-shell (spec p1/11: its routes only) have no `migrate` of their own in
+//! Phase 1, so kn-core's carries their package files and is their one writer. Phase 4's module
+//! manifests replace this.
 //!
 //! The files under `metadata/system-modules/<id>/` are copies of kn-protocol's
 //! `packages/system-modules/<id>/` (`scripts/vendor-system-modules.sh` refreshes them); kn-protocol
@@ -38,7 +39,7 @@ pub struct SystemModule {
 
 /// Every vendored system module, in apply order. A test checks that the files are exactly the
 /// contents of `metadata/system-modules/`.
-pub const MODULES: [SystemModule; 2] = [
+pub const MODULES: [SystemModule; 3] = [
     SystemModule {
         id: "kn-edge",
         package: &[
@@ -69,6 +70,15 @@ pub const MODULES: [SystemModule; 2] = [
             ),
         ],
         routes: Some(include_str!("../../../metadata/system-modules/kn-identity/routes.json")),
+        route_policies: None,
+    },
+    SystemModule {
+        id: "kn-shell",
+        package: &[(
+            "package.json",
+            include_str!("../../../metadata/system-modules/kn-shell/package.json"),
+        )],
+        routes: Some(include_str!("../../../metadata/system-modules/kn-shell/routes.json")),
         route_policies: None,
     },
 ];
@@ -245,13 +255,16 @@ mod tests {
 
     /// Spec p1/04 Q5: each module's package passes checks 9 and 7 against core's platform
     /// resources, owns its namespace (core does not), and its definitions are owned by
-    /// `module:<id>` (kn-edge: `edge`; kn-identity: `identity`, spec p1/09a §9 item 2).
+    /// `module:<id>` (kn-edge: `edge`; kn-identity: `identity`, spec p1/09a §9 item 2). kn-shell
+    /// ships routes and no settings (spec p1/11: its knobs are core's `ui.*`).
     #[test]
     fn packages_pass_their_checks() {
         let registry = crate::wiring::registry().unwrap();
         let packages = packages(&registry).unwrap();
         let ids: Vec<&str> = packages.iter().map(Package::key).collect();
-        assert_eq!(ids, ["kn-edge", "kn-identity"]);
+        assert_eq!(ids, ["kn-edge", "kn-identity", "kn-shell"]);
+        assert!(packages[2].manifest.setting_namespaces.is_empty());
+        assert!(core_settings::definitions::of_package(&packages[2]).is_empty());
         for (package, namespace) in packages.iter().zip(["edge", "identity"]) {
             assert_eq!(package.manifest.setting_namespaces, [namespace]);
             let definitions = core_settings::definitions::of_package(package);

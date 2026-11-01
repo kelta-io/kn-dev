@@ -8,6 +8,8 @@
 //!   checked; `serve` and `migrate` build it without the database (C1).
 //! - [`schema`]: the JSON Schemas kn-protocol publishes, generated from these types.
 //! - [`canonical`]: canonical JSON and the content hash (R28).
+//! - [`ui_routes`]: the shell's route rows and setup categories, and their package checks
+//!   (spec p1/11).
 
 pub mod canonical;
 pub mod kernel;
@@ -16,6 +18,7 @@ pub mod platform;
 pub mod registry;
 pub mod schema;
 pub mod spec;
+pub mod ui_routes;
 
 #[cfg(test)]
 mod testing;

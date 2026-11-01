@@ -105,6 +105,8 @@ mod tests {
             "record_version",
             "setting_value",
             "tenant",
+            "ui_route",
+            "ui_setup_category",
         ]
         .iter()
         .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
@@ -161,7 +163,8 @@ mod tests {
         // (`package_state`, `package_platform_resource`) have no policy, so a TenantTx reads none.
         // Spec p1/04's: `setting_value` is a tenant table; `tier`, `setting_definition` and
         // `setting_platform_value` are platform tables. Spec p1/10's `edge_route`,
-        // `edge_route_version` and `edge_route_policy` are platform tables.
+        // `edge_route_version` and `edge_route_policy` are platform tables. Spec p1/11's
+        // `ui_route` and `ui_setup_category` are tenant tables.
         let tables = [
             "collection",
             "edge_route",
@@ -188,6 +191,8 @@ mod tests {
             "setting_value",
             "tenant",
             "tier",
+            "ui_route",
+            "ui_setup_category",
         ];
         let expected: Vec<(String, String)> = tables
             .iter()

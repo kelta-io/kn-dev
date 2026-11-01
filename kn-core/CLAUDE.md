@@ -16,7 +16,7 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-outbox` | `Emitter`: builds, size-checks (slim rule) and enqueues every core event; `emit_record_changed` and the `RecordChanged` payload | p1/05 |
 | `crates/core-events` | `emit_config_changed` / `emit_platform_config_changed`, and the `kn_nats::config` re-exports (`ConfigDispatcher`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`) | p1/05 |
 | `crates/core-catalogs` | `field_types`: `StorageType` (coerce, normalize, column type per storage type), `FieldTypeEntry`, `FieldTypeCatalog` (resolve a key or alias) | p1/03 |
-| `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash | p1/03 |
+| `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash, `ui_routes` (the shell's route rows and setup categories, their package checks, run by the registry build; `docs/ui-routes.md`) | p1/03, p1/11 |
 | `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
 | `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
 | `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `oidc_clients` (the `oidc-clients` check of `identity.clients`), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/{slug}/api/me/settings`, `/{slug}/api/admin/settings`; the caller from a `PrincipalSource`, core-authz's in `serve`), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
@@ -41,7 +41,9 @@ is generated (`tests/events_doc.rs`). Operating the outbox: [`docs/runbooks/outb
 The metadata package (format, checks, loader, apply rules) is
 [`docs/metadata-package.md`](docs/metadata-package.md); [`docs/system-collections.md`](docs/system-collections.md)
 and [`docs/field-types.md`](docs/field-types.md) are generated (`tests/metadata_docs.rs`,
-`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`).
+`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). The shell's routes as data
+(`ui-routes`, `ui-setup-categories`, the seeded rows, the package checks, the renderer keys):
+[`docs/ui-routes.md`](docs/ui-routes.md).
 
 Record routes: [`docs/query.md`](docs/query.md) (routes, request order, list grammar, clamps,
 `ETag`, cascade) and [`docs/errors.md`](docs/errors.md) (the envelope, the code table, how to add
@@ -147,16 +149,18 @@ Everything goes through `service()` in `src/lib.rs`, explicitly:
 
 ## Edge routes and system modules
 
-Spec p1/10 (X1). kn-edge and kn-identity have no `migrate` of their own in Phase 1, so
-`kn-core migrate` (and `kn migrate`, which runs these steps) is the one writer of their package
-data.
+Spec p1/10 (X1). kn-edge, kn-identity and kn-shell (spec p1/11) have no `migrate` of their own
+in Phase 1, so `kn-core migrate` (and `kn migrate`, which runs these steps) is the one writer of
+their package data.
 
 - **Where the data lives.** Core's own routes: `metadata/system/routes.json` (owner `core`; a
   package's edge files are `core_model::package::EDGE_FILES`, not metadata documents). The system
   modules: `metadata/system-modules/<id>/`, **copies** of kn-protocol's
   `packages/system-modules/<id>/`: kn-edge's `package.json`, `platform/setting-definitions.json`,
   `routes.json`, `route-policies.cedar`; kn-identity's `package.json`,
-  `platform/setting-definitions.json`, `routes.json`. Never edit a copy: change
+  `platform/setting-definitions.json`, `routes.json`; kn-shell's `package.json` (no settings)
+  and `routes.json` (`shell.root` `/`, `shell.assets` `/ui/shell/**`, `shell.pages`
+  `/{slug}/**`; `ui` is therefore an edge segment). Never edit a copy: change
   kn-protocol first, then run `scripts/vendor-system-modules.sh [<kn-protocol checkout>] [<ref>]`
   and commit the diff. `system_modules::MODULES` lists every file (`modules_are_the_directory`
   fails on a file it misses); a new module or file joins it.

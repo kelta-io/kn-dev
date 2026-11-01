@@ -27,7 +27,9 @@ fn built_from_embedded_package_without_db() {
             "fields",
             "field-types",
             "setting-values",
-            "profile-system-permissions"
+            "profile-system-permissions",
+            "ui-setup-categories",
+            "ui-routes"
         ]
     );
     assert_eq!(registry.package().key(), "core");

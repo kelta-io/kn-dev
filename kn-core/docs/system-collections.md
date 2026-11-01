@@ -17,6 +17,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
 | [`profile-system-permissions`](#profile-system-permissions) | `profile_system_permission` | core package | `config` |
+| [`ui-setup-categories`](#ui-setup-categories) | `ui_setup_category` | core package | `config` |
+| [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 
 ## `tenants`
 
@@ -200,6 +202,50 @@ Immutable: `profileId`, `permissionName`.
 | `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile that holds or lacks the permission. |
 | `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it. |
 | `granted` | `BOOLEAN` | `granted` | required | Whether the profile holds the permission. |
+
+## `ui-setup-categories`
+
+The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.
+
+UI setup categories · table `ui_setup_category` · core package · kind `config` · tenancy `tenant` · read-only · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-zA-Z][a-zA-Z0-9]*$` | The natural key that a route row names in setupCategory. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | Label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the category holds. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the catalog's icon set. |
+| `group` | `STRING` | `group` | required, ≤ 50 chars | The setup hub's filter tabs: one per group present. |
+| `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub. |
+
+## `ui-routes`
+
+The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.
+
+UI routes · table `ui_route` · core package · kind `config` · tenancy `tenant` · read-only · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.). |
+| `path` | `STRING` | `path` | required, ≤ 200 chars, pattern `^(/\|(/([a-z0-9][a-z0-9._-]*\|:[a-z][a-zA-Z0-9]*))+)$` | Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws. |
+| `area` | `STRING` | `area` | required, one of setup, app | Who the route is for. |
+| `chrome` | `STRING` | `chrome` | required, one of setup, app, none | The frame around the page. |
+| `target` | `JSON` | `target` | required | What the route renders: {kind: component \| redirect, ref, params?} (kn-protocol ui-route-target.v1). |
+| `title` | `STRING` | `title` | ≤ 100 chars | The page title and the setup hub entry; plain text in Phase 1. |
+| `description` | `STRING` | `description` | ≤ 500 chars | Shown on the setup hub. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the catalog's icon set. |
+| `permissions` | `JSON` | `permissions` |  | System permissions, any of which opens the route (at most 10); empty or absent means none. |
+| `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
+| `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
+| `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub and in collisions. |
 
 # Platform resources
 

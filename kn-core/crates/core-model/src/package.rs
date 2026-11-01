@@ -237,6 +237,22 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/records/profile-system-permissions.json"),
     ),
     (
+        "collections/ui-setup-categories.json",
+        include_str!("../../../metadata/system/collections/ui-setup-categories.json"),
+    ),
+    (
+        "records/ui-setup-categories.json",
+        include_str!("../../../metadata/system/records/ui-setup-categories.json"),
+    ),
+    (
+        "collections/ui-routes.json",
+        include_str!("../../../metadata/system/collections/ui-routes.json"),
+    ),
+    (
+        "records/ui-routes.json",
+        include_str!("../../../metadata/system/records/ui-routes.json"),
+    ),
+    (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),
     ),

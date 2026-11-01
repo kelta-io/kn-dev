@@ -1,0 +1,303 @@
+//! The package checks over the shell's routes (spec p1/11 finding 23): core's package passes
+//! each one, and each one catches the row it exists for.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::package::core;
+use crate::registry::{DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
+
+fn core_routes() -> Vec<RouteRow> {
+    routes(&core().unwrap()).unwrap()
+}
+
+fn core_categories() -> Vec<CategoryRow> {
+    categories(&core().unwrap()).unwrap()
+}
+
+fn row(value: Value) -> RouteRow {
+    serde_json::from_value(value).unwrap()
+}
+
+/// A setup hub entry that passes every check; tests change one thing.
+fn setup_row(name: &str, path: &str) -> Value {
+    json!({
+        "name": name,
+        "path": path,
+        "area": "setup",
+        "chrome": "setup",
+        "target": {"kind": "component", "ref": "kn.record-list"},
+        "permissions": ["VIEW_SETUP"],
+        "setupCategory": "dataModel",
+    })
+}
+
+fn with(mut value: Value, key: &str, new: Value) -> Value {
+    value[key] = new;
+    value
+}
+
+#[test]
+fn core_package_passes_every_check() {
+    assert_eq!(check(&core().unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn rows_pass_the_schema() {
+    assert!(super::rows_pass_the_schema(&core_routes(), &core_categories()).is_empty());
+
+    // Unknown keys and wrong enum values are refused by the shape.
+    assert!(serde_json::from_value::<RouteRow>(with(setup_row("x.y", "/y"), "colour", json!("red"))).is_err());
+    assert!(serde_json::from_value::<RouteRow>(with(setup_row("x.y", "/y"), "area", json!("admin"))).is_err());
+    assert!(serde_json::from_value::<RouteRow>(with(setup_row("x.y", "/y"), "chrome", json!(null))).is_err());
+    let bad_target = json!({"kind": "component", "ref": "a", "extra": 1});
+    assert!(serde_json::from_value::<RouteRow>(with(setup_row("x.y", "/y"), "target", bad_target)).is_err());
+
+    // Defaults.
+    let defaulted = row(setup_row("x.y", "/y"));
+    assert!(defaulted.enabled);
+    assert_eq!(defaulted.sort_order, 0);
+
+    let bad = [
+        row(setup_row("nodot", "/a")),
+        row(setup_row("Core.upper", "/b")),
+        row(with(setup_row("x.long-title", "/c"), "title", json!("t".repeat(101)))),
+        row(with(
+            setup_row("x.no-ref", "/d"),
+            "target",
+            json!({"kind": "component", "ref": ""}),
+        )),
+        row(with(
+            setup_row("x.category", "/e"),
+            "setupCategory",
+            json!("data-model"),
+        )),
+        row(with(
+            setup_row("x.twice", "/f"),
+            "permissions",
+            json!(["VIEW_SETUP", "VIEW_SETUP"]),
+        )),
+        row(with(
+            setup_row("x.many", "/g"),
+            "permissions",
+            json!((0..11).map(|i| format!("P{i}")).collect::<Vec<_>>()),
+        )),
+        row(with(
+            setup_row("x.binding", "/h/:id"),
+            "target",
+            json!({"kind": "component", "ref": "a", "params": {"id": {"$route": "id", "other": 1}}}),
+        )),
+    ];
+    let problems = super::rows_pass_the_schema(&bad, &[]);
+    for name in [
+        "nodot",
+        "Core.upper",
+        "x.long-title",
+        "x.no-ref",
+        "x.category",
+        "x.twice",
+        "x.many",
+        "x.binding",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.starts_with(&format!("route {name}:"))),
+            "{name} is not caught: {problems:?}"
+        );
+    }
+
+    let category: CategoryRow =
+        serde_json::from_value(json!({"name": "a-b", "displayName": "", "group": "core"})).unwrap();
+    assert_eq!(super::rows_pass_the_schema(&[], &[category]).len(), 2);
+}
+
+#[test]
+fn names_unique() {
+    assert!(super::names_unique(&core_routes(), &core_categories()).is_empty());
+
+    let twice = [row(setup_row("x.a", "/a")), row(setup_row("x.a", "/b"))];
+    let category: CategoryRow =
+        serde_json::from_value(json!({"name": "dataModel", "displayName": "D", "group": "core"})).unwrap();
+    let problems = super::names_unique(&twice, &[category.clone(), category]);
+    assert_eq!(
+        problems,
+        [
+            "route x.a: the name is used twice",
+            "setup category dataModel: the name is used twice"
+        ]
+    );
+}
+
+#[test]
+fn paths_follow_grammar() {
+    assert!(super::paths_follow_grammar(&core_routes()).is_empty());
+
+    for path in ["/", "/a", "/a/:id", "/app/o/:collection/:id/edit", "/v1.2/x_y-z"] {
+        assert!(check_path(path).is_ok(), "{path}");
+    }
+    for path in [
+        "",
+        "a",
+        "/a/",
+        "//a",
+        "/A",
+        "/a/*",
+        "/**",
+        "/a/:Id",
+        "/a/:id/:id",
+        "/api",
+        "/api/x",
+        "/auth/callback",
+        "/login",
+        "/ui/shell",
+        "/ws",
+        "/-a",
+        "/a b",
+    ] {
+        assert!(check_path(path).is_err(), "{path} passes");
+    }
+    assert!(check_path(&format!("/{}", "a".repeat(200))).is_err());
+    // A reserved word is fine past the first segment.
+    assert!(check_path("/setup/api").is_ok());
+
+    let problems = super::paths_follow_grammar(&[row(setup_row("x.api", "/api/things"))]);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].starts_with("route x.api: path /api/things:"));
+}
+
+#[test]
+fn bindings_name_path_parameters() {
+    assert!(super::bindings_name_path_parameters(&core_routes()).is_empty());
+
+    let nested = json!({"kind": "component", "ref": "a", "params": {"f": {"filter": [{"id": {"$route": "id"}}]}}});
+    let problems = super::bindings_name_path_parameters(&[row(with(setup_row("x.a", "/a/:key"), "target", nested))]);
+    assert_eq!(problems, ["route x.a: params bind :id, which its path lacks"]);
+}
+
+#[test]
+fn no_two_enabled_rows_share_a_pattern() {
+    assert!(super::no_two_enabled_rows_share_a_pattern(&core_routes()).is_empty());
+
+    let clash = [
+        row(setup_row("x.a", "/things/:id")),
+        row(setup_row("x.b", "/things/:key")),
+    ];
+    assert_eq!(
+        super::no_two_enabled_rows_share_a_pattern(&clash),
+        ["route x.b: its path matches the same URLs as route x.a"]
+    );
+    // A literal next to a parameter is not a clash (the literal wins), nor is a disabled row.
+    let literal = [
+        row(setup_row("x.a", "/things/:id")),
+        row(setup_row("x.b", "/things/new")),
+    ];
+    assert!(super::no_two_enabled_rows_share_a_pattern(&literal).is_empty());
+    let disabled = [
+        row(setup_row("x.a", "/a")),
+        row(with(setup_row("x.b", "/a"), "enabled", json!(false))),
+    ];
+    assert!(super::no_two_enabled_rows_share_a_pattern(&disabled).is_empty());
+}
+
+#[test]
+fn redirect_and_category_targets_exist() {
+    assert!(super::redirect_and_category_targets_exist(&core_routes(), &core_categories()).is_empty());
+
+    let redirect = with(
+        setup_row("x.a", "/a"),
+        "target",
+        json!({"kind": "redirect", "ref": "x.gone"}),
+    );
+    let category = with(setup_row("x.b", "/b"), "setupCategory", json!("nowhere"));
+    let problems = super::redirect_and_category_targets_exist(&[row(redirect), row(category)], &core_categories());
+    assert_eq!(
+        problems,
+        [
+            "route x.a: redirects to x.gone, which is not a route",
+            "route x.b: setupCategory nowhere is not a setup category"
+        ]
+    );
+}
+
+#[test]
+fn permissions_are_known() {
+    let package = core().unwrap();
+    let known = known_permissions(&package);
+    assert!(super::permissions_are_known(&core_routes(), &known).is_empty());
+
+    let unknown = with(
+        setup_row("x.a", "/a"),
+        "permissions",
+        json!(["VIEW_SETUP", "MAKE_COFFEE"]),
+    );
+    assert_eq!(
+        super::permissions_are_known(&[row(unknown)], &known),
+        ["route x.a: MAKE_COFFEE is not a known system permission"]
+    );
+    assert!(super::permissions_are_known(&[row(setup_row("x.a", "/a"))], &BTreeSet::new()).len() == 1);
+}
+
+#[test]
+fn setup_routes_carry_a_permission() {
+    assert!(super::setup_routes_carry_a_permission(&core_routes()).is_empty());
+
+    let none = with(setup_row("x.a", "/a"), "permissions", json!(null));
+    let empty = with(setup_row("x.b", "/b"), "permissions", json!([]));
+    let app = with(
+        with(setup_row("x.c", "/c"), "area", json!("app")),
+        "permissions",
+        json!(null),
+    );
+    assert_eq!(
+        super::setup_routes_carry_a_permission(&[row(none), row(empty), row(app)]),
+        [
+            "route x.a: a setup route needs at least one permission",
+            "route x.b: a setup route needs at least one permission"
+        ]
+    );
+}
+
+#[test]
+fn setup_routes_are_hub_entries_or_listed() {
+    let routes = core_routes();
+    assert!(super::setup_routes_are_hub_entries_or_listed(&routes).is_empty());
+    // Every listed exception is a core setup route without parameters and without a category.
+    for name in NOT_HUB_ENTRIES {
+        let route = routes.iter().find(|r| r.name == name).unwrap();
+        assert_eq!(route.area, Area::Setup, "{name}");
+        assert!(
+            route.parameters().is_empty() && route.setup_category.is_none(),
+            "{name}"
+        );
+    }
+
+    let orphan = with(setup_row("x.a", "/a"), "setupCategory", json!(null));
+    let with_parameter = with(setup_row("x.b", "/b/:id"), "setupCategory", json!(null));
+    let disabled = with(
+        with(setup_row("x.c", "/c"), "setupCategory", json!(null)),
+        "enabled",
+        json!(false),
+    );
+    assert_eq!(
+        super::setup_routes_are_hub_entries_or_listed(&[row(orphan), row(with_parameter), row(disabled)]),
+        ["route x.a: a setup page without parameters needs a setupCategory (a hub entry)"]
+    );
+}
+
+/// The registry refuses a package whose routes fail a check.
+#[test]
+fn registry_build_runs_the_checks() {
+    let mut package = crate::package::core_without_platform();
+    let file = package.records.iter_mut().find(|f| f.collection == UI_ROUTES).unwrap();
+    file.records
+        .push(setup_row("x.bad", "/api/x").as_object().unwrap().clone());
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    assert!(
+        problems.iter().any(|p| p.starts_with("route x.bad: path /api/x:")),
+        "{problems:?}"
+    );
+}

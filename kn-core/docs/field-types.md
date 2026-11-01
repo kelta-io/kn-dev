@@ -8,14 +8,14 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 
 | Key | Label | Storage | Storage config | Default rules | Aliases | Relationship | Renderer |
 |---|---|---|---|---|---|---|---|
-| `BOOLEAN` | Boolean | `boolean` |  |  | boolean |  | boolean |
+| `BOOLEAN` | Boolean | `boolean` |  |  | boolean |  | checkbox |
 | `DATE` | Date | `date` |  |  | date |  | date |
 | `DATETIME` | Date and Time | `datetime` |  |  | datetime |  | datetime |
 | `DOUBLE` | Number | `float` |  |  | number |  | number |
-| `INTEGER` | Integer | `integer` | `{"bits":32}` |  |  |  | number |
+| `INTEGER` | Integer | `integer` | `{"bits":32}` |  |  |  | integer |
 | `JSON` | JSON | `json` |  |  | json, object, array |  | json |
-| `LONG` | Long | `integer` | `{"bits":64}` |  |  |  | number |
-| `LOOKUP` | Lookup | `reference` |  |  | lookup | LOOKUP | master_detail |
-| `MASTER_DETAIL` | Master-Detail | `reference` |  |  | master_detail, reference | MASTER_DETAIL | master_detail |
-| `STRING` | String | `string` |  |  | string |  | string |
-| `TEXT` | Text | `text` |  |  | text |  | string |
+| `LONG` | Long | `integer` | `{"bits":64}` |  |  |  | integer |
+| `LOOKUP` | Lookup | `reference` |  |  | lookup | LOOKUP | reference |
+| `MASTER_DETAIL` | Master-Detail | `reference` |  |  | master_detail, reference | MASTER_DETAIL | reference |
+| `STRING` | String | `string` |  |  | string |  | text |
+| `TEXT` | Text | `text` |  |  | text |  | textarea |

@@ -21,6 +21,8 @@ files=(
   kn-identity/package.json
   kn-identity/routes.json
   kn-identity/platform/setting-definitions.json
+  kn-shell/package.json
+  kn-shell/routes.json
 )
 
 if [[ "$ref" == origin/* ]]; then
