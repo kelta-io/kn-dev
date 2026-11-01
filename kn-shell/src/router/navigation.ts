@@ -1,0 +1,104 @@
+// Navigation by route name (spec p1/11 → Router → Links): `href` and `navigate` take a route
+// name and its parameters, never a path. The blocks get the same object (`BlocksNavigation`).
+import type { RouteParams as BlockRouteParams, BlocksNavigation } from '@kn/blocks';
+import { useMemo } from 'react';
+import { useMatches, useNavigate } from 'react-router';
+import type { UiRouteRow } from '../boot/loads.ts';
+import { useShell } from '../shell/context.tsx';
+import { mayOpen, type RouteParams, type RouteTable, workspaceHref } from './table.ts';
+import { parseTarget } from './targets.ts';
+
+/** What a route of the tree carries in its `handle`. */
+export interface RouteHandle {
+  readonly row?: UiRouteRow;
+  /** The not-found route (`*`). */
+  readonly notFound?: true;
+}
+
+export interface ShellNavigation extends BlocksNavigation {
+  /** `true` when the route exists (enabled) in this workspace. */
+  has(route: string): boolean;
+}
+
+/**
+ * The route of one record (spec p1/11 → Page components; `BlocksNavigation.recordRoute`): a
+ * `kn.record-detail` route the caller may open whose `collection` is that collection by name,
+ * else one that binds `collection` from its path; among those, the current area's first.
+ */
+export function recordRouteFor(
+  table: RouteTable,
+  held: Readonly<Record<string, boolean>>,
+  collection: string,
+  area: string | null,
+): { readonly route: string; readonly params: BlockRouteParams } | null {
+  const named: UiRouteRow[] = [];
+  const bound: UiRouteRow[] = [];
+  for (const row of table.rows) {
+    const target = parseTarget(row.target);
+    if (target.kind !== 'component' || target.ref !== 'kn.record-detail' || !mayOpen(row, held)) {
+      continue;
+    }
+    const value = target.params.collection;
+    if (value === collection) {
+      named.push(row);
+    } else if (typeof value === 'object' && value !== null && (value as { $route?: unknown }).$route === 'collection') {
+      bound.push(row);
+    }
+  }
+  const sameAreaFirst = (rows: UiRouteRow[]): UiRouteRow[] =>
+    [...rows].sort((a, b) => Number(b.area === area) - Number(a.area === area));
+  const row = sameAreaFirst(named)[0] ?? sameAreaFirst(bound)[0];
+  return row === undefined ? null : { route: row.name, params: { collection } };
+}
+
+/** The current route row (the deepest match that carries one), or undefined. */
+export function useCurrentRow(): UiRouteRow | undefined {
+  const matches = useMatches();
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const row = (matches[i]?.handle as RouteHandle | undefined)?.row;
+    if (row !== undefined) {
+      return row;
+    }
+  }
+  return undefined;
+}
+
+export function useShellNavigation(): ShellNavigation {
+  const navigate = useNavigate();
+  const { routes, workspace, permissions } = useShell();
+  const area = useCurrentRow()?.area ?? null;
+  return useMemo<ShellNavigation>(() => {
+    const path = (route: string, params?: RouteParams): string | null =>
+      typeof route === 'string' ? routes.path(route, params) : null;
+    return {
+      has: (route) => routes.get(route) !== undefined,
+      href: (route, params) => {
+        const found = path(route, params);
+        return found === null ? '#' : workspaceHref(workspace.slug, found);
+      },
+      navigate: (route, params, options) => {
+        const found = path(route, params);
+        if (found === null) {
+          console.warn(`navigation: no route '${String(route)}' with these parameters`);
+          return;
+        }
+        void navigate(found, options?.replace === true ? { replace: true } : {});
+      },
+      recordRoute: (collection) => recordRouteFor(routes, permissions.systemPermissions, collection, area),
+    };
+  }, [navigate, routes, workspace.slug, permissions, area]);
+}
+
+/** One route by name: its href, a way to go there, and whether it exists. */
+export function useRoute(
+  name: string,
+  params?: RouteParams,
+): { readonly href: string; readonly exists: boolean; navigate(options?: { readonly replace?: boolean }): void } {
+  const navigation = useShellNavigation();
+  const blockParams = params as BlockRouteParams | undefined;
+  return {
+    href: navigation.href(name, blockParams),
+    exists: navigation.has(name),
+    navigate: (options) => navigation.navigate(name, blockParams, options),
+  };
+}

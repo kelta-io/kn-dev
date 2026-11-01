@@ -1,0 +1,133 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { type ApiHandler, apiError, jsonApi, list, renderShell } from '../testing/shell.tsx';
+
+const ID = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
+const FIELD_TYPES = () =>
+  list([
+    { type: 'field-types', id: 'STRING', attributes: { key: 'STRING', displayName: 'String', renderer: 'text' } },
+    {
+      type: 'field-types',
+      id: 'DATETIME',
+      attributes: { key: 'DATETIME', displayName: 'Date and Time', renderer: 'datetime' },
+    },
+  ]);
+const fieldRow = (id: string, name: string, type: string, extra: Record<string, unknown> = {}) => ({
+  type: 'fields',
+  id,
+  attributes: { collectionId: ID, name, displayName: name, type, required: false, ...extra },
+});
+
+function api(overrides: Record<string, ApiHandler> = {}): Record<string, ApiHandler> {
+  return {
+    'GET /api/field-types': FIELD_TYPES,
+    'GET /api/collections': () => list([]),
+    [`GET /api/collections/${ID}`]: () =>
+      jsonApi(200, {
+        data: {
+          type: 'collections',
+          id: ID,
+          attributes: { name: 'orders', displayName: 'Orders', description: 'Customer orders', active: true },
+        },
+      }),
+    'GET /api/fields': () =>
+      list([
+        fieldRow('f0', 'createdAt', 'DATETIME', { systemMaintained: true }),
+        fieldRow('f1', 'title', 'STRING', { required: true }),
+        fieldRow('f2', 'note', 'STRING'),
+      ]),
+    ...overrides,
+  };
+}
+
+describe('collection detail', () => {
+  it('shows the collection and its fields; audit fields are marked System and read-only', async () => {
+    const { requests } = renderShell(`/collections/${ID}`, { api: api() });
+    expect(await screen.findByTestId('collection-title')).toHaveTextContent('Orders');
+    expect(screen.getByTestId('collection-api-name')).toHaveTextContent('orders');
+    expect(screen.getByTestId('collection-description')).toHaveTextContent('Customer orders');
+    await screen.findByTestId('fields-table');
+    const rows = screen.getAllByTestId(/^field-row-/);
+    expect(rows.map((row) => row.querySelector('td')?.textContent)).toEqual(['createdAt', 'title', 'note']);
+    expect(within(rows[0] as HTMLElement).getByText('System')).toBeVisible();
+    await waitFor(() => expect(rows[1]).toHaveTextContent('String'));
+    // The edit button's index is the row's index; an audit row has none.
+    expect(screen.queryByTestId('edit-field-button-0')).toBeNull();
+    expect(screen.getByTestId('edit-field-button-2')).toBeVisible();
+    const fields = requests.find((r) => r.path === '/api/fields');
+    expect(fields?.query.get('filter[collectionId][eq]')).toBe(ID);
+    expect(fields?.query.get('sort')).toBe('fieldOrder');
+  });
+
+  it('adds a field with POST /api/fields and its collectionId', async () => {
+    let created: unknown;
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'POST /api/fields': (request) => {
+          created = request.body;
+          return jsonApi(201, { data: { type: 'fields', id: 'f3', attributes: {} } });
+        },
+      }),
+    });
+    await user.click(await screen.findByTestId('add-field-button'));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'amount');
+    await user.type(within(dialog).getByLabelText('Display name'), 'Amount');
+    await within(dialog).findByRole('option', { name: 'String' });
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(created).toEqual({
+      data: {
+        type: 'fields',
+        attributes: { collectionId: ID, name: 'amount', displayName: 'Amount', type: 'STRING', required: false },
+      },
+    });
+  });
+
+  it('a refused field shows the error at its input and keeps the dialog open', async () => {
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'POST /api/fields': () => apiError(400, 'VALIDATION_FAILED', 'Name is reserved', '/data/attributes/name'),
+      }),
+    });
+    await user.click(await screen.findByTestId('add-field-button'));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'id');
+    await user.type(within(dialog).getByLabelText('Display name'), 'Id');
+    await within(dialog).findByRole('option', { name: 'String' });
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Name', { exact: true })).toHaveAccessibleDescription('Name is reserved'),
+    );
+  });
+
+  it('edits a field with PATCH: display name and required only', async () => {
+    let patched: unknown;
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'PATCH /api/fields/f2': (request) => {
+          patched = request.body;
+          return jsonApi(200, { data: { type: 'fields', id: 'f2', attributes: {} } });
+        },
+      }),
+    });
+    await user.click(await screen.findByTestId('edit-field-button-2'));
+    const dialog = await screen.findByRole('dialog');
+    await user.clear(within(dialog).getByLabelText('Display name'));
+    await user.type(within(dialog).getByLabelText('Display name'), 'Notes');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(patched).toEqual({
+      data: { type: 'fields', id: 'f2', attributes: { displayName: 'Notes', required: false } },
+    });
+  });
+
+  it('an unknown collection shows not found in place', async () => {
+    renderShell(`/collections/${ID}`, {
+      api: api({ [`GET /api/collections/${ID}`]: () => apiError(404, 'NOT_FOUND') }),
+    });
+    expect(await screen.findByTestId('not-found-page')).toHaveTextContent('Collection not found');
+  });
+});

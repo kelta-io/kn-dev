@@ -1,0 +1,6 @@
+/* The app's stylesheet: Tailwind, the catalog's tokens (light and dark), and the class sources of
+   the catalog, the blocks and the shell. Colors come from tokens only (C14). */
+@import "tailwindcss";
+@import "@kn/ui/theme.css";
+@import "@kn/blocks/sources.css";
+@source "./";

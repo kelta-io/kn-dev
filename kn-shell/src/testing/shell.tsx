@@ -1,0 +1,232 @@
+// Test harness of the signed-in shell: a fake JSON:API behind the real `@kn/sdk` client, the seed
+// route rows (`test/fixtures/`), the real router, chromes and registry, and a `ShellValue` whose
+// moves are recorded. Never imported by app code.
+import { BlocksProvider } from '@kn/blocks';
+import { ApiProvider, createApiClient, type MePermissions } from '@kn/sdk';
+import { I18nProvider, Toaster } from '@kn/ui';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { vi } from 'vitest';
+import routeFixture from '../../test/fixtures/ui-routes.json';
+import categoryFixture from '../../test/fixtures/ui-setup-categories.json';
+import { createQueryClient } from '../app/queryClient.ts';
+import type { IssuerAnswer, IssuerClient } from '../auth/issuerClient.ts';
+import { toCategoryRow, toRouteRow, type UiRouteRow, type UiSetupCategoryRow } from '../boot/loads.ts';
+import { AppChrome } from '../chrome/AppChrome.tsx';
+import { BareChrome } from '../chrome/parts.tsx';
+import { SetupChrome } from '../chrome/SetupChrome.tsx';
+import { RECORD_ACTIONS } from '../core/actions.ts';
+import { MESSAGES } from '../i18n/messages.ts';
+import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
+import { NotFound } from '../pages/status.tsx';
+import { buildRoutes, type PageRegistry } from '../router/build.tsx';
+import { PAGE_REGISTRY } from '../router/registry.ts';
+import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
+import { createRouteTable } from '../router/table.ts';
+import { ShellProvider, type ShellValue } from '../shell/context.tsx';
+import { CONFIG, MemoryStorage, ORIGIN, recordingNavigation, SLUG } from './fakes.ts';
+
+const notNull = <T,>(value: T | null): value is T => value !== null;
+
+/** core's seeded route rows, as boot loads them. */
+export const SEED_ROUTES: readonly UiRouteRow[] = routeFixture.records
+  .map((attributes, index) => toRouteRow({ id: `route-${index}`, attributes }))
+  .filter(notNull);
+
+export const SEED_CATEGORIES: readonly UiSetupCategoryRow[] = categoryFixture.records
+  .map((attributes, index) => toCategoryRow({ id: `category-${index}`, attributes }))
+  .filter(notNull);
+
+/** Every permission a seeded route lists, held. */
+export const ALL_SEED_PERMISSIONS: Readonly<Record<string, boolean>> = Object.fromEntries(
+  SEED_ROUTES.flatMap((row) => row.permissions).map((name) => [name, true]),
+);
+
+export const WORKSPACE = { slug: SLUG, name: 'Acme Co' };
+
+export interface ApiRequest {
+  readonly method: string;
+  /** Under the workspace, without the query: `/api/collections`. */
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly body: unknown;
+}
+
+export type ApiHandler = (request: ApiRequest) => Response | Promise<Response>;
+
+export const jsonApi = (status: number, body?: unknown, headers: Record<string, string> = {}): Response =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/vnd.api+json', ...headers },
+  });
+
+export const list = (data: readonly unknown[]): Response =>
+  jsonApi(200, { data, meta: { totalCount: data.length }, links: {} });
+
+export const apiError = (status: number, code: string, detail = code, pointer?: string): Response =>
+  jsonApi(status, {
+    errors: [{ status: String(status), code, detail, ...(pointer === undefined ? {} : { source: { pointer } }) }],
+  });
+
+/**
+ * A fake API by `METHOD /api/path` (e.g. `GET /api/collections`); every request is recorded.
+ * An unrouted request answers 404 `NOT_FOUND`.
+ */
+export function fakeApi(routes: Readonly<Record<string, ApiHandler>> = {}) {
+  const requests: ApiRequest[] = [];
+  const prefix = `/${SLUG}`;
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+    const path = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : url.pathname;
+    const text = typeof init.body === 'string' ? init.body : '';
+    const request: ApiRequest = {
+      method: init.method ?? 'GET',
+      path,
+      query: url.searchParams,
+      body: text === '' ? undefined : JSON.parse(text),
+    };
+    requests.push(request);
+    const handler = routes[`${request.method} ${path}`];
+    return handler === undefined ? apiError(404, 'NOT_FOUND') : handler(request);
+  });
+  const client = createApiClient({
+    slug: SLUG,
+    origin: ORIGIN,
+    timeoutMs: () => 5_000,
+    fetch: fetchImpl as unknown as typeof fetch,
+    sleep: () => Promise.resolve(),
+  });
+  return { client, requests };
+}
+
+export const answer = (status: number, body?: unknown, requestId: string | null = null): IssuerAnswer => ({
+  status,
+  body,
+  requestId,
+});
+
+export interface ShellOptions {
+  readonly api?: Readonly<Record<string, ApiHandler>>;
+  readonly rows?: readonly UiRouteRow[];
+  readonly categories?: readonly UiSetupCategoryRow[];
+  readonly system?: Readonly<Record<string, boolean>>;
+  readonly objectPermissions?: MePermissions['objectPermissions'];
+  readonly issuer?: Partial<IssuerClient>;
+  readonly localStorage?: MemoryStorage;
+  readonly email?: string | null;
+}
+
+/** A `ShellValue` with recorded moves, the fake API's client and a QueryClient. */
+export function testShell(options: ShellOptions = {}) {
+  const storage = options.localStorage ?? new MemoryStorage();
+  const navigation = recordingNavigation();
+  const signOut = vi.fn();
+  const issuer: IssuerClient = {
+    changePassword: vi.fn(async () => answer(204)),
+    mintClaimLink: vi.fn(async () => answer(500)),
+    ...options.issuer,
+  };
+  const api = fakeApi(options.api);
+  const shell: ShellValue = {
+    config: CONFIG,
+    workspace: WORKSPACE,
+    identity: { userId: '00000000-0000-7000-8000-000000000001', email: 'admin@example.com', profileId: null },
+    email: options.email === undefined ? 'admin@example.com' : options.email,
+    permissions: {
+      systemPermissions: { ...(options.system ?? ALL_SEED_PERMISSIONS) },
+      objectPermissions: options.objectPermissions ?? {},
+      fieldPermissions: {},
+    },
+    routes: createRouteTable(options.rows ?? SEED_ROUTES),
+    setupCategories: options.categories ?? SEED_CATEGORIES,
+    issuer,
+    apiFor: () => api.client,
+    localStorage: storage,
+    navigation,
+    now: () => Date.now(),
+    signOut,
+  };
+  const queryClient = createQueryClient();
+  return { shell, issuer, storage, navigation, signOut, requests: api.requests, client: api.client, queryClient };
+}
+
+/** The providers above the router, as `Workspace` stacks them. */
+function Providers({
+  harness,
+  children,
+}: {
+  readonly harness: ReturnType<typeof testShell>;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <I18nProvider messages={MESSAGES}>
+      <ShellProvider value={harness.shell}>
+        <ApiProvider client={harness.client}>
+          <QueryClientProvider client={harness.queryClient}>{children}</QueryClientProvider>
+        </ApiProvider>
+      </ShellProvider>
+      <Toaster />
+    </I18nProvider>
+  );
+}
+
+/** Renders the signed-in shell at `path` (under the workspace) with the real route tree. */
+export function renderShell(path: string, options: ShellOptions & { readonly registry?: PageRegistry } = {}) {
+  const harness = testShell(options);
+  const router = createMemoryRouter(
+    buildRoutes(harness.shell.routes, {
+      registry: options.registry ?? PAGE_REGISTRY,
+      layouts: { app: <AppChrome />, setup: <SetupChrome />, none: <BareChrome /> },
+      root: <ShellRoot recordActions={RECORD_ACTIONS} />,
+      error: <RouteError />,
+      shellPath: <p data-testid="shell-path" />,
+    }),
+    { initialEntries: [`/${SLUG}${path}`], basename: `/${SLUG}` },
+  );
+  const user = userEvent.setup();
+  const view = render(
+    <Providers harness={harness}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+  return { ...harness, ...view, router, user };
+}
+
+const NO_NAVIGATION = {
+  href: () => '#',
+  navigate: () => undefined,
+};
+const FALLBACKS = { Forbidden: AccessDeniedRoute, NotFound };
+
+/** Renders one component with the shell's providers and a memory router, outside the route tree. */
+export function renderWithShell(ui: ReactNode, options: ShellOptions = {}) {
+  const harness = testShell(options);
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: (
+          <BlocksProvider
+            navigation={NO_NAVIGATION}
+            permissions={harness.shell.permissions}
+            recordActions={RECORD_ACTIONS}
+            fallbacks={FALLBACKS}
+          >
+            {ui}
+          </BlocksProvider>
+        ),
+      },
+    ],
+    { initialEntries: ['/'] },
+  );
+  const user = userEvent.setup();
+  const view = render(
+    <Providers harness={harness}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+  return { ...harness, ...view, router, user };
+}

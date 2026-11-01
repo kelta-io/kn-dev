@@ -16,12 +16,25 @@ Everything else auto-merges. Adding or bumping a dependency touches a manifest: 
 | Path | Owns |
 |---|---|
 | `index.html` | The page: one module script, the static stylesheet, the start-up notice. No inline script or style |
-| `src/main.tsx` | The entry module: imports `boot/policy.ts` first, then mounts the app |
+| `src/main.tsx` | The entry module: imports `boot/policy.ts` first, applies the stored theme mode as its first statement, then mounts `App` with `browserDeps()` |
+| `src/app/` | `App.tsx` (the `I18nProvider` with every message, `Toaster`, the boot announcer, one view per `BootState`, removes `#kn-start-notice`); `Workspace.tsx` (Ready: `useSignedInSession`, the `@kn/sdk` client on the `ApiSession`, one `QueryClient` per workspace, the `ShellValue`, the data router with basename `/{slug}`); `deps.ts` (the browser's ports); `queryClient.ts` (no retry: the client retries) |
 | `src/boot/` | `trustedTypes.ts` (the `default` policy and its list of known style strings, equal to kn-sdk-web's `harness/trustedTypes.ts`); `machine.ts` (`runBoot`, the `BootState` of steps 1–7) and `useBoot.ts`; `config.ts` (`/ui/shell/config.json`, the secure-context check); `tenant.ts` (`parseLocation`, `isSlug`, `shellPaths`: the only fixed shell paths); `workspace.ts` (the anonymous tenant view); `loads.ts` (the signed-in loads, `links.next` followed); `ports.ts` (the API client port boot takes instead of `@kn/sdk`); `chunk.ts` (`lazyWithReload`); `messages.ts` |
 | `src/auth/` | oauth4webapi sign-in (`login.ts`, `useLoginPage.ts`) and callback (`callback.ts`), token storage (`storage.ts`, `kelta_auth_tokens:<slug>`), refresh (`refresh.ts`, Web Lock `kelta-auth-token-refresh:<slug>`, `refreshTokenCookie`), the `ApiSession` port (`session.ts`), the loop guard (`loopGuard.ts`), the return-path rule (`returnPath.ts`), sign-out (`logout.ts`, POST form), cross-tab sign-out (`watch.ts`), both started at Ready by `useSignedInSession.ts`, the issuer client (`issuerClient.ts`); every storage key in `keys.ts`; `messages.ts` |
-| `src/workspaces/` | Remembered workspaces (`recent.ts`, `kelta_recent_tenants`, no token) and the chooser's slug check (`slugCheck.ts`). Not a security path: it stores no credential |
-| `src/testing/` | Test fakes (storage, fetch, ID tokens, navigation); excluded from coverage |
+| `src/workspaces/` | Remembered workspaces (`recent.ts`, `kelta_recent_tenants`, no token), the slug check (`slugCheck.ts`, `useWorkspaceGo.ts`: only a found workspace loads) and the parts the chooser and the switcher share (`parts.tsx`). Not a security path: it stores no credential |
+| `src/router/` | The route tree from `/api/ui-routes` (`build.tsx`: a route per enabled row under its chrome's layout, permission gate, shell paths first, `*` not-found); `table.ts` (name and params to path: pages never spell one); `targets.ts` and `params.ts` (a row's `target`, `$route` bindings); `registry.ts` (`PAGE_REGISTRY`: component key to lazy chunk); `navigation.ts` (`href`/`navigate` by name); `effects.ts` (title, focus to `h1`, announcement); `ShellRoot.tsx` (blocks provider, record actions, `RouteError`) |
+| `src/chrome/` | `AppChrome.tsx` (`chrome: app`: mark, workspace, object navigation, user menu), `SetupChrome.tsx` (`chrome: setup`: Back to app, breadcrumb), `UserMenu.tsx`, `WorkspaceSwitcher.tsx`, `parts.tsx` (skip links, brand, `main`) |
+| `src/pages/` | The shell's pages: `Chooser.tsx`, `LoginPage.tsx`, `AppHome.tsx`, `SetupHub.tsx`, `AccessDenied.tsx`, `blocks.tsx` (`kn.record-*` route pages), `status.tsx` (loading, errors, not-found, unknown component) |
+| `src/core/` | Core's screens: `ResourceBrowser.tsx`, `CollectionDetail.tsx` (fields table, field add/edit/delete), `FieldDialog.tsx` and `fields.ts` (field types read from `field-types` data: no type key in code), `wizard/` (`_define` in one call), `signInLink.tsx` and `actions.ts` (the users' record action) |
+| `src/account/` | `ChangePassword.tsx` (`shell.change-password`, through the issuer client) |
+| `src/home/` | `recent.ts`: recent records per workspace, `{collection, id}` only, 404/403 entries dropped |
+| `src/setup/` | `shortcuts.ts`: the setup hub's pinned and recent entries, by route name |
+| `src/shell/` | `context.tsx` (`ShellValue`, `useShell`, `hasSystemPermission`), `collections.ts` (the shell's collection lists), `permissions.ts` (boot's permissions in `@kn/sdk`'s shape) |
+| `src/theme/` | `mode.ts` (`kelta_theme_mode`, `data-theme` on `<html>`), `apply.ts` (a token map through CSSOM; Phase 2's `ui-themes`) |
+| `src/i18n/` | `messages.ts`: the shell's English messages and `MESSAGES` (ui, blocks, auth, boot, shell); `messages.test.ts` checks every key the code uses has one |
+| `src/testing/` | Test fakes (storage, fetch, ID tokens, navigation) and `shell.tsx` (`renderShell` on the seed routes with a fake API, `renderWithShell`); excluded from coverage |
+| `test/fixtures/` | Copies of kn-core's seed `ui-routes` and `ui-setup-categories` rows; `README.md` says how to refresh them |
 | `src/static.css` | First paint in the system theme; reveals the start-up notice after 15 s |
+| `src/styles.css` | Tailwind, `@kn/ui`'s theme tokens and `@kn/blocks`' sources |
 | `docker/entrypoint.sh` | Validates `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, writes `/tmp/kn-shell/config.json`, starts nginx; `docker/entrypoint.test.sh` checks it |
 | `nginx.conf` | `/ui/shell/assets/` immutable (missing: 404), `/ui/shell/config.json` and every page `no-cache`, nothing else under `/ui/` |
 | `Dockerfile` | The image: build on Node, serve on unprivileged nginx, both pinned by digest |

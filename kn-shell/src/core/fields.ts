@@ -1,0 +1,67 @@
+// A field as the field dialog edits it (spec p1/11 → Collection wizard, Collection detail), and
+// the client checks both screens share. Which types are references or text comes from the
+// `field-types` catalog's `renderer` (spec p1/03), never from a list of type keys.
+import type { FieldTypeEntry, JsonApiResource } from '@kn/sdk';
+
+export interface FieldDraft {
+  readonly name: string;
+  readonly displayName: string;
+  /** A `field-types` key. */
+  readonly type: string;
+  readonly required: boolean;
+  /** The target collection's name, for a reference type. */
+  readonly referenceTarget: string;
+}
+
+export type FieldDraftKey = keyof FieldDraft;
+export type FieldDraftErrors = Partial<Record<FieldDraftKey, string>>;
+
+export const EMPTY_FIELD: FieldDraft = { name: '', displayName: '', type: '', required: false, referenceTarget: '' };
+
+/** Spec 07: a field's API name. */
+export const FIELD_NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/;
+
+export type FieldTypes = ReadonlyMap<string, FieldTypeEntry>;
+
+export const isReferenceType = (types: FieldTypes | undefined, type: string): boolean =>
+  types?.get(type)?.renderer === 'reference';
+
+/** The types a display field may have: the text renderers (spec p1/11 finding 20: STRING, TEXT). */
+export const isTextType = (types: FieldTypes | undefined, type: string): boolean => {
+  const renderer = types?.get(type)?.renderer;
+  return renderer === 'text' || renderer === 'textarea';
+};
+
+export const typeLabel = (types: FieldTypes | undefined, type: string): string => types?.get(type)?.displayName ?? type;
+
+/** Message keys of what is missing or malformed, by field. */
+export function checkDraft(draft: FieldDraft, types: FieldTypes | undefined): FieldDraftErrors {
+  const errors: FieldDraftErrors = {};
+  if (draft.name === '') {
+    errors.name = 'core.field.error.required';
+  } else if (!FIELD_NAME_PATTERN.test(draft.name)) {
+    errors.name = 'core.field.error.namePattern';
+  }
+  if (draft.displayName.trim() === '') {
+    errors.displayName = 'core.field.error.required';
+  }
+  if (draft.type === '') {
+    errors.type = 'core.field.error.required';
+  }
+  if (isReferenceType(types, draft.type) && draft.referenceTarget === '') {
+    errors.referenceTarget = 'core.field.error.required';
+  }
+  return errors;
+}
+
+/** A `fields` record as a draft (the collection detail's edit). */
+export function toDraft(resource: JsonApiResource): FieldDraft {
+  const a = resource.attributes;
+  return {
+    name: typeof a.name === 'string' ? a.name : '',
+    displayName: typeof a.displayName === 'string' ? a.displayName : '',
+    type: typeof a.type === 'string' ? a.type : '',
+    required: a.required === true,
+    referenceTarget: typeof a.referenceTarget === 'string' ? a.referenceTarget : '',
+  };
+}

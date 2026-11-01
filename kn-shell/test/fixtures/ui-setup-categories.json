@@ -1,0 +1,21 @@
+{
+  "collection": "ui-setup-categories",
+  "records": [
+    {
+      "name": "dataModel",
+      "displayName": "Data model",
+      "description": "Collections, fields and records",
+      "icon": "database",
+      "group": "core",
+      "sortOrder": 10
+    },
+    {
+      "name": "administration",
+      "displayName": "Administration",
+      "description": "Users and access",
+      "icon": "shield",
+      "group": "core",
+      "sortOrder": 20
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+// What every signed-in page reads from the shell (spec p1/11 → Boot step 7, Ready): the
+// workspace, the caller, the route table, the issuer client and the page-level moves.
+import type { MePermissions } from '@kn/sdk';
+import { createContext, type ReactNode, useContext } from 'react';
+import type { IssuerClient } from '../auth/issuerClient.ts';
+import type { PageNavigation } from '../auth/navigation.ts';
+import type { ShellConfig } from '../boot/config.ts';
+import type { MeIdentity, UiSetupCategoryRow } from '../boot/loads.ts';
+import type { Workspace } from '../boot/machine.ts';
+import type { ApiFactory } from '../boot/ports.ts';
+import type { RouteTable } from '../router/table.ts';
+
+export interface ShellValue {
+  readonly config: ShellConfig;
+  readonly workspace: Workspace;
+  readonly identity: MeIdentity;
+  /** The caller's email for display: `/api/me/identity`, else the ID token's claim. */
+  readonly email: string | null;
+  readonly permissions: MePermissions;
+  readonly routes: RouteTable;
+  readonly setupCategories: readonly UiSetupCategoryRow[];
+  readonly issuer: IssuerClient;
+  /** Anonymous clients for the workspace switcher's slug check. */
+  readonly apiFor: ApiFactory;
+  readonly localStorage: Storage;
+  /** Full page loads (another workspace, the chooser). */
+  readonly navigation: PageNavigation;
+  readonly now: () => number;
+  readonly signOut: () => void;
+}
+
+const ShellContext = createContext<ShellValue | null>(null);
+
+export function ShellProvider({
+  value,
+  children,
+}: {
+  readonly value: ShellValue;
+  readonly children: ReactNode;
+}): ReactNode {
+  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
+}
+
+export function useShell(): ShellValue {
+  const value = useContext(ShellContext);
+  if (value === null) {
+    throw new Error('useShell: no ShellProvider above this component');
+  }
+  return value;
+}
+
+/** A system permission is held only when its value is `true` (spec p1/06 R27). */
+export function holds(permissions: MePermissions, name: string): boolean {
+  return permissions.systemPermissions[name] === true;
+}
