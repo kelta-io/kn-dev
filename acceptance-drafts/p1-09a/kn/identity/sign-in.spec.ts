@@ -1,21 +1,24 @@
 /**
  * P1.09a — the password sign-in form (spec: kn-dev/specs/p1/09a-identity-core.md, "Sign-in
- * form", "Sessions", "Passwords", R8–R12, R20, C5, C7, C8, C25, C27).
+ * form", "Sessions", "Passwords", R8–R12, R20, C5, C7, C8, C25, C27, C30, Q18).
  *
- * Kelta Next suite: runs on Kelta Next only, once slices 09a and 10 land. Status: not yet run.
+ * Kelta Next suite: runs on Kelta Next only, once slice 09a lands; before slice 10 on the test
+ * stack (spec §6). Status: not yet run.
  * Environment: support.ts, plus OIDC_LOGIN_NAME (optional): the username of the OIDC_USERNAME
- * user, for the username case.
+ * user, for the username case. The "a real browser" case needs Playwright's Chromium.
  */
 import { expect, test } from '@playwright/test';
 import {
   ALLOW_MUTATION,
   Browser,
+  MIN_FAILURE_MS,
   WAITS,
   admin,
   attr,
   authorizeUrl,
   claimUser,
   createUser,
+  decodeJwt,
   defaultParams,
   deleteSetting,
   env,
@@ -26,7 +29,9 @@ import {
   newVerifier,
   optional,
   putSetting,
+  inChromium,
   randomToken,
+  realBrowserSignIn,
   runAuthorize,
   runsWhen,
   setUserStatus,
@@ -37,16 +42,20 @@ import {
 } from '../../support';
 
 test.beforeEach(() => {
-  test.skip(!slicesBuilt('09a', '10'), runsWhen('09a', '10'));
+  // review 2026-11-01, finding 11: the test stack stands in for slice 10
+  test.skip(!slicesBuilt('09a'), runsWhen('09a'));
 });
 
 const FAILURE_TEXT = 'Invalid email or password. Please try again.';
 const EXPIRED_TEXT = 'Your sign-in page expired. Please sign in again.';
 
 /** Starts an authorization request in `browser` and returns the sign-in page and its form. */
-async function openForm(browser: Browser): Promise<{ page: Page; form: Form; redirectUri: string }> {
+async function openForm(
+  browser: Browser,
+  extra: ReadonlyArray<readonly [string, string]> = [],
+): Promise<{ page: Page; form: Form; redirectUri: string }> {
   const { document } = await getDiscovery(browser.request);
-  const params = defaultParams(newVerifier());
+  const params = defaultParams(newVerifier(), { extra });
   const result = await runAuthorize(browser, authorizeUrl(document, params), params.redirectUri, null);
   expect(result.callback, 'a fresh browser gets the form, not a code').toBeNull();
   const form = formWith(result.last, 'password');
@@ -97,15 +106,50 @@ test.describe('the form', () => {
   test('pages send the security headers', async ({ playwright }) => {
     const browser = await Browser.open(playwright);
     try {
-      const { page } = await openForm(browser);
+      const { page, redirectUri } = await openForm(browser);
       // C25
       const csp = page.headers['content-security-policy'] ?? '';
       expect(csp).toContain("frame-ancestors 'none'");
       expect(csp).toContain("default-src 'none'");
-      expect(csp).toContain("form-action 'self'");
+      // review 2026-11-01, finding 5: base-uri, and a form-action that allows the redirect
+      // origin, because Chromium applies form-action to the redirects after the post
+      expect(csp).toContain("base-uri 'none'");
+      const formAction = csp
+        .split(';')
+        .map((directive) => directive.trim().split(/\s+/))
+        .find((parts) => parts[0] === 'form-action');
+      expect(formAction, csp).toBeDefined();
+      expect(formAction).toEqual(expect.arrayContaining(["'self'", new URL(redirectUri).origin]));
       expect(page.headers['x-content-type-options']).toBe('nosniff');
       expect(page.headers['referrer-policy']).toBe('no-referrer');
       expect(page.headers['cache-control'] ?? '').toContain('no-store');
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('a real browser signs in under the CSP', async ({ playwright, request }) => {
+    // C25, review 2026-11-01, finding 5: a Chromium browser context, not APIRequestContext
+    const { document } = await getDiscovery(request);
+    const params = defaultParams(newVerifier());
+    const run = await inChromium(playwright, (page) =>
+      realBrowserSignIn(page, authorizeUrl(document, params), params.redirectUri, { username: env.username, password: env.password }),
+    );
+    expect(run.result, `no redirect to the client; CSP reports: ${run.cspReports.join(' | ')}`).not.toBeNull();
+    expect((run.result as URL).searchParams.get('code')).toBeTruthy();
+    expect((run.result as URL).searchParams.get('state')).toBe(params.state);
+    expect(run.cspReports).toEqual([]);
+  });
+
+  test('login_hint is pre-filled and escaped', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // R8, review 2026-11-01, finding 19: the hint reaches the page only as the escaped value
+      const hint = `"><script>acc${randomToken(4)}</script>`;
+      const { page, form } = await openForm(browser, [['login_hint', hint]]);
+      expect(attr(form.markup.username, 'value')).toBe(hint);
+      expect(page.text).not.toContain(hint);
+      expect(page.text).not.toContain('<script>acc');
     } finally {
       await browser.dispose();
     }
@@ -119,6 +163,8 @@ test.describe('the form', () => {
       expect(page.status).toBe(400);
       expect(page.title).toBe('Sign-in error');
       expect(formWith(page, 'password')).toBeNull();
+      // review 2026-11-01, finding 5: an error page has no form
+      expect(page.headers['content-security-policy'] ?? '').toContain("form-action 'none'");
     } finally {
       await browser.dispose();
     }
@@ -147,28 +193,43 @@ test.describe('signing in', () => {
     const browser = await Browser.open(playwright);
     try {
       const { form, redirectUri } = await openForm(browser);
-      const before = (await browser.cookies()).find((c) => c.name === 'kelta_auth_session');
-      expect(before, 'the authorization endpoint sets the anonymous cookie').toBeDefined();
+      const before = await browser.sessionCookie();
+      expect(before, 'the authorization endpoint sets the anonymous cookie').not.toBeNull();
       const posted = await post(browser, form, env.username, env.password);
       expect(posted.location).not.toBeNull();
-      const after = (await browser.cookies()).find((c) => c.name === 'kelta_auth_session');
-      // R20: a new id on sign-in (no fixation), HttpOnly, path = the issuer's path
-      expect(after).toBeDefined();
+      const after = await browser.sessionCookie();
+      // R20: a new id on sign-in (no fixation), HttpOnly
+      expect(after).not.toBeNull();
       const cookie = after as NonNullable<typeof after>;
+      expect(cookie.name).toBe(before?.name);
       expect(cookie.value).not.toBe(before?.value);
       expect(cookie.value).toMatch(/^[0-9a-f-]{36}\./);
       expect(cookie.httpOnly).toBe(true);
-      expect(cookie.path).toBe(new URL(env.issuer).pathname);
-      if (new URL(env.issuer).protocol === 'https:') {
-        expect(cookie.secure).toBe(true);
-        expect(cookie.sameSite).toBe('None');
-      } else {
-        expect(cookie.sameSite).toBe('Lax');
-      }
-      // the sign-in continues to the code
+      // C30, Q18 (review 2026-11-01, findings 10 and 13): __Host- on https, Path=/, Lax,
+      // Secure exactly when the issuer is https, a Max-Age
+      const https = new URL(env.issuer).protocol === 'https:';
+      expect(cookie.name.startsWith('__Host-')).toBe(https);
+      expect(cookie.secure).toBe(https);
+      expect(cookie.path).toBe('/');
+      expect(cookie.sameSite).toBe('Lax');
+      expect(cookie.expires).toBeGreaterThan(Date.now() / 1000);
+      // the sign-in continues to the code; the cookie is named for the token's tenant
       const result = await runAuthorize(browser, posted.location as string, redirectUri, null);
       expect(result.callback?.searchParams.get('code')).toBeTruthy();
       expect(isRedirectTo((result.callback as URL).toString(), redirectUri)).toBe(true);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('the session cookie is named for the tenant', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      const { accessToken } = await signIn(browser);
+      const tenantId = String(decodeJwt(accessToken).claims.tenant_id);
+      const cookie = await browser.sessionCookie();
+      // Q18: one cookie per tenant, told apart by the name
+      expect(cookie?.name.endsWith(`-${tenantId}`)).toBe(true);
     } finally {
       await browser.dispose();
     }
@@ -198,8 +259,9 @@ test.describe('signing in', () => {
         expect((await post(browser, form, inactive.email, password)).text).toBe(wrong.text);
       }
 
-      // equal work, loosely: an unknown login is not answered much faster than a wrong
-      // password (the exact rule is the kn-identity unit test of spec §6)
+      // equal timing, loosely (review 2026-11-01, finding 8): every failure waits at least
+      // identity.sign-in.min-failure-ms, and an unknown login is not answered faster than a
+      // wrong password (the exact rule is kn-identity's integration test of spec §6)
       const time = async (username: string): Promise<number> => {
         const start = performance.now();
         await post(browser, form, username, `${env.password}-wrong`);
@@ -212,7 +274,8 @@ test.describe('signing in', () => {
         known.push(await time(env.username));
         none.push(await time(`acc-none-${randomToken(6).toLowerCase()}@example.com`));
       }
-      expect(median(none), `unknown ${none.join(',')} ms vs known ${known.join(',')} ms`).toBeGreaterThan(median(known) * 0.5);
+      expect(Math.min(...known, ...none), `failures took ${[...known, ...none].join(',')} ms`).toBeGreaterThanOrEqual(MIN_FAILURE_MS);
+      expect(Math.abs(median(none) - median(known)), `unknown ${none.join(',')} ms vs known ${known.join(',')} ms`).toBeLessThan(150);
     } finally {
       await browser.dispose();
       if (admin !== null) {
@@ -278,7 +341,18 @@ test.describe('the pending request', () => {
     try {
       const { form } = await openForm(browser);
       // spec "Sign-in form": today's open-redirect guard
-      for (const target of ['https://example.com/', '//example.com/oauth2/authorize?x=1', `${new URL(env.issuer).pathname}/oauth2/authorize?a=1\r\nX: y`]) {
+      const path = new URL(env.issuer).pathname;
+      // review 2026-11-01, finding 19: the guard is exact
+      for (const target of [
+        'https://example.com/',
+        '//example.com/oauth2/authorize?x=1',
+        '/\\example.com/oauth2/authorize?x=1',
+        `${path}/oauth2/authorize?a=1\r\nX: y`,
+        `${path}/../oauth2/authorize?x=1`,
+        `${path}/./oauth2/authorize?x=1`,
+        `${path}/oauth2/authorize%2F..%2F?x=1`,
+        `${path}%2Foauth2/authorize?x=1`,
+      ]) {
         const posted = await browser.postForm(form.action, {
           ...form.hidden,
           auth_request: randomToken(32),
@@ -287,6 +361,7 @@ test.describe('the pending request', () => {
           password: env.password,
         });
         expect(posted.location, target).toBeNull();
+        expect(posted.status, target).toBe(400);
         expect(posted.title, target).toBe('Sign-in error');
       }
     } finally {
@@ -311,6 +386,29 @@ test.describe('the pending request', () => {
     } finally {
       await victim.dispose();
       await other.dispose();
+    }
+  });
+
+  test('a second tab signs in after the first', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // review 2026-11-01, finding 14: two forms of one browser; the first sign-in replaces the
+      // anonymous cookie, and the second post then restarts into the new session's code
+      const first = await openForm(browser);
+      const second = await openForm(browser);
+      expect(second.form.hidden.auth_request).not.toBe(first.form.hidden.auth_request);
+      const posted = await post(browser, first.form, env.username, env.password);
+      expect(posted.location).not.toBeNull();
+      const signedIn = await runAuthorize(browser, posted.location as string, first.redirectUri, null);
+      expect(signedIn.callback?.searchParams.get('code')).toBeTruthy();
+      const again = await post(browser, second.form, env.username, env.password);
+      expect(again.status, again.text.slice(0, 200)).toBe(303);
+      expect(new URL(again.location as string).pathname).toBe(`${new URL(env.issuer).pathname}/oauth2/authorize`);
+      const result = await runAuthorize(browser, again.location as string, second.redirectUri, null);
+      expect(result.sawForm, 'the session answers without the form').toBe(false);
+      expect(result.callback?.searchParams.get('code')).toBeTruthy();
+    } finally {
+      await browser.dispose();
     }
   });
 

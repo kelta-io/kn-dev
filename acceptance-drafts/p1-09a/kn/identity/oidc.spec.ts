@@ -1,8 +1,10 @@
 /**
  * P1.09a — Kelta Next's OIDC provider beyond the external contract (spec:
- * kn-dev/specs/p1/09a-identity-core.md, R6, R14, R17, R24, C1–C3, C9–C15).
+ * kn-dev/specs/p1/09a-identity-core.md, R4, R6, R14, R17, R19, R24, C1–C3, C9–C15, C28, C29,
+ * and the session user check).
  *
- * Kelta Next suite: runs on Kelta Next only, once slices 09a and 10 land. Status: not yet run.
+ * Kelta Next suite: runs on Kelta Next only, once slice 09a lands; before slice 10 on the test
+ * stack (spec §6). Status: not yet run.
  * Environment: support.ts.
  */
 import { expect, test } from '@playwright/test';
@@ -19,9 +21,12 @@ import {
   createUser,
   decodeJwt,
   defaultParams,
+  call,
   env,
   eventually,
+  forgedTokens,
   getDiscovery,
+  getJwks,
   getSetting,
   identityOf,
   need,
@@ -42,7 +47,8 @@ import {
 } from '../../support';
 
 test.beforeEach(() => {
-  test.skip(!slicesBuilt('09a', '10'), runsWhen('09a', '10'));
+  // review 2026-11-01, finding 11: the test stack stands in for slice 10
+  test.skip(!slicesBuilt('09a'), runsWhen('09a'));
 });
 
 /** Runs an authorization request that must end in an error redirect; returns its parameters. */
@@ -91,6 +97,14 @@ test.describe('discovery and keys', () => {
     const metadata = await request.get(reach(`${env.issuer}/.well-known/oauth-authorization-server`), { failOnStatusCode: false });
     expect(metadata.status()).toBe(200);
     expect((await metadata.json()).issuer).toBe(env.issuer);
+    // C29 (review 2026-11-01, finding 21): RFC 8414's path-inserted URL
+    const issuerUrl = new URL(env.issuer);
+    const inserted = await request.get(reach(`${issuerUrl.origin}/.well-known/oauth-authorization-server${issuerUrl.pathname}`), {
+      failOnStatusCode: false,
+      maxRedirects: 0,
+    });
+    expect(inserted.status()).toBe(200);
+    expect((await inserted.json()).issuer).toBe(env.issuer);
   });
 
   test('another tenant has its own issuer', async ({ request }) => {
@@ -131,6 +145,22 @@ test.describe('authorization endpoint', () => {
     }
   });
 
+  test('a missing redirect_uri is a 400 page', async ({ playwright, request }) => {
+    // R4 (review 2026-11-01, finding 4): OIDC Core requires redirect_uri; never a redirect
+    const { document } = await getDiscovery(request);
+    const url = new URL(authorizeUrl(document, defaultParams(newVerifier())));
+    url.searchParams.delete('redirect_uri');
+    const browser = await Browser.open(playwright);
+    try {
+      const page = await browser.get(url.toString());
+      expect(page.status).toBe(400);
+      expect(page.location).toBeNull();
+      expect(page.title).toBe('Sign-in error');
+    } finally {
+      await browser.dispose();
+    }
+  });
+
   test('request objects, repeated parameters and non-openid scopes are refused', async ({ playwright }) => {
     const browser = await Browser.open(playwright);
     try {
@@ -143,6 +173,65 @@ test.describe('authorization endpoint', () => {
       expect((await errorRedirect(browser, [['claims', '{not json']])).get('error')).toBe('invalid_request');
     } finally {
       await browser.dispose();
+    }
+  });
+
+  test('oversized parameters are refused', async ({ playwright, request }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // C10 (review 2026-11-01, findings 4 and 6): seeded identity.authorize.max-parameter-bytes
+      // 512, and a code_challenge of exactly 43 base64url characters
+      expect((await errorRedirect(browser, [], { nonce: 'n'.repeat(600) })).get('error')).toBe('invalid_request');
+      expect((await errorRedirect(browser, [], { codeChallenge: 'abc' })).get('error')).toBe('invalid_request');
+      expect((await errorRedirect(browser, [], { codeChallenge: `${'a'.repeat(42)}=` })).get('error')).toBe('invalid_request');
+      // step 0: a request over identity.authorize.max-request-bytes (seeded 8192) is a 400 page
+      const { document } = await getDiscovery(request);
+      const page = await browser.get(authorizeUrl(document, defaultParams(newVerifier(), { extra: [['ui_locales', 'x'.repeat(9000)]] })));
+      expect(page.status).toBe(400);
+      expect(page.location).toBeNull();
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('prompt values are checked and handled', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // C11 (review 2026-11-01, finding 25)
+      expect((await errorRedirect(browser, [['prompt', 'none login']])).get('error')).toBe('invalid_request');
+      expect((await errorRedirect(browser, [['prompt', 'acc-unknown']])).get('error')).toBe('invalid_request');
+      expect((await codeFlow(browser)).sawForm).toBe(true);
+      // signed in: login and select_account show the form, consent changes nothing
+      expect((await codeFlow(browser, { extra: [['prompt', 'login']] })).sawForm).toBe(true);
+      expect((await codeFlow(browser, { extra: [['prompt', 'select_account']] })).sawForm).toBe(true);
+      expect((await codeFlow(browser, { extra: [['prompt', 'consent']] })).sawForm).toBe(false);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('a deactivated user\'s session gets no code', async ({ playwright, request }) => {
+    const api = need(admin, WAITS.admin);
+    test.skip(!ALLOW_MUTATION, WAITS.mutation);
+    const user = await createUser(request, api);
+    try {
+      const password = await claimUser(playwright, request, api, user.id);
+      const browser = await Browser.open(playwright);
+      try {
+        await codeFlow(browser, {}, { username: user.email, password });
+        expect((await setUserStatus(request, api, user.id, 'INACTIVE')).status).toBe(200);
+        // review 2026-11-01, finding 3: the user check before a session gets a code
+        await eventually('the session gets no code', async () => {
+          const { document } = await getDiscovery(browser.request);
+          const params = defaultParams(newVerifier(), { extra: [['prompt', 'none']] });
+          const result = await runAuthorize(browser, authorizeUrl(document, params), params.redirectUri, null);
+          return result.callback?.searchParams.get('error') === 'login_required';
+        });
+      } finally {
+        await browser.dispose();
+      }
+    } finally {
+      await setUserStatus(request, api, user.id, 'INACTIVE');
     }
   });
 
@@ -200,13 +289,16 @@ test.describe('tokens and userinfo', () => {
     }
   });
 
-  test('the access token keeps today\'s header and scope shape', async ({ playwright }) => {
+  test('the access token header is typ at+jwt and its scope keeps today\'s shape', async ({ playwright }) => {
     const browser = await Browser.open(playwright);
     try {
       const { accessToken, idToken } = await signIn(browser);
       const access = decodeJwt(accessToken);
-      // spec Tokens, Q12: {kid, alg} only, scope a JSON array, aud the client
-      expect(Object.keys(access.header).sort()).toEqual(['alg', 'kid']);
+      // spec Tokens, C28, Q12 as amended (review 2026-11-01, finding 1): the access token's
+      // header is {kid, alg, typ: at+jwt}, the ID token's {kid, alg}; scope a JSON array, aud the client
+      expect(Object.keys(access.header).sort()).toEqual(['alg', 'kid', 'typ']);
+      expect(access.header.typ).toBe('at+jwt');
+      expect(Object.keys(decodeJwt(idToken).header).sort()).toEqual(['alg', 'kid']);
       expect(access.claims.scope).toEqual(expect.arrayContaining(['openid', 'profile', 'email']));
       expect(audiences(access.claims)).toEqual([env.clientId]);
       expect(typeof access.claims.jti).toBe('string');
@@ -215,9 +307,9 @@ test.describe('tokens and userinfo', () => {
       expect(typeof id.claims.auth_time).toBe('number');
       expect(typeof id.claims.at_hash).toBe('string');
       // C24: sid is a public id, not the cookie value
-      const cookie = await browser.cookie('kelta_auth_session');
+      const cookie = await browser.sessionCookie();
       expect(typeof id.claims.sid).toBe('string');
-      expect(cookie === null || !cookie.includes(String(id.claims.sid))).toBe(true);
+      expect(cookie === null || !cookie.value.includes(String(id.claims.sid))).toBe(true);
     } finally {
       await browser.dispose();
     }
@@ -301,6 +393,56 @@ test.describe('tokens and userinfo', () => {
     }
   });
 
+  test('an ID token is not a bearer token', async ({ playwright, request }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // C28 (review 2026-11-01, finding 1): same key, iss and aud, but no typ at+jwt
+      const { idToken } = await signIn(browser);
+      const answer = await userinfo(request, idToken);
+      expect(answer.status).toBe(401);
+      expect(answer.headers['www-authenticate'] ?? '').toContain('invalid_token');
+      if (env.apiBase !== null) {
+        const api = await call(request, { label: 'id token', base: env.apiBase, token: idToken }, 'GET', '/api/me/identity');
+        expect(api.status).toBe(401);
+      }
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('alg none, HS256 and an unknown kid are refused at userinfo', async ({ playwright, request }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // C28 (review 2026-11-01, finding 1): bearer verification
+      const { accessToken } = await signIn(browser);
+      expect((await userinfo(request, accessToken)).status).toBe(200);
+      for (const [label, forged] of Object.entries(forgedTokens(accessToken, await getJwks(request)))) {
+        expect((await userinfo(request, forged)).status, label).toBe(401);
+        if (env.apiBase !== null) {
+          const api = await call(request, { label, base: env.apiBase, token: forged }, 'GET', '/api/me/identity');
+          expect(api.status, label).toBe(401);
+        }
+      }
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('userinfo refuses a token in the query string', async ({ playwright, request }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // R19 (review 2026-11-01, finding 25): a query token is ignored, as if none were sent
+      const { accessToken } = await signIn(browser);
+      const { document } = await getDiscovery(request);
+      const url = new URL(document.userinfo_endpoint);
+      url.searchParams.set('access_token', accessToken);
+      const response = await request.get(reach(url.toString()), { failOnStatusCode: false, maxRedirects: 0 });
+      expect(response.status()).toBe(401);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
   test('another tenant\'s token is refused at userinfo', async ({ playwright, request }) => {
     const issuerB = need(optional('TENANT_B_ISSUER'), WAITS.tenantB);
     const username = need(optional('TENANT_B_USERNAME'), WAITS.tenantB);
@@ -346,8 +488,11 @@ test.describe('CORS and clients', () => {
     const allowed = await getDiscovery(request, env.issuer, { Origin: origin });
     expect(allowed.response.headers['access-control-allow-origin']).toBe(origin);
     expect(allowed.response.headers['access-control-allow-credentials']).toBeUndefined();
+    // review 2026-11-01, finding 25: a disallowed origin gets no CORS header at all
     const refused = await getDiscovery(request, env.issuer, { Origin: `https://acc-${randomToken(4).toLowerCase()}.invalid` });
-    expect(refused.response.headers['access-control-allow-origin']).toBeUndefined();
+    for (const name of Object.keys(refused.response.headers)) {
+      expect(name.startsWith('access-control-'), name).toBe(false);
+    }
 
     const { document } = allowed;
     const preflight = await request.fetch(reach(document.token_endpoint), {
@@ -399,6 +544,22 @@ test.describe('CORS and clients', () => {
     } finally {
       await putSetting(request, api, 'identity.clients', 'platform', before);
     }
+  });
+
+  test('a redirect URI with a fragment, userinfo or wildcard is refused by the setting', async ({ request }) => {
+    const api = need(platform, WAITS.platform);
+    test.skip(!ALLOW_MUTATION, WAITS.mutation);
+    // C15 (review 2026-11-01, finding 20): the validator hook
+    const before = await getSetting(request, api, 'identity.clients');
+    for (const uri of ['https://example.com/cb#x', 'https://user@example.com/cb', 'https://*.example.com/cb', 'http://example.com/cb', '/cb']) {
+      const bad = [
+        ...(before as unknown[]),
+        { clientId: `acc-p109a-${randomToken(6).toLowerCase()}`, name: 'Bad', type: 'public', redirectRule: 'exact', redirectUris: [uri], scopes: ['openid'], requirePkce: true, accessTokenTtlSeconds: 300, idTokenTtlSeconds: 300, idTokenClaims: [] },
+      ];
+      const result = await putSetting(request, api, 'identity.clients', 'platform', bad);
+      expect(result.status, `${uri}: ${JSON.stringify(result.body)}`).toBe(400);
+    }
+    expect(await getSetting(request, api, 'identity.clients')).toEqual(before);
   });
 
   test('a public client without PKCE is refused by the setting', async ({ request }) => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P1.09a — kn-identity's startup refusals and the direct-login opt-in (spec:
 # kn-dev/specs/p1/09a-identity-core.md, "Keys", "Bootstrap config", "Direct login", R15, R22,
-# C4, C17, Q8).
+# C4, C17, Q8; reviewed 2026-11-01, findings 6, 24 and 25).
 #
 # Draft for kn-acceptance `kn/platform/` (Kelta Next suite), Kelta Next only. Status: not yet
 # run.
@@ -19,8 +19,11 @@
 #   a key under 2048 bits refuses to start                               C4
 #   two private keys refuse to start                                     C4
 #   a non-RSA key refuses to start                                       C4
+#   a key for encryption or another algorithm refuses to start           C4, finding 25
 #   an issuer base that is not https, or has a query or trailing slash, refuses to start
+#   a missing hash key refuses to start                                  finding 6
 #   the direct-login opt-in logs a warning at start                      Q8
+#   actuator info shows the direct-login keys                            Q8, finding 24 (INFO_URL)
 #   direct login is 404 unless both keys are on                          R22, C17 (ALLOW_MUTATION=1)
 #
 # Environment:
@@ -32,7 +35,9 @@
 #   PLATFORM_BASE_URL, PLATFORM_TOKEN
 #                           a platform admin (direct-login case).
 #   STACK_DIRECT_LOGIN_ALLOWED
-#                           "true" or "false": the running stack's KN_IDENTITY_DIRECT_LOGIN_ALLOWED.
+#                           "true" or "false": the running stack's KN_IDENTITY_DIRECT_LOGIN_ALLOWED
+#                           (only kn-dev's compose.test.yaml sets it true, finding 24).
+#   INFO_URL                the running stack's /actuator/info of the kn-identity process.
 #   ALLOW_MUTATION          "1" runs the direct-login case, which changes a platform setting for a
 #                           moment and restores it.
 #   SETTLE_SECONDS          how long a setting change may take to apply (default 5).
@@ -77,19 +82,19 @@ run_case() {
     >"$OUT" 2>&1 </dev/null || RC=$?
 }
 
-# key_set <spec…>: a JWK set, one key per spec: "rsa:<bits>:private", "rsa:<bits>:public" or
-# "ec:private". Keys get a kid.
+# key_set <spec…>: a JWK set, one key per spec: "rsa:<bits>:<private|public>[:<use>[:<alg>]]"
+# or "ec:private". `use` defaults to sig, `alg` to RS256 (ES256 for ec). Keys get a kid.
 key_set() {
   node -e '
     const { generateKeyPairSync, randomUUID } = require("node:crypto");
     const keys = process.argv.slice(1).map((spec) => {
-      const [kind, a, b] = spec.split(":");
+      const [kind, a, b, use, alg] = spec.split(":");
       const pair = kind === "rsa"
         ? generateKeyPairSync("rsa", { modulusLength: Number(a) })
         : generateKeyPairSync("ec", { namedCurve: "P-256" });
       const priv = (kind === "rsa" ? b : a) === "private";
       const jwk = (priv ? pair.privateKey : pair.publicKey).export({ format: "jwk" });
-      return { ...jwk, kid: randomUUID(), use: "sig", alg: kind === "rsa" ? "RS256" : "ES256" };
+      return { ...jwk, kid: randomUUID(), use: use || "sig", alg: alg || (kind === "rsa" ? "RS256" : "ES256") };
     });
     process.stdout.write(JSON.stringify({ keys }));
   ' "$@"
@@ -128,6 +133,22 @@ ec="$(key_set ec:private)"
 run_case ec-key "JWK_SET=$ec"
 expect_refusal "a non-RSA key refuses to start" JWK_SET "$(jq -r '.keys[0].d' <<<"$ec")"
 
+# --- use and alg (review 2026-11-01, finding 25): a key without them is accepted, any other
+# value refuses
+verdict=""
+for spec in rsa:2048:private:enc rsa:2048:private:sig:RS512 rsa:2048:private:sig:PS256; do
+  keys="$(key_set "$spec")"
+  run_case key-use-alg "JWK_SET=$keys"
+  if ((RC != 78)) || ! grep -qF JWK_SET "$OUT" || grep -qF -- "$(jq -r '.keys[0].d' <<<"$keys")" "$OUT"; then
+    verdict+="'$spec' exit $RC; "
+  fi
+done
+if [[ -n "$verdict" ]]; then
+  fail "a key for encryption or another algorithm refuses to start" "$verdict"
+else
+  pass "a key for encryption or another algorithm refuses to start"
+fi
+
 # --- issuer base (spec "Bootstrap config")
 verdict=""
 for bad in "http://acc-issuer.example.com" "https://acc-issuer.example.com/" "https://acc-issuer.example.com?x=1" "https://user@acc-issuer.example.com" "acc-issuer.example.com"; do
@@ -140,12 +161,38 @@ else
   pass "an issuer base that is not https, or has a query or trailing slash, refuses to start"
 fi
 
+# --- the client-secret HMAC key (review 2026-11-01, finding 6): required, at least 32 bytes
+run_case no-hash-key "KN_IDENTITY_HASH_KEY="
+expect_refusal "a missing hash key refuses to start" KN_IDENTITY_HASH_KEY
+short_hash_key="$(head -c 16 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
+run_case short-hash-key "KN_IDENTITY_HASH_KEY=$short_hash_key"
+expect_refusal "a hash key under 32 bytes refuses to start" KN_IDENTITY_HASH_KEY "$short_hash_key"
+
 # --- the opt-in warns at start (Q8): the container keeps running, so RC is 124
 run_case direct-login-warning "KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true"
 if grep -qiE 'warn.*direct.?login|direct.?login.*warn' "$OUT"; then
   pass "the direct-login opt-in logs a warning at start"
 else
   fail "the direct-login opt-in logs a warning at start" "no WARN line naming direct login (exit $RC)"
+fi
+
+# --- actuator info shows both direct-login keys (review 2026-11-01, finding 24)
+case_name="actuator info shows the direct-login keys"
+if [[ -z "${INFO_URL:-}" ]]; then
+  skip "$case_name" "needs INFO_URL: the running stack's /actuator/info"
+elif [[ "${STACK_DIRECT_LOGIN_ALLOWED:-}" != true && "${STACK_DIRECT_LOGIN_ALLOWED:-}" != false ]]; then
+  skip "$case_name" "needs STACK_DIRECT_LOGIN_ALLOWED=true|false"
+else
+  info="$(curl -sS --max-time 30 "$INFO_URL")"
+  allowed="$(jq -r '.identity.directLogin.allowed // .["identity.directLogin.allowed"] | tostring' <<<"$info")"
+  enabled="$(jq -r '.identity.directLogin.enabled // .["identity.directLogin.enabled"] | tostring' <<<"$info")"
+  if [[ "$allowed" != "$STACK_DIRECT_LOGIN_ALLOWED" ]]; then
+    fail "$case_name" "identity.directLogin.allowed is '$allowed', want $STACK_DIRECT_LOGIN_ALLOWED"
+  elif [[ "$enabled" != true && "$enabled" != false ]]; then
+    fail "$case_name" "identity.directLogin.enabled is '$enabled', want a boolean"
+  else
+    pass "$case_name"
+  fi
 fi
 
 # --- direct login is 404 unless both keys are on (R22, C17)
