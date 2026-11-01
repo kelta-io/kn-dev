@@ -1,0 +1,69 @@
+{
+  "_comment": "Synthetic tenant covering every non-custom-rule shape the generator emits: system_feature grants, field HIDDEN/READ_ONLY/MASKED (and an ignored visibility), VIEW_ALL without MODIFY_ALL and vice versa, an inactive collection, false grants, and custom rules interacting on one collection (deny + allow + wildcard action + the UI's lowercase effect).",
+  "tenantId": "tenant-ext",
+  "collections": [
+    {"id": "c-acc", "name": "accounts", "fields": [
+      {"name": "name", "type": "STRING"},
+      {"name": "status", "type": "PICKLIST"},
+      {"name": "region", "type": "PICKLIST"},
+      {"name": "amount", "type": "CURRENCY"},
+      {"name": "ssn", "type": "STRING"},
+      {"name": "ownerEmail", "type": "EMAIL"},
+      {"name": "notes", "type": "TEXT"},
+      {"name": "owner", "type": "LOOKUP"}
+    ]},
+    {"id": "c-case", "name": "cases", "fields": [
+      {"name": "status", "type": "PICKLIST"},
+      {"name": "subject", "type": "STRING"}
+    ]},
+    {"id": "c-note", "name": "notes", "fields": [
+      {"name": "body", "type": "TEXT"}
+    ]},
+    {"id": "c-gone", "name": "archived-things", "active": false, "fields": [
+      {"name": "status", "type": "PICKLIST"}
+    ]}
+  ],
+  "profiles": [
+    {"id": "p-sales", "name": "Sales",
+     "systemPermissions": {"API_ACCESS": true, "VIEW_SETUP": true, "MANAGE_USERS": false},
+     "objectPermissions": {
+       "c-acc": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": false},
+       "c-case": {"canRead": true},
+       "c-gone": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true}},
+     "fieldPermissions": {
+       "accounts": {"ssn": "HIDDEN", "amount": "READ_ONLY", "ownerEmail": "MASKED", "notes": "VISIBLE"},
+       "cases": {"status": "HIDDEN"}}},
+    {"id": "p-support", "name": "Support",
+     "systemPermissions": {"API_ACCESS": true, "MANAGE_USERS": true},
+     "objectPermissions": {
+       "c-case": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true},
+       "c-acc": {"canRead": true}},
+     "fieldPermissions": {"accounts": {"ssn": "MASKED"}}},
+    {"id": "p-auditor", "name": "Auditor",
+     "systemPermissions": {"API_ACCESS": true, "VIEW_ALL_DATA": true}},
+    {"id": "p-ops", "name": "Ops",
+     "systemPermissions": {"MODIFY_ALL_DATA": true}},
+    {"id": "p-portal", "name": "Portal User",
+     "systemPermissions": {"API_ACCESS": true},
+     "objectPermissions": {"c-case": {"canCreate": true, "canRead": true}}},
+    {"id": "p-empty", "name": "Minimum Access"}
+  ],
+  "customRules": [
+    {"id": "x-locked", "profileId": "p-sales", "collectionId": "c-acc", "action": "edit",
+     "effect": "EFFECT_DENY", "condition": {"field": "status", "operator": "equals", "value": "locked"}, "enabled": true},
+    {"id": "x-own-delete", "profileId": "p-sales", "collectionId": "c-acc", "action": "delete",
+     "effect": "EFFECT_ALLOW", "condition": {"field": "createdBy", "operator": "equals", "value": "$CURRENT_USER"}, "enabled": true},
+    {"id": "x-apac", "profileId": "p-sales", "collectionId": "c-acc", "action": "read",
+     "effect": "EFFECT_DENY", "condition": {"expression": "R.attr.region == \"APAC\""}, "enabled": true},
+    {"id": "x-ui-deny", "profileId": "p-support", "collectionId": "c-acc", "action": "edit",
+     "effect": "deny", "condition": {"field": "status", "operator": "equals", "value": "locked"}, "enabled": true},
+    {"id": "x-star", "profileId": "p-support", "collectionId": "c-note", "action": "*",
+     "effect": "EFFECT_ALLOW", "condition": {"expression": "R.attr.body == \"public\""}, "enabled": true},
+    {"id": "x-name-key", "profileId": "p-portal", "collectionId": "cases", "action": "edit",
+     "effect": "EFFECT_ALLOW", "condition": {"field": "createdBy", "operator": "equals", "value": "$CURRENT_USER"}, "enabled": true},
+    {"id": "x-blank", "profileId": "p-portal", "collectionId": "c-note", "action": "read",
+     "effect": "EFFECT_ALLOW", "condition": null, "enabled": true},
+    {"id": "x-gone", "profileId": "p-sales", "collectionId": "c-gone", "action": "edit",
+     "effect": "EFFECT_ALLOW", "condition": {"expression": "true"}, "enabled": true}
+  ]
+}

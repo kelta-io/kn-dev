@@ -1,0 +1,82 @@
+ run_variant 
+-------------
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+(18 rows)
+
+== corpus
+    ds    | docs | avg_chars 
+----------+------+-----------
+ nfcorpus | 3633 |      1591
+ scifact  | 5183 |      1499
+(2 rows)
+
+    ds    | test_queries | avg_words 
+----------+--------------+-----------
+ nfcorpus |          323 |       3.3
+ scifact  |          300 |      12.5
+(2 rows)
+
+    ds    | short_queries 
+----------+---------------
+ nfcorpus |           296
+ scifact  |           300
+(2 rows)
+
+== results
+    ds    | qset  |     variant      |      family      | ndcg10 | recall100 | zero_result_rate | ms_per_query | errors 
+----------+-------+------------------+------------------+--------+-----------+------------------+--------------+--------
+ nfcorpus | full  | bm25_or:english  | pg_search        | 0.3216 |    0.2462 |           0.0464 |         1.35 |      0
+ nfcorpus | full  | bm25_or:unicode  | pg_search        | 0.3069 |    0.2359 |           0.0774 |         1.58 |      0
+ nfcorpus | full  | ts_en_or:-       | tsvector (tuned) | 0.3040 |    0.2362 |           0.0495 |         2.26 |      0
+ nfcorpus | full  | ts_en_or_cd:-    | tsvector (tuned) | 0.2458 |    0.2281 |           0.0495 |         3.55 |      0
+ nfcorpus | full  | bm25_and:english | pg_search        | 0.2099 |    0.1040 |           0.4303 |         0.78 |      0
+ nfcorpus | full  | ts_en_web:-      | tsvector (tuned) | 0.2084 |    0.1018 |           0.4056 |         0.25 |      0
+ nfcorpus | full  | ts_or_prefix:-   | tsvector (tuned) | 0.2021 |    0.1789 |           0.0774 |         8.18 |      0
+ nfcorpus | full  | bm25_and:unicode | pg_search        | 0.1931 |    0.0945 |           0.5108 |         0.71 |      0
+ nfcorpus | full  | ts_ref:-         | tsvector (today) | 0.1777 |    0.0911 |           0.5170 |         0.68 |      0
+ nfcorpus | short | bm25_or:english  | pg_search        | 0.3327 |    0.2326 |           0.0000 |         1.06 |      0
+ nfcorpus | short | ts_en_or:-       | tsvector (tuned) | 0.3196 |    0.2308 |           0.0000 |         1.15 |      0
+ nfcorpus | short | bm25_or:unicode  | pg_search        | 0.3117 |    0.2128 |           0.0000 |         0.93 |      0
+ nfcorpus | short | ts_en_or_cd:-    | tsvector (tuned) | 0.2787 |    0.2283 |           0.0000 |         1.36 |      0
+ nfcorpus | short | bm25_and:english | pg_search        | 0.2671 |    0.1371 |           0.1959 |         0.71 |      0
+ nfcorpus | short | ts_en_web:-      | tsvector (tuned) | 0.2664 |    0.1364 |           0.1959 |         0.30 |      0
+ nfcorpus | short | ts_or_prefix:-   | tsvector (tuned) | 0.2661 |    0.2156 |           0.0000 |         1.27 |      0
+ nfcorpus | short | ts_ref:-         | tsvector (today) | 0.2399 |    0.1278 |           0.2770 |         0.36 |      0
+ nfcorpus | short | bm25_and:unicode | pg_search        | 0.2365 |    0.1211 |           0.3142 |         0.64 |      0
+ scifact  | full  | bm25_or:english  | pg_search        | 0.6862 |    0.9216 |           0.0000 |         2.88 |      0
+ scifact  | full  | bm25_or:unicode  | pg_search        | 0.6606 |    0.8826 |           0.0000 |         3.88 |      0
+ scifact  | full  | ts_en_or:-       | tsvector (tuned) | 0.6044 |    0.8572 |           0.0000 |        11.29 |      0
+ scifact  | full  | ts_en_or_cd:-    | tsvector (tuned) | 0.3745 |    0.7847 |           0.0000 |        32.01 |      0
+ scifact  | full  | ts_or_prefix:-   | tsvector (tuned) | 0.1643 |    0.4636 |           0.0000 |        35.76 |      0
+ scifact  | full  | ts_en_web:-      | tsvector (tuned) | 0.0736 |    0.0728 |           0.9133 |         0.23 |      0
+ scifact  | full  | bm25_and:english | pg_search        | 0.0488 |    0.0492 |           0.9433 |         1.24 |      0
+ scifact  | full  | ts_ref:-         | tsvector (today) | 0.0200 |    0.0200 |           0.9733 |         2.70 |      0
+ scifact  | full  | bm25_and:unicode | pg_search        | 0.0180 |    0.0175 |           0.9800 |         1.29 |      0
+ scifact  | short | bm25_or:english  | pg_search        | 0.5297 |    0.7617 |           0.0000 |         0.95 |      0
+ scifact  | short | bm25_or:unicode  | pg_search        | 0.5214 |    0.7211 |           0.0000 |         0.77 |      0
+ scifact  | short | ts_en_or:-       | tsvector (tuned) | 0.4957 |    0.7450 |           0.0000 |         0.90 |      0
+ scifact  | short | ts_or_prefix:-   | tsvector (tuned) | 0.4317 |    0.7228 |           0.0000 |         0.83 |      0
+ scifact  | short | ts_en_web:-      | tsvector (tuned) | 0.3855 |    0.4244 |           0.3367 |         0.19 |      0
+ scifact  | short | bm25_and:english | pg_search        | 0.3795 |    0.4278 |           0.3300 |         0.69 |      0
+ scifact  | short | ts_en_or_cd:-    | tsvector (tuned) | 0.3721 |    0.7383 |           0.0000 |         1.05 |      0
+ scifact  | short | ts_ref:-         | tsvector (today) | 0.3531 |    0.3844 |           0.4333 |         0.24 |      0
+ scifact  | short | bm25_and:unicode | pg_search        | 0.3426 |    0.3678 |           0.4633 |         0.62 |      0
+(36 rows)
+

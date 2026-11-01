@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/fail/platform_tx_into_tenant_repo.rs:6:11
+  |
+6 |     query(&mut p, def, &QueryRequest::default()).await.unwrap();
+  |     ----- ^^^^^^ expected `&mut TenantTx`, found `&mut PlatformTx`
+  |     |
+  |     arguments to this function are incorrect
+  |
+  = note: expected mutable reference `&mut TenantTx`
+             found mutable reference `&mut PlatformTx`
+note: function defined here
+ --> src/query.rs
+  |
+  | pub async fn query(tx: &mut TenantTx, def: &CollectionDef, req: &QueryRequest) -> Result<Page> {
+  |              ^^^^^

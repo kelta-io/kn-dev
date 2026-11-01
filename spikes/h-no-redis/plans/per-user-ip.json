@@ -1,0 +1,195 @@
+{
+ "api_calls_per_day": {
+  "tbig": 1728000,
+  "tsmall": 100000
+ },
+ "burst": 10.0,
+ "exempt": "10.0.0.0/8",
+ "flows": {
+  "hammer": {
+   "kind": "tenant",
+   "tenant": "tbig",
+   "user": "hammer@example.test"
+  },
+  "userb": {
+   "kind": "tenant",
+   "tenant": "tbig",
+   "user": "b@example.test"
+  },
+  "userc": {
+   "kind": "tenant",
+   "tenant": "tbig",
+   "user": "c@example.test"
+  },
+  "webhook": {
+   "kind": "ip",
+   "path": "/api/webhooks/flow-1",
+   "ip": "203.0.113.7"
+  },
+  "exempt": {
+   "kind": "ip",
+   "path": "/api/webhooks/flow-1",
+   "ip": "10.1.1.1"
+  }
+ },
+ "rates": {
+  "r1": {
+   "hammer": [
+    [
+     0,
+     180,
+     210.0
+    ]
+   ],
+   "userb": [
+    [
+     0,
+     180,
+     1.6667
+    ]
+   ],
+   "userc": [
+    [
+     0,
+     180,
+     0.6667
+    ]
+   ],
+   "webhook": [
+    [
+     0,
+     180,
+     14.0
+    ]
+   ],
+   "exempt": [
+    [
+     0,
+     180,
+     21.0
+    ]
+   ]
+  },
+  "r2": {
+   "hammer": [
+    [
+     0,
+     180,
+     60.0
+    ]
+   ],
+   "userb": [
+    [
+     0,
+     180,
+     1.6667
+    ]
+   ],
+   "userc": [
+    [
+     0,
+     180,
+     0.6667
+    ]
+   ],
+   "webhook": [
+    [
+     0,
+     180,
+     4.0
+    ]
+   ],
+   "exempt": [
+    [
+     0,
+     180,
+     6.0
+    ]
+   ]
+  },
+  "r3": {
+   "hammer": [
+    [
+     0,
+     180,
+     30.0
+    ]
+   ],
+   "userb": [
+    [
+     0,
+     180,
+     1.6667
+    ]
+   ],
+   "userc": [
+    [
+     0,
+     180,
+     0.6667
+    ]
+   ],
+   "webhook": [
+    [
+     0,
+     180,
+     2.0
+    ]
+   ],
+   "exempt": [
+    [
+     0,
+     180,
+     3.0
+    ]
+   ]
+  }
+ },
+ "duration_s": 180,
+ "checks": [
+  {
+   "name": "hammer user (3x tenant) -> 0.9 x tenant",
+   "flows": [
+    "hammer"
+   ],
+   "budget": "user:tbig"
+  },
+  {
+   "name": "quiet user b (5/s)",
+   "flows": [
+    "userb"
+   ],
+   "budget": "none"
+  },
+  {
+   "name": "quiet user c (2/s)",
+   "flows": [
+    "userc"
+   ],
+   "budget": "none"
+  },
+  {
+   "name": "tenant total",
+   "flows": [
+    "hammer",
+    "userb",
+    "userc"
+   ],
+   "budget": "tenant:tbig"
+  },
+  {
+   "name": "per-IP /api/webhooks (4x)",
+   "flows": [
+    "webhook"
+   ],
+   "budget": "ip:/api/webhooks/flow-1"
+  },
+  {
+   "name": "exempt CIDR (6x)",
+   "flows": [
+    "exempt"
+   ],
+   "budget": "none"
+  }
+ ]
+}

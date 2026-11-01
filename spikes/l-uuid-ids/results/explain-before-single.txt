@@ -1,0 +1,59 @@
+== pk (flow_execution)
+Index Scan using flow_execution_pkey on flow_execution (actual rows=1 loops=1)
+  Index Cond: ((id)::text = ($0)::text)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+Planning Time: 0.595 ms
+Execution Time: 0.081 ms
+== join (flow_execution x flow_step_log by flow)
+Aggregate (actual rows=1 loops=1)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+  ->  Nested Loop (actual rows=3147 loops=1)
+        ->  Bitmap Heap Scan on flow_execution e (actual rows=162 loops=1)
+              Recheck Cond: ((flow_id)::text = ($0)::text)
+              Heap Blocks: exact=7
+              ->  Bitmap Index Scan on idx_flow_execution_status (actual rows=162 loops=1)
+                    Index Cond: ((flow_id)::text = ($0)::text)
+        ->  Index Only Scan using idx_flow_step_log_time on flow_step_log s (actual rows=19 loops=162)
+              Index Cond: (execution_id = (e.id)::text)
+              Heap Fetches: 0
+Planning Time: 0.508 ms
+Execution Time: 1.183 ms
+== page (setup_audit_trail by tenant)
+Limit (actual rows=50 loops=1)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+  ->  Index Scan using idx_setup_audit_trail_tenant_created on setup_audit_trail (actual rows=50 loops=1)
+        Index Cond: ((tenant_id)::text = ($0)::text)
+Planning Time: 0.237 ms
+Execution Time: 0.123 ms
+t
+== rls_page (setup_audit_trail, RLS only, as kn_app)
+Limit (actual rows=50 loops=1)
+  InitPlan 1 (returns $0)
+    ->  Result (actual rows=1 loops=1)
+  ->  Index Scan using idx_setup_audit_trail_tenant_created on setup_audit_trail (actual rows=50 loops=1)
+        Index Cond: ((tenant_id)::text = COALESCE($0, current_setting('app.current_tenant_id'::text, true)))
+Planning Time: 0.046 ms
+Execution Time: 0.195 ms
+== rls_child (flow_step_log via the EXISTS child policy, as kn_app)
+Index Scan using idx_flow_step_log_exec on flow_step_log (actual rows=19 loops=1)
+  Index Cond: ((execution_id)::text = ($0)::text)
+  Filter: (SubPlan 4)
+  InitPlan 1 (returns $0)
+    ->  Index Scan using sample_pkey on sample (actual rows=1 loops=1)
+          Index Cond: (n = 1)
+  SubPlan 4
+    ->  Index Scan using flow_execution_pkey on flow_execution p (actual rows=1 loops=19)
+          Index Cond: ((id)::text = (flow_step_log.execution_id)::text)
+          Filter: (((tenant_id)::text = COALESCE($3, current_setting('app.current_tenant_id'::text, true))) AND ((tenant_id)::text = COALESCE($1, current_setting('app.current_tenant_id'::text, true))))
+          InitPlan 2 (returns $1)
+            ->  Result (actual rows=1 loops=1)
+          InitPlan 3 (returns $3)
+            ->  Result (actual rows=1 loops=1)
+Planning Time: 0.219 ms
+Execution Time: 0.227 ms

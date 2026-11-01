@@ -1,0 +1,84 @@
+{
+ "api_calls_per_day": {
+  "tbig": 1728000,
+  "tsmall": 100000
+ },
+ "burst": "window",
+ "flows": {
+  "tsmall": {
+   "kind": "tenant",
+   "tenant": "tsmall",
+   "users": 20
+  }
+ },
+ "rates": {
+  "r1": {
+   "tsmall": [
+    [
+     20,
+     22,
+     1821.75
+    ],
+    [
+     40,
+     100,
+     8.0967
+    ]
+   ]
+  },
+  "r2": {
+   "tsmall": [
+    [
+     20,
+     22,
+     520.5
+    ],
+    [
+     40,
+     100,
+     2.3133
+    ]
+   ]
+  },
+  "r3": {
+   "tsmall": [
+    [
+     20,
+     22,
+     260.25
+    ],
+    [
+     40,
+     100,
+     1.1567
+    ]
+   ]
+  }
+ },
+ "duration_s": 100,
+ "checks": [
+  {
+   "name": "burst of 3 x window (idle buckets)",
+   "flows": [
+    "tsmall"
+   ],
+   "budget": "tenant:tsmall",
+   "span": [
+    20,
+    25
+   ],
+   "with_burst": true
+  },
+  {
+   "name": "steady 2x after the burst",
+   "flows": [
+    "tsmall"
+   ],
+   "budget": "tenant:tsmall",
+   "span": [
+    50,
+    100
+   ]
+  }
+ ]
+}

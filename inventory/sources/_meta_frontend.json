@@ -1,0 +1,20 @@
+{
+  "counts": {
+    "ci-scripts": 34,
+    "cli-commands": 127,
+    "docs": 112,
+    "e2e-specs": 96,
+    "e2e-tests": 353,
+    "harness-tests": 118,
+    "i18n": 6,
+    "router-goldens": 114,
+    "sdk-exports": 380,
+    "status-rows": 87,
+    "testids": 568,
+    "ui-nav-grammar": 6,
+    "ui-registries": 156,
+    "ui-routes": 108,
+    "ui-setup-entries": 43
+  },
+  "refSha": "ef88109646df22b979fea913a0791732a4f6e0df"
+}

@@ -1,0 +1,86 @@
+{
+ "api_calls_per_day": {
+  "tbig": 1728000,
+  "tsmall": 100000
+ },
+ "burst": 10.0,
+ "flows": {
+  "tbig": {
+   "kind": "tenant",
+   "tenant": "tbig",
+   "users": 50
+  },
+  "tsmall": {
+   "kind": "tenant",
+   "tenant": "tsmall",
+   "users": 20
+  }
+ },
+ "rates": {
+  "r1": {
+   "tbig": [
+    [
+     0,
+     240,
+     140.0
+    ]
+   ],
+   "tsmall": [
+    [
+     0,
+     240,
+     8.0967
+    ]
+   ]
+  },
+  "r2": {
+   "tbig": [
+    [
+     0,
+     240,
+     40.0
+    ]
+   ],
+   "tsmall": [
+    [
+     0,
+     240,
+     2.3133
+    ]
+   ]
+  },
+  "r3": {
+   "tbig": [
+    [
+     0,
+     240,
+     20.0
+    ]
+   ],
+   "tsmall": [
+    [
+     0,
+     240,
+     1.1567
+    ]
+   ]
+  }
+ },
+ "duration_s": 240,
+ "checks": [
+  {
+   "name": "tbig (100/s)",
+   "flows": [
+    "tbig"
+   ],
+   "budget": "tenant:tbig"
+  },
+  {
+   "name": "tsmall (5.78/s)",
+   "flows": [
+    "tsmall"
+   ],
+   "budget": "tenant:tsmall"
+  }
+ ]
+}

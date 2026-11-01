@@ -1,0 +1,14 @@
+{
+  "_synthetic": "All keys, secrets and data in this file are synthetic test material.",
+  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "reference": "kelta-worker/.../service/push/WebPushCrypto.java (RFC 8291 / RFC 8188 aes128gcm)",
+  "generated_with": "reference class with the RFC 8291 §5 inputs",
+  "plaintext": "When I grow up, I want to be a watermelon",
+  "ua_public": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+  "auth_secret": "BTBZMqHH6r4Tts7J_aSIgg",
+  "as_public": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+  "as_private": "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
+  "salt": "DGv6ra1nlYgDCS1FRnbzlw",
+  "record_size": 4096,
+  "body_b64url": "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+}

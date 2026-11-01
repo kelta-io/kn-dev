@@ -1,0 +1,24 @@
+# Slice specs
+
+One spec per slice, at `specs/<phase>/<n>-<slug>.md` (e.g. `specs/p1/03-collections-crud.md`),
+written from [`_template.md`](_template.md) just before the slice is built. Why just in time,
+and not one spec of everything up front: `ROADMAP.md` → Specification approach.
+
+## Lifecycle
+
+| Status | Meaning | Who moves it |
+|---|---|---|
+| ⚪ Draft | extractor agent wrote it with its acceptance tests | extractor |
+| 🟡 Spec reviewed | Craig approved the rules, changes and not-ported list; the new acceptance tests pass on today's Kelta | Craig |
+| 🔵 Building | an implementer session owns it | implementer |
+| ✅ Built | merged; every rule in its test map has a passing test; its inventory rows are green | implementer |
+
+A spec is never edited to match an implementation silently: a rule that changes during building
+is changed in the spec with a note, in the same PR.
+
+## Index
+
+| Phase | Slices | Status |
+|---|---|---|
+| [p0](p0/README.md) | Phase 0 spikes a–l | in progress |
+| [p1](p1/README.md) | 01–12 walking skeleton | slice list drafted; no spec written yet |

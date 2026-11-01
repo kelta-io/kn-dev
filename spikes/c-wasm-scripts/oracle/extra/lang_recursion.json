@@ -1,0 +1,63 @@
+{
+  "reference" : "ef88109646df22b979fea913a0791732a4f6e0df",
+  "graalvmPolyglot" : "25.0.5",
+  "javaVersion" : "25.0.4.1",
+  "javaVm" : "OpenJDK 64-Bit Server VM",
+  "userTimezone" : "UTC",
+  "userLocale" : "en-US",
+  "defaultTimeoutSeconds" : 30,
+  "results" : [ {
+    "id" : "lang/recursion-1000",
+    "success" : false,
+    "outputJson" : "{}",
+    "outputTypes" : { },
+    "errorMessage" : "Script error: RangeError: Maximum call stack size exceeded",
+    "executionTimeMs" : 574
+  }, {
+    "id" : "lang/recursion-2500",
+    "success" : false,
+    "outputJson" : "{}",
+    "outputTypes" : { },
+    "errorMessage" : "Script error: RangeError: Maximum call stack size exceeded",
+    "executionTimeMs" : 10
+  }, {
+    "id" : "lang/recursion-5000",
+    "success" : false,
+    "outputJson" : "{}",
+    "outputTypes" : { },
+    "errorMessage" : "Script error: RangeError: Maximum call stack size exceeded",
+    "executionTimeMs" : 9
+  }, {
+    "id" : "lang/recursion-10000",
+    "success" : false,
+    "outputJson" : "{}",
+    "outputTypes" : { },
+    "errorMessage" : "Script error: RangeError: Maximum call stack size exceeded",
+    "executionTimeMs" : 8
+  }, {
+    "id" : "lang/recursion-max-depth",
+    "success" : true,
+    "outputJson" : "{\"result\":500}",
+    "outputTypes" : {
+      "result" : "Integer"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 24
+  }, {
+    "id" : "lang/recursion-via-map-1000",
+    "success" : false,
+    "outputJson" : "{}",
+    "outputTypes" : { },
+    "errorMessage" : "Script error: RangeError: Maximum call stack size exceeded",
+    "executionTimeMs" : 41
+  }, {
+    "id" : "lang/recursion-json-reviver-depth",
+    "success" : true,
+    "outputJson" : "{\"result\":true}",
+    "outputTypes" : {
+      "result" : "Boolean"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 49
+  } ]
+}

@@ -1,0 +1,72 @@
+NOTICE:  extension "dblink" already exists, skipping
+ dblink_connect 
+----------------
+ OK
+(1 row)
+
+ s2 | s2 | s2 
+----+----+----
+    |    | 
+(1 row)
+
+ s2 
+----
+ 
+(1 row)
+
+ s2 | s2 | s2 | s2 
+----+----+----+----
+    |    |    | 
+(1 row)
+
+ s2 | s2 | s2 
+----+----+----
+    |    | 
+(1 row)
+
+ s2 
+----
+ 
+(1 row)
+
+ s2 | s2 | s2 
+----+----+----
+    |    | 
+(1 row)
+
+ s2 
+----
+ 
+(1 row)
+
+ s2 | s2 | s2 | s2 
+----+----+----+----
+    |    |    | 
+(1 row)
+
+ s2 | s2 | s2 
+----+----+----
+    |    | 
+(1 row)
+
+ s2 
+----
+ 
+(1 row)
+
+ dblink_disconnect 
+-------------------
+ OK
+(1 row)
+
+ n | result |                                   check_name                                    |                 detail                  
+---+--------+---------------------------------------------------------------------------------+-----------------------------------------
+ 1 | PASS   | M1 uncommitted insert invisible to others, visible after commit                 | before 0, after 1
+ 2 | PASS   | M2 own uncommitted insert visible in its transaction, gone after rollback       | own 1, after rollback 0
+ 3 | PASS   | M3 rolled-back insert never visible (before and after VACUUM)                   | after rollback 0, after vacuum 0
+ 4 | PASS   | M4 uncommitted update: old text until commit, new text after                    | before: old 1 new 0; after: old 0 new 1
+ 5 | PASS   | M5 uncommitted delete still visible to others, gone after commit                | before 1, after 0
+ 6 | PASS   | M6 REPEATABLE READ snapshot ignores a concurrent commit; a new snapshot sees it | snapshot 0 then 0, fresh 1
+ 7 | PASS   | M7 5,000 uncommitted rows invisible to others; none after rollback              | before 0, after rollback 0
+(7 rows)
+

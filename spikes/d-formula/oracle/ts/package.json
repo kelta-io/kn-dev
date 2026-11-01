@@ -1,0 +1,12 @@
+{
+  "name": "kn-formula-oracle-ts",
+  "private": true,
+  "type": "module",
+  "description": "Bundles the reference @kelta/formula (read from the Kelta snapshot, never copied) so vectors and probes can run against it.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

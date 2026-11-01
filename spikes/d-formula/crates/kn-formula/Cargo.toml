@@ -1,0 +1,36 @@
+[package]
+name = "kn-formula"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Kelta Next formula language: parser, compiler and evaluator (native + WASM)"
+
+[features]
+# One feature set for server and browser: a zone or regex class must not resolve on one side
+# and fail on the other, and both sides must read the same tzdb release (see RESULT.md).
+default = ["regex-unicode", "regex-perf", "tzdb-bundle"]
+# Full Unicode support in REGEX patterns (\p{Greek}, scripts, ages, segmentation). Largest
+# contributor to WASM size; see RESULT.md.
+regex-unicode = ["regex/unicode"]
+# Unicode-aware \w \d \s and case-insensitive matching only; \p{...} classes are rejected.
+regex-unicode-min = ["regex/unicode-perl", "regex/unicode-case"]
+# Literal / DFA optimisations of the regex crate (faster matching, larger binary).
+regex-perf = ["regex/perf"]
+# Bundle the IANA tz database into the binary (needed for named zones on wasm32).
+tzdb-bundle = ["jiff/tzdb-bundle-always"]
+# Read the tz database from /usr/share/zoneinfo (native servers).
+tzdb-system = ["jiff/tzdb-zoneinfo"]
+
+[dependencies]
+rust_decimal.workspace = true
+jiff.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde = { workspace = true }
+
+[lints]
+workspace = true

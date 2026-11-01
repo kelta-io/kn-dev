@@ -1,0 +1,3188 @@
+[
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AdminSignOutScenarioTest",
+    "classDisplayName": "Admin sign-out scenario — a password reset ends the user's kelta-auth sessions",
+    "displayName": "admin reset-password → the user's signed-in kelta-auth session is deleted",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AdminSignOutScenarioTest.java",
+    "httpTokens": [
+      "HttpClient",
+      "HttpRequest",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AdminSignOutScenarioTest#adminResetEndsTheSession",
+    "line": 45,
+    "method": "adminResetEndsTheSession",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "AnalyticsAuthzScenarioTest",
+    "classDisplayName": "Analytics Authorization Scenario",
+    "displayName": "VIEW_ANALYTICS gates report execution; MANAGE_REPORTS passes; no-permission profile is 403",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AnalyticsAuthzScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AnalyticsAuthzScenarioTest#viewAnalyticsGatesReportExecution",
+    "line": 46,
+    "method": "viewAnalyticsGatesReportExecution",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AnalyticsCaptureScenarioTest",
+    "classDisplayName": "Analytics Capture Scenario",
+    "displayName": "retention prunes old events, spares fresh ones, and is idempotent",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AnalyticsCaptureScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:AnalyticsCaptureScenarioTest#retentionPrunesOldOnly",
+    "line": 92,
+    "method": "retentionPrunesOldOnly",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AnalyticsCaptureScenarioTest",
+    "classDisplayName": "Analytics Capture Scenario",
+    "displayName": "RLS isolates one tenant's captured events from another's",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AnalyticsCaptureScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:AnalyticsCaptureScenarioTest#rlsIsolatesTenants",
+    "line": 60,
+    "method": "rlsIsolatesTenants",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ApprovalActorScenarioTest",
+    "classDisplayName": "Approval Actor Identity Scenario",
+    "displayName": "only the assigned approver can act; body-supplied identity is ignored",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ApprovalActorScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ApprovalActorScenarioTest#onlyAssignedApproverCanAct",
+    "line": 44,
+    "method": "onlyAssignedApproverCanAct",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AuthFlowScenarioTest",
+    "classDisplayName": "Auth Flow Scenario",
+    "displayName": "access token contains required claims",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AuthFlowScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AuthFlowScenarioTest#accessTokenHasRequiredClaims",
+    "line": 31,
+    "method": "accessTokenHasRequiredClaims",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AuthFlowScenarioTest",
+    "classDisplayName": "Auth Flow Scenario",
+    "displayName": "direct login returns a valid access token",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AuthFlowScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AuthFlowScenarioTest#directLoginReturnsAccessToken",
+    "line": 21,
+    "method": "directLoginReturnsAccessToken",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AuthFlowScenarioTest",
+    "classDisplayName": "Auth Flow Scenario",
+    "displayName": "gateway accepts a valid token on a public endpoint",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AuthFlowScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AuthFlowScenarioTest#gatewayAcceptsValidToken",
+    "line": 42,
+    "method": "gatewayAcceptsValidToken",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AuthFlowScenarioTest",
+    "classDisplayName": "Auth Flow Scenario",
+    "displayName": "gateway forwards authenticated request to worker and returns data",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AuthFlowScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AuthFlowScenarioTest#gatewayForwardsToWorker",
+    "line": 77,
+    "method": "gatewayForwardsToWorker",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "AuthFlowScenarioTest",
+    "classDisplayName": "Auth Flow Scenario",
+    "displayName": "gateway rejects requests with no token on protected endpoints",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/AuthFlowScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:AuthFlowScenarioTest#gatewayRejectsNoToken",
+    "line": 58,
+    "method": "gatewayRejectsNoToken",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "BaselineAdminPasswordScenarioTest",
+    "classDisplayName": "Baseline platform admin password scenario",
+    "displayName": "the well-known baseline password no longer signs the platform admin in",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/BaselineAdminPasswordScenarioTest.java",
+    "httpTokens": [
+      "authClient"
+    ],
+    "id": "harness:BaselineAdminPasswordScenarioTest#baselinePasswordIsRejected",
+    "line": 38,
+    "method": "baselinePasswordIsRejected",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "BaselineAdminPasswordScenarioTest",
+    "classDisplayName": "Baseline platform admin password scenario",
+    "displayName": "kelta-auth logged that it applied KELTA_BOOTSTRAP_ADMIN_PASSWORD, without the value or a banner",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/BaselineAdminPasswordScenarioTest.java",
+    "httpTokens": [
+      "authClient"
+    ],
+    "id": "harness:BaselineAdminPasswordScenarioTest#bootLogNamesTheAccountButNotTheValue",
+    "line": 50,
+    "method": "bootLogNamesTheAccountButNotTheValue",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "BaselineAdminPasswordScenarioTest",
+    "classDisplayName": "Baseline platform admin password scenario",
+    "displayName": "after the forced change the chosen password works and the bootstrap one does not",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/BaselineAdminPasswordScenarioTest.java",
+    "httpTokens": [
+      "authClient"
+    ],
+    "id": "harness:BaselineAdminPasswordScenarioTest#forcedChangeCompletes",
+    "line": 61,
+    "method": "forcedChangeCompletes",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "CampaignCreateScenarioTest",
+    "classDisplayName": "Campaign Create Scenario",
+    "displayName": "creates a campaign, lists it, and enqueues it for sending",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CampaignCreateScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CampaignCreateScenarioTest#createsAndEnqueuesCampaign",
+    "line": 26,
+    "method": "createsAndEnqueuesCampaign",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "MODIFY_ALL_DATA + VIEW_ALL_DATA grant full CRUD on every collection",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#adminHasFullCrudEverywhere",
+    "line": 136,
+    "method": "adminHasFullCrudEverywhere",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "custom ABAC deny rule overrides the CRUD grant for the matching profile only",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#customAbacDenyApplies",
+    "line": 186,
+    "method": "customAbacDenyApplies",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "no grants, unknown profile, empty profile and foreign tenant are all denied",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#denyPaths",
+    "line": 157,
+    "method": "denyPaths",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "object permissions grant exactly the configured actions per collection",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#editorGetsExactlyItsObjectPermissions",
+    "line": 143,
+    "method": "editorGetsExactlyItsObjectPermissions",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "a module service principal's profile reads exactly its granted collection and nothing else",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#moduleServicePrincipalReadsOnlyItsGrant",
+    "line": 166,
+    "method": "moduleServicePrincipalReadsOnlyItsGrant",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "own-record rule R.attr.createdBy == P.attr.userId allows the owner and denies another user",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#ownRecordRuleMatchesCallerUuid",
+    "line": 197,
+    "method": "ownRecordRuleMatchesCallerUuid",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "record policy keys on the collection NAME, not the UUID",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#recordPolicyIsNameKeyed",
+    "line": 179,
+    "method": "recordPolicyIsNameKeyed",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CerbosGeneratedPolicyIT",
+    "classDisplayName": "Generated Cerbos policies evaluate correctly on a real PDP",
+    "displayName": "VIEW_ALL_DATA alone grants read everywhere and nothing else",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CerbosGeneratedPolicyIT.java",
+    "httpTokens": [
+      "RestClient"
+    ],
+    "id": "harness:CerbosGeneratedPolicyIT#viewerReadsEverywhereOnly",
+    "line": 151,
+    "method": "viewerReadsEverywhereOnly",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ChatBackendScenarioTest",
+    "classDisplayName": "Chat Backend Scenario",
+    "displayName": "starts a conversation, messages it, and persists chat rows under RLS",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ChatBackendScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ChatBackendScenarioTest#chatRoundTrip",
+    "line": 27,
+    "method": "chatRoundTrip",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ChildResourceScopingScenarioTest",
+    "classDisplayName": "Child Resource Scoping Scenario",
+    "displayName": "a child record is reachable only under the parent it references",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ChildResourceScopingScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ChildResourceScopingScenarioTest#childRecordIsScopedToItsParent",
+    "line": 37,
+    "method": "childRecordIsScopedToItsParent",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ChildResourceScopingScenarioTest",
+    "classDisplayName": "Child Resource Scoping Scenario",
+    "displayName": "a platform-tenant non-system collection and its fields are not visible to another tenant by id",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ChildResourceScopingScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ChildResourceScopingScenarioTest#platformNonSystemCollectionIsNotVisibleToOtherTenants",
+    "line": 78,
+    "method": "platformNonSystemCollectionIsNotVisibleToOtherTenants",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "CollectionDeletionScenarioTest",
+    "classDisplayName": "Collection Deletion Scenario",
+    "displayName": "a used collection (field_history + list view) deletes end to end, cascading dependents",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionDeletionScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionDeletionScenarioTest#usedCollectionCanBeDeleted",
+    "line": 46,
+    "method": "usedCollectionCanBeDeleted",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "CollectionDeletionScenarioTest",
+    "classDisplayName": "Collection Deletion Scenario",
+    "displayName": "a used history-tracked collection (record_version) force-deletes end to end, cascading versions",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionDeletionScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionDeletionScenarioTest#versionedCollectionCanBeForceDeleted",
+    "line": 147,
+    "method": "versionedCollectionCanBeForceDeleted",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CollectionLifecycleScenarioTest",
+    "classDisplayName": "Collection Lifecycle Scenario",
+    "displayName": "collections list includes at least the system collections",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionLifecycleScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionLifecycleScenarioTest#collectionsListIncludesSystemCollections",
+    "line": 83,
+    "method": "collectionsListIncludesSystemCollections",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CollectionLifecycleScenarioTest",
+    "classDisplayName": "Collection Lifecycle Scenario",
+    "displayName": "ecommerce tenant collections are routable when seeded",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionLifecycleScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionLifecycleScenarioTest#ecommerceTenantCollectionsRoutable",
+    "line": 119,
+    "method": "ecommerceTenantCollectionsRoutable",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CollectionLifecycleScenarioTest",
+    "classDisplayName": "Collection Lifecycle Scenario",
+    "displayName": "gateway routes request to seeded collection after startup",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionLifecycleScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionLifecycleScenarioTest#gatewayRoutesSeededCollection",
+    "line": 37,
+    "method": "gatewayRoutesSeededCollection",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "CollectionLifecycleScenarioTest",
+    "classDisplayName": "Collection Lifecycle Scenario",
+    "displayName": "gateway returns 404 for unknown tenant slug on collection endpoint",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionLifecycleScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionLifecycleScenarioTest#unknownSlugReturns404",
+    "line": 158,
+    "method": "unknownSlugReturns404",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "CollectionRegistryTenantScopingScenarioTest",
+    "classDisplayName": "Collection Registry Tenant Scoping Scenario",
+    "displayName": "tenant B's `orders` resolution (dashboard component validate, list view, widget data) never sees tenant A's `orders`",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/CollectionRegistryTenantScopingScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:CollectionRegistryTenantScopingScenarioTest#ordersCollectionResolvesOnlyToTheCallingTenant",
+    "line": 39,
+    "method": "ordersCollectionResolvesOnlyToTheCallingTenant",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "DelegatedAdminScenarioTest",
+    "classDisplayName": "Delegated Administration Scenario",
+    "displayName": "admin creates a scope; the delegated user sees, lists, creates and is fenced on updates",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/DelegatedAdminScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:DelegatedAdminScenarioTest#delegatedUserManagesOnlyInScopeUsers",
+    "line": 60,
+    "method": "delegatedUserManagesOnlyInScopeUsers",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "DelegatedAdminScenarioTest",
+    "classDisplayName": "Delegated Administration Scenario",
+    "displayName": "a delegated user cannot write identity collections via the generic routes",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/DelegatedAdminScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:DelegatedAdminScenarioTest#genericWriteRoutesStayClosedToDelegatedUsers",
+    "line": 235,
+    "method": "genericWriteRoutesStayClosedToDelegatedUsers",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "DelegatedAdminScenarioTest",
+    "classDisplayName": "Delegated Administration Scenario",
+    "displayName": "a scope listing a privileged profile is rejected and never persisted",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/DelegatedAdminScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:DelegatedAdminScenarioTest#rejectsScopeDelegatingPrivilegedProfiles",
+    "line": 195,
+    "method": "rejectsScopeDelegatingPrivilegedProfiles",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalCollectionMaterializeScenarioTest",
+    "classDisplayName": "External Collection Materialize Scenario",
+    "displayName": "imports a spec and materializes a GET operation into an external-rest collection",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalCollectionMaterializeScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalCollectionMaterializeScenarioTest#materializesExternalCollection",
+    "line": 55,
+    "method": "materializesExternalCollection",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalModuleInstallScenarioTest",
+    "classDisplayName": "External module install scenario",
+    "displayName": "record events delivered, retried and dead-lettered; UI bundle pinned at install and re-pinned on upgrade",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle",
+    "line": 318,
+    "method": "deliversEventsAndPinsTheUiBundle",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalModuleInstallScenarioTest",
+    "classDisplayName": "External module install scenario",
+    "displayName": "plan → install with planHash → its token reads its collections, is refused the rest → uninstall",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalModuleInstallScenarioTest#installUseAndUninstall",
+    "line": 115,
+    "method": "installUseAndUninstall",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalModuleInstallScenarioTest",
+    "classDisplayName": "External module install scenario",
+    "displayName": "install → flow action → hook veto + field update → route → webhook → entitlements → schedule → disable",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalModuleInstallScenarioTest#invokesTheModule",
+    "line": 209,
+    "method": "invokesTheModule",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ExternalModuleInstallScenarioTest",
+    "classDisplayName": "External module install scenario",
+    "displayName": "a manifest that changed since the plan is 409 PlanChanged with the fresh plan; nothing installed",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ExternalModuleInstallScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ExternalModuleInstallScenarioTest#staleHashIsRefused",
+    "line": 187,
+    "method": "staleHashIsRefused",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "FieldHistoryScenarioTest",
+    "classDisplayName": "Field History Read Scenario",
+    "displayName": "gateway routes /api/field-history and the system collection serves seeded rows",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/FieldHistoryScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:FieldHistoryScenarioTest#fieldHistoryRowIsRoutableAndReadable",
+    "line": 33,
+    "method": "fieldHistoryRowIsRoutableAndReadable",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "FieldMaskingPermissionScenarioTest",
+    "classDisplayName": "Field Masking Permission Translation Scenario",
+    "displayName": "resolves UUID collection/field ids to names and scopes rows by profile",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/FieldMaskingPermissionScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:FieldMaskingPermissionScenarioTest#translatesFieldPermissionIdentifiers",
+    "line": 55,
+    "method": "translatesFieldPermissionIdentifiers",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "FieldTenantScopingScenarioTest",
+    "classDisplayName": "Field Tenant Scoping Scenario",
+    "displayName": "tenant A cannot list or fetch tenant B's fields; filter[collectionId][eq] still scopes correctly",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/FieldTenantScopingScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:FieldTenantScopingScenarioTest#fieldsAreScopedToTheCallingTenant",
+    "line": 33,
+    "method": "fieldsAreScopedToTheCallingTenant",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "FlowLogRetentionScenarioTest",
+    "classDisplayName": "Flow Log Retention Scenario",
+    "displayName": "a flow's retentionDays overrides the global window; a flow without one keeps it",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/FlowLogRetentionScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:FlowLogRetentionScenarioTest#perFlowRetentionDaysOverridesGlobalWindow",
+    "line": 134,
+    "method": "perFlowRetentionDaysOverridesGlobalWindow",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "FlowLogRetentionScenarioTest",
+    "classDisplayName": "Flow Log Retention Scenario",
+    "displayName": "prunes old terminal executions and their step logs, sparing WAITING and fresh",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/FlowLogRetentionScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:FlowLogRetentionScenarioTest#prunesOldTerminalExecutionsOnly",
+    "line": 73,
+    "method": "prunesOldTerminalExecutionsOnly",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "FlowWaitResumeScenarioTest",
+    "classDisplayName": "Flow Wait Resume Scenario",
+    "displayName": "parks a Seconds=11 Wait as WAITING with a pending-resume row, then the poller claims it once and completes the flow",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/FlowWaitResumeScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:FlowWaitResumeScenarioTest#parksWaitingAndResumesViaPoller",
+    "line": 38,
+    "method": "parksWaitingAndResumesViaPoller",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "GeoCaptureScenarioTest",
+    "classDisplayName": "Geo Capture Scenario",
+    "displayName": "captureGeo flip adds the geo columns and record writes stamp JSONB geo",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/GeoCaptureScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:GeoCaptureScenarioTest#captureGeoFlipAndStampRoundTrips",
+    "line": 33,
+    "method": "captureGeoFlipAndStampRoundTrips",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "IncludedResourceAuthorizationScenarioTest",
+    "classDisplayName": "Included resources respect read authorization",
+    "displayName": "included[] keeps only records the caller may read directly",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/IncludedResourceAuthorizationScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:IncludedResourceAuthorizationScenarioTest#includedResourcesRespectReadAuthorization",
+    "line": 57,
+    "method": "includedResourcesRespectReadAuthorization",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "none",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "KeltaStackDbConfigTest.CiPool",
+    "classDisplayName": "CI pool (CI_DB_JDBC_URL set)",
+    "displayName": "rejects missing CI_DB_PASSWORD with a clear error",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/KeltaStackDbConfigTest.java",
+    "httpTokens": [],
+    "id": "harness:KeltaStackDbConfigTest.CiPool#rejectsMissingPassword",
+    "line": 81,
+    "method": "rejectsMissingPassword",
+    "methodAccess": "none",
+    "nested": true,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "surefire"
+  },
+  {
+    "access": "none",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "KeltaStackDbConfigTest.CiPool",
+    "classDisplayName": "CI pool (CI_DB_JDBC_URL set)",
+    "displayName": "rejects missing CI_DB_USER with a clear error",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/KeltaStackDbConfigTest.java",
+    "httpTokens": [],
+    "id": "harness:KeltaStackDbConfigTest.CiPool#rejectsMissingUser",
+    "line": 69,
+    "method": "rejectsMissingUser",
+    "methodAccess": "none",
+    "nested": true,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "surefire"
+  },
+  {
+    "access": "none",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "KeltaStackDbConfigTest.CiPool",
+    "classDisplayName": "CI pool (CI_DB_JDBC_URL set)",
+    "displayName": "uses the external URL/user/password verbatim, preserving currentSchema",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/KeltaStackDbConfigTest.java",
+    "httpTokens": [],
+    "id": "harness:KeltaStackDbConfigTest.CiPool#usesExternalConfig",
+    "line": 51,
+    "method": "usesExternalConfig",
+    "methodAccess": "none",
+    "nested": true,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "surefire"
+  },
+  {
+    "access": "none",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "KeltaStackDbConfigTest.LocalDev",
+    "classDisplayName": "Local dev (CI_DB_JDBC_URL unset)",
+    "displayName": "falls back to Testcontainers PG defaults when env var is absent",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/KeltaStackDbConfigTest.java",
+    "httpTokens": [],
+    "id": "harness:KeltaStackDbConfigTest.LocalDev#fallsBackWhenAbsent",
+    "line": 25,
+    "method": "fallsBackWhenAbsent",
+    "methodAccess": "none",
+    "nested": true,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "surefire"
+  },
+  {
+    "access": "none",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "KeltaStackDbConfigTest.LocalDev",
+    "classDisplayName": "Local dev (CI_DB_JDBC_URL unset)",
+    "displayName": "falls back when CI_DB_JDBC_URL is blank",
+    "extends": null,
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/KeltaStackDbConfigTest.java",
+    "httpTokens": [],
+    "id": "harness:KeltaStackDbConfigTest.LocalDev#fallsBackWhenBlank",
+    "line": 36,
+    "method": "fallsBackWhenBlank",
+    "methodAccess": "none",
+    "nested": true,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "surefire"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "MediaFieldScenarioTest",
+    "classDisplayName": "Media field scenario",
+    "displayName": "upload-url → record → download redirect, scoped to referenced keys, tenant and owner",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/MediaFieldScenarioTest.java",
+    "httpTokens": [
+      "HttpClient",
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:MediaFieldScenarioTest#mediaFieldLifecycle",
+    "line": 40,
+    "method": "mediaFieldLifecycle",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "MemberSelfProfileScenarioTest",
+    "classDisplayName": "Member self-profile scenario",
+    "displayName": "a PORTAL member updates their timezone and cannot change profileId by any route",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/MemberSelfProfileScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:MemberSelfProfileScenarioTest#portalMemberEditsOnlyOwnAllowListedFields",
+    "line": 45,
+    "method": "portalMemberEditsOnlyOwnAllowListedFields",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ModuleServicePrincipalScenarioTest",
+    "classDisplayName": "Module service principal scenario",
+    "displayName": "an inactive service user gets no token",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ModuleServicePrincipalScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ModuleServicePrincipalScenarioTest#inactiveServiceUserGetsNoToken",
+    "line": 145,
+    "method": "inactiveServiceUserGetsNoToken",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ModuleServicePrincipalScenarioTest",
+    "classDisplayName": "Module service principal scenario",
+    "displayName": "it is not a seat, and cannot sign in even with a password",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ModuleServicePrincipalScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ModuleServicePrincipalScenarioTest#isNotASeatAndCannotSignIn",
+    "line": 157,
+    "method": "isNotASeatAndCannotSignIn",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ModuleServicePrincipalScenarioTest",
+    "classDisplayName": "Module service principal scenario",
+    "displayName": "it is refused what its profile does not grant, and confined to its tenant",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ModuleServicePrincipalScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ModuleServicePrincipalScenarioTest#isRefusedWhatItsProfileDoesNotGrant",
+    "line": 109,
+    "method": "isRefusedWhatItsProfileDoesNotGrant",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ModuleServicePrincipalScenarioTest",
+    "classDisplayName": "Module service principal scenario",
+    "displayName": "a connected app without run_as_user_id keeps the plain machine token, which has no identity",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ModuleServicePrincipalScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ModuleServicePrincipalScenarioTest#plainConnectedAppKeepsThePlainToken",
+    "line": 130,
+    "method": "plainConnectedAppKeepsThePlainToken",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ModuleServicePrincipalScenarioTest",
+    "classDisplayName": "Module service principal scenario",
+    "displayName": "it reads and writes its granted collection, and the write is audited as the service user",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ModuleServicePrincipalScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ModuleServicePrincipalScenarioTest#readsAndWritesItsGrantedCollectionAsItself",
+    "line": 88,
+    "method": "readsAndWritesItsGrantedCollectionAsItself",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ModuleServicePrincipalScenarioTest",
+    "classDisplayName": "Module service principal scenario",
+    "displayName": "its token carries the SERVICE user's identity and profile; sub stays the client id",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ModuleServicePrincipalScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ModuleServicePrincipalScenarioTest#tokenCarriesTheServiceUsersIdentity",
+    "line": 72,
+    "method": "tokenCarriesTheServiceUsersIdentity",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "OidcProviderSecretScenarioTest",
+    "classDisplayName": "OIDC provider secret scenario",
+    "displayName": "the client secret is stored encrypted, never returned, kept on blank edit, and decryptable for kelta-auth",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/OidcProviderSecretScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:OidcProviderSecretScenarioTest#clientSecretRoundTrip",
+    "line": 49,
+    "method": "clientSecretRoundTrip",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "OwnerScopedCollectionScenarioTest",
+    "classDisplayName": "Owner-scoped collection scenario",
+    "displayName": "ownership validation: a LOOKUP to users is a valid owner field, a text field is a 400",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/OwnerScopedCollectionScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:OwnerScopedCollectionScenarioTest#ownerFieldValidationAgainstRealFields",
+    "line": 237,
+    "method": "ownerFieldValidationAgainstRealFields",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "OwnerScopedCollectionScenarioTest",
+    "classDisplayName": "Owner-scoped collection scenario",
+    "displayName": "portal members see and change only their own rows; VIEW_ALL_DATA staff see all under ALL",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/OwnerScopedCollectionScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:OwnerScopedCollectionScenarioTest#ownerScopingAcrossReadAndWritePaths",
+    "line": 44,
+    "method": "ownerScopingAcrossReadAndWritePaths",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "OwnerScopedCollectionScenarioTest",
+    "classDisplayName": "Owner-scoped collection scenario",
+    "displayName": "createdBy / ALL / unscoped reads: members list everyone's rows but change only their own",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/OwnerScopedCollectionScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:OwnerScopedCollectionScenarioTest#publicReadOwnerWriteCollection",
+    "line": 166,
+    "method": "publicReadOwnerWriteCollection",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "PageRenderAuthzScenarioTest",
+    "classDisplayName": "Page Render Authz Scenario",
+    "displayName": "a granted permission renders (200); a non-granted permission is denied (404)",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/PageRenderAuthzScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:PageRenderAuthzScenarioTest#gatesRenderOnSystemPermission",
+    "line": 54,
+    "method": "gatesRenderOnSystemPermission",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "PageRenderV2ScenarioTest",
+    "classDisplayName": "Page Render v2 Scenario",
+    "displayName": "renders a published v2 page, surfacing variables/dataSources and the verbatim tree",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/PageRenderV2ScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:PageRenderV2ScenarioTest#rendersV2Page",
+    "line": 30,
+    "method": "rendersV2Page",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "PortalIdentityScenarioTest",
+    "classDisplayName": "Portal Identity Scenario",
+    "displayName": "invites a portal user: PORTAL type, seeded profile, no credential, hashed token; re-invite reuses the user",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/PortalIdentityScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:PortalIdentityScenarioTest#invitesPortalUser",
+    "line": 30,
+    "method": "invitesPortalUser",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "PortalPatCallerTypeScenarioTest",
+    "classDisplayName": "Portal PAT caller type scenario",
+    "displayName": "a portal user's PAT calling a collection route is treated as PORTAL",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/PortalPatCallerTypeScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:PortalPatCallerTypeScenarioTest#portalUsersPatIsPortal",
+    "line": 40,
+    "method": "portalUsersPatIsPortal",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "PushDeviceScenarioTest",
+    "classDisplayName": "Push Device Scenario",
+    "displayName": "registers a web push subscription for the signed-in user and lists it back",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/PushDeviceScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:PushDeviceScenarioTest#registersAndListsWebDevice",
+    "line": 27,
+    "method": "registersAndListsWebDevice",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "QuickActionScenarioTest",
+    "classDisplayName": "Quick Action Scenario",
+    "displayName": "creates a quick action and lists it by collection",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/QuickActionScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:QuickActionScenarioTest#createsAndListsQuickAction",
+    "line": 26,
+    "method": "createsAndListsQuickAction",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "RecordMergeScenarioTest",
+    "classDisplayName": "Record Merge Scenario",
+    "displayName": "merges duplicates: re-parents inbound FKs onto the master, then deletes them",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/RecordMergeScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:RecordMergeScenarioTest#mergesReparentsAndDeletes",
+    "line": 36,
+    "method": "mergesReparentsAndDeletes",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "RecordShareScenarioTest",
+    "classDisplayName": "Record Share Scenario",
+    "displayName": "creates + lists a record share, and enforces the per-target UNIQUE constraint",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/RecordShareScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:RecordShareScenarioTest#createsAndListsShare",
+    "line": 29,
+    "method": "createsAndListsShare",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "RecordShareWideningScenarioTest",
+    "classDisplayName": "Record Share Widening Scenario",
+    "displayName": "returns USER + GROUP grants for the principal, excludes other principals, and RLS scopes rows by tenant",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/RecordShareWideningScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:RecordShareWideningScenarioTest#widensByUserAndGroupUnderRls",
+    "line": 69,
+    "method": "widensByUserAndGroupUnderRls",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "RecordVersionScenarioTest",
+    "classDisplayName": "Record Version Read Scenario",
+    "displayName": "gateway routes /api/record-versions and sequential versions number 1,2",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/RecordVersionScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:RecordVersionScenarioTest#recordVersionRowsAreRoutableAndNumbered",
+    "line": 36,
+    "method": "recordVersionRowsAreRoutableAndNumbered",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SamlProviderScenarioTest",
+    "classDisplayName": "SAML Provider Scenario",
+    "displayName": "creates and reads back a tenant SAML provider",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SamlProviderScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken",
+      "workerClient"
+    ],
+    "id": "harness:SamlProviderScenarioTest#createsSamlProvider",
+    "line": 26,
+    "method": "createsSamlProvider",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SandboxAdminLoginScenarioTest",
+    "classDisplayName": "Sandbox Admin Login Scenario",
+    "displayName": "direct-login for a force_change_on_login account returns credentials_expired, not invalid_credentials",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SandboxAdminLoginScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SandboxAdminLoginScenarioTest#forceChangeAccountGetsDistinctError",
+    "line": 124,
+    "method": "forceChangeAccountGetsDistinctError",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SandboxAdminLoginScenarioTest",
+    "classDisplayName": "Sandbox Admin Login Scenario",
+    "displayName": "printed sandbox admin credential logs in via direct-login with a token scoped to the sandbox tenant",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SandboxAdminLoginScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SandboxAdminLoginScenarioTest#printedCredentialLogsIn",
+    "line": 42,
+    "method": "printedCredentialLogsIn",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SandboxEmptyCreateScenarioTest",
+    "classDisplayName": "Sandbox Empty Create Scenario",
+    "displayName": "cloneMetadata=false creates a sandbox with system defaults only; the default still clones",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SandboxEmptyCreateScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SandboxEmptyCreateScenarioTest#emptySandboxHasNoParentMetadata",
+    "line": 44,
+    "method": "emptySandboxHasNoParentMetadata",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SandboxPromotionScenarioTest",
+    "classDisplayName": "Sandbox Promotion Scenario",
+    "displayName": "clones a sandbox tenant with remapped lookups and promotes a sandbox change to the parent",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SandboxPromotionScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SandboxPromotionScenarioTest#clonesSandboxAndPromotesChange",
+    "line": 44,
+    "method": "clonesSandboxAndPromotesChange",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SchemaMigrationScenarioTest",
+    "classDisplayName": "Schema Migration Scenario",
+    "displayName": "execute rolls a collection back to a prior version, dropping the added column + its data",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SchemaMigrationScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SchemaMigrationScenarioTest#executeRollbackDropsColumn",
+    "line": 29,
+    "method": "executeRollbackDropsColumn",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SeoPageScenarioTest",
+    "classDisplayName": "SEO Page Scenario",
+    "displayName": "aggregate counts distinct active watchers and all wins; upsert + prune behave",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SeoPageScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:SeoPageScenarioTest#aggregateAndUpsert",
+    "line": 61,
+    "method": "aggregateAndUpsert",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SeoPageScenarioTest",
+    "classDisplayName": "SEO Page Scenario",
+    "displayName": "RLS isolates one tenant's SEO pages from another's",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SeoPageScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:SeoPageScenarioTest#rlsIsolatesTenants",
+    "line": 105,
+    "method": "rlsIsolatesTenants",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "ServerOnlyFieldScenarioTest",
+    "classDisplayName": "Server-only field scenario",
+    "displayName": "credential material is absent from create, list, get, sparse fieldsets and includes",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ServerOnlyFieldScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:ServerOnlyFieldScenarioTest#serverOnlyFieldsAreNeverSerialized",
+    "line": 40,
+    "method": "serverOnlyFieldsAreNeverSerialized",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ServiceDatabaseRoleScenarioTest",
+    "classDisplayName": "Service Database Role Scenario",
+    "displayName": "the application role is neither a superuser nor BYPASSRLS, and owns the database",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ServiceDatabaseRoleScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:ServiceDatabaseRoleScenarioTest#applicationRoleIsSubjectToRowLevelSecurity",
+    "line": 33,
+    "method": "applicationRoleIsSubjectToRowLevelSecurity",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ServiceDatabaseRoleScenarioTest",
+    "classDisplayName": "Service Database Role Scenario",
+    "displayName": "every database session kelta-worker and kelta-auth hold is the application role's",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ServiceDatabaseRoleScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:ServiceDatabaseRoleScenarioTest#everyServiceSessionIsTheApplicationRole",
+    "line": 75,
+    "method": "everyServiceSessionIsTheApplicationRole",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "ServiceDatabaseRoleScenarioTest",
+    "classDisplayName": "Service Database Role Scenario",
+    "displayName": "kelta-worker and kelta-auth are configured to connect as the application role",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/ServiceDatabaseRoleScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:ServiceDatabaseRoleScenarioTest#servicesAreConfiguredWithTheApplicationRole",
+    "line": 61,
+    "method": "servicesAreConfiguredWithTheApplicationRole",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SetupAuditActionScenarioTest",
+    "classDisplayName": "Setup Audit Action Scenario",
+    "displayName": "every audit verb the code writes is actually accepted and readable back",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SetupAuditActionScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:SetupAuditActionScenarioTest#everyAuditActionIsAccepted",
+    "line": 59,
+    "method": "everyAuditActionIsAccepted",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SetupAuditActionScenarioTest",
+    "classDisplayName": "Setup Audit Action Scenario",
+    "displayName": "an unknown verb is still rejected — the constraint was widened, not dropped",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SetupAuditActionScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:SetupAuditActionScenarioTest#unknownActionIsStillRejected",
+    "line": 82,
+    "method": "unknownActionIsStillRejected",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SupportMailboxScenarioTest",
+    "classDisplayName": "Support Mailbox Scenario",
+    "displayName": "an unknown webhook key is 404, and an unsigned delivery is dropped with 200",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SupportMailboxScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SupportMailboxScenarioTest#inboundWebhookRefusesUnknownAndUnsigned",
+    "line": 164,
+    "method": "inboundWebhookRefusesUnknownAndUnsigned",
+    "methodAccess": "none",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SupportMailboxScenarioTest",
+    "classDisplayName": "Support Mailbox Scenario",
+    "displayName": "creates a mailbox, grants access by email, and serves the console",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SupportMailboxScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SupportMailboxScenarioTest#mailboxRoundTrip",
+    "line": 38,
+    "method": "mailboxRoundTrip",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SystemCollectionResponseCacheScenarioTest",
+    "classDisplayName": "System-collection response cache varies by caller",
+    "displayName": "a platform admin's listing after an anonymous lookup is not the narrowed answer",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SystemCollectionResponseCacheScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SystemCollectionResponseCacheScenarioTest#adminListingAfterAnonymousLookup",
+    "line": 46,
+    "method": "adminListingAfterAnonymousLookup",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "SystemCollectionResponseCacheScenarioTest",
+    "classDisplayName": "System-collection response cache varies by caller",
+    "displayName": "an anonymous tenant lookup after a platform admin's listing gets its own narrowed answer",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SystemCollectionResponseCacheScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SystemCollectionResponseCacheScenarioTest#anonymousLookupAfterAdminListing",
+    "line": 28,
+    "method": "anonymousLookupAfterAdminListing",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SystemCollectionTenantScopingScenarioTest",
+    "classDisplayName": "System Collection Tenant Scoping Scenario",
+    "displayName": "dashboards, reports and page render read only the calling tenant's system rows",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SystemCollectionTenantScopingScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SystemCollectionTenantScopingScenarioTest#systemCollectionReadsAreScopedToTheCallingTenant",
+    "line": 47,
+    "method": "systemCollectionReadsAreScopedToTheCallingTenant",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SystemCollectionTenantScopingScenarioTest",
+    "classDisplayName": "System Collection Tenant Scoping Scenario",
+    "displayName": "reports and dashboard metrics over `tenants` read only the caller's own tenant row",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SystemCollectionTenantScopingScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SystemCollectionTenantScopingScenarioTest#tenantsReadsAreSelfScoped",
+    "line": 204,
+    "method": "tenantsReadsAreSelfScoped",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "SystemMaintainedFieldScenarioTest",
+    "classDisplayName": "System-maintained field scenario",
+    "displayName": "a record-triggered flow writes the field; a direct PATCH changing it is a 400",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/SystemMaintainedFieldScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:SystemMaintainedFieldScenarioTest#flowWritesAndApiCannotChangeSystemMaintainedField",
+    "line": 33,
+    "method": "flowWritesAndApiCannotChangeSystemMaintainedField",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "TelehealthSchedulingScenarioTest",
+    "classDisplayName": "Telehealth Scheduling Scenario",
+    "displayName": "slots → book → double-book 409 → cancel, with share + RLS rows persisted",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TelehealthSchedulingScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TelehealthSchedulingScenarioTest#schedulingRoundTrip",
+    "line": 33,
+    "method": "schedulingRoundTrip",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "TenantAdminProvisioningScenarioTest",
+    "classDisplayName": "Tenant admin provisioning (no default password)",
+    "displayName": "adminEmail on create seeds the admin with that email and invites them; it is not persisted on the tenant",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantAdminProvisioningScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantAdminProvisioningScenarioTest#adminEmailOnCreateInvites",
+    "line": 71,
+    "method": "adminEmailOnCreateInvites",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "TenantAdminProvisioningScenarioTest",
+    "classDisplayName": "Tenant admin provisioning (no default password)",
+    "displayName": "POST /api/tenants/{id}/admin-invite sets the seeded admin's email and stores an invite",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantAdminProvisioningScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantAdminProvisioningScenarioTest#adminInviteEndpoint",
+    "line": 94,
+    "method": "adminInviteEndpoint",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantAdminProvisioningScenarioTest",
+    "classDisplayName": "Tenant admin provisioning (no default password)",
+    "displayName": "a fresh tenant created without adminEmail cannot be logged into as <slug>-admin with 'password'",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantAdminProvisioningScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantAdminProvisioningScenarioTest#freshTenantAdminHasNoUsablePassword",
+    "line": 53,
+    "method": "freshTenantAdminHasNoUsablePassword",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantAdminProvisioningScenarioTest",
+    "classDisplayName": "Tenant admin provisioning (no default password)",
+    "displayName": "V204 invalidates an unclaimed default-hash credential and leaves a changed or deliberate one working",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantAdminProvisioningScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantAdminProvisioningScenarioTest#migrationInvalidatesOnlyUnclaimedDefaults",
+    "line": 118,
+    "method": "migrationInvalidatesOnlyUnclaimedDefaults",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "TenantBootstrapTokenScenarioTest",
+    "classDisplayName": "Tenant bootstrap token",
+    "displayName": "a bootstrap token works only in its target tenant, and only until it expires",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantBootstrapTokenScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantBootstrapTokenScenarioTest#bootstrapTokenIsBoundToTargetTenantAndExpires",
+    "line": 44,
+    "method": "bootstrapTokenIsBoundToTargetTenantAndExpires",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantBootstrapTokenScenarioTest",
+    "classDisplayName": "Tenant bootstrap token",
+    "displayName": "the platform tenant cannot be bootstrapped",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantBootstrapTokenScenarioTest.java",
+    "httpTokens": [
+      "RestClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantBootstrapTokenScenarioTest#platformTenantRefused",
+    "line": 105,
+    "method": "platformTenantRefused",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIpAllowlistScenarioTest",
+    "classDisplayName": "Tenant IP Allowlist Scenario",
+    "displayName": "persists + round-trips the allowlist and rejects a malformed CIDR",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIpAllowlistScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIpAllowlistScenarioTest#persistsAndValidatesAllowlist",
+    "line": 31,
+    "method": "persistsAndValidatesAllowlist",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "the harness application role is one that row-level security applies to",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#applicationRoleRunsWithoutBypassRls",
+    "line": 182,
+    "method": "applicationRoleRunsWithoutBypassRls",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "both seeded tenants are registered in the slug-map",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#bothSeededTenantsExist",
+    "line": 51,
+    "method": "bothSeededTenantsExist",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "bound to tenant A, the application role cannot read tenant B's rows",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#databaseDeniesCrossTenantReads",
+    "line": 203,
+    "method": "databaseDeniesCrossTenantReads",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "token for tenant A is rejected on tenant B slug",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#tokenForTenantARejectedOnTenantBSlug",
+    "line": 71,
+    "method": "tokenForTenantARejectedOnTenantBSlug",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "token grants access to its own tenant slug",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#tokenGrantsAccessToOwnTenantSlug",
+    "line": 157,
+    "method": "tokenGrantsAccessToOwnTenantSlug",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "unauthenticated request is rejected on any tenant slug",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#unauthenticatedRequestRejectedOnBothSlugs",
+    "line": 105,
+    "method": "unauthenticatedRequestRejectedOnBothSlugs",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "TenantIsolationScenarioTest",
+    "classDisplayName": "Tenant Isolation Scenario",
+    "displayName": "unknown slug returns 404 regardless of authentication",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/TenantIsolationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:TenantIsolationScenarioTest#unknownSlugReturns404",
+    "line": 126,
+    "method": "unknownSlugReturns404",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "ResultSet",
+      "Statement",
+      "openAppDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "UiPageCreateScenarioTest",
+    "classDisplayName": "UI Page Create Scenario",
+    "displayName": "creates a page without a client-supplied slug (slug auto-derived from name)",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/UiPageCreateScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:UiPageCreateScenarioTest#createsPageWithoutSlug",
+    "line": 28,
+    "method": "createsPageWithoutSlug",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "UiTranslationScenarioTest",
+    "classDisplayName": "UI Translation Scenario",
+    "displayName": "translations are unique per (tenant, locale, key); other locales are free",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/UiTranslationScenarioTest.java",
+    "httpTokens": [
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:UiTranslationScenarioTest#translationsAreUniquePerLocaleAndKey",
+    "line": 29,
+    "method": "translationsAreUniquePerLocaleAndKey",
+    "methodAccess": "http",
+    "nested": false,
+    "sqlText": false,
+    "sqlTokens": [],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "SuppressWarnings",
+      "Test"
+    ],
+    "class": "UserPreferenceScenarioTest",
+    "classDisplayName": "User Preference Owner Guard Scenario",
+    "displayName": "preferences are writable only by their owner",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/UserPreferenceScenarioTest.java",
+    "httpTokens": [
+      "authClient",
+      "gatewayClientWithToken"
+    ],
+    "id": "harness:UserPreferenceScenarioTest#preferencesAreOwnerScoped",
+    "line": 38,
+    "method": "preferencesAreOwnerScoped",
+    "methodAccess": "sql+http",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "WatchModelScenarioTest",
+    "classDisplayName": "Watch Model Scenario",
+    "displayName": "database enforces target identity, alert dedupe, and referential rules",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/WatchModelScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:WatchModelScenarioTest#databaseEnforcesWatchModelInvariants",
+    "line": 43,
+    "method": "databaseEnforcesWatchModelInvariants",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "WatchModelScenarioTest",
+    "classDisplayName": "Watch Model Scenario",
+    "displayName": "an episode alerts once however many times the slot is re-observed",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/WatchModelScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:WatchModelScenarioTest#episodeDedupeSurvivesRepeatObservations",
+    "line": 123,
+    "method": "episodeDedupeSurvivesRepeatObservations",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "WinScenarioTest",
+    "classDisplayName": "Win Scenario",
+    "displayName": "RLS isolates one tenant's wins from another's",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/WinScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:WinScenarioTest#rlsIsolatesTenants",
+    "line": 59,
+    "method": "rlsIsolatesTenants",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  },
+  {
+    "access": "sql+http",
+    "annotations": [
+      "DisplayName",
+      "Test"
+    ],
+    "class": "WinScenarioTest",
+    "classDisplayName": "Win Scenario",
+    "displayName": "the ticker feed returns only public wins, newest first; stats count all wins",
+    "extends": "ScenarioBase",
+    "file": "kelta-test-harness/src/test/java/io/kelta/testharness/scenarios/WinScenarioTest.java",
+    "httpTokens": [],
+    "id": "harness:WinScenarioTest#tickerFeedAndStats",
+    "line": 89,
+    "method": "tickerFeedAndStats",
+    "methodAccess": "sql",
+    "nested": false,
+    "sqlText": true,
+    "sqlTokens": [
+      "Connection",
+      "PreparedStatement",
+      "ResultSet",
+      "Statement",
+      "openDbConnection"
+    ],
+    "suite": "failsafe"
+  }
+]

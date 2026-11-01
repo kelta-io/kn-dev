@@ -1,0 +1,9 @@
+{
+  "_synthetic": "All keys, secrets and data in this file are synthetic test material.",
+  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "reference": "kelta-worker/.../service/telehealth/ArchiveService.java:276 (toCanonicalJson + sha256Hex)",
+  "generated_with": "transcribed static serializer (ArchiveService is a JdbcTemplate bean)",
+  "input_note": "the Rust test rebuilds the same structure; key order = Java String.compareTo (UTF-16 code units)",
+  "canonical": "{\"attachments\":[],\"durationSeconds\":1234,\"messages\":[{\"body\":\"Line 1\\nTab\\there \\\"quoted\\\" back\\\\slash \\u0001 ctrl / slash   sep é 😀\",\"id\":\"m1\",\"senderId\":null,\"sentAt\":\"2026-10-31T12:00:00Z\"}],\"participants\":[{\"joinedAt\":\"2026-10-31T11:59:00Z\",\"role\":\"PROVIDER\",\"userId\":\"u1\"}],\"recordingConsent\":true,\"schemaVersion\":1,\"sourceType\":\"CONVERSATION\",\"statusHistory\":{\"closedAt\":\"2026-10-31T12:30:00Z\"},\"zOrdering\":{\"Z\":\"upper\",\"a\":\"lower\",\"😀\":\"emoji\",\"ﬁ\":\"fi-ligature\"}}",
+  "sha256": "3a1016c055c7b890a82e6af669185b6837686c65b91772892afb3a27701ff478"
+}

@@ -1,0 +1,19 @@
+tbl|col|nonnull|non_canonical|not_uuid_at_all
+record_tombstone|tenant_id|4795|355|355
+analytics_event|member_id|742|19|19
+email_template|created_by|24|18|18
+email_template|tenant_id|29|17|17
+credential|updated_by|10|3|3
+credential|created_by|10|3|3
+user_group|id|2|2|2
+flow_version|created_by|2|2|2
+tenant|id|31|1|1
+platform_user|tenant_id|164|1|1
+platform_user|id|164|1|1
+oidc_provider|id|29|1|1
+bulk_job|created_by|1|1|1
+setup_audit_trail|entity_id|170320|1|1
+(14 rows)
+total_values|cols
+2815844|497
+(1 row)

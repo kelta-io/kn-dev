@@ -1,0 +1,71 @@
+ set_config 
+------------
+ 
+(1 row)
+
+== load and build (each step runs alone, in order)
+ timed 
+-------
+ 29328
+(1 row)
+
+ timed 
+-------
+ 52562
+(1 row)
+
+ timed 
+-------
+  3595
+(1 row)
+
+ timed 
+-------
+ 31223
+(1 row)
+
+ timed 
+-------
+ 13475
+(1 row)
+
+                  step                  |  ms   
+----------------------------------------+-------
+ load si_ts (trigger computes tsvector) | 52562
+ load si_bm25 (no FTS)                  | 31223
+ load si_none (no FTS)                  | 29328
+ build BM25 on si_bm25                  | 13475
+ build GIN on si_ts.search_vector       |  3595
+(5 rows)
+
+== sizes (MiB)
+       relation        |  on_table  |  mib  
+-----------------------+------------+-------
+ si_bm25               |            | 434.5
+ si_bm25_idx           | mt.si_bm25 | 200.0
+ si_bm25_pkey          | mt.si_bm25 |  72.8
+ si_bm25_tenant_id_idx | mt.si_bm25 |   9.0
+ si_bm25_uk            | mt.si_bm25 | 143.4
+ si_none               |            | 434.5
+ si_none_pkey          | mt.si_none |  72.8
+ si_none_tenant_id_idx | mt.si_none |   9.0
+ si_none_uk            | mt.si_none | 143.4
+ si_ts                 |            | 869.1
+ si_ts_pkey            | mt.si_ts   |  72.8
+ si_ts_tenant_id_idx   | mt.si_ts   |  10.7
+ si_ts_uk              | mt.si_ts   | 143.4
+ si_ts_vector_gin      | mt.si_ts   | 100.9
+(14 rows)
+
+  table  | heap_toast_mib | all_indexes_mib | total_mib 
+---------+----------------+-----------------+-----------
+ si_bm25 |          434.6 |           425.1 |     859.7
+ si_none |          434.6 |           225.1 |     659.7
+ si_ts   |          869.4 |           327.8 |    1197.2
+(3 rows)
+
+ set_config 
+------------
+ 
+(1 row)
+

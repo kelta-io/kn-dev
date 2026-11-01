@@ -1,0 +1,154 @@
+{
+  "reference" : "ef88109646df22b979fea913a0791732a4f6e0df",
+  "graalvmPolyglot" : "25.0.5",
+  "javaVersion" : "25.0.4.1",
+  "javaVm" : "OpenJDK 64-Bit Server VM",
+  "userTimezone" : "UTC",
+  "userLocale" : "en-US",
+  "defaultTimeoutSeconds" : 30,
+  "results" : [ {
+    "id" : "num/number-to-locale-round-half",
+    "success" : true,
+    "outputJson" : "{\"result\":\"1.001\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 605
+  }, {
+    "id" : "num/number-to-locale-round-carry",
+    "success" : true,
+    "outputJson" : "{\"result\":\"1,000\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 7
+  }, {
+    "id" : "num/number-to-locale-neg-zero",
+    "success" : true,
+    "outputJson" : "{\"result\":\"-0\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 6
+  }, {
+    "id" : "num/number-to-locale-tiny",
+    "success" : true,
+    "outputJson" : "{\"result\":\"0,0,-0\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 13
+  }, {
+    "id" : "num/number-to-locale-neg",
+    "success" : true,
+    "outputJson" : "{\"result\":\"-1,234.5\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 33
+  }, {
+    "id" : "num/number-to-locale-huge",
+    "success" : true,
+    "outputJson" : "{\"result\":\"1,000,000,000,000,000,000,000,9,007,199,254,740,994\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 9
+  }, {
+    "id" : "num/number-to-locale-special",
+    "success" : true,
+    "outputJson" : "{\"result\":\"NaN,∞,-∞\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 42
+  }, {
+    "id" : "num/number-to-locale-float-noise",
+    "success" : true,
+    "outputJson" : "{\"result\":\"0.3,1,234.568\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 7
+  }, {
+    "id" : "num/number-to-locale-int",
+    "success" : true,
+    "outputJson" : "{\"result\":\"42,1,000,-1,000,000\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 6
+  }, {
+    "id" : "date/to-locale-string-midnight",
+    "success" : true,
+    "outputJson" : "{\"result\":\"1/5/2025, 12:00:07 AM\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 103
+  }, {
+    "id" : "date/to-locale-string-noon",
+    "success" : true,
+    "outputJson" : "{\"result\":\"12/31/2025, 12:30:00 PM\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 7
+  }, {
+    "id" : "date/to-locale-date-default",
+    "success" : true,
+    "outputJson" : "{\"result\":\"1/5/2025\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 8
+  }, {
+    "id" : "date/to-locale-time-default-pm",
+    "success" : true,
+    "outputJson" : "{\"result\":\"1:05:09 PM\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 9
+  }, {
+    "id" : "date/to-locale-invalid",
+    "success" : true,
+    "outputJson" : "{\"result\":\"Invalid Date,Invalid Date\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 6
+  }, {
+    "id" : "date/to-string-invalid",
+    "success" : true,
+    "outputJson" : "{\"result\":\"Invalid Date,Invalid Date\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 11
+  }, {
+    "id" : "date/to-string-template",
+    "success" : true,
+    "outputJson" : "{\"result\":\"Thu Jan 01 1970 00:00:00 GMT+0000 (GMT)\"}",
+    "outputTypes" : {
+      "result" : "String"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 20
+  } ]
+}

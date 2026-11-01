@@ -1,0 +1,20 @@
+[package]
+name = "kn-script-spike"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+kn-script-api.workspace = true
+kn-script-quickjs.workspace = true
+kn-script-wasm.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+
+[lints]
+workspace = true

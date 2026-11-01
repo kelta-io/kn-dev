@@ -1,0 +1,147 @@
+== 04:00:29 build (release)
+    Finished `release` profile [optimized + debuginfo] target(s) in 9.06s
+== 04:00:38 unit tests
+test ratelimit::limiter::tests::drain_empties_the_bucket ... ok
+test ratelimit::limiter::tests::retry_after_is_the_real_wait ... ok
+test ratelimit::limiter::tests::burst_splits_with_share ... ok
+test ratelimit::policy::tests::burst_policies ... ok
+test ratelimit::policy::tests::exempt_cidrs ... ok
+test ratelimit::policy::tests::ip_paths_longest_prefix_and_bad_entries ... ok
+test ratelimit::policy::tests::tenant_budget_matches_gateway_cache_manager ... ok
+test ratelimit::limiter::tests::share_change_keeps_state_and_guard_blocks_saved_burst ... ok
+test ratelimit::policy::tests::user_budget_rounds_and_skips_when_not_tighter ... ok
+test ratelimit::limiter::tests::share_drop_keeps_saved_requests_and_jitter_is_neutral ... ok
+test stats::tests::nearest_rank ... ok
+test ratelimit::tests::user_window_first_and_exempt_bypass ... ok
+test ratelimit::limiter::tests::sustained_rate_is_share_times_rate ... ok
+test ratelimit::limiter::tests::rejections_do_not_extend_the_wait ... ok
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+nats-server: v2.10.29
+== 04:00:39 ttl-probe on NATS 2.10
+## NATS 2.10
+server_version=2.10.29
+bucket_max_age: alive_2s_after_touch=true gone_3.6s_after_touch=true watcher_saw=["k:Put", "k:Put"] (an expiry notification would show as a Delete/Purge)
+ttl_header_without_allow_msg_ttl: accepted seq=3; present_after_2.5s=true (2.501904225s)
+per_key_bucket: create failed: limit markers not supported
+== 04:00:48 sessions: op latency (bucket-per-class TTL, NATS 2.10)
+2.10 bucket, c=1, 10k stored: read found 2000/2000; stale CAS conflicts=true; listed 2000 sessions; revoked key read back absent=true; sign-out-everywhere ended 1000 (expected 1000)
+2.10 bucket, c=32, 10k stored: read found 5000/5000; stale CAS conflicts=true; listed 5000 sessions; revoked key read back absent=true; sign-out-everywhere ended 2500 (expected 2500)
+== 04:00:54 revocation: preload 100k markers, cold-start 3 listeners
+revoke-preload: 100000 markers in 2.899681254s
+L2: # synced=true after_ms=574 entries=100000
+L1: # synced=true after_ms=581 entries=100000
+L3: # synced=true after_ms=583 entries=100000
+cold start (100k markers): synced=true after_ms=581 entries=100000
+cold start (100k markers): synced=true after_ms=574 entries=100000
+cold start (100k markers): synced=true after_ms=583 entries=100000
+== 04:00:57 revocation: 3000 paced at 100/s, then a burst of 2000 (64 in flight)
+| paced 100/s | L1.log | 3000/3000 | 0.33 | 0.38 | 0.44 | 0.82 |
+| paced 100/s | L2.log | 3000/3000 | 0.33 | 0.39 | 0.45 | 0.74 |
+| paced 100/s | L3.log | 3000/3000 | 0.31 | 0.37 | 0.42 | 0.73 |
+| paced 100/s | **all listeners** | 9000 samples | 0.32 | 0.38 | 0.44 | 0.82 |
+| paced 100/s | (writer put->ack) | 3000 acked, 0 retried | 0.26 | 0.31 | 0.37 | 0.65 |
+| burst 2000, 64 in flight | L1.log | 2000/2000 | 2.94 | 4.26 | 7.03 | 7.14 |
+| burst 2000, 64 in flight | L2.log | 2000/2000 | 3.03 | 4.34 | 5.91 | 6.53 |
+| burst 2000, 64 in flight | L3.log | 2000/2000 | 3.11 | 4.76 | 5.74 | 6.55 |
+| burst 2000, 64 in flight | **all listeners** | 6000 samples | 3.03 | 4.35 | 6.54 | 7.14 |
+| burst 2000, 64 in flight | (writer put->ack) | 2000 acked, 0 retried | 2.95 | 4.02 | 5.92 | 6.17 |
+== 04:02:13 cache: writer every 200 ms for 30 s; 2 readers with invalidation, 1 without (TTL 2 s)
+| steady | inv1.log | 151 | 2.0 / 2.0 / 3.0 / 3.0 | - | yes | reads=33001 loads=152 invalidations=151 flushes=0 |
+| steady | inv2.log | 151 | 2.0 / 2.0 / 3.0 / 3.0 | - | yes | reads=33000 loads=152 invalidations=151 flushes=0 |
+| steady | noinv.log | 151 | 1000.0 / 1801.0 / 2000.0 / 2001.0 | - | yes | reads=33001 loads=17 invalidations=0 flushes=0 |
+== 04:02:46 ratelimit group A: 10 concurrent scenarios, 3 replicas each (~4 min)
+overload 2x, sync / tbig (100/s): worst steady-state error -0.3 %
+overload 2x, sync / tsmall (5.78/s): worst steady-state error -1.2 %
+overload 2x, sync: PASS
+overload 2x, static 1/N (baseline) / tbig (100/s): worst steady-state error -13.9 %
+overload 2x, static 1/N (baseline) / tsmall (5.78/s): worst steady-state error -15.9 %
+overload 2x, static 1/N (baseline): n/a (baseline)
+overload 2x, local (baseline) / tbig (100/s): worst steady-state error +60.9 %
+overload 2x, local (baseline) / tsmall (5.78/s): worst steady-state error +66.3 %
+overload 2x, local (baseline): n/a (baseline)
+near 1.2x, sync / tbig (100/s): worst steady-state error +0.2 %
+near 1.2x, sync / tsmall (5.78/s): worst steady-state error -1.4 %
+near 1.2x, sync: PASS
+near 1.2x, static 1/N (baseline) / tbig (100/s): worst steady-state error -31.9 %
+near 1.2x, static 1/N (baseline) / tsmall (5.78/s): worst steady-state error -28.2 %
+near 1.2x, static 1/N (baseline): n/a (baseline)
+under 0.8x, sync / tbig (100/s): worst steady-state error +0.0 %
+under 0.8x, sync / tsmall (5.78/s): worst steady-state error -3.5 %
+under 0.8x, sync: PASS
+per-user + per-IP + exempt, sync / hammer user (3x tenant) -> 0.9 x tenant: worst steady-state error -0.0 %
+per-user + per-IP + exempt, sync / quiet user b (5/s): worst steady-state error +0.0 %
+per-user + per-IP + exempt, sync / quiet user c (2/s): worst steady-state error +0.0 %
+per-user + per-IP + exempt, sync / tenant total: worst steady-state error -2.8 %
+per-user + per-IP + exempt, sync / per-IP /api/webhooks (4x): worst steady-state error +0.3 %
+per-user + per-IP + exempt, sync / exempt CIDR (6x): worst steady-state error +0.0 %
+per-user + per-IP + exempt, sync: PASS
+lockout regression 10x, sync / tsmall hammered 10x: worst steady-state error +0.3 %
+lockout regression 10x, sync / trickle after the hammer stops: worst steady-state error +0.0 %
+lockout regression 10x, sync: PASS
+burst (window burst), sync / burst of 3 x window (idle buckets): worst steady-state error -7.7 %
+burst (window burst), sync / steady 2x after the burst: worst steady-state error +11.4 %
+burst (window burst), sync: FAIL
+burst (window burst), local (baseline) / burst of 3 x window (idle buckets): worst steady-state error +86.6 %
+burst (window burst), local (baseline) / steady 2x after the burst: worst steady-state error +81.6 %
+burst (window burst), local (baseline): n/a (baseline)
+== 04:06:49 ratelimit group B: join at 60, graceful leave at 120, kill -9 at 180, join at 240 (5 min)
+join-leave: r2 kill -9 at t=180007 ms
+./run-suite.sh: line 34: 1074453 Killed                  "$B" edge --id r2 --cluster jl --mode sync --plan "$plan" --start-ms "$st" --log "$d/r2.log" 2>> "$d/r2.err"
+join/leave/crash 1.5x, sync / tbig (100/s): worst steady-state error -0.7 %
+join/leave/crash 1.5x, sync / tsmall (5.78/s): worst steady-state error +2.3 %
+join/leave/crash 1.5x, sync: PASS
+== 04:11:52 outage: NATS kill -9 at t=70 s, back at t=85 s; edges, sessions, revocation and caches all watching
+L3: # synced=true after_ms=0 entries=0
+L2: # synced=true after_ms=0 entries=0
+L1: # synced=true after_ms=0 entries=0
+outage: NATS killed at 1793441585331, started at 1793441600334 (15003 ms)
+NATS outage 70-85 s + demand shift at 75 s, sync / tbig (100/s): worst steady-state error -0.1 %
+NATS outage 70-85 s + demand shift at 75 s, sync / tsmall (5.78/s): worst steady-state error +0.0 %
+NATS outage 70-85 s + demand shift at 75 s, sync / tbig during outage + shift (70-100 s): worst steady-state error +0.0 %
+NATS outage 70-85 s + demand shift at 75 s, sync: PASS
+NATS outage 70-85 s, steady 1.5x, sync / tbig (100/s): worst steady-state error -0.1 %
+NATS outage 70-85 s, steady 1.5x, sync / tsmall (5.78/s): worst steady-state error +1.2 %
+NATS outage 70-85 s, steady 1.5x, sync: PASS
+### sessions (read + touch at 100/s, 1 s op timeout)
+```
+ops=11424 failed=979; readable_after 200 200
+failure kinds: {"revision_conflict_on_u.tenant-o.o-10.724dbbc037bf4067bfa9f18": 3, "revision_conflict_on_u.tenant-o.o-101.50374d9342d04ea7b7133a": 1, "revision_conflict_on_u.tenant-o.o-145.7730df6fde8243228cd979": 1, "revision_conflict_on_u.tenant-o.o-154.36ca63a1dde2477e8df336": 1, "revision_conflict_on_u.tenant-o.o-165.997f79d687224567b54087": 1, "revision_conflict_on_u.tenant-o.o-27.8080067e90414c86824f688": 1, "revision_conflict_on_u.tenant-o.o-36.c024d84f0cd84b21a802c6d": 1, "revision_conflict_on_u.tenant-o.o-41.fa178bd87166471db50380d": 1, "revision_conflict_on_u.tenant-o.o-47.b7ff3132362a49e0a43ec99": 1, "revision_conflict_on_u.tenant-o.o-65.aca4fb282e93437c8e717c3": 1, "revision_conflict_on_u.tenant-o.o-82.74e0a2151e2d491499817ca": 1, "session_entry:_timed_out": 961, "session_read_timed_out_after_1000_ms": 5}
+outage kill=1793441585331 start=1793441600334 (15003 ms down): first failure at kill+26 ms, last failure at start+1082 ms, first success at start+101 ms; latency before (p50/p90/p99/max ms) 0.44 / 0.49 / 0.58 / 2.16
+```
+
+### revocation during the outage (20/s, writer retries every 100 ms)
+| run | listener | received | p50 ms | p90 ms | p99 ms | max ms |
+|---|---|---|---|---|---|---|
+| outage run | L1.log | 1600/1600 | 0.34 | 0.41 | 0.79 | 16035.51 |
+| outage run | L2.log | 1600/1600 | 0.35 | 0.41 | 0.65 | 16035.02 |
+| outage run | L3.log | 1600/1600 | 0.35 | 0.41 | 0.78 | 16035.33 |
+| outage run | **all listeners** | 4800 samples | 0.35 | 0.41 | 0.78 | 16035.51 |
+| outage run | (writer put->ack) | 1600 acked, 1 retried | 0.28 | 0.34 | 0.46 | 16028.98 |
+
+markers whose first attempt fell in the outage window: 22; retried: 1
+listener # end entries=1600 last_revision=1614 resubscribes=1
+listener # end entries=1600 last_revision=1614 resubscribes=1
+listener # end entries=1600 last_revision=1614 resubscribes=1
+
+### caches during the outage (writer every 200 ms, TTL 2 s)
+| run | reader | versions | staleness p50 / p90 / p99 / max ms (invalidation published) | invalidation lost | bounded by TTL | counters |
+|---|---|---|---|---|---|---|
+| outage run | cache-inv1.log | 595 | 2.0 / 2.0 / 2.0 / 262.0 | 31 commits, max 1802 ms | yes | reads=130000 loads=567 invalidations=626 flushes=1 |
+| outage run | cache-inv2.log | 595 | 2.0 / 2.0 / 2.0 / 261.0 | 31 commits, max 1803 ms | yes | reads=129995 loads=565 invalidations=626 flushes=1 |
+edge       6 # heartbeat_put_failures 16
+edge       6 # watch_restarts 0
+== 04:14:55 NATS 2.11: per-key TTL probe + per-key session bench
+nats-server: v2.11.17
+
+## NATS 2.11
+server_version=2.11.17
+bucket_max_age: alive_2s_after_touch=true gone_3.6s_after_touch=true watcher_saw=["k:Put", "k:Put"] (an expiry notification would show as a Delete/Purge)
+ttl_header_without_allow_msg_ttl: rejected: publish failed: per-message TTL is disabled (code 400, error code 10166); present_after_2.5s=false (2.502362851s)
+per_key_bucket: created; server reports allow_msg_ttl=true subject_delete_marker_ttl=Some(1s)
+per_key_ttl: create_with_ttl=Ok("ok")/Ok("ok") 2s-key present_at_1s=true present_at_3.5s=false 30s-key present_at_3.5s=true watcher_saw=["s:Put", "l:Put", "s:Purge"]
+2.11 per-key TTL, c=1, 10k stored: read found 2000/2000; stale CAS conflicts=true; listed 2000 sessions; revoked key read back absent=true; sign-out-everywhere ended 1000 (expected 1000)
+== 04:15:14 done; summaries in /home/craig/GitHub/kn-dev/spikes/h-no-redis/results
+== 04:15:14 SOME CHECKS FAILED
+exit=1

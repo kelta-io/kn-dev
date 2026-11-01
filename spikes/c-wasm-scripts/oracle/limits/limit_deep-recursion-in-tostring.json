@@ -1,0 +1,17 @@
+{
+  "reference" : "ef88109646df22b979fea913a0791732a4f6e0df",
+  "graalvmPolyglot" : "25.0.5",
+  "javaVersion" : "25.0.4.1",
+  "javaVm" : "OpenJDK 64-Bit Server VM",
+  "userTimezone" : "UTC",
+  "userLocale" : "en-US",
+  "defaultTimeoutSeconds" : 30,
+  "results" : [ {
+    "id" : "limit/deep-recursion-in-tostring",
+    "success" : false,
+    "outputJson" : "{}",
+    "outputTypes" : { },
+    "errorMessage" : "Script error: RangeError: Maximum call stack size exceeded",
+    "executionTimeMs" : 466
+  } ]
+}

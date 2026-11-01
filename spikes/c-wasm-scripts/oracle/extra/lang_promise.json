@@ -1,0 +1,39 @@
+{
+  "reference" : "ef88109646df22b979fea913a0791732a4f6e0df",
+  "graalvmPolyglot" : "25.0.5",
+  "javaVersion" : "25.0.4.1",
+  "javaVm" : "OpenJDK 64-Bit Server VM",
+  "userTimezone" : "UTC",
+  "userLocale" : "en-US",
+  "defaultTimeoutSeconds" : 30,
+  "results" : [ {
+    "id" : "lang/promise-job-mutates-result",
+    "success" : true,
+    "outputJson" : "{\"result\":[1]}",
+    "outputTypes" : {
+      "result" : [ "Integer" ]
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 571
+  }, {
+    "id" : "lang/promise-job-throws",
+    "success" : true,
+    "outputJson" : "{\"result\":1}",
+    "outputTypes" : {
+      "result" : "Integer"
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 14
+  }, {
+    "id" : "lang/promise-job-reads-binding",
+    "success" : true,
+    "outputJson" : "{\"result\":{\"v\":0}}",
+    "outputTypes" : {
+      "result" : {
+        "v" : "Integer"
+      }
+    },
+    "errorMessage" : null,
+    "executionTimeMs" : 19
+  } ]
+}

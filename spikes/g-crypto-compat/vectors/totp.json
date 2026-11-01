@@ -1,0 +1,191 @@
+{
+  "_synthetic": "All keys, secrets and data in this file are synthetic test material.",
+  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "reference": "kelta-auth/.../service/TotpService.java (dev.samstevens.totp 1.7.1)",
+  "generated_with": "dev.samstevens.totp 1.7.1 DefaultSecretGenerator/DefaultCodeGenerator(SHA1)/DefaultCodeVerifier",
+  "params": {
+    "algorithm": "SHA1",
+    "digits": 6,
+    "period": 30,
+    "allowed_discrepancy": 1
+  },
+  "storage": "user_totp_secret.secret = EncryptionService enc:v1 of the base32 secret text",
+  "encryption_key_b64": "cab+e+6AinCvbpmRfKadTQGhZ4vGMk2ves6M9GHvfPQ=",
+  "otpauth_uri_example": "otpauth://totp/Kelta:jane@example.test?secret=YYZ4FYECPYBZDEE6A37YIXJQ6DPDYIQL&issuer=Kelta&algorithm=SHA1&digits=6&period=30",
+  "secrets": [
+    {
+      "secret_base32": "YYZ4FYECPYBZDEE6A37YIXJQ6DPDYIQL",
+      "stored_secret": "enc:v1:rQ/QFEhUvkULgolk:Amk1Q40Feytb+H6bXDdsGeAnT3s78HmqvbdrXe1G/ShZXvbTsZn/+EbZHfae1Rf0",
+      "codes": [
+        {
+          "time": 59,
+          "code": "518528"
+        },
+        {
+          "time": 1111111109,
+          "code": "828334"
+        },
+        {
+          "time": 1234567890,
+          "code": "848679"
+        },
+        {
+          "time": 2000000000,
+          "code": "177153"
+        },
+        {
+          "time": 1793448000,
+          "code": "214284"
+        }
+      ],
+      "verify": [
+        {
+          "code_from_time": 1793447940,
+          "verify_at": 1793448000,
+          "code": "211921",
+          "java_valid": false
+        },
+        {
+          "code_from_time": 1793447970,
+          "verify_at": 1793448000,
+          "code": "463380",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448000,
+          "verify_at": 1793448000,
+          "code": "214284",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448030,
+          "verify_at": 1793448000,
+          "code": "178281",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448060,
+          "verify_at": 1793448000,
+          "code": "784372",
+          "java_valid": false
+        }
+      ]
+    },
+    {
+      "secret_base32": "KRUAU344PA66FPXV5KYJPAVPYALFOYHQ",
+      "stored_secret": "enc:v1:5lHhWC7K1W4YU2eB:bNzsN4YITwHR6ZtFueL++ByjnBaUF4fOnU80aoWpO/7zkmDcAB3+w0HLGhUddKwu",
+      "codes": [
+        {
+          "time": 59,
+          "code": "776180"
+        },
+        {
+          "time": 1111111109,
+          "code": "693046"
+        },
+        {
+          "time": 1234567890,
+          "code": "108841"
+        },
+        {
+          "time": 2000000000,
+          "code": "381542"
+        },
+        {
+          "time": 1793448000,
+          "code": "758336"
+        }
+      ],
+      "verify": [
+        {
+          "code_from_time": 1793447940,
+          "verify_at": 1793448000,
+          "code": "092584",
+          "java_valid": false
+        },
+        {
+          "code_from_time": 1793447970,
+          "verify_at": 1793448000,
+          "code": "027135",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448000,
+          "verify_at": 1793448000,
+          "code": "758336",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448030,
+          "verify_at": 1793448000,
+          "code": "806184",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448060,
+          "verify_at": 1793448000,
+          "code": "630035",
+          "java_valid": false
+        }
+      ]
+    },
+    {
+      "secret_base32": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "stored_secret": "enc:v1:QIENdkciwX01qR+z:8dvz8BL0XiL4Iux4NdcHuBEGlkuEkOTfTWfaY9KEhLpnjuIvLkjXDy+6KB1/8vMC",
+      "codes": [
+        {
+          "time": 59,
+          "code": "287082"
+        },
+        {
+          "time": 1111111109,
+          "code": "081804"
+        },
+        {
+          "time": 1234567890,
+          "code": "005924"
+        },
+        {
+          "time": 2000000000,
+          "code": "279037"
+        },
+        {
+          "time": 1793448000,
+          "code": "139117"
+        }
+      ],
+      "verify": [
+        {
+          "code_from_time": 1793447940,
+          "verify_at": 1793448000,
+          "code": "284434",
+          "java_valid": false
+        },
+        {
+          "code_from_time": 1793447970,
+          "verify_at": 1793448000,
+          "code": "536443",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448000,
+          "verify_at": 1793448000,
+          "code": "139117",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448030,
+          "verify_at": 1793448000,
+          "code": "034871",
+          "java_valid": true
+        },
+        {
+          "code_from_time": 1793448060,
+          "verify_at": 1793448000,
+          "code": "912333",
+          "java_valid": false
+        }
+      ]
+    }
+  ]
+}

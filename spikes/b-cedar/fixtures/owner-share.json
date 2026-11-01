@@ -1,0 +1,81 @@
+{
+  "tenantId": "tenant-os",
+  "collections": [
+    {
+      "id": "c-tickets",
+      "name": "tickets",
+      "ownerField": "owner",
+      "ownerScope": "ALL",
+      "fields": [
+        {"name": "subject", "type": "STRING"},
+        {"name": "status", "type": "PICKLIST"},
+        {"name": "priority", "type": "INTEGER"},
+        {"name": "amount", "type": "CURRENCY"},
+        {"name": "owner", "type": "LOOKUP"}
+      ]
+    },
+    {
+      "id": "c-orders",
+      "name": "orders",
+      "ownerField": "owner",
+      "ownerScope": "PORTAL",
+      "fields": [
+        {"name": "status", "type": "PICKLIST"},
+        {"name": "amount", "type": "CURRENCY"},
+        {"name": "owner", "type": "LOOKUP"}
+      ]
+    },
+    {
+      "id": "c-memos",
+      "name": "memos",
+      "fields": [
+        {"name": "status", "type": "PICKLIST"},
+        {"name": "body", "type": "TEXT"},
+        {"name": "owner", "type": "LOOKUP"}
+      ]
+    }
+  ],
+  "profiles": [
+    {
+      "id": "p-staff",
+      "name": "Staff",
+      "systemPermissions": {"API_ACCESS": true},
+      "objectPermissions": {
+        "c-tickets": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": false},
+        "c-orders": {"canRead": true},
+        "c-memos": {"canRead": true, "canEdit": true}
+      }
+    },
+    {
+      "id": "p-staffall",
+      "name": "Staff (view all)",
+      "systemPermissions": {"API_ACCESS": true, "VIEW_ALL_DATA": true},
+      "objectPermissions": {
+        "c-tickets": {"canRead": true},
+        "c-orders": {"canRead": true},
+        "c-memos": {"canRead": true}
+      }
+    },
+    {
+      "id": "p-member",
+      "name": "Portal member",
+      "systemPermissions": {"API_ACCESS": true},
+      "objectPermissions": {
+        "c-tickets": {"canRead": true, "canEdit": true},
+        "c-orders": {"canCreate": true, "canRead": true}
+      }
+    }
+  ],
+  "customRules": [
+    {"id": "os-secret", "profileId": "p-staff", "collectionId": "c-tickets", "action": "read", "effect": "EFFECT_DENY",
+     "condition": {"expression": "R.attr.status == \"secret\""}},
+    {"id": "os-closed", "profileId": "p-staff", "collectionId": "c-tickets", "action": "edit", "effect": "EFFECT_DENY",
+     "condition": {"field": "status", "operator": "equals", "value": "closed"}},
+    {"id": "os-prio", "profileId": "p-member", "collectionId": "c-tickets", "action": "read", "effect": "EFFECT_DENY",
+     "condition": {"expression": "R.attr.priority >= 7"}},
+    {"id": "os-public", "profileId": "p-member", "collectionId": "c-memos", "action": "read", "effect": "EFFECT_ALLOW",
+     "condition": {"field": "status", "operator": "equals", "value": "public"}},
+    {"id": "os-amount", "profileId": "p-staffall", "collectionId": "c-orders", "action": "read", "effect": "EFFECT_DENY",
+     "condition": {"field": "amount", "operator": "greater_than", "value": 900}}
+  ]
+}

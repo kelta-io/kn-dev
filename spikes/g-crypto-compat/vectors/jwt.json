@@ -1,0 +1,63 @@
+{
+  "_synthetic": "All keys, secrets and data in this file are synthetic test material.",
+  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
+  "oidc_rs256": {
+    "reference": "kelta-auth/.../config/AuthorizationServerConfig.java:384 (JWK_SET env -> ImmutableJWKSet -> NimbusJwtEncoder)",
+    "generated_with": "nimbus-jose-jwt 10.4 RSASSASigner (the signer NimbusJwtEncoder uses)",
+    "jwk_set_json": "{\"keys\":[{\"p\":\"v6phDMXE8QhW94GcVNxqNifyWDsaBlRFDOnb6Vs_UQEG68tSOL1MkGqpbc_5UgmHhQBvbTWOYQYs6lGJ7u9hXg96oN64foX3XHmaQdof8kuiZR1v9epBMxqYhUio8lEIMRyvYl8Z9fZinmopdkQ95B_oBw6iuoGFqGa-uE7n468\",\"kty\":\"RSA\",\"q\":\"xjOL5ec2zagjrXiQlGf0ofx8T-dqSWM90DTsyrViBvmIL73RUmrsegFlBYCTpjT7oTdoyTqekBnNXIUOjmMPHUNqFdB98ox0XGaWAMPPcLlJgb5meR-3sk1kK008XECphoCUGe-UW7RM3lAg-k05ah-AoQTw3B83aSyt7rZ98cU\",\"d\":\"CfIaOY9tHlXcbDx9qW7kyEgzQJDTm9GOAx0Ibkj1MwN0_5zyL1uXAElrbRG1x7OfyP-EN2NlWQ3QdVi5DUcTJH9URdydArS4Sl1chzPVBpymNHwWuRT7MzDVhM9vkJ0iHTIJ6nKLvbP9eKY_UWG61-iwBUekd8sdEkjvBhw2I0JTbmyC_LJjDaUnelOCK4pWXjrGZtcS8oAi634I1yK0WMn3OFVKktTXH1L8CgPuqqsfs3KUB40T0DUVQm9y3iaDTGfo64VcCkLBp9rsjHrkUZgk07y7TZnPz4kb-AmcmT4aumGTGE-a65RL9aQys1j5A0rqlzleUsMX5Mx9_b4oXQ\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"spike-rs256\",\"qi\":\"t7XYuO9e33Z6AtUXu6TiPNktCOnNINCXJcWljUgN3U_fQHKFXEUFJLeoEABJ0vMMNckuraaH4_MKm-tcZwieVMNwVAigyfUaaUFkN-hv-qzMaem90gmfckpS31iVtiYKDZMKFli_iMkAxeHHtgteYi9tz3LU_mrNL2pupQSsyUc\",\"dp\":\"M87nSt-Om6SodWDIlDu8TgVAQc8_-qP-wj3Yntx2YfwIFeaww_uPXZ4nTDKibyV6R15VwExwvxM_QttlkHuOczF18VQixLiLo6iPJOvEJOeC7xgk8nEuzJSM08JPQKjcsQHS-qFAUDcYcz-5E2ng3PAu9PFk1Us7iMi1FvblQas\",\"alg\":\"RS256\",\"dq\":\"Lq69aK0Iz2-m15jqFMpXaD_b18Yd1qM1T_DnROdr61Cirvv6bXsZr7LcZGtgW2lnSxWN7LeN2Ur6f6wnPYo_aRkTx4eP4q0KSykuc4erOFWr5o89-5Fo5uoribdrXB8uzqtCNsmjG-ZfpI0i91FxEHnTBhnv0SjZGECZxvvctjE\",\"n\":\"lGRevtm4PfOhW2iyOCg5__-9XvlHWDfS0BD91T6I5pk4zJBK2ciYdNHpeUMLL1GXxXHsS6BYYWWzi2PUZ91J9ocVFGvBIhugBA80g9pdGdQpcho9Fq7rDtWkTZHP68JDrv-C1ySGLYB9sQM7kiSOL1rxktHbEzzO-si9AiQXKkH2vjAriogopXndZGvTU7pemdGgNx4pSOX-0HOS8Sk5pJzN3USzO4m6cNd7vHxXTn-OsPgXUtZUA_euZ6trYJDLsFSLhe_O-EyJcP4iAMbIQLc9fJwRSLCBeWiRh7z0hCfZ-F_s5l6LqtCQZNwasY9Wp9gzLDKraahyOpjnnDz0qw\"}]}",
+    "token": "eyJraWQiOiJzcGlrZS1yczI1NiIsImFsZyI6IlJTMjU2In0.eyJ0ZW5hbnRfaWQiOiJkZTgyNmM1Yi04YzAyLTNjYzQtYjljNC1mNThjZmU4NTc4NjIiLCJzdWIiOiJjZDc5MjRlZS1lOTY1LTNhYzgtYmY5Ni1hMzhlODk4ODEwMWYiLCJhdWQiOiJrZWx0YS11aSIsInNjb3BlIjoib3BlbmlkIHByb2ZpbGUiLCJpc3MiOiJodHRwczovL2F1dGguZXhhbXBsZS50ZXN0L2FjbWUiLCJleHAiOjE3OTM0NTE2MDAsImlhdCI6MTc5MzQ0ODAwMCwianRpIjoiNWJlY2JkOTItNzg3Ny0zMzRkLTk2ZjktZWE2MjgwNzk1YjA5In0.MME3T6WnqOtdCLh2n4ver48aQUBMYokxdcd2v16Ha5R1NwzaYaEVkNXg2VlPEhEwj0JFwLozQQIP_p6ecJQ7rRsRO7EMEyp55Z4Ux6ajCHLGUKduX9WetqPHkJbV3upWEAduCIvg6E5QMh4KibvwTGpzUgRXPLrayDkcTOvh24mm60VTH4ZYMa2oDc5hhQP20SBBKl5anCFEyEG10GCpMAqLuGEn7v1GXwYippeWCXQxX3nCUPUJXCJduuNmIYcRXFQm9y8T1ElcJSd5WMEdqdTavCF1cBqFqH24Fl89W2ZCucA-4mlySTdZZriLO4HbF4qnSPSuKKWXw-g0R-cQ-Q",
+    "now": 1793448000,
+    "issuer": "https://auth.example.test/acme",
+    "audience": "kelta-ui"
+  },
+  "module_assertion_es256": {
+    "reference": "kelta-worker/.../module/ModuleAssertionSigner.java",
+    "generated_with": "reference class (fixed clock)",
+    "env": "KELTA_MODULE_SIGNING_KEY (kelta.modules.platform-signing-key): PKCS#8 PEM, literal \\n allowed, first key signs",
+    "signing_key_env_value": "-----BEGIN PRIVATE KEY-----\\nMEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCDUj2PAYrgWURyQQuqD\\nndIf42ae32JlB7fdlerxQlb3TQ==\\n-----END PRIVATE KEY-----\\n-----BEGIN PRIVATE KEY-----\\nMEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCCIl/z/FCC3BysSe3aZ\\nM3mWfkCbiOttd/46CG4ctLJu7w==\\n-----END PRIVATE KEY-----\\n",
+    "current_kid": "wUuiOD1OF5JuKRpIRTajSZB6suJEP6Hjv6QoeL_aWcI",
+    "jwks_json": "{\"keys\":[{\"kty\":\"EC\",\"use\":\"sig\",\"crv\":\"P-256\",\"kid\":\"wUuiOD1OF5JuKRpIRTajSZB6suJEP6Hjv6QoeL_aWcI\",\"x\":\"WDZDcvM8PE5tEo6ZhpHqR7R3iC-RjLUcpfvC0LTkep8\",\"y\":\"paG_qsVjrJwjNVjtHjYwP5z7OqrKi84yq6OBTqyRh9Q\",\"alg\":\"ES256\"},{\"kty\":\"EC\",\"use\":\"sig\",\"crv\":\"P-256\",\"kid\":\"4EjZTRDRuLelTpuwgBM7ENsreRu4lkFAmBjXIq0L1Ic\",\"x\":\"1zQssfP7qwHvlqxGHlU4h8RHPmdpFBihZvDJdhNSCv8\",\"y\":\"Xjg4_ifz5e8NdKPDCMu4he6HGX_DLbad9OEo6pWIbSc\",\"alg\":\"ES256\"}]}",
+    "token": "eyJraWQiOiJ3VXVpT0QxT0Y1SnVLUnBJUlRhalNaQjZzdUpFUDZIanY2UW9lTF9hV2NJIiwidHlwIjoiSldUIiwiYWxnIjoiRVMyNTYifQ.eyJ0ZW5hbnRfaWQiOiJlYjg4MDFhMy1kZGE0LTM5MTctYTE1MC00Mjk3NWViNDhiMWEiLCJodG0iOiJQT1NUIiwiYXVkIjoiY29tLmV4YW1wbGUuYmlsbGluZyIsInN1YiI6IjMxMmNhZmQyLTA4M2MtMzdmMy1iOWEzLWNiMTQ0YTg0Yjk3YiIsImFjdCI6eyJzdWIiOiJ1c2VyLTEiLCJ1c2VyX3R5cGUiOiJJTlRFUk5BTCJ9LCJ0ZW5hbnRfc2x1ZyI6ImFjbWUiLCJib2R5X3NoYTI1NiI6InJIajFNbXFTSnBOSE1GbzRRcUJLR2k0QUR1NTVWRGJxNTJVRGxkdlQ2OU0iLCJpc3MiOiJodHRwczovL2FwaS5leGFtcGxlLnRlc3QvYXBpL21vZHVsZXMiLCJodHUiOiJodHRwczovL21vZHVsZS5leGFtcGxlLnRlc3QvaG9va3MvcmVjb3JkLWNyZWF0ZWQ_eD0xIiwiZXhwIjoxNzkzNDQ4MDYwLCJpYXQiOjE3OTM0NDgwMDAsImp0aSI6ImE2ODliZDA5LTI4OGMtNGU2ZS05NGRkLTAyZGY4MmEyMmI5YyJ9.J2ncU0hfNRnpUlM1xdGmiqIQiBRmRD9QaPltNgfnskQyTOOJ2NKhxK15uLQ82t29c8DrlgO5Krl_0cKSNq36gQ",
+    "body_b64": "eyJyZWNvcmQiOnsiaWQiOiJyMSJ9fQ==",
+    "now": 1793448000
+  },
+  "apns_es256": {
+    "reference": "kelta-worker/.../service/push/ApnsPushProvider.java:236",
+    "generated_with": "reference class (createSignedJwt via reflection)",
+    "key_source": "kelta.push.apns.auth-key-path file, or PLAINTEXT tenant.settings.push.apns.authKey",
+    "auth_key_pem": "-----BEGIN PRIVATE KEY-----\nMEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCCayPX855xxJZjnjCd6\nnDFrprq7sOQa9aOcRnakbJ/0pg==\n-----END PRIVATE KEY-----\n",
+    "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IktFWTEyMzQ1NjcifQ.eyJpc3MiOiJURUFNMTIzNDU2IiwiaWF0IjoxNzkzNDM0MzgzfQ.7vtMTm1ab1zYQvJqWC0B3Ug26CIQbqO4STqca7-Ywnds766c5FWgq70Frm-lWjvlap6vIppuH3BDBGcFhLcvFQ",
+    "public_x_b64url": "yuoKNZMOeVUX4fSGlYMCtaDT3nz5UTyvIokZPCzxbC8",
+    "public_y_b64url": "H1D6lbUT4a-iR13oPS-g5maR2fSxSAdWVg1k5oUAiKI"
+  },
+  "fcm_rs256": {
+    "reference": "kelta-worker/.../service/push/FcmPushProvider.java:273",
+    "generated_with": "reference class (createSignedJwt via reflection)",
+    "key_source": "service-account JSON private_key, or PLAINTEXT tenant.settings.push.fcm.privateKey",
+    "private_key_pem": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC1wmFB9LQ2K9cc\nMnX+hmIWhP56G/h2myKGcAK9et3IpB5j4aL1lwbHR5OpqqQxADFuBXzuL0crSH3+\nlZ2uZKebHIDn5bWKxIr/ugKCTJM2D+jMf3yhyHwVNI4j88DUhIM24BVT+z08GLtu\n1OeY4fjjxnNHoBtcOYk8ecL2wGJIZBRCdrdtRyUnEoRssEpkBSo+Bhj1GbrR0xgY\n+jtCRGTv108tLPhq+TaGRzLpJUy8nlmBWddkOqWXHF/Lst9djGoP3K5aI58l/X3k\ngRfnCqoRjRBuD+0MNZbmpjE30JottPnvtqm+dpP8aDFoTRUtToMpBOtEWJQcq1va\ne/rCzechAgMBAAECggEACskjHlfYDdLiK/EuoVD2JyHzO+nG/7rK/LFO6FGPMaXT\ni9fK5Mn2hALSV2Ih5ip9xGqc9EFn9sCRgXb9aWjdrU2utJQkBr0NBonSNks2/SFK\njkAOdEdCXbvFp4qCadoHM01u1pH1G0jYboZBzAe0zkdrddehaAKeCzGqiRv3eRYl\noirJp5fJ38oGlIlToeIg3h2QDZ9vK+gvKk+usgWflp00K1xuhul1HgY1eVwDgOPA\na27hGc5+AtrGJTbrrsZSXOW09xnhP8Gn5p1ivFKJdVlnfQAxq3ms9gG/25iIRRSC\nh60ElKwRiks930PYi6f+U5ZtNPZ6bbSaXrXDjnYkRQKBgQDO9yqastxC1MMCcLMg\nmAWnXpmrT6ZZ7cA74qI0cUr8X+ctKzDeKEhgN3uWJCt8gQseqaceGF3GxUMBlpCg\niGW6PoNhWkHL2jawb1ZPj1FvsCf9oA/z1q+4Sa/RknEO84ZZC5IMctK2EWRbyVH1\ntTSToUXVpRf95ef7qOdCI45OZwKBgQDg0mlqtTAiyyzK8voO7P42CXVeoCcIdpSZ\nkCQ4eBZU/wBXKJXhj6SoQ2LIkpYYUb3uVvy+Yrs+tNVrHD83SFj4JZo3BqwnUJaS\n/Fs1PT5HOWGYZ/1L1+UGuPUymQm29jKaj0GgipfwMalP0+yWc2RjBJHw3XqvnGXD\n5oeap/UZNwKBgQDE3cEN4+K2Q3G3qYIKF/EQ0mBz3tDKq+d2T06heb6tL4BTq8jR\nGRo3Q69wErm2tXzhTtkjPGQ/RbZGFXU+7l9teDc6bEM36DqrO0yrYxVAmxx/GTjz\nZZxCPP1b6ONYKHb7zpC+/J3IB+Uhle87PIFliDtITMD0hzNSY8iOVgnwMwKBgFkT\nRO0gaLgAY/jtGCI9x+LFEJmzPoPd57aII7Gz8rUua4Yc8HV0IjsAp+zsF0f/aw85\nq94K5EFOCJjtkiZnJcj7rQRMQn05Ms996O1JHJm/pGlsGjGoknd9ZLjtZan2Fcqj\nI89l2hkys/CK+NwLUCTjNKeIOQnHH5Lkjam7DiM1AoGBAIdxlvbvkmI2eoSnPWO8\ndGdlibTvyDuIOtdeLH0w67R0KflDbog62bSJ0f66pbfH40IQ5uhoDPMajiZrRjig\nANhoGUESUPGFoPzBpXQPLosp1FVAB6wDm8zG90eUcJzgRQHJkxD+cXAu/cgs6UL7\nsnQ4uthsThyXKw7GAAOs7QuD\n-----END PRIVATE KEY-----\n",
+    "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJwdXNoQHN5bnRoZXRpYy1wcm9qZWN0LmlhbS5nc2VydmljZWFjY291bnQuY29tIiwic2NvcGUiOiJodHRwczovL3d3dy5nb29nbGVhcGlzLmNvbS9hdXRoL2ZpcmViYXNlLm1lc3NhZ2luZyIsImF1ZCI6Imh0dHBzOi8vb2F1dGgyLmdvb2dsZWFwaXMuY29tL3Rva2VuIiwiaWF0IjoxNzkzNDM0MzgzLCJleHAiOjE3OTM0Mzc5ODN9.eoHwz6_LR2uH6Fdbi1AAUVKHZYK7fR6DNQzbJziE3QsEoPxZRpYohxGKEZt0omcMJO0BGFe79kAaCVtYzquIHpMFlyPltC7n9bIGEpmAi95V1qzY6R7DGnyRG4n-v51Bw7eGrUhofClKkJmmXcf_VF9tUFfd_vXDZetH8Shh66Wz_SKstyFyXKZaP8qh1hOHJTERc7qx1zxID-8IRFa6XwqizEFgWbGR-Eydf0fDc1wT2bSyvTtG80wj5rU9mgloBvxFWmfCltqs7qIYhVNTm1bAYQIHBv9bpkHvXhduTjVGpc6T6rsQ2sL_IRT1cI2oKsb7yv2ajD6a5TiWTXarkw"
+  },
+  "vapid_es256": {
+    "reference": "kelta-worker/.../service/push/WebPushProvider.java:221",
+    "generated_with": "transcribed vapidToken() with nimbus ECDSASigner",
+    "env": "KELTA_PUSH_VAPID_PRIVATE_KEY (base64url d), KELTA_PUSH_VAPID_PUBLIC_KEY (base64url 0x04||X||Y)",
+    "private_d_b64url": "uVCJ4YHP4bSOzYNQOkkOFB7enBmQx_MXvcFjIUAuZJw",
+    "public_point_b64url": "BGnCsN_lUaT78hRDtj_AJyVN2ZsdI13bkFZoH19a_vTFLWwl-YHZLjh2I4QV1ByoXNAbFdaKh4tAmS5-qH8EMHI",
+    "token": "eyJhbGciOiJFUzI1NiJ9.eyJleHAiOjE3OTM0OTEyMDAsImF1ZCI6Imh0dHBzOi8vZmNtLmdvb2dsZWFwaXMuY29tIiwic3ViIjoibWFpbHRvOmFkbWluQGV4YW1wbGUudGVzdCJ9.0LH11XkbzNN4uDI6VXbseFOr9JlNL2vXLj-mfir142QLOAY-uc2mmZbVYrmdHTg100tw38UKb5lZs4DBDBdJ3A"
+  },
+  "livekit_hs256": {
+    "reference": "kelta-worker/.../service/telehealth/LiveKitTokenService.java",
+    "generated_with": "reference class (mint + verifyWebhook)",
+    "env": "KELTA_LIVEKIT_API_KEY / KELTA_LIVEKIT_API_SECRET (secret = UTF-8 bytes)",
+    "api_key": "APIsynthetic",
+    "api_secret": "8D6DWoVreJQsQt/qDB6ZBvusaNmpXP1+ZJOMFWwPUto=",
+    "access_token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEiLCJuYmYiOjE3OTM0MzQzNzMsImlzcyI6IkFQSXN5bnRoZXRpYyIsIm5hbWUiOiJEci4gRXhhbXBsZSIsInZpZGVvIjp7ImNhblB1Ymxpc2giOnRydWUsImNhblN1YnNjcmliZSI6dHJ1ZSwicm9vbSI6InZpc2l0LTEyMyIsInJvb21Kb2luIjp0cnVlfSwiZXhwIjoxNzkzNDM3OTgzLCJqdGkiOiI1NTAzYzQzZS04NDExLTQyNDUtYjY0MS1iOThmMGQwZWExMTAifQ.Hret1R_yBwS_-dRdTBv6UrKki5KnbQaZvgl4zQkrJxw",
+    "webhook_body": "{\"event\":\"room_finished\",\"room\":{\"name\":\"visit-123\"}}",
+    "webhook_authorization": "eyJhbGciOiJIUzI1NiJ9.eyJzaGEyNTYiOiI2V2t0QzhaaWFadlNnaXI1SG8rTnIwM1FUSzJGWUZSbXhzeU4wVGFmRUhRPSIsImlzcyI6IkFQSXN5bnRoZXRpYyIsImV4cCI6MTc5MzQzNDk4M30.3ysrmr2cCRWf_185aALhkkyDXrzo82AVCuYz35P03R8"
+  },
+  "pkce_s256": {
+    "reference": "RFC 7636 Appendix B; kelta-web/packages/cli/src/auth/pkce.ts",
+    "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+    "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+  }
+}
