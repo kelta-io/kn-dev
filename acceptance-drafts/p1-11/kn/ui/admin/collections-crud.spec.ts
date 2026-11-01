@@ -1,7 +1,10 @@
 /**
  * Kelta Next suite for kn-acceptance `kn/ui/admin/` (spec 11 R17, C8, C13). Ports gate cases
  * 10–16 of kn-acceptance `ui/tests/admin/collections/collections-crud.spec.ts` with the same
- * titles, plus the server-side filter and the second confirmation.
+ * titles, plus the server-side filter and the second confirmation. (review 2026-11-01, finding
+ * 15) The page is the record-list block with its default test ids (pages.ts); (finding 13) the
+ * inactive collection of "filters collections by status" is defined without waiting for a
+ * record route it never gets.
  * Status: not yet run. Environment: see ../../../support.ts.
  */
 import { SLUG, api, dialog, expect, requireSlices, test } from '../../../support';

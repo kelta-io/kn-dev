@@ -17,17 +17,26 @@ import { WAITS, admin, anonymous, edgeRoot, expectEdgeError, need, optional, sen
 const NOT_CANONICAL = 'The request path is not in canonical form';
 
 test.describe('routing', () => {
-  test('root and robots.txt answer as today', async ({ request }) => {
-    // spec R15
-    const root = await send(request, edgeRoot, 'GET', '/');
-    expect(root.status, show(root)).toBe(200);
-    expect(root.headers['content-type'] ?? '').toMatch(/^application\/json/);
-    expect(Object.keys(root.body).sort(), show(root)).toEqual(['docs', 'service']);
-
+  test('robots.txt answers as today', async ({ request }) => {
+    // spec R15 ((spec 11 review 2026-11-01, X20) only robots.txt is kept)
     const robots = await send(request, edgeRoot, 'GET', '/robots.txt');
     expect(robots.status, show(robots)).toBe(200);
     expect(robots.headers['content-type'] ?? '').toMatch(/^text\/plain/);
     expect(robots.text).toBe('User-agent: *\nDisallow: /');
+  });
+
+  test('/ is the shell, or 503 without one', async ({ request }) => {
+    // spec R15, C22 ((spec 11 review 2026-11-01, X20) `/` is the shell's workspace chooser; the
+    // kn-shell upstream is optional, and without KN_SHELL_URL its routes answer 503)
+    const root = await send(request, edgeRoot, 'GET', '/');
+    if (root.status === 503) {
+      expectEdgeError(root, 503, 'SERVICE_UNAVAILABLE');
+    } else {
+      expect(root.status, show(root)).toBe(200);
+      expect(root.headers['content-type'] ?? '').toMatch(/^text\/html/);
+    }
+    // Never today's JSON root document.
+    expect(Object.keys(root.body), show(root)).not.toEqual(expect.arrayContaining(['service', 'docs']));
   });
 
   test('only health and info are public under /actuator', async ({ request }) => {

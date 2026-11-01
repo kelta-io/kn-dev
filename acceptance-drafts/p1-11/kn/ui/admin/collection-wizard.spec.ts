@@ -2,7 +2,8 @@
  * Kelta Next suite for kn-acceptance `kn/ui/admin/` (spec 11 R18, C9). Ports gate cases 17–22
  * of kn-acceptance `ui/tests/admin/collections/collection-wizard.spec.ts` with the same titles.
  * Differences (spec C9): three steps (Basics, Fields, Review; no Authorization step), the
- * current step is read from `aria-current="step"`, and Create sends one `_define` call.
+ * current step is read from `aria-current="step"`, and Create sends one `_define` call, with
+ * (review 2026-11-01, finding 20) the display field chosen on Review.
  * Status: not yet run. Environment: see ../../../support.ts.
  */
 import { SLUG, expect, requireSlices, test, uniqueName } from '../../../support';
@@ -129,7 +130,38 @@ test.describe('Collection Wizard', () => {
     // Back on the basics step, with the name's error under the name and the field's in its row.
     expect(await wizard.currentStep()).toBe(1);
     await expect(page.getByText('Name is taken')).toBeVisible();
+    // (review 2026-11-01, finding 16) A server error never disables Next.
+    await expect(wizard.nextButton).toBeEnabled();
     await wizard.nextButton.click();
     await expect(page.getByTestId('wizard-field-row-0')).toContainText('Field name is reserved');
+  });
+
+  test('the display field is sent in _define', async ({ page, data }) => {
+    // (review 2026-11-01, finding 20) Review offers the text fields; the first one is the default.
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    const name = uniqueName('display');
+    await wizard.fillBasics({ displayName: `Display ${name}`, name });
+    await wizard.nextButton.click();
+    await wizard.addField({ name: 'amount', displayName: 'Amount', type: 'DOUBLE' });
+    await wizard.addField({ name: 'label', displayName: 'Label', type: 'STRING' });
+    await wizard.addField({ name: 'title', displayName: 'Title', type: 'STRING' });
+    await wizard.nextButton.click();
+
+    await expect(wizard.displayFieldSelect).toHaveValue('label');
+    const options = await wizard.displayFieldSelect.locator('option').evaluateAll((items) =>
+      items.map((item) => (item as HTMLOptionElement).value),
+    );
+    expect(options.sort()).toEqual(['label', 'title']);
+    await wizard.displayFieldSelect.selectOption('title');
+
+    const defined = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/api/collections/_define'),
+    );
+    await wizard.createButton.click();
+    const body = (await defined).postDataJSON() as { data: { attributes: { displayField?: unknown } } };
+    expect(body.data.attributes.displayField).toBe('title');
+    await expect(page.getByTestId('collection-detail-page')).toBeVisible();
+    await data.track(name);
   });
 });

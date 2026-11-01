@@ -51,8 +51,8 @@ and config plans run in kn-identity CI on the test stack (spec Q2), not here.
   | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION=1` | a client added to the setting; a public client without PKCE; a redirect URI with a fragment, userinfo or wildcard; only a platform admin mints for a platform admin |
   | Playwright's Chromium, no `AUTH_BASE_URL` | "a real browser signs in under the CSP"; "a real browser opens a claim link and sets a password" |
   | `TENANT_B_*` | another tenant's issuer, token and claim link |
-  | `OIDC_SPA_CLIENT_ID`, `OIDC_SPA_REDIRECT_URI` | the SPA's ID token |
-  | `CORS_ALLOWED_ORIGIN` | CORS |
+  | `OIDC_SPA_CLIENT_ID`, `OIDC_SPA_REDIRECT_URI` (and `OIDC_SPA_ORIGIN` when the callback's origin is not the listed one: the SPA is a refresh-cookie client once 09b lands, spec 11 review 2026-11-01) | the SPA's ID token |
+  | `CORS_ALLOWED_ORIGIN` | CORS; (spec 11 review 2026-11-01) `the mint answers CORS without credentials` |
   | `DIRECT_LOGIN` (`1` or `0`) | direct login |
   | `OIDC_LOGIN_NAME` | sign-in by username |
 

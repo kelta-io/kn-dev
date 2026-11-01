@@ -155,9 +155,10 @@ Routes are data. Each package declares its own routes; no list of routes exists 
 
 | Owner | Declared in | Phase 1 routes |
 |---|---|---|
-| kn-edge | `kn-protocol/packages/system-modules/kn-edge.routes.json` | `GET`/`HEAD` `/` (handler `root`), `/robots.txt` (handler `robots`), `/internal/**` (handler `not-found`); (review 2026-11-01, finding 6) `/actuator/**` (handler `not-found`); (finding 20) `/api/**` (handler `not-found`) |
+| kn-edge | `kn-protocol/packages/system-modules/kn-edge.routes.json` | `/robots.txt` (handler `robots`), `/internal/**` (handler `not-found`); (review 2026-11-01, finding 6) `/actuator/**` (handler `not-found`); (finding 20) `/api/**` (handler `not-found`). (spec 11 review 2026-11-01, X20; was also `GET`/`HEAD` `/` (handler `root`)) `/` is the shell's. |
 | kn-core | the `routes` section of core's package | `/{slug}/api/**` → `kn-core`, `auth` `required`, permission `API_ACCESS`; `/{slug}/api/admin/**` the same plus tag `admin`; the anonymous tenant view `GET /{slug}/api/tenants` and `GET /{slug}/api/tenants/*` with `auth` `optional` and permission `API_ACCESS`, which applies when a credential is sent (spec 06 R7, R8) |
-| kn-identity | `kn-protocol/packages/system-modules/kn-identity.routes.json` | base `issuer`: `/{slug}/**` → `kn-identity`, `auth` `public`, `forwardCredentials` true, CORS `upstream`, profile `identity`; `POST /{slug}/claim-links` → `kn-identity`, `auth` `required`, no permission (spec 09a Topology 4) |
+| kn-identity | `kn-protocol/packages/system-modules/kn-identity.routes.json` | base `issuer`: `/{slug}/**` → `kn-identity`, `auth` `public`, `forwardCredentials` true, CORS `upstream`, profile `identity`; `POST /{slug}/claim-links` → `kn-identity`, `auth` `required`, no permission (spec 09a Topology 4); (spec 11 review 2026-11-01, X20) the mint route also lists `OPTIONS` and has CORS `upstream`, so the shell can call it from the app origin (CORS → Preflights on `upstream` routes) |
+| kn-shell | (spec 11 review 2026-11-01, X20) `kn-protocol/packages/system-modules/kn-shell.routes.json` (spec 11 Serving) | base `root`, `GET`/`HEAD`, `auth` `public`, profile `shell`, target `kn-shell`: `shell.root` `/` (tenantless), `shell.assets` `/ui/shell/**` (tenantless), `shell.pages` `/{slug}/**` |
 | modules | module manifests (Phase 3) | — |
 
 (review 2026-11-01, finding 6) Spec 01's health and info routes are built into kn-edge, ahead
@@ -187,7 +188,7 @@ The JSON Schema is `kn-protocol/schemas/internal/edge-route.v1.json` (§7).
 | `tenant` | boolean | `true`: the first segment after the base is the slug. |
 | `path` | string | The pattern after the base and the slug. Segments are literals or `*` (one segment); a final `**` matches any rest, none included. `/` alone matches only the empty rest. |
 | `methods` | array of methods, or absent | Absent: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`. |
-| `target` | `{service}` or `{handler}` | `service`: an upstream name; (review 2026-11-01, finding 9) an enum of the schema (Phase 1: `kn-core`, `kn-identity`; the module host widens it in Phase 3). `handler`: an edge-local handler, also an enum (`root`, `robots`, `not-found`). |
+| `target` | `{service}` or `{handler}` | `service`: an upstream name; (review 2026-11-01, finding 9) an enum of the schema (Phase 1: `kn-core`, `kn-identity`, (spec 11 review 2026-11-01, X20) `kn-shell`; the module host widens it in Phase 3). `handler`: an edge-local handler, also an enum (`robots`, `not-found`; (spec 11 review 2026-11-01) `root` is gone with `/`). |
 | `auth` | `public` \| `optional` \| `required` | Credentials. |
 | `permission` | string or absent | The system permission a principal needs (Route check). Not allowed on a `public` route. |
 | `tags` | array of strings | Inputs to the route policies (Phase 1: `admin`). |
@@ -209,6 +210,15 @@ The JSON Schema is `kn-protocol/schemas/internal/edge-route.v1.json` (§7).
    default port. (finding 27) An issuer base with an empty path must have a host that serves
    nothing else: on that host only tenantless `root` routes and kn-identity answer, so no core
    route is reachable there. kn-edge `docs/operations.md` says the same.
+
+   1a. (spec 11 review 2026-11-01, X20; spec 09a C29 and its handoff) **RFC 8414's
+   path-inserted metadata URL.** A `GET` or `HEAD` whose path is exactly
+   `/.well-known/oauth-authorization-server{issuer path}/{slug}` (on the issuer's host when the
+   issuer base has its own origin; on any host when it has a path) is handled as the appended
+   form `{issuer base}/{slug}/.well-known/oauth-authorization-server`: base `issuer`, Tenant
+   resolution, then kn-identity's `/{slug}/**` route, which receives
+   `/{slug}/.well-known/oauth-authorization-server`. Only that exact shape is rewritten; any
+   other path under `/.well-known/` follows the rules below (`404` `NOT_FOUND`).
 2. **Tenantless routes first.** If the next segment equals the first literal segment of a
    tenantless route of the base, only tenantless routes are matched.
 3. **Tenant.** Else, if the next segment matches the slug pattern, it is the slug: Tenant
@@ -255,7 +265,9 @@ refused when:
 
 - it fails the JSON Schema (an unknown `target.service` or `target.handler` included), or two
   entries share an `id`;
-- (edge only) a `target.service` has no address (Bootstrap config);
+- (edge only) a `target.service` has no address (Bootstrap config), (spec 11 review 2026-11-01, X20)
+  except `kn-shell`, whose address is optional: without one, its routes answer `503`
+  `SERVICE_UNAVAILABLE`;
 - two entries conflict (Matching 5);
 - a pattern after a slug starts with `internal` or `actuator` (a service's internal API or its
   actuator would be exposed);
@@ -679,7 +691,7 @@ it. One renderer serves the edge and core (Q11).
 | 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | Limits |
 | 431 | `REQUEST_HEADERS_TOO_LARGE` | `The request headers are larger than <n> bytes` | pipeline step 5 |
 | 502 | `UPSTREAM_UNAVAILABLE` | `The service is unavailable` | upstream refused or reset before a response; (review 2026-11-01, finding 2) a `101` on a route whose `kind` is not `ws` |
-| 503 | `SERVICE_UNAVAILABLE` | `The service is unavailable` | not ready; a key refresh, principal or PAT call failed |
+| 503 | `SERVICE_UNAVAILABLE` | `The service is unavailable` | not ready; a key refresh, principal or PAT call failed; (spec 11 review 2026-11-01, X20) a route whose target is `kn-shell` when `KN_SHELL_URL` is unset |
 | 504 | `UPSTREAM_TIMEOUT` | `The service did not answer in time` | an upstream timeout |
 
 Every `401` also carries `WWW-Authenticate: Bearer` (RFC 6750 §3), with `error="invalid_token"`
@@ -703,6 +715,13 @@ platform setting `edge.response-headers` (rule 1), validated by a schema: each h
 be a token, each value a valid field value, and `Set-Cookie`, `Content-Type`, `Content-Length`,
 `Transfer-Encoding`, `Location`, `Kn-*` and `Access-Control-*` may not appear.
 
+(spec 11 review 2026-11-01, X20; its X15) **One placeholder.** A value may contain `{issuerOrigin}`,
+any number of times; the edge replaces every occurrence with the origin (`scheme://host[:port]`) of
+its `KELTA_AUTH_ISSUER_URI` when it loads the setting, so the `shell` CSP can name the issuer origin
+without a per-install value. The schema refuses any other `{` or `}` in a value, so a typo never
+reaches a browser as a literal. In a same-origin install the placeholder becomes the app origin
+itself.
+
 Seeded profiles (the defaults):
 
 | Header | `api` | `identity` |
@@ -716,13 +735,15 @@ Seeded profiles (the defaults):
 | `Pragma` | `no-cache` | — |
 | `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | — (kn-identity sends its page CSP, spec 09a) |
 
-The `api` values are today's (`G/filter/SecurityHeadersFilter.java:40-46`) except the CSP:
-today's page CSP on a JSON API is replaced by the OWASP API policy (C13). Slice 11 adds a `shell`
-profile with the shell's CSP (`script-src 'self'` and import-map `integrity`, ROADMAP UI §5).
-(review 2026-11-01, Q2 and finding 22) These headers are not external contract: they are
-seeded defaults, a later change to them (dropping the obsolete `Pragma` or `X-Frame-Options`,
-say) is a settings change, and their test is an untagged Kelta Next case
-(`kn/edge/headers.spec.ts`).
+The `api` values are today's (`G/filter/SecurityHeadersFilter.java:40-46`) except the CSP: today's
+page CSP on a JSON API is replaced by the OWASP API policy (C13). Slice 11 adds a `shell` profile
+with the shell's CSP (`script-src 'self'` and import-map `integrity`, ROADMAP UI §5). (spec 11
+review 2026-11-01, X20) Its values are spec 11's (Security headers and CSP): `connect-src 'self'
+{issuerOrigin}`, `form-action 'self' {issuerOrigin}`, Trusted Types, `Referrer-Policy: no-referrer`,
+`Cross-Origin-Opener-Policy: same-origin`; slice 11's build adds it to the seed. (review 2026-11-01,
+Q2 and finding 22) These headers are not external contract: they are seeded defaults, a later change
+to them (dropping the obsolete `Pragma` or `X-Frame-Options`, say) is a settings change, and their
+test is an untagged Kelta Next case (`kn/edge/headers.spec.ts`).
 
 ### CORS
 
@@ -760,11 +781,20 @@ For routes with `cors` `edge` (every core route):
 Routes with `cors` `upstream` (kn-identity's) pass `OPTIONS` and `Origin` to the upstream and add
 no CORS header. kn-identity answers CORS from `identity.cors.allowed-origins` (spec 09a R24).
 
+(spec 11 review 2026-11-01, X20) **Preflights on `upstream` routes.** A CORS preflight (`OPTIONS`
+with `Origin` and `Access-Control-Request-Method`) on a `cors` `upstream` route skips the
+credential, principal and route-check steps, even on an `auth` `required` route (the mint route),
+and is forwarded: a preflight never carries a credential. The upstream answers it. Any other
+`OPTIONS` on such a route runs every step.
+
 ### Root endpoints
 
-`GET`/`HEAD` `/` answers `200` `application/json` `{"service": <edge.root.service-name>, "docs":
-<edge.root.docs-url>}`; `/robots.txt` answers `200` `text/plain` `User-agent: *\nDisallow: /`
-(`G/config/RootEndpointsFilter.java:34-66`). They are kn-edge's registry routes (C22).
+`/robots.txt` answers `200` `text/plain` `User-agent: *\nDisallow: /`
+(`G/config/RootEndpointsFilter.java:34-66`). It is a kn-edge registry route (C22). (spec 11 review
+2026-11-01, X20; replaces "`GET`/`HEAD` `/` answers `200` `application/json` `{"service", "docs"}`")
+`GET`/`HEAD` `/` is the shell's route `shell.root` (spec 11 Q2: the workspace chooser); without
+`KN_SHELL_URL` it answers `503` like every shell route. The settings `edge.root.service-name` and
+`edge.root.docs-url` are dropped.
 
 ## Limits and upstream timeouts (rule 8)
 
@@ -867,7 +897,8 @@ any listener serves, so readiness can never count tasks that have not registered
 1. the settings `edge.*` (kn-settings, spec 04);
 2. the NATS connection and the config dispatcher's consumers (spec 05);
 3. the tenant registry;
-4. the route table: fetched, compiled, valid, every upstream addressed;
+4. the route table: fetched, compiled, valid, every upstream addressed ((spec 11 review
+   2026-11-01, X20) `kn-shell` is optional);
 5. the JWKS cache: at least one usable key;
 6. the revocation view: (review 2026-11-01, finding 26) the bucket `KN_REVOCATIONS` exists (this
    slice declares it, `kn migrate` provisions it), and the view is replayed up to the bucket's
@@ -943,8 +974,8 @@ adapter.
 | `edge.trusted-proxies` | array of CIDRs, protected | `[]` | P | 04 |
 | `edge.proxy-protocol.trusted-senders` | array of CIDRs, protected | `[]` | P | new |
 | `edge.proxy-protocol.header-timeout-ms` | integer 100–30000 | 3000 | P | new |
-| `edge.root.service-name` | string | `kelta-api` | P | 04 |
-| `edge.root.docs-url` | URL | spec 04's | P | 04 |
+| ~~`edge.root.service-name`~~ | (spec 11 review 2026-11-01, X20) dropped: `/` is the shell's | — | — | 04 (drop) |
+| ~~`edge.root.docs-url`~~ | (spec 11 review 2026-11-01, X20) dropped | — | — | 04 (drop) |
 | `edge.principal-cache.ttl-seconds` | integer 1–3600 | 300 | P | 06 (spec 04 names it `edge.identity-cache.ttl-seconds`, X4) |
 | `edge.principal-cache.max-entries` | (review 2026-11-01, finding 18) integer 1000–10000000 | 100000 | P | new |
 | `edge.principal-cache.negative-ttl-seconds` | (finding 18) integer 1–3600 | 30 | P | new |
@@ -1004,15 +1035,17 @@ setting (X13), so the edge's `413` is the one clients see.
 | `KN_CORE_URL` | yes in split | core's address: its routes and its internal API (spec 04) |
 | `KN_IDENTITY_URL` | yes in split | kn-identity's public listener |
 | `KN_IDENTITY_INTERNAL_URL` | yes in split | kn-identity's internal listener (`GET /internal/jwks`; (review 2026-11-01, X8) spec 09a's `KN_IDENTITY_INTERNAL_PORT`) |
+| `KN_SHELL_URL` | (spec 11 review 2026-11-01, X20) no, in both topologies | the shell's static server (spec 11). The shell never runs in the `kn` process, so `kn serve` reads it too. Unset: the routes that target `kn-shell` answer `503` `SERVICE_UNAVAILABLE` and the edge is ready without it, so an API-only stack runs without the shell. |
 | `KELTA_AUTH_ISSUER_URI` | yes | the issuer base, same value and rules as kn-identity's (spec 09a) |
 | `KN_INTERNAL_TOKEN` | yes | the internal secret (spec 04 Q6). Secret. |
 | `NATS_URL`, `NATS_CREDS_FILE` | as spec 05 | — |
 
-In `kn serve` (all-in-one), `main()` hands the in-process services' loopback addresses to the
-edge (spec 01 Q10), and `KN_CORE_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` are not
-read. The upstream names of the route registry (`kn-core`, `kn-identity`) map to these addresses
-in `main()`; (review 2026-11-01, finding 9) a route naming any other service fails the schema's
-enum, and a listed name without an address keeps the edge not ready (Validation).
+In `kn serve` (all-in-one), `main()` hands the in-process services' loopback addresses to the edge
+(spec 01 Q10), and `KN_CORE_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` are not read. The
+upstream names of the route registry (`kn-core`, `kn-identity`) map to these addresses in `main()`;
+(review 2026-11-01, finding 9) a route naming any other service fails the schema's enum, and a
+listed name without an address keeps the edge not ready (Validation). (spec 11 review 2026-11-01,
+X20) `kn-shell` maps to `KN_SHELL_URL` in both topologies and is the one optional upstream.
 
 ## Internal calls
 
@@ -1107,10 +1140,14 @@ the KV watch on `KN_REVOCATIONS`.
   - An unknown or suspended slug answers `404` `TENANT_NOT_FOUND`, never `401`.
   - A `503` from the edge means retry, not sign in again.
   - `X-Request-Id` and `ETag` are readable cross-origin; `If-Match` may be sent.
-  - The shell's own origin goes into `edge.cors.allowed-origin-patterns`.
-  - Serving the shell: if the edge serves it, slice 11 declares its route(s) as data with a
-    `shell` response-header profile; the strict CSP (`script-src 'self'`, import-map
-    `integrity`) is that profile's value.
+  - (spec 11 review 2026-11-01, its X3; replaces "The shell's own origin goes into
+    `edge.cors.allowed-origin-patterns`") Not needed: the shell calls the API on its own
+    origin, so `edge.cors.allowed-origin-patterns` stays `[]`. With the issuer on its own
+    origin, the app origin goes into `identity.cors.allowed-origins` (spec 09a).
+  - Serving the shell: (spec 11 review 2026-11-01, X20) the edge serves it. Slice 11 declares
+    `kn-shell.routes.json` (Sources) with the `shell` response-header profile, whose values may
+    use `{issuerOrigin}` (Security headers); the upstream `kn-shell` is optional
+    (`KN_SHELL_URL`); `GET /` is the shell's.
 - **Phase 2:** rate limits, IP allowlist, realtime (the first `ws` route: M2), guest access and
   tenant-compiled Cedar sets plug into pipeline steps 4, 10 and 12.
 
@@ -1132,7 +1169,7 @@ the KV watch on `KN_REVOCATIONS`.
 | R12 | API responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cache-Control: no-store`, `Pragma: no-cache`. (review 2026-11-01, Q2 and finding 22) Kept as seeded defaults, not as external contract; today's gateway sends them on proxied responses, not on the errors it short-circuits. | `G/filter/SecurityHeadersFilter.java:40-46` |
 | R13 | CORS: a list of origin patterns, today's methods and allowed headers, `ETag` and the rate-limit headers exposed, max age 3600 s; a disallowed origin answers `403`; error responses carry CORS headers. (review 2026-11-01, finding 16) Not kept: "credentials allowed" (C14). | `G/config/SecurityConfig.java:47-97` |
 | R14 | A CORS preflight is answered without a credential. | `G/auth/JwtAuthenticationFilter.java:99-103`; `G/config/SecurityConfig.java:128` |
-| R15 | `GET /` answers `{"service","docs"}` JSON; `GET /robots.txt` answers `User-agent: *` / `Disallow: /`. | `G/config/RootEndpointsFilter.java:34-66`; `GY:89-91` |
+| R15 | `GET /` answers `{"service","docs"}` JSON; `GET /robots.txt` answers `User-agent: *` / `Disallow: /`. (spec 11 review 2026-11-01, X20) Only `robots.txt` is kept: `GET /` is the shell's workspace chooser (spec 11 Q2), or `503` without a shell. | `G/config/RootEndpointsFilter.java:34-66`; `GY:89-91` |
 | R16 | A request body over 10 MiB answers `413`. | `GY:46-48` |
 | R17 | Upstream connect timeout 5 s, response timeout 120 s, idle pooled connections closed after 30 s, up to 2000 pooled connections. | `GY:50-56` |
 | R18 | Health and info are public on the edge; other actuator paths are not. (review 2026-11-01, finding 6) Liveness answers whatever the route table, readiness or core's state. | `G/config/SecurityConfig.java:130-131`; spec 01 R1, R7, R9 |
@@ -1167,7 +1204,7 @@ the KV watch on `KN_REVOCATIONS`.
 | C19 | **Readiness waits for every load** and never turns ready on a failed one. Today the gateway becomes ready when its route fetch failed (`G/config/RouteInitializer.java:113-133`). | yes | Spec 01 C9; agent guide pitfall. |
 | C20 | **PROXY protocol** on the public listener with an untrusted peer refused; a separate health listener. | operators | Spike i decisions 2 and 4. |
 | C21 | **Path hygiene**: dot segments answer `400` `INVALID_PATH`; `TRACE` and `CONNECT` answer `405`. (review 2026-11-01, findings 3 and 15) Also `400` `INVALID_PATH`: an encoded unreserved character, an empty segment, `;`, `\`, a control character, a target that is not origin-form. `CONNECT`'s `405` is Pingora's bare answer. | rarely: (finding 3) a client that percent-encodes letters or sends matrix parameters | Defense in depth for prefix matching, for upstreams on any stack. |
-| C22 | **Root endpoints are kn-edge routes** in the registry, configured by `edge.root.*` settings (today properties, `GY:89-91`). | no | Rule 1, rule 7. |
+| C22 | **Root endpoints are kn-edge routes** in the registry, configured by `edge.root.*` settings (today properties, `GY:89-91`). (spec 11 review 2026-11-01, X20) `robots.txt` stays kn-edge's; `/` becomes the shell's route and the `edge.root.*` settings are dropped. | yes: `GET /` serves the shell | Rule 1, rule 7; spec 11 Q2. |
 | C23 | **Internal paths are never routed**: `/internal/**`, `/{slug}/internal/**` and any upstream actuator answer `404`. (review 2026-11-01, finding 14) On every base, including under kn-identity's `/{slug}/**` (Matching 3a). | no | Spec 06 finding 13. |
 | C24 | **The slug stays in the forwarded path**; today the gateway strips it (`G/filter/TenantSlugExtractionFilter.java:138-141`). | no (internal hop) | Spec 06 and spec 09a: services check `tid` against the URL (X2). |
 | C25 | **No pool acquire timeout.** Pingora opens a new connection when no pooled one is free; `edge.upstream.acquire-timeout-ms` is dropped. | no | The connect timeout bounds it. |
@@ -1428,6 +1465,20 @@ the KV watch on `KN_REVOCATIONS`.
 
   *Recommendation:* slice 10's build applies these items, adds the setting to Settings and the
   gauge to Observability, and lists the tests in §6.
+- **X20. Spec 11 as reviewed** (spec 11 review 2026-11-01; its X1, X2, X3, X15, X19 and X20).
+  Applied above, each marked:
+  - the upstream `kn-shell`, optional in both topologies (`KN_SHELL_URL`): without it, shell
+    routes answer `503` and the edge is still ready (Sources, Entry, Validation, startup task 4,
+    Edge errors, Bootstrap config);
+  - `GET /` moves to the shell; the `root` handler and the `edge.root.*` settings are dropped,
+    and spec 04's appendix drops their rows with X5 (Root endpoints, R15, C22);
+  - the single placeholder `{issuerOrigin}` in `edge.response-headers` values (Security
+    headers);
+  - RFC 8414's path-inserted metadata URL reaches kn-identity (Matching 1a);
+  - the claim-link mint route gets CORS `upstream` and `OPTIONS`, and a preflight on an
+    `upstream` CORS route skips the credential steps (Sources, CORS);
+  - the handoff line "the shell's own origin goes into `edge.cors.allowed-origin-patterns`" is
+    corrected (What other slices get).
 
 ## 6. Test map
 
@@ -1448,10 +1499,10 @@ unless noted; integration tests run the real Pingora server against stub upstrea
 | R9 | `authz::tests::portal_user_on_admin_route_is_403`, `::portal_user_elsewhere_allowed`; `authz::tests::policies_validate_strictly_against_the_schema`; (review 2026-11-01, finding 7) `::evaluation_error_denies`, `::entity_missing_attribute_denies`, `::request_construction_error_denies` | unit |
 | R10 | `strip::tests::every_listed_header_is_removed`, `::prefix_rules_cover_unlisted_names`, `::kn_prefix_is_always_removed`, (review 2026-11-01, finding 13) `::underscore_names_are_removed`, `::override_and_client_ip_headers_are_removed`, (finding 2) `::hop_by_hop_and_nominated_headers_are_removed`; `proxy_it::connection_nominating_an_edge_header_is_refused`; `kn/edge/caller-identity.spec.ts › forged identity headers do not change the caller` (with spec 06's `caller-identity.spec.ts`) | unit; integration; Kelta Next |
 | R11 | `client_ip::tests::untrusted_peer_ignores_xff`, `::walks_right_to_left_skipping_trusted`, `::non_literal_hop_stops_the_walk`, `::proxy_source_is_the_peer`; (review 2026-11-01, finding 5) `::forwarded_proto_believed_only_without_proxy_from_a_trusted_peer`; `proxy_it::proxy_listener_forwards_the_public_scheme`; `bootstrap::tests::proxy_required_needs_https_public_scheme`; (finding 13) `trace::tests::untrusted_traceparent_is_a_link_not_a_parent` | unit; integration |
-| R12 | (review 2026-11-01, Q2 and finding 22: moved, untagged) `kn/edge/headers.spec.ts › API responses carry the baseline security headers`, `› edge errors carry the api profile`, `› the api CSP is the API policy`, `› identity routes keep their own CSP and Referrer-Policy`; `headers::tests::profile_replaces_upstream_value`, `::unlisted_header_passes_through`, `::forbidden_header_names_are_refused_by_schema` | Kelta Next; unit |
+| R12 | (review 2026-11-01, Q2 and finding 22: moved, untagged) `kn/edge/headers.spec.ts › API responses carry the baseline security headers`, `› edge errors carry the api profile`, `› the api CSP is the API policy`, `› identity routes keep their own CSP and Referrer-Policy`; `headers::tests::profile_replaces_upstream_value`, `::unlisted_header_passes_through`, `::forbidden_header_names_are_refused_by_schema`; (spec 11 review 2026-11-01, X20) `::issuer_origin_placeholder_is_filled_from_the_issuer_uri`, `::other_braces_are_refused_by_schema`; spec 11's `shell/security.spec.ts › the shell carries the shell profile` | Kelta Next; unit |
 | R13 | `kn/edge/cors.spec.ts › an allowed origin gets the origin and exposed headers, no credentials header`, `› a disallowed origin is 403`, (review 2026-11-01, findings 16 and 31) `› Origin null is 403`, `› errors carry CORS headers`, `› X-Request-Id and ETag are exposed`; `cors::tests::pattern_matches_whole_origin`, `::lone_star_is_refused_by_schema`, (finding 16) `::partial_wildcards_are_refused_by_schema`, `::null_origin_is_refused`, `::no_allow_credentials_header`, `::seeded_allowed_headers_omit_tenant_and_correlation_headers`, `::same_origin_is_not_checked`, (finding 5) `::same_origin_uses_the_public_scheme`, `::tenant_value_replaces_platform_value` | Kelta Next; unit |
 | R14 | `kn/edge/cors.spec.ts › a preflight needs no credential`; (review 2026-11-01, finding 31) `proxy_it::preflight_is_not_forwarded` (a black-box client cannot observe it) | Kelta Next; integration |
-| R15 | `kn/edge/routing.spec.ts › root and robots.txt answer as today` | Kelta Next |
+| R15 | (spec 11 review 2026-11-01, X20; was `› root and robots.txt answer as today`) `kn/edge/routing.spec.ts › robots.txt answers as today`, `› / is the shell, or 503 without one`; `registry::tests::shell_routes_without_an_address_answer_503`, `startup::tests::ready_without_kn_shell_url` | Kelta Next; unit |
 | R16 | `kn/edge/limits.spec.ts › a body over the limit is 413 with the envelope`, `› a chunked body over the limit is 413`, `› headers over the limit are 431`; `limits::tests::route_override_wins`, `::tenant_value_applies`; (review 2026-11-01, findings 1 and 31) `proxy_it::over_limit_chunked_body_closes_both_connections`; (finding 17) `settings::tests::max_body_bytes_is_protected` | Kelta Next; unit; integration |
 | R17 | `proxy_it::connect_timeout_is_504`, `::read_timeout_is_504`, `::write_timeout_is_504`, `::refused_connection_is_502`, `::route_timeout_overrides_default`, `::sse_streams_without_buffering`, `::idempotent_retry_on_stale_pooled_connection`, `::post_is_never_retried`; (review 2026-11-01, finding 4) `::slow_header_is_closed_at_the_deadline`, `::stalled_reader_releases_the_upstream`, `::trickled_body_is_closed`, `::head_over_64_kib_is_refused_before_buffering` | kn-edge integration |
 | R18 | spec 01's `health.spec.ts` against the edge; `kn/edge/routing.spec.ts › only health and info are public under /actuator`; (review 2026-11-01, finding 6) `health::tests::health_answers_before_the_route_table_loads`, `::health_answers_on_every_listener`; `kn/platform/edge-lifecycle.sh › readiness stays 503 while core is down at start` (liveness `200` on the public listener meanwhile) | `kn-acceptance` `platform/`; Kelta Next; unit |
@@ -1483,9 +1534,9 @@ unless noted; integration tests run the real Pingora server against stub upstrea
 | C21 | `kn/edge/routing.spec.ts › a dot segment is 400 INVALID_PATH`, `› TRACE is 405`; see R21 | Kelta Next |
 | C22 | see R15 | — |
 | C23 | spec 06's `caller-identity.spec.ts › the edge never routes the internal API`; `kn/edge/routing.spec.ts › a service's actuator is not reachable under the slug`, (review 2026-11-01, finding 14) `› internal and actuator under the issuer are 404`; `routing::tests::internal_after_slug_is_404_on_the_issuer_base` | Kelta Next; unit |
-| C24 | `proxy_it::slug_stays_in_the_forwarded_path`, `::issuer_path_is_removed_for_identity` | integration |
+| C24 | `proxy_it::slug_stays_in_the_forwarded_path`, `::issuer_path_is_removed_for_identity`; (spec 11 review 2026-11-01, X20) `routing::tests::rfc8414_path_inserted_metadata_reaches_identity`, `::other_well_known_paths_are_404` | integration; unit |
 | C25 | — (a dropped setting) | — |
-| C26 | `kn/edge/cors.spec.ts › identity routes get kn-identity's CORS, not the edge's` | Kelta Next |
+| C26 | `kn/edge/cors.spec.ts › identity routes get kn-identity's CORS, not the edge's`; (spec 11 review 2026-11-01, X20) `proxy_it::preflight_on_an_upstream_cors_route_skips_credentials`, `::other_options_on_a_required_route_needs_a_credential` | Kelta Next; integration |
 | C27 | `audit::tests::no_body_attribute_on_spans` | unit |
 | C28 | (review 2026-11-01, finding 1) `proxy_it::smuggling_corpus` (raw sockets: CL.TE, TE.CL, TE.TE obfuscations, duplicate `Content-Length`, HTTP/1.0 with `Transfer-Encoding`; a raw upstream recorder sees at most one request per case; every CI run, required before any Pingora bump merges), `::h2c_is_not_spoken`, `framing::tests::*`; (finding 2) `proxy_it::upgrade_on_http_route_is_not_forwarded`, `::upstream_101_on_http_route_is_502`; (finding 4) see R17 | integration; unit |
 | C29 | (review 2026-11-01, finding 12) see R5 (`jwt::tests::aud_must_name_the_tenant_api`) | unit |
@@ -1518,7 +1569,10 @@ unless noted; integration tests run the real Pingora server against stub upstrea
   finding 29) the source of the core package's `routePolicies` section).
 - `kn-protocol/packages/system-modules/kn-edge.routes.json`, `kn-identity.routes.json` (new),
   and core's package `routes` and (finding 29) `routePolicies` sections; the package schema
-  gains both.
+  gains both. (spec 11 review 2026-11-01, X20) `kn-edge.routes.json` without `/`; the mint route in
+  `kn-identity.routes.json` with `OPTIONS` and CORS `upstream`; `kn-shell.routes.json` is spec
+  11's; `edge-route.v1.json`'s `target.service` enum gains `kn-shell` and `target.handler` loses
+  `root`; the `edge.response-headers` schema allows the one placeholder `{issuerOrigin}`.
 - `kn-protocol/packages/system-modules/kn-edge.settings.json` (spec 04 Q5): the Settings table.
 - The NATS subjects `kn.config.edge-routes.changed` and (review 2026-11-01, finding 29)
   `kn.config.edge-route-policies.changed` (platform events, spec 05 C27), and the KV bucket
@@ -1565,4 +1619,6 @@ unless noted; integration tests run the real Pingora server against stub upstrea
   their owners. Spec 09a's items (X3, X8, X14–X16) are applied in the review PR, marked
   "(spec 10 review 2026-11-01)".
 - (review 2026-11-01, Q1) `ROADMAP.md` Phase 1 gate: the PAT row moves to Phase 2. Craig edits
-  it.
+  it. (spec 11 review 2026-11-01, its X21) Applied under Craig's delegation in spec 11's review PR.
+- (spec 11 review 2026-11-01, X20) kn-edge `docs/routes.md` and `docs/operations.md`: the optional
+  `kn-shell` upstream, the `{issuerOrigin}` placeholder, Matching 1a.

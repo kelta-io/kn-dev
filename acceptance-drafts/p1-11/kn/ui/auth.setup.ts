@@ -3,8 +3,9 @@
  * Status: not yet run. Environment: see ../../support.ts.
  *
  * Signs in through kn-identity's form once per run, the way a person does, and saves the
- * browser state for the suites. There is no direct-login token injection and no test writes
- * the shell's session format.
+ * browser state for the suites: the shell's session in localStorage and, from 09b, the
+ * HttpOnly refresh cookie on the issuer (review 2026-11-01, finding 2). There is no
+ * direct-login token injection, and the setup writes nothing of the shell's session format.
  */
 import { test as setup } from '@playwright/test';
 import { ADMIN, MEMBER, SIGNED_OUT, STORAGE, signInThroughForm } from '../../support';

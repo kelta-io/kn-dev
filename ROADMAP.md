@@ -817,8 +817,9 @@ login, auth code + PKCE, refresh rotation, direct-login flag), edge (Pingora; sl
 **all-in-one and split topologies from day one**, shell with the **runtime router
 fed by seeded `ui-routes`** (read-only yet) + catalog v0 (primitives, RecordList/Detail/Form) +
 core screens for setup hub, collections and records.
-- Gate: the `@contract` rows for record CRUD, tenant resolution, `/me`, OIDC + PKCE + refresh,
-  and PAT; the Phase 1 slice tests (sign-in, collections, fields, records, RLS, outbox).
+- Gate: the `@contract` rows for record CRUD, tenant resolution, `/me` and OIDC + PKCE +
+  refresh; the Phase 1 slice tests (sign-in, collections, fields, records, RLS, outbox). PAT
+  auth and its `@contract` rows moved to Phase 2 (spec p1/10 Q1, decided 2026-11-01).
 
 **Phase 2 — Core breadth**: all field types, formula/rollup/auto-number, picklists, record types,
 validation rules, unique constraints, includes, layouts + tree, list views + saved views,
@@ -834,9 +835,10 @@ descriptors, package round trip, translatable labels, impact analysis), catalogs
 types, permissions, profile templates, quotas + tiers, providers, message templates, audit
 events, error messages; data classification; permission simulator; data dictionary; tenant
 templates; every edge/identity knob moved to settings.
-- Gate: `@contract` green, including realtime; the Phase 2 slice tests; authz rules from the
-  slice specs as Kelta Next tests (profile denies, FLS, masking, owner scope, portal vs
-  internal); `ui-runtime/`; `metadata-contract/` for every core config type.
+- Gate: `@contract` green, including realtime and the PAT rows (spec p1/10 Q1, 2026-11-01); the
+  Phase 2 slice tests; authz rules from the slice specs as Kelta Next tests (profile denies,
+  FLS, masking, owner scope, portal vs internal); `ui-runtime/`; `metadata-contract/` for every
+  core config type.
 
 **Phase 3 — Automation**: flow engine + core handlers, scripts, scheduled jobs, inbound
 webhooks, NATS triggers, Wait/resume, approvals + inbox + locking, record scripts.

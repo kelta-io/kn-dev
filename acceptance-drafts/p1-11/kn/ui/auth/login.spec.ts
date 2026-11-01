@@ -12,9 +12,12 @@ test.describe('Login Page', () => {
   requireSlices();
 
   test('displays error message on failed login', async ({ page }) => {
-    await page.goto(tenantPath('/login?error=auth_failed'));
+    // (review 2026-11-01, finding 5) `auth_failed` is no OAuth error code: the generic message.
+    // `error_description` is never shown.
+    await page.goto(tenantPath('/login?error=auth_failed&error_description=acc-p111-injected'));
 
     await expect(page.getByTestId('error-message')).toBeVisible();
+    await expect(page.getByTestId('login-page')).not.toContainText('acc-p111-injected');
     // An error never starts sign-in by itself (spec R7, loop guard).
     await expect(page.getByTestId('login-page')).toBeVisible();
     await expect(page.locator('#username')).toHaveCount(0);

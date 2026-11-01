@@ -17,9 +17,22 @@
  *
  * Environment, beyond P1.09a's (see ../p1-09a/support.ts):
  *   OIDC_SPA_CLIENT_ID, OIDC_SPA_REDIRECT_URI
- *                      the platform SPA client (the client with refresh tokens) and a callback it
- *                      accepts for the OIDC_ISSUER tenant. Every refresh and end-session case
- *                      needs them, the @contract ones included.
+ *                      the platform SPA client and a callback it accepts for the OIDC_ISSUER
+ *                      tenant (as in P1.09a). On today's Kelta it gets its refresh token in the
+ *                      token answer's body. (spec 11 review 2026-11-01) On Kelta Next it is a
+ *                      refreshTokenCookie client (spec Refresh cookie, C19): the refresh-cookie
+ *                      cases use it there.
+ *   OIDC_REFRESH_CLIENT_ID, OIDC_REFRESH_REDIRECT_URI
+ *                      (spec 11 review 2026-11-01) optional. A public client with refresh tokens in
+ *                      the token answer's body, the `redirect-origin` post-logout rule and a
+ *                      callback for the OIDC_ISSUER tenant. Default: OIDC_SPA_*, which is such a
+ *                      client on today's Kelta. On Kelta Next set them to the test client the
+ *                      stack's setup adds to identity.clients (public, refreshTokens true,
+ *                      refreshTokenCookie false, the SPA's redirect rule, postLogoutRedirectRule
+ *                      redirect-origin). Every refresh and end-session case needs it, the
+ *                      @contract ones included.
+ *   OIDC_SPA_ORIGIN    optional. The origin the SPA's token requests send as `Origin`, listed in
+ *                      identity.cors.allowed-origins. Default: the origin of OIDC_SPA_REDIRECT_URI.
  *   OIDC_POST_LOGOUT_REDIRECT_URI
  *                      optional. A post-logout URI the SPA client accepts. Default: the origin of
  *                      OIDC_SPA_REDIRECT_URI plus "/?logged_out=true" (today's UI shape,
@@ -72,6 +85,7 @@ import {
   type ApiResult,
   type AuthorizeResult,
   type CodeFlow,
+  type Cookie,
   type Credentials,
   type Fetched,
   type Page,
@@ -93,12 +107,34 @@ export interface OidcClient {
   readonly redirectUri: string;
 }
 
-/** The platform SPA client: refresh tokens on, post-logout rule `redirect-origin` (spec Clients). */
-export const spa: OidcClient | null = (() => {
-  const clientId = optional('OIDC_SPA_CLIENT_ID');
-  const redirectUri = optional('OIDC_SPA_REDIRECT_URI');
+function clientFrom(idVariable: string, redirectVariable: string): OidcClient | null {
+  const clientId = optional(idVariable);
+  const redirectUri = optional(redirectVariable);
   return clientId === null || redirectUri === null ? null : { clientId, redirectUri };
-})();
+}
+
+/**
+ * The client the refresh and end-session cases use: refresh tokens in the body, post-logout rule
+ * `redirect-origin` (spec Clients). OIDC_REFRESH_*, else OIDC_SPA_* (today's platform SPA).
+ * (spec 11 review 2026-11-01) On Kelta Next the platform SPA is a cookie client, so OIDC_REFRESH_*
+ * name a test client there.
+ */
+export const spa: OidcClient | null =
+  clientFrom('OIDC_REFRESH_CLIENT_ID', 'OIDC_REFRESH_REDIRECT_URI') ?? clientFrom('OIDC_SPA_CLIENT_ID', 'OIDC_SPA_REDIRECT_URI');
+
+/**
+ * (spec 11 review 2026-11-01) The platform SPA (OIDC_SPA_*). On Kelta Next its refresh token is the
+ * refresh cookie (spec Refresh cookie, C19).
+ */
+export const cookieClient: OidcClient | null = clientFrom('OIDC_SPA_CLIENT_ID', 'OIDC_SPA_REDIRECT_URI');
+
+/** The `Origin` the SPA's requests send: OIDC_SPA_ORIGIN, else its callback's origin. */
+export function cookieOrigin(client: OidcClient): string {
+  return optional('OIDC_SPA_ORIGIN') ?? new URL(client.redirectUri).origin;
+}
+
+/** An origin no install lists (RFC 2606 reserved name). */
+export const UNLISTED_ORIGIN = 'https://unlisted-origin.invalid';
 
 /** OIDC_CLIENT_ID: the CLI client on both stacks (no refresh tokens, no post-logout rule). */
 export function cli(): OidcClient {
@@ -129,7 +165,8 @@ export function foreignPostLogoutUri(): string {
 
 /** Skip reasons of this folder, worded like P1.09a's WAITS. */
 export const WAITS_09B = {
-  spa: 'needs OIDC_SPA_CLIENT_ID and OIDC_SPA_REDIRECT_URI: the platform SPA client (refresh tokens)',
+  spa: 'needs OIDC_REFRESH_CLIENT_ID and OIDC_REFRESH_REDIRECT_URI (or OIDC_SPA_* on today\'s Kelta): a public client with refresh tokens in the body',
+  cookie: 'needs OIDC_SPA_CLIENT_ID and OIDC_SPA_REDIRECT_URI: the platform SPA (refresh cookie)',
   edge: "needs API_BASE_URL and slice 10: the edge's revocation view",
   forced: 'needs FORCED_ISSUER, FORCED_USERNAME, FORCED_PASSWORD and FORCED_REDIRECT_URI (kn/platform/identity-sessions.sh)',
   forcedLockout:
@@ -222,6 +259,93 @@ export function expectInvalidGrant(answer: Fetched): void {
   expect(oauthError(answer), answer.text.slice(0, 300)).toBe('invalid_grant');
 }
 
+// ---------------------------------------------------------------------------------------------
+// The refresh cookie (spec 11 review 2026-11-01; spec Refresh cookie, C19)
+// ---------------------------------------------------------------------------------------------
+
+/** `__Secure-kn_rt` on an https issuer; `kn_rt`, without `Secure`, on an http loopback issuer. */
+export function refreshCookieName(issuer = env.issuer): string {
+  return new URL(issuer).protocol === 'https:' ? '__Secure-kn_rt' : 'kn_rt';
+}
+
+/** The `Path` of the tenant's refresh cookie: the issuer's path plus `/oauth2/`. */
+export function refreshCookiePath(issuer = env.issuer): string {
+  return `${trimBase(new URL(issuer).pathname)}/oauth2/`;
+}
+
+/** This browser's refresh cookie for its issuer, or null. */
+export async function refreshCookie(browser: Browser): Promise<Cookie | null> {
+  const name = refreshCookieName(browser.issuer);
+  return (await browser.cookies()).find((c) => c.name === name) ?? null;
+}
+
+/** True when an answer's `Set-Cookie` removes the refresh cookie (`Max-Age=0` or a past expiry). */
+export function clearsRefreshCookie(answer: { headers: Record<string, string> }, issuer = env.issuer): boolean {
+  const name = refreshCookieName(issuer);
+  return (answer.headers['set-cookie'] ?? '')
+    .split('\n')
+    .some((line) => line.startsWith(`${name}=`) && /;\s*max-age=0(?:;|$)/i.test(line));
+}
+
+/** `Origin` (when not null) and, when given, a `Cookie` header carrying a refresh token by hand. */
+function cookieHeaders(origin: string | null, cookieValue: string | null, issuer: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (origin !== null) {
+    headers.Origin = origin;
+  }
+  if (cookieValue !== null) {
+    headers.Cookie = `${refreshCookieName(issuer)}=${cookieValue}`;
+  }
+  return headers;
+}
+
+/**
+ * Signs in with the cookie client in this browser and redeems the code from `origin` with the
+ * browser's own cookie jar, which keeps the refresh cookie. Returns the answer unchecked.
+ */
+export async function cookieSignIn(browser: Browser, client: OidcClient, origin: string | null): Promise<{ flow: CodeFlow; answer: Fetched }> {
+  const flow = await codeFlow(browser, { clientId: client.clientId, redirectUri: client.redirectUri });
+  return { flow, answer: await cookieRedeem(browser, flow, origin) };
+}
+
+/** Redeems a code of the cookie client from `origin` (none when null), in this browser. */
+export async function cookieRedeem(browser: Browser, flow: CodeFlow, origin: string | null): Promise<Fetched> {
+  const form = {
+    grant_type: 'authorization_code',
+    code: flow.code,
+    redirect_uri: flow.params.redirectUri,
+    client_id: flow.params.clientId,
+    code_verifier: flow.verifier,
+  };
+  return tokenRequest(browser.request, form, browser.issuer, cookieHeaders(origin, null, browser.issuer));
+}
+
+/**
+ * `grant_type=refresh_token` for the cookie client from `origin`. The browser's jar sends its
+ * cookie; `cookieValue` sends one by hand instead (use a fresh browser for that). `extra` adds
+ * form fields.
+ */
+export async function cookieRefresh(
+  browser: Browser,
+  client: OidcClient,
+  origin: string | null,
+  extra: Record<string, string> = {},
+  cookieValue: string | null = null,
+): Promise<Fetched> {
+  const form = { grant_type: 'refresh_token', client_id: client.clientId, ...extra };
+  return tokenRequest(browser.request, form, browser.issuer, cookieHeaders(origin, cookieValue, browser.issuer));
+}
+
+/** `POST <revocation_endpoint>` for the cookie client from `origin`, in this browser. */
+export async function cookieRevoke(
+  browser: Browser,
+  client: OidcClient,
+  origin: string | null,
+  extra: Record<string, string> = {},
+): Promise<Fetched> {
+  return revoke(browser.request, { client_id: client.clientId, ...extra }, browser.issuer, cookieHeaders(origin, null, browser.issuer));
+}
+
 /**
  * (review 2026-11-01, finding 1) A code from this browser's session, not redeemed: the code an
  * attacker with a copy of the session cookie keeps in hand. Fails the test when SSO gives none.
@@ -298,13 +422,18 @@ export function goesTo(location: string | null, target: string): boolean {
 }
 
 /** `POST <revocation_endpoint>` with a form (RFC 7009). */
-export async function revoke(request: APIRequestContext, form: Record<string, string>, issuer = env.issuer): Promise<Fetched> {
+export async function revoke(
+  request: APIRequestContext,
+  form: Record<string, string>,
+  issuer = env.issuer,
+  headers: Record<string, string> = {},
+): Promise<Fetched> {
   const { document } = await getDiscovery(request, issuer);
   expect(typeof document.revocation_endpoint, 'discovery has revocation_endpoint').toBe('string');
   return toFetched(
     await request.post(reach(String(document.revocation_endpoint), issuer), {
       form,
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...headers },
       failOnStatusCode: false,
       maxRedirects: 0,
     }),

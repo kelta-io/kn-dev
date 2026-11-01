@@ -50,6 +50,9 @@
  *                      for tenant B. The cross-tenant cases skip without them.
  *   OIDC_SPA_CLIENT_ID, OIDC_SPA_REDIRECT_URI
  *                      the platform SPA client and a callback it accepts (R17).
+ *   OIDC_SPA_ORIGIN    optional. The `Origin` the SPA's token requests send, listed in
+ *                      identity.cors.allowed-origins (spec 11 review 2026-11-01: a refresh-cookie
+ *                      client once 09b lands). Default: the origin of OIDC_SPA_REDIRECT_URI.
  *   CORS_ALLOWED_ORIGIN
  *                      one origin of identity.cors.allowed-origins (R24).
  *   DIRECT_LOGIN       "1" when the stack has direct login on: KN_IDENTITY_DIRECT_LOGIN_ALLOWED
@@ -611,12 +614,16 @@ export async function tokenRequest(
   );
 }
 
-/** Redeems a code flow's code with its verifier; `overrides` replaces form fields. */
+/**
+ * Redeems a code flow's code with its verifier; `overrides` replaces form fields; `headers` adds
+ * request headers (an `Origin`, spec 11 review 2026-11-01).
+ */
 export async function redeem(
   request: APIRequestContext,
   flow: CodeFlow,
   overrides: Record<string, string> = {},
   issuer = env.issuer,
+  headers: Record<string, string> = {},
 ): Promise<Fetched> {
   return tokenRequest(
     request,
@@ -629,6 +636,7 @@ export async function redeem(
       ...overrides,
     },
     issuer,
+    headers,
   );
 }
 
@@ -851,13 +859,15 @@ export function issuerOf(api: ApiClient): string {
 
 /**
  * `POST I/claim-links` (spec "Claim links", mint route), through the caller's own tenant issuer
- * with its bearer token. A platform admin names another tenant with `tenantId`.
+ * with its bearer token. A platform admin names another tenant with `tenantId`. `headers` adds
+ * request headers (an `Origin`, spec 11 review 2026-11-01).
  */
 export async function mintClaimLink(
   request: APIRequestContext,
   api: ApiClient,
   userId: string,
   tenantId?: string,
+  headers: Record<string, string> = {},
 ): Promise<ApiResult> {
   const attributes: Record<string, string> = { userId };
   if (tenantId !== undefined) {
@@ -870,6 +880,7 @@ export async function mintClaimLink(
       Accept: 'application/vnd.api+json',
       'Content-Type': 'application/vnd.api+json',
       ...(api.token === null ? {} : { Authorization: `Bearer ${api.token}` }),
+      ...headers,
     },
     failOnStatusCode: false,
     maxRedirects: 0,

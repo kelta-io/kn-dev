@@ -1,6 +1,6 @@
 /**
  * P1.11 — shared environment, fixtures and helpers for the drafts in this folder
- * (spec: kn-dev/specs/p1/11-catalog-shell.md, draft 2026-11-01). Not a test file.
+ * (spec: kn-dev/specs/p1/11-catalog-shell.md, reviewed 2026-11-01). Not a test file.
  *
  * Status: not yet run.
  *
@@ -16,8 +16,11 @@
  *   UI_TENANT_SLUG      required. The workspace the suite signs in to.
  *   UI_USERNAME         required. A System Administrator of that workspace who signs in
  *   UI_PASSWORD         through kn-identity's form with no second factor.
- *   UI_MEMBER_USERNAME  optional. A user of the same workspace whose profile lacks VIEW_SETUP,
- *   UI_MEMBER_PASSWORD  CUSTOMIZE_APPLICATION and MANAGE_USERS (spec R4). Cases that need it skip.
+ *   UI_MEMBER_USERNAME  optional. A user of the same workspace whose profile holds API_ACCESS
+ *   UI_MEMBER_PASSWORD  but lacks VIEW_SETUP, CUSTOMIZE_APPLICATION, MANAGE_USERS, VIEW_ALL_DATA
+ *                       and MODIFY_ALL_DATA (spec R4, C24). Cases that need it skip.
+ *   UI_NO_API_USERNAME  optional. A user of the same workspace without API_ACCESS (spec 06's
+ *   UI_NO_API_PASSWORD  Minimum Access profile; spec 11 R4, boot step 6). Cases that need it skip.
  *   API_TOKEN           optional. An access token of the admin for data setup. Default: the
  *                       access token auth.setup.ts saved (see apiToken()).
  *   UI_SECURE_ORIGINS   optional. "1" when UI_BASE_URL is plain http on a host other than
@@ -57,10 +60,16 @@ export const ADMIN: Credentials = {
   password: optional('UI_PASSWORD') ?? '',
 };
 
-const memberUsername = optional('UI_MEMBER_USERNAME');
-const memberPassword = optional('UI_MEMBER_PASSWORD');
-export const MEMBER: Credentials | null =
-  memberUsername === null || memberPassword === null ? null : { username: memberUsername, password: memberPassword };
+function credentialsFrom(user: string, password: string): Credentials | null {
+  const username = optional(user);
+  const secret = optional(password);
+  return username === null || secret === null ? null : { username, password: secret };
+}
+
+export const MEMBER = credentialsFrom('UI_MEMBER_USERNAME', 'UI_MEMBER_PASSWORD');
+
+/** (review 2026-11-01, finding 10) A user without API_ACCESS: every `/api/me/*` call is 403. */
+export const NO_API_USER = credentialsFrom('UI_NO_API_USERNAME', 'UI_NO_API_PASSWORD');
 
 /** Where auth.setup.ts saves the signed-in browser state. */
 export const STORAGE = {
@@ -101,8 +110,10 @@ export function runsWhen(...slices: string[]): string {
 export const BOOT_PATH = ['03', '04', '06', '08', '09a', '10', '11'] as const;
 
 export const WAITS = {
-  member: 'needs UI_MEMBER_USERNAME and UI_MEMBER_PASSWORD: a user without VIEW_SETUP, CUSTOMIZE_APPLICATION and MANAGE_USERS',
+  member: 'needs UI_MEMBER_USERNAME and UI_MEMBER_PASSWORD: an API_ACCESS user without the setup and user permissions',
+  noApi: 'needs UI_NO_API_USERNAME and UI_NO_API_PASSWORD: a user without API_ACCESS',
   secondGroup: 'needs two setup groups; Phase 1 seeds one (spec ui-setup-categories)',
+  splitTopology: "needs the issuer on its own origin (the gate's split topology, spec 11 A3)",
 } as const;
 
 /** Skips the whole file unless the boot path and `extra` slices are built. */
@@ -166,6 +177,17 @@ export async function confirmDialog(page: Page, name: RegExp | string = /delete|
  * presses.
  */
 export async function signInThroughForm(page: Page, who: Credentials): Promise<void> {
+  await submitSignInForm(page, who);
+  await waitUntilSignedIn(page);
+}
+
+/**
+ * Opens kn-identity's form from `/<slug>/login` and submits it; does not wait for the app.
+ * (review 2026-11-01, finding 10) The no-API user lands on the boot access-denied page, which
+ * has no app chrome. The login page's own start counts as one automatic trip of this tab (spec
+ * Loop guard); a click on its button is a manual trip and counts nothing.
+ */
+export async function submitSignInForm(page: Page, who: Credentials): Promise<void> {
   if (who.username === '' || who.password === '') {
     throw new Error('UI_USERNAME and UI_PASSWORD are required (see README.md)');
   }
@@ -180,7 +202,6 @@ export async function signInThroughForm(page: Page, who: Credentials): Promise<v
   await username.fill(who.username);
   await page.locator('#password').fill(who.password);
   await page.locator('#submit').click();
-  await waitUntilSignedIn(page);
 }
 
 /** On a workspace page that is neither the login page nor the callback, with the user menu. */
@@ -191,6 +212,99 @@ export async function waitUntilSignedIn(page: Page): Promise<void> {
     { timeout: 60_000 },
   );
   await expect(page.getByTestId('user-menu-button')).toBeVisible({ timeout: 30_000 });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tenant issuer (spec 11 Sign-in; spec 09a discovery)
+// ---------------------------------------------------------------------------------------------
+
+export interface Issuer {
+  /** `{issuerBase}/{slug}`. */
+  readonly issuer: string;
+  /** (review 2026-11-01, finding 1) The issuer base's origin: the app origin, or its own. */
+  readonly origin: string;
+  readonly discovery: string;
+  readonly authorize: string;
+  readonly token: string;
+  /** Discovery's `end_session_endpoint` (spec 09b), or null before 09b. */
+  readonly endSession: string | null;
+  readonly clientId: string;
+}
+
+/** The tenant issuer and its endpoints, from config.json and discovery. */
+export async function issuerOf(request: APIRequestContext): Promise<Issuer> {
+  const config = (await (await request.get(`${UI_BASE_URL}/ui/shell/config.json`)).json()) as unknown;
+  if (!isRecord(config) || typeof config.issuerBase !== 'string' || typeof config.clientId !== 'string') {
+    throw new Error('config.json has no issuerBase or clientId');
+  }
+  const issuer = `${config.issuerBase}/${SLUG}`;
+  const discovery = `${issuer}/.well-known/openid-configuration`;
+  const metadata = (await (await request.get(discovery)).json()) as unknown;
+  if (
+    !isRecord(metadata) ||
+    typeof metadata.authorization_endpoint !== 'string' ||
+    typeof metadata.token_endpoint !== 'string'
+  ) {
+    throw new Error(`no authorization_endpoint or token_endpoint at ${issuer}`);
+  }
+  return {
+    issuer,
+    origin: new URL(config.issuerBase).origin,
+    discovery,
+    authorize: metadata.authorization_endpoint,
+    token: metadata.token_endpoint,
+    endSession: typeof metadata.end_session_endpoint === 'string' ? metadata.end_session_endpoint : null,
+    clientId: config.clientId,
+  };
+}
+
+/** Counts this page's top-level navigations to the authorization endpoint (spec Terms: trip). */
+export function countAuthorizeTrips(page: Page, authorize: string): () => number {
+  let trips = 0;
+  page.on('request', (req) => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame() && req.url().startsWith(authorize)) {
+      trips += 1;
+    }
+  });
+  return () => trips;
+}
+
+/** Counts this page's `POST`s to the token endpoint, optionally of one grant type. */
+export function countTokenRequests(page: Page, token: string, grant?: string): () => number {
+  let count = 0;
+  page.on('request', (req) => {
+    const sameEndpoint = req.method() === 'POST' && req.url().split('?')[0] === token;
+    if (sameEndpoint && (grant === undefined || (req.postData() ?? '').includes(`grant_type=${grant}`))) {
+      count += 1;
+    }
+  });
+  return () => count;
+}
+
+/**
+ * Headers for a faked issuer answer (`route.fulfill`). With the issuer on its own origin the
+ * call is cross-origin with credentials, so the browser reads the answer only with these.
+ */
+export function issuerCorsHeaders(): Record<string, string> {
+  return { 'Access-Control-Allow-Origin': new URL(UI_BASE_URL).origin, 'Access-Control-Allow-Credentials': 'true' };
+}
+
+/** The browser keys of the shell that name this workspace (spec Sign-in, Sign-out, Home). */
+export const KEYS = {
+  session: `kelta_auth_tokens:${SLUG}`,
+  recentRecords: `kelta:recent-records:${SLUG}`,
+  loggedOut: `kelta_auth_just_logged_out:${SLUG}`,
+  loginAttempts: `kelta_auth_login_attempts:${SLUG}`,
+  recentWorkspaces: 'kelta_recent_tenants',
+} as const;
+
+/**
+ * (review 2026-11-01, finding 2) The refresh cookie's name for an issuer (spec 11 Refresh, X16;
+ * spec 09b Refresh cookie): `__Secure-kn_rt` on https, `kn_rt` (without `Secure`) on an http
+ * loopback issuer such as the gate's.
+ */
+export function refreshCookieName(issuer: string): string {
+  return new URL(issuer).protocol === 'https:' ? '__Secure-kn_rt' : 'kn_rt';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -219,7 +333,7 @@ export function apiToken(): string {
   }
   const state = JSON.parse(readFileSync(STORAGE.admin, 'utf8')) as SavedState;
   for (const origin of state.origins ?? []) {
-    const entry = origin.localStorage.find((item) => item.name === `kelta_auth_tokens:${SLUG}`);
+    const entry = origin.localStorage.find((item) => item.name === KEYS.session);
     if (entry !== undefined) {
       const token = (JSON.parse(entry.value) as { accessToken?: unknown }).accessToken;
       if (typeof token === 'string' && token !== '') {
@@ -300,11 +414,18 @@ export function uniqueName(prefix: string): string {
   return `acc_p111_${prefix}_${randomBytes(4).toString('hex')}`;
 }
 
+/** An email no other run uses, under the reserved `.invalid` TLD (RFC 2606). */
+export function uniqueEmail(prefix: string): string {
+  return `acc-p111-${prefix}-${randomBytes(4).toString('hex')}@example.invalid`;
+}
+
 export interface FieldInput {
   readonly name: string;
   readonly displayName?: string;
   readonly type: string;
   readonly required?: boolean;
+  /** LOOKUP and MASTER_DETAIL: the target collection's name (spec 07 R18). */
+  readonly referenceTarget?: string;
 }
 
 export interface Collection {
@@ -324,10 +445,15 @@ export interface DefineInput {
 /** Data the tests make, removed after each test. */
 export class DataFactory {
   private readonly collections: string[] = [];
+  private readonly userEmails: string[] = [];
 
   constructor(private readonly request: APIRequestContext) {}
 
-  /** One `_define` call (spec 07 C20); waits until the record route answers. */
+  /**
+   * One `_define` call (spec 07 C20). (review 2026-11-01, finding 13) An active collection: waits
+   * until its record route answers. An inactive one answers 404 on every record route (spec 07
+   * R22, spec 08 R2): waits until the collection itself reads back inactive.
+   */
   async defineCollection(input: DefineInput = {}): Promise<Collection> {
     const name = input.name ?? uniqueName('c');
     const displayName = input.displayName ?? `Acc ${name}`;
@@ -347,7 +473,15 @@ export class DataFactory {
     expect(reply.status, `define ${name}: ${reply.text.slice(0, 300)}`).toBe(201);
     const id = String(dataOf(reply).id);
     this.collections.push(id);
-    await this.waitForRecordRoute(name);
+    if (input.active === false) {
+      await eventually(`inactive collection ${name}`, async () => {
+        const reply = await api(this.request, 'GET', `/api/collections/${id}`);
+        const data = reply.body.data;
+        return reply.status === 200 && isRecord(data) && isRecord(data.attributes) && data.attributes.active === false;
+      });
+    } else {
+      await this.waitForRecordRoute(name);
+    }
     return { id, name, displayName };
   }
 
@@ -370,6 +504,11 @@ export class DataFactory {
         }
       }
     }
+  }
+
+  /** A user the UI creates, by email: set INACTIVE after the test (users are never deleted, spec 06 C12). */
+  trackUser(email: string): void {
+    this.userEmails.push(email);
   }
 
   async addField(collection: Collection, field: FieldInput): Promise<string> {
@@ -401,10 +540,18 @@ export class DataFactory {
     });
   }
 
-  /** Force-deletes every collection this test made (any status: cleanup). */
+  /** Force-deletes every collection this test made (any status: cleanup); deactivates its users. */
   async cleanUp(): Promise<void> {
     for (const id of this.collections.splice(0).reverse()) {
       await api(this.request, 'DELETE', `/api/collections/${id}?force=true`);
+    }
+    for (const email of this.userEmails.splice(0)) {
+      const found = await api(this.request, 'GET', `/api/users?filter[email][eq]=${encodeURIComponent(email)}`);
+      for (const row of Array.isArray(found.body.data) ? found.body.data.filter(isRecord) : []) {
+        await api(this.request, 'PATCH', `/api/users/${String(row.id)}`, {
+          data: { type: 'users', id: String(row.id), attributes: { status: 'INACTIVE' } },
+        });
+      }
     }
   }
 }
