@@ -90,6 +90,12 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a): CODEOWNERS + required human
     review, never auto-merge, although other kn-dev PRs are. Auto-merge has appeared on
     security PRs unasked before: check the PR ~10 minutes after creating it.
+    **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
+    `kelta-io/kn-*` git dependencies in `Cargo.toml` (plus the package `version` and comments)
+    and the matching `Cargo.lock`, with every check green, is merged without Craig's review:
+    `scripts/pin-only.sh <owner/repo> <pr> && gh pr merge <pr> --repo <owner/repo> --squash`.
+    Security repos keep auto-merge disabled; whoever merges runs the script first. A code
+    change needed to build on the new pin is not pin-only: it goes in its own reviewed PR.
 
 ## Pitfalls carried over from the reference
 
