@@ -3351,6 +3351,7 @@
   notes: |
     Slug map refresh poll → NATS-fed registry in kn-edge.
     planned: api/ @contract — a request under `/<slug>/` resolves its tenant; an unknown slug answers 404
+    Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the tenant registry fed by core's tenant feed and `ConfigChanged` (no poll), the slug as the first path segment on base `root` or `issuer`, `404` `TENANT_NOT_FOUND`, `Host` normalization, reserved top-level segments (kn-routes `top_level_segments`; kn-core refuses them as slugs, the issuer base's segment included). Black-box: kn-acceptance `api/tests/edge/tenant-resolution.spec.ts` (@contract) and `kn/edge/tests/tenant-resolution.spec.ts`.
 
 - id: edge.custom-domain-routing
   name: "Custom-domain tenant resolution"
@@ -3392,6 +3393,7 @@
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › a token is refused on another tenant's slug"
   notes: |
     finding: the public-path list (`kelta.gateway.security.unauthenticated-paths`) hardcodes `/api/telehealth/visits` and `/api/telehealth/webhooks`; in Kelta Next a module declares its public routes in its manifest and the edge hardcodes none.
+    Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): access-token checks against kn-identity's JWKS (`/internal/jwks`), the `KN_REVOCATIONS` view, the principal cache, the signed `Kn-Assertion` (ES256) on tenant routes; public routes are route data (`auth: public`), no hand-kept list. Black-box: kn-acceptance `api/tests/edge/jwt.spec.ts` (@contract) and `kn/edge/tests/jwt.spec.ts`, `caller-identity.spec.ts`.
 
 - id: edge.pat-auth
   name: "PAT authentication and revocation"
@@ -3413,6 +3415,7 @@
   notes: |
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
     planned: api/ @contract — a PAT authenticates; a revoked PAT answers 401
+    Spec p1/10 specifies the PAT path; it is built in Phase 2 (spec 10 Q1). kn-acceptance `api/tests/edge/pat.spec.ts` (@contract) skips on Kelta Next below `KN_PHASE` 2.
 
 - id: edge.routing
   name: "Request routing to services"
@@ -3436,6 +3439,7 @@
     - "kn-acc:api/tests/harness/collection-lifecycle.spec.ts"
   notes: |
     finding: a 2026-07 audit found real controllers unreachable because they lacked a static gateway route; the hand-kept list is the failure mode.
+    Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the route registry in kn-core (`edge_route`, fed by `kn migrate` from the system-module packages, `GET /internal/edge-routes`, `kn.config.edge-routes.changed`), one shared validator (`kn-routes`), matching by specificity with path hygiene, on the Pingora fork `kelta-io/pingora` `0.9.0-kn.2`. Black-box: kn-acceptance `kn/edge/tests/routing.spec.ts`, `limits.spec.ts`, `errors.spec.ts`.
 
 - id: edge.route-authz
   name: "Route-level authorization at the edge"
@@ -3455,6 +3459,7 @@
   notes: |
     finding: harness and e2e Cerbos is allow-all, so no route-level deny is tested.
     planned: authz/ — route-level deny for a profile without the route's permission; portal user denied admin routes
+    Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the Cedar route check in process (`kn-routes` policies; the platform set from the packages' `route-policies.cedar`, fed by `GET /internal/edge-route-policies`), fail closed to `403`. Black-box: kn-acceptance `kn/edge/tests/route-check.spec.ts`.
 
 - id: edge.rate-limiting
   name: "Rate limits, daily API quota, public-traffic hardening"
@@ -3535,6 +3540,7 @@
   tests: []
   notes: |
     planned: api/ — security headers and CSP on API and UI responses
+    Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the response-header profiles (`edge.response-headers`, per route `responseHeaders`) and CORS from settings; the `shell` profile is seeded by slice p1/11. Black-box: kn-acceptance `kn/edge/tests/headers.spec.ts`, `cors.spec.ts`.
 
 - id: edge.realtime
   name: "WebSocket realtime invalidation"

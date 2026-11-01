@@ -1,6 +1,6 @@
 # P1.10 — Edge (security): Pingora; tenant resolution, JWT auth (the PAT path for Phase 2), routing from the registry, Cedar route check, security headers
 
-> **Status:** 🟡 Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#41 comment 6556648216) and the main Claude session under Craig's delegation: Q1–Q13 and all 31 findings accepted as amended. Security slice: Craig reviews this spec and every kn-edge code PR; none auto-merges.
+> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-edge#1 (`kn-edge-core`, the pipeline) and #2 (the Pingora adapter, the binary, the integration tests; tagged `v0.1.0`). Merged: kelta-io/kn-sdk-rust#12 (`v0.9.0`: `kn-routes`, `kn-revocation`'s view, `KN_REVOCATIONS`, kn-service intakes, no tokio cap), kelta-io/kn-core#15 (`v0.12.0`: the registry tables, feeds and migrate steps) and #27 (`v0.18.0`: the issuer segment reserved, the kn-edge package re-vendored), kelta-io/kn-protocol#9, #11, #17 (contracts), kelta-io/kn-acceptance#17 (suites). Merged as pin-only: kelta-io/kn-edge#3 (kn-sdk-rust `v0.11.3`, tagged `v0.1.1`). Open: kelta-io/pingora#1 (the fork's patches; Craig's review), the `kn` wiring (§9 → Follow-ups 1). Not ✅ Built until the edge runs in `kn` and the `kn/edge` suites pass. §9 "As built" lists every deviation and design call. Security slice: Craig reviews this spec and every kn-edge code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot and Craig's review. It carries three decisions of the spec 09a
 > review that bind the edge (relayed by the orchestrator, 2026-11-01): the bearer-token header
@@ -14,7 +14,7 @@
 > (review 2026-11-01) `kn-routes`, the verifier's `htm`/`htu`, the `KN_REVOCATIONS`
 > declaration); the Pingora fork `kelta-io/pingora` (review 2026-11-01, finding 28); kn-dev
 > (the all-in-one wiring, the dev stack) ·
-> **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** —
+> **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of kn-dev orchestrator session, 2026-11-01 (with its own subagents for kn-core, kn-edge-core, the adapter and kn-acceptance)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -243,6 +243,10 @@ The JSON Schema is `kn-protocol/schemas/internal/edge-route.v1.json` (§7).
      percent-encoded control character (`%00`–`%1F`, `%7F`).
    - The request target must be origin-form. Absolute-form, authority-form and asterisk-form
      answer `400` `INVALID_PATH`, so an authority in the target can never differ from `Host`.
+   - (build 2026-11-01, §9) A raw `"` or `\` anywhere in the target, the query included,
+     answers `400` `INVALID_PATH`, so JSON escaping never makes the assertion's `htu` longer
+     than the target. A target longer than `edge.request.max-target-bytes` answers `414`
+     `URI_TOO_LONG` before any hygiene check (Limits).
    - Literal segments are then compared byte for byte. `%2F` stays inside one segment, so
      `api%2Fadmin` is one segment that equals no literal.
 
@@ -309,7 +313,7 @@ no address is a deployment fault, and it keeps the edge not ready (startup task 
 The edge's top-level segments are the first literal segments of the tenantless `root` routes
 (Phase 1: `actuator`, `api` (review 2026-11-01, finding 20), `internal`, `robots.txt`) plus the
 first segment of the issuer base's path, if it has one. Core reads the same set from `edge_route` to refuse a slug (spec 06 C6).
-Core does not know the issuer base today (Q7). A route-table snapshot test asserts that the
+(build 2026-11-01, §9) Core reads `KELTA_AUTH_ISSUER_URI` as an optional bootstrap value and reserves the first segment of its path (kn-core#27), so no deployment lists it in `tenancy.reserved-slugs`; this replaces Q7's "core does not know the issuer base". A route-table snapshot test asserts that the
 edge serves no top-level segment outside this set (spec 06's request).
 
 ## Tenant resolution
@@ -532,7 +536,7 @@ route check.
   ```cedar
   // A route that names a permission needs it.
   permit (principal, action == Action::"route", resource)
-  when { !(resource has permission) || principal.permissions.contains(resource.permission) };
+  when { if resource has permission then principal.permissions.contains(resource.permission) else true };
 
   // Portal users never reach admin routes (G/authz/RouteAuthorizationFilter.java:286-292).
   forbid (principal, action == Action::"route", resource)
@@ -689,6 +693,7 @@ it. One renderer serves the edge and core (Q11).
 | 404 | `NOT_FOUND` | `No route for <METHOD> <path>` | Matching 4; the `not-found` handler |
 | 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not allowed` | (review 2026-11-01, finding 15) `TRACE`, Matching 7 |
 | 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | Limits |
+| (build 2026-11-01, §9) 414 | `URI_TOO_LONG` | `The request target is longer than <n> bytes` | pipeline step 5: the target passes `edge.request.max-target-bytes` |
 | 431 | `REQUEST_HEADERS_TOO_LARGE` | `The request headers are larger than <n> bytes` | pipeline step 5 |
 | 502 | `UPSTREAM_UNAVAILABLE` | `The service is unavailable` | upstream refused or reset before a response; (review 2026-11-01, finding 2) a `101` on a route whose `kind` is not `ws` |
 | 503 | `SERVICE_UNAVAILABLE` | `The service is unavailable` | not ready; a key refresh, principal or PAT call failed; (spec 11 review 2026-11-01, X20) a route whose target is `kn-shell` when `KN_SHELL_URL` is unset |
@@ -801,6 +806,7 @@ and is forwarded: a preflight never carries a credential. The upstream answers i
 | What | Default | Setting / route field | Answer |
 |---|---|---|---|
 | Request body | 10 MiB (`GY:46-48`) | `edge.request.max-body-bytes`; route `maxBodyBytes` | `413` at once when `Content-Length` is over; a chunked body is counted and the request ends with `413` when it passes the limit; (review 2026-11-01, finding 1) then both connections close (Framing) |
+| (build 2026-11-01, §9) Request target bytes (path and query) | 4096 | `edge.request.max-target-bytes` | `414` `URI_TOO_LONG`: the assertion carries the target as `htu`, and its 8 KiB cap (kn-service) bounds the setting's maximum |
 | Request header bytes | 16384 (`GY:52`) | `edge.request.max-header-bytes` | `431`; (review 2026-11-01, finding 4) Pingora's own head cap is patched to the setting's maximum, 65536 (Downstream deadlines) |
 | (review 2026-11-01, finding 4) Request head, total | 10000 ms | `edge.downstream.header-read-timeout-ms` | connection closed, no answer |
 | (finding 4) Request body, idle between reads | 30000 ms | `edge.downstream.body-read-idle-timeout-ms` | connection closed; the upstream connection is discarded |
@@ -995,6 +1001,7 @@ adapter.
 | `edge.downstream.write-idle-timeout-ms` | (finding 4) integer 1000–600000 | 30000 | P | new |
 | `edge.downstream.max-connections` | integer 100–1000000 | 10000 | P | new |
 | `edge.request.max-body-bytes` | integer 1024–1073741824; (review 2026-11-01, finding 17) protected | 10485760 | P T N | 04 |
+| `edge.request.max-target-bytes` | (build 2026-11-01, §9) integer 1024–4096 | 4096 | P | new |
 | `edge.request.max-header-bytes` | integer 1024–(review 2026-11-01, finding 4) 65536 | 16384 | P | 04 |
 | `edge.cors.allowed-origin-patterns` | array of origin patterns; (review 2026-11-01, finding 16) the grammar of CORS → Allowed origins | `[]` | P N | 04 |
 | `edge.cors.allowed-headers` | array of header names | today's list (`G/config/SecurityConfig.java:83-87`) (review 2026-11-01, finding 16) less `X-Tenant-ID`, `X-Tenant-Slug`, `X-Correlation-ID` | P | new |
@@ -1021,6 +1028,9 @@ tenant admin must not raise a shared resource limit. Core's own body limit follo
 setting (X13), so the edge's `413` is the one clients see.
 
 ## Bootstrap config (spec 01's `kn-config` schema)
+
+(build 2026-11-01, §9) Read by kn-edge (`bootstrap::split_vars`), not by kn-sdk-rust's `kn-config`
+`SCHEMA`; the variables and rules are as below.
 
 | Variable | Required | Rule |
 |---|---|---|
@@ -1622,3 +1632,178 @@ unless noted; integration tests run the real Pingora server against stub upstrea
   it. (spec 11 review 2026-11-01, its X21) Applied under Craig's delegation in spec 11's review PR.
 - (spec 11 review 2026-11-01, X20) kn-edge `docs/routes.md` and `docs/operations.md`: the optional
   `kn-shell` upstream, the `{issuerOrigin}` placeholder, Matching 1a.
+
+## 9. As built (build 2026-11-01)
+
+What was built:
+
+- kelta-io/pingora (new fork of Pingora): tag `0.9.0-kn.1` carries patches (a)–(c) of kn-edge
+  `docs/pingora.md` (BufStream read capacity 1 for tokio 1.54, a 64 KiB head cap, strict
+  framing); tag `0.9.0-kn.2` adds (d), `flate2` on its pure-Rust backend (no cmake, no C build),
+  and fixes two fork tests that asserted read capacity 0. Fork PR kelta-io/pingora#1 is open for
+  Craig's review.
+- kelta-io/kn-edge (new repo: private, `.github/CODEOWNERS` `* @cklinker`, ruleset requiring
+  `ci / Quality Gate`, `Pingora fork` and a code-owner review, auto-merge disallowed; secret
+  `KN_DEPLOY_KEYS` with a read-only deploy key on kn-sdk-rust):
+  - #1 (merged after Craig's review): `kn-edge-core`, the whole pipeline with no Pingora
+    dependency (M10), the registries and their `ConfigChanged` handlers, startup tasks 1–8.
+  - #2 (merged after Craig's review, tagged `v0.1.0`): the Pingora adapter (`crates/kn-edge`:
+    the public listener as a kn-service `Intake`, PROXY v1/v2, the upstream pool, M5), the split
+    binary `kn-edge [serve]`, `kn_edge::{service, intake, bind, AdapterOptions}` for `kn`, the
+    integration tests (`proxy_it`, `assertion_e2e`, `smoke`, `shutdown_it`), `docs/routes.md`,
+    `docs/pingora.md`, `docs/operations.md`.
+  - #3 (merged as pin-only, tagged `v0.1.1`): kn-sdk-rust `v0.11.3`, the release kn-core and
+    kn-identity build on, so `kn` links one kn-sdk-rust.
+- kelta-io/kn-sdk-rust#12 (tagged `v0.9.0`): `kn-routes` (the route types, `Pattern`,
+  `validate`, `top_level_segments`, the Cedar schema and policy loading), `kn-revocation` (keys,
+  `Marker`, `RevocationView`; kn-sdk-rust#15 of slice 09b later added the writer),
+  `kn-nats::buckets` (`KvDecl`, `KN_REVOCATIONS`, `provision`, `check`), kn-service's
+  `Intake`/`IntakeContext`, `serve_with` and `Readiness::is_draining`; the tokio `<1.54` cap is
+  gone (patch (a)).
+- kelta-io/kn-protocol#9 (the contracts of §7 and the `kn-edge` package), #11 (the route policy
+  in a form strict Cedar validation accepts), #17 (`URI_TOO_LONG`,
+  `edge.request.max-target-bytes`).
+- kelta-io/kn-core#15 (tagged `v0.12.0`): tables `edge_route`, `edge_route_version`,
+  `edge_route_policy`; the feeds `GET /internal/edge-routes` and
+  `GET /internal/edge-route-policies`; the migrate steps that validate and write the table and
+  the policies, and `load-system-module-packages` (kn-edge's settings, owner `module:kn-edge`);
+  `KN_REVOCATIONS` provisioned right after the streams; the `response-header-profiles` check.
+  kelta-io/kn-core#27 (tagged `v0.18.0`): Q7 and the 09a findings below.
+- kelta-io/kn-acceptance#17: the `@contract` tests `api/tests/edge/tenant-resolution.spec.ts`,
+  `jwt.spec.ts`, `pat.spec.ts` (PAT cases skip below `KN_PHASE` 2) and the Kelta Next suite
+  `kn/edge` (caller identity, CORS, errors, headers, JWT, limits, route check, routing, tenant
+  resolution).
+
+Not built yet: the `kn` wiring (Follow-ups 1). Until it lands, `kn serve` has no edge, so the
+`kn/edge` suites have not run against `kn`; spec 10 is not ✅ Built until they pass.
+
+Where the build differs from the text above:
+
+1. **Package layout.** The files of §7 live in spec 04 Q5's package directory:
+   `packages/system-modules/<id>/routes.json`, `route-policies.cedar` and
+   `platform/setting-definitions.json`, not `<id>.routes.json`, `<id>.route-policies.cedar` and
+   `<id>.settings.json`. kn-edge compiles a byte-identical copy (`crates/kn-edge-core/package/`);
+   kn-core vendors them under `metadata/system-modules/<id>/`
+   (`scripts/vendor-system-modules.sh`).
+2. **Route policy text.** Strict Cedar validation refuses `!(resource has permission) || …` on
+   an optional attribute, so the policy reads `if resource has permission then … else true`
+   (kn-protocol#11). Same meaning; Route check now shows it.
+3. **Bootstrap values outside `kn-config`.** kn-sdk-rust's `kn-config/src/lib.rs` is a security
+   path, so the edge variables are not in its `SCHEMA`: kn-edge's `bootstrap::split_vars` takes
+   them out before `kn_config` reads the rest, as kn-identity does (spec 09a §9, 1). Exit `78`
+   with one line per variable, never a value.
+4. **Upstream addresses** are `http://host[:port]` only: no `https`, path, userinfo, query or
+   fragment (Phase 1 upstreams are cluster-internal plaintext). `KN_EDGE_UPSTREAM_POOL_MAX` is
+   an integer 0–100000.
+5. **Request target length** (spec 09a build finding). The assertion carries the target as
+   `htu`, and kn-service caps an assertion at 8 KiB, so a long target would pass the edge and
+   fail at the upstream. New platform setting `edge.request.max-target-bytes` (integer
+   1024–4096, default 4096): a longer target answers `414` `URI_TOO_LONG` (Limits, Settings,
+   Edge errors). A raw `"` or `\` anywhere in the target answers `400` `INVALID_PATH`, so
+   escaping never grows `htu` (Matching 6). Consequence for spec 09a:
+   `identity.authorize.max-request-bytes` (integer 2048–32768, default 8192) can no longer be
+   reached by a `GET` above 4096; its upper bound and default drop to 4096 (Follow-ups 3).
+6. **Reserved names** (spec 09a build finding; Q7). kn-core#27, outside the security paths:
+   core reads `KELTA_AUTH_ISSUER_URI` as an optional bootstrap value (09a's rules; malformed
+   exits `78`) in `serve` and `migrate`, and `CoreSegments::new(issuer_path)` adds the first
+   segment of its path to the slugs it refuses, with `kn-routes`' `top_level_segments`; no
+   deployment lists it in `tenancy.reserved-slugs`. Collection names reserve every `/api/<segment>`
+   of a tenant `root` route whose target is not kn-core (`edge::module_api_prefixes()`), so a
+   module route can never shadow a collection. `migrate` now reads one optional value besides
+   `DATABASE_*` (spec 02 C15).
+7. **Matching 5 and 7, as built.** Only routes whose methods include the request's method take
+   part in specificity; `405` (with `Allow` = the union of the matching patterns' methods) only
+   when patterns match and none allows the method. Equal routes on different bases prefer
+   `issuer`, then the lower `id`.
+8. **Validation extras** (`kn-routes`). Besides the listed rules, a table is refused when two
+   different patterns overlap with equal specificity (`/a/*` and `/*/b`), a tenantless pattern
+   does not start with a literal segment (or is not `/` alone), a pattern holds a dot segment,
+   `methods` is empty or repeats, a timeout is outside 1 ms–24 h, or `maxBodyBytes` exceeds
+   1 GiB.
+9. **`ApiPrefixes` is empty** until spec 08 publishes `public-api/api-prefixes.yaml` in a form
+   the validator reads: every non-core route under `/{slug}/api/` is refused (fail closed).
+   Phase 1 has none.
+10. **`KN_REVOCATIONS`** sets no replica count, like spec 05's streams (server default 1);
+    replicas 3 in production is a deployment follow-up with the streams. Delete markers live
+    120 s (`REVOCATION_MARGIN`). Staleness (`kn_edge_revocation_view_staleness_seconds`) is
+    confirmed by a delivered change or a probe of the bucket's last revision every 2 s.
+11. **Pingora residuals** (kn-edge `docs/pingora.md` → Residuals): R1 a client closing mid-head
+    is logged at `ERROR`; R2 a write timeout answers `504` only after the response timeout too;
+    R3 `CONNECT` and an unparsable or over-64-KiB head are Pingora's bare `405`/`400` (C5's two
+    listed exceptions); R4 a raw control byte arrives percent-encoded (still `400`
+    `INVALID_PATH`, `meta.path` shows the encoded form). M6: no Pingora `Server` runs;
+    kn-service's drain delay and deadline drive the intake, and `ServerConf`'s grace fields are
+    `0`.
+12. **`deny.toml`** ignores five advisories in the fork's tree, each with its reason: three zstd
+    ones (`pingora-cache`, never enabled), `derivative` (build time only), `unsafe-libyaml`
+    (kn-edge never loads a Pingora YAML file; `ServerConf` is built in code).
+
+Design calls where the spec is silent (recorded; none changes a job):
+
+- Pipeline: framing (step 1) runs before the health hand-off. Methods outside the seven
+  (`TRACE` included) answer `405` with no `Allow`. Errors before the route match use the `api`
+  profile; CORS headers go on errors only after step 8. An unknown profile name falls back to
+  `api` with a warning. `HEAD` on `robots.txt` gets an empty body with `GET`'s `Content-Length`.
+  While draining, every answer carries `Connection: close`.
+- Path hygiene also refuses a malformed `%`, a raw byte ≥ `0x80`, a space and `#`.
+- Credentials: several `Authorization` headers or an empty Bearer token are `401`; a credential
+  on a tenantless route is `401`. `edge.revocation.max-stale-seconds` applies only to requests
+  that present a credential. A `jti` must be key-id shaped; NumericDate floats are floored.
+- Tenantless forwarded routes (`shell.root`, `shell.assets`) carry no assertion.
+- CORS: a preflight also checks the requested method and headers; an upstream-CORS preflight
+  skips the credential steps and is forwarded.
+- Forwarding: the client's `traceparent` and `tracestate` are removed; the edge's own
+  `traceparent` reaches upstreams only when tracing is on (an OTLP endpoint). Non-ASCII query
+  bytes are forwarded raw; their `htu` is a lossy UTF-8 string. An early edge reply to a request
+  whose body is unread closes the connection. `sse` routes use the idle timeout for every read,
+  the first byte included. Upstream DNS answers are cached 10 s. The head deadline starts after
+  the PROXY header.
+- `413` and `400` close the connection.
+- Settings: tenant settings load on every tenant request after the route match (a failure is
+  `503`); an integer outside its schema reads as the compiled default; an unparsable CIDR or
+  CORS entry is left out and logged; the settings client has a fixed 2 s timeout.
+- Registries: loaded once, after both subscriptions exist (a latch opened by startup task 2;
+  tasks 5 and 6 do not wait); afterwards only the handlers change them. A handler error makes
+  the dispatcher redeliver `reloaded`; a lower route-table or policy `version` is ignored.
+  Principals drop on `PROFILE_SYSTEM_PERMISSIONS`, `PLATFORM_ADMINS` and `reloaded`; an
+  invalidation subject without a UUID drops all. The principal cache is a small TTL cache in
+  kn-edge (no `moka`).
+- JWKS: a refresh with no usable key counts as failed and keeps the old set; RSA moduli over
+  8192 bits are unusable; the unknown-`kid` minimum interval applies only to unknown-`kid`
+  refreshes.
+- Startup task 8 fails while `KN_EDGE_PROXY_PROTOCOL` is `required` and the trusted-sender list
+  is empty. A missing `KN_CONFIG` stream makes task 2 wait, not fail.
+- kn-core: the feeds answer `503` until `migrate` first writes their table; a route row stores
+  the whole route as JSON beside its id and owner; the policy set is the modules'
+  `route-policies.cedar` texts joined (Phase 1: kn-edge's only); `CoreSegments` comes from the
+  vendored route files plus the issuer segment, with no database read.
+
+### Follow-ups (build 2026-11-01)
+
+1. **`kn` wiring** (kn-dev, draft PR): kn-edge `v0.1.1` joins `kn` beside the kn-core and
+   kn-identity tags `kn` pins (all on kn-sdk-rust `v0.11.3`; kn-edge depends on no kn-core
+   crate); kn-edge's `[patch.crates-io]` table (the Pingora fork) and the fork check in `kn`'s
+   CI; `EdgeConfig` with `Topology::AllInOne` and the loopback upstreams;
+   `edge.signer().public_key_pem()` handed to the in-process verifiers; a dev signing key in
+   compose. kn-dev's `KN_DEPLOY_KEYS` needs a read-only deploy key of kn-edge. Then the `kn/edge`
+   suites run, and spec 10 becomes ✅ Built.
+2. **kn-core `v0.18.0` in `kn`** (difference 6) needs kn-identity on the same kn-core tag, and
+   kn-identity-admin's `bootstrap.rs` then passes `CoreSegments::new(Some(issuer.path()))` (a
+   code change in a security repo). `kn` then passes the same segments, gives `kn-migrate`
+   `KELTA_AUTH_ISSUER_URI`, and the test stack drops its hand-listed reserved slug.
+3. **Spec 09a** `identity.authorize.max-request-bytes`: integer 2048–4096, default 4096, in the
+   spec, kn-protocol's `kn-identity` package and kn-identity's compiled copy (difference 5).
+4. **Edge variables into `kn-config`** (security path) once kn-sdk-rust's mechanism for module
+   variables is adopted; `split_vars` then goes.
+5. **API prefixes**: the edge and `migrate` read spec 08's `public-api/api-prefixes.yaml`
+   (difference 9).
+6. **Q11's shared error renderer** does not exist in kn-sdk-rust; the edge renders its own
+   envelope (`errors::render`).
+7. **The `shell` response-header profile** is seeded by slice 11.
+8. **A CI check** that kn-edge's package copy equals kn-protocol's `packages/system-modules/kn-edge/`
+   (byte-identical today).
+9. **The fork**: Craig's review of kelta-io/pingora#1; candidate patches for R1, R2 and R4; a
+   fork bump that clears the zstd advisories.
+10. **Replicas** for `KN_REVOCATIONS` and the streams in production (difference 10).
+11. kn-sdk-rust: `kn_service`'s `TestProcess` is `pub(crate)` (the edge's startup tests drive
+    `Process` directly); `kn_telemetry` has no `check_log_filter`.
