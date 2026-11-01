@@ -10,6 +10,7 @@ name: Rust CI
 #         postgres: true            # repos with database tests (spec p1/02)
 #         nats: true                # repos whose tests need NATS with JetStream (spec p1/09a)
 #         sql-guard-allow: crates/kn-db
+#         run-ignored: only         # a nightly caller: only the #[ignore]d tests
 #       secrets: inherit
 #
 # The one required check is "ci / Quality Gate". It is green only if every job that ran
@@ -32,6 +33,12 @@ on:
         description: Run cargo-semver-checks against the latest v* tag (library repos).
         type: boolean
         default: false
+      run-ignored:
+        description: >-
+          Which tests the Tests step runs, nextest's --run-ignored: default (not ignored), only
+          (only the #[ignore]d ones, for a nightly caller) or all.
+        type: string
+        default: default
       postgres:
         description: >-
           Start PostgreSQL 15 and PgBouncer (transaction mode) for the Tests step (spec p1/02).
@@ -299,7 +306,8 @@ jobs:
         timeout-minutes: 20
         env:
           CI: "true"
-        run: cargo nextest run --workspace --locked --no-tests=pass
+          RUN_IGNORED: ${{ inputs.run-ignored }}
+        run: cargo nextest run --workspace --locked --no-tests=pass --run-ignored "$RUN_IGNORED"
       - name: Doc tests
         timeout-minutes: 10
         run: cargo test --doc --workspace --locked

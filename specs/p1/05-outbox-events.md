@@ -1069,11 +1069,13 @@ the text above:
 9. **Measured.** Q26: p99 6.7 ms (§5). C13: `kn_outbox::it::lag_p99_at_1k_per_second` measured
    p99 16–52 ms locally and up to 199 ms on a shared CI runner beside other tests; it runs alone
    (`.config/nextest.toml`) and asserts half of the 1 s budget (500 ms), not spike j's 5 ms.
-10. **Not built here.** The all-in-one `kn` has no `outbox dead` or `streams sync` subcommand
-    (run `kn-core`'s against the same database and NATS). The crash suite
-    (`kn-outbox/tests/crash.rs`) is `#[ignore]`d; its nightly workflow is not set up yet. The
-    deploy template's per-service NATS permissions and the alerts (Q12, C22) come with the
-    homelab-argo deployment of Kelta Next.
+10. **The crash suite runs nightly; the rest is not built here.** The crash suite
+    (`kn-outbox/tests/crash.rs`) is `#[ignore]`d, so pull requests skip it. kn-sdk-rust's
+    `.github/workflows/nightly.yml` (added 2026-11-01) runs it every night and on demand: the org
+    template with `run-ignored: only`, each scenario alone (`.config/nextest.toml`). The
+    all-in-one `kn` has no `outbox dead` or `streams sync` subcommand (run `kn-core`'s against
+    the same database and NATS). The deploy template's per-service NATS permissions and the
+    alerts (Q12, C22) come with the homelab-argo deployment of Kelta Next.
 
 ## Appendix A — every NATS subject and stream today
 
