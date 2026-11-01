@@ -71,10 +71,16 @@ async fn migrate_needs_only_database_and_nats_values_and_reaches_head(pool: PgPo
     let nats = NatsServer::start();
     for run in ["first", "second"] {
         let Output { status, stdout, .. } = migrate(&url, &nats);
+        let stdout = String::from_utf8_lossy(&stdout);
+        assert!(status.success(), "{run} run: {status}\n{stdout}");
+        // Logs go to stderr: stdout is the steps' JSON-lines report only (spec p1/03).
         assert!(
-            status.success(),
-            "{run} run: {status}\n{}",
-            String::from_utf8_lossy(&stdout)
+            stdout.lines().all(|line| line.starts_with("{\"kind\":")),
+            "{run} run printed a non-report line:\n{stdout}"
+        );
+        assert!(
+            stdout.lines().last().is_some_and(|line| line.contains("\"summary\"")),
+            "{run} run: no summary line:\n{stdout}"
         );
     }
     for set in kn::migrations() {
@@ -108,7 +114,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
         }
     });
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003)";
     let started = Instant::now();
     loop {
         let line = logged
