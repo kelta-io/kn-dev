@@ -12,18 +12,19 @@ use core_metadata::guards::SystemDefinitionGuard;
 use core_metadata::hooks::{Hooks, HooksBuilder, is_bindable};
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
 use core_model::{PlatformResource, SystemCollectionRegistry};
+use kn_config::Live;
+use kn_settings::Settings;
 
-/// The platform resources the core declares (spec p1/03 → Terms). Slice p1/03 declares none;
-/// slice p1/04 adds `setting-definitions`, `setting-platform-values` and `tiers`.
+/// The platform resources the core declares (spec p1/03 → Terms): slice p1/04's
+/// `setting-definitions`, `tiers` and `setting-platform-values`.
 pub fn platform_resources() -> Vec<PlatformResource> {
-    Vec::new()
+    core_settings::resources::platform_resources()
 }
 
 /// The first path segments under `/api/` of the core routes: no collection may take one
 /// (package check 2).
 pub fn reserved_segments() -> Vec<String> {
-    let segments: BTreeSet<String> = crate::routes::routes()
-        .table()
+    let segments: BTreeSet<String> = crate::routes::route_table()
         .iter()
         .filter_map(|route| route.path.strip_prefix("/api/"))
         .filter_map(|rest| rest.split('/').next())
@@ -34,16 +35,18 @@ pub fn reserved_segments() -> Vec<String> {
 }
 
 /// The registry of the kernel and the embedded core package, checked (package checks 1 to 7
-/// and 9). Every problem is listed. Regex patterns use the default backtrack limit until slice
-/// p1/04 serves `metadata.validation.regex-backtrack-limit`.
+/// and 9). Every problem is listed. Patterns check under the build-time backtrack limit; `serve`
+/// uses [`registry_with`] and the live setting.
 pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
+    registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT)
+}
+
+/// [`registry`] with patterns checked under `backtrack_limit`, read at every check
+/// (`metadata.validation.regex-backtrack-limit`, spec p1/04).
+pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCollectionRegistry, Vec<String>> {
     let package = core_model::package::core()?;
-    let registry = SystemCollectionRegistry::build(
-        package,
-        platform_resources(),
-        &reserved_segments(),
-        DEFAULT_REGEX_BACKTRACK_LIMIT,
-    )?;
+    let registry =
+        SystemCollectionRegistry::build(package, platform_resources(), &reserved_segments(), backtrack_limit)?;
     let problems = core_metadata::checks::package_problems(&registry);
     if problems.is_empty() {
         Ok(registry)
@@ -52,16 +55,17 @@ pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
     }
 }
 
-/// Every hook binding of the core, in registration order. Slice p1/04 adds its defaults and
-/// validator hooks here (C32); slice p1/07 its field and collection hooks.
-pub fn bind(builder: HooksBuilder) -> HooksBuilder {
-    SystemDefinitionGuard::bind(builder)
+/// Every hook binding of the core, in registration order: slice p1/03's guards, then slice
+/// p1/04's settings defaults and validators (C32), which read `settings`. Slice p1/07 adds its
+/// field and collection hooks.
+pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
+    core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings)
 }
 
 /// The core's hooks over `registry`: refused when a binding names neither a collection nor a
 /// declared platform resource (C21).
-pub fn hooks(registry: &SystemCollectionRegistry) -> Result<Hooks, Vec<String>> {
-    bind(Hooks::builder()).build(&|name| is_bindable(registry, name))
+pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings) -> Result<Hooks, Vec<String>> {
+    bind(Hooks::builder(), settings).build(&|name| is_bindable(registry, name))
 }
 
 #[cfg(test)]
@@ -79,6 +83,12 @@ mod tests {
     use super::*;
 
     struct Nothing;
+
+    /// Settings with the embedded definitions and nothing loaded.
+    fn settings() -> Settings {
+        let source = kn_settings::testing::StaticLayers::new(kn_settings::Layers::default());
+        Settings::new(Arc::new(source), core_settings::definitions::fallback_registry())
+    }
 
     impl ValidatorHook for Nothing {
         fn validate<'a>(
@@ -102,7 +112,7 @@ mod tests {
     /// C21: every binding, as startup registers it.
     #[test]
     fn bindings() {
-        let hooks = hooks(&registry().unwrap()).unwrap();
+        let hooks = hooks(&registry().unwrap(), &settings()).unwrap();
         insta::assert_snapshot!(hooks.bindings().join("\n"));
     }
 
@@ -110,7 +120,7 @@ mod tests {
     #[test]
     fn startup_refuses_unknown_binding() {
         let registry = registry().unwrap();
-        let problems = match bind(Hooks::builder())
+        let problems = match bind(Hooks::builder(), &settings())
             .validator("groups", "typo", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
         {
@@ -132,11 +142,13 @@ mod tests {
             natural_key: vec!["code".into()],
             fields: vec![FieldSpec::new("code", "STRING")],
             check: None,
+            owner_field: None,
         };
         let package = core_model::package::core().unwrap();
-        let registry =
-            SystemCollectionRegistry::build(package, vec![resource], &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
-        bind(Hooks::builder())
+        let mut resources = platform_resources();
+        resources.push(resource);
+        let registry = SystemCollectionRegistry::build(package, resources, &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+        bind(Hooks::builder(), &settings())
             .validator("test-tiers", "tiers", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
             .unwrap();

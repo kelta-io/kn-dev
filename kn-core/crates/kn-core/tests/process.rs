@@ -27,6 +27,7 @@ fn valid_env(command: &mut Command, port: u16) -> &mut Command {
         .env("DATABASE_URL", "postgres://kelta:url-secret@127.0.0.1:1/kelta")
         .env("NATS_URL", "nats://127.0.0.1:1")
         .env("KELTA_ENCRYPTION_KEY", KEY)
+        .env("KN_INTERNAL_TOKEN", "process-test-internal-token-0123456789")
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
 }

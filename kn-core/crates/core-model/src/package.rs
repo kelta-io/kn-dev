@@ -208,12 +208,24 @@ impl Package {
 pub const CORE_FILES: &[(&str, &str)] = &[
     ("package.json", include_str!("../../../metadata/system/package.json")),
     (
+        "collections/setting-values.json",
+        include_str!("../../../metadata/system/collections/setting-values.json"),
+    ),
+    (
         "records/field-types.json",
         include_str!("../../../metadata/system/records/field-types.json"),
     ),
     (
         "records/profiles.json",
         include_str!("../../../metadata/system/records/profiles.json"),
+    ),
+    (
+        "platform/tiers.json",
+        include_str!("../../../metadata/system/platform/tiers.json"),
+    ),
+    (
+        "platform/setting-definitions.json",
+        include_str!("../../../metadata/system/platform/setting-definitions.json"),
     ),
 ];
 
@@ -223,6 +235,21 @@ pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The core package, parsed with the kernel.
 pub fn core() -> Result<Package, Vec<String>> {
     Package::parse(CORE_FILES, &crate::kernel::collections(), CORE_VERSION)
+}
+
+/// The core package without its platform files, for tests that build a registry without
+/// declaring core's platform resources (kn-core declares them, spec p1/04).
+#[cfg(test)]
+pub(crate) fn core_without_platform() -> Package {
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    match Package::parse(&files, &crate::kernel::collections(), CORE_VERSION) {
+        Ok(package) => package,
+        Err(problems) => panic!("{problems:?}"),
+    }
 }
 
 #[cfg(test)]

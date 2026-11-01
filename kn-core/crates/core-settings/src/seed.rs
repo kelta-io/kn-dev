@@ -1,0 +1,247 @@
+//! The seeded definitions against the spec (spec p1/04 R10, C1): the tables below are copied
+//! from the spec's "Seeded definitions" table and Appendix A. A change to a default changes the
+//! spec and this table in the same PR.
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
+    use kn_settings::{Definition, Exposure, Scope};
+    use serde_json::Value;
+
+    use crate::definitions::embedded;
+
+    /// (key, default as JSON, scopes, exposure, protected): spec p1/04 → Seeded definitions.
+    const SEEDED: &[(&str, &str, &str, &str, bool)] = &[
+        ("db.tenant-tx.statement-timeout-ms", r#"30000"#, "P T N", "admin", true),
+        (
+            "db.platform-tx.statement-timeout-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("db.idle-in-transaction-timeout-ms", r#"60000"#, "P", "platform", false),
+        ("db.migrate.lock-timeout-ms", r#"10000"#, "P", "platform", false),
+        ("db.pool.acquire-timeout-ms", r#"20000"#, "P", "platform", false),
+        ("service.shutdown.drain-delay-ms", r#"5000"#, "P", "platform", false),
+        ("service.shutdown.deadline-ms", r#"30000"#, "P", "platform", false),
+        ("service.health.check-timeout-ms", r#"2000"#, "P", "platform", false),
+        ("service.startup.backoff-initial-ms", r#"1000"#, "P", "platform", false),
+        ("service.startup.backoff-max-ms", r#"30000"#, "P", "platform", false),
+        ("service.log-filter", r#""info""#, "P", "platform", false),
+        ("telemetry.traces.sample-ratio", r#"1.0"#, "P", "platform", false),
+        ("cache.backstop-ttl-seconds", r#"600"#, "P", "platform", false),
+        ("query.page-size.default", r#"20"#, "P T N", "client", false),
+        ("query.page-size.max-http", r#"200"#, "P T", "client", false),
+        ("query.page-size.max-internal", r#"1000"#, "P", "platform", false),
+        ("settings.value-max-bytes", r#"65536"#, "P", "platform", false),
+        ("settings.cache.max-tenants", r#"10000"#, "P", "platform", false),
+        ("tenancy.default-tier", r#""PROFESSIONAL""#, "P", "platform", false),
+        ("users.locale.default", r#""en_US""#, "P N", "admin", false),
+        ("users.timezone.default", r#""UTC""#, "P N", "admin", false),
+        (
+            "metadata.validation.regex-backtrack-limit",
+            r#"1000000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.max-payload-bytes", r#"0"#, "P", "platform", false),
+        ("events.outbox.relay.tasks", r#"4"#, "P", "platform", false),
+        ("events.outbox.relay.batch-size", r#"500"#, "P", "platform", false),
+        ("events.outbox.relay.poll-ms", r#"100"#, "P", "platform", false),
+        ("events.outbox.relay.ack-timeout-ms", r#"5000"#, "P", "platform", false),
+        (
+            "events.outbox.relay.idle-in-transaction-timeout-ms",
+            r#"15000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.broadcast.idle-heartbeat-ms", r#"5000"#, "P", "platform", false),
+        ("events.subscribe.retry-ms", r#"5000"#, "P", "platform", false),
+        ("events.stale-filter.max-records", r#"100000"#, "P", "platform", false),
+        (
+            "events.stream.kelta-records.max-age-ms",
+            r#"86400000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kelta-records.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-config.max-age-ms",
+            r#"86400000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-config.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.stream.kn-inval.max-age-ms", r#"300000"#, "P", "platform", false),
+        (
+            "events.stream.kn-inval.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.outbox.stats-interval-ms", r#"15000"#, "P", "platform", false),
+    ];
+
+    /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
+    /// core `setting` row of Appendix A.
+    const APPENDIX_A: &[(&str, &str, &str, &str)] = &[
+        ("telemetry.traces.sample-ratio", "P1·04", "P", "1.0"),
+        ("db.pool.acquire-timeout-ms", "P1·04", "P", "20000"),
+        (
+            "platform.ui-base-url",
+            "P2",
+            "P",
+            "blank = `platform.public-base-url` (today `http://localhost:5173`)",
+        ),
+        ("security.outbound.allowed-private-cidrs", "P3", "P", "`[]`"),
+        ("service.log-filter", "P1·04", "P", "`info`"),
+        ("service.startup.backoff-initial-ms", "P1·04", "P", "1000 (today 2000)"),
+        ("service.startup.backoff-max-ms", "P1·04", "P", "30000"),
+        ("cache.backstop-ttl-seconds", "P1·04", "P", "600 (today 60000 ms)"),
+        (
+            "query.page-size.default",
+            "P1·04 (read by slice 08)",
+            "P T N (R U later, Q29)",
+            "20",
+        ),
+        ("query.page-size.max-internal", "P1·04 (read by slice 08)", "P", "1000"),
+        ("events.max-payload-bytes", "P1·05", "P", "see Becomes"),
+        ("api.docs.server-url", "P2", "P", "blank = the request's origin"),
+        ("query.atomic.max-operations", "P2", "P T", "100"),
+        ("credentials.cache.max-entries", "P3", "P", "1000"),
+        ("credentials.cache.ttl-seconds", "P3", "P", "300"),
+        (
+            "credentials.oauth.redirect-uri",
+            "P3",
+            "P",
+            "blank = derived from `platform.public-base-url`",
+        ),
+        ("platform.public-base-url", "P2", "P", "`http://localhost:8080`"),
+        ("flows.executor.max-concurrent", "P3", "P", "10"),
+        ("flows.log-retention.batch-size", "P3", "P", "1000"),
+        ("flows.log-retention.dry-run", "P3", "P N", "true"),
+        ("flows.log-retention.max-age-days", "P3", "P T N", "60"),
+        ("flows.log-retention.max-batches", "P3", "P", "20"),
+        ("flows.stale-running-hours", "P3", "P", "24"),
+        ("flows.step-log.max-snapshot-bytes", "P3", "P T", "65536"),
+        ("scripts.timeout-ms", "P3", "P T", "30000"),
+        ("modules.allowed-hosts", "P4", "P", "`[]`"),
+        (
+            "modules.events.retry-backoff-seconds",
+            "P4",
+            "P",
+            "`[5, 30, 120, 600, 3600]`",
+        ),
+        ("history.retention.batch-size", "P2", "P", "1000"),
+        ("history.retention.dry-run", "P2", "P N", "true"),
+        ("history.retention.max-age-days", "P2", "P T N", "365"),
+        ("history.retention.max-batches", "P2", "P", "20"),
+        ("history.retention.max-versions-per-record", "P2", "P T N", "0 (no cap)"),
+        ("jobs.scheduler.enabled", "P3", "P", "true"),
+        ("jobs.scheduler.poll-interval-ms", "P3", "P", "60000"),
+        ("tenancy.request-concurrency", "P2", "P T N", "10"),
+        ("service.shutdown.deadline-ms", "P1·04", "P", "30000"),
+        ("events.outbox.relay.tasks", "P1·04 (read by slice 05)", "P", "4"),
+        (
+            "events.broadcast.idle-heartbeat-ms",
+            "P1·04 (read by slice 05)",
+            "P",
+            "5000",
+        ),
+        ("events.subscribe.retry-ms", "P1·04 (read by slice 05)", "P", "5000"),
+        (
+            "events.stale-filter.max-records",
+            "P1·04 (read by slice 05)",
+            "P",
+            "100000",
+        ),
+    ];
+
+    fn scopes(letters: &str) -> Vec<Scope> {
+        let mut scopes: Vec<Scope> = letters
+            .split_whitespace()
+            .take_while(|l| l.len() == 1)
+            .map(|l| match l {
+                "P" => Scope::Platform,
+                "T" => Scope::Tier,
+                "N" => Scope::Tenant,
+                "R" => Scope::Profile,
+                "U" => Scope::User,
+                other => panic!("scope letter {other}"),
+            })
+            .collect();
+        scopes.sort();
+        scopes
+    }
+
+    fn find<'a>(defs: &'a [Definition], key: &str) -> Option<&'a Definition> {
+        defs.iter().find(|d| d.key == key)
+    }
+
+    fn sorted(d: &Definition) -> Vec<Scope> {
+        let mut s = d.allowed_scopes.clone();
+        s.sort();
+        s
+    }
+
+    /// R10: every seeded definition has the spec's default, scopes, exposure and protection,
+    /// and nothing else is seeded.
+    #[test]
+    fn defaults_match_appendix_a() {
+        let defs = embedded();
+        for (key, default, letters, exposure, protected) in SEEDED {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            let want: Value = serde_json::from_str(default).unwrap();
+            assert_eq!(d.default, want, "{key} default");
+            assert_eq!(sorted(d), scopes(letters), "{key} scopes");
+            let exposure: Exposure = serde_json::from_value(Value::String((*exposure).into())).unwrap();
+            assert_eq!(d.exposure, exposure, "{key} exposure");
+            assert_eq!(d.protected, *protected, "{key} protected");
+            assert_eq!(d.owner, "core", "{key} owner");
+        }
+        assert_eq!(defs.len(), SEEDED.len(), "a definition outside the spec's table");
+        // The build-time backtrack limit is the seeded default.
+        let limit = find(&defs, "metadata.validation.regex-backtrack-limit").unwrap();
+        assert_eq!(limit.default.as_u64(), Some(DEFAULT_REGEX_BACKTRACK_LIMIT as u64));
+    }
+
+    /// C1: every core setting of Appendix A that lands in Phase 1 has its definition with the
+    /// same scopes; a later phase's key is a valid key in a core namespace, defined when it lands.
+    #[test]
+    fn every_appendix_a_setting_has_a_definition_when_its_phase_lands() {
+        let defs = embedded();
+        let package = core_model::package::core().unwrap();
+        for (key, lands, letters, _default) in APPENDIX_A {
+            assert!(crate::definitions::key_is_valid(key), "{key}");
+            let namespace = key.split('.').next().unwrap();
+            assert!(
+                package.manifest.setting_namespaces.iter().any(|n| n == namespace),
+                "{key}: namespace {namespace} is not core's"
+            );
+            if lands.starts_with("P1") {
+                let d = find(&defs, key).unwrap_or_else(|| panic!("{key} lands in {lands} but has no definition"));
+                assert_eq!(sorted(d), scopes(letters), "{key} scopes");
+            }
+        }
+    }
+}

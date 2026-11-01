@@ -146,6 +146,10 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 | `package_install` | tenant | `0003` | Per tenant and package: `package_key`, `version`, `package_hash`, `installed_at`; unique `(tenant_id, package_key)`. `migrate` skips a tenant whose hash is current. |
 | `package_state` | platform | `0003` | Per package: the hash the last fully successful `migrate` installed everywhere. `serve`'s `package check` waits for it. |
 | `package_platform_resource` | platform | `0003` | Provenance of platform content: `package_key`, `resource_type` (platform resource), `natural_key`, `resource_id`, `content_hash`, `package_version`, `state` (`CURRENT`/`ORPHANED`). |
+| `tier` | platform | `0004` | The tier list (spec p1/04 Q28): `code` (unique, `^[A-Z][A-Z0-9_]{0,63}$`), `label`. Platform content of core's package (`platform/tiers.json`): `FREE`, `PROFESSIONAL`, `ENTERPRISE`, `UNLIMITED`. A tenant's `edition` names one; `tenancy.default-tier` names the fallback. |
+| `setting_definition` | platform | `0004` | Setting definitions (spec p1/04 → Definition contract): `key` (unique, ≤ 128), `label`, `description`, `category`, `schema` and `default_value` (`jsonb`), `allowed_scopes` (non-empty `jsonb` array), `exposure` (`client`/`admin`/`platform`), `write_permission`, `user_editable`, `protected`, `secret` and `restart_required` (`CHECK (NOT …)`: secrets are credentials, every setting is live), `owner` (`core` or `module:<id>`). Platform content of each package (`platform/setting-definitions.json`); no API writes it. |
+| `setting_platform_value` | platform | `0004` | Platform and tier values: `scope` (`platform`/`tier`), `tier_id` (→ `tier`; set exactly when `scope = 'tier'`), `key`, `value` (`jsonb`), audit columns; unique `(scope, tier_id, key)` with `NULLS NOT DISTINCT`. Written only by the settings write path in one `PlatformTx` with its platform `ConfigChanged` (Q24, Q25). No `key` foreign key: a value whose definition is gone is ignored by the resolver. |
+| `setting_value` | tenant | `0004` | Tenant values (`setting-values`, kind `config`): `scope` (`tenant` only in Phase 1, Q29), `key`, `value` (`jsonb`), audit columns; unique `(tenant_id, scope, key)`. Written only through the write pipeline (a version and a `ConfigChanged` per write). Profile and user values add `profile_id` / `user_id` with composite foreign keys when the first setting needs them (Q26). |
 | `_kn_migrations_core` | history | sqlx | sqlx's history shape; `migrate` enables and forces RLS on it and revokes every app-role privilege on it on each run. |
 
 The outbox tables are kn-sdk-rust's `kn-outbox/sql/outbox.sql`, written out once as `0002` (its
@@ -167,7 +171,11 @@ platform write stamps `NULL`; users are anonymized, never deleted). A kernel fie
 snake_case of its name with its storage type's column type; `migrate` checks both (package check
 8). The full mapping from today's tables, and what the converter does with each, is spec p1/03 →
 Tables. Nothing is seeded by a migration: the `load-core-metadata-package` step installs the core
-package.
+package and applies its platform content (the tiers and the setting definitions, spec p1/04).
+
+A `TenantTx` reads no settings platform table (RLS on, no policy): a tenant request reads the
+settings registry, which core loads in one `PlatformTx("settings.registry")` and replaces only in
+its `ConfigChanged` handler (spec p1/04 C22).
 
 The exact table list is pinned by `core_tables_are_exactly`; a new table updates the snapshot in
 the PR that adds it.
@@ -182,9 +190,13 @@ in `_kn_migrations_core`. There is no templating: `${…}` is stored as written.
 - An applied file whose checksum changed fails the job. A dirty history (a migration that failed
   half way, possible only with `-- no-transaction`) refuses every run until an operator fixes it.
 - Versions the binary does not know are accepted (an older release after a newer one migrated).
-- `migrate` sets no statement timeout and `lock_timeout = 10s`. Transactions in `serve` and in
-  the steps take their timeouts from the pool's `TxTimeouts` provider at every `BEGIN` (Q4
-  defaults until slice p1/04's settings).
+- `migrate` sets no statement timeout and `lock_timeout` from `db.migrate.lock-timeout-ms`
+  (default 10 s; read from the settings tables when they exist, else the embedded default).
+  Transactions in `serve` and in the steps take their timeouts from the pool's `TxTimeouts`
+  provider at every `BEGIN`: `core_settings::SettingsTimeouts` reads
+  `db.tenant-tx.statement-timeout-ms` (the tenant's cached snapshot, else the platform value),
+  `db.platform-tx.statement-timeout-ms`, `db.idle-in-transaction-timeout-ms` and
+  `db.pool.acquire-timeout-ms` (spec p1/04 C17).
 - `serve` never migrates. Its `schema check` startup task keeps it not ready, logging
   ``schema behind: run `kn-core migrate` (missing …)``, until every embedded version is applied
   with a matching checksum.

@@ -5,7 +5,8 @@
 //! outbox partitions and checks the streams at startup, runs the outbox relay once ready, and
 //! drains NATS before it closes the pool (slices p1/02, p1/05). It builds the system-collection
 //! registry and the hook bindings before it starts, and stays not ready until `migrate` has
-//! installed the embedded core package (slice p1/03). Later slices add the core's other startup
+//! installed the embedded core package (slice p1/03) and the settings registry has loaded (slice
+//! p1/04). Later slices add the core's other startup
 //! tasks, background tasks and health checks here, and nowhere else.
 
 pub mod cli;
@@ -13,6 +14,7 @@ mod lifecycle;
 pub mod migrate;
 pub mod routes;
 pub mod schema;
+pub mod settings;
 mod startup;
 pub mod wiring;
 
@@ -21,11 +23,12 @@ mod testing;
 
 use std::sync::Arc;
 
-use kn_config::Bootstrap;
+use kn_config::{Bootstrap, Secret};
 use kn_db::{Db, DbOptions};
 use kn_nats::{Nats, NatsOptions};
-use kn_outbox::{Outbox, Relay, RelaySettings};
+use kn_outbox::{Outbox, Relay};
 use kn_service::{BackgroundTask, BoxError, BuildInfo, Service};
+use kn_settings::Settings;
 
 /// Name of the core service.
 pub const SERVICE_NAME: &str = "core";
@@ -51,34 +54,56 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 /// The pool and the NATS client connect in the background, so call it inside a tokio runtime
 /// (`kn_service::serve` does). It refuses to start on a bad `DATABASE_URL`, an unreadable
 /// `NATS_CREDS_FILE`, an embedded package that fails its checks, or a hook bound to a name that
-/// is neither a collection nor a platform resource (spec p1/03 C21).
+/// is neither a collection nor a platform resource (spec p1/03 C21). Every runtime knob is a
+/// live setting (spec p1/04): the pool's timeouts, the relay, the broadcast, the shutdown and
+/// startup timings, the log filter, the sample ratio and the pattern backtrack limit.
 pub fn service(
     bootstrap: &Bootstrap,
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
-    let registry = wiring::registry().map_err(|problems| problems.join("; "))?;
+    let (db, settings) = settings::connect(&bootstrap.database, DbOptions::default())?;
+    let registry =
+        wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
     // Slice p1/08 builds its write pipeline from these hooks; until then startup checks them.
-    wiring::hooks(&registry).map_err(|problems| problems.join("; "))?;
-    let db = Db::connect(&bootstrap.database, DbOptions::default())?;
+    wiring::hooks(&registry, &settings).map_err(|problems| problems.join("; "))?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
-    Ok(service_on(db, nats, migrate_command, &registry.package().hash))
+    Ok(service_on(
+        db,
+        nats,
+        settings,
+        bootstrap.internal_token.clone(),
+        migrate_command,
+        &registry.package().hash,
+    ))
 }
 
-/// The core service on a given pool and NATS connection: not ready until the schema is at head
-/// (spec p1/02 C16), the core package with hash `package_hash` is installed (spec p1/03 C2), the
-/// outbox partitions are loaded and the streams exist (spec p1/05 C15); then it relays the
-/// outbox. Shutdown drains NATS, then closes the pool (R20).
-pub(crate) fn service_on(db: Db, nats: Nats, migrate_command: &'static str, package_hash: &str) -> Service {
+/// The core service on a given pool, NATS connection and settings: not ready until the schema
+/// is at head (spec p1/02 C16), the core package with hash `package_hash` is installed (spec
+/// p1/03 C2), the outbox partitions are loaded, the streams exist (spec p1/05 C15) and the
+/// settings registry has loaded (spec p1/04); then it relays the outbox and applies config
+/// events. `/internal/settings/layers` answers callers that present `internal_token`. Shutdown
+/// drains NATS, then closes the pool (R20).
+pub(crate) fn service_on(
+    db: Db,
+    nats: Nats,
+    settings: Settings,
+    internal_token: Secret<String>,
+    migrate_command: &'static str,
+    package_hash: &str,
+) -> Service {
     let outbox = Outbox::new();
-    // Relay settings are compiled defaults until slice p1/04 serves `events.outbox.relay.*`.
     let relay = Arc::new(Relay::new(
         &db,
         outbox.clone(),
         Arc::new(nats.clone()),
-        RelaySettings::default(),
+        settings::relay(&settings),
     ));
-    let mut service = Service::new(SERVICE_NAME, routes::routes())
+    let (settings_load, settings_events) =
+        settings::tasks(nats.clone(), settings.clone(), settings::dispatcher(&settings));
+    let state = routes::CoreState::new(settings.clone(), internal_token);
+    let mut service = Service::new(SERVICE_NAME, routes::routes(state))
+        .timings(settings::timings(&settings))
         .startup_task(startup::schema_check(db.clone(), migrate_command))
         .startup_task(startup::package_check(
             db.clone(),
@@ -87,10 +112,12 @@ pub(crate) fn service_on(db: Db, nats: Nats, migrate_command: &'static str, pack
         ))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))
+        .startup_task(settings_load)
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();
             async move { relay.run(cancel).await.map_err(BoxError::from) }
         }))
+        .background_task(settings_events)
         .health_check(lifecycle::nats_health(nats.clone()));
     for step in lifecycle::shutdown_steps(db, nats) {
         service = service.shutdown_step(step);

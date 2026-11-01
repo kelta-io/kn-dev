@@ -1,0 +1,1220 @@
+//! Integration tests of the settings slice (spec p1/04 §6): a migrated database with core's
+//! package installed in two tenants, the write paths, the hooks, the API over HTTP, and core
+//! processes on NATS where events travel.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::http::HeaderMap;
+use core_metadata::hooks::{HookContext, Hooks};
+use core_metadata::loader::Loader;
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, Pipeline, Request, WriteError};
+use core_model::SystemCollectionRegistry;
+use core_outbox::Emitter;
+use core_settings::api::{ApiState, PrincipalSource};
+use core_settings::authz::{Principal, VIEW_SETUP};
+use core_settings::{SettingsFailure, SettingsService, Target};
+use futures::future::BoxFuture;
+use kn_config::{Live, Secret};
+use kn_db::testing::TestDatabase;
+use kn_db::{Db, DbOptions, SchemaName, TenantId, TenantScope};
+use kn_outbox::Outbox;
+use kn_service::{Exit, Process, Service, SignalSender, Signals, Timings};
+use kn_settings::{DEFAULT_WRITE_PERMISSION, HttpLayers, Registry, Settings, SourceDoc, View};
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::testing::{INTERNAL_TOKEN, Running, migrated, sqlstate};
+
+/// A client setting every scope may hold (default 20, minimum 1).
+const PAGE: &str = "query.page-size.default";
+/// An admin setting of the platform and tenant scopes (default `UTC`).
+const ZONE: &str = "users.timezone.default";
+/// An admin setting of the platform and tenant scopes (default `en_US`).
+const LOCALE: &str = "users.locale.default";
+/// A protected tenant setting.
+const TENANT_TIMEOUT: &str = "db.tenant-tx.statement-timeout-ms";
+/// A platform-exposure setting.
+const VALUE_MAX: &str = "settings.value-max-bytes";
+
+/// Two tenants with core's package, settings loaded from the database, and the write service.
+struct Fixture {
+    tdb: TestDatabase,
+    db: Db,
+    settings: Settings,
+    registry: Arc<SystemCollectionRegistry>,
+    service: SettingsService,
+    a: TenantScope,
+    b: TenantScope,
+}
+
+async fn emitter(db: &Db) -> Emitter {
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+}
+
+async fn pipeline(db: &Db, registry: &Arc<SystemCollectionRegistry>, settings: &Settings) -> Pipeline {
+    let hooks = crate::wiring::hooks(registry, settings).unwrap();
+    Pipeline::new(registry.clone(), Arc::new(hooks), emitter(db).await)
+}
+
+/// A new `PROFESSIONAL` tenant with core's package installed (as slice p1/06 will provision it).
+async fn add_tenant(tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollectionRegistry>, slug: &str) -> TenantScope {
+    let id = TenantId::generate();
+    let schema = format!("t_{slug}");
+    tdb.run_as_platform(&format!(
+        "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
+         VALUES ('{}', '{slug}', '{schema}', 'Tenant {slug}', 'PROFESSIONAL', 'ACTIVE', now())",
+        id.as_uuid()
+    ))
+    .await;
+    let loader = Loader::new(registry.clone(), emitter(db).await);
+    let mut tx = db.begin_platform("package-install").await.unwrap();
+    let pending = loader.install(&mut tx, id, &mut Vec::new()).await.unwrap();
+    emitter(db).await.outbox().commit_platform(tx, pending).await.unwrap();
+    TenantScope::new(id, SchemaName::parse(&schema).unwrap())
+}
+
+impl Fixture {
+    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let settings = super::over(&db);
+        Self::with(tdb, db, settings).await
+    }
+
+    /// The fixture on `db` and `settings` (not loaded yet).
+    async fn with(tdb: TestDatabase, db: Db, settings: Settings) -> Self {
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let a = add_tenant(&tdb, &db, &registry, "alpha").await;
+        let b = add_tenant(&tdb, &db, &registry, "beta").await;
+        // The installs' own versions and events are not what the tests count.
+        let mut admin = tdb.admin().await;
+        sqlx::raw_sql("DELETE FROM outbox; DELETE FROM platform_outbox; DELETE FROM record_version")
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        settings.load().await.unwrap();
+        let service = SettingsService::new(
+            db.clone(),
+            settings.clone(),
+            pipeline(&db, &registry, &settings).await,
+            super::dispatcher(&settings),
+        );
+        Self {
+            tdb,
+            db,
+            settings,
+            registry,
+            service,
+            a,
+            b,
+        }
+    }
+
+    async fn view(&self, tenant: &TenantScope) -> View {
+        self.settings.tenant(tenant.id()).await.unwrap()
+    }
+
+    async fn put(&self, actor: &Actor, key: &str, target: Target, value: Value) {
+        self.service.put(actor, None, key, &target, value).await.unwrap();
+    }
+
+    /// `count(*)` of a query as the superuser.
+    async fn count(&self, sql: &'static str) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(sql).fetch_one(&mut admin).await.unwrap()
+    }
+}
+
+fn user_of(tenant: &TenantScope) -> Actor {
+    Actor::User {
+        tenant_id: tenant.id(),
+        user_id: Uuid::now_v7(),
+    }
+}
+
+fn operator(home: &TenantScope) -> Actor {
+    Actor::PlatformAdmin {
+        user_id: Uuid::now_v7(),
+        home_tenant_id: home.id(),
+    }
+}
+
+fn source(view: &View, key: &str) -> &'static str {
+    SourceDoc::from(view.effective(key).unwrap().source).scope
+}
+
+/// Waits until `check` holds, at most `budget`; answers how long it took.
+async fn within<F, Fut>(budget: Duration, what: &str, mut check: F) -> Duration
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    let started = Instant::now();
+    loop {
+        if check().await {
+            return started.elapsed();
+        }
+        assert!(started.elapsed() < budget, "{what}: not within {budget:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// R4: a tenant's snapshot holds only its own values, read in its own transaction.
+#[sqlx::test(migrations = false)]
+async fn snapshot_never_crosses_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.put(&user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
+        .await;
+
+    let (a, b) = (f.view(&f.a).await, f.view(&f.b).await);
+    assert_eq!((a.u64_or(PAGE, 0), source(&a, PAGE)), (50, "tenant"));
+    assert_eq!((b.u64_or(PAGE, 0), source(&b, PAGE)), (20, "default"));
+    assert_eq!(a.snapshot().map(|s| s.tenant()), Some(f.a.id()));
+    assert_eq!(b.snapshot().map(|s| s.tenant()), Some(f.b.id()));
+
+    let layer = core_settings::layers::load_tenant(&f.db, &f.b).await.unwrap();
+    assert_eq!(layer.tenant_id, f.b.id().as_uuid());
+    assert!(layer.values.is_empty(), "{:?}", layer.values);
+    // With RLS off, the explicit predicate alone isolates (spec p1/02 R9).
+    for (scope, values) in [(&f.a, 1), (&f.b, 0)] {
+        let tx = kn_db::testing::predicate_only_tx(&f.db, scope).await.unwrap();
+        let layer = core_settings::layers::read_tenant(tx).await.unwrap();
+        assert_eq!(layer.values.len(), values, "predicate only");
+        assert_eq!(layer.edition.as_deref(), Some("PROFESSIONAL"));
+    }
+    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM setting_value")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(seen, 0, "b's transaction sees none of a's rows");
+    tx.rollback().await.unwrap();
+}
+
+/// C9: a tenant value, its version and its `ConfigChanged` commit in one `TenantTx`; a refused
+/// value writes none of them.
+#[sqlx::test(migrations = false)]
+async fn write_version_and_outbox_row_commit_together(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let actor = user_of(&f.a);
+    let rows = || async {
+        (
+            f.count("SELECT count(*) FROM setting_value").await,
+            f.count("SELECT count(*) FROM record_version").await,
+            f.count("SELECT count(*) FROM outbox WHERE kind LIKE 'kn.config.setting-values.changed.%'")
+                .await,
+        )
+    };
+    let refused = f
+        .service
+        .put(&actor, None, PAGE, &Target::Tenant(f.a.clone()), json!(0))
+        .await;
+    assert!(matches!(refused, Err(SettingsFailure::Invalid { .. })), "{refused:?}");
+    assert_eq!(rows().await, (0, 0, 0));
+
+    f.service
+        .put(&actor, Some("req-1"), PAGE, &Target::Tenant(f.a.clone()), json!(50))
+        .await
+        .unwrap();
+    f.put(&actor, PAGE, Target::Tenant(f.a.clone()), json!(60)).await;
+    assert_eq!(rows().await, (1, 2, 2));
+
+    let mut admin = f.tdb.admin().await;
+    let versions: Vec<i32> = sqlx::query_scalar("SELECT version_number FROM record_version ORDER BY version_number")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    let payloads: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT payload FROM outbox WHERE kind LIKE 'kn.config.%' ORDER BY created_at, seq")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let events: Vec<Value> = payloads.iter().map(|p| serde_json::from_slice(p).unwrap()).collect();
+    assert_eq!(versions, [1, 2]);
+    let carried: Vec<(Value, Value, Value)> = events
+        .iter()
+        .map(|e| {
+            (
+                e["payload"]["version"].clone(),
+                e["payload"]["change"].clone(),
+                e["tenantId"].clone(),
+            )
+        })
+        .collect();
+    let tenant = json!(f.a.id().as_uuid());
+    assert_eq!(
+        carried,
+        [
+            (json!(1), json!("created"), tenant.clone()),
+            (json!(2), json!("updated"), tenant)
+        ]
+    );
+    assert_eq!(events[0]["correlationId"], "req-1");
+    assert_eq!(
+        f.view(&f.a).await.u64_or(PAGE, 0),
+        60,
+        "the writer reads its write (R9)"
+    );
+}
+
+/// C9, Q24, Q25: a platform or tier value and its platform `ConfigChanged` commit in one
+/// `PlatformTx`, with no version.
+#[sqlx::test(migrations = false)]
+async fn platform_value_and_platform_event_commit_together(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let actor = operator(&f.a);
+    f.put(&actor, PAGE, Target::Platform, json!(30)).await;
+    f.put(&actor, PAGE, Target::Platform, json!(31)).await;
+    f.put(&actor, PAGE, Target::Tier("enterprise".into()), json!(100)).await;
+
+    let mut admin = f.tdb.admin().await;
+    let stored: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT v.scope, t.code, v.value::text FROM setting_platform_value v \
+         LEFT JOIN tier t ON t.id = v.tier_id ORDER BY v.scope",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        [
+            ("platform".to_owned(), None, "31".to_owned()),
+            ("tier".to_owned(), Some("ENTERPRISE".to_owned()), "100".to_owned())
+        ]
+    );
+    assert_eq!(f.settings.platform().u64_or(PAGE, 0), 31, "echoed to the writer (R9)");
+
+    f.service.delete(&actor, None, PAGE, &Target::Platform).await.unwrap();
+    f.service.delete(&actor, None, PAGE, &Target::Platform).await.unwrap();
+    let events: Vec<(String, Vec<u8>)> =
+        sqlx::query_as("SELECT kind, payload FROM platform_outbox ORDER BY created_at, seq")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let seen: Vec<(String, Value, Value, Value)> = events
+        .iter()
+        .map(|(kind, payload)| {
+            let e: Value = serde_json::from_slice(payload).unwrap();
+            (
+                kind.clone(),
+                e["payload"]["change"].clone(),
+                e["payload"]["version"].clone(),
+                e["tenantId"].clone(),
+            )
+        })
+        .collect();
+    let event = |change: &str| {
+        (
+            "kn.config.setting-platform-values.changed".to_owned(),
+            json!(change),
+            Value::Null,
+            Value::Null,
+        )
+    };
+    assert_eq!(
+        seen,
+        [event("created"), event("updated"), event("created"), event("deleted")],
+        "a second delete finds nothing and sends nothing (C13)"
+    );
+    assert_eq!(f.count("SELECT count(*) FROM record_version").await, 0);
+    assert_eq!(f.count("SELECT count(*) FROM outbox").await, 0);
+    assert_eq!(f.settings.platform().u64_or(PAGE, 0), 20);
+}
+
+/// R5, Q28: the four tiers are rows, and the default tier follows its setting.
+#[sqlx::test(migrations = false)]
+async fn four_tiers_seeded_as_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut admin = f.tdb.admin().await;
+    let codes: Vec<String> = sqlx::query_scalar("SELECT code FROM tier ORDER BY code")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(codes, ["ENTERPRISE", "FREE", "PROFESSIONAL", "UNLIMITED"]);
+    let registry = f.settings.registry();
+    let mut loaded: Vec<&str> = registry.tiers().iter().map(|t| t.code.as_str()).collect();
+    loaded.sort_unstable();
+    assert_eq!(loaded, codes);
+    assert_eq!(registry.default_tier().map(|t| t.code.as_str()), Some("PROFESSIONAL"));
+    assert_eq!(f.view(&f.a).await.tier().map(|t| t.code.as_str()), Some("PROFESSIONAL"));
+}
+
+/// C10: an edition change reaches the settings as a `tenants` `ConfigChanged`, which drops the
+/// tenant's snapshot; the next read resolves through the new tier. An edition that names no
+/// tier is refused (the `tenants` validator).
+#[sqlx::test(migrations = false)]
+async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.put(&operator(&f.a), PAGE, Target::Tier("ENTERPRISE".into()), json!(100))
+        .await;
+    assert_eq!(f.view(&f.a).await.u64_or(PAGE, 0), 20);
+    assert!(f.settings.cached_tenant(f.a.id()).is_some());
+
+    let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
+    let tenants = f.registry.get("tenants").unwrap();
+    let actor = Actor::Platform("provisioning");
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let edition = |code: &str| {
+        let mut body = Record::new();
+        body.insert("edition".into(), json!(code));
+        body
+    };
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let refused = pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            tenants,
+            f.a.id().as_uuid(),
+            edition("GOLD"),
+        )
+        .await;
+    match refused {
+        Err(WriteError::Validation(errors)) => {
+            let codes: Vec<(Option<String>, &str)> = errors.iter().map(|e| (e.field.clone(), e.code())).collect();
+            assert_eq!(codes, [(Some("edition".to_owned()), "enum")]);
+        }
+        other => panic!("GOLD was not refused: {other:?}"),
+    }
+    tx.rollback().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let written = pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            tenants,
+            f.a.id().as_uuid(),
+            edition("ENTERPRISE"),
+        )
+        .await
+        .unwrap();
+    let receipts = pipeline.emitter().outbox().commit(tx, written.pending).await.unwrap();
+    let dispatcher = super::dispatcher(&f.settings);
+    for receipt in &receipts {
+        dispatcher.echo(receipt).await.unwrap();
+    }
+    assert!(f.settings.cached_tenant(f.a.id()).is_none(), "the snapshot is dropped");
+    let a = f.view(&f.a).await;
+    assert_eq!(a.tier().map(|t| t.code.as_str()), Some("ENTERPRISE"));
+    assert_eq!((a.u64_or(PAGE, 0), source(&a, PAGE)), (100, "tier"));
+    assert_eq!(f.view(&f.b).await.u64_or(PAGE, 0), 20, "b keeps its tier");
+}
+
+/// C11: a write whose event is lost (straight to the tables) shows after the backstop period.
+#[sqlx::test(migrations = false)]
+async fn ttl_backstop_reloads_after_lost_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (_server, nats) = crate::testing::nats().await;
+    assert_eq!(f.view(&f.a).await.get::<String>(ZONE).unwrap(), "UTC");
+    assert_eq!(super::backstop(&f.settings).get(), Duration::from_secs(600));
+
+    let mut admin = f.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+         VALUES ($1, 'platform', 'cache.backstop-ttl-seconds', '120', now())",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
+         VALUES ($1, $2, 'tenant', 'users.timezone.default', '\"Europe/Amsterdam\"', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(f.a.id().as_uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(f.view(&f.a).await.get::<String>(ZONE).unwrap(), "UTC", "cached");
+
+    let cancel = CancellationToken::new();
+    let subscription = super::dispatcher(&f.settings)
+        .subscribe(&nats, "test-backstop", super::broadcast(&f.settings), &cancel)
+        .await
+        .unwrap()
+        .with_backstop(Duration::from_millis(200));
+    let run = tokio::spawn(subscription.run(cancel.clone()));
+    within(Duration::from_secs(5), "the backstop reload", || async {
+        f.view(&f.a).await.get::<String>(ZONE).ok().as_deref() == Some("Europe/Amsterdam")
+    })
+    .await;
+    assert_eq!(
+        super::backstop(&f.settings).get(),
+        Duration::from_secs(120),
+        "the period is live"
+    );
+    cancel.cancel();
+    run.await.unwrap();
+}
+
+/// R8, C16: a write reaches two other core processes within the 1 s budget, through the
+/// outbox, the relay and `KN_CONFIG`; so does a delete and a platform value.
+#[sqlx::test(migrations = false)]
+async fn two_instances_see_write_within_budget(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const BUDGET: Duration = Duration::from_secs(1);
+    let f = Fixture::new(pool, connect).await;
+    let (_server, nats) = crate::testing::nats().await;
+    let (one, two) = (super::over(&f.db), super::over(&f.db));
+    let first = Running::start_with(f.tdb.db(), nats.clone(), one.clone()).await;
+    let second = Running::start_with(f.tdb.db(), nats.clone(), two.clone()).await;
+    first.wait_ready().await;
+    second.wait_ready().await;
+    let page = |s: &Settings| {
+        let s = s.clone();
+        let tenant = f.a.id();
+        async move { s.tenant(tenant).await.unwrap().u64_or(PAGE, 0) }
+    };
+    for s in [&one, &two] {
+        assert_eq!(page(s).await, 20, "each holds a's snapshot");
+    }
+
+    let actor = user_of(&f.a);
+    f.put(&actor, PAGE, Target::Tenant(f.a.clone()), json!(50)).await;
+    for s in [&one, &two] {
+        within(BUDGET, "the tenant write", || async { page(s).await == 50 }).await;
+    }
+    f.service
+        .delete(&actor, None, PAGE, &Target::Tenant(f.a.clone()))
+        .await
+        .unwrap();
+    for s in [&one, &two] {
+        within(BUDGET, "the tenant delete", || async { page(s).await == 20 }).await;
+    }
+    f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
+    for s in [&one, &two] {
+        within(BUDGET, "the platform write", || async {
+            s.platform().u64_or(PAGE, 0) == 30
+        })
+        .await;
+    }
+    assert_eq!(first.stop().await, Exit::Clean);
+    assert_eq!(second.stop().await, Exit::Clean);
+}
+
+/// C16: a cold tenant snapshot of 1,000 values loads within 20 ms at p99.
+#[sqlx::test(migrations = false)]
+async fn cold_load_p99(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const SAMPLES: usize = 100;
+    let f = Fixture::new(pool, connect).await;
+    let mut admin = f.tdb.admin().await;
+    // Any key: the load reads every row of the tenant.
+    sqlx::query(
+        "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
+         SELECT gen_random_uuid(), $1, 'tenant', 'test.key-' || n, to_jsonb(n), now() \
+         FROM generate_series(1, 1000) n",
+    )
+    .bind(f.a.id().as_uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+
+    let mut samples = Vec::with_capacity(SAMPLES);
+    for _ in 0..SAMPLES {
+        let settings = super::over(&f.db);
+        settings.load().await.unwrap();
+        let started = Instant::now();
+        let view = settings.tenant(f.a.id()).await.unwrap();
+        samples.push(started.elapsed());
+        assert_eq!(
+            view.snapshot().and_then(|s| s.value("test.key-1000")),
+            Some(&json!(1000))
+        );
+    }
+    samples.sort_unstable();
+    let p99 = samples[SAMPLES * 99 / 100 - 1];
+    eprintln!("cold tenant load p50 {:?} p99 {p99:?}", samples[SAMPLES / 2]);
+    assert!(p99 <= Duration::from_millis(20), "p99 {p99:?}");
+}
+
+/// C21: `/internal/settings/layers` answers only the internal token, and the kn-settings
+/// client resolves over it as core does.
+#[sqlx::test(migrations = false)]
+async fn internal_layers_requires_internal_auth(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (_server, nats) = crate::testing::nats().await;
+    f.put(&user_of(&f.a), PAGE, Target::Tenant(f.a.clone()), json!(50))
+        .await;
+    f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
+    let running = Running::start(f.tdb.db(), nats).await;
+    running.wait_ready().await;
+    let base = reqwest::Url::parse(&format!("http://{}", running.addr)).unwrap();
+    let client = |token: &str| {
+        let layers = HttpLayers::new(
+            &base,
+            Secret::new(token.to_owned()),
+            vec!["query.".to_owned()],
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        Settings::new(Arc::new(layers), Registry::fallback(Vec::new()))
+    };
+
+    let remote = client(INTERNAL_TOKEN);
+    remote.load().await.unwrap();
+    assert!(remote.registry().definitions().all(|d| d.key.starts_with("query.")));
+    assert_eq!(remote.registry().tiers().len(), 4);
+    assert_eq!(remote.platform().u64_or(PAGE, 0), 30);
+    let (theirs, ours) = (remote.tenant(f.a.id()).await.unwrap(), f.view(&f.a).await);
+    assert_eq!(theirs.u64_or(PAGE, 0), 50);
+    assert_eq!(
+        serde_json::to_value(theirs.chain(PAGE).unwrap()).unwrap(),
+        serde_json::to_value(ours.chain(PAGE).unwrap()).unwrap(),
+        "one resolver"
+    );
+    assert!(theirs.definition(ZONE).is_none(), "only the prefixes asked for");
+
+    assert!(client("wrong-token-0123456789abcdef0123").load().await.is_err());
+    let url = format!("http://{}{}", running.addr, kn_settings::LAYERS_PATH);
+    let http = reqwest::Client::new();
+    let status = |request: reqwest::RequestBuilder| async move { request.send().await.unwrap().status() };
+    assert_eq!(status(http.get(&url)).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        status(http.get(&url).bearer_auth("wrong")).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        status(http.get(format!("{url}?tenantId=nope")).bearer_auth(INTERNAL_TOKEN)).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(running.stop().await, Exit::Clean);
+}
+
+/// C22: a tenant transaction reads no platform settings row and cannot write one.
+#[sqlx::test(migrations = false)]
+async fn tenant_tx_reads_no_platform_setting_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let seen: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM tier), (SELECT count(*) FROM setting_definition), \
+                (SELECT count(*) FROM setting_platform_value)",
+    )
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(seen, (0, 0, 0));
+    let denied = sqlx::query(
+        "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+         VALUES ($1, 'platform', 'query.page-size.max-http', '5', now())",
+    )
+    .bind(Uuid::now_v7())
+    .execute(tx.conn())
+    .await
+    .unwrap_err();
+    assert_eq!(sqlstate(&denied), "42501", "{denied}");
+    tx.rollback().await.unwrap();
+    assert_eq!(f.count("SELECT count(*) FROM setting_platform_value").await, 1);
+    assert_eq!(f.count("SELECT count(*) FROM tier").await, 4);
+}
+
+/// C22: the registry is the platform tables, read in one `PlatformTx`.
+#[sqlx::test(migrations = false)]
+async fn registry_loads_through_platform_tx(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let layers = core_settings::layers::load_platform(&f.db).await.unwrap();
+    assert_eq!(layers.definitions.len(), core_settings::definitions::embedded().len());
+    assert_eq!(layers.tiers.len(), 4);
+
+    // A definition only the database holds (a module's) is in the loaded registry.
+    let mut admin = f.tdb.admin().await;
+    sqlx::raw_sql(
+        "INSERT INTO setting_definition (id, key, label, category, schema, default_value, allowed_scopes, \
+                                         exposure, owner, updated_at) \
+         VALUES (gen_random_uuid(), 'query.test-only', 'Test', 'query', '{\"type\": \"integer\"}', '1', \
+                 '[\"platform\"]', 'platform', 'module:test', now())",
+    )
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let settings = super::over(&f.db);
+    assert!(
+        settings.registry().definition("query.test-only").is_none(),
+        "not loaded yet"
+    );
+    settings.load().await.unwrap();
+    assert_eq!(settings.platform().u64_or("query.test-only", 0), 1);
+}
+
+/// C17: the statement timeout of every transaction follows its setting: a tenant's own value,
+/// else the platform's.
+#[sqlx::test(migrations = false)]
+async fn statement_timeout_follows_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let (db, settings) = super::connect(&tdb.database(), DbOptions::default()).unwrap();
+    let f = Fixture::with(tdb, db, settings).await;
+    async fn shown<'c>(conn: impl sqlx::PgExecutor<'c>) -> String {
+        sqlx::query_scalar("SHOW statement_timeout")
+            .fetch_one(conn)
+            .await
+            .unwrap()
+    }
+    let tenant = |scope: TenantScope| {
+        let (db, settings) = (f.db.clone(), f.settings.clone());
+        async move {
+            // A transaction reads the cached snapshot; warm it as a request would.
+            settings.tenant(scope.id()).await.unwrap();
+            let mut tx = db.begin_tenant(&scope).await.unwrap();
+            let shown = shown(tx.conn()).await;
+            tx.rollback().await.unwrap();
+            shown
+        }
+    };
+    let platform = || async {
+        let mut tx = f.db.begin_platform("test").await.unwrap();
+        let shown = shown(tx.conn()).await;
+        tx.rollback().await.unwrap();
+        shown
+    };
+    assert_eq!(tenant(f.a.clone()).await, "30s");
+    assert_eq!(platform().await, "2min");
+
+    let actor = operator(&f.a);
+    f.put(&actor, TENANT_TIMEOUT, Target::Tenant(f.a.clone()), json!(1500))
+        .await;
+    f.put(
+        &actor,
+        "db.platform-tx.statement-timeout-ms",
+        Target::Platform,
+        json!(2500),
+    )
+    .await;
+    assert_eq!(tenant(f.a.clone()).await, "1500ms");
+    assert_eq!(tenant(f.b.clone()).await, "30s");
+    assert_eq!(platform().await, "2500ms");
+}
+
+fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: &'a Actor) -> HookContext<'a> {
+    HookContext {
+        collection: registry.get(collection).unwrap(),
+        actor,
+        registry,
+    }
+}
+
+async fn fill(hooks: &Hooks, context: HookContext<'_>, tx: &mut Tx<'_, '_>, record: &mut Record) {
+    for (_, hook) in &hooks.of(context.collection.name()).defaults {
+        hook.fill(
+            HookContext {
+                collection: context.collection,
+                actor: context.actor,
+                registry: context.registry,
+            },
+            tx,
+            record,
+        )
+        .await
+        .unwrap();
+    }
+}
+
+/// C32: the `tenants` and `users` defaults read settings; the `tenants` validator reads the tier
+/// list.
+#[sqlx::test(migrations = false)]
+async fn tenant_and_user_defaults_follow_settings(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let fixture = Fixture::new(pool, connect).await;
+    let f = &fixture;
+    let hooks = crate::wiring::hooks(&f.registry, &f.settings).unwrap();
+    let actor = Actor::Platform("provisioning");
+
+    let edition = || async {
+        let mut tx = f.db.begin_platform("test").await.unwrap();
+        let mut record = Record::new();
+        record.insert("edition".into(), json!(" "));
+        fill(
+            &hooks,
+            context(&f.registry, "tenants", &actor),
+            &mut Tx::Platform(&mut tx),
+            &mut record,
+        )
+        .await;
+        tx.rollback().await.unwrap();
+        record["edition"].clone()
+    };
+    assert_eq!(edition().await, "PROFESSIONAL");
+    f.put(
+        &operator(&f.a),
+        "tenancy.default-tier",
+        Target::Platform,
+        json!("ENTERPRISE"),
+    )
+    .await;
+    assert_eq!(edition().await, "ENTERPRISE");
+    let refused = f
+        .service
+        .put(
+            &operator(&f.a),
+            None,
+            "tenancy.default-tier",
+            &Target::Platform,
+            json!("GOLD"),
+        )
+        .await;
+    assert!(matches!(refused, Err(SettingsFailure::Invalid { .. })), "{refused:?}");
+
+    f.put(
+        &user_of(&f.a),
+        ZONE,
+        Target::Tenant(f.a.clone()),
+        json!("Europe/Amsterdam"),
+    )
+    .await;
+    let user = |tenant: TenantScope, given: Option<&'static str>| {
+        let (hooks, actor) = (&hooks, &actor);
+        async move {
+            let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+            let mut record = Record::new();
+            if let Some(zone) = given {
+                record.insert("timezone".into(), json!(zone));
+            }
+            fill(
+                hooks,
+                context(&f.registry, "users", actor),
+                &mut Tx::Tenant(&mut tx),
+                &mut record,
+            )
+            .await;
+            tx.rollback().await.unwrap();
+            (record["locale"].clone(), record["timezone"].clone())
+        }
+    };
+    assert_eq!(
+        user(f.a.clone(), None).await,
+        (json!("en_US"), json!("Europe/Amsterdam"))
+    );
+    assert_eq!(user(f.b.clone(), None).await, (json!("en_US"), json!("UTC")));
+    assert_eq!(
+        user(f.a.clone(), Some("Asia/Tokyo")).await,
+        (json!("en_US"), json!("Asia/Tokyo")),
+        "a given value stays"
+    );
+}
+
+/// C3, C4, C20: generic CRUD on `setting-values` runs the key, scope and value checks.
+#[sqlx::test(migrations = false)]
+async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
+    let collection = f.registry.get(kn_settings::SETTING_VALUES).unwrap();
+    let actor = user_of(&f.a);
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let create = |scope: &str, key: &str, value: Value| {
+        let mut body = Record::new();
+        body.insert("scope".into(), json!(scope));
+        body.insert("key".into(), json!(key));
+        body.insert("value".into(), value);
+        let (pipeline, request, db, a) = (&pipeline, &request, &f.db, &f.a);
+        async move {
+            let mut tx = db.begin_tenant(a).await.unwrap();
+            let result = pipeline
+                .create(&mut Tx::Tenant(&mut tx), request, collection, body)
+                .await;
+            tx.rollback().await.unwrap();
+            match result {
+                Ok(_) => Vec::new(),
+                Err(WriteError::Validation(errors)) => errors
+                    .iter()
+                    .map(|e| (e.field.clone().unwrap_or_default(), e.code().to_owned()))
+                    .collect(),
+                Err(other) => panic!("{other}"),
+            }
+        }
+    };
+    let error = |field: &str, code: &str| vec![(field.to_owned(), code.to_owned())];
+    assert_eq!(create("tenant", PAGE, json!(50)).await, Vec::new());
+    assert_eq!(create("tenant", "query.nope", json!(50)).await, error("key", "enum"));
+    assert_eq!(create("platform", PAGE, json!(50)).await, error("scope", "enum"));
+    assert_eq!(create("tier", PAGE, json!(50)).await, error("scope", "enum"));
+    assert_eq!(create("tenant", PAGE, json!(0)).await, error("value", "minValue"));
+    assert_eq!(
+        create("tenant", VALUE_MAX, json!(2048)).await,
+        error("scope", "SCOPE_NOT_ALLOWED")
+    );
+}
+
+/// The callers of the API tests, named by the `x-test-caller` header.
+struct Callers(Vec<(&'static str, Principal)>);
+
+impl PrincipalSource for Callers {
+    fn principal<'a>(&'a self, headers: &'a HeaderMap) -> BoxFuture<'a, Option<Principal>> {
+        Box::pin(async move {
+            let name = headers.get("x-test-caller")?.to_str().ok()?;
+            self.0.iter().find(|(n, _)| *n == name).map(|(_, p)| p.clone())
+        })
+    }
+}
+
+fn principal(tenant: &TenantScope, permissions: &[&str], platform_admin: bool, portal: bool) -> Principal {
+    Principal {
+        tenant: tenant.clone(),
+        user_id: Uuid::now_v7(),
+        permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+        platform_admin,
+        portal,
+    }
+}
+
+/// The settings API on a loopback port (slice p1/06 mounts it on core's router).
+struct Api {
+    base: String,
+    http: reqwest::Client,
+    stop: SignalSender,
+    task: JoinHandle<Exit>,
+}
+
+impl Api {
+    async fn serve(f: &Fixture) -> Self {
+        let editor = [VIEW_SETUP, DEFAULT_WRITE_PERMISSION];
+        let callers = Callers(vec![
+            ("member", principal(&f.a, &[VIEW_SETUP], false, false)),
+            ("admin", principal(&f.a, &editor, false, false)),
+            ("operator", principal(&f.a, &editor, true, false)),
+            ("portal", principal(&f.a, &editor, false, true)),
+            ("other", principal(&f.b, &editor, false, false)),
+        ]);
+        let state = ApiState::new(f.service.clone(), Arc::new(callers));
+        let timings = Timings {
+            drain_delay: Duration::ZERO,
+            ..Timings::default()
+        };
+        let process = Process::new(crate::BUILD)
+            .timings(timings)
+            .service(Service::new("settings-api", core_settings::api::routes(state)));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (stop, signals) = Signals::channel();
+        let task = tokio::spawn(process.run(vec![listener], signals));
+        Self {
+            base,
+            http: reqwest::Client::new(),
+            stop,
+            task,
+        }
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        caller: Option<&str>,
+        body: Option<String>,
+    ) -> (StatusCode, Value) {
+        let mut request = self.http.request(method, format!("{}{path}", self.base));
+        if let Some(caller) = caller {
+            request = request.header("x-test-caller", caller);
+        }
+        if let Some(body) = body {
+            request = request.header("content-type", core_settings::api::JSON_API).body(body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let bytes = response.bytes().await.unwrap();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    async fn get(&self, path: &str, caller: &str) -> (StatusCode, Value) {
+        self.call(Method::GET, path, Some(caller), None).await
+    }
+
+    async fn put(&self, path: &str, caller: &str, value: Value) -> (StatusCode, Value) {
+        let body = json!({"data": {"type": "setting-values", "attributes": {"value": value}}});
+        self.call(Method::PUT, path, Some(caller), Some(body.to_string())).await
+    }
+
+    async fn delete(&self, path: &str, caller: &str) -> StatusCode {
+        self.call(Method::DELETE, path, Some(caller), None).await.0
+    }
+
+    async fn stop(self) {
+        self.stop.send();
+        self.task.await.unwrap();
+    }
+}
+
+fn error_of(body: &Value) -> (String, Value) {
+    let error = &body["errors"][0];
+    (
+        error["code"].as_str().unwrap_or_default().to_owned(),
+        error["source"].clone(),
+    )
+}
+
+/// R1, R4, R9: a tenant value round-trips with its JSON type; the PUT answers the new state; the
+/// other tenant does not see it.
+#[sqlx::test(migrations = false)]
+async fn api_tenant_value_round_trips(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = Api::serve(&f).await;
+    let path = format!("/api/admin/settings/{PAGE}/tenant");
+    let (status, body) = api.put(&path, "admin", json!(50)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let attributes = &body["data"]["attributes"];
+    assert_eq!(attributes["value"], json!(50));
+    assert_eq!(attributes["source"]["scope"], "tenant");
+    assert_eq!(attributes["definition"]["exposure"], "client");
+    assert!(attributes["definition"].get("key").is_none());
+    assert!(attributes["chain"].is_array());
+    assert!(body["meta"]["requestId"].is_string());
+
+    let (status, body) = api.get(&format!("/api/me/settings/{PAGE}"), "member").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["attributes"]["value"], json!(50));
+    let (_, body) = api.get(&format!("/api/me/settings/{PAGE}"), "other").await;
+    assert_eq!(body["data"]["attributes"]["value"], json!(20));
+    assert_eq!(body["data"]["attributes"]["source"]["scope"], "default");
+    api.stop().await;
+}
+
+/// R2, R3, R6, C3, C4, C5, C19: the write checks, in order, and their error documents.
+#[sqlx::test(migrations = false)]
+async fn api_write_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = Api::serve(&f).await;
+    let tenant = format!("/api/admin/settings/{PAGE}/tenant");
+
+    let (status, _) = api.call(Method::PUT, &tenant, None, Some("{}".to_owned())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = api
+        .call(Method::PUT, &tenant, Some("member"), Some("not json".to_owned()))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "permission before the body");
+    let (status, body) = api
+        .put("/api/admin/settings/query.nope/tenant", "admin", json!(1))
+        .await;
+    assert_eq!(
+        (status, error_of(&body)),
+        (
+            StatusCode::NOT_FOUND,
+            ("NOT_FOUND".to_owned(), json!({"parameter": "key"}))
+        )
+    );
+    let (status, body) = api
+        .put(
+            &format!("/api/admin/settings/{LOCALE}/tiers/PROFESSIONAL"),
+            "operator",
+            json!("nl_NL"),
+        )
+        .await;
+    assert_eq!(
+        (status, error_of(&body).0.as_str()),
+        (StatusCode::BAD_REQUEST, "SCOPE_NOT_ALLOWED")
+    );
+    for (path, caller) in [
+        (format!("/api/admin/settings/{TENANT_TIMEOUT}/tenant"), "admin"),
+        (format!("/api/admin/settings/{PAGE}/platform"), "admin"),
+        (format!("/api/admin/settings/{PAGE}/tiers/ENTERPRISE"), "admin"),
+        (format!("/api/admin/settings/{PAGE}/tenant"), "portal"),
+    ] {
+        let (status, _) = api.put(&path, caller, json!(30)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{caller} {path}");
+    }
+    let (status, body) = api
+        .put(&format!("/api/admin/settings/{PAGE}/tiers/GOLD"), "operator", json!(30))
+        .await;
+    assert_eq!(
+        (status, error_of(&body)),
+        (
+            StatusCode::BAD_REQUEST,
+            ("enum".to_owned(), json!({"parameter": "tier"}))
+        )
+    );
+    let pointer = json!({"pointer": "/data/attributes/value"});
+    for (value, code) in [(json!(0), "minValue"), (json!("x"), "type"), (Value::Null, "nullable")] {
+        let (status, body) = api.put(&tenant, "admin", value).await;
+        assert_eq!(
+            (status, error_of(&body)),
+            (StatusCode::BAD_REQUEST, (code.to_owned(), pointer.clone()))
+        );
+        assert_eq!(body["errors"][0]["meta"]["setting"], PAGE);
+    }
+    let (status, body) = api
+        .put(
+            &format!("/api/admin/settings/{LOCALE}/tenant"),
+            "admin",
+            json!("x".repeat(70_000)),
+        )
+        .await;
+    assert_eq!(
+        (status, error_of(&body).0.as_str()),
+        (StatusCode::BAD_REQUEST, "maxBytes")
+    );
+    assert_eq!(body["errors"].as_array().map(Vec::len), Some(1), "size alone");
+    let (status, body) = api
+        .call(Method::PUT, &tenant, Some("admin"), Some("{\"data\": {}}".to_owned()))
+        .await;
+    assert_eq!(
+        (status, error_of(&body).0.as_str()),
+        (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD")
+    );
+
+    let (status, body) = api
+        .put(
+            &format!("/api/admin/settings/{PAGE}/tiers/enterprise"),
+            "operator",
+            json!(100),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["value"],
+        json!(20),
+        "a's tier is PROFESSIONAL"
+    );
+    assert_eq!(f.count("SELECT count(*) FROM setting_value").await, 0);
+    api.stop().await;
+}
+
+/// C6, C8, R13: reads follow exposure; admin items carry the definition; portal users never
+/// reach `/api/admin`.
+#[sqlx::test(migrations = false)]
+async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = Api::serve(&f).await;
+    let keys = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let (status, body) = api.get("/api/me/settings", "member").await;
+    assert_eq!(status, StatusCode::OK);
+    let client: Vec<String> = f
+        .settings
+        .registry()
+        .definitions()
+        .filter(|d| d.exposure == kn_settings::Exposure::Client)
+        .map(|d| d.key.clone())
+        .collect();
+    assert_eq!(keys(&body), client);
+    assert!(keys(&body).contains(&PAGE.to_owned()));
+    assert_eq!(
+        api.get(&format!("/api/me/settings/{LOCALE}"), "member").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        api.call(Method::GET, "/api/me/settings", None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (status, body) = api.get("/api/admin/settings", "member").await;
+    assert_eq!(status, StatusCode::OK);
+    let admin = keys(&body);
+    assert!(admin.contains(&LOCALE.to_owned()) && !admin.contains(&VALUE_MAX.to_owned()));
+    for item in body["data"].as_array().unwrap() {
+        let definition = &item["attributes"]["definition"];
+        assert!(definition.is_object(), "{item}");
+        assert!(definition.get("secret").is_none() && definition.get("restartRequired").is_none());
+    }
+    let (_, body) = api
+        .get("/api/admin/settings?filter[category][eq]=query", "member")
+        .await;
+    assert!(keys(&body).iter().all(|k| k.starts_with("query.")), "{body}");
+    let (status, body) = api.get(&format!("/api/admin/settings/{PAGE}"), "member").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["data"]["attributes"]["chain"].is_array());
+
+    assert_eq!(
+        api.get(&format!("/api/admin/settings/{VALUE_MAX}"), "admin").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        api.get(&format!("/api/admin/settings/{VALUE_MAX}"), "operator").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(api.get("/api/admin/settings", "portal").await.0, StatusCode::FORBIDDEN);
+    api.stop().await;
+}
+
+/// C13: a delete inherits the next level and is idempotent.
+#[sqlx::test(migrations = false)]
+async fn api_delete_inherits_and_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = Api::serve(&f).await;
+    let me = format!("/api/me/settings/{PAGE}");
+    let read = |body: &Value| {
+        (
+            body["data"]["attributes"]["value"].clone(),
+            body["data"]["attributes"]["source"]["scope"].clone(),
+        )
+    };
+    assert_eq!(
+        api.put(&format!("/api/admin/settings/{PAGE}/platform"), "operator", json!(30))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        api.put(&format!("/api/admin/settings/{PAGE}/tenant"), "admin", json!(50))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(read(&api.get(&me, "member").await.1), (json!(50), json!("tenant")));
+    for _ in 0..2 {
+        assert_eq!(
+            api.delete(&format!("/api/admin/settings/{PAGE}/tenant"), "admin").await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    assert_eq!(read(&api.get(&me, "member").await.1), (json!(30), json!("platform")));
+    assert_eq!(
+        api.delete(&format!("/api/admin/settings/{PAGE}/platform"), "operator")
+            .await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(read(&api.get(&me, "member").await.1), (json!(20), json!("default")));
+    api.stop().await;
+}
+
+/// The live knobs read their settings at every call.
+#[sqlx::test(migrations = false)]
+async fn live_knobs_follow_platform_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (relay, timings, limit): (Live<_>, Live<_>, Live<_>) = (
+        super::relay(&f.settings),
+        super::timings(&f.settings),
+        super::regex_backtrack_limit(&f.settings),
+    );
+    let before = (relay.get().poll, timings.get().drain_delay, limit.get());
+    let actor = operator(&f.a);
+    f.put(&actor, "events.outbox.relay.poll-ms", Target::Platform, json!(250))
+        .await;
+    f.put(&actor, "service.shutdown.drain-delay-ms", Target::Platform, json!(0))
+        .await;
+    f.put(
+        &actor,
+        "metadata.validation.regex-backtrack-limit",
+        Target::Platform,
+        json!(5000),
+    )
+    .await;
+    let after = (relay.get().poll, timings.get().drain_delay, limit.get());
+    assert_ne!(before, after);
+    assert_eq!(after, (Duration::from_millis(250), Duration::ZERO, 5000));
+    assert_eq!(super::max_payload(&f.settings).get(), 0, "0: the server's limit alone");
+}

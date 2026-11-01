@@ -1,0 +1,467 @@
+//! The settings write paths (spec p1/04 → Value contract, write check 7; C9):
+//!
+//! - **Tenant values** go through slice 03's write pipeline on `setting-values` in the caller's
+//!   `TenantTx`: the row, its version and its `ConfigChanged` commit together.
+//! - **Platform and tier values** are `setting_platform_value` rows written in one `PlatformTx`
+//!   with one platform `ConfigChanged` on `kn.config.setting-platform-values.changed` and no
+//!   version (Q24, Q25).
+//!
+//! After the commit, each receipt is echoed to this process's config handlers, so the next read
+//! here sees the write (R9); other processes get it from `KN_CONFIG`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use core_events::{ConfigChange, ConfigChanged, ConfigDispatcher, emit_platform_config_changed};
+use core_metadata::store::{self, Record, Tx};
+use core_metadata::{Actor, FieldError, Pipeline, Request, WriteError};
+use kn_db::{Db, TenantScope};
+use kn_nats::EventContext;
+use kn_outbox::{EventScope, OutboxReceipt};
+use kn_settings::{Definition, SETTING_PLATFORM_VALUES, SETTING_VALUES, Scope, Settings, Tier, View};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::schema::Violation;
+use crate::value::{self, Limits};
+
+/// The label of the platform/tier write transaction.
+pub const WRITE_TX: &str = "settings.write";
+
+/// Where a value is written.
+#[derive(Clone, Debug)]
+pub enum Target {
+    /// The tenant of the scope.
+    Tenant(TenantScope),
+    /// The tier with this code (any case; upper-cased before the lookup).
+    Tier(String),
+    /// The platform.
+    Platform,
+}
+
+impl Target {
+    /// The scope it writes.
+    pub fn scope(&self) -> Scope {
+        match self {
+            Target::Tenant(_) => Scope::Tenant,
+            Target::Tier(_) => Scope::Tier,
+            Target::Platform => Scope::Platform,
+        }
+    }
+}
+
+/// Why a write or read was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsFailure {
+    /// No such key (or one the caller may not see).
+    #[error("setting {0} does not exist")]
+    NotFound(String),
+    /// The definition does not allow the scope.
+    #[error("setting {key} cannot hold a value at scope {scope}")]
+    ScopeNotAllowed {
+        /// The key.
+        key: String,
+        /// The scope name.
+        scope: &'static str,
+    },
+    /// The tier code names no tier.
+    #[error("{code} names no tier")]
+    UnknownTier {
+        /// The key.
+        key: String,
+        /// The code as given.
+        code: String,
+    },
+    /// The value fails its checks: every failing keyword.
+    #[error("the value of {key} is invalid")]
+    Invalid {
+        /// The key.
+        key: String,
+        /// The failures.
+        violations: Vec<Violation>,
+    },
+    /// The write pipeline refused it with field errors (a validator hook).
+    #[error("the write was refused")]
+    Refused(Vec<FieldError>),
+    /// The settings are not loaded, or the database failed.
+    #[error("{0}")]
+    Unavailable(String),
+}
+
+impl From<WriteError> for SettingsFailure {
+    fn from(error: WriteError) -> Self {
+        match error {
+            WriteError::Validation(errors) => SettingsFailure::Refused(errors),
+            other => SettingsFailure::Unavailable(other.to_string()),
+        }
+    }
+}
+
+impl From<kn_db::DbError> for SettingsFailure {
+    fn from(error: kn_db::DbError) -> Self {
+        SettingsFailure::Unavailable(error.to_string())
+    }
+}
+
+impl From<sqlx::Error> for SettingsFailure {
+    fn from(error: sqlx::Error) -> Self {
+        SettingsFailure::Unavailable(error.to_string())
+    }
+}
+
+/// The definition of `key` in `view`, or [`SettingsFailure::NotFound`].
+pub fn definition<'v>(view: &'v View, key: &str) -> Result<&'v Definition, SettingsFailure> {
+    view.definition(key)
+        .ok_or_else(|| SettingsFailure::NotFound(key.to_owned()))
+}
+
+/// Write check 3: `scope` is in the definition's `allowedScopes`.
+pub fn scope_allowed(definition: &Definition, scope: Scope) -> Result<(), SettingsFailure> {
+    if definition.allows(scope) {
+        Ok(())
+    } else {
+        Err(SettingsFailure::ScopeNotAllowed {
+            key: definition.key.clone(),
+            scope: scope.as_str(),
+        })
+    }
+}
+
+/// Write check 6 for `value` of `definition`, read against `view`.
+pub fn value_ok(definition: &Definition, value: &Value, view: &View) -> Result<(), SettingsFailure> {
+    let violations = value::check(definition, value, view, Limits::of(view));
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(SettingsFailure::Invalid {
+            key: definition.key.clone(),
+            violations,
+        })
+    }
+}
+
+/// The settings service of core: reads through [`Settings`], writes as the module docs say.
+#[derive(Clone)]
+pub struct SettingsService {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    db: Db,
+    settings: Settings,
+    pipeline: Pipeline,
+    dispatcher: ConfigDispatcher,
+}
+
+impl std::fmt::Debug for SettingsService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SettingsService").finish_non_exhaustive()
+    }
+}
+
+impl SettingsService {
+    /// Writes on `db` through `pipeline` (tenant values), echoing to `dispatcher`.
+    pub fn new(db: Db, settings: Settings, pipeline: Pipeline, dispatcher: ConfigDispatcher) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                db,
+                settings,
+                pipeline,
+                dispatcher,
+            }),
+        }
+    }
+
+    /// The settings it reads.
+    pub fn settings(&self) -> &Settings {
+        &self.inner.settings
+    }
+
+    /// The tier `code` names (write check 5).
+    pub fn tier(&self, key: &str, code: &str) -> Result<Tier, SettingsFailure> {
+        self.inner
+            .settings
+            .registry()
+            .tier(code)
+            .cloned()
+            .ok_or_else(|| SettingsFailure::UnknownTier {
+                key: key.to_owned(),
+                code: code.to_owned(),
+            })
+    }
+
+    /// Stores `value` of `key` at `target` (checks 5 to 7; the caller ran 1 to 4).
+    pub async fn put(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        key: &str,
+        target: &Target,
+        value: Value,
+    ) -> Result<(), SettingsFailure> {
+        let view = match target {
+            Target::Tenant(scope) => self
+                .inner
+                .settings
+                .tenant(scope.id())
+                .await
+                .map_err(|e| SettingsFailure::Unavailable(e.to_string()))?,
+            _ => self.inner.settings.platform(),
+        };
+        let definition = definition(&view, key)?.clone();
+        scope_allowed(&definition, target.scope())?;
+        let tier = match target {
+            Target::Tier(code) => Some(self.tier(key, code)?),
+            _ => None,
+        };
+        value_ok(&definition, &value, &view)?;
+        let receipts = match target {
+            Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, key, value).await?,
+            _ => {
+                self.put_platform(actor, request_id, target.scope(), tier.map(|t| t.id), key, Some(value))
+                    .await?
+            }
+        };
+        self.echo(&receipts).await;
+        Ok(())
+    }
+
+    /// Removes the value of `key` at `target`; nothing stored is not an error (C13).
+    pub async fn delete(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        key: &str,
+        target: &Target,
+    ) -> Result<(), SettingsFailure> {
+        let view = self.inner.settings.platform();
+        let definition = definition(&view, key)?.clone();
+        scope_allowed(&definition, target.scope())?;
+        let receipts = match target {
+            Target::Tenant(scope) => self.delete_tenant(actor, request_id, scope, key).await?,
+            Target::Tier(code) => {
+                let tier = self.tier(key, code)?;
+                self.put_platform(actor, request_id, Scope::Tier, Some(tier.id), key, None)
+                    .await?
+            }
+            Target::Platform => {
+                self.put_platform(actor, request_id, Scope::Platform, None, key, None)
+                    .await?
+            }
+        };
+        self.echo(&receipts).await;
+        Ok(())
+    }
+
+    async fn echo(&self, receipts: &[OutboxReceipt]) {
+        for receipt in receipts {
+            if let Err(error) = self.inner.dispatcher.echo(receipt).await {
+                // The NATS delivery of the same event applies it shortly.
+                tracing::warn!(%error, "local echo of a settings write failed");
+            }
+        }
+    }
+
+    async fn find_tenant_value(&self, tx: &mut Tx<'_, '_>, key: &str) -> Result<Option<Record>, SettingsFailure> {
+        let collection = self.collection()?;
+        let rows = store::find_by(tx, collection, "key", &json!(key)).await?;
+        Ok(rows
+            .into_iter()
+            .find(|r| r.get("scope").and_then(Value::as_str) == Some(Scope::Tenant.as_str())))
+    }
+
+    fn collection(&self) -> Result<&core_model::Collection, SettingsFailure> {
+        self.inner
+            .pipeline
+            .registry()
+            .get(SETTING_VALUES)
+            .ok_or_else(|| SettingsFailure::Unavailable(format!("{SETTING_VALUES} is not a collection")))
+    }
+
+    async fn put_tenant(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        scope: &TenantScope,
+        key: &str,
+        value: Value,
+    ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
+        let request = Request {
+            actor,
+            correlation_id: request_id,
+        };
+        let collection = self.collection()?;
+        let mut tx = self.inner.db.begin_tenant(scope).await?;
+        let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key).await?;
+        let written = match existing.and_then(|r| record_id(&r)) {
+            Some(id) => {
+                let mut body = Map::new();
+                body.insert("value".into(), value);
+                self.inner
+                    .pipeline
+                    .update(&mut Tx::Tenant(&mut tx), &request, collection, id, body)
+                    .await
+            }
+            None => {
+                let mut body = Map::new();
+                body.insert("scope".into(), json!(Scope::Tenant.as_str()));
+                body.insert("key".into(), json!(key));
+                body.insert("value".into(), value);
+                self.inner
+                    .pipeline
+                    .create(&mut Tx::Tenant(&mut tx), &request, collection, body)
+                    .await
+            }
+        };
+        let written = match written {
+            Ok(written) => written,
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(error.into());
+            }
+        };
+        self.inner
+            .pipeline
+            .emitter()
+            .outbox()
+            .commit(tx, written.pending)
+            .await
+            .map_err(|e| SettingsFailure::Unavailable(e.to_string()))
+    }
+
+    async fn delete_tenant(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        scope: &TenantScope,
+        key: &str,
+    ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
+        let request = Request {
+            actor,
+            correlation_id: request_id,
+        };
+        let collection = self.collection()?;
+        let mut tx = self.inner.db.begin_tenant(scope).await?;
+        let Some(id) = self
+            .find_tenant_value(&mut Tx::Tenant(&mut tx), key)
+            .await?
+            .and_then(|r| record_id(&r))
+        else {
+            tx.rollback().await?;
+            return Ok(Vec::new());
+        };
+        let written = match self
+            .inner
+            .pipeline
+            .delete(&mut Tx::Tenant(&mut tx), &request, collection, id, true)
+            .await
+        {
+            Ok(written) => written,
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(error.into());
+            }
+        };
+        self.inner
+            .pipeline
+            .emitter()
+            .outbox()
+            .commit(tx, written.pending)
+            .await
+            .map_err(|e| SettingsFailure::Unavailable(e.to_string()))
+    }
+
+    /// Upserts (`Some`) or deletes (`None`) one `setting_platform_value` row and enqueues its
+    /// platform event, in one `PlatformTx`.
+    async fn put_platform(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        scope: Scope,
+        tier_id: Option<Uuid>,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
+        let by = match actor {
+            Actor::PlatformAdmin { user_id, .. } | Actor::User { user_id, .. } => Some(*user_id),
+            Actor::Platform(_) => None,
+        };
+        let mut tx = self.inner.db.begin_platform(WRITE_TX).await?;
+        let changed: Option<(Uuid, ConfigChange)> = match value {
+            Some(value) => {
+                let (id, inserted): (Uuid, bool) = sqlx::query_as(
+                    "INSERT INTO setting_platform_value \
+                         (id, scope, tier_id, key, value, created_by, updated_at, updated_by) \
+                     VALUES ($1, $2, $3, $4, $5::jsonb, $6, now(), $6) \
+                     ON CONFLICT (scope, tier_id, key) DO UPDATE \
+                     SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by \
+                     RETURNING id, (xmax = 0)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(scope.as_str())
+                .bind(tier_id)
+                .bind(key)
+                .bind(value.to_string())
+                .bind(by)
+                .fetch_one(tx.conn())
+                .await?;
+                Some((
+                    id,
+                    if inserted {
+                        ConfigChange::Created
+                    } else {
+                        ConfigChange::Updated
+                    },
+                ))
+            }
+            None => sqlx::query_scalar::<_, Uuid>(
+                "DELETE FROM setting_platform_value \
+                 WHERE scope = $1 AND tier_id IS NOT DISTINCT FROM $2 AND key = $3 RETURNING id",
+            )
+            .bind(scope.as_str())
+            .bind(tier_id)
+            .bind(key)
+            .fetch_optional(tx.conn())
+            .await?
+            .map(|id| (id, ConfigChange::Deleted)),
+        };
+        let Some((record_id, change)) = changed else {
+            tx.rollback().await?;
+            return Ok(Vec::new());
+        };
+        let context = EventContext {
+            correlation_id: request_id.map(str::to_owned),
+            user_id: by,
+        };
+        let event = ConfigChanged {
+            collection: SETTING_PLATFORM_VALUES.to_owned(),
+            record_id,
+            change,
+            version: None,
+            changed_fields: if change == ConfigChange::Updated {
+                vec!["value".to_owned()]
+            } else {
+                Vec::new()
+            },
+            parents: BTreeMap::new(),
+        };
+        let emitter = self.inner.pipeline.emitter();
+        let pending = match emit_platform_config_changed(emitter, &mut tx, EventScope::Platform, &context, event).await
+        {
+            Ok(pending) => pending,
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(SettingsFailure::Unavailable(error.to_string()));
+            }
+        };
+        emitter
+            .outbox()
+            .commit_platform(tx, vec![pending])
+            .await
+            .map_err(|e| SettingsFailure::Unavailable(e.to_string()))
+    }
+}
+
+fn record_id(record: &Record) -> Option<Uuid> {
+    record.get("id")?.as_str()?.parse().ok()
+}

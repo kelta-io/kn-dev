@@ -2,3 +2,7 @@
 [[profile.default.overrides]]
 filter = 'package(core-events) & test(=config_propagation_p99_under_one_second)'
 threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=settings::it::two_instances_see_write_within_budget))'
+threads-required = "num-test-threads"

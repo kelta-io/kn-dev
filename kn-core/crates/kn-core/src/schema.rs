@@ -102,6 +102,7 @@ mod tests {
             "platform_user",
             "profile",
             "record_version",
+            "setting_value",
             "tenant",
         ]
         .iter()
@@ -157,6 +158,8 @@ mod tests {
         // still keeps a TenantTx to its own tenant's rows and out of the platform queue.
         // Spec p1/03's tables likewise: RLS scopes its tenant tables, and its platform tables
         // (`package_state`, `package_platform_resource`) have no policy, so a TenantTx reads none.
+        // Spec p1/04's: `setting_value` is a tenant table; `tier`, `setting_definition` and
+        // `setting_platform_value` are platform tables.
         let tables = [
             "collection",
             "field",
@@ -173,7 +176,11 @@ mod tests {
             "platform_user",
             "profile",
             "record_version",
+            "setting_definition",
+            "setting_platform_value",
+            "setting_value",
             "tenant",
+            "tier",
         ];
         let expected: Vec<(String, String)> = tables
             .iter()
@@ -232,7 +239,9 @@ mod tests {
     }
 
     /// Slice 02 seeds nothing (C14), nor does slice 03: with no tenant, migrate writes only the
-    /// `package_state` row of the core package (spec p1/03 C30), which `serve` readiness reads.
+    /// `package_state` row of the core package (spec p1/03 C30), which `serve` readiness reads,
+    /// and the package's platform content (spec p1/04: the tiers and the setting definitions),
+    /// each with its provenance row and one platform event.
     #[sqlx::test(migrations = false)]
     async fn fresh_install_has_no_seed_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;
@@ -251,11 +260,28 @@ mod tests {
         assert!(!rows.is_empty());
         // `outbox_partition`'s rows are structure, not data: their count is the partition count
         // (spec p1/05 Q3).
-        let seeded: Vec<&(String, i64)> = rows
+        let package = core_model::package::core().unwrap();
+        let count = |resource: &str| {
+            package
+                .platform
+                .iter()
+                .filter(|f| f.resource == resource)
+                .map(|f| f.records.len() as i64)
+                .sum::<i64>()
+        };
+        let (definitions, tiers) = (count("setting-definitions"), count("tiers"));
+        let platform_content = [
+            ("package_platform_resource".to_owned(), definitions + tiers),
+            ("platform_outbox".to_owned(), definitions + tiers),
+            ("setting_definition".to_owned(), definitions),
+            ("tier".to_owned(), tiers),
+        ];
+        let seeded: Vec<(String, i64)> = rows
             .iter()
             .filter(|(table, n)| *n > 0 && table != "outbox_partition" && table != "package_state")
+            .cloned()
             .collect();
-        assert!(seeded.is_empty(), "seed rows: {seeded:?}");
+        assert_eq!(seeded, platform_content, "seed rows");
         let state: Vec<(String, String)> = sqlx::query_as("SELECT package_key, package_hash FROM package_state")
             .fetch_all(&mut admin)
             .await

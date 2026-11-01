@@ -8,12 +8,17 @@ use crate::registry::{DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
 /// R1: every collection is served at `/api/<name>`, its name as today (Appendix A).
 #[test]
 fn every_collection_is_served_at_api_name() {
-    let registry =
-        SystemCollectionRegistry::build(package::core().unwrap(), Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT)
-            .unwrap();
+    let registry = SystemCollectionRegistry::build(
+        package::core_without_platform(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
     for collection in registry.collections() {
         assert_eq!(collection.spec.path(), format!("/api/{}", collection.name()));
-        if collection.name() != "field-types" {
+        // New in Kelta Next: `field-types` (spec p1/03) and `setting-values` (spec p1/04).
+        if !["field-types", "setting-values"].contains(&collection.name()) {
             assert!(
                 crate::testing::dump().iter().any(|c| c["name"] == collection.name()),
                 "{} is today's name",

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
 use kn_db::migrate::{Failures, Migrations, Step};
-use kn_nats::streams::{CORE_STREAMS, Provisioned};
+use kn_nats::streams::{CORE_STREAMS, Provisioned, StreamValues};
 use kn_nats::{Nats, NatsError, NatsOptions, StreamDecl};
 use kn_service::BuildInfo;
 
@@ -73,19 +73,29 @@ fn print_line(line: &str) {
 /// Creates the missing core streams and updates the mutable fields of the others; an immutable
 /// mismatch (storage, retention) fails the job, naming the stream and both values (C15).
 pub fn provision_streams(nats: kn_config::Nats, binary: &'static str) -> Step {
-    Step::new(PROVISION_STREAMS, move |_db| {
+    Step::new(PROVISION_STREAMS, move |db| {
         let nats = nats.clone();
-        Box::pin(async move { provision(&nats, binary).await.map(drop).map_err(|e| failure(&e)) })
+        Box::pin(async move {
+            let values = crate::settings::stream_values(core_settings::layers::job_registry(db).await);
+            provision(&nats, binary, values)
+                .await
+                .map(drop)
+                .map_err(|e| failure(&e))
+        })
     })
 }
 
-/// Connects as `binary`, provisions `CORE_STREAMS` and closes the connection. The values are
-/// the declared defaults until slice p1/04 serves `events.stream.<slug>.*` (Q33). `migrate` and
-/// `kn-core streams sync` run it.
-pub async fn provision(nats: &kn_config::Nats, binary: &'static str) -> Result<Vec<Provisioned>, NatsError> {
+/// Connects as `binary`, provisions `CORE_STREAMS` with `values` and closes the connection.
+/// `migrate` and `kn-core streams sync` run it with the platform values of
+/// `events.stream.<slug>.*` (spec p1/04, Q33: [`crate::settings::stream_values`]).
+pub async fn provision(
+    nats: &kn_config::Nats,
+    binary: &'static str,
+    values: impl Fn(&StreamDecl) -> StreamValues,
+) -> Result<Vec<Provisioned>, NatsError> {
     let connection = Nats::connect(nats, binary, NatsOptions::default())?;
     connection.wait_connected(NATS_CONNECT_TIMEOUT).await?;
-    let result = kn_nats::streams::provision(&connection, &CORE_STREAMS, StreamDecl::defaults).await;
+    let result = kn_nats::streams::provision(&connection, &CORE_STREAMS, values).await;
     if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
         tracing::warn!(%error, "NATS drain failed");
     }
@@ -130,7 +140,13 @@ pub fn run(
             return ExitCode::from(EXIT_CONFIG);
         }
     };
-    kn_db::migrate::main(binary.name, binary.version, migrations, steps(nats))
+    kn_db::migrate::main_with(
+        binary.name,
+        binary.version,
+        migrations,
+        steps(nats),
+        Box::new(|database| Box::pin(core_settings::timeouts::migrate_options(database))),
+    )
 }
 
 #[cfg(test)]
@@ -356,7 +372,9 @@ mod tests {
         nats.jetstream().update_stream(changed).await.unwrap();
         assert_eq!(stream_max_age(&nats, "KN_INVAL").await, Duration::from_secs(3600));
 
-        let outcome = provision(&server.config(), BUILD.name).await.unwrap();
+        let outcome = provision(&server.config(), BUILD.name, StreamDecl::defaults)
+            .await
+            .unwrap();
         assert!(
             outcome.contains(&Provisioned::Updated("KN_INVAL".into())),
             "{outcome:?}"

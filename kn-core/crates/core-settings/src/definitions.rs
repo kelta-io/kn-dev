@@ -1,0 +1,318 @@
+//! Setting definitions as platform content (spec p1/04 → Definition contract): the definition
+//! checks the loader and `package check` run on every package's `platform/setting-definitions.json`,
+//! and the definitions compiled into the binary (the fallback before the registry loads).
+
+use core_model::Package;
+use core_model::platform::owner_of;
+use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
+use kn_settings::{Definition, Registry, Scope};
+use serde_json::{Map, Value};
+
+use crate::schema::{self, CHECK_ANNOTATION};
+use crate::value;
+
+/// The platform resource that holds definitions.
+pub const RESOURCE: &str = kn_settings::SETTING_DEFINITIONS;
+
+/// The key grammar: a namespace and one to seven more segments.
+pub const KEY_PATTERN: &str = r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*){1,7}$";
+
+/// The longest key.
+pub const KEY_MAX: usize = 128;
+
+/// The unit suffixes of duration and size keys (C15).
+pub const UNIT_SUFFIXES: [&str; 6] = ["-ms", "-seconds", "-minutes", "-hours", "-days", "-bytes"];
+
+/// Words that mark a duration in a key's last segment: such a key must end in a unit (C15).
+const DURATION_WORDS: [&str; 8] = [
+    "timeout", "ttl", "delay", "interval", "age", "window", "backoff", "period",
+];
+
+/// Whether `key` follows [`KEY_PATTERN`] and is at most [`KEY_MAX`] characters.
+pub fn key_is_valid(key: &str) -> bool {
+    let segment = |s: &str| {
+        let mut chars = s.chars();
+        chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    let segments: Vec<&str> = key.split('.').collect();
+    key.len() <= KEY_MAX && (2..=8).contains(&segments.len()) && segments.iter().all(|s| segment(s))
+}
+
+/// The definition a platform-file record describes, owned by `owner`.
+pub fn parse(record: &Map<String, Value>, owner: &str) -> Result<Definition, String> {
+    let mut with_owner = record.clone();
+    with_owner.insert("owner".into(), Value::String(owner.to_owned()));
+    for flag in ["secret", "restartRequired"] {
+        with_owner.remove(flag);
+    }
+    serde_json::from_value(Value::Object(with_owner)).map_err(|e| e.to_string())
+}
+
+/// Definition checks 1 to 5 over one package's records (check 6, a key owned by another
+/// package, is the loader's never-adopt rule). Each problem names the key.
+pub fn check(package: &Package, records: &[Map<String, Value>]) -> Vec<String> {
+    let owner = owner_of(package.key());
+    let mut problems = Vec::new();
+    for (i, record) in records.iter().enumerate() {
+        let key = record.get("key").and_then(Value::as_str).unwrap_or("?");
+        let mut report = |problem: String| problems.push(format!("setting {key} (record {i}): {problem}"));
+        // Check 4.
+        for flag in ["secret", "restartRequired"] {
+            if record.get(flag).and_then(Value::as_bool) == Some(true) {
+                report(format!(
+                    "{flag} must be false: secrets are credentials, and every setting is live (C8)"
+                ));
+            }
+        }
+        let definition = match parse(record, &owner) {
+            Ok(definition) => definition,
+            Err(error) => {
+                report(format!("not a definition: {error}"));
+                continue;
+            }
+        };
+        for problem in check_definition(&definition, &package.manifest.setting_namespaces) {
+            report(problem);
+        }
+    }
+    problems
+}
+
+/// Checks 1 (key and namespace), 2 (schema), 3 (default), 5 (scopes) and the C15 unit rule of
+/// one definition; `namespaces` are its package's `settingNamespaces`.
+pub fn check_definition(definition: &Definition, namespaces: &[String]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let key = &definition.key;
+    if !key_is_valid(key) {
+        problems.push(format!(
+            "the key must match {KEY_PATTERN} and be at most {KEY_MAX} characters"
+        ));
+    }
+    let namespace = key.split('.').next().unwrap_or_default();
+    if !namespaces.iter().any(|n| n == namespace) {
+        problems.push(format!(
+            "namespace {namespace} is not one of its package's settingNamespaces ({})",
+            namespaces.join(", ")
+        ));
+    }
+    for (field, value, max) in [
+        ("label", &definition.label, 200),
+        ("description", &definition.description, 2000),
+        ("category", &definition.category, 100),
+        ("writePermission", &definition.write_permission, 100),
+    ] {
+        let length = value.chars().count();
+        if length > max || (length == 0 && field != "description") {
+            problems.push(format!("{field} must be 1 to {max} characters"));
+        }
+    }
+    let schema_problems = schema::check_schema(&definition.schema, DEFAULT_REGEX_BACKTRACK_LIMIT);
+    let schema_ok = schema_problems.is_empty();
+    problems.extend(schema_problems);
+    if let Some(problem) = value::check_annotation(&definition.schema) {
+        problems.push(format!("schema/{CHECK_ANNOTATION}: {problem}"));
+    }
+    if schema_ok {
+        for violation in schema::validate(&definition.schema, &definition.default, DEFAULT_REGEX_BACKTRACK_LIMIT) {
+            problems.push(format!(
+                "default fails the schema at '{}': {} ({})",
+                violation.path, violation.message, violation.code
+            ));
+        }
+    }
+    if definition.allowed_scopes.is_empty() {
+        problems.push("allowedScopes must not be empty".to_owned());
+    }
+    let mut scopes: Vec<Scope> = definition.allowed_scopes.clone();
+    scopes.sort();
+    scopes.dedup();
+    if scopes.len() != definition.allowed_scopes.len() {
+        problems.push("allowedScopes lists a scope twice".to_owned());
+    }
+    problems.extend(unit_problem(definition));
+    problems
+}
+
+/// C15: a key ending in a unit holds an integer; a duration key ends in a unit.
+pub fn unit_problem(definition: &Definition) -> Option<String> {
+    let last = definition.key.rsplit('.').next().unwrap_or_default();
+    let has_unit = UNIT_SUFFIXES.iter().any(|u| last.ends_with(u));
+    let integer = definition.schema.get("type").and_then(Value::as_str) == Some("integer");
+    if has_unit && !integer {
+        return Some(format!("{last} names a unit, so its schema type must be integer (C15)"));
+    }
+    let words: Vec<&str> = last.split('-').collect();
+    if !has_unit && DURATION_WORDS.iter().any(|w| words.contains(w)) {
+        return Some(format!(
+            "{last} is a duration: end the key in a unit ({}) (C15)",
+            UNIT_SUFFIXES.join(", ")
+        ));
+    }
+    None
+}
+
+/// The definitions of the embedded core package. The package is checked at build time
+/// (`kn_core::wiring::registry`), so a record that does not parse is left out here.
+pub fn embedded() -> Vec<Definition> {
+    let Ok(package) = core_model::package::core() else {
+        return Vec::new();
+    };
+    of_package(&package)
+}
+
+/// The definitions of `package`'s `platform/setting-definitions.json`.
+pub fn of_package(package: &Package) -> Vec<Definition> {
+    let owner = owner_of(package.key());
+    package
+        .platform
+        .iter()
+        .filter(|file| file.resource == RESOURCE)
+        .flat_map(|file| file.records.iter())
+        .filter_map(|record| parse(record, &owner).ok())
+        .collect()
+}
+
+/// The registry a process starts with: the embedded definitions, no values (spec p1/04 →
+/// Cache and invalidation contract: before the first load a lookup answers the compiled default).
+pub fn fallback_registry() -> Registry {
+    Registry::fallback(embedded())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn core() -> Package {
+        core_model::package::core().unwrap()
+    }
+
+    fn record(edit: impl FnOnce(&mut Map<String, Value>)) -> Map<String, Value> {
+        let mut record = json!({
+            "key": "query.test-thing",
+            "label": "Test",
+            "category": "query",
+            "schema": {"type": "integer", "minimum": 1},
+            "default": 1,
+            "allowedScopes": ["platform"],
+            "exposure": "platform"
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        edit(&mut record);
+        record
+    }
+
+    fn problems(edit: impl FnOnce(&mut Map<String, Value>)) -> Vec<String> {
+        check(&core(), &[record(edit)])
+    }
+
+    #[test]
+    fn a_good_definition_passes() {
+        assert_eq!(problems(|_| {}), Vec::<String>::new());
+    }
+
+    /// C8.
+    #[test]
+    fn refuses_secret() {
+        let p = problems(|r| {
+            r.insert("secret".into(), json!(true));
+        });
+        assert!(p.iter().any(|p| p.contains("secret must be false")), "{p:?}");
+    }
+
+    /// C8, C17.
+    #[test]
+    fn refuses_restart_required() {
+        let p = problems(|r| {
+            r.insert("restartRequired".into(), json!(true));
+        });
+        assert!(p.iter().any(|p| p.contains("restartRequired must be false")), "{p:?}");
+    }
+
+    /// C15: the lint over every loaded definition, and the rule itself.
+    #[test]
+    fn duration_and_size_keys_end_in_a_unit() {
+        let defs = embedded();
+        assert!(!defs.is_empty());
+        for d in &defs {
+            assert_eq!(unit_problem(d), None, "{}", d.key);
+        }
+        let p = problems(|r| {
+            r.insert("key".into(), json!("query.export-timeout"));
+        });
+        assert!(p.iter().any(|p| p.contains("is a duration")), "{p:?}");
+        let p = problems(|r| {
+            r.insert("key".into(), json!("query.export-timeout-ms"));
+            r.insert("schema".into(), json!({"type": "string"}));
+            r.insert("default".into(), json!("30s"));
+        });
+        assert!(p.iter().any(|p| p.contains("must be integer")), "{p:?}");
+    }
+
+    #[test]
+    fn checks_key_namespace_schema_default_and_scopes() {
+        for (edit, needle) in [
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("key".into(), json!("Query.Bad"));
+                }) as Box<dyn FnOnce(&mut Map<String, Value>)>,
+                "the key must match",
+            ),
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("key".into(), json!("billing.thing"));
+                }),
+                "namespace billing is not one of",
+            ),
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("schema".into(), json!({"type": "integer", "allOf": []}));
+                }),
+                "keyword allOf is not allowed",
+            ),
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("default".into(), json!(0));
+                }),
+                "default fails the schema",
+            ),
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("allowedScopes".into(), json!([]));
+                }),
+                "allowedScopes must not be empty",
+            ),
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("allowedScopes".into(), json!(["galaxy"]));
+                }),
+                "not a definition",
+            ),
+            (
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("schema".into(), json!({"type": "string", "x-kn-check": "nope"}));
+                    r.insert("default".into(), json!("a"));
+                }),
+                "x-kn-check",
+            ),
+        ] {
+            let p = problems(edit);
+            assert!(p.iter().any(|p| p.contains(needle)), "{needle}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn keys() {
+        assert!(key_is_valid("db.tenant-tx.statement-timeout-ms"));
+        assert!(!key_is_valid("db"));
+        assert!(!key_is_valid("a.b.c.d.e.f.g.h.i"));
+        assert!(!key_is_valid("db.9x"));
+        assert!(!key_is_valid(&format!("db.{}", "a".repeat(130))));
+    }
+}

@@ -16,16 +16,22 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+core-events.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-outbox.workspace = true
+core-settings.workspace = true
 futures.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
 kn-service.workspace = true
+kn-settings.workspace = true
+kn-telemetry.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
@@ -36,4 +42,8 @@ insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+axum.workspace = true
+tower.workspace = true
+reqwest.workspace = true
 tracing-subscriber.workspace = true

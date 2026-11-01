@@ -9,7 +9,7 @@ use crate::testing::{reference, reference_shape};
 
 fn registry() -> SystemCollectionRegistry {
     SystemCollectionRegistry::build(
-        crate::package::core().unwrap(),
+        crate::package::core_without_platform(),
         Vec::new(),
         &[],
         DEFAULT_REGEX_BACKTRACK_LIMIT,

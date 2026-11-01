@@ -1,0 +1,21 @@
+{
+  "resource": "tiers",
+  "records": [
+    {
+      "code": "FREE",
+      "label": "Free"
+    },
+    {
+      "code": "PROFESSIONAL",
+      "label": "Professional"
+    },
+    {
+      "code": "ENTERPRISE",
+      "label": "Enterprise"
+    },
+    {
+      "code": "UNLIMITED",
+      "label": "Unlimited"
+    }
+  ]
+}

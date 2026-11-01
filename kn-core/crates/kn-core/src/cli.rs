@@ -93,7 +93,7 @@ impl Cli {
 /// The binary's entry point: parse arguments (exit 2 on a usage error), then run the
 /// subcommand. Each reads its own config (exit 78): `serve` the whole bootstrap, `migrate` the
 /// `DATABASE_*` and `NATS_*` values (spec p1/02, C15), `outbox dead` the `DATABASE_*` values and
-/// `streams sync` the `NATS_*` values.
+/// `streams sync` the `NATS_*` and `DATABASE_*` values (it reads the stream settings, spec p1/04).
 pub fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -135,12 +135,24 @@ pub fn main() -> ExitCode {
         Command::Streams {
             command: StreamsCommand::Sync,
         } => {
-            let config = match NatsBootstrap::from_env() {
-                Ok(config) => config,
-                Err(errors) => return config_errors(&errors),
+            let (nats, database) = match (NatsBootstrap::from_env(), DatabaseBootstrap::from_env()) {
+                (Ok(nats), Ok(database)) => (nats, database),
+                (nats, database) => {
+                    if let Err(errors) = database {
+                        config_errors(&errors);
+                    }
+                    if let Err(errors) = nats {
+                        config_errors(&errors);
+                    }
+                    return ExitCode::from(EXIT_CONFIG);
+                }
             };
             run_command(async move {
-                sync_streams(&config.nats, crate::BUILD.name, &mut std::io::stdout().lock()).await?;
+                let db = Db::connect(&database.database, DbOptions::default())?;
+                let registry = core_settings::layers::job_registry(&db).await;
+                db.close().await;
+                let values = crate::settings::stream_values(registry);
+                sync_streams(&nats.nats, crate::BUILD.name, values, &mut std::io::stdout().lock()).await?;
                 Ok(true)
             })
         }
@@ -220,13 +232,14 @@ fn report(out: &mut dyn Write, found: bool, done: &str, id: Uuid) -> std::io::Re
     }
 }
 
-/// `streams sync`: [`crate::migrate::provision`], one line per stream.
+/// `streams sync`: [`crate::migrate::provision`] with `values`, one line per stream.
 pub(crate) async fn sync_streams(
     nats: &kn_config::Nats,
     binary: &'static str,
+    values: impl Fn(&kn_nats::StreamDecl) -> kn_nats::streams::StreamValues,
     out: &mut dyn Write,
 ) -> Result<(), BoxError> {
-    for outcome in crate::migrate::provision(nats, binary).await? {
+    for outcome in crate::migrate::provision(nats, binary, values).await? {
         writeln!(out, "{outcome:?}")?;
     }
     Ok(())
@@ -251,6 +264,7 @@ mod tests {
             ("DATABASE_URL", "postgres://kelta@db/kelta"),
             ("NATS_URL", "nats://nats:4222"),
             ("KELTA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
+            ("KN_INTERNAL_TOKEN", crate::testing::INTERNAL_TOKEN),
         ])
         .unwrap()
     }
@@ -425,9 +439,14 @@ mod tests {
     async fn streams_sync_applies_changed_max_age() {
         let (server, nats) = bare_nats().await;
         let mut out = Vec::new();
-        sync_streams(&server.config(), crate::BUILD.name, &mut out)
-            .await
-            .unwrap();
+        sync_streams(
+            &server.config(),
+            crate::BUILD.name,
+            kn_nats::StreamDecl::defaults,
+            &mut out,
+        )
+        .await
+        .unwrap();
         assert!(String::from_utf8(out).unwrap().contains("Created(\"KELTA_RECORDS\")"));
 
         let mut stream = nats.jetstream().get_stream("KELTA_RECORDS").await.unwrap();
@@ -436,9 +455,14 @@ mod tests {
         nats.jetstream().update_stream(changed).await.unwrap();
 
         let mut out = Vec::new();
-        sync_streams(&server.config(), crate::BUILD.name, &mut out)
-            .await
-            .unwrap();
+        sync_streams(
+            &server.config(),
+            crate::BUILD.name,
+            kn_nats::StreamDecl::defaults,
+            &mut out,
+        )
+        .await
+        .unwrap();
         assert!(String::from_utf8(out).unwrap().contains("Updated(\"KELTA_RECORDS\")"));
         let max_age = stream.info().await.unwrap().config.max_age;
         assert_eq!(max_age, Duration::from_secs(24 * 3600));

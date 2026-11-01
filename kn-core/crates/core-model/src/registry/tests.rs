@@ -9,13 +9,25 @@ use crate::package;
 /// involved (this test has none).
 #[test]
 fn built_from_embedded_package_without_db() {
-    let registry =
-        SystemCollectionRegistry::build(package::core().unwrap(), Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT)
-            .unwrap();
+    let registry = SystemCollectionRegistry::build(
+        package::core_without_platform(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
     let names: Vec<&str> = registry.collections().iter().map(Collection::name).collect();
     assert_eq!(
         names,
-        ["tenants", "users", "profiles", "collections", "fields", "field-types"]
+        [
+            "tenants",
+            "users",
+            "profiles",
+            "collections",
+            "fields",
+            "field-types",
+            "setting-values"
+        ]
     );
     assert_eq!(registry.package().key(), "core");
     assert_eq!(registry.package().hash.len(), 64);

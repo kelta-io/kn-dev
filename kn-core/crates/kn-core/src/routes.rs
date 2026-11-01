@@ -4,11 +4,25 @@
 //! the snapshot below lists the full table a core listener serves (agent guide, rule 7). Accept
 //! a deliberate change with `cargo insta review`.
 
-use kn_service::Routes;
+use core_settings::internal::LayersState;
+use kn_service::{RouteEntry, Routes};
 
-/// The core service's routes. Slice p1/06 adds `/api/me`; slice p1/08 adds record CRUD.
-pub fn routes() -> Routes {
-    Routes::new()
+/// The state core's handlers share.
+pub type CoreState = LayersState;
+
+fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
+    core_settings::internal::add(routes)
+}
+
+/// The core service's routes: the internal settings layers endpoint (spec p1/04). Slice p1/06
+/// adds `/api/me` and mounts the settings API; slice p1/08 adds record CRUD.
+pub fn routes(state: CoreState) -> Routes {
+    table(Routes::new()).with_state(state)
+}
+
+/// Every route [`routes`] registers.
+pub fn route_table() -> Vec<RouteEntry> {
+    table(Routes::new()).table().to_vec()
 }
 
 #[cfg(test)]
@@ -18,8 +32,11 @@ mod tests {
     use super::*;
 
     fn listener_table() -> Vec<kn_service::RouteEntry> {
+        let source = kn_settings::testing::StaticLayers::new(kn_settings::Layers::default());
+        let settings = kn_settings::Settings::new(std::sync::Arc::new(source), kn_settings::Registry::default());
+        let state = CoreState::new(settings, kn_config::Secret::new("t".repeat(32)));
         Process::new(crate::BUILD)
-            .service(Service::new(crate::SERVICE_NAME, routes()))
+            .service(Service::new(crate::SERVICE_NAME, routes(state)))
             .route_table()
     }
 

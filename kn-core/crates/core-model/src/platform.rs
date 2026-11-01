@@ -11,11 +11,12 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
+use crate::package::{CORE, Package};
 use crate::spec::FieldSpec;
 
-/// A resource's own checks of its platform-file records (package check 9), e.g. spec p1/04's
-/// definition checks for `setting-definitions`. Each problem is one line.
-pub type ResourceCheck = fn(records: &[Map<String, Value>]) -> Vec<String>;
+/// A resource's own checks of one package's platform-file records (package check 9), e.g. spec
+/// p1/04's definition checks for `setting-definitions`. Each problem is one line.
+pub type ResourceCheck = fn(package: &Package, records: &[Map<String, Value>]) -> Vec<String>;
 
 /// One declared platform resource.
 #[derive(Clone)]
@@ -31,6 +32,18 @@ pub struct PlatformResource {
     pub fields: Vec<FieldSpec>,
     /// The resource's own checks.
     pub check: Option<ResourceCheck>,
+    /// A system-maintained field the loader sets to the owning package ([`owner_of`]); a
+    /// platform file never carries it (spec p1/04: a definition's `owner`).
+    pub owner_field: Option<String>,
+}
+
+/// The owner a package's platform content records: `core`, or `module:<id>`.
+pub fn owner_of(package_key: &str) -> String {
+    if package_key == CORE {
+        CORE.to_owned()
+    } else {
+        format!("module:{package_key}")
+    }
 }
 
 impl fmt::Debug for PlatformResource {
@@ -41,6 +54,7 @@ impl fmt::Debug for PlatformResource {
             .field("natural_key", &self.natural_key)
             .field("fields", &self.fields.len())
             .field("check", &self.check.is_some())
+            .field("owner_field", &self.owner_field)
             .finish()
     }
 }

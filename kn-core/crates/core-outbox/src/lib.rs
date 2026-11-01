@@ -18,6 +18,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use kn_config::Live;
 use kn_db::{PlatformTx, TenantId, TenantTx};
 use kn_nats::headers::{TRACEPARENT, TRACESTATE};
 use kn_nats::{EventContext, PlatformEvent, event_types, payload_limit};
@@ -248,7 +249,7 @@ type ServerMaxPayload = Arc<dyn Fn() -> Option<usize> + Send + Sync>;
 pub struct Emitter {
     outbox: Outbox,
     server_max_payload: ServerMaxPayload,
-    max_payload_setting: u64,
+    max_payload_setting: Live<u64>,
 }
 
 impl fmt::Debug for Emitter {
@@ -267,16 +268,17 @@ impl Emitter {
         Self {
             outbox,
             server_max_payload: Arc::new(server_max_payload),
-            max_payload_setting: 0,
+            max_payload_setting: Live::fixed(0),
         }
     }
 
-    /// The same emitter with `events.max-payload-bytes` set (default `0`: the server's
-    /// `max_payload` minus 65 536 bytes). Slice p1/04 serves the setting.
+    /// The same emitter with `events.max-payload-bytes` (default `0`: the server's
+    /// `max_payload` minus 65 536 bytes), read at every emit: core passes the live setting
+    /// (spec p1/04).
     #[must_use]
-    pub fn with_max_payload_setting(self, bytes: u64) -> Self {
+    pub fn with_max_payload_setting(self, bytes: impl Into<Live<u64>>) -> Self {
         Self {
-            max_payload_setting: bytes,
+            max_payload_setting: bytes.into(),
             ..self
         }
     }
@@ -288,7 +290,7 @@ impl Emitter {
 
     /// The largest body an event may have now (Slim rule, Q23).
     pub fn limit(&self) -> usize {
-        payload_limit(self.max_payload_setting, (self.server_max_payload)())
+        payload_limit(self.max_payload_setting.get(), (self.server_max_payload)())
     }
 
     /// Enqueues the record event of `write` in `tx`, the write's own transaction, after the row

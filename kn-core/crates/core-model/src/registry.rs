@@ -8,8 +8,10 @@
 //! listed before it fails (C10).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship, StorageConfig, StorageType, ValidationRules};
+use kn_config::Live;
 use serde_json::{Map, Value};
 
 use crate::kernel::{self, FIELD_TYPES};
@@ -17,7 +19,9 @@ use crate::package::{Package, RecordFile};
 use crate::platform::PlatformResource;
 use crate::spec::{AUDIT_FIELDS, CollectionSpec, FieldSpec, Kind, Tenancy, USERS, audit_fields};
 
-/// `metadata.validation.regex-backtrack-limit` until slice p1/04 serves it (Q16).
+/// The backtrack limit of build-time checks (`package check`, tests): the seeded default of
+/// `metadata.validation.regex-backtrack-limit` (Q16). `serve` and `migrate` pass the live setting
+/// (slice p1/04); `core_settings::seed` tests that the two agree.
 pub const DEFAULT_REGEX_BACKTRACK_LIMIT: usize = 1_000_000;
 
 /// Field names a package collection may not declare (package check 3): the JSON:API members
@@ -34,23 +38,33 @@ pub const RESERVED_FIELD_NAMES: [&str; 9] = [
     "updatedBy",
 ];
 
-/// A compiled field pattern. It must match the whole value, as Java's `matches()` does.
+/// A compiled field pattern. It must match the whole value, as Java's `matches()` does. The
+/// backtrack limit is live: a check under a changed limit recompiles once, then reuses it.
 #[derive(Clone, Debug)]
 pub struct Pattern {
     source: String,
-    regex: fancy_regex::Regex,
+    limit: Live<usize>,
+    compiled: Arc<RwLock<(usize, fancy_regex::Regex)>>,
+}
+
+fn build_regex(source: &str, backtrack_limit: usize) -> Result<fancy_regex::Regex, String> {
+    fancy_regex::RegexBuilder::new(&format!(r"\A(?:{source})\z"))
+        .backtrack_limit(backtrack_limit)
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 impl Pattern {
-    /// Compiles `source` (fancy-regex syntax, Q16) with a backtrack cap.
-    pub fn compile(source: &str, backtrack_limit: usize) -> Result<Self, String> {
-        let regex = fancy_regex::RegexBuilder::new(&format!(r"\A(?:{source})\z"))
-            .backtrack_limit(backtrack_limit)
-            .build()
-            .map_err(|e| e.to_string())?;
+    /// Compiles `source` (fancy-regex syntax, Q16) with a backtrack cap, read again at every
+    /// check.
+    pub fn compile(source: &str, backtrack_limit: impl Into<Live<usize>>) -> Result<Self, String> {
+        let limit = backtrack_limit.into();
+        let now = limit.get();
+        let regex = build_regex(source, now)?;
         Ok(Self {
             source: source.to_owned(),
-            regex,
+            limit,
+            compiled: Arc::new(RwLock::new((now, regex))),
         })
     }
 
@@ -62,7 +76,20 @@ impl Pattern {
     /// Whether the whole of `value` matches. A check that hits the backtrack cap does not
     /// match: the value fails with the field's `pattern` error and never hangs (Q16).
     pub fn matches(&self, value: &str) -> bool {
-        self.regex.is_match(value).unwrap_or(false)
+        let limit = self.limit.get();
+        {
+            let compiled = self.compiled.read().unwrap_or_else(PoisonError::into_inner);
+            if compiled.0 == limit {
+                return compiled.1.is_match(value).unwrap_or(false);
+            }
+        }
+        // The source compiled once already; only the limit changed.
+        let Ok(regex) = build_regex(&self.source, limit) else {
+            return false;
+        };
+        let matched = regex.is_match(value).unwrap_or(false);
+        *self.compiled.write().unwrap_or_else(PoisonError::into_inner) = (limit, regex);
+        matched
     }
 }
 
@@ -206,13 +233,15 @@ pub struct SystemCollectionRegistry {
 impl SystemCollectionRegistry {
     /// Resolves the kernel and `package`. `platform` are the declared platform resources;
     /// `reserved_segments` the first path segments under `/api/` of the core routes that are
-    /// not collection routes (package check 2). Patterns compile with `backtrack_limit`.
+    /// not collection routes (package check 2). Patterns check with `backtrack_limit`, read at
+    /// every check.
     pub fn build(
         package: Package,
         platform: Vec<PlatformResource>,
         reserved_segments: &[String],
-        backtrack_limit: usize,
+        backtrack_limit: impl Into<Live<usize>>,
     ) -> Result<Self, Vec<String>> {
+        let backtrack_limit = backtrack_limit.into();
         let mut problems = Vec::new();
         let catalog = match package.records_of(FIELD_TYPES).map(catalog_of) {
             Some(Ok(catalog)) => catalog,
@@ -264,7 +293,7 @@ impl SystemCollectionRegistry {
                 *origin,
                 &catalog,
                 &tenancy_of,
-                backtrack_limit,
+                &backtrack_limit,
                 &mut problems,
             ));
         }
@@ -295,7 +324,7 @@ impl SystemCollectionRegistry {
                 Origin::Platform,
                 &catalog,
                 &tenancy_of,
-                backtrack_limit,
+                &backtrack_limit,
                 &mut problems,
             );
             resolved_platform.push((resource, collection));
@@ -329,7 +358,12 @@ impl SystemCollectionRegistry {
             let mut keys = BTreeSet::new();
             for (i, record) in file.records.iter().enumerate() {
                 for attribute in record.keys() {
-                    if collection.field(attribute).is_none() {
+                    if resource.owner_field.as_deref() == Some(attribute.as_str()) {
+                        problems.push(format!(
+                            "platform/{}.json record {i}: {attribute} is system-maintained: the loader sets it",
+                            file.resource
+                        ));
+                    } else if collection.field(attribute).is_none() {
                         problems.push(format!(
                             "platform/{}.json record {i}: {attribute} is not a field of {}",
                             file.resource, file.resource
@@ -349,7 +383,7 @@ impl SystemCollectionRegistry {
                 }
             }
             if let Some(check) = resource.check {
-                for problem in check(&file.records) {
+                for problem in check(&package, &file.records) {
                     problems.push(format!("platform/{}.json: {problem}", file.resource));
                 }
             }
@@ -450,7 +484,7 @@ fn resolve(
     origin: Origin,
     catalog: &FieldTypeCatalog,
     tenancy_of: &BTreeMap<&str, Tenancy>,
-    backtrack_limit: usize,
+    backtrack_limit: &Live<usize>,
     problems: &mut Vec<String>,
 ) -> Collection {
     let name = &spec.name;
@@ -544,7 +578,11 @@ fn resolve(
         }
         let rules = field.rules().over(&entry.default_validation());
         // Check 7 (patterns, C9).
-        let pattern = match rules.pattern.as_deref().map(|p| Pattern::compile(p, backtrack_limit)) {
+        let pattern = match rules
+            .pattern
+            .as_deref()
+            .map(|p| Pattern::compile(p, backtrack_limit.clone()))
+        {
             Some(Ok(pattern)) => Some(pattern),
             Some(Err(e)) => {
                 report(format!("field {fname}: pattern does not compile: {e}"));

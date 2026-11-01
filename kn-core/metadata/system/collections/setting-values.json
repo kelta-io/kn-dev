@@ -1,0 +1,40 @@
+{
+  "name": "setting-values",
+  "displayName": "Setting values",
+  "description": "A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.",
+  "table": "setting_value",
+  "naturalKey": [
+    "scope",
+    "key"
+  ],
+  "immutableFields": [
+    "scope",
+    "key"
+  ],
+  "fields": [
+    {
+      "name": "scope",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "tenant"
+      ],
+      "description": "Where the value applies. Phase 1: tenant."
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 128
+      },
+      "description": "The setting key: a defined key whose allowedScopes holds scope."
+    },
+    {
+      "name": "value",
+      "type": "JSON",
+      "required": true,
+      "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON."
+    }
+  ]
+}

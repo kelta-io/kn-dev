@@ -18,5 +18,9 @@ platform_outbox_dead
 platform_user
 profile
 record_version
+setting_definition
+setting_platform_value
+setting_value
 tenant
 tenant_db_role
+tier

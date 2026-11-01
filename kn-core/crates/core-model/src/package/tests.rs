@@ -110,7 +110,11 @@ fn malformed_files_are_listed() {
 }
 
 fn with_core(extra: &[(&str, &str)]) -> Result<SystemCollectionRegistry, Vec<String>> {
-    let mut files: Vec<(&str, &str)> = CORE_FILES.to_vec();
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/"))
+        .copied()
+        .collect();
     files.extend_from_slice(extra);
     let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0")?;
     SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
@@ -176,7 +180,7 @@ fn semantic_checks_report_every_problem() {
     let manifest = r#"{"formatVersion": 1, "id": "core", "settingNamespaces": ["ui", "ui", "Bad_ns"]}"#;
     let mut files: Vec<(&str, &str)> = CORE_FILES
         .iter()
-        .filter(|(p, _)| *p != "package.json")
+        .filter(|(p, _)| *p != "package.json" && !p.starts_with("platform/"))
         .copied()
         .collect();
     files.extend([

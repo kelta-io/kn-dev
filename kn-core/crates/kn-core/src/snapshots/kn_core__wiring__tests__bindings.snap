@@ -1,8 +1,13 @@
 ---
 source: crates/kn-core/src/wiring.rs
+assertion_line: 116
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 collections validator system-definition-guard
 collections delete-guard system-definition-guard
 fields validator system-definition-guard
 fields delete-guard system-definition-guard
+setting-values validator setting-value-checks
+tenants defaults default-tier
+tenants validator edition-names-a-tier
+users defaults default-locale-and-timezone

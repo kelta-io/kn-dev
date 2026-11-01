@@ -21,9 +21,19 @@ pub(crate) const WIDGETS: &str = r#"{
   ]
 }"#;
 
+/// The core package's files without its platform files: these tests declare their own platform
+/// resources; kn-core declares core's (spec p1/04).
+pub(crate) fn core_files() -> Vec<(&'static str, &'static str)> {
+    CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect()
+}
+
 /// The core package plus `extra` files.
 pub(crate) fn package_with(extra: &[(&str, &str)]) -> Package {
-    let mut files: Vec<(&str, &str)> = CORE_FILES.to_vec();
+    let mut files: Vec<(&str, &str)> = core_files();
     files.extend_from_slice(extra);
     Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap()
 }
@@ -193,10 +203,9 @@ pub(crate) async fn count(tdb: &TestDatabase, sql: &str) -> i64 {
 
 /// The core package with `files` added or, at the same path, replaced, plus `platform`.
 pub(crate) fn registry_of(files: &[(&str, &str)], platform: Vec<PlatformResource>) -> Arc<SystemCollectionRegistry> {
-    let mut all: Vec<(&str, &str)> = CORE_FILES
-        .iter()
+    let mut all: Vec<(&str, &str)> = core_files()
+        .into_iter()
         .filter(|(path, _)| !files.iter().any(|(p, _)| p == path))
-        .copied()
         .collect();
     all.extend_from_slice(files);
     let package = Package::parse(&all, &core_model::kernel::collections(), CORE_VERSION).unwrap();
@@ -224,6 +233,7 @@ pub(crate) fn test_tiers() -> PlatformResource {
             field("rank", "INTEGER"),
         ],
         check: None,
+        owner_field: None,
     }
 }
 

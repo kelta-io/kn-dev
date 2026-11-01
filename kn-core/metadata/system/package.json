@@ -1,5 +1,27 @@
 {
   "formatVersion": 1,
   "id": "core",
-  "settingNamespaces": []
+  "settingNamespaces": [
+    "api",
+    "audit",
+    "cache",
+    "credentials",
+    "db",
+    "events",
+    "flows",
+    "history",
+    "jobs",
+    "metadata",
+    "modules",
+    "platform",
+    "query",
+    "scripts",
+    "security",
+    "service",
+    "settings",
+    "telemetry",
+    "tenancy",
+    "ui",
+    "users"
+  ]
 }

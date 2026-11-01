@@ -1,0 +1,639 @@
+{
+  "resource": "setting-definitions",
+  "records": [
+    {
+      "key": "db.tenant-tx.statement-timeout-ms",
+      "label": "Tenant transaction statement timeout",
+      "description": "statement_timeout of every tenant transaction.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "db.platform-tx.statement-timeout-ms",
+      "label": "Platform transaction statement timeout",
+      "description": "statement_timeout of every platform transaction.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 3600000
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "db.idle-in-transaction-timeout-ms",
+      "label": "Idle in transaction timeout",
+      "description": "idle_in_transaction_session_timeout of every transaction.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 60000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "db.migrate.lock-timeout-ms",
+      "label": "Migrate lock timeout",
+      "description": "lock_timeout while migrate applies migrations; read when the run starts.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "db.pool.acquire-timeout-ms",
+      "label": "Pool acquire timeout",
+      "description": "How long a transaction waits for a pooled connection.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 120000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.shutdown.drain-delay-ms",
+      "label": "Shutdown drain delay",
+      "description": "After SIGTERM, listeners keep serving this long while readiness answers 503.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.shutdown.deadline-ms",
+      "label": "Shutdown deadline",
+      "description": "Total time from SIGTERM to exit; keep it below the pod's termination grace period.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 300000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.health.check-timeout-ms",
+      "label": "Health check timeout",
+      "description": "A health check that takes longer reports DOWN.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.startup.backoff-initial-ms",
+      "label": "Startup backoff, first delay",
+      "description": "First retry delay of a failed startup task or a restarted background task.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.startup.backoff-max-ms",
+      "label": "Startup backoff, largest delay",
+      "description": "The retry delay doubles up to this.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 300000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.log-filter",
+      "label": "Log filter",
+      "description": "tracing EnvFilter directives; KN_LOG, when set, overrides it on that process.",
+      "category": "service",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "x-kn-check": "log-filter"
+      },
+      "default": "info",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "telemetry.traces.sample-ratio",
+      "label": "Trace sample ratio",
+      "description": "Share of new root traces that are sampled; a child follows its parent.",
+      "category": "telemetry",
+      "schema": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "default": 1.0,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "cache.backstop-ttl-seconds",
+      "label": "Cache backstop",
+      "description": "Every NATS-invalidated cache entry expires and every registry reloads after this long, so a lost event is stale at most this long.",
+      "category": "cache",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 86400
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.page-size.default",
+      "label": "Default page size",
+      "description": "Records per page when a list request names no page size; clamped to query.page-size.max-http.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "query.page-size.max-http",
+      "label": "Largest page size",
+      "description": "The largest page size an HTTP list request may ask for.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "query.page-size.max-internal",
+      "label": "Largest internal page size",
+      "description": "The largest page size an internal list may use.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "settings.value-max-bytes",
+      "label": "Largest setting value",
+      "description": "A setting value is at most this many bytes as compact JSON.",
+      "category": "settings",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "settings.cache.max-tenants",
+      "label": "Settings cache size",
+      "description": "Tenant snapshots each process keeps; a change empties the cache.",
+      "category": "settings",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "tenancy.default-tier",
+      "label": "Default tier",
+      "description": "The tier of a new tenant, and of a tenant whose edition is blank or unknown. A tier code.",
+      "category": "tenancy",
+      "schema": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+        "maxLength": 64,
+        "x-kn-check": "tier-code"
+      },
+      "default": "PROFESSIONAL",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "users.locale.default",
+      "label": "Default locale",
+      "description": "The locale of a new user who names none.",
+      "category": "users",
+      "schema": {
+        "type": "string",
+        "maxLength": 35,
+        "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$"
+      },
+      "default": "en_US",
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "users.timezone.default",
+      "label": "Default time zone",
+      "description": "The time zone of a new user who names none. An IANA time zone name.",
+      "category": "users",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "x-kn-check": "time-zone"
+      },
+      "default": "UTC",
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "metadata.validation.regex-backtrack-limit",
+      "label": "Pattern backtrack limit",
+      "description": "Backtracking steps a field pattern with look-around or back-references may take.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 100000000
+      },
+      "default": 1000000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.max-payload-bytes",
+      "label": "Largest event payload",
+      "description": "Events larger than this are slimmed; 0 = the server's max_payload minus 65536 bytes.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 67108864
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.tasks",
+      "label": "Relay drain tasks",
+      "description": "Outbox drain tasks per process.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.batch-size",
+      "label": "Relay batch size",
+      "description": "Outbox rows per drain iteration.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.poll-ms",
+      "label": "Relay poll interval",
+      "description": "How long an idle drain task waits before it looks again.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.ack-timeout-ms",
+      "label": "Relay ack timeout",
+      "description": "The limit on each publish and each ack.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.idle-in-transaction-timeout-ms",
+      "label": "Relay transaction guard",
+      "description": "idle_in_transaction_session_timeout of a relay transaction.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.stats-interval-ms",
+      "label": "Outbox stats interval",
+      "description": "How often the outbox depth and oldest-age gauges are read.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.broadcast.idle-heartbeat-ms",
+      "label": "Broadcast idle heartbeat",
+      "description": "Two missed heartbeats recreate a broadcast consumer.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.subscribe.retry-ms",
+      "label": "Subscribe retry",
+      "description": "Wait between subscribe attempts while a stream or the server is missing.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stale-filter.max-records",
+      "label": "Stale filter size",
+      "description": "Records the stale-event filter remembers.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-records.max-age-ms",
+      "label": "Stream kelta-records: max age",
+      "description": "How long the kelta-records stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 86400000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-records.duplicate-window-ms",
+      "label": "Stream kelta-records: duplicate window",
+      "description": "The kelta-records stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-config.max-age-ms",
+      "label": "Stream kn-config: max age",
+      "description": "How long the kn-config stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 86400000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-config.duplicate-window-ms",
+      "label": "Stream kn-config: duplicate window",
+      "description": "The kn-config stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-inval.max-age-ms",
+      "label": "Stream kn-inval: max age",
+      "description": "How long the kn-inval stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 300000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-inval.duplicate-window-ms",
+      "label": "Stream kn-inval: duplicate window",
+      "description": "The kn-inval stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    }
+  ]
+}

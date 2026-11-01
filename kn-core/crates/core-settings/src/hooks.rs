@@ -1,0 +1,216 @@
+//! The hooks this slice binds in `kn_core::wiring::bind` (spec p1/03 C32, Q24; spec p1/04):
+//!
+//! - `tenants` defaults: a new tenant's blank `edition` becomes `tenancy.default-tier`.
+//! - `tenants` validator: a non-blank `edition` names a `tier` row (code `enum`).
+//! - `users` defaults: a new user's `locale` and `timezone` come from `users.locale.default` and
+//!   `users.timezone.default`, effective for the user's tenant.
+//! - `setting-values` validator: the key exists, the scope is allowed, the value passes its
+//!   checks (write checks 2, 3 and 6; the route and slice p1/08 run check 4).
+
+use std::sync::Arc;
+
+use core_metadata::hooks::{DefaultsHook, HookContext, HooksBuilder, ValidatorHook};
+use core_metadata::store::{Record, Tx};
+use core_metadata::{FieldError, WriteError};
+use futures::future::BoxFuture;
+use kn_db::TenantId;
+use kn_settings::{DEFAULT_TIER_KEY, SETTING_VALUES, Scope, Settings, TENANTS, View};
+use serde_json::{Map, Value, json};
+
+use crate::service::{self, SettingsFailure};
+
+/// The `users` collection.
+pub const USERS: &str = "users";
+/// A new user's locale.
+pub const LOCALE_DEFAULT_KEY: &str = "users.locale.default";
+/// A new user's time zone.
+pub const TIMEZONE_DEFAULT_KEY: &str = "users.timezone.default";
+
+/// Binds every settings hook on `builder`.
+pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
+    let settings = Arc::new(settings.clone());
+    builder
+        .defaults(TENANTS, "default-tier", Arc::new(EditionDefault(settings.clone())))
+        .validator(
+            TENANTS,
+            "edition-names-a-tier",
+            Arc::new(EditionValidator(settings.clone())),
+        )
+        .defaults(
+            USERS,
+            "default-locale-and-timezone",
+            Arc::new(UserDefaults(settings.clone())),
+        )
+        .validator(
+            SETTING_VALUES,
+            "setting-value-checks",
+            Arc::new(ValueValidator(settings)),
+        )
+}
+
+fn blank(record: &Record, field: &str) -> bool {
+    match record.get(field) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.trim().is_empty(),
+        Some(_) => false,
+    }
+}
+
+/// The tenant a hook's transaction writes for, if any.
+fn tenant_of(tx: &Tx<'_, '_>) -> Option<TenantId> {
+    match tx {
+        Tx::Tenant(tx) => Some(tx.tenant()),
+        Tx::PlatformFor(_, tenant) => Some(*tenant),
+        Tx::Platform(_) => None,
+    }
+}
+
+async fn view_for(settings: &Settings, tenant: Option<TenantId>) -> Result<View, WriteError> {
+    match tenant {
+        Some(tenant) => settings
+            .tenant(tenant)
+            .await
+            .map_err(|e| WriteError::Internal(format!("settings: {e}"))),
+        None => Ok(settings.platform()),
+    }
+}
+
+struct EditionDefault(Arc<Settings>);
+
+impl DefaultsHook for EditionDefault {
+    fn fill<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        record: &'a mut Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            if blank(record, "edition")
+                && let Some(tier) = self.0.platform().get::<String>(DEFAULT_TIER_KEY).ok()
+            {
+                record.insert("edition".into(), Value::String(tier));
+            }
+            Ok(())
+        })
+    }
+}
+
+struct EditionValidator(Arc<Settings>);
+
+impl ValidatorHook for EditionValidator {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        Box::pin(async move {
+            let Some(edition) = after.get("edition").and_then(Value::as_str) else {
+                return Ok(Vec::new());
+            };
+            if edition.trim().is_empty() || self.0.registry().tier(edition).is_some() {
+                return Ok(Vec::new());
+            }
+            Ok(vec![FieldError::new(
+                "edition",
+                "enum",
+                format!("{edition} names no tier"),
+            )])
+        })
+    }
+}
+
+struct UserDefaults(Arc<Settings>);
+
+impl DefaultsHook for UserDefaults {
+    fn fill<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a mut Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let wants_locale = blank(record, "locale");
+            let wants_zone = blank(record, "timezone");
+            if !(wants_locale || wants_zone) {
+                return Ok(());
+            }
+            let view = view_for(&self.0, tenant_of(tx)).await?;
+            for (wanted, field, key) in [
+                (wants_locale, "locale", LOCALE_DEFAULT_KEY),
+                (wants_zone, "timezone", TIMEZONE_DEFAULT_KEY),
+            ] {
+                if wanted && let Ok(value) = view.get::<String>(key) {
+                    record.insert(field.into(), Value::String(value));
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+struct ValueValidator(Arc<Settings>);
+
+/// The field errors of a refused settings write, as the generic CRUD path reports them.
+pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
+    let meta = |key: &str| {
+        let mut meta = Map::new();
+        meta.insert("setting".into(), json!(key));
+        meta
+    };
+    match failure {
+        SettingsFailure::NotFound(key) => {
+            vec![FieldError::new("key", "enum", format!("{key} is not a defined setting")).with_meta(meta(key))]
+        }
+        SettingsFailure::ScopeNotAllowed { key, scope } => vec![
+            FieldError::new(
+                "scope",
+                "SCOPE_NOT_ALLOWED",
+                format!("Setting '{key}' cannot hold a value at scope '{scope}'"),
+            )
+            .with_meta(meta(key)),
+        ],
+        SettingsFailure::UnknownTier { key, code } => {
+            vec![FieldError::new("tier", "enum", format!("{code} names no tier")).with_meta(meta(key))]
+        }
+        SettingsFailure::Invalid { key, violations } => violations
+            .iter()
+            .map(|v| FieldError::new(&format!("value{}", v.path), v.code, v.message.clone()).with_meta(meta(key)))
+            .collect(),
+        SettingsFailure::Refused(errors) => errors.clone(),
+        SettingsFailure::Unavailable(message) => vec![FieldError::new("_record", "unavailable", message.clone())],
+    }
+}
+
+impl ValidatorHook for ValueValidator {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        Box::pin(async move {
+            let (Some(key), Some(scope)) = (
+                after.get("key").and_then(Value::as_str),
+                after.get("scope").and_then(Value::as_str),
+            ) else {
+                // The field validator reports the missing required fields.
+                return Ok(Vec::new());
+            };
+            let Some(scope) = Scope::parse(scope) else {
+                return Ok(Vec::new());
+            };
+            let view = view_for(&self.0, tenant_of(tx)).await?;
+            let value = after.get("value").cloned().unwrap_or(Value::Null);
+            let checked = service::definition(&view, key)
+                .and_then(|d| service::scope_allowed(d, scope).map(|()| d))
+                .and_then(|d| service::value_ok(d, &value, &view));
+            Ok(match checked {
+                Ok(()) => Vec::new(),
+                Err(failure) => field_errors(&failure),
+            })
+        })
+    }
+}

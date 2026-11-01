@@ -19,6 +19,8 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash | p1/03 |
 | `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
 | `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
+| `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/api/me/settings`, `/api/admin/settings`; mounted by slice p1/06), `internal` (`/internal/settings/layers`), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
+| `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
 [`docs/schema.md`](docs/schema.md). Change it in the PR that changes the schema. Events (families,
@@ -43,13 +45,17 @@ each new crate stays small (Gate 0 build budget).
   background); its `schema check`, `outbox partitions` and `stream check` startup tasks keep the
   process not ready until the schema is at head, the partitions are loaded and the streams exist.
   Then the `outbox relay` critical background task runs. Shutdown drains NATS (`Messaging`),
-  then closes the pool (`Storage`).
+  then closes the pool (`Storage`). The `settings load` startup task subscribes to `KN_CONFIG`,
+  then loads the settings registry; the `settings events` critical background task applies
+  config events and the backstop reload. `/internal/settings/layers` answers callers that
+  present `KN_INTERNAL_TOKEN` (bootstrap).
 - `migrate` (`migrate::main()`) is the only schema and stream writer and reads only `DATABASE_*`
-  and `NATS_*`; `serve` never migrates, creates no stream and writes nothing at start (spec
+  and `NATS_*` (it reads the settings tables, when they exist, for its lock timeout and the
+  stream values); `serve` never migrates, creates no stream and writes nothing at start (spec
   p1/01, C19; p1/02, C15, C22; p1/05, C15; tested). `migrate::run()` is the job itself: kn-dev's
   `kn migrate` calls it with every service's migrations and `kn::steps`.
 - Operator commands: `kn-core outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and
-  `kn-core streams sync` (`NATS_*` only). Exit `0` done, `1` failed or nothing found, `78`
+  `kn-core streams sync` (`NATS_*`, and `DATABASE_*` for the stream settings). Exit `0` done, `1` failed or nothing found, `78`
   config.
 
 ## Database
@@ -95,7 +101,9 @@ each new crate stays small (Gate 0 build budget).
 - **Add a core stream**: declare it in kn-sdk-rust `kn_nats::streams` (`CORE_STREAMS`), bump the
   pin; `provision-streams` creates it and `docs/events.md` regenerates
   (`KN_UPDATE_DOCS=1 cargo test -p kn-core --test events_doc`).
-- Settings (`events.*`) are compiled defaults until slice p1/04 serves them.
+- `events.*` knobs are live settings (`settings::relay`, `settings::broadcast`,
+  `settings::max_payload`); stream ages and windows come from `events.stream.<slug>.*` when
+  `provision-streams` or `streams sync` runs.
 
 ## Adding to the core service
 
@@ -110,6 +118,26 @@ Everything goes through `service()` in `src/lib.rs`, explicitly:
 - **Health check** (aggregate `/actuator/health` only, 2 s timeout):
   `.health_check(HealthCheck::new("name", || async { … }))`.
 - **Shutdown step:** `.shutdown_step(ShutdownStep::new("name", ShutdownPhase::Storage, …))`.
+
+## Settings
+
+Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
+
+- **Read a setting** through `kn_settings::Settings`: `settings.platform()` for a platform knob,
+  `settings.tenant(id).await` on a request path (a cached snapshot after the first read). A
+  knob a component reads at every use is a `Live<T>` closure in `src/settings.rs`; never copy a
+  value into a struct at startup.
+- **Add a setting**: append a definition to `metadata/system/platform/setting-definitions.json`
+  (namespace in `package.json` `settingNamespaces`; a duration or size key ends in a unit), add
+  its row to `core_settings::seed`'s Appendix A table, then regenerate the docs. `secret` and
+  `restartRequired` are refused: secrets are credentials, and every setting is live.
+- **A check beyond JSON Schema** is data: the schema's `x-kn-check` names one of
+  `core_settings::value::CHECKS`. Add a new check there, never a per-key branch.
+- **Writes**: tenant values go through `SettingsService::put` (the pipeline on `setting-values`:
+  a version and a `ConfigChanged`); platform and tier values are one `PlatformTx` with a
+  platform `ConfigChanged`. The writer echoes its receipts; other processes apply the event.
+- Pitfalls: a transaction reads only a *cached* tenant snapshot for its timeouts, so read
+  `settings.tenant(id)` before `begin_tenant` on a request path; `serve` never writes a setting.
 
 ## Metadata (system collections)
 
@@ -148,6 +176,10 @@ Each is a `#[sqlx::test(migrations = false)]` test on its own database, provisio
 contract by `kn_db::testing::TestDatabase`; `testing::migrated` runs core's migrate job on it.
 Always pass `migrations = false`: without it sqlx applies `migrations/` itself, as the superuser.
 
+`kn-core`'s `settings::it` tests use their own `Fixture` (two tenants with the core package, settings
+loaded, a `SettingsService`); the API tests serve `core_settings::api::routes` on a loopback
+port with a test `PrincipalSource` (`x-test-caller` header). `testing::Running` exposes `addr`.
+
 `core-metadata`'s database tests use `testing::Fixture` (a migrated database, the test package
 `tools`/`gadgets`/`entries` from `tests/fixtures/test_tables.sql`, one tenant with the package
 installed). `store::tests::every_statement_carries_the_tenant` runs every store statement and
@@ -165,8 +197,8 @@ filter.
 
 ## Dependencies
 
-`kn-config`, `kn-db`, `kn-nats`, `kn-outbox` and `kn-service` come from the private `kn-sdk-rust`
-repo by git tag (`v0.5.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+`kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-service`, `kn-settings` and `kn-telemetry` come
+from the private `kn-sdk-rust` repo by git tag (`v0.6.0`); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
 and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
 with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
 `.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.

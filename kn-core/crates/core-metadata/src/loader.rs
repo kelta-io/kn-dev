@@ -787,7 +787,10 @@ impl Loader {
                 continue;
             };
             seen.insert(key.clone());
-            let wanted = desired(collection, record);
+            let mut wanted = desired(collection, record);
+            if let Some(field) = &resource.owner_field {
+                wanted.insert(field.clone(), json!(core_model::platform::owner_of(package.key())));
+            }
             let hash = content_hash(collection, &wanted);
             let (action, written) = match (present.get(&key), own.get(&key)) {
                 (None, _) => {

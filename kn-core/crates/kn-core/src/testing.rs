@@ -1,5 +1,6 @@
 //! Test support: migrated test databases and the core process on a loopback port.
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use kn_db::testing::TestDatabase;
@@ -71,12 +72,24 @@ pub(crate) fn sqlstate(error: &sqlx::Error) -> String {
 /// The core process (as `serve` wires it) on `db` and a loopback port, retrying startup quickly.
 pub(crate) struct Running {
     pub(crate) readiness: Readiness,
+    /// The loopback address it listens on.
+    pub(crate) addr: SocketAddr,
     stop: SignalSender,
     task: JoinHandle<Exit>,
 }
 
+/// The internal token of test processes.
+pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
+
 impl Running {
+    /// The core process on `db`, with settings loaded from it.
     pub(crate) async fn start(db: Db, nats: Nats) -> Self {
+        let settings = crate::settings::over(&db);
+        Self::start_with(db, nats, settings).await
+    }
+
+    /// The core process on `db` with `settings`.
+    pub(crate) async fn start_with(db: Db, nats: Nats, settings: kn_settings::Settings) -> Self {
         let timings = Timings {
             drain_delay: Duration::ZERO,
             backoff_initial: Duration::from_millis(100),
@@ -87,6 +100,8 @@ impl Running {
         let process = Process::new(crate::BUILD).timings(timings).service(crate::service_on(
             db,
             nats,
+            settings,
+            kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
             crate::schema::MIGRATE_COMMAND,
             &hash,
         ));
@@ -95,9 +110,18 @@ impl Running {
             Ok(listener) => listener,
             Err(e) => panic!("bind a loopback port: {e}"),
         };
+        let addr = match listener.local_addr() {
+            Ok(addr) => addr,
+            Err(e) => panic!("the loopback address: {e}"),
+        };
         let (stop, signals) = Signals::channel();
         let task = tokio::spawn(process.run(vec![listener], signals));
-        Self { readiness, stop, task }
+        Self {
+            readiness,
+            addr,
+            stop,
+            task,
+        }
     }
 
     /// Waits up to 10 s for readiness.

@@ -1,0 +1,235 @@
+//! The core service's settings wiring (spec p1/04), explicit and in one place: the pool reads
+//! its timeouts from settings, the registry loads in a startup task after the config subscription
+//! exists, a critical background task applies `ConfigChanged` deliveries (and the backstop), and
+//! every live knob is a [`Live`] closure over the platform layer.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use core_events::{ConfigDispatcher, ConfigSubscription};
+use core_outbox::Emitter;
+use core_settings::{DbLayers, SettingsTimeouts, TenantTable};
+use kn_config::{Database, Live};
+use kn_db::{Db, DbOptions};
+use kn_nats::streams::StreamValues;
+use kn_nats::{BroadcastSettings, Nats, StreamDecl};
+use kn_outbox::{Outbox, RelaySettings};
+use kn_service::{BackgroundTask, BoxError, StartupTask, Timings};
+use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, Registry, Settings, View};
+use tokio_util::sync::CancellationToken;
+
+/// Name of the startup task that subscribes to config events and loads the registry.
+pub const SETTINGS_LOAD: &str = "settings load";
+
+/// Name of the background task that applies config events to the settings.
+pub const SETTINGS_EVENTS: &str = "settings events";
+
+/// The consumer name of core's config subscription.
+pub const CONFIG_CONSUMER: &str = "core-config";
+
+/// The pool on `database`, reading its timeouts from settings, and those settings over it.
+pub fn connect(database: &Database, options: DbOptions) -> Result<(Db, Settings), kn_db::DbError> {
+    let timeouts = SettingsTimeouts::new(options.clone());
+    let db = Db::connect(database, options)?.with_timeouts(Arc::new(timeouts.clone()));
+    let settings = over(&db);
+    timeouts.bind(settings.clone());
+    Ok((db, settings))
+}
+
+/// Settings loaded from `db`'s settings tables, starting from the embedded definitions.
+pub fn over(db: &Db) -> Settings {
+    let source = DbLayers::new(db.clone(), Arc::new(TenantTable::new(db.clone())));
+    Settings::new(Arc::new(source), core_settings::definitions::fallback_registry())
+}
+
+fn millis(view: &View, key: &str, fallback: Duration) -> Duration {
+    view.millis_or(key, fallback)
+}
+
+/// `events.outbox.relay.*` and `events.outbox.stats-interval-ms`.
+pub fn relay(settings: &Settings) -> Live<RelaySettings> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        let d = RelaySettings::default();
+        RelaySettings {
+            tasks: usize::try_from(view.u64_or("events.outbox.relay.tasks", d.tasks as u64)).unwrap_or(d.tasks),
+            batch_size: u32::try_from(view.u64_or("events.outbox.relay.batch-size", u64::from(d.batch_size)))
+                .unwrap_or(d.batch_size),
+            poll: millis(&view, "events.outbox.relay.poll-ms", d.poll),
+            ack_timeout: millis(&view, "events.outbox.relay.ack-timeout-ms", d.ack_timeout),
+            idle_in_transaction_timeout: millis(
+                &view,
+                "events.outbox.relay.idle-in-transaction-timeout-ms",
+                d.idle_in_transaction_timeout,
+            ),
+            stats_interval: millis(&view, "events.outbox.stats-interval-ms", d.stats_interval),
+        }
+    })
+}
+
+/// `events.broadcast.idle-heartbeat-ms` and `events.subscribe.retry-ms`.
+pub fn broadcast(settings: &Settings) -> Live<BroadcastSettings> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        let d = BroadcastSettings::default();
+        BroadcastSettings {
+            idle_heartbeat: millis(&view, "events.broadcast.idle-heartbeat-ms", d.idle_heartbeat),
+            subscribe_retry: millis(&view, "events.subscribe.retry-ms", d.subscribe_retry),
+        }
+    })
+}
+
+/// `service.shutdown.*`, `service.health.check-timeout-ms` and `service.startup.backoff-*`.
+pub fn timings(settings: &Settings) -> Live<Timings> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        let d = Timings::default();
+        Timings {
+            drain_delay: millis(&view, "service.shutdown.drain-delay-ms", d.drain_delay),
+            shutdown_deadline: millis(&view, "service.shutdown.deadline-ms", d.shutdown_deadline),
+            health_check_timeout: millis(&view, "service.health.check-timeout-ms", d.health_check_timeout),
+            backoff_initial: millis(&view, "service.startup.backoff-initial-ms", d.backoff_initial),
+            backoff_max: millis(&view, "service.startup.backoff-max-ms", d.backoff_max),
+        }
+    })
+}
+
+/// `metadata.validation.regex-backtrack-limit`.
+pub fn regex_backtrack_limit(settings: &Settings) -> Live<usize> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        usize::try_from(view.u64_or(
+            core_settings::value::BACKTRACK_LIMIT_KEY,
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT as u64,
+        ))
+        .unwrap_or(usize::MAX)
+    })
+}
+
+/// `events.max-payload-bytes`: the emitter reads it at every emit.
+pub fn max_payload(settings: &Settings) -> Live<u64> {
+    let settings = settings.clone();
+    Live::from_fn(move || settings.platform().u64_or("events.max-payload-bytes", 0))
+}
+
+/// The emitter of core's writes on `outbox`: the slim rule reads the NATS server's
+/// `max_payload` and `events.max-payload-bytes` at every emit.
+pub fn emitter(outbox: Outbox, nats: &Nats, settings: &Settings) -> Emitter {
+    let nats = nats.clone();
+    Emitter::new(outbox, move || nats.server_max_payload()).with_max_payload_setting(max_payload(settings))
+}
+
+/// `cache.backstop-ttl-seconds`: the period of the registry's backstop reload.
+pub fn backstop(settings: &Settings) -> Live<Duration> {
+    let settings = settings.clone();
+    Live::from_fn(move || settings.platform().seconds_or(BACKSTOP_KEY, BACKSTOP_DEFAULT))
+}
+
+/// Hands `service.log-filter` and `telemetry.traces.sample-ratio` to the telemetry controls
+/// (none in tests that start no telemetry).
+pub fn push_telemetry(settings: &Settings) {
+    let Some(controls) = kn_telemetry::controls() else {
+        return;
+    };
+    let view = settings.platform();
+    if let Ok(filter) = view.get::<String>("service.log-filter")
+        && let Err(error) = controls.set_log_filter(&filter)
+    {
+        tracing::warn!(%error, "service.log-filter not applied");
+    }
+    if let Ok(ratio) = view.get::<f64>("telemetry.traces.sample-ratio") {
+        controls.set_sample_ratio(ratio);
+    }
+}
+
+/// The config dispatcher of core: the settings handler on every name settings follow, then the
+/// telemetry push. Later slices add their handlers here.
+pub fn dispatcher(settings: &Settings) -> ConfigDispatcher {
+    let mut dispatcher = ConfigDispatcher::new();
+    for name in CONFIG_NAMES {
+        let settings = settings.clone();
+        dispatcher = dispatcher.on(name, move |delivery| {
+            let settings = settings.clone();
+            async move {
+                settings.apply(&delivery).await?;
+                push_telemetry(&settings);
+                Ok(())
+            }
+        });
+    }
+    dispatcher
+}
+
+/// Holds the subscription between the startup task that makes it and the task that runs it.
+type Slot = Arc<Mutex<Option<ConfigSubscription>>>;
+
+/// The startup task and the critical background task of settings: subscribe to the config
+/// events, then load the registry (the process is not ready before); then deliver events and
+/// the backstop until shutdown.
+pub fn tasks(nats: Nats, settings: Settings, dispatcher: ConfigDispatcher) -> (StartupTask, BackgroundTask) {
+    let slot: Slot = Arc::new(Mutex::new(None));
+    let subscribed = CancellationToken::new();
+    let load = {
+        let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
+        StartupTask::new(SETTINGS_LOAD, move || {
+            let (slot, subscribed, settings, nats, dispatcher) = (
+                slot.clone(),
+                subscribed.clone(),
+                settings.clone(),
+                nats.clone(),
+                dispatcher.clone(),
+            );
+            async move {
+                // A retry after a failed load keeps the subscription it already made.
+                let missing = slot.lock().unwrap_or_else(PoisonError::into_inner).is_none();
+                if missing {
+                    let subscription = dispatcher
+                        .subscribe(&nats, CONFIG_CONSUMER, broadcast(&settings), &subscribed)
+                        .await?;
+                    *slot.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some(subscription.with_backstop(backstop(&settings)));
+                }
+                settings.load().await?;
+                push_telemetry(&settings);
+                Ok::<(), BoxError>(())
+            }
+        })
+    };
+    let run = BackgroundTask::critical(SETTINGS_EVENTS, move |cancel| {
+        let (slot, subscribed) = (slot.clone(), subscribed.clone());
+        async move {
+            let _stop = subscribed.drop_guard();
+            let subscription = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+            match subscription {
+                Some(subscription) => {
+                    subscription.run(cancel).await;
+                    Ok(())
+                }
+                None => Err(BoxError::from("the settings subscription was not made")),
+            }
+        }
+    });
+    (load, run)
+}
+
+/// The stream values `provision-streams` uses: `events.stream.<slug>.*` from `registry`, else
+/// the declaration's own. A duplicate window above the max age is clamped to it.
+pub fn stream_values(registry: Registry) -> impl Fn(&StreamDecl) -> StreamValues {
+    let view = View::new(Arc::new(registry), None);
+    move |decl| {
+        let (age_key, window_key) = decl.setting_keys();
+        let max_age = view.millis_or(&age_key, decl.max_age);
+        let duplicate_window = view.millis_or(&window_key, decl.duplicate_window).min(max_age);
+        StreamValues {
+            max_age,
+            duplicate_window,
+        }
+    }
+}
+
+#[cfg(test)]
+mod it;

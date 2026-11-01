@@ -15,6 +15,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`collections`](#collections) | `collection` | kernel | `config` |
 | [`fields`](#fields) | `field` | kernel | `config` |
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
+| [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
 
 ## `tenants`
 
@@ -160,3 +161,63 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `masking` | `JSON` | `masking` |  | Masking default. |
 | `search` | `STRING` | `search` | one of none, fulltext, exact | Search behavior. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
+
+## `setting-values`
+
+A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.
+
+Setting values · table `setting_value` · core package · kind `config` · tenancy `tenant` · natural key `scope`, `key`
+
+Immutable: `scope`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `scope` | `STRING` | `scope` | required, one of tenant | Where the value applies. Phase 1: tenant. |
+| `key` | `STRING` | `key` | required, ≤ 128 chars | The setting key: a defined key whose allowedScopes holds scope. |
+| `value` | `JSON` | `value` | required | The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON. |
+
+# Platform resources
+
+## `setting-definitions`
+
+setting-definitions · table `setting_definition` · platform resource · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `key` | `STRING` | `key` |  |  |
+| `label` | `STRING` | `label` |  |  |
+| `description` | `STRING` | `description` | default `""` |  |
+| `category` | `STRING` | `category` |  |  |
+| `schema` | `JSON` | `schema` |  |  |
+| `default` | `JSON` | `default_value` |  |  |
+| `allowedScopes` | `JSON` | `allowed_scopes` |  |  |
+| `exposure` | `STRING` | `exposure` |  |  |
+| `writePermission` | `STRING` | `write_permission` | default `"CUSTOMIZE_APPLICATION"` |  |
+| `userEditable` | `BOOLEAN` | `user_editable` | default `false` |  |
+| `protected` | `BOOLEAN` | `protected` | default `false` |  |
+| `secret` | `BOOLEAN` | `secret` | default `false` |  |
+| `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
+| `owner` | `STRING` | `owner` |  |  |
+
+## `tiers`
+
+tiers · table `tier` · platform resource · kind `config` · tenancy `tenant` · read-only · natural key `code`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `code` | `STRING` | `code` |  |  |
+| `label` | `STRING` | `label` |  |  |
+
+## `setting-platform-values`
+
+setting-platform-values · table `setting_platform_value` · platform resource · kind `config` · tenancy `tenant` · read-only · natural key `scope`, `key`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `scope` | `STRING` | `scope` |  |  |
+| `key` | `STRING` | `key` |  |  |
+| `value` | `JSON` | `value` |  |  |
