@@ -50,6 +50,8 @@ psql() { docker exec -i "$id-pg" psql -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.
   && ok "kn_platform is NOLOGIN BYPASSRLS NOSUPERUSER" || bad "kn_platform is NOLOGIN BYPASSRLS NOSUPERUSER"
 [ "$(psql -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'kn_test'")" = "kn_platform" ] \
   && ok "kn_test is owned by kn_platform" || bad "kn_test is owned by kn_platform"
+[ "$(psql -c "SELECT datcollate || '|' || datctype FROM pg_database WHERE datname = 'template1'")" = "C|C" ] \
+  && ok "template1 has collation and ctype C" || bad "template1 has collation and ctype C"
 
 psql -c "CREATE ROLE selftest_app LOGIN NOINHERIT PASSWORD 'selftest'" > /dev/null
 via=$(docker exec "$id-pg" psql "postgres://selftest_app:selftest@$id-pgb:6432/kn_test" -tAc 'SELECT current_user' 2>&1 || true)
