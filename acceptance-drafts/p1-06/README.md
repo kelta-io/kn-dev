@@ -1,9 +1,13 @@
 # Acceptance drafts — P1.06 tenants, users, `/api/me`
 
-Spec: [`../../specs/p1/06-tenants-users-me.md`](../../specs/p1/06-tenants-users-me.md) (draft
+Spec: [`../../specs/p1/06-tenants-users-me.md`](../../specs/p1/06-tenants-users-me.md) (reviewed
 2026-11-01). Only `/api/me` is external contract here: `api/me.spec.ts` is `@contract` and must
 pass on today's Kelta first. Every other draft is a Kelta Next suite and runs on Kelta Next only
 (spec §6; spec 03 Q22).
+
+The review of 2026-11-01 added the caller identity cases (`kn/api/caller-identity.spec.ts`), the
+read-only collection cases (`kn/api/system-collections.spec.ts`), the `@contract` `403` case of
+R26, and the negative cases of review finding 13 in `tenants.spec.ts` and `users.spec.ts`.
 
 **None of these has run yet.**
 
@@ -15,15 +19,21 @@ pass on today's Kelta first. Every other draft is a Kelta Next suite and runs on
 | `api/me.spec.ts` | `api/`, merged into `tests/endpoints/apps-me.spec.ts` | `@contract`: today's Kelta first, then Kelta Next | R22, R23, R25, R26, R28, C10 |
 | `kn/api/me.spec.ts` | `kn/api/` | Kelta Next suite | R27, C17 |
 | `kn/api/tenants.spec.ts` | `kn/api/` | Kelta Next suite | R1–R6, R9, R10, C2–C6, C9–C11 |
-| `kn/api/users.spec.ts` | `kn/api/` | Kelta Next suite | R12–R18, R21, C12–C16, C19 |
-| `kn/platform/provisioning.sh` | `kn/platform/` | Kelta Next suite; bash + curl + jq + psql, sources P1.02's [`lib.sh`](../p1-02/lib.sh) | R3, R4, C1, C7, C8, C17 |
+| `kn/api/users.spec.ts` | `kn/api/` | Kelta Next suite | R12–R18, R21, C12–C16, C19, C23 |
+| `kn/api/system-collections.spec.ts` | `kn/api/`, merged into spec 03's `system-collections.spec.ts` | Kelta Next suite | X1, C10, C17, C25 |
+| `kn/api/caller-identity.spec.ts` | `kn/api/` | Kelta Next suite | C22, internal API |
+| `kn/platform/provisioning.sh` | `kn/platform/` | Kelta Next suite; bash + curl + jq + psql, sources P1.02's [`lib.sh`](../p1-02/lib.sh) | R3, R4, C1, C7, C8, C17, C26 |
 
 Rules covered elsewhere are not repeated here:
 
 - R7 (own tenant only) and R8 (anonymous view): spec 03's `kn/api/system-collections.spec.ts`
   and spec 04's `tenant-settings.spec.ts`.
 - R6's unknown-slug `@contract` case: slice 10's (`edge.tenant-resolution`).
-- R11, R19, R20, R24, C18, C20 and C21: kn-core tests (spec §6).
+- R11, R19, R20, R24, C18, C20, C21 and C24: kn-core tests (spec §6).
+- The assertion's own checks (C22: audience, expiry, skew, key rotation, `tid` against the URL
+  tenant): kn-sdk-rust and kn-core tests. A black-box client cannot sign an assertion; the
+  drafts check only that forged headers are ignored.
+- The edge's principal cache (spec Q4: `reloaded`, tenant-wide drops, TTL): slice 10's tests.
 
 The events of this slice are internal subjects, and no draft reads NATS:
 
@@ -41,7 +51,7 @@ edge, and a deactivated user's token is refused.
     a row, each time on a fresh stack.
   - On Kelta Next at the Phase 1 gate, once slices 06, 08, 09a and 10 have landed.
   - Every case needs `API_TOKEN`. The member cases need `MEMBER_TOKEN`; the platform case needs
-    `PLATFORM_TOKEN`.
+    `PLATFORM_TOKEN`; the R26 `403` case needs `NO_API_ACCESS_TOKEN`.
 - **`kn/api/*.spec.ts`**: when slice 06 lands on a stack with slices 08 and 10. Cases that wait
   on a later slice stay in and skip with that reason, read from `KN_SLICES` (see `support.ts`):
 
@@ -50,12 +60,19 @@ edge, and a deactivated user's token is refused.
   | `tenants.spec.ts › the first admin can claim the tenant` | slice 09a's claim link (spec P2) |
   | `users.spec.ts › a deactivated user's token stops working` | slices 09a and 10 |
   | `me.spec.ts › what /api/me says matches what the API enforces`, its settings part | slice 04 |
+  | `caller-identity.spec.ts`, both cases | slice 10 |
 
-  Each case that creates a tenant needs `ALLOW_MUTATION=1` and `PLATFORM_TOKEN`.
-  `tenants.spec.ts › the last platform admin cannot be removed` runs only on a stack with exactly
-  one grant.
-- **`kn/platform/provisioning.sh`**: once the platform tenant API answers. Its failed-create case
-  needs `ALLOW_MUTATION=1` and slice 04's platform setting writes.
+  Each case that creates a tenant or a grant needs `ALLOW_MUTATION=1` and `PLATFORM_TOKEN`,
+  `users.spec.ts › a tenant admin cannot change a platform admin's email or status` included.
+  Two cases run only on a stack shaped for them:
+
+  - `tenants.spec.ts › the last platform admin cannot be removed`: exactly one grant.
+  - `tenants.spec.ts › suspending the tenant of the last platform admin is refused`: every grant
+    in the platform admin's own tenant. A wrong stack locks its platform admins out (recover with
+    09a's bootstrap grant command), so run it on a throwaway stack.
+- **`kn/platform/provisioning.sh`**: once the platform tenant API answers. Its
+  `tenancy.admin-profile` case needs `ALLOW_MUTATION=1` and slice 04's platform setting writes.
+  Its failed-create case sends an `adminEmail` outside the pattern and needs no mutation flag.
 
 Output:
 
@@ -65,8 +82,9 @@ Output:
 
 ## Fixtures
 
-- **Tenant A.** `API_TOKEN` is a System Administrator of tenant A, and `MEMBER_TOKEN` a Standard
-  User of tenant A. Today's Kelta has no other way to make them than kn-acceptance's
+- **Tenant A.** `API_TOKEN` is a System Administrator of tenant A, `MEMBER_TOKEN` a Standard
+  User of tenant A, and `NO_API_ACCESS_TOKEN` a Minimum Access user of tenant A (no
+  `API_ACCESS`). Today's Kelta has no other way to make them than kn-acceptance's
   `provisionTenant` and `claimMember` (invite mail). On Kelta Next:
   - The tenant comes from `POST /api/admin/tenants`, which answers `ACTIVE` at once (spec C1).
   - Its admin and the member claim their accounts through slice 09a's claim link (spec P2).
@@ -84,7 +102,9 @@ Output:
   run them on a throwaway stack.
 - **Shared users.** `tenants.spec.ts › platform admins are granted and revoked` grants tenant A's
   admin the platform-admin grant and removes it in a `finally`. Other suites running at the same
-  time can see the admin as a platform admin meanwhile.
+  time can see the admin as a platform admin meanwhile. `users.spec.ts › a tenant admin cannot
+  change a platform admin's email or status` grants a fresh tenant A user and revokes it in a
+  `finally`. A revoked grant keeps its row (spec C26), so these runs leave revoked rows.
 
 ## Landing in kn-acceptance
 
@@ -113,6 +133,7 @@ From a container on kn-acceptance's compose network (`make up seed` first):
 export API_BASE_URL=http://kelta-gateway:8080/<tenant A slug>
 export API_TOKEN=<tenant A admin token>            # a provisioned tenant, not the default one
 export MEMBER_TOKEN=<tenant A Standard User token>
+export NO_API_ACCESS_TOKEN=<tenant A Minimum Access user token>
 export PLATFORM_TOKEN=<default tenant admin token>
 export PLATFORM_BASE_URL=http://kelta-gateway:8080/<default tenant slug>
 npx playwright test api/me.spec.ts
@@ -123,6 +144,7 @@ npx playwright test api/me.spec.ts
 ```bash
 export API_BASE_URL=http://<kn edge>/<tenant A slug> API_TOKEN=<tenant A admin token>
 export MEMBER_TOKEN=<tenant A Standard User token>
+export NO_API_ACCESS_TOKEN=<tenant A Minimum Access user token>
 export PLATFORM_BASE_URL=http://<kn edge>/<platform admin's tenant slug> PLATFORM_TOKEN=<platform admin token>
 export KN_SLICES=01,02,03,04,05,06,07,08,10          # what the stack has built; unset at the gate
 export ALLOW_MUTATION=1                              # throwaway stack only
@@ -148,3 +170,12 @@ long a new or suspended tenant may take to reach the edge (spec C11).
   relationships, only `support.ts` changes.
 - `provisioning.sh` reads the admin profile's name from `GET /api/admin/settings/tenancy.admin-profile`
   (spec 04's read document), and falls back to the seeded `System Administrator`.
+- `api/me.spec.ts` asserts each refused system permission is `false`. If today's Kelta omits a
+  row for a profile (a tenant provisioned before a permission was added), the fixture tenant is
+  too old: provision a fresh one.
+- `system-collections.spec.ts` sends `profileId`, `permissionName` and `granted` as the
+  attributes of `profile-system-permissions`. The read-only stage answers before the body is
+  read, so only the list filter `filter[profileId][eq]` depends on those names.
+- `caller-identity.spec.ts` forges `Kn-Assertion` with `alg: none`. The edge must strip it before
+  any check; a `401` from the edge's own JWT check of the bearer is also a pass for the
+  anonymous case.

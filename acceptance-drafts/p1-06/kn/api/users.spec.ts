@@ -1,27 +1,36 @@
 /**
  * P1.06 — users: the write rules of the `users` kernel collection (spec:
- * kn-dev/specs/p1/06-tenants-users-me.md, R12–R18, R21, C12–C16, C19).
+ * kn-dev/specs/p1/06-tenants-users-me.md, R12–R18, R21, C12–C16, C19, C23; reviewed
+ * 2026-11-01).
  *
  * Kelta Next suite for kn-acceptance `kn/api/`; no case is `@contract` (spec §6). Status: not
  * yet run. Environment: see ../../support.ts.
  *
  * Every case makes its own users in tenant A with unique `example.com` emails and deactivates
- * them at the end: Kelta Next has no user delete (spec C12).
+ * them at the end: Kelta Next has no user delete (spec C12). The grant-holder case (C23) also
+ * needs ALLOW_MUTATION=1 and PLATFORM_TOKEN: it grants a fresh tenant A user the platform-admin
+ * grant and revokes it at the end.
  */
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
+  ALLOW_MUTATION,
   WAITS,
   admin,
   call,
   createUser,
   deactivateUser,
   eventually,
+  expectDetail,
   expectError,
+  grantPlatformAdmin,
   identityOf,
   member,
   need,
+  ownTenantId,
+  platform,
   profileId,
   resourceOf,
+  revokePlatformAdmin,
   runsWhen,
   slicesBuilt,
   token,
@@ -107,6 +116,26 @@ test.describe('users', () => {
     expectError(result, 400, 'unique', 'username');
   });
 
+  test("an email equal to another user's username is refused", async ({ request }) => {
+    // spec C14 (review finding 19): the conflict is checked in both directions, ignoring case
+    const username = `acc-p106-${token()}@example.com`;
+    await newUser(request, { username });
+    const result = await call(request, admin, 'POST', '/api/users', {
+      data: { type: 'users', attributes: { email: username.toUpperCase() } },
+    });
+    expectError(result, 400, 'unique', 'email');
+  });
+
+  test('a username outside the pattern is refused', async ({ request }) => {
+    // spec C14 (review finding 19): ASCII only, so ignoring case means the same everywhere
+    for (const username of [`jörg-${token()}`, `a b-${token()}`, `ǅ-${token()}`]) {
+      const result = await call(request, admin, 'POST', '/api/users', {
+        data: { type: 'users', attributes: { email: uniqueEmail(), username } },
+      });
+      expectError(result, 400, 'pattern', 'username');
+    }
+  });
+
   test('defaults fill a new user', async ({ request }) => {
     // spec R14: kernel defaults; locale and timezone from spec 04's seeded settings
     const user = await readUser(request, await newUser(request));
@@ -173,6 +202,48 @@ test.describe('users', () => {
       403,
     );
     expectError(await call(request, memberClient, 'GET', '/api/users'), 403);
+  });
+
+  test('a member creating a user with an existing email gets 403', async ({ request }) => {
+    // spec R15 (review finding 17): the permission stage runs before validation, so a refused
+    // caller never learns from `400 unique` that an email exists
+    const memberClient = need(member, WAITS.member);
+    const taken = (await identityOf(request, admin)).email;
+    const result = await call(request, memberClient, 'POST', '/api/users', {
+      data: { type: 'users', attributes: { email: taken } },
+    });
+    expectError(result, 403, 'FORBIDDEN');
+  });
+
+  test("a tenant admin cannot change a platform admin's email or status", async ({ request }) => {
+    // spec C23 (review finding 1): a grant holder's account is managed only by platform admins
+    test.skip(!ALLOW_MUTATION, WAITS.mutation);
+    const client = need(platform, WAITS.platform);
+    const tenantId = await ownTenantId(request, admin);
+    const email = uniqueEmail();
+    const id = await newUser(request, { email });
+    const granted = await grantPlatformAdmin(request, client, tenantId, id);
+    expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+    try {
+      const standard = await profileId(request, admin, 'Standard User');
+      for (const attributes of [
+        { email: uniqueEmail() },
+        { status: 'INACTIVE' },
+        { username: `acc-p106-${token()}` },
+        { profileId: standard },
+      ]) {
+        const result = await call(request, admin, 'PATCH', `/api/users/${id}`, patch(id, attributes));
+        expectError(result, 403, 'FORBIDDEN');
+        expectDetail(result, 'Platform admins are managed by platform admins');
+      }
+      const user = await readUser(request, id);
+      expect(user).toMatchObject({ email, status: 'ACTIVE' });
+    } finally {
+      expect((await revokePlatformAdmin(request, client, resourceOf(granted).id)).status).toBe(204);
+    }
+    // Once the grant is revoked, the tenant admin manages the user again.
+    const after = await call(request, admin, 'PATCH', `/api/users/${id}`, patch(id, { firstName: 'Revoked' }));
+    expect(after.status, JSON.stringify(after.body)).toBe(200);
   });
 
   test("a deactivated user's token stops working", async ({ request }) => {
