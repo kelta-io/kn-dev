@@ -49,8 +49,9 @@ parity report counts green inventory rows, not only passing tests. Background:
 keeps it unchanged (decided 2026-10-31): JSON:API record CRUD and its query grammar on tenant
 collections; OIDC discovery, auth code + PKCE and refresh; PAT auth; magic-link and portal sign-in;
 OIDC federation with JIT provisioning; tenant resolution by slug; `/api/me`; realtime
-record-change events; pass-through of module routes at `/api/modules/{id}/...`; and the inbound
-Stripe, SES and LiveKit webhook URLs. Only kn-acceptance tests tagged `@contract` gate both
+record-change events; pass-through of module routes at `/api/modules/{id}/...`; the inbound
+Stripe, SES and LiveKit webhook URLs; and the NATS subject external availability pollers publish
+to (`kelta.availability.event.*` and its JSON body). Only kn-acceptance tests tagged `@contract` gate both
 stacks. Every other kn-acceptance test is a reference suite that describes today's Kelta; Kelta
 Next's tests for every other row come with the slice spec that builds it. Cutover is a
 per-tenant migration gate, so a `later` row a tenant uses holds back only that tenant.

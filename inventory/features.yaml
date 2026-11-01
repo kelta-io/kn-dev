@@ -4570,10 +4570,10 @@
 - id: alerting.watch-model
   name: "Watch targets, watches and alert dedupe model"
   area: alerting
-  decision: later
-  decisionSource: draft
-  why: "1 tenant (3,054 watches); that tenant migrates after alerting ships"
-  target: { repo: kn-alerting, phase: null }
+  decision: port
+  decisionSource: reviewed
+  why: ""
+  target: { repo: kn-alerting, phase: 6 }
   status: complete
   owns:
     - "system-collection:watch-targets"
@@ -4589,15 +4589,16 @@
     - ".claude/docs/specs/_archive/consumer-alerting/3-watch-model.md"
   tests:
     - "harness:WatchModelScenarioTest#*"
-  notes: ""
+  notes: |
+    planned: slice p6
 
 - id: alerting.member-watches
   name: "Member watch API (self-scoped)"
   area: alerting
-  decision: later
-  decisionSource: draft
-  why: "1 tenant, 23 requests in 30 days; follows alerting.watch-model"
-  target: { repo: kn-alerting, phase: null }
+  decision: port
+  decisionSource: reviewed
+  why: ""
+  target: { repo: kn-alerting, phase: 6 }
   status: partial
   owns:
     - "endpoint:worker:GET /api/watches"
@@ -4615,14 +4616,16 @@
   notes: |
     Foreign id → 404. Security — not auto-merged.
     planned: modules/ — alerting: member watch CRUD is self-scoped (portal member A cannot read B's watches)
+    planned: slice p6
 
 - id: alerting.availability-matcher
   name: "Availability matcher and alert fanout"
   area: alerting
-  decision: later
-  decisionSource: draft
-  why: "1 tenant; follows alerting.watch-model"
-  target: { repo: kn-alerting, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "queue-group consumer in the worker → module `ingest[]` subject (protocol v2); the legacy `kelta.availability.event.*` subject stays mapped for external pollers; dispatch goes through `notify.send`"
+  target: { repo: kn-alerting, phase: 6 }
+  contract: true
   status: partial
   owns:
     - "nats-subject:kelta.availability.event"
@@ -4637,6 +4640,7 @@
   notes: |
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
     planned: modules/ — alerting: injected availability event fans out to matching member watches
+    planned: modules/ @contract — a poller-shaped JSON body published on `kelta.availability.event.<tenant>.<source>` is accepted and fans out to matching watches
 
 - id: alerting.alert-latency
   name: "Alert latency metric"
