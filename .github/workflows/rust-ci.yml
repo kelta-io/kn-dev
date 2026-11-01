@@ -2,21 +2,28 @@ name: Rust CI
 
 # Org CI template for every kn-* Rust repo (spec p1/01, R18 and C20). A caller:
 #
-#   on: { pull_request: {}, push: { branches: [main] } }
+#   on: { pull_request: {}, push: { branches: [main], tags: ["v*"] } }
+#   permissions: { contents: read }
 #   jobs:
 #     ci:
 #       uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+#       permissions: { contents: read, packages: write }   # only a caller that pushes an image
 #       with:                       # all optional
 #         postgres: true            # repos with database tests (spec p1/02)
 #         nats: true                # repos whose tests need NATS with JetStream (spec p1/09a)
 #         sql-guard-allow: crates/kn-db
 #         run-ignored: only         # a nightly caller: only the #[ignore]d tests
+#         image: true               # build ./Dockerfile; push to ghcr.io on a v* tag (spec p1/12)
 #       secrets: inherit
 #
 # The one required check is "ci / Quality Gate". It is green only if every job that ran
 # passed: a skipped job passes, a failed or cancelled one (change detection included) fails it.
 # Jobs run on the homelab kn-runner pool, never on GitHub-hosted runners; there is no
 # type=gha cache for Rust there (Gate 0 9f review), so each run builds from a clean target.
+#
+# No top-level permissions: every job but Image narrows its token to contents: read, and Image
+# inherits the caller's, so only a caller that grants packages: write can push an image (a
+# called workflow cannot ask for more than its caller grants).
 
 on:
   workflow_call:
@@ -60,15 +67,30 @@ on:
           (spec p1/02, C6). Empty: no crate may.
         type: string
         default: ""
+      image:
+        description: >-
+          Run the Image job (spec p1/12, D4): build the Dockerfile in working-directory on every
+          run, and push it to ghcr.io/<owner>/<image-name> when image-push says so (the caller
+          grants packages: write).
+        type: boolean
+        default: false
+      image-name:
+        description: >-
+          The image's package name under ghcr.io/<owner>/. Empty: the repository's name.
+        type: string
+        default: ""
+      image-push:
+        description: >-
+          When the Image job pushes: tags (on a v* tag push, :<tag without v> and :<commit sha>,
+          as ts-ci.yml) or main (on a push to main, :<commit sha>).
+        type: string
+        default: tags
     secrets:
       KN_DEPLOY_KEYS:
         description: >-
           Read-only deploy keys for the private kelta-io crate repos this repo depends on.
           Format: a line with the repo name, then its OpenSSH private key, repeated.
         required: false
-
-permissions:
-  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -87,6 +109,8 @@ jobs:
     name: Changes
     runs-on: kn-runner
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       rust: ${{ steps.diff.outputs.rust }}
     steps:
@@ -119,6 +143,8 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     runs-on: kn-runner
     timeout-minutes: 45
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
@@ -354,6 +380,8 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     runs-on: kn-runner
     timeout-minutes: 5
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
@@ -395,12 +423,147 @@ jobs:
           fi
           echo "No tenant binding or raw SQL outside ${allow:-kn-db}."
 
+  image:
+    name: Image
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && inputs.image
+    runs-on: kn-runner
+    timeout-minutes: 60
+    # No permissions key: the caller's grant applies (packages: write to push).
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        name: Image name and tags
+        timeout-minutes: 2
+        env:
+          IMAGE_NAME: ${{ inputs.image-name }}
+          IMAGE_PUSH: ${{ inputs.image-push }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          name=${IMAGE_NAME:-${REPOSITORY#*/}}
+          if ! [[ "$name" =~ ^[a-z0-9]+([._-][a-z0-9]+)*$ ]]; then
+            echo "::error::image-name '$name' is not a lower-case package name"
+            exit 1
+          fi
+          image="ghcr.io/${OWNER,,}/$name"
+          tags=""
+          case "$IMAGE_PUSH" in
+            tags)
+              # A v* tag push: :<tag without v> (the version a split install pulls) and :<commit>.
+              if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" == v* ]]; then
+                version=${REF_NAME#v}
+                if ! [[ "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+                  echo "::error::tag '$REF_NAME' does not make an image tag"
+                  exit 1
+                fi
+                tags="$version $SHA"
+              fi
+              ;;
+            main)
+              # A push to main: :<commit>, the image a pin names by commit and digest.
+              if [ "$EVENT" = push ] && [ "$REF_TYPE" = branch ] && [ "$REF_NAME" = main ]; then
+                tags="$SHA"
+              fi
+              ;;
+            *)
+              echo "::error::image-push must be 'tags' or 'main', not '$IMAGE_PUSH'"
+              exit 1
+              ;;
+          esac
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          if [ -n "$tags" ]; then
+            echo "Builds $image and pushes :${tags// /, :}."
+          else
+            echo "Builds $image; this event pushes nothing (image-push: $IMAGE_PUSH)."
+          fi
+      - id: build
+        name: Build the image
+        timeout-minutes: 50
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          local_tag="kn-ci-image-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "tag=$local_tag" >> "$GITHUB_OUTPUT"
+          ssh_args=()
+          if [ -n "${KN_DEPLOY_KEYS:-}" ]; then
+            # The Dockerfile fetches private git dependencies with RUN --mount=type=ssh. A deploy
+            # key reads one repo and GitHub takes the first key an agent offers, so each key is
+            # also forwarded alone under its repo's name (--ssh <repo>=<key>), and the Dockerfile
+            # mounts each id it needs; the agent (default) holds every key.
+            keys=$(mktemp -d)
+            printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$keys" '
+              /^-----BEGIN / { in_key = 1 }
+              !in_key && NF  { repo = $1; file = dir "/" repo; printf "" > file; next }
+              in_key         { print >> file }
+              /^-----END /   { in_key = 0; close(file) }'
+            eval "$(ssh-agent -s)" > /dev/null
+            echo "agent=$SSH_AGENT_PID" >> "$GITHUB_OUTPUT"
+            for key in "$keys"/*; do
+              chmod 600 "$key"
+              ssh-add -q "$key"
+              ssh_args+=(--ssh "${key##*/}=$key")
+            done
+            ssh_args+=(--ssh default)
+          fi
+          DOCKER_BUILDKIT=1 docker build "${ssh_args[@]}" --pull \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            -t "$local_tag" .
+          [ -z "${keys:-}" ] || rm -rf "$keys"
+      - name: Push
+        if: steps.plan.outputs.tags != ''
+        timeout-minutes: 10
+        env:
+          LOCAL: ${{ steps.build.outputs.tag }}
+          IMAGE: ${{ steps.plan.outputs.image }}
+          TAGS: ${{ steps.plan.outputs.tags }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          for tag in $TAGS; do
+            docker tag "$LOCAL" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          digest=$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$LOCAL" | grep -m 1 "^$IMAGE@" || true)
+          for tag in $TAGS; do
+            docker rmi "$IMAGE:$tag" > /dev/null
+          done
+          echo "Pushed $IMAGE:${TAGS// /, :} (${digest:-digest unknown})." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the local image
+        if: always() && steps.build.outputs.tag != ''
+        timeout-minutes: 2
+        env:
+          LOCAL: ${{ steps.build.outputs.tag }}
+          AGENT: ${{ steps.build.outputs.agent }}
+        run: |
+          docker rmi -f "$LOCAL" > /dev/null 2>&1 || true
+          [ -z "$AGENT" ] || kill "$AGENT" 2> /dev/null || true
+          echo "Removed $LOCAL."
+
   gate:
     name: Quality Gate
-    needs: [changes, rust, wiring]
+    needs: [changes, rust, wiring, image]
     if: always()
     runs-on: kn-runner
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - id: gate
         name: Every job that ran passed
