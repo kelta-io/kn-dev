@@ -1,10 +1,11 @@
 # P2.40 — JSON:API 1.1 conformance
 
-> **Status:** ⚪ Draft (security: kn-core authz paths (`/api/me`, the platform tenant API), kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`)
+> **Status:** 🟡 Built (releases cut), not yet pinned in `distribution.yaml` (2026-11-02; → §9 As built) (security: kn-core authz paths (`/api/me`, the platform tenant API), kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`)
 > **Repos:** kn-sdk-rust (new crate `kn-jsonapi`); kn-core; kn-identity; kn-edge; kn-protocol
 > (OpenAPI, the JSON:API document schema, the lint); kn-sdk-web and kn-shell (the callers of
 > the changed routes); kn-dev (`acceptance/api/`, the conformance suite) · **Extractor
-> session:** subagent of kn-dev orchestrator session, 2026-11-02 · **Implementer session:** —
+> session:** subagent of kn-dev orchestrator session, 2026-11-02 · **Implementer session:** p2/40
+> implementer (a session of its own, started by the orchestrator), 2026-11-02
 > **Reference:** [JSON:API 1.1](https://jsonapi.org/format/1.1/) (final, 2022-09-30). Today's
 > Kelta is not a reference here: compatibility with it was dropped (Craig, 2026-11-02).
 
@@ -597,3 +598,56 @@ specs are corrected in this PR (S1–S8).
   `acceptance/platform/support/events.ts`, `acceptance/authz/support/authz.ts`, `acceptance/edge/support/edge.ts`,
   `acceptance/api/support/records.ts`, `acceptance/gate/env.sh`, `acceptance/gate/fixtures.sh`; the OAuth calls keep
   theirs); kn-dev `scripts/stack-origin.sh` (settings writes).
+
+## 9. As built
+
+Built 2026-11-02 by the implementer session (not the extractor). Releases:
+
+- kn-sdk-rust v0.12.1: `kn-jsonapi` (kn-sdk-rust#22, #23).
+- kn-protocol#36: the document schema, the operations list, the lint.
+- kn-core 0.21.0 (kn-core#43) and 0.24.1 (kn-core#48: the setting-values filters).
+- kn-identity 0.5.0 (kn-identity#20).
+- kn-edge 0.1.8 (kn-edge#12; every later tag carries it).
+- `@kn/sdk` 0.3.0 (kn-sdk-web#10, #11).
+- kn-shell 0.3.0 (kn-shell#18): boot reads `GET /api/me?include=permissions`, `@kn/sdk` 0.3.0,
+  the setup bundle on `collection-definitions` and `fieldType`.
+- kn-dev `acceptance/` (kn-dev#152): the conformance suite, the moved callers, the A24 edge case.
+- kn-dev `kn/` (kn-dev#164): kn-core v0.24.1, kn-identity v0.5.3, kn-edge v0.3.1, kn-sdk-rust
+  v0.15.0. The dev stack's `KN_DEV_SHELL_REF` default and `distribution.yaml` move with the next
+  `distribution.py pin`.
+
+Design calls made while building (the spec left them open):
+
+- **`fields.type` is `fieldType`.** The `fields` collection's attribute named `type` cannot be a
+  JSON:API attribute (rule 4). The field is `fieldType`, its column stays `type`, and the
+  immutable list and `docs/system-collections.md` follow. `collection-schema.v1` and
+  `collection-definition.v1` keep `fields[].type`: there it is a member of an attribute value,
+  not an attribute. A database loaded before the rename gets the new field from the metadata
+  loader; the old `type` row is deactivated, with no migration.
+- **`collection-definitions` relationships are `collection` and `fieldRecords`.** `fields` is
+  already an attribute (the definition's fields), and an attribute and a relationship cannot
+  share a name. `fieldRecords` links the `fields` records in field order.
+- **`_revert`'s resource id** is `{recordId}:{newVersion}`: stable, and unique per revert.
+- **`GET /api/admin/platform-admins/{id}`** is added, so each grant's `links.self` resolves.
+  The grant body keeps `granteeTenantId` and `granteeUserId` as attributes (kn-protocol's
+  `platform-admin.yaml`): the grantee lives in another tenant, which no relationship of this
+  tenant's API can name.
+- **`effective-settings` → `values`** carries only `links.related`
+  (`/{slug}/api/admin/setting-values?filter[key]=<key>`), no linkage: the linkage would cost
+  a read per setting on every list.
+- **`setting-values` ids** are the stored row's or record's UUIDv7. A lookup tries the platform
+  table first, then the tenant's records; another tenant's value is `404`. Filters, as
+  kn-protocol declares them: `filter[key]` and `filter[scope]` on the values list,
+  `filter[key][in]` (and `filter[category][eq]` on the admin list) on the `effective-settings`
+  lists; any other is `400`.
+- **A `DELETE` of a setting value already gone is `404`** (it was an idempotent `204`): the
+  resource is addressed by id now.
+- **A `setting-values` `POST` reads its body before the permission check**: the key and scope
+  that decide the permission come from the body. Negotiation still runs first.
+- **Negotiation precedes the access checks everywhere** (D3), so a write to a read-only
+  collection without a JSON:API body is `415`, not `403 READ_ONLY_COLLECTION`.
+- **A relationship the collection does not define is ignored**, as an unknown attribute is
+  (spec p1/03 R17); a known reference with the wrong linkage is `400` at its pointer.
+- **kn-identity:** a missing `data.type` is `400` at `/data/type`; only a different one is
+  `409`. The claim route's `503` code is `SERVICE_UNAVAILABLE`. The negotiation layer's own
+  `406`/`415` answers carry no CORS headers (the layer answers before the handler).
