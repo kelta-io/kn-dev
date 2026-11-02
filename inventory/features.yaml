@@ -258,7 +258,7 @@
   name: "Record types with per-type picklist values"
   area: core.metadata
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "1 tenant, 5 rows"
   target: { repo: kn-core, phase: null }
   status: partial
@@ -304,9 +304,9 @@
 - id: core.metadata.unique-constraints
   name: "Composite unique constraints"
   area: core.metadata
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no endpoints of their own: composite unique constraints are an attribute of the collection, reconciled by DDL and carried in its config file (slice p2/05; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -367,10 +367,10 @@
 - id: core.metadata.dependency-graph
   name: "Metadata dependency graph, impact analysis, deployment plan"
   area: core.metadata
-  decision: later
-  decisionSource: draft
-  why: "0 requests in 30 days"
-  target: { repo: kn-core, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "references by natural key form a graph (slice p2/08): its API lists dependants and refuses a delete or rename in use; the deployment plan is slice p2/31's plan"
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/metadata/graph"
@@ -385,7 +385,8 @@
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › GET /api/metadata/impact"
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › POST /api/metadata/deployment-plan"
   notes: |
-    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slices p2/08 and p2/31: the graph API lists dependants and refuses a delete in use; the plan is the deployment plan.
+    planned: slice p2/08
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slices p2/08 and p2/31: the graph API lists dependants and refuses a delete in use; the plan is the deployment plan.
     finding: no e2e or harness test covers `/api/metadata/{graph,impact,deployment-plan}`.
     planned: api/ — dependency graph, impact analysis and deployment plan status and shape
 
@@ -537,10 +538,10 @@
 - id: core.storage.schema-migrations
   name: "Schema migration planner: snapshot, plan, execute, rollback"
   area: core.storage
-  decision: later
-  decisionSource: draft
-  why: "0 requests and 0 plans in 30 days; DDL reconcile (core.storage.physical-ddl) covers field changes"
-  target: { repo: kn-core, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "no planner of its own: the plan of slice p2/31 lists every DDL step and flags the destructive ones, and apply runs them through reconcile (core.storage.physical-ddl)"
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/migrations/versions"
@@ -570,7 +571,8 @@
     - "kn-acc:api/tests/harness/schema-migration.spec.ts"
     - "kn-acc:ui/tests/admin/building/migrations.spec.ts"
   notes: |
-    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/31: a plan lists every DDL step and flags the destructive ones.
+    planned: slice p2/31
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slice p2/31: a plan lists every DDL step and flags the destructive ones.
     Security — destructive execute (`ALTER`/`DROP COLUMN`); never auto-merge.
 
 - id: core.storage.rls
@@ -789,9 +791,9 @@
 - id: core.query.sub-resources
   name: "Parent/child sub-resource routes"
   area: core.query
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no sub-resource routes: child records come through a list filter on the reference field and a create with the reference set (slice p2/03; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -858,7 +860,7 @@
   name: "Atomic operations (all-or-nothing batch)"
   area: core.query
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "19 requests in 30 days; not part of the CRUD contract"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -877,7 +879,7 @@
   name: "Change feed (`_changes` cursor + tombstones)"
   area: core.query
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests to `_changes` in 30 days; its tombstone rows are written by every delete, not read"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -957,7 +959,7 @@
   name: "Per-tenant OpenAPI document (`/api/docs`)"
   area: core.query
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests to `/api/docs` in 30 days"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -1173,7 +1175,7 @@
   name: "User groups and memberships"
   area: core.authz
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "2 tenants, 2 groups; a group grants nothing by itself (authz/ suite)"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -1245,7 +1247,7 @@
   name: "Authorization test endpoint (permission tester)"
   area: core.authz
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -1303,7 +1305,7 @@
   name: "Data masking (MASKED visibility)"
   area: core.authz
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "3 masked fields in 1 tenant"
   target: { repo: kn-core, phase: null }
   status: partial
@@ -1380,7 +1382,7 @@
   name: "Record sharing (user and group grants)"
   area: core.authz
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "1 tenant, 9 shares"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -1400,7 +1402,7 @@
   name: "Delegated administration scopes"
   area: core.authz
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 scopes and 0 requests"
   target: { repo: kn-core, phase: null }
   status: partial
@@ -1529,7 +1531,7 @@
   name: "User invites and admin-triggered password reset"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
   status: complete
@@ -1548,7 +1550,7 @@
   notes: |
     Admin reset ends the user's signed-in kelta-auth session.
     planned: slice p2/17
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Decided (Craig, 2026-11-02, spec p2 Decisions Q1d): `port` in Phase 2, slice p2/17: Phase 1 hands claim links over by hand, and a reset must end sessions.
 
 - id: core.identity-data.pats
   name: "Personal access tokens (self-service + admin mint)"
@@ -2456,7 +2458,7 @@
   name: "Field history tracking"
   area: core.audit
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "1 tenant, 108 rows; record versions already keep history"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -2470,7 +2472,7 @@
   tests:
     - "harness:FieldHistoryScenarioTest#*"
   notes: |
-    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/30: record versions keep every change of every field.
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; stays `later`: Decisions Q1a, Craig, 2026-11-02): slice p2/30: record versions keep every change of every field.
 
 - id: core.audit.record-versions
   name: "Record versioning and history tab"
@@ -2499,9 +2501,9 @@
 - id: core.audit.setup-audit-trail
   name: "Setup audit trail"
   area: core.audit
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no log of its own: the metadata history (contract item 5) listed across collections (slice p2/19; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -2552,9 +2554,9 @@
 - id: core.audit.login-history
   name: "Login history"
   area: core.audit
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no table of its own: sign-ins are security audit events of the `login` types, and the page is a filtered list (slice p2/11; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -2717,7 +2719,7 @@
   name: "Config-health governance score"
   area: core.tenancy
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -2737,9 +2739,9 @@
 - id: core.tenancy.packages
   name: "Configuration packages: export, preview, import, history"
   area: core.tenancy
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no package feature of its own: export is the config tree (slice p2/20), preview a plan and import an apply (p2/31), installable packages are bundles (slice p2/36; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -2775,10 +2777,10 @@
 - id: core.tenancy.tenant-templates
   name: "Tenant templates (installable example apps)"
   area: core.tenancy
-  decision: later
-  decisionSource: draft
-  why: "no usage signal"
-  target: { repo: kn-core, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "no templates of their own: a tenant template is a bundle (slice p2/36), and a new tenant can start from one"
+  target: { repo: kn-core, phase: 2 }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -2789,7 +2791,8 @@
     - "ci-script:examples/templates/inspections/install.sh"
     - "ci-script:ci/templates-install-check.sh"
   notes: |
-    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/36: a tenant template is a bundle; a new tenant can start from one.
+    planned: slice p2/36
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slice p2/36: a tenant template is a bundle; a new tenant can start from one.
 
 - id: core.tenancy.cell-routing
   name: "Cell-based tenant routing"
@@ -2857,9 +2860,9 @@
 - id: core.ui-meta.page-layouts
   name: "Page layouts (sections, fields, related lists)"
   area: core.ui-meta
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no page layouts: a record page is a view of record blocks, edited in the view builder (slice p2/34; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -2888,9 +2891,9 @@
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"
   area: core.ui-meta
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "no layout tree API: a record page view is applied by natural key like every config item (slices p2/34, p2/31; spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -2973,9 +2976,9 @@
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
   area: core.ui-meta
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "a saved view is a list view with a user owner (slice p2/28); favorites are a personal menu (slice p2/22); UI preferences are user settings (slice p2/23) (spec p2 Decisions Q1c)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -3123,7 +3126,7 @@
   name: "Tenant UI translations (i18n overlay)"
   area: core.ui-meta
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 tenant translations; every user's locale is en_US"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -3147,7 +3150,7 @@
   name: "Quick actions on records"
   area: core.ui-meta
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 quick actions"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -3161,7 +3164,7 @@
     - "harness:QuickActionScenarioTest#*"
     - "kn-acc:api/tests/harness/quick-action.spec.ts"
   notes: |
-    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; stays `later`: Decisions Q1a, Craig, 2026-11-02): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
 
 - id: core.modules.registry
   name: "Installed modules: list, enable, disable, health, uninstall"
@@ -3572,7 +3575,7 @@
   name: "Tenant IP allowlist"
   area: edge
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-edge, phase: null }
   status: complete
@@ -3657,7 +3660,7 @@
   name: "Presence (who is viewing)"
   area: edge
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "no usage signal"
   target: { repo: kn-edge, phase: null }
   status: complete
@@ -4444,7 +4447,7 @@
   name: "In-app notifications and bell"
   area: notify
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 notifications exist; the 1,937 requests are the bell polling"
   target: { repo: kn-notify, phase: null }
   status: complete
