@@ -121,6 +121,21 @@ impl WriteError {
         }
     }
 
+    /// Whether the write failed on a database state a retry may clear: a pool timeout, a
+    /// deadlock, a serialization failure or a lock timeout. Callers answer `503 DATABASE_BUSY`
+    /// with `Retry-After` (spec p1/08 C23).
+    pub fn is_busy(&self) -> bool {
+        match self {
+            WriteError::Db(e) => busy(e),
+            WriteError::Database(sqlx::Error::PoolTimedOut) => true,
+            WriteError::Database(e) => e
+                .as_database_error()
+                .and_then(|db| db.code())
+                .is_some_and(|code| matches!(code.as_ref(), "40P01" | "40001" | "55P03")),
+            _ => false,
+        }
+    }
+
     /// The error code of a non-validation error.
     pub fn code(&self) -> &'static str {
         match self {
@@ -149,5 +164,39 @@ impl WriteError {
     /// One validation error.
     pub fn field(error: FieldError) -> Self {
         WriteError::Validation(vec![error])
+    }
+}
+
+/// Whether `error` may pass on a retry (spec p1/08 C23).
+pub fn busy(error: &kn_db::DbError) -> bool {
+    use kn_db::DbError;
+    matches!(
+        error,
+        DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_db::DbError;
+
+    use super::WriteError;
+
+    /// Spec p1/08 C23: a pool timeout, a deadlock, a serialization failure and a lock timeout
+    /// are busy; any other failure is not.
+    #[test]
+    fn transient_failures_are_busy() {
+        for error in [
+            DbError::PoolTimeout,
+            DbError::Deadlock,
+            DbError::SerializationFailure,
+            DbError::LockTimeout,
+        ] {
+            assert!(WriteError::Db(error).is_busy());
+        }
+        assert!(WriteError::Database(sqlx::Error::PoolTimedOut).is_busy());
+        assert!(!WriteError::Database(sqlx::Error::RowNotFound).is_busy());
+        assert!(!WriteError::NotFound.is_busy());
+        assert!(!WriteError::Internal("x".into()).is_busy());
     }
 }

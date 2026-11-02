@@ -122,6 +122,21 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail)
     }
 
+    /// `503 DATABASE_BUSY` with `Retry-After` (spec p1/08 C23): a pool-acquire timeout, a
+    /// deadlock, a serialization failure or a lock timeout may pass on a retry. The cause is
+    /// logged, never sent.
+    pub fn busy(cause: &dyn std::fmt::Display) -> Self {
+        tracing::warn!(%cause, "core-authz database busy");
+        Self {
+            retry_after_secs: Some(1),
+            ..Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "DATABASE_BUSY",
+                "The database is busy; retry shortly",
+            )
+        }
+    }
+
     /// `500 INTERNAL_ERROR`; the cause is logged, never sent.
     pub fn internal(cause: &dyn std::fmt::Display) -> Self {
         tracing::error!(%cause, "core-authz request failed");
@@ -184,6 +199,7 @@ impl From<WriteError> for ApiError {
                 Self::new(status, "CONFIRMATION_REQUIRED", detail).with_meta(meta)
             }
             WriteError::Conflict { code, detail, meta } => Self::new(status, code, detail).with_meta(meta),
+            e if e.is_busy() => Self::busy(&e),
             e if status.is_server_error() => Self::internal(&e),
             e => Self::new(status, e.code(), e.to_string()),
         }
@@ -206,7 +222,11 @@ impl From<ProvisionError> for ApiError {
 
 impl From<kn_db::DbError> for ApiError {
     fn from(error: kn_db::DbError) -> Self {
-        Self::internal(&error)
+        if core_metadata::error::busy(&error) {
+            Self::busy(&error)
+        } else {
+            Self::internal(&error)
+        }
     }
 }
 

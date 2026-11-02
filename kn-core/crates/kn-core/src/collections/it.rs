@@ -974,6 +974,105 @@ async fn concurrent_field_adds_serialize(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(f.version(id).await, 3);
 }
 
+/// Spec p1/07 §9: a collection create takes the tenant's DDL lock before it stores its row. A
+/// row stored first would hold `public.tenant` (the row's foreign key) while the create waits for
+/// the lock, and a `DROP TABLE` under that lock waits for `public.tenant` too: a deadlock.
+#[sqlx::test(migrations = false)]
+async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let old = f.collection("old").await;
+    let other = f.collection("other").await;
+    let actor = f.api();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let collections = f.registry.get(COLLECTIONS).unwrap();
+    let fields = f.registry.get(FIELDS).unwrap();
+    // Takes the DDL lock (a field add), then drops a table while it holds it.
+    let drop = async {
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let body = record(json!({"collectionId": other.to_string(), "name": "title", "type": "STRING"}));
+        let mut pending = f
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, fields, body)
+            .await
+            .unwrap()
+            .pending;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let deleted = f
+            .pipeline
+            .delete(&mut Tx::Tenant(&mut tx), &request, collections, old, false)
+            .await
+            .unwrap();
+        pending.extend(deleted.pending);
+        f.emitter.outbox().commit(tx, pending).await.unwrap();
+    };
+    // Starts while the drop's transaction holds the DDL lock.
+    let create = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let body = record(json!({"name": "fresh", "displayName": "fresh"}));
+        let written = f
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, collections, body)
+            .await
+            .unwrap();
+        f.emitter.outbox().commit(tx, written.pending).await.unwrap();
+    };
+    tokio::join!(drop, create);
+    assert!(!f.table_exists("old").await);
+    assert!(f.table_exists("fresh").await);
+    assert!(f.columns("other").await.contains(&"title".to_owned()));
+}
+
+/// Spec p1/07 §9: a field add locks its collection's row before it takes the DDL lock, in the
+/// order a collection delete takes them, so the two never deadlock: the add waits for the delete,
+/// then finds no collection.
+#[sqlx::test(migrations = false)]
+async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let doomed = f.collection("doomed").await;
+    let actor = f.api();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let collections = f.registry.get(COLLECTIONS).unwrap();
+    let fields = f.registry.get(FIELDS).unwrap();
+    // Locks the collection's row, as a delete's first stage does, then deletes it.
+    let delete = async {
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        core_metadata::store::find(&mut Tx::Tenant(&mut tx), collections, doomed, true)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let deleted = f
+            .pipeline
+            .delete(&mut Tx::Tenant(&mut tx), &request, collections, doomed, false)
+            .await
+            .unwrap();
+        f.emitter.outbox().commit(tx, deleted.pending).await.unwrap();
+    };
+    // Starts while the delete holds the row.
+    let add = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let body = record(json!({"collectionId": doomed.to_string(), "name": "title", "type": "STRING"}));
+        let result = f
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, fields, body)
+            .await;
+        tx.rollback().await.unwrap();
+        result
+    };
+    let ((), added) = tokio::join!(delete, add);
+    let error = added.unwrap_err();
+    assert!(matches!(error, WriteError::Validation(_)), "{error:?}");
+    assert!(!f.table_exists("doomed").await);
+}
+
 /// C4, Q7: a tenant's user tables follow the schema conventions, checked like `public`.
 #[sqlx::test(migrations = false)]
 async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnectOptions) {

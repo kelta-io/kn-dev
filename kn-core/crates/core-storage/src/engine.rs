@@ -12,8 +12,8 @@ use sqlx::QueryBuilder;
 /// Why a plan did not apply. The transaction is unusable afterwards: roll it back.
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
-    /// `55P03`: the tenant's DDL lock or a table lock was not granted within the lock timeout
-    /// (`503` `SCHEMA_BUSY`).
+    /// `55P03`: the tenant's DDL lock or a table lock was not granted within the lock timeout,
+    /// or `40P01`: a DDL statement deadlocked with another transaction (`503` `SCHEMA_BUSY`).
     #[error("The collection's table is busy; retry the change")]
     Busy,
     /// `54011`: the table has reached Postgres's column limit (Q16).
@@ -37,9 +37,23 @@ fn sqlstate(error: &DbError) -> Option<String> {
     error.sqlstate()
 }
 
+/// Whether `error` means the schema is busy: a lock not granted in time, or a deadlock.
+fn busy(error: &DbError) -> bool {
+    matches!(error, DbError::LockTimeout | DbError::Deadlock)
+}
+
+/// The [`StorageError`] of a DDL session that did not open.
+fn open_error(error: DbError) -> StorageError {
+    if busy(&error) {
+        StorageError::Busy
+    } else {
+        StorageError::Db(error)
+    }
+}
+
 /// The [`StorageError`] of `error`, raised by `op`.
 fn map(error: DbError, op: &DdlOp) -> StorageError {
-    if matches!(error, DbError::LockTimeout) {
+    if busy(&error) {
         return StorageError::Busy;
     }
     match (sqlstate(&error).as_deref(), op) {
@@ -58,13 +72,23 @@ pub async fn apply(tx: &mut TenantTx<'_>, lock_timeout: Duration, ops: &[DdlOp])
     if ops.is_empty() {
         return Ok(());
     }
-    let mut session = tx.ddl(lock_timeout).await.map_err(|e| match e {
-        DbError::LockTimeout => StorageError::Busy,
-        other => StorageError::Db(other),
-    })?;
+    let mut session = tx.ddl(lock_timeout).await.map_err(open_error)?;
     for op in ops {
         session.apply(op).await.map_err(|e| map(e, op))?;
     }
+    session.finish().await?;
+    Ok(())
+}
+
+/// Takes the tenant's DDL lock in `tx` now, for the rest of the transaction (the advisory lock
+/// of spec p1/07 Q4 is transaction-scoped), within `lock_timeout`.
+///
+/// A definition write takes it before it stores a row (spec p1/07 §9). Every row write of a
+/// tenant table holds `ROW SHARE` on `public.tenant` until commit (the table's foreign key), and
+/// a user table's `DROP TABLE` needs `ACCESS EXCLUSIVE` there. A definition write that stored
+/// its row first, then waited for the DDL lock, could wait for a drop that waits for it.
+pub async fn lock(tx: &mut TenantTx<'_>, lock_timeout: Duration) -> Result<(), StorageError> {
+    let session = tx.ddl(lock_timeout).await.map_err(open_error)?;
     session.finish().await?;
     Ok(())
 }

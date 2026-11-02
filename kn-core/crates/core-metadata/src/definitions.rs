@@ -15,7 +15,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use core_model::kernel::{COLLECTIONS, FIELDS};
-use core_storage::StorageError;
+use core_storage::{StorageError, engine};
+use futures::future::BoxFuture;
 use kn_config::Live;
 use kn_db::TenantTx;
 use serde_json::{Map, Value};
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 use crate::actor::Actor;
 use crate::error::{FieldError, VALIDATION_FAILED, WriteError};
-use crate::hooks::{HookContext, HooksBuilder};
+use crate::hooks::{Access, AccessHook, HookContext, HooksBuilder};
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -54,13 +55,68 @@ pub struct Config {
     pub reserved_segments: BTreeSet<String>,
 }
 
+/// Name of the stage 1a hook that takes the tenant's DDL lock first ([`DdlLockFirst`]).
+pub const DDL_LOCK_FIRST: &str = "ddl-lock-first";
+
+/// Stage 1a of every `collections` and `fields` create and update in a tenant transaction
+/// (spec p1/07 §9): takes the tenant's DDL lock before the write stores anything
+/// ([`core_storage::engine::lock`]). A write that stored its row first holds `ROW SHARE` on
+/// `public.tenant` while it waits for the lock, and a running `DROP TABLE` waits for that.
+///
+/// The lock order of a tenant's definition writes is: the `collections` row, then the DDL lock,
+/// then the rows written. An update and a delete lock their row before stage 1a, so a field
+/// create locks its parent `FOR KEY SHARE` first: a collection delete, which holds the parent
+/// `FOR UPDATE` and takes the DDL lock in its effects, finishes before it. A delete keeps the
+/// DDL lock in its effects, after its row and the rows it deletes are locked. A write without
+/// DDL waits for the tenant's running DDL too, bounded by `metadata.ddl.lock-timeout-ms`.
+#[derive(Debug)]
+pub struct DdlLockFirst {
+    config: Arc<Config>,
+}
+
+impl AccessHook for DdlLockFirst {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        _stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            if matches!(access, Access::Delete) || !matches!(tx, Tx::Tenant(_)) {
+                return Ok(());
+            }
+            if matches!(access, Access::Create)
+                && context.collection.name() == FIELDS
+                && let Some(parent) = body.and_then(|b| uuid(b, "collectionId"))
+            {
+                let collections = context
+                    .registry
+                    .get(COLLECTIONS)
+                    .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;
+                store::lock_key(tx, collections, parent).await?;
+            }
+            let Tx::Tenant(tenant) = tx else {
+                return Ok(());
+            };
+            engine::lock(tenant, self.config.lock_timeout.get())
+                .await
+                .map_err(|e| storage_error(e, "", None))
+        })
+    }
+}
+
 /// Binds the collection and field hooks (after spec p1/03's system-definition guard, so a
 /// system row is refused before these run).
 pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     let config = Arc::new(config);
+    let first = Arc::new(DdlLockFirst { config: config.clone() });
     let collections = Arc::new(crate::collections::CollectionRules::new(config.clone()));
     let fields = Arc::new(crate::fields::FieldRules::new(config));
     builder
+        .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
+        .access(FIELDS, DDL_LOCK_FIRST, first)
         .normalize(COLLECTIONS, NAME, collections.clone())
         .validator(COLLECTIONS, NAME, collections.clone())
         .effect(COLLECTIONS, NAME, collections.clone())

@@ -286,6 +286,18 @@ pub async fn find(
     row.map(|r| to_record(collection, &r)).transpose()
 }
 
+/// Locks the record `id` of `collection` `FOR KEY SHARE`, if it exists: a delete of it or a
+/// `FOR UPDATE` waits for this transaction, a write that references it does not.
+pub async fn lock_key(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<(), WriteError> {
+    let mut qb = QueryBuilder::new(format!("SELECT 1 FROM {} AS t", table_of(tx, collection)?));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" AND t.\"id\" = ");
+    qb.push_bind(id);
+    qb.push(" FOR KEY SHARE");
+    let _: Option<i32> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
+    Ok(())
+}
+
 /// The records of `collection` whose `field` equals `value` (natural-key lookups).
 pub async fn find_by(
     tx: &mut Tx<'_, '_>,

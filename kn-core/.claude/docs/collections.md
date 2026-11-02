@@ -24,6 +24,7 @@ definition guard (spec p1/03 C23: a system row is refused before these run):
 
 | Stage | `collections` (`CollectionRules`) | `fields` (`FieldRules`) |
 |---|---|---|
+| access (1a), `ddl-lock-first` | create, update: the tenant's DDL lock (`engine::lock`) before anything is stored | create: the parent row `FOR KEY SHARE` (`store::lock_key`), then the DDL lock; update: the DDL lock |
 | normalize (6) | create: name rules (R1, R2, C8, R6); `path`, `currentVersion` platform-set. Update: name immutable (C10) | update: alias of the stored type kept canonical; `indexed` follows `uniqueConstraint`; derived attributes (C17) |
 | defaults (6) | | create: system parent refused for the API (C15); name rules (R8–R10); `columnName` (C6, C8); canonical type (R11, R12); derived attributes; reference target by name or id (R18, C18); `fieldOrder` last |
 | validator (8) | `displayFieldId` is a field of this collection (C22) | update: audit rows refuse the API (C16); name, type, target immutable (C9). Create: duplicate name, column clash (C7) |
@@ -31,8 +32,18 @@ definition guard (spec p1/03 C23: a system row is refused before these run):
 | delete guard | referenced → `409 COLLECTION_REFERENCED` (C13); records → confirmation (C12); `prepare`: delete its field rows through the pipeline | audit row → `403` (C16); values → confirmation (C11), except when confirmed or written by `DEFINITIONS` |
 | delete effect | drop the table | drop the column (not for `DEFINITIONS`: the table drop follows), version |
 
+**Lock order** (spec p1/07 §9). A tenant's definition writes take, in this order: the
+`collections` row (a delete's or update's first stage, a field create's `lock_key`), the
+tenant's DDL lock, then the rows they write. A row written first would hold `ROW SHARE` on
+`public.tenant` (its foreign key) while it waits for the DDL lock, and a user table's
+`DROP TABLE` under that lock needs `ACCESS EXCLUSIVE` there: a deadlock. A delete takes the DDL
+lock in its effects, after its rows. `a_create_never_deadlocks_with_a_drop` and
+`a_field_add_never_deadlocks_with_its_collection_delete` hold each order. A deadlock that is
+left (a `_define` that references a collection being deleted) answers `503 DATABASE_BUSY`
+(`WriteError::is_busy`, spec p1/08 C23).
+
 `DdlOp`s come from `core_storage::plan` and apply through `core_storage::engine::apply`, one
-kn-db DDL session per call. Its errors map in `definitions::storage_error`: `55P03` →
+kn-db DDL session per call. Its errors map in `definitions::storage_error`: `55P03` or `40P01` →
 `503 SCHEMA_BUSY` (`Retry-After: 1`), `54011` → `400 TOO_MANY_COLUMNS`, `23505` on a unique
 index → `400 unique` on `uniqueConstraint`, `42830` on a reference → `400` on
 `referenceTarget`. Any error leaves the transaction unusable: the caller rolls back.

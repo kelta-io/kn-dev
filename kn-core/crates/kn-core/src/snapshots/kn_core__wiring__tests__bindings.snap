@@ -3,6 +3,7 @@ source: crates/kn-core/src/wiring.rs
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
+collections access ddl-lock-first
 collections normalize user-definitions
 collections validator system-definition-guard
 collections validator user-definitions
@@ -10,6 +11,7 @@ collections effect user-definitions
 collections delete-guard system-definition-guard
 collections delete-guard user-definitions
 collections delete-effect user-definitions
+fields access ddl-lock-first
 fields normalize user-definitions
 fields defaults user-definitions
 fields validator system-definition-guard
