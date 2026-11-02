@@ -1,7 +1,7 @@
 # P2.05 — Extended field types and unique constraints
 
-> **Status:** Spec ✍️ — ready to build. Extracted 2026-11-02; not reviewed yet. §5 has one product
-> question (Q1, VECTOR); the spec is written with its recommendation.
+> **Status:** Spec ✍️ — ready to build. Extracted 2026-11-02; not reviewed yet. §5's product
+> question Q1 is decided (Craig, 2026-11-02): `VECTOR` waits for semantic search.
 > **Repos:** kn-core; kn-sdk-rust `kn-db` (two DDL operations and the `numeric` column, D6); kn-protocol;
 > kn-sdk-web `@kn/blocks`; kn-edge (the `shell` header profile's default `img-src`, D11; a security
 > path) · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
@@ -353,6 +353,8 @@ The kernel `collections` gains one attribute:
   until semantic search is scheduled (design call 3 of the Phase 2 README: an entry joins with its
   engine); keep the `vector` storage type, so adding the entry later is data plus the extension. The
   converter (Phase 7) reports a `VECTOR` field it cannot carry; the one field today is empty.
+  **Decided (Craig, 2026-11-02): defer `VECTOR` until semantic search (`ai.semantic-search`) is
+  built.** The inventory's `field-type:VECTOR` moves to that row.
 
 ### Design calls (recommended; the slice is built with them)
 

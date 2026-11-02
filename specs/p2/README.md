@@ -291,10 +291,19 @@ changes.
     versus internal, guest), `kn/config/` (31, 36, 37: export, plan, apply, bundle import, drift,
     managed by git), `metadata-contract/` (08, 31: every system collection, round trip included),
     `ui-runtime/` (22, 29, 33, 34, 35), plus each slice's cases in the existing `kn/` suites.
-- **Phase 1 exclusions lifted**: `include`, PAT and the realtime `@contract` case; the
-  setup hub's filter case (19); `tier-precedence.spec.ts` (06); "map settings are client
-  settings" (05); "member edits own user value" (23); "portal user cannot read admin settings"
-  (25, through a PAT, design call 8); "the search index sees every committed create" (32).
+- **Later-phase cases by rule** (Craig, 2026-11-02; spec p1/12 §9 → Later-phase cases by rule):
+  a case tagged for a Phase 3+ slice (`forSlice('p3/…')`, tag `@p3-…`) is out of the Phase 2
+  gate by rule: recorded as "later phase", counted apart from the exclusions, with no entry in
+  `p2.yaml`. Every other exclusion needs Craig's OK. At `KN_PHASE=2` with `KN_SLICES` unset
+  every `@p2-…` case is a gate case, so a Phase 2 slice tags its cases with `forSlice('p2/<nn>')`
+  and adds no list entry.
+- **Phase 1 cases back in**: `include`, PAT and the realtime `@contract` case and the setup
+  hub's filter case (19) are exclusions in `p1.yaml` that `p2.yaml` drops (a slice that tags its
+  `@contract` cases with `forSlice` removes its `p1.yaml` entry too). Already tagged, so gate
+  cases at `KN_PHASE=2` with no list change: `tier-precedence.spec.ts` (06); "map settings are
+  client settings" (05); "member edits own user value" (23); "portal user cannot read admin
+  settings" (25, through a PAT, design call 8); "the search index sees every committed create"
+  (32).
 - **Exclusions kept**: portal and magic-link sign-in, OIDC federation, the SES feedback webhook
   (Phase 5); the availability subject (Phase 6); the topology-bound cases (the issuer on its own
   origin on all-in-one, `edge-lifecycle.sh` on all-in-one and its PROXY group,

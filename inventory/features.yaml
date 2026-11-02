@@ -174,7 +174,6 @@
     - "field-type:GEOLOCATION"
     - "field-type:FORMULA"
     - "field-type:ROLLUP_SUMMARY"
-    - "field-type:VECTOR"
     - "ui-registry:field-controls:picklist"
     - "ui-registry:field-controls:multi_picklist"
     - "ui-registry:field-controls:currency"
@@ -197,7 +196,7 @@
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
-    Spec p2/05 (specs/p2/05-extended-field-types.md): `CURRENCY`, `PERCENT`, `PHONE`, `EMAIL`, `URL`, `RICH_TEXT`, `EXTERNAL_ID`, `ARRAY` and `GEOLOCATION` (one `json` value with a schema, spec p2/05 D3), entry companions, type rules and tenant field types. `PICKLIST` and `MULTI_PICKLIST` join with slice p2/15, `FORMULA` with p2/16, `ROLLUP_SUMMARY` and `AUTO_NUMBER` with p2/27; `ENCRYPTED` is cut (slice p2/21's field attribute); `VECTOR` waits for `ai.semantic-search` (spec p2/05 Q1).
+    Spec p2/05 (specs/p2/05-extended-field-types.md): `CURRENCY`, `PERCENT`, `PHONE`, `EMAIL`, `URL`, `RICH_TEXT`, `EXTERNAL_ID`, `ARRAY` and `GEOLOCATION` (one `json` value with a schema, spec p2/05 D3), entry companions, type rules and tenant field types. `PICKLIST` and `MULTI_PICKLIST` join with slice p2/15, `FORMULA` with p2/16, `ROLLUP_SUMMARY` and `AUTO_NUMBER` with p2/27; `ENCRYPTED` is cut (slice p2/21's field attribute); `VECTOR` is deferred until semantic search is built, and `field-type:VECTOR` belongs to `ai.semantic-search` (spec p2/05 Q1, decided by Craig 2026-11-02).
 
 - id: core.metadata.relationships
   name: "Lookup and master-detail relationships"
@@ -4747,12 +4746,14 @@
   owns:
     - "endpoint:worker:POST /api/{collection}/semantic-search"
     - "status-row:semantic-search-rag"
+    - "field-type:VECTOR"
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › POST /api/{collection}/semantic-search"
   notes: |
     Embeddings move to kn-ai (local fastembed default); VECTOR stays a core storage type. Prod Postgres needs pgvector.
+    The `VECTOR` field type joins the `field-types` catalog with this row, not with slice p2/05 (spec p2/05 Q1, decided by Craig 2026-11-02): a catalog entry over the `vector` storage type, plus the pgvector extension step.
 
 - id: mcp.transport
   name: "MCP server endpoints and sessions"

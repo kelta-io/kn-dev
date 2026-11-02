@@ -606,7 +606,8 @@ kelta-io/kn-acceptance#43); `p2.yaml` lists them.
   tunnel's limits; `docs/pingora.md`: the M2 patch and the burst test's result.
 - kn-shell `CLAUDE.md`: `src/realtime/` (the provider, `useRealtimeCollection`), a security path.
 - kn-dev `CLAUDE.md` → `kn serve`: the loopback listener also serves core's socket (the edge
-  tunnels to it); rule 10's security path list gains kn-shell `src/realtime/**`.
+  tunnels to it); rule 10's security path list gains kn-shell `src/realtime/**` (done 2026-11-02,
+  Craig's decision; kn-shell `.github/CODEOWNERS` lists it, kelta-io/kn-shell#10).
 - [`../ops/homelab-staging.md`](../ops/homelab-staging.md) §6: V8 (done in this spec's PR);
   homelab-argo `kelta-next-staging/README.md` → Verify: V8.
 - [`README.md`](README.md) row 02: this spec (done in this spec's PR), then the build's PRs.
