@@ -1561,6 +1561,7 @@ async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOption
         "include=values",
         "foo=1",
         "filter[nope][eq]=1",
+        "filter[key][eq]=query.page.size",
     ] {
         let (status, body) = api.get(&format!("/api/admin/settings?{query}"), "member").await;
         assert_eq!(
@@ -1580,6 +1581,9 @@ async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOption
         StatusCode::OK
     );
     assert_eq!(api.get("/api/admin/settings", "portal").await.0, StatusCode::FORBIDDEN);
+    // The values list reads kn-protocol's `filter[key]` and `filter[scope]`, no operator.
+    let (status, _) = api.get(&format!("{VALUES}?filter[scope][eq]=tenant"), "admin").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(api.get(VALUES, "portal").await.0, StatusCode::FORBIDDEN);
     api.stop().await;
 }
@@ -1600,7 +1604,7 @@ async fn api_delete_inherits(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(status, StatusCode::CREATED, "{platform}");
     let (status, tenant) = api.create("admin", PAGE, "tenant", None, json!(50)).await;
     assert_eq!(status, StatusCode::CREATED, "{tenant}");
-    let (_, listed) = api.get(&format!("{VALUES}?filter[key][eq]={PAGE}"), "admin").await;
+    let (_, listed) = api.get(&format!("{VALUES}?filter[key]={PAGE}"), "admin").await;
     let scopes: Vec<&str> = listed["data"]
         .as_array()
         .unwrap()
@@ -1609,10 +1613,7 @@ async fn api_delete_inherits(pool: PgPoolOptions, connect: PgConnectOptions) {
         .collect();
     assert_eq!(scopes, ["tenant", "platform"]);
     let (_, listed) = api
-        .get(
-            &format!("{VALUES}?filter[key][eq]={PAGE}&filter[scope][eq]=platform"),
-            "admin",
-        )
+        .get(&format!("{VALUES}?filter[key]={PAGE}&filter[scope]=platform"), "admin")
         .await;
     assert_eq!(listed["data"].as_array().map(Vec::len), Some(1));
     assert_eq!(read(&api.get(&me, "member").await.1), (json!(50), json!("tenant")));

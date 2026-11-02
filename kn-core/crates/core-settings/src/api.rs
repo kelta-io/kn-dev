@@ -347,8 +347,8 @@ async fn tenant_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
         .map_err(|e| call.fail(unavailable(format!("settings: {e}"))))
 }
 
-/// The filters a list reads: `filter[<field>][<op>]` for each `(field, op)` of `allowed`, or the
-/// `400` of the first other one.
+/// The filters a list reads: `filter[<field>][<op>]` for each `(field, op)` of `allowed`
+/// (`filter[<field>]` for op `""`), or the `400` of the first other one.
 fn filters<'q>(
     call: &Call,
     query: &'q QueryParams,
@@ -356,10 +356,11 @@ fn filters<'q>(
 ) -> Result<Vec<(&'q str, &'q str, &'q str)>, Errors> {
     let mut found = Vec::new();
     for (name, value) in query.filters() {
+        // `[field][op]`, or `[field]` alone (op `""`): the names kn-protocol declares per route.
         let parsed = name
             .strip_prefix('[')
             .and_then(|r| r.strip_suffix(']'))
-            .and_then(|r| r.split_once("]["))
+            .map(|r| r.split_once("][").unwrap_or((r, "")))
             .filter(|(field, op)| allowed.contains(&(*field, *op)));
         match parsed {
             Some((field, op)) => found.push((field, op, value)),
@@ -379,7 +380,7 @@ fn filters<'q>(
     Ok(found)
 }
 
-/// The keys of `filter[key][in]` (comma-separated) or `filter[key][eq]`, when given.
+/// The keys of `filter[key][in]` (comma-separated) or `filter[key]`, when given.
 fn keys_of(filters: &[(&str, &str, &str)]) -> Option<BTreeSet<String>> {
     let mut keys: Option<BTreeSet<String>> = None;
     for (field, op, value) in filters {
@@ -457,7 +458,7 @@ fn effective(
                 "values",
                 Relationship::related(LinkBuilder::with_query(
                     &links.path(&["admin", SETTING_VALUES]),
-                    &[("filter[key][eq]", key.as_str())],
+                    &[("filter[key]", key.as_str())],
                 )),
             );
         links.path(&["admin", "settings", key.as_str()])
@@ -475,7 +476,7 @@ async fn list_me(
     query: QueryParams,
 ) -> Result<Response, Errors> {
     let call = signed_in(&state, &head, &slug).await?;
-    let keys = keys_of(&filters(&call, &query, &[("key", "in"), ("key", "eq")])?);
+    let keys = keys_of(&filters(&call, &query, &[("key", "in")])?);
     let view = tenant_view(&state, &call).await?;
     let items = view
         .registry()
@@ -514,7 +515,7 @@ async fn list_admin(
     query: QueryParams,
 ) -> Result<Response, Errors> {
     let call = admin_reader(&state, &head, &slug).await?;
-    let filters = filters(&call, &query, &[("key", "in"), ("key", "eq"), ("category", "eq")])?;
+    let filters = filters(&call, &query, &[("key", "in"), ("category", "eq")])?;
     let keys = keys_of(&filters);
     let categories: Vec<&str> = filters
         .iter()
@@ -600,7 +601,7 @@ async fn list_values(
     query: QueryParams,
 ) -> Result<Response, Errors> {
     let call = admin_reader(&state, &head, &slug).await?;
-    let filters = filters(&call, &query, &[("key", "in"), ("key", "eq"), ("scope", "eq")])?;
+    let filters = filters(&call, &query, &[("key", ""), ("scope", "")])?;
     let keys = keys_of(&filters);
     let scopes: Vec<&str> = filters
         .iter()
