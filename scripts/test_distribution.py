@@ -101,13 +101,6 @@ def world() -> tuple[FakeSources, dict]:
     s.trees[("kelta-io/kn-sdk-rust", C["e"])] = {"Cargo.toml": cargo()}
     s.trees[("kelta-io/kn-sdk-web", C["f"])] = {"package.json": "{}"}
     s.trees[("kelta-io/pingora", C["g"])] = {"Cargo.toml": cargo()}
-    s.trees[("kelta-io/kn-acceptance", C["i"])] = {
-        "api/package.json": '{"devDependencies": {"@playwright/test": "1.64.1"}}',
-        "ui/package.json": '{"devDependencies": {"@playwright/test": "^1.64.1"}}',
-        "ui/package-lock.json": '{"packages": {"node_modules/@playwright/test": {"version": "1.64.1"}}}',
-        "kn/gate/package.json": '{"devDependencies": {}}',
-    }
-    s.main["kelta-io/kn-acceptance"] = [C["i"]]
     images = {
         "kn": (C["h"], DIGEST["h"]),
         "kn-core": (C["a"], DIGEST["a"]),
@@ -134,7 +127,7 @@ def world() -> tuple[FakeSources, dict]:
             "pingora": {"repo": "kelta-io/pingora", "tag": "0.9.0-kn.3", "commit": C["g"]},
         },
         "infrastructure": {"nats": "nats:2@sha256:" + "1" * 64, "postgres": "postgres:15@sha256:" + "2" * 64},
-        "gate": {"kn-acceptance": {"repo": "kelta-io/kn-acceptance", "commit": C["i"]}, "playwright": PW},
+        "gate": {"playwright": PW},
     }
     return s, data
 
@@ -159,8 +152,16 @@ services:
 """
 
 
+ACCEPTANCE = {
+    "api/package.json": '{"devDependencies": {"@playwright/test": "1.64.1"}}',
+    "ui/package.json": '{"devDependencies": {"@playwright/test": "^1.64.1"}}',
+    "ui/package-lock.json": '{"packages": {"node_modules/@playwright/test": {"version": "1.64.1"}}}',
+    "gate/package.json": '{"devDependencies": {}}',
+}
+
+
 class Repo:
-    """A kn-dev root in a temporary folder: compose files and kn/Cargo.toml."""
+    """A kn-dev root in a temporary folder: compose files and the acceptance/ suites' manifests."""
 
     def __init__(self, compose: str = COMPOSE, infra: str = INFRA) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -168,6 +169,9 @@ class Repo:
         (self.root / "compose").mkdir()
         (self.root / "compose.yaml").write_text(compose)
         (self.root / "compose" / "infra.yaml").write_text(infra)
+        for path, text in ACCEPTANCE.items():
+            (self.root / "acceptance" / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / "acceptance" / path).write_text(text)
 
     def close(self) -> None:
         self._tmp.cleanup()
@@ -264,10 +268,14 @@ class CheckTest(unittest.TestCase):
         self.assertProblem("reads KN_CORE_IMAGES, which `env` does not export")
 
     def test_playwright_drift_fails(self) -> None:
-        self.sources.trees[("kelta-io/kn-acceptance", C["i"])]["ui/package-lock.json"] = (
+        (self.repo.root / "acceptance/ui/package-lock.json").write_text(
             '{"packages": {"node_modules/@playwright/test": {"version": "1.65.0"}}}'
         )
-        self.assertProblem("kn-acceptance ui/package.json installs @playwright/test 1.65.0")
+        self.assertProblem("acceptance/ui/package.json installs @playwright/test 1.65.0")
+
+    def test_the_gate_pins_no_suites_commit(self) -> None:
+        self.data["gate"]["kn-acceptance"] = {"repo": "kelta-io/kn-acceptance", "commit": C["i"]}
+        self.assertProblem("gate")
 
 
 class PinTest(unittest.TestCase):
@@ -321,7 +329,7 @@ class PinTest(unittest.TestCase):
         with self.assertRaisesRegex(d.Problem, "--set names no service: kn-nope"):
             self.pin(copy.deepcopy(self.data), **{"kn-nope": "v1"})
 
-    def test_the_gate_takes_kn_acceptance_main_and_its_playwright(self) -> None:
+    def test_the_gate_takes_the_playwright_of_acceptance(self) -> None:
         self.sources.main["kelta-io/kn-dev"] = [C["h"]]
         self.assertEqual(self.pin(copy.deepcopy(self.data))["gate"], self.data["gate"])
 

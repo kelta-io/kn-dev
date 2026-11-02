@@ -12,6 +12,16 @@
 > on today's Kelta by its `contract` check (reference build `main-73425a2`). Suites read at
 > kn-acceptance `7c8bbca`; stacks read at kn-dev `8dae14f` plus kn-dev#81 (open: the edge in
 > `kn serve`, the test stack without `test-edge`).
+>
+> **Since 2026-11-02 (spec [ops/acceptance-in-kn-dev](../ops/acceptance-in-kn-dev.md)):** Kelta
+> Next keeps no compatibility with today's Kelta, so there are no `@contract` cases, no
+> `CONTRACT_SUITES` and no `contract` check: R9 is retired, and the gate is every phase suite of
+> kn-dev's `acceptance/`. The suites and the gate tooling moved from kn-acceptance into kn-dev:
+> read kn-acceptance's `kn/<suite>/` and `kn/gate/` as kn-dev's `acceptance/<suite>/` and
+> `acceptance/gate/`, and "the kn-acceptance commit" as the kn-dev commit the gate runs from
+> (`distribution.yaml` has no `gate.kn-acceptance`; `KN_GATE_GH_TOKEN` is unused). The rest of this
+> spec is the Phase 1 record as built; `CLAUDE.md` → Gate runner and `acceptance/gate/README.md`
+> describe the gate as it runs now.
 
 ## 1. Scope
 
@@ -493,7 +503,7 @@ The gate's rules. Nothing here is behavior of today's Kelta.
 | R6 | A topology passes after two consecutive passing runs in one job, each from fresh volumes, on one `distribution.yaml` hash and one kn-acceptance commit. A failed run ends the job; nothing reruns a single case or suite. | ROADMAP → Verification ("twice in a row") |
 | R7 | The gate passes when both topologies passed on the same `distribution.yaml` hash and kn-acceptance commit. | ROADMAP → Phase 1 ("both topologies") |
 | R8 | Every suite runs with `KN_PHASE=1` and `KN_SLICES` unset; the runner refuses a set `KN_SLICES`. | this spec |
-| R9 | `@contract` gate cases come only from suites in `CONTRACT_SUITES`, and the preflight fails unless the pinned kn-acceptance commit's `contract` check is green. | kn-acceptance README (a `@contract` test passes on today's Kelta first) |
+| R9 | *Retired 2026-11-02 (no `@contract` cases, spec ops/acceptance-in-kn-dev).* `@contract` gate cases come only from suites in `CONTRACT_SUITES`, and the preflight fails unless the pinned kn-acceptance commit's `contract` check is green. | kn-acceptance README (a `@contract` test passes on today's Kelta first) |
 | R10 | The all-in-one gate stack is `compose.yaml` + `compose.test.yaml` + `compose.gate.yaml`: `kn` ×2 and kn-shell from the pinned images. | ROADMAP → Application architecture |
 | R11 | The split gate stack is `compose.split.yaml` + `compose.split.test.yaml` + `compose.split.gate.yaml`: the services of §The split topology, every one from a pinned image, bootstrap from the `kn` image. | agent guide (`kn bootstrap` as a Job from the `kn` image) |
 | R12 | The gate never builds a platform image: it pulls by digest, and a container whose image digest differs from `distribution.yaml` fails the run before the fixtures. | this spec |
@@ -623,7 +633,7 @@ Against today's gate practice (kn-acceptance `contract.yml`, `make contract`):
 | R4 | `verdict.test.mjs › a resolved case missing from the results fails the run` | kn-acceptance unit test |
 | R6, R7 | `verdict.test.mjs › merge: one failed run fails the topology`, `› merge: different distribution hashes never pass`, `› merge: pairs from two attempts on one hash pass` | kn-acceptance unit test |
 | R8 | `gate.sh` refuses a set `KN_SLICES` (`scripts/gate_test.sh`) | kn-dev script test, in CI |
-| R9 | preflight refuses a kn-acceptance commit whose `contract` check is not green (`scripts/gate_test.sh` with a stubbed `curl`: the newest `contract.yml` run's `contract` job, through the Actions API, §9 → step 7, difference 3) | kn-dev script test |
+| R9 | *Retired 2026-11-02.* preflight refuses a kn-acceptance commit whose `contract` check is not green (`scripts/gate_test.sh` with a stubbed `curl`: the newest `contract.yml` run's `contract` job, through the Actions API, §9 → step 7, difference 3) | kn-dev script test |
 | R10, R11, R13 | `kn/tests/compose.rs › gate_overrides_publish_no_port`, `› split_services_use_pinned_images_only`, `› split_has_no_build`, `› gate_all_in_one_runs_two_kn_replicas` | kn-dev `kn` tests (read the compose files, `kn.yml`) |
 | R12, R20 | the gate's "verify the running image digests" step; `verdict.test.mjs › gate.json carries the hashes and digests` | gate run; kn-acceptance unit test |
 | R14 | `kn/tests/compose.rs › split_origins_are_loopback_names`; in the gate, `kn/ui` `security.spec.ts › sign-in works with the issuer on its own origin` (split) | kn-dev `kn` tests; gate run |

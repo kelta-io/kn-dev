@@ -1,0 +1,15 @@
+{
+  "name": "kn-dev-acceptance-edge",
+  "private": true,
+  "description": "The acceptance/edge/ suite: black-box specs for Kelta Next's edge: tenant resolution, access tokens, the route check, routing, edge errors, response headers, CORS and limits (slice p1/10). Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "typescript": "^5.9.3"
+  }
+}

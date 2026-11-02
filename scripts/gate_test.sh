@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2086 # the stubs' '$…' are theirs; STUB_ENV and EXTRA split on purpose
-# Tests of scripts/gate.sh (spec p1/12 → Test map: R3, R8, R9, R12, R21, R22, R23) against stubs
+# Tests of scripts/gate.sh (spec p1/12 → Test map: R3, R8, R12, R21, R22, R23; spec
+# ops/acceptance-in-kn-dev → Test map) against stubs
 # of docker, timeout, curl, npm and node on PATH; distribution.py runs for real (`check` stubbed),
 # so this needs the Python of scripts/requirements-distribution.txt (KN_GATE_TEST_PYTHON, else
 # python3). No Docker, no network.
@@ -65,26 +66,11 @@ case "$1" in
 esac
 exit 0
 EOF
-# curl: GitHub's Actions API for the pinned kn-acceptance commit. Its contract.yml runs are 1 and 2
-# (none with STUB_NO_RUNS); run 1's contract job passed, run 2's (the newest) ended STUB_CONTRACT.
+# curl: records any call; the gate reads no other repository, so nothing should call it.
 cat >"$T/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 printf 'curl %s\n' "$*" >>"$STUB_LOG"
-out=/dev/null url=""
-while (($#)); do case "$1" in -o) out="$2"; shift 2 ;; https://*) url="$1"; shift ;; *) shift ;; esac; done
-cat >/dev/null
-case "$url" in
-  */actions/workflows/contract.yml/runs\?*)
-    if [[ -n "${STUB_NO_RUNS:-}" ]]; then echo '{"total_count": 0, "workflow_runs": []}' >"$out"
-    else echo '{"total_count": 2, "workflow_runs": [{"id": 2}, {"id": 1}]}' >"$out"; fi ;;
-  */actions/runs/1/jobs\?*)
-    echo '{"jobs": [{"id": 10, "name": "contract", "status": "completed", "conclusion": "success"}]}' >"$out" ;;
-  */actions/runs/2/jobs\?*)
-    jq -n --arg c "$STUB_CONTRACT" '{jobs: [{id: 20, name: "contract", status: "completed", conclusion: $c},
-      {id: 21, name: "other", status: "completed", conclusion: "failure"}]}' >"$out" ;;
-  *) echo '{"message": "Not Found"}' >"$out"; printf 404; exit 0 ;;
-esac
-printf 200
+exit 0
 EOF
 for tool in npm node; do
   printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"$STUB_LOG"\n' "$tool" >"$T/bin/$tool"
@@ -109,24 +95,14 @@ exec "$REAL_PY" "\$@"
 EOF
 chmod +x "$T/bin/"*
 
-# A kn-acceptance checkout with a gate list's timeouts, and a distribution.yaml pinning it.
-mkdir -p "$T/acc/kn/gate"
-cat >"$T/acc/kn/gate/p1.yaml" <<'EOF'
-timeouts: { job: 25200, preflight: 300, pull: 900, build: 1200, leftover: 300, up: 600, digests: 120, fixtures: 600, probe: 600, verdict: 120, teardown: 300, report: 900 }
-EOF
-git -C "$T/acc" init -q
-git -C "$T/acc" add -A
-git -C "$T/acc" -c user.name=gate-test -c user.email=gate-test@example.test commit -q -m list
-commit="$(git -C "$T/acc" rev-parse HEAD)"
-sed "s/\(kn-acceptance: { repo: kelta-io\/kn-acceptance, commit: \)[0-9a-f]*/\1$commit/" \
-  "$ROOT/distribution.yaml" >"$T/distribution.yaml"
-grep -q "$commit" "$T/distribution.yaml"
+# This checkout's distribution.yaml; the suites and the gate list are this checkout's acceptance/.
+cp "$ROOT/distribution.yaml" "$T/distribution.yaml"
 
 cat >"$T/plan.json" <<'EOF'
 [
-  {"id": "kn-api", "kind": "playwright", "dir": "kn/api", "env": {"KN_PHASE": "1"}, "args": ["--retries=0"], "cases": 2, "timeout": 1800},
-  {"id": "contract-api", "kind": "playwright", "dir": "api", "env": {"KN_PHASE": "1", "E2E_STACK": "kelta-next"}, "args": ["--retries=0", "--grep=@contract"], "cases": 1, "timeout": 900},
-  {"id": "kn-probes", "kind": "probes", "dir": "kn/platform", "env": {"KN_PHASE": "1"}, "scripts": [{"script": "reconcile.sh", "pass": 5, "timeout": 600}]}
+  {"id": "kn-api", "kind": "playwright", "dir": "acceptance/api", "env": {"KN_PHASE": "1"}, "args": ["--retries=0"], "cases": 2, "timeout": 1800},
+  {"id": "kn-identity-direct-login-off", "kind": "playwright", "dir": "acceptance/identity", "env": {"KN_PHASE": "1"}, "args": ["--retries=0", "--grep=@direct-login-off"], "cases": 1, "timeout": 600},
+  {"id": "kn-probes", "kind": "probes", "dir": "acceptance/platform", "env": {"KN_PHASE": "1"}, "scripts": [{"script": "reconcile.sh", "pass": 5, "timeout": 600}]}
 ]
 EOF
 
@@ -135,9 +111,9 @@ gate() {
   : >"$T/log"
   CODE=0
   env -i PATH="$T/bin:$PATH" HOME="$HOME" STUB_LOG="$T/log" STUB_PLAN="$T/plan.json" \
-    STUB_CONTRACT="${STUB_CONTRACT:-success}" ${STUB_ENV:-} \
+    ${STUB_ENV:-} \
     KN_GATE_PYTHON="$T/bin/python" KN_GATE_DISTRIBUTION="$T/distribution.yaml" \
-    KN_GATE_ACCEPTANCE_DIR="$T/acc" KN_GATE_OUT="$T/out" KN_GATE_GH_TOKEN=stub-token-value \
+    KN_GATE_OUT="$T/out" \
     KN_GATE_RUNNER_IMAGE=kn-gate-runner:stub ${EXTRA:-} \
     bash "$GATE" "$@" >"$T/stdout" 2>"$T/stderr" || CODE=$?
   LOG="$(cat "$T/log")"
@@ -184,20 +160,22 @@ check "a leftover stack is removed first and the stack torn down last (R23)" tor
 check "the stack comes up from images, never built (R12)" has "up --no-build --wait"
 check "the stack is the split gate stack (R11)" has "-f $ROOT/compose.split.yaml -f $ROOT/compose.split.test.yaml -f $ROOT/compose.split.gate.yaml up"
 check "every Playwright run has --retries=0 (R3)" bash -c '! grep "playwright test" <<<"$0" | grep -vq -- "--retries=0"' "$LOG"
-check "  listed first, then run, with the plan's arguments (R4)" has "npx playwright test --list --reporter=json --retries=0 --grep=@contract"
-own_timeout() { grep -F -- "/work/kn/gate/env.sh kn-api -- npx playwright test --reporter=json,line --retries=0" <<<"$LOG" | grep -q "^docker\[timeout\] exec .* timeout -k 30 1800 "; }
+check "  listed first, then run, with the plan's arguments (R4)" has "npx playwright test --list --reporter=json --retries=0 --grep=@direct-login-off"
+own_timeout() { grep -F -- "/work/acceptance/gate/env.sh kn-api -- npx playwright test --reporter=json,line --retries=0" <<<"$LOG" | grep -q "^docker\[timeout\] exec .* timeout -k 30 1800 "; }
 check "  through env.sh, under the step's own timeout in the runner" own_timeout
-check "the probes run through env.sh" has "/work/kn/gate/env.sh kn-probes reconcile.sh -- ./reconcile.sh"
+check "the probes run through env.sh" has "/work/acceptance/gate/env.sh kn-probes reconcile.sh -- ./reconcile.sh"
 check "nothing runs playwright install (R22)" lacks "playwright install"
 check "the runner container publishes no port (R13)" bash -c '! grep "docker\[timeout\] run " <<<"$0" | grep -Eq -- " (-p|--publish) "' "$LOG"
 check "  reaches the split origins and the daemon" has "--add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 --tmpfs /run/kn-gate:mode=0700 -v /var/run/docker.sock:/var/run/docker.sock"
-check "  forwards to kn-edge" has "node kn/gate/loopback.mjs --target kn-edge:8080"
+check "  forwards to kn-edge" has "node acceptance/gate/loopback.mjs --target kn-edge:8080"
 first_line() { grep -nF -- "$1" <<<"$LOG" | head -n 1 | cut -d: -f1; }
-fixtures_first() { (($(first_line kn/gate/fixtures.sh) < $(first_line "playwright test"))); }
+fixtures_first() { (($(first_line acceptance/gate/fixtures.sh) < $(first_line "playwright test"))); }
 check "the fixtures run before the first suite" fixtures_first
 check "the verdict and the secret scan run" bash -c 'grep -q "verdict.mjs verdict --run-dir /out" <<<"$0" && grep -q "scan-secrets.sh /out" <<<"$0"' "$LOG"
 json_ok() { jq -e "$2" "$1" >/dev/null; }
 check "meta.json names the run" json_ok "$T/out/split/run-1/meta.json" '.topology == "split" and .run == 1 and (.workflow.runId | startswith("local-"))'
+knDev="$(git -C "$ROOT" rev-parse HEAD)"
+check "  and its tests are this kn-dev commit's alone" json_ok "$T/out/split/run-1/meta.json" ".commits == {knDev: \"$knDev\"}"
 pinned_core="$(sed -n 's/.*kn-core@\(sha256:[0-9a-f]*\).*/\1/p' "$ROOT/distribution.yaml")"
 check "images.json has the container's pinned digest" json_ok "$T/out/split/run-1/images.json" ".[0].digest == \"$pinned_core\""
 
@@ -222,20 +200,11 @@ check "a secret in the output fails the run (R24)" code_is 1
 check "  and the file holding it is dropped before the copy" has "rm -f -- /out/kn-api/run.log"
 
 gate preflight
-check "preflight passes on a green contract check" code_is 0
+check "preflight passes" code_is 0
 check "  checks distribution.yaml" has "stub: distribution.py check"
-check "  reads the commit's contract.yml runs (Actions API, R9)" has "/repos/kelta-io/kn-acceptance/actions/workflows/contract.yml/runs?head_sha=$commit&per_page=100"
-check "  then the newest run's latest jobs" has "/repos/kelta-io/kn-acceptance/actions/runs/2/jobs?filter=latest"
-check "  never the Checks API" lacks "check-runs"
-check "  the token never reaches curl's command line" lacks "stub-token-value"
-
-STUB_CONTRACT=failure gate preflight
-check "preflight refuses a commit whose newest contract run failed (R9)" code_is 1
-check "  and says so" grep -q "the contract check is 'completed failure'" "$T/stderr"
-
-STUB_ENV="STUB_NO_RUNS=1" gate preflight
-check "preflight refuses a commit with no contract run (R9)" code_is 1
-check "  and says so" grep -q "the contract check is 'missing none'" "$T/stderr"
+check "  runs the gate tooling's tests" has "npm test --silent"
+check "  and validates the gate list" has "node verdict.mjs validate"
+check "  and reads no other repository" lacks "curl "
 
 # gate.yml (D7): a rerun's report job reads every attempt's runs. Without a token,
 # download-artifact lists only the current attempt's artifacts (actions/upload-artifact#526);

@@ -18,5 +18,4 @@ infrastructure:              # third-party images of the stacks
   nats:     nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
   postgres: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
 gate:                        # what the gate runs the platform with
-  kn-acceptance: { repo: kelta-io/kn-acceptance, commit: 80171bb69861b099dc72500233a577bc961c3d82 }
-  playwright:    mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+  playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f

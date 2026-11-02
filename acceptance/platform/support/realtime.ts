@@ -1,0 +1,191 @@
+/**
+ * P2.02 — the realtime socket for the specs in ../tests/realtime.spec.ts
+ * (spec: kn-dev/specs/p2/02-realtime.md). Not a test file.
+ *
+ * Status (2026-11-02): written with the spec; not yet run. Every case skips until slice p2/02
+ * is built (`forSlice('p2/02')` on its describe, ./slices.ts).
+ *
+ * Kelta Next only. The socket is `<edge origin>/ws/realtime?token=<access token>` (spec R1):
+ * the origin is API_BASE_URL's, without the slug. Messages are JSON text frames (kn-protocol
+ * `asyncapi/realtime.v1.yaml`).
+ *
+ * Environment (besides support/events.ts and support/settings.ts):
+ *   SOCKET_REVOCABLE_TOKEN  optional. An access token of a tenant A user from a sign-in of its
+ *                           own with a public client, used by nothing else: the revocation case
+ *                           revokes its grant (as kn/edge's REVOCABLE_TOKEN).
+ *   SHORT_LIVED_TOKEN       optional. An access token of a tenant A user that expires between
+ *                           30 s and 240 s after the case starts: the expiry case waits for it.
+ *   REVOCATION_BOUND_MS     optional. How long a revocation may take to reach a socket (default
+ *                           1500: spec p1/09b's 1 s plus a margin, as in kn/edge).
+ */
+function optional(name: string): string | null {
+  const value = process.env[name];
+  return value === undefined || value.trim() === '' ? null : value.trim();
+}
+
+export const SOCKET_REVOCABLE_TOKEN = optional('SOCKET_REVOCABLE_TOKEN');
+export const SHORT_LIVED_TOKEN = optional('SHORT_LIVED_TOKEN');
+export const REVOCATION_BOUND_MS = Number(optional('REVOCATION_BOUND_MS') ?? '1500');
+
+export const WAITS = {
+  revocable: 'needs SOCKET_REVOCABLE_TOKEN: a tenant A access token from its own sign-in with a public client',
+  shortLived: 'needs SHORT_LIVED_TOKEN: a tenant A access token that expires 30 s to 240 s from now',
+} as const;
+
+// ---------------------------------------------------------------------------------------------
+// The socket
+// ---------------------------------------------------------------------------------------------
+
+export type Message = Record<string, unknown>;
+
+/** The socket URL on the edge origin of `apiBase` ("<edge>/<slug>"): ws:// or wss:// as its scheme. */
+export function socketUrl(apiBase: string, token: string): string {
+  const origin = new URL(apiBase).origin.replace(/^http/, 'ws');
+  return `${origin}/ws/realtime?token=${encodeURIComponent(token)}`;
+}
+
+export class Socket {
+  private readonly messages: Message[] = [];
+  private readonly waiters: (() => void)[] = [];
+  /** Resolves with the close code and reason once the socket closed. */
+  readonly closed: Promise<{ code: number; reason: string }>;
+
+  private constructor(private readonly socket: WebSocket) {
+    socket.binaryType = 'arraybuffer';
+    socket.addEventListener('message', (event) => {
+      const text = typeof event.data === 'string' ? event.data : Buffer.from(event.data as ArrayBuffer).toString('utf8');
+      try {
+        const parsed: unknown = JSON.parse(text);
+        this.messages.push(typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Message) : { value: parsed });
+      } catch {
+        this.messages.push({ raw: text });
+      }
+      this.wake();
+    });
+    this.closed = new Promise((resolve) =>
+      socket.addEventListener('close', (event) => {
+        resolve({ code: event.code, reason: event.reason });
+        this.wake();
+      }),
+    );
+  }
+
+  private wake(): void {
+    for (const wake of this.waiters.splice(0)) {
+      wake();
+    }
+  }
+
+  /** Opens a socket with `token`; rejects when the handshake is refused or it closes first. */
+  static async open(apiBase: string, token: string): Promise<Socket> {
+    const socket = new WebSocket(socketUrl(apiBase, token));
+    const client = new Socket(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener('open', () => resolve(), { once: true });
+      void client.closed.then(({ code }) => reject(new Error(`socket closed before open: ${code}`)));
+    });
+    return client;
+  }
+
+  /** Opens a socket and subscribes it to each collection, waiting for every `subscribed`. */
+  static async subscribed(apiBase: string, token: string, ...collections: string[]): Promise<Socket> {
+    const socket = await Socket.open(apiBase, token);
+    for (const collection of collections) {
+      await socket.subscribe(collection);
+    }
+    return socket;
+  }
+
+  get readyState(): number {
+    return this.socket.readyState;
+  }
+
+  send(message: Message): void {
+    this.socket.send(JSON.stringify(message));
+  }
+
+  /** Sends a frame as given: a text frame for a string, a binary frame for bytes. */
+  sendRaw(data: string | Uint8Array): void {
+    this.socket.send(data);
+  }
+
+  /** Subscribes to `collection` and waits for its `subscribed` reply. */
+  async subscribe(collection: string): Promise<void> {
+    this.send({ action: 'subscribe', collection });
+    await this.next(`subscribed ${collection}`, (m) => m.action === 'subscribed' && m.collection === collection);
+  }
+
+  /** Unsubscribes from `collection` and waits for its `unsubscribed` reply. */
+  async unsubscribe(collection: string): Promise<void> {
+    this.send({ action: 'unsubscribe', collection });
+    await this.next(`unsubscribed ${collection}`, (m) => m.action === 'unsubscribed' && m.collection === collection);
+  }
+
+  /** The first reply to a subscribe of `collection`: `subscribed` or an error naming it. */
+  async subscribeReply(collection: string): Promise<Message> {
+    this.send({ action: 'subscribe', collection });
+    return this.next(
+      `reply to subscribe ${collection}`,
+      (m) => (m.action === 'subscribed' || m.action === 'error') && m.collection === collection,
+    );
+  }
+
+  /** The messages received so far that `match` accepts, left on the queue. */
+  received(match: (message: Message) => boolean): Message[] {
+    return this.messages.filter(match);
+  }
+
+  /**
+   * The first message (received so far or later) that `match` accepts; it is taken off the
+   * queue. Rejects after `timeoutMs` with the messages seen, or when the socket closes first.
+   */
+  async next(what: string, match: (message: Message) => boolean, timeoutMs = 20_000): Promise<Message> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const index = this.messages.findIndex(match);
+      if (index >= 0) {
+        return this.messages.splice(index, 1)[0];
+      }
+      if (this.socket.readyState === WebSocket.CLOSED) {
+        const { code, reason } = await this.closed;
+        throw new Error(`${what}: the socket closed (${code} ${reason}); seen ${JSON.stringify(this.messages)}`);
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        throw new Error(`${what}: not within ${timeoutMs} ms; seen ${JSON.stringify(this.messages)}`);
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, left);
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+
+  /** The close code, or a rejection after `timeoutMs` when the socket stays open. */
+  async closeCode(what: string, timeoutMs = 20_000): Promise<number> {
+    return Promise.race([
+      this.closed.then(({ code }) => code),
+      new Promise<number>((_, reject) => setTimeout(() => reject(new Error(`${what}: still open after ${timeoutMs} ms`)), timeoutMs)),
+    ]);
+  }
+
+  close(): void {
+    if (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING) {
+      this.socket.close(1000);
+    }
+  }
+}
+
+/** A `record.changed` event of `recordId`. */
+export function changeOf(recordId: string, changeType?: string): (m: Message) => boolean {
+  return (m) => m.event === 'record.changed' && m.recordId === recordId && (changeType === undefined || m.changeType === changeType);
+}
+
+/** Decodes a JWT's claims without verifying it (the case only reads `exp` or `iss`). */
+export function claimsOf(token: string): Record<string, unknown> {
+  const part = token.split('.')[1] ?? '';
+  return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
+}

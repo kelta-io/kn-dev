@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kelta-io/kn-dev/acceptance/gate/schema/gate-result.schema.json",
+  "title": "Gate result (gate.json)",
+  "description": "A phase gate's result (kn-dev spec p1/12, 'Results', R20). Written by `verdict.mjs merge` from the run verdicts (`#/$defs/run`, each run's verdict.json); read by kn-dev's inventory/gen/parity.py. A gate passes when every topology passed (two consecutive passing runs in one job) on one distribution.yaml hash and one kn-acceptance commit, and no exclusion of those runs waits for approval. A case tagged for a later phase's slice is out by rule (`later`), not by an exclusion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "phase", "passed", "reasons", "generatedAt", "distribution", "commits", "topologies", "runs"],
+  "properties": {
+    "schema": { "const": 1 },
+    "kind": { "const": "gate" },
+    "phase": { "type": "integer", "minimum": 1 },
+    "passed": { "type": "boolean" },
+    "reasons": {
+      "description": "Why the gate did not pass; empty when it passed.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "distribution": {
+      "description": "The distribution the gate passed on, or the newest one it ran when it did not pass.",
+      "anyOf": [{ "$ref": "#/$defs/distribution" }, { "type": "null" }]
+    },
+    "commits": {
+      "description": "The commits of the passing pair (or of the newest run).",
+      "anyOf": [{ "$ref": "#/$defs/commits" }, { "type": "null" }]
+    },
+    "topologies": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/topology" },
+      "additionalProperties": { "$ref": "#/$defs/topologyResult" }
+    },
+    "runs": {
+      "description": "Every run verdict the merge read (from this attempt's jobs and earlier gate.json files), deduplicated by topology, workflow run, attempt and run number.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/run" }
+    }
+  },
+  "$defs": {
+    "topology": { "enum": ["all-in-one", "split"] },
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "distribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "sha256"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256", "description": "sha256 of distribution.yaml's bytes." }
+      }
+    },
+    "commits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["knDev"],
+      "properties": {
+        "knDev": { "$ref": "#/$defs/sha" },
+        "knAcceptance": { "$ref": "#/$defs/sha", "description": "Only in runs recorded before the suites moved to kn-dev acceptance/ (the Phase 1 gate): the kn-acceptance commit the suites came from." }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "attempt"],
+      "properties": {
+        "runId": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$", "description": "GitHub's run id, or 'local-<…>' for a run off CI." },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "url": { "type": "string" }
+      }
+    },
+    "image": {
+      "description": "One running container's image, read with docker inspect after `up` (spec R12).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["container", "service", "image", "digest"],
+      "properties": {
+        "container": { "type": "string", "minLength": 1 },
+        "service": { "type": "string", "minLength": 1 },
+        "image": { "type": "string", "minLength": 1, "description": "The reference the container was created from (name@sha256:…)." },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    },
+    "meta": {
+      "description": "What gate.sh writes to <run dir>/meta.json before the run's first step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topology", "run", "distribution", "commits", "workflow", "startedAt"],
+      "properties": {
+        "topology": { "$ref": "#/$defs/topology" },
+        "run": { "type": "integer", "minimum": 1 },
+        "distribution": { "$ref": "#/$defs/distribution" },
+        "commits": { "$ref": "#/$defs/commits" },
+        "workflow": { "$ref": "#/$defs/workflow" },
+        "startedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "outcome": {
+      "description": "passed: ran once and passed. skipped: test.skip or test.fixme, at list time or at run time. expected-failure: test.fail. flaky / retried: more than one attempt. not-run: listed, no attempt (a failed setup, a stop). missing: resolved but absent from the results. unresolved: in the results but not resolved before the run. A probe case is passed, failed or skipped from its line.",
+      "enum": ["passed", "failed", "timedOut", "interrupted", "skipped", "expected-failure", "flaky", "retried", "not-run", "missing", "unresolved"]
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suite", "id", "file", "title", "gate", "outcome"],
+      "properties": {
+        "suite": { "type": "string" },
+        "id": { "type": "string", "description": "'<dir>/<file> › <title path>', as the inventory's kn-dev: test ids (kn-acc: before the move); ' [<project>]' is appended only when two projects run one test." },
+        "file": { "type": "string", "description": "Relative to the kn-dev root (the kn-acceptance root in the Phase 1 record)." },
+        "title": { "type": "string", "description": "The title path below the file, joined with ' › '." },
+        "project": { "type": "string" },
+        "gate": { "type": "boolean", "description": "false for a later-phase or an excluded case: its outcome does not count." },
+        "later": { "$ref": "#/$defs/later" },
+        "excluded": { "type": "string", "description": "The exclusion's reason." },
+        "outcome": { "$ref": "#/$defs/outcome" },
+        "detail": { "type": "string", "description": "The skip reason, the first error line or the probe line's detail. Never a secret: the suites print none." }
+      }
+    },
+    "later": {
+      "description": "A case tagged for a later phase's slice (@p<phase>-<nn>, the suites' forSlice): out of this gate by rule, with no exclusion (acceptance/gate/README.md → Later-phase cases). `phase` is the latest phase among its slice tags, `slices` its tags of that phase, without '@'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phase", "slices"],
+      "properties": {
+        "phase": { "type": "integer", "minimum": 2 },
+        "slices": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^p[1-9][0-9]*-[0-9]{2}[a-z]?$" } }
+      }
+    },
+    "suiteResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "dir", "kind", "gate", "passed", "excluded"],
+      "properties": {
+        "id": { "type": "string" },
+        "dir": { "type": "string" },
+        "kind": { "enum": ["playwright", "probes"] },
+        "gate": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "excluded": { "type": "integer", "minimum": 0 },
+        "later": { "type": "integer", "minimum": 0, "description": "Later-phase cases; absent in verdicts written before the rule (2026-11-02)." }
+      }
+    },
+    "exclusionUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case", "why", "status", "matched"],
+      "properties": {
+        "case": { "type": "string" },
+        "why": { "type": "string" },
+        "topologies": { "type": "array", "items": { "$ref": "#/$defs/topology" } },
+        "status": { "enum": ["accepted", "proposed"] },
+        "matched": { "type": "integer", "minimum": 0, "description": "Cases of this run it excluded." }
+      }
+    },
+    "run": {
+      "description": "One run's verdict (<run dir>/verdict.json, written by `verdict.mjs verdict`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "kind", "phase", "topology", "run", "passed", "problems", "distribution", "commits", "workflow", "startedAt", "finishedAt", "images", "list", "counts", "suites", "exclusions", "cases"],
+      "properties": {
+        "schema": { "const": 1 },
+        "kind": { "const": "run" },
+        "phase": { "type": "integer", "minimum": 1 },
+        "topology": { "$ref": "#/$defs/topology" },
+        "run": { "type": "integer", "minimum": 1 },
+        "passed": { "type": "boolean" },
+        "problems": {
+          "description": "Run-level failures besides failed cases: a count other than the list's, retries allowed, a missing results file.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "distribution": { "$ref": "#/$defs/distribution" },
+        "commits": { "$ref": "#/$defs/commits" },
+        "workflow": { "$ref": "#/$defs/workflow" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "finishedAt": { "type": "string", "format": "date-time" },
+        "images": { "type": "array", "items": { "$ref": "#/$defs/image" } },
+        "list": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": { "type": "string" },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["gate", "passed", "failed", "excluded"],
+          "properties": {
+            "gate": { "type": "integer", "minimum": 0 },
+            "passed": { "type": "integer", "minimum": 0 },
+            "failed": { "type": "integer", "minimum": 0 },
+            "excluded": { "type": "integer", "minimum": 0, "description": "Cases the list's exclusions took." },
+            "later": { "type": "integer", "minimum": 0, "description": "Later-phase cases, out by rule; absent in verdicts written before the rule (2026-11-02)." }
+          }
+        },
+        "suites": { "type": "array", "items": { "$ref": "#/$defs/suiteResult" } },
+        "exclusions": { "type": "array", "items": { "$ref": "#/$defs/exclusionUse" } },
+        "cases": { "type": "array", "items": { "$ref": "#/$defs/case" } }
+      }
+    },
+    "topologyResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "runs"],
+      "properties": {
+        "passed": { "type": "boolean" },
+        "runs": {
+          "description": "The runs this result rests on: the passing pair, or the newest job's runs.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["runId", "attempt", "run", "passed"],
+            "properties": {
+              "runId": { "type": "string" },
+              "attempt": { "type": "integer" },
+              "run": { "type": "integer" },
+              "passed": { "type": "boolean" }
+            }
+          }
+        },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

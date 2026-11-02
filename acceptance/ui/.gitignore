@@ -1,0 +1,7 @@
+# Dependencies and run output.
+node_modules/
+test-results/
+playwright-report/
+.out/
+# The signed-in browser state of kn-ui-setup: access and ID tokens, and the refresh cookie.
+.auth/

@@ -16,7 +16,7 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 3. **Build from the spec, the contracts and the tests.** Open the reference code only to answer
    a question the spec leaves open; then fix the spec in the same PR.
 4. **Test.** Every rule in the spec's test map has a passing test: black-box rules in
-   `kn-acceptance`, internal rules as unit tests in the repo.
+   kn-dev `acceptance/`, internal rules as unit tests in the repo.
 5. **Update docs in the same PR**: the repo's `CLAUDE.md` / `.claude/docs/`, the spec's status
    line, the inventory rows the slice turns green.
 6. **Verify** with the repo's `/verify` until fully green.
@@ -414,7 +414,7 @@ in the agent).
   `scripts/stack-origin.sh` adds the stack's origin to both through core's settings API, signed in
   as the platform admin with the CLI client: run it once per stack after the admin has a password
   it may keep (`NEW_PASSWORD` changes the dev password at that first sign-in; on the test stack,
-  after kn-acceptance's `identity-first-access.sh`). A rerun changes nothing.
+  after `acceptance/platform/identity-first-access.sh`). A rerun changes nothing.
 - Dev values only (passwords, encryption key, internal token, identity's RSA signing key
   `JWK_SET` and `KN_IDENTITY_HASH_KEY`, the edge's P-256 signing key
   `compose/kn/edge-assertion-signing-key.test-only.pem`, mounted as the compose secret
@@ -422,14 +422,14 @@ in the agent).
   `KN_ASSERTION_PUBLIC_KEYS`: `kn serve` derives it, so core and identity trust the edge alone.
   `compose.yaml` never sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; only the test stack's override
   does. Ports bind to 127.0.0.1 and move with `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and
-  `KN_DEV_NATS_PORT`. These are compose variables, never read by a kn binary. kn-acceptance's
-  `kn/platform/` suite reads the streams through the published NATS port. Later slices add their
+  `KN_DEV_NATS_PORT`. These are compose variables, never read by a kn binary. The
+  `acceptance/platform/` suite reads the streams through the published NATS port. Later slices add their
   services here.
 
 ## Test stack (`compose.test.yaml`)
 
 `GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
-runs the dev stack as kn-acceptance's `kn/` suites need it: the real edge in `kn serve` (spec
+runs the dev stack as the `acceptance/` suites need it: the real edge in `kn serve` (spec
 p1/10; the test edge of spec p1/09a §6 is retired).
 
 - Clients use the dev stack's one port, `KN_DEV_HTTP_PORT` (default 8080): shell
@@ -442,14 +442,14 @@ p1/10; the test edge of spec p1/09a §6 is retired).
 - **First access by claim link** (spec p1/09b Q9, X10): a bootstrap password must be changed at
   the first sign-in, so the suites cannot use one. The override runs `kn bootstrap
   --claim-link-out /tmp/kn-claim-link` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty: the admin
-  gets a link, never a password. kn-acceptance's `kn/platform/identity-first-access.sh` copies
+  gets a link, never a password. `acceptance/platform/identity-first-access.sh` copies
   the link out of the exited `kn-bootstrap` container (`docker compose … cp
   kn-bootstrap:/tmp/kn-claim-link -`), redeems it with `OIDC_PASSWORD` and prints `OIDC_ISSUER`
   and `OIDC_USERNAME`; with `TENANT_SLUG` it bootstraps a second tenant whose admin is not the
   platform admin. Run it once after `up`: an `up` before the link is redeemed fails at
   `kn-bootstrap` (the file exists) until `down`.
-- **The suites' refresh client** (spec p1/09b): kn-acceptance's
-  `kn/platform/identity-refresh-client.sh` signs the stack admin in and adds a body-refresh copy
+- **The suites' refresh client** (spec p1/09b):
+  `acceptance/platform/identity-refresh-client.sh` signs the stack admin in and adds a body-refresh copy
   of the SPA client to `identity.clients` through core's settings API, then prints
   `OIDC_REFRESH_CLIENT_ID` and `OIDC_REFRESH_REDIRECT_URI`. No stack file seeds a test client.
 - **The shell's origin** (spec p1/11 X4): after first access, `ADMIN_PASSWORD=<the admin's new
@@ -495,8 +495,8 @@ Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
   core and identity; identity's `JWK_SET` and `KN_IDENTITY_HASH_KEY` (also in `kn-bootstrap`, for
   `kn identity-client-secret`) and `KELTA_ENCRYPTION_KEY` are the dev stack's.
 - **`compose.split.test.yaml`**: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, and
-  first access by claim link on `kn-bootstrap`, as `compose.test.yaml` does. kn-acceptance's
-  scripts take the split service names (`kn-core`, `kn-identity`, `kn-edge`, `kn-core-migrate`,
+  first access by claim link on `kn-bootstrap`, as `compose.test.yaml` does. The
+  `acceptance/platform/` scripts take the split service names (`kn-core`, `kn-identity`, `kn-edge`, `kn-core-migrate`,
   `kn-bootstrap`, `nats`).
 - `kn/tests/compose.rs` checks the public half matches the PEM, the shared token and dev values,
   the origins, that only the edge is published, and that the stack names only
@@ -513,7 +513,7 @@ compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --
   secrets and runs `kn` ×2 (each replica its own edge, core and identity).
 - Both publish **no host port** (`ports: !reset []`): gate stacks and developers' stacks on one
   Docker daemon never collide. The runner container joins the stack's network and forwards its
-  own `127.0.0.1:8080` to the edge (kn-acceptance `kn/gate/loopback.mjs`).
+  own `127.0.0.1:8080` to the edge (`acceptance/gate/loopback.mjs`).
 - Both hand the role init script and the edge's key over **by content**
   (`configs`/`secrets` from the variables `KN_GATE_POSTGRES_INIT` and `KN_GATE_EDGE_SIGNING_KEY`):
   on `kn-runner` the Docker daemon is the node's and cannot see the runner's checkout, so a bind
@@ -523,18 +523,19 @@ compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --
 
 ## Gate runner (`scripts/gate.sh`, `gate.yml`)
 
-The Phase 1 gate (spec p1/12): kn-acceptance's gate list (`kn/gate/p1.yaml`) against
-`distribution.yaml`'s platform, both topologies, twice in a row each.
+The Phase 1 gate (spec p1/12): the gate list `acceptance/gate/p1.yaml` against
+`distribution.yaml`'s platform, both topologies, twice in a row each. The suites are this
+checkout's `acceptance/` (below): a gate runs the tests of the kn-dev commit it runs from.
 
 ```bash
-scripts/gate.sh preflight            # distribution.py check; the pinned kn-acceptance commit's contract check is green
-scripts/gate.sh prepare              # pull every pinned image; build the runner image (kn-acceptance kn/gate/Dockerfile)
+scripts/gate.sh preflight            # distribution.py check; the gate tooling's tests; verdict.mjs validate
+scripts/gate.sh prepare              # pull every pinned image; build the runner image (acceptance/gate/Dockerfile)
 scripts/gate.sh run <topology> <n>   # one run, from fresh volumes
 scripts/gate.sh pair <topology>      # prepare, run 1, run 2; a failed run ends it
 scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
 ```
 
-- **A run** (`out/<topology>/run-<n>/`, kn-acceptance `kn/gate/README.md` → The run directory):
+- **A run** (`out/<topology>/run-<n>/`, `acceptance/gate/README.md` → The run directory):
   remove the project's leftover stack (`kn-gate-<topology>`), `meta.json`, `up --no-build
   --wait` of the gate stack, the running digests against the pins (`images.json`; a mismatch
   fails before the fixtures), then one runner container on the stack's network: the stack files
@@ -548,8 +549,8 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   the HTML report and traces are compressed, so the secret scan could not see a token in them.
 - **Locally**: `KN_GATE_LOCAL_IMAGES=1` keeps the `KN_*_IMAGE` you set (images built locally,
   since no local token reads GHCR), skips the pull and the digest comparison and records each
-  image's local id; `KN_GATE_PROJECT_PREFIX`, `KN_GATE_OUT`, `KN_GATE_ACCEPTANCE_DIR` (a checkout
-  at the pinned commit) and `KN_GATE_DISTRIBUTION` move the rest. Such a run is evidence, never a
+  image's local id; `KN_GATE_PROJECT_PREFIX`, `KN_GATE_OUT` and `KN_GATE_DISTRIBUTION` move the
+  rest. Such a run is evidence, never a
   gate pass. Its run id is `local-<time>`; `pair` gives both runs one (`KN_GATE_LOCAL_RUN_ID`), so
   `merge` reads them as one job. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
@@ -558,17 +559,16 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
   token, `actions: read`, lists every attempt's artifacts; without a token only the current
   attempt's), and uploads `p1-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
-  Secrets: `KN_DEPLOY_KEYS`, `KN_GATE_DEPLOY_KEYS`, and `KN_GATE_GH_TOKEN` (a fine-grained token
-  with Actions: read on kn-acceptance: the preflight reads kn-acceptance's workflow runs, the
-  pinned commit's newest `contract.yml` run and its `contract` job; the job token cannot read
-  another repository, and fine-grained tokens have no Checks permission).
+  Secrets: `KN_DEPLOY_KEYS` and `KN_GATE_DEPLOY_KEYS` (for `distribution.py check`); `report`
+  needs none.
 - `scripts/gate_test.sh` runs gate.sh against stubs of `docker`, `timeout` and `curl` (the
   `distribution` workflow runs it, also on a `gate.yml` change): `--retries=0`, `KN_SLICES`
   refused, every command timed, no `playwright install`, leftover removal and teardown, the digest
-  check, the secret scan, the preflight's contract job (Actions API), and `gate.yml`'s report
-  reading every attempt's artifacts.
+  check, the secret scan, the preflight's tooling tests (no other repository read), and
+  `gate.yml`'s report reading every attempt's artifacts.
 - **The parity report** (`inventory/gen/parity.py`, `inventory/README.md` → Parity report): the
-  Exit commits the merged `gate.json` as `reports/p1-gate.json` and the generated
+  Exit commits the merged `gate.json` as `reports/p1-gate.json` (with the row mapping it was
+  judged by, frozen as `reports/p1-acceptance-tests.json` and `p1-acceptance-meta.json`) and the generated
   `reports/p1-parity.md` (one state per topology for each Phase 1 row; `deferred:` notes; the
   client-visible §3 changes). The `parity` workflow regenerates it and fails on a hand edit, on
   a gate that did not pass, or on a red or untested row.
@@ -578,21 +578,22 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
 `distribution.yaml` is one releasable platform (spec p1/12, ROADMAP → Repos): every service by
 tag, commit and image digest (`kn` by commit: kn-dev's `kn/` at a `main` commit with a
 `ghcr.io/kelta-io/kn:<commit>` image), the kelta-io libraries they build with (discovered, never
-listed by hand), the stacks' third-party images, and the gate's inputs (the kn-acceptance commit,
-the Playwright image). Schema: `schemas/distribution.schema.json`. Only the tool writes it:
+listed by hand), the stacks' third-party images, and the gate's Playwright image (`gate:
+{playwright}`: the suites are the kn-dev commit's own `acceptance/`, nothing to pin). Schema: `schemas/distribution.schema.json`. Only the tool writes it:
 
 - `python3 scripts/distribution.py pin` (Python 3.12, PyYAML, jsonschema). Service tags come from
   `kn/Cargo.toml` at the `kn` commit, the shell's from `compose.yaml`'s build context;
-  `--set kn-core=v0.19.4`, `--set kn=<commit>` or `--set kn-acceptance=<commit>` override one. It
+  `--set kn-core=v0.19.4` or `--set kn=<commit>` override one. It
   peels each tag (`<tag>^{}`: the repos mix annotated and lightweight tags), resolves each
   `<image>:<commit>` on GHCR, takes `kn` as the newest `main` commit that has an image, and fails
   when two manifests pin different tags of one library or a service links another tag of a
   service (kn-identity links kn-core). A pin is a kn-dev PR.
 - `python3 scripts/distribution.py check` fails on any drift: schema, a tag's commit, an image's
   digest, `kn/Cargo.toml` or `kn/Cargo.lock` at the `kn` commit, library tags, the compose files'
-  infrastructure images or image variables, the Playwright version kn-acceptance installs. The
-  `distribution` workflow runs the tool's tests and `check` on every PR that touches the file,
-  `kn/Cargo.*`, a compose file or the tool.
+  infrastructure images or image variables, a `@playwright/test` in `acceptance/*/` other than
+  `gate.playwright`'s version. The `distribution` workflow runs the tool's tests and `check` on
+  every PR that touches the file, `kn/Cargo.*`, a compose file, an `acceptance/*/` manifest or
+  the tool.
 - `eval "$(python3 scripts/distribution.py env)"` exports `KN_IMAGE`, `KN_CORE_IMAGE`,
   `KN_IDENTITY_IMAGE`, `KN_EDGE_IMAGE`, `KN_SHELL_IMAGE` (`<NAME>_IMAGE`, one per service); the
   split and gate stacks read platform images only from these. `distribution.py get <dotted.key>`
@@ -602,10 +603,30 @@ the Playwright image). Schema: `schemas/distribution.schema.json`. Only the tool
   `read:packages` gets a 403, and the tool then reads the digest from the log of the Image job
   that pushed `:<commit>` (`gh api`) and says so.
 - CI's git access: `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity, kn-edge) plus
-  `KN_GATE_DEPLOY_KEYS` (kn-shell, kn-sdk-web, kn-acceptance), one read-only deploy key per repo.
+  `KN_GATE_DEPLOY_KEYS` (kn-shell, kn-sdk-web), one read-only deploy key per repo.
   A new private repo in the platform needs its key in one of them.
 - After a release: bump `kn/Cargo.toml` (pin-only PR), let `kn.yml` publish `kn:<commit>` from
   `main`, then `pin` in a new PR.
+
+## Acceptance suites (`acceptance/`)
+
+The black-box tests of Kelta Next (spec `specs/ops/acceptance-in-kn-dev.md`): one folder per
+suite (`api`, `authz`, `edge`, `identity`, `metadata-contract`, `platform`, `ui`), each its own
+Playwright package (`package.json`, lockfile, `playwright.config.ts`, `README.md` with the env it
+reads and its `## Inventory rows` table), plus `gate/` (the gate list, fixtures, verdict and
+runner image; its `README.md` is the gate's manual). Every case runs on Kelta Next only; there is
+no `@contract` tag and no reference stack (Guiding rule 1). A case of a later phase's slice
+declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`.
+
+- A slice's black-box tests land in the slice's PR (or one right before it), with the suite
+  README's inventory table and the gate list's `cases:` count.
+- `python3 inventory/gen/extract_acceptance.py --sync-features` reads the README tables into
+  `inventory/sources/acceptance-tests.json` (ids `kn-dev:acceptance/<suite>/<test>`) and adds them
+  to the rows' `tests`. kn-acceptance's retired reference suites are frozen in
+  `inventory/sources/reference-tests.json` (`kn-acc:` ids).
+- The `acceptance` workflow (not required) runs the gate tooling's tests, `verdict.mjs validate`
+  and `tsc --noEmit` in every suite on each change under `acceptance/`. The suites themselves
+  run against a stack: locally on the test stack (above), or in the gate.
 
 ## Cross-repo discipline
 

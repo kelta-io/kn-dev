@@ -34,8 +34,8 @@ attribute of the collection, `uniqueConstraints`, reconciled by DDL; today's thr
 not ported. `@kn/blocks` gets a control and a display for each new type, and the `ui.map.*` client
 settings are seeded (spec 04 C18) for the geolocation display.
 
-It moves: `@contract` (the record cases of §6; **compat dropped (Craig 2026-11-02): revisit before build**), the Kelta Next suites `kn/api/` (field types,
-unique constraints), the lifted Phase 1 case `kn/platform/tests/settings-api.spec.ts › map
+It moves: `@contract` (the record cases of §6; **compat dropped (Craig 2026-11-02): revisit before build**), the Kelta Next suites `acceptance/api/` (field types,
+unique constraints), the lifted Phase 1 case `acceptance/platform/tests/settings-api.spec.ts › map
 settings are client settings`, and kn-sdk-web's unit suites.
 
 Production usage (read-only aggregates on 2026-11-02; active fields of tenant collections):
@@ -430,7 +430,7 @@ The kernel `collections` gains one attribute:
 `@contract` cases run on today's Kelta first and on Kelta Next from Phase 2 (**compat dropped (Craig 2026-11-02): revisit before build**); Kelta Next skips them
 below `KN_PHASE` 2 unless `KN_SLICES` lists `p2-05`. (2026-11-02) All 11 pass on today's Kelta,
 twice, on a reference stack at kelta `main-73425a2` (`make api-dev`); the kn-acceptance PR's
-`contract` check runs them on a fresh stack. Kelta Next suite cases skip until then the same way (`kn/api/support/field-types.ts`).
+`contract` check runs them on a fresh stack. Kelta Next suite cases skip until then the same way (`acceptance/api/support/field-types.ts`).
 
 | Rule | Test | Where |
 |---|---|---|
@@ -442,29 +442,29 @@ twice, on a reference stack at kelta `main-73425a2` (`make api-dev`); the kn-acc
 | R8 | `extended-field-types.spec.ts › GEOLOCATION round-trips its latitude and longitude`, `› a string for GEOLOCATION answers 400 type` | kn-acceptance `api/` `@contract` |
 | R6 | `extended-field-types.spec.ts › a duplicate EXTERNAL_ID answers 409 UNIQUE_VIOLATION at the field` | kn-acceptance `api/` `@contract` |
 | R10, R11 | `extended-field-types.spec.ts › a record repeating a composite unique key answers 409 with one entry per field`, `› nulls never conflict under a composite unique key` (fixture: today's endpoint on the reference, `uniqueConstraints` on Kelta Next) | kn-acceptance `api/` `@contract` |
-| §1 entries, Q1 | `field-types.spec.ts › the catalog serves the new entries with their storage, companions and type rules` (and no `ENCRYPTED` or `VECTOR`); `core_catalogs::field_types::tests::phase_2_entries_build_a_catalog` | kn-acceptance `kn/api/`; kn-core unit |
-| R9 | `field-types.spec.ts › the lowercase names create fields of the new keys` | kn-acceptance `kn/api/` |
-| R9 | `fields.spec.ts › a Phase 2 type is refused` (spec 07 R11): once p2/05 is built it refuses only `ENCRYPTED`, `encrypted` and an unknown key | kn-acceptance `kn/api/` (Phase 1 case, narrowed) |
-| R12, C11 | `unique-constraints.spec.ts › existing duplicates refuse a constraint and change nothing` | kn-acceptance `kn/api/` |
-| R13, C11 | `unique-constraints.spec.ts › an unknown field, a repeated field or a repeated set is refused with every pointer` | kn-acceptance `kn/api/` |
-| R14, D5 | `unique-constraints.spec.ts › a one-field constraint answers 409 without meta.fields` | kn-acceptance `kn/api/` |
-| R15 | `unique-constraints.spec.ts › a member without CUSTOMIZE_APPLICATION cannot change constraints` (skips without `MEMBER_TOKEN`) | kn-acceptance `kn/api/` |
-| R16, C10 | `unique-constraints.spec.ts › uniqueConstraints is an attribute of the collection, [] by default`, `› adding and removing a constraint changes what a record write accepts`; `core_metadata::it::unique_constraints_are_versioned_and_broadcast` | kn-acceptance `kn/api/`; kn-core integration |
+| §1 entries, Q1 | `field-types.spec.ts › the catalog serves the new entries with their storage, companions and type rules` (and no `ENCRYPTED` or `VECTOR`); `core_catalogs::field_types::tests::phase_2_entries_build_a_catalog` | `acceptance/api/`; kn-core unit |
+| R9 | `field-types.spec.ts › the lowercase names create fields of the new keys` | `acceptance/api/` |
+| R9 | `fields.spec.ts › a Phase 2 type is refused` (spec 07 R11): once p2/05 is built it refuses only `ENCRYPTED`, `encrypted` and an unknown key | `acceptance/api/` (Phase 1 case, narrowed) |
+| R12, C11 | `unique-constraints.spec.ts › existing duplicates refuse a constraint and change nothing` | `acceptance/api/` |
+| R13, C11 | `unique-constraints.spec.ts › an unknown field, a repeated field or a repeated set is refused with every pointer` | `acceptance/api/` |
+| R14, D5 | `unique-constraints.spec.ts › a one-field constraint answers 409 without meta.fields` | `acceptance/api/` |
+| R15 | `unique-constraints.spec.ts › a member without CUSTOMIZE_APPLICATION cannot change constraints` (skips without `MEMBER_TOKEN`) | `acceptance/api/` |
+| R16, C10 | `unique-constraints.spec.ts › uniqueConstraints is an attribute of the collection, [] by default`, `› adding and removing a constraint changes what a record write accepts`; `core_metadata::it::unique_constraints_are_versioned_and_broadcast` | `acceptance/api/`; kn-core integration |
 | R17, C15 | `FieldControl.test.tsx › currency edits amount and code`, `› geolocation checks the ranges`, `› rich_text edits HTML`; `FieldValue.test.tsx › currency shows the code`, `› percent`, `› phone, email and url are links`, `› rich_text shows text, never HTML`, `› geolocation shows a map only with a token` | kn-sdk-web unit |
-| R18 | covered by spec 07 C9's `fields.spec.ts › name, type and reference target cannot change` | kn-acceptance `kn/api/` (Phase 1) |
-| C1, D1 | `field-types.spec.ts › type rules apply under the field's own rules`; `core_catalogs::field_types::tests::type_rules_are_not_overridden` | kn-acceptance `kn/api/`; kn-core unit |
-| C2 | `field-types.spec.ts › values that do not fit answer 400 type, never the database's error` | kn-acceptance `kn/api/` |
-| C3 | `field-types.spec.ts › the currency code is written when sent alone, on create and on PATCH` | kn-acceptance `kn/api/` |
-| C4 | `field-types.spec.ts › the currency code is three capital letters or empty` | kn-acceptance `kn/api/` |
-| C5 | `field-types.spec.ts › the currency code filters, sorts and travels with its field in sparse fieldsets` | kn-acceptance `kn/api/` |
-| C6 | `field-types.spec.ts › GEOLOCATION checks its range and members`, `› a GEOLOCATION record serves no longitude attribute` | kn-acceptance `kn/api/` |
-| C7 | `field-types.spec.ts › ARRAY filters use the JSON operators` | kn-acceptance `kn/api/` |
-| C8 | `field-types.spec.ts › a column that clashes with a companion column is refused`; `core_storage::it::companion_columns_follow_their_field` (add, drop, `force` count, reconcile `CREATE` and `FAILED`) | kn-acceptance `kn/api/`; kn-core integration |
-| C9 | `field-types.spec.ts › core entries are read-only`, `› a tenant field type works end to end`, `› a tenant key starts with CUSTOM_ and is not taken`, `› a tenant entry refuses aliases, relationships and server-only storage`, `› storage attributes of a tenant entry cannot change`, `› a field type in use cannot be deleted`, `› an inactive field type takes no new field`; `core_model::it::field_types_change_rebuilds_dependent_collections` (two registries, rule 3) | kn-acceptance `kn/api/`; kn-core integration |
-| C10, C12 | `unique-constraints.spec.ts › a field a constraint names cannot be deleted`, `› _define takes uniqueConstraints`, `› a system collection takes no unique constraint` | kn-acceptance `kn/api/` |
+| R18 | covered by spec 07 C9's `fields.spec.ts › name, type and reference target cannot change` | `acceptance/api/` (Phase 1) |
+| C1, D1 | `field-types.spec.ts › type rules apply under the field's own rules`; `core_catalogs::field_types::tests::type_rules_are_not_overridden` | `acceptance/api/`; kn-core unit |
+| C2 | `field-types.spec.ts › values that do not fit answer 400 type, never the database's error` | `acceptance/api/` |
+| C3 | `field-types.spec.ts › the currency code is written when sent alone, on create and on PATCH` | `acceptance/api/` |
+| C4 | `field-types.spec.ts › the currency code is three capital letters or empty` | `acceptance/api/` |
+| C5 | `field-types.spec.ts › the currency code filters, sorts and travels with its field in sparse fieldsets` | `acceptance/api/` |
+| C6 | `field-types.spec.ts › GEOLOCATION checks its range and members`, `› a GEOLOCATION record serves no longitude attribute` | `acceptance/api/` |
+| C7 | `field-types.spec.ts › ARRAY filters use the JSON operators` | `acceptance/api/` |
+| C8 | `field-types.spec.ts › a column that clashes with a companion column is refused`; `core_storage::it::companion_columns_follow_their_field` (add, drop, `force` count, reconcile `CREATE` and `FAILED`) | `acceptance/api/`; kn-core integration |
+| C9 | `field-types.spec.ts › core entries are read-only`, `› a tenant field type works end to end`, `› a tenant key starts with CUSTOM_ and is not taken`, `› a tenant entry refuses aliases, relationships and server-only storage`, `› storage attributes of a tenant entry cannot change`, `› a field type in use cannot be deleted`, `› an inactive field type takes no new field`; `core_model::it::field_types_change_rebuilds_dependent_collections` (two registries, rule 3) | `acceptance/api/`; kn-core integration |
+| C10, C12 | `unique-constraints.spec.ts › a field a constraint names cannot be deleted`, `› _define takes uniqueConstraints`, `› a system collection takes no unique constraint` | `acceptance/api/` |
 | C13, D6 | `kn_db::ddl::tests::unique_key_names_hash_the_columns`; `core_storage::it::unique_constraints_reconcile` (create missing, report orphaned) ; `core_query::it::unique_key_violation_maps_to_its_item` | kn-sdk-rust unit; kn-core integration |
 | C14, D13 | `core_catalogs::field_types::tests::every_entry_has_search` | kn-core unit |
-| C16 | `settings-api.spec.ts › map settings are client settings` (Phase 1 case, lifted at `KN_PHASE` 2) | kn-acceptance `kn/platform/` |
+| C16 | `settings-api.spec.ts › map settings are client settings` (Phase 1 case, lifted at `KN_PHASE` 2) | `acceptance/platform/` |
 | D9 | `core_catalogs::storage::tests::decimals_round_half_away_from_zero_and_refuse_overflow` (`proptest` against PostgreSQL's `numeric` cast) | kn-core integration |
 | D11 | `kn_edge_core::headers::tests::shell_profile_allows_the_map_images` | kn-edge unit |
 | D16 | `core_catalogs::field_types::tests::schema_rules_use_the_settings_subset` | kn-core unit |
@@ -499,6 +499,6 @@ schema changes: record events carry attributes generically.
   `core.metadata.extended-field-types` (its `planned:` note narrowed to this slice's entries) and
   `core.metadata.unique-constraints` turned green when §6's cases pass; spec 04's C18 row points
   here.
-- kn-acceptance (with the tests): `kn/api/README.md` (the two suites, `KN_SLICES=p2-05`),
-  `api/README.md` (the `@contract` table); `kn/api/tests/fields.spec.ts › a Phase 2 type is refused`
+- kn-dev `acceptance/` (with the tests): `acceptance/api/README.md` (the two suites, `KN_SLICES=p2-05`),
+  `api/README.md` (the `@contract` table); `acceptance/api/tests/fields.spec.ts › a Phase 2 type is refused`
   narrowed once p2/05 is built.

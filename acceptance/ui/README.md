@@ -1,0 +1,281 @@
+# acceptance/ui/ — Kelta Next's shell and catalog in a browser
+
+Playwright browser specs for slice p1/11 (kn-shell, kn-sdk-web). Spec:
+[`kn-dev/specs/p1/11-catalog-shell.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/11-catalog-shell.md)
+(reviewed 2026-11-01). UI routes, markup and test ids are not external contract (agent guide
+rule 2), so every case is a Kelta Next case (spec §6, Q5). The 35 Phase 1 gate cases are ports of
+kn-acceptance's reference suite `ui/` (today's Kelta), retired with Java compatibility, with the
+same titles and flows; "Differences from `ui/`" lists every change. The suite signs in
+through kn-identity's form, never through a direct-login API (spec Q17).
+
+**Status (2026-11-02): passed at the Phase 1 gate.** Every gate case of this folder passed twice in a
+row on both topologies (kn-dev `gate.yml` run 41391314036, kn-acceptance `80171bb`): 108 on
+all-in-one and 109 on split, the two setup steps included; [`../gate/p1.yaml`](../gate/p1.yaml)
+lists the excluded cases with their reasons. The dated notes below record the runs before the gate.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `support/ui.ts` | shared environment, slice gating, the sign-in driver, issuer helpers, the API helper, the data factory | — |
+| `support/slices.ts` | a later phase's slice gating for any spec: `forSlice('p2/02')` (the `@p2-02` tag and the skip until built), `sliceBuilt` (../gate/README.md → Later-phase cases) | — |
+| `support/pages.ts` | page objects | — |
+| `support/csp.ts` | CSP helpers: violations, directives, inline scripts and their hashes | — |
+| `support/setup-mfe.ts` | `setupMfeBuilt()` (`sliceBuilt('p2/09a')`, for the Phase 1 cases p2/09a changes), the request log, the JavaScript byte counter, the budget | — |
+| `tests/auth.setup.ts` | the `kn-ui-setup` project: sign-in through the form, saved state | Q17 |
+| `tests/auth/login.spec.ts` | gate 1–2 | R6, R7, C12 |
+| `tests/auth/logout.spec.ts` | gate 3 | R12, R15 |
+| `tests/auth/unauthorized.spec.ts` | gate 4–6 | R2, R4, C6, C24; p2/09a C3 (the member case, once p2/09a is built) |
+| `tests/auth/real-sign-in.spec.ts` | gate 7 | R5, R13 |
+| `tests/auth/workspaces.spec.ts` | gate 8–9 | R10, R14, R16 |
+| `tests/auth/bootstrap.spec.ts` | Kelta Next suite | R4, R8, R13, R29, C4, C5, C17, C21 |
+| `tests/auth/refresh.spec.ts` | Kelta Next suite (09b) | R10, R11, C23 |
+| `tests/admin/collections-crud.spec.ts` | gate 10–16 | R17, C8, C13 |
+| `tests/admin/collection-wizard.spec.ts` | gate 17–22 | R18, C9 |
+| `tests/admin/collection-fields.spec.ts` | gate 23–25 | R19 |
+| `tests/end-user/record-crud.spec.ts` | gate 26–30 | R21–R24, C10 |
+| `tests/end-user/record-list.spec.ts` | gate 31–35 | R20 |
+| `tests/end-user/home-nav.spec.ts` | inventory row suite | R28 |
+| `tests/end-user/realtime.spec.ts` | Kelta Next suite (spec p2/02; the two cases of `ui/tests/end-user/realtime-updates.spec.ts` ported with their titles) | p2/02 S1, S3, S4, C13 |
+| `tests/admin/profiles.spec.ts` | Kelta Next suite (spec p2/04; the jobs of `ui/tests/admin/security/profiles.spec.ts` and `profile-detail.spec.ts`, by role and accessible name). Tagged `@p2-04` (`forSlice('p2/04')`): skips until p2/04 is built, and the Phase 1 gate leaves it out by rule | p2/04 R13, R15, R16, C5, C6 |
+| `tests/end-user/api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`, `forSlice('p2/01')`: skips until p2/01 lands) | p2/01 R17, C14 |
+| `tests/admin/user-api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`: skips until p2/01 lands) | p2/01 R18, C14 |
+| `tests/shell/routes.spec.ts` | Kelta Next suite | R1–R3, C1, C19 |
+| `tests/shell/users.spec.ts` | inventory row suite (`core.identity-data.users`) | C19 |
+| `tests/shell/setup-hub.spec.ts` | inventory row suite | R26, C7 |
+| `tests/shell/resource-browser.spec.ts` | inventory row suite | R27 |
+| `tests/shell/security.spec.ts` | Kelta Next suite | C2, C3, C16, C25; p2/09a C4 (`script-src` and the inline import map, once p2/09a is built) |
+| `tests/shell/setup-mfe.spec.ts` | Kelta Next suite (spec p2/09a; every case skips until p2/09a is built) | p2/09a C1–C5, C7, D4, D5, D7, D9, R1, R4, R6, R8, R9 |
+| `tests/shell/errors.spec.ts` | Kelta Next suite | R29, C18 |
+| `tests/shell/a11y.spec.ts` | Kelta Next suite | R32 |
+
+Rules covered elsewhere are not repeated here:
+
+- The router's ranking, targets, any-of permissions and the unknown-component placeholder (C1,
+  C6), PKCE, the callback's checks (`state`, the `iss` parameter, the transaction's slug, the
+  return path) and the ID-token checks (R8, R9), the error-code messages (R7), refresh under
+  the lock (R11), the loop guard's budget (R13, C5), the HTTP client's destination rule and
+  the issuer client, remembered workspaces and the slug check (R14, R16, C11), recent records
+  (R28), theme mode and CSSOM (R31, C14), messages and plurals (C15), the Trusted Types policy
+  (C25) and the chunk reload (C16): kn-shell and kn-sdk-web unit tests (spec §6).
+- Block behavior (sorting, search, pagination, form validation and pointers, inline edit, the
+  conflict prompt, the second confirmation, empty values, dialog roles, the record `id` as the
+  display value) and axe, visual and CSP checks of every story: kn-sdk-web component tests.
+- The seed's checks (C1, C24) and the renderer keys (X6): kn-core unit tests, one per check.
+- The `shell` profile's values as data, the `{issuerOrigin}` placeholder and the optional
+  `kn-shell` upstream: spec 10's kn-edge tests (X1, X15).
+- The refresh cookie's server side (set, read, cleared, the `Origin` check): spec 09b's own
+  suites (X16).
+
+## Inventory rows
+
+Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
+on main. Test paths are relative to `acceptance/ui/`; kn-dev's `extract_acceptance.py` reads this table
+as `kn-dev:acceptance/ui/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
+to the rows of its file. Slice p1/11's specs, by spec 11 §6; the setup step signs in through the
+form, so it is an entry too.
+
+| Test | Inventory rows |
+|---|---|
+| `tests/auth.setup.ts` | `shell.login-pages`, `identity.password-login` |
+| `tests/auth/login.spec.ts` | `shell.login-pages` |
+| `tests/auth/logout.spec.ts` | `shell.login-pages`, `identity.sessions-signout` |
+| `tests/auth/unauthorized.spec.ts` | `shell.login-pages`, `shell.routing` |
+| `tests/auth/real-sign-in.spec.ts` | `shell.login-pages`, `identity.password-login` |
+| `tests/auth/workspaces.spec.ts` | `shell.login-pages` |
+| `tests/auth/bootstrap.spec.ts` | `shell.login-pages`, `shell.routing` |
+| `tests/auth/refresh.spec.ts` | `shell.login-pages`, `identity.refresh-rotation` |
+| `tests/admin/collections-crud.spec.ts` | `shell.record-pages`, `core.metadata.collections` |
+| `tests/admin/collection-wizard.spec.ts` | `core.metadata.collection-wizard` |
+| `tests/admin/collection-fields.spec.ts` | `core.metadata.fields`, `core.metadata.field-types` |
+| `tests/end-user/record-crud.spec.ts` | `shell.record-pages`, `core.query.record-crud` |
+| `tests/end-user/record-list.spec.ts` | `shell.record-pages`, `core.query.list-query` |
+| `tests/end-user/home-nav.spec.ts` | `shell.end-user-shell` |
+| `tests/end-user/realtime.spec.ts` | `edge.realtime` |
+| `tests/admin/profiles.spec.ts` | `core.authz.profiles`, `core.authz.permission-catalog`, `core.metadata.collection-wizard` |
+| `tests/end-user/api-tokens.spec.ts` | `core.identity-data.pats` |
+| `tests/admin/user-api-tokens.spec.ts` | `core.identity-data.pats` |
+| `tests/shell/routes.spec.ts` | `shell.routing` |
+| `tests/shell/users.spec.ts` | `core.identity-data.users` |
+| `tests/shell/setup-hub.spec.ts` | `shell.setup-hub` |
+| `tests/shell/resource-browser.spec.ts` | `shell.resource-browser` |
+| `tests/shell/security.spec.ts` | `shell.routing` |
+| `tests/shell/errors.spec.ts` | `shell.record-pages` |
+| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing` |
+
+`tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
+half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).
+
+## Projects
+
+- `kn-ui-setup` signs in through kn-identity's form once per run and saves the browser state
+  under `.auth/` (the admin, and the member user when set). `.auth/` is gitignored: it holds the
+  access and ID tokens and, from 09b, the HttpOnly refresh cookie.
+- `kn-ui` runs every spec on the admin's saved state. Specs that must start signed out (login,
+  logout, real sign-in, boot) set `storageState: SIGNED_OUT` themselves.
+
+## Environment
+
+Required, no defaults (agent guide rule 0): the origin, the slug and the accounts come from the
+environment. The full list is the header of `support/ui.ts`.
+
+| Variable | What | Needed by |
+|---|---|---|
+| `UI_BASE_URL` | the Kelta origin (the edge), no slug, no trailing slash | every case |
+| `UI_TENANT_SLUG` | the workspace the suite signs in to | every case |
+| `UI_USERNAME`, `UI_PASSWORD` | a System Administrator of that workspace, with a password and no second factor | every case |
+| `UI_MEMBER_USERNAME`, `UI_MEMBER_PASSWORD` | a user of the workspace with `API_ACCESS` but not `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_USERS`, `VIEW_ALL_DATA` or `MODIFY_ALL_DATA` | optional: access denied in place |
+| `UI_NO_API_USERNAME`, `UI_NO_API_PASSWORD` | a user of the workspace without `API_ACCESS` (spec 06's Minimum Access profile) | optional: the boot `403` case |
+| `API_TOKEN` | an admin access token for data setup (default: the one `kn-ui-setup` saved) | optional |
+| `UI_SECURE_ORIGINS` | `1` when `UI_BASE_URL` is plain http on a host other than localhost | optional |
+| `KN_PHASE`, `KN_SLICES` | what the stack has built; unset at the gate | "runs when … lands" |
+| `SETTLE_MS` | how long a change may take to reach every replica (default 2000) | optional |
+
+The admin account needs a password it may keep. From slice 09b a password set by `kn
+bootstrap` must be changed at the first sign-in, and the sign-in driver does not change it. On
+kn-dev's test stack, run [`../platform/identity-first-access.sh`](../platform/identity-first-access.sh)
+first (`OIDC_PASSWORD=<the suite's password>`) and use its `OIDC_USERNAME` as `UI_USERNAME` and
+the same password as `UI_PASSWORD`; its `OIDC_ISSUER`'s last segment is `UI_TENANT_SLUG`.
+
+## When each one runs
+
+- Every file calls `requireSlices(...)`: it skips unless the boot path (03, 04, 06, 08, 09a, 10,
+  11) and its own extra slices are built (`KN_SLICES`). Extra slices:
+  - 07: every admin, end-user, routes, users, resource-browser, errors and a11y case, the CSP
+    case of `security.spec.ts` and the recent-records case of `logout.spec.ts`;
+  - 09b: `logout.spec.ts`, `refresh.spec.ts` and the "refresh at boot" cases of
+    `bootstrap.spec.ts`.
+- A case of a later phase's slice takes `forSlice('p2/02')` (`support/slices.ts`) on its describe or
+  test: it is tagged `@p2-02`, skips with "runs when p2/02 lands" until the stack has the slice,
+  and is out of the Phase 1 gate by rule ([`../gate/README.md`](../gate/README.md) → Later-phase
+  cases). `end-user/realtime.spec.ts` takes `p2/02`, `shell/setup-mfe.spec.ts` `p2/09a`.
+- (review 2026-11-01, finding 14) `refresh.spec.ts` runs on any stack: it moves its own
+  session's `expiresAt` close instead of needing short-lived access tokens.
+- `unauthorized.spec.ts › a page the user may not open shows access denied in place` needs the
+  member user; it skips without `UI_MEMBER_USERNAME`.
+- `bootstrap.spec.ts › a user without API_ACCESS sees access denied, not sign-in` needs the
+  no-API user; it skips without `UI_NO_API_USERNAME`.
+- `security.spec.ts › sign-in works with the issuer on its own origin` skips unless the issuer
+  base's origin differs from `UI_BASE_URL`'s (the gate's split topology).
+- `setup-hub.spec.ts › filter tab narrows the visible groups` skips while the tenant has one
+  setup group (Phase 1 seeds only `core`).
+- At the gate (slice 12), all of them run once per topology. (review 2026-11-01, finding 1) The
+  split topology puts the app on `http://app.localhost:<port>` and the issuer base on
+  `http://auth.app.localhost:<port>`: two origins, one site, as production (spec A3). Its setup
+  step writes the app origin to the SPA client's redirect URIs and to
+  `identity.cors.allowed-origins` (spec X4).
+
+## Fixtures
+
+- **Workspace.** `UI_TENANT_SLUG` names an existing workspace; `UI_BASE_URL` is the Kelta origin
+  (the edge) without the slug.
+- **Admin.** `UI_USERNAME` / `UI_PASSWORD`: a System Administrator of the workspace with a
+  password and no second factor.
+- **Member.** `UI_MEMBER_USERNAME` / `UI_MEMBER_PASSWORD` (optional): a user of the same
+  workspace whose profile holds `API_ACCESS` but not `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`,
+  `MANAGE_USERS`, `VIEW_ALL_DATA` or `MODIFY_ALL_DATA`.
+- **No-API user.** `UI_NO_API_USERNAME` / `UI_NO_API_PASSWORD` (optional): a user of the same
+  workspace without `API_ACCESS` (spec 06's Minimum Access profile).
+- **Data.** Collections are made through `POST /api/collections/_define` with names
+  `acc_p111_<prefix>_<hex>` and force-deleted after each test (`DataFactory.cleanUp` in `support/ui.ts`). An
+  inactive collection is ready when it reads back inactive: it has no record route. Collections
+  the wizard creates are tracked by name. Records live in those collections. Users the users
+  suite creates (`acc-p111-user-<hex>@example.invalid`) are set `INACTIVE` after the test:
+  users are never deleted (spec 06 C12).
+- **Browser storage.** Tests write the shell's session format in exactly three places (spec
+  Sign-in): the workspaces case (a remembered workspace, as the reference does), the bootstrap
+  cases (a stale, expired or foreign session) and the refresh case (its own `expiresAt`).
+
+## Running
+
+From this folder (`acceptance/ui/`), on a Kelta Next stack that serves the shell through the edge
+(kn-dev's dev stack, once it runs kn-shell). Localhost is a secure context, so PKCE works
+without flags:
+
+```bash
+npm ci
+npx playwright install chromium
+export UI_BASE_URL=http://localhost:8080
+export UI_TENANT_SLUG=<workspace slug>
+export UI_USERNAME=<admin username> UI_PASSWORD=<admin password>
+export UI_MEMBER_USERNAME=<member username> UI_MEMBER_PASSWORD=<member password>   # optional
+export UI_NO_API_USERNAME=<no-API username> UI_NO_API_PASSWORD=<no-API password>   # optional
+export KN_SLICES=01,02,03,04,05,06,07,08,09a,10,11       # what the stack has built; unset at the gate
+npx playwright test
+```
+
+From a container on the compose network, where the origin is not localhost:
+
+```bash
+export UI_BASE_URL=http://<edge host>:8080 UI_SECURE_ORIGINS=1
+```
+
+`UI_SECURE_ORIGINS=1` switches to full Chromium with
+`--unsafely-treat-insecure-origin-as-secure` (the headless shell ignores the flag). kn-identity
+must also accept the origin: the stack's setup step writes it to the SPA client's redirect URIs
+and to `identity.cors.allowed-origins` (spec X4; the shipped seed lists only the Vite dev
+origin), and `KELTA_AUTH_ISSUER_URI` for kn, kn-identity, kn-edge and kn-shell names the issuer
+base.
+
+### At the gate
+
+The Phase 1 gate (kn-dev spec p1/12, [`../gate/`](../gate/README.md)) runs this suite in its runner
+image, whose Chromium is the pinned Playwright image's own: it never runs `npx playwright
+install`. The edge is reached on loopback names, so `UI_BASE_URL` is `http://localhost:8080`
+(all-in-one) or `http://app.localhost:8080` (split) and `UI_SECURE_ORIGINS` stays unset;
+`KN_SLICES` is unset and `KN_PHASE=1`. The setup hub's filter case and, on all-in-one, the
+issuer-origin case are excluded there, with their reasons in [`../gate/p1.yaml`](../gate/p1.yaml);
+the cases tagged for a Phase 2 slice are out by rule.
+
+## Differences from `ui/`
+
+| Gate case | `ui/` (today's Kelta) | `acceptance/ui/` (Kelta Next) | Why |
+|---|---|---|---|
+| all | signs in once through kelta-auth's direct-login API; a fixture re-injects tokens on every navigation | signs in once through kn-identity's form (`auth.setup.ts`) and reuses the browser state | spec Q17 |
+| all | slug from `E2E_TENANT_SLUG`, default `default`; credentials default to a fixed e2e account | slug and credentials required from the environment, no defaults | agent guide rule 0 |
+| 2 | any visible button | exactly one `type="button"` sign-in button | spec C12 |
+| 3 | runs only with `E2E_REAL_SIGN_IN=true` | always runs (from 09b) | spec Q17, X5 |
+| 7 | runs only with `E2E_REAL_SIGN_IN=true` | always runs | spec Q17 |
+| 9 | slug `e2e-other`; the planted session holds a refresh token | slug `acc-p111-other`; the planted session is live by `refreshExpiresAt` and holds no refresh token | test fixture naming; spec finding 2 (the refresh token is a cookie) |
+| 10–16, 17, 25 | the collections page's own ids: `collections-page`, `collections-table`, `collection-row-<i>`, `name-filter`, `status-filter`, `show-system-toggle`, `header-created`, `create-collection-button` | the record-list block's default ids: `record-list`, `data-table`, `row-<i>`, `filter-name`, `filter-active`, `filter-systemCollection`, `header-createdAt`, `new-button` (`delete-button-<i>`, `confirm-dialog-confirm` and `header-name` are unchanged) | spec finding 15: route data carries no test ids |
+| 12 | name filter matches name or display name, in the browser | name filter on the server, API name only; exactly one row | spec C8 |
+| 13 | one active collection, any rows | an active and an inactive collection; only the active one listed | stronger |
+| 14 | compares first rows only | also checks `aria-sort` | spec R20, R32 |
+| 16 | waits for cross-pod propagation, reloads, filters again | the list refetches itself; no reload | spec C8 |
+| 18 | four steps (step 3 Authorization) | three steps (step 3 Review); current step from `aria-current="step"`, not a CSS class | spec C9 |
+| 21 | opens the field editor only | adds a field through the dialog and checks the row | spec field dialog |
+| 22 | three Next clicks, no fields | two Next clicks, one field; checks the single `_define` call and the detail page | spec C9, C20 of spec 07 |
+| 23, 24 | field name in cell 1 (after a drag handle); types `string`, `number`, `boolean` | field name in cell 0; types `STRING`, `DOUBLE`, `BOOLEAN`; each row shows its type's `displayName` (`field-types` by `key`) | spec 03 type names |
+| 26 | any URL under `/app/o/<c>` | the new record's detail page | spec Record form |
+| 28 | any URL under `/app/o/<c>` | the record's detail page, with the new value | spec Record form |
+| 29 | seeds a page layout first | no layout; checks one-field `PATCH` with `If-Match` | spec C10, R23 |
+| 33–35 | pass when search, the sortable header or pagination is missing | each control required and its effect checked; the page size is the `/api/me/settings` item `query.page-size.default` | spec R20 |
+
+The inventory rows' suites change the same way: setup-hub test ids use route names
+(`setup-item-core.collections`, spec C7), the navigation case uses the configured slug (the
+reference hardcodes `/default`), and "shows favorites section" and the menu-group case are not
+ported (Phase 2, spec §4). The users suite is new: today's `/users` creates users with a
+profile and invites portal users; Phase 1 creates a user and gives them a one-time sign-in link
+(spec Users).
+
+## First-run notes
+
+- **One run, one access-token lifetime.** Every context starts from the same saved session,
+  refresh cookie included, and spec 09b rotates refresh tokens. Two contexts spending the same
+  refresh token would trip reuse detection and end the session for all. `globalTimeout`
+  (50 min) keeps a run inside the 1 h access token, so no shared context refreshes. Every case
+  that may refresh signs in on its own (bootstrap, logout, refresh, the split-topology case).
+- **The field dialog** is driven by its labels ("Name", "Display name", "Type", "Add field",
+  "Save"), and its Type control is a native `<select>` whose option values are the
+  `field-types` keys (spec Collection wizard). If the implementer changes either, change
+  `fillFieldDialog` in `support/pages.ts`.
+- **Sort** clicks the button inside the column header and reads `aria-sort` from the header
+  (`th`, test id `header-<field>`).
+- **`bootstrap.spec.ts`** counts navigations to discovery's `authorization_endpoint`. A tab
+  makes at most two automatic trips in 5 minutes, and Ready never clears the count (spec Loop
+  guard). The login page's own start inside `signInThroughForm` is the tab's first, so a case
+  that signs in and then breaks the session sees at most one more. With the issuer's session
+  still alive, that trip signs the browser straight back in.
+- **Faked issuer answers** (`route.fulfill` on discovery or the token endpoint) carry
+  `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials` (`issuerCorsHeaders()`):
+  with the issuer on its own origin those calls are cross-origin.
+- **`a11y.spec.ts`** runs axe with the WCAG 2.0, 2.1 and 2.2 A/AA tags and fails only on
+  `serious` and `critical`. Moderate findings show in the report.

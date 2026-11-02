@@ -1,0 +1,22 @@
+{
+  "status": 409,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "errors": [
+      {
+        "code": "UNIQUE_VIOLATION",
+        "detail": "Unique constraint violation: field 'slug' in collection 'accounts' already has value 'acme'",
+        "meta": {
+          "requestId": "<requestId>"
+        },
+        "source": {
+          "pointer": "/data/attributes/slug"
+        },
+        "status": "409",
+        "title": "Conflict"
+      }
+    ]
+  }
+}

@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-graph.v1.schema.json",
+  "title": "Config graph v1",
+  "description": "The answers of the config read API (kn-dev spec p2/08 → API): the document of `GET /api/admin/config/graph` (this schema's root), and in `$defs` the impact answer (`GET /api/admin/config/impact`), a `config-types` resource's attributes (`GET /api/admin/config/types`), a `config-items` resource's attributes (`GET /api/admin/config/types/{type}/items`), and their parts: provenance, node and edge. Items are addressed by (type, natural key), never by UUID. The example is a tenant with two collections, `accounts` (display field `name`) and `orders` (a lookup `account` to `accounts`).",
+  "$ref": "#/$defs/graphDocument",
+  "$defs": {
+    "typeName": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 100 },
+    "key": { "description": "A natural key (spec p1/03 R30).", "type": "string", "minLength": 1 },
+    "jsonPointer": { "type": "string", "pattern": "^(/([^~/]|~[01])*)*$" },
+    "provenance": {
+      "description": "Who made an item: a package (`core`, `module:<id>`, `bundle:<name>`), the tenant, or the platform (a row the platform owns, such as a user collection's audit field rows; never in a config tree).",
+      "type": "string",
+      "pattern": "^(core|module:[a-z][a-z0-9-]*|bundle:[a-z][a-z0-9-]*|tenant|platform)$"
+    },
+    "itemRef": {
+      "type": "object",
+      "required": ["type", "key"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/typeName" },
+        "key": { "$ref": "#/$defs/key" }
+      }
+    },
+    "node": {
+      "description": "One config item. `modified`: a package item whose content differs from what the package last wrote (always false for tenant and platform items). `personal`: one user's item. `inTree` = not personal and (tenant, or a package item that is modified).",
+      "type": "object",
+      "required": ["type", "key", "provenance", "modified", "personal", "inTree"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/typeName" },
+        "key": { "$ref": "#/$defs/key" },
+        "provenance": { "$ref": "#/$defs/provenance" },
+        "modified": { "type": "boolean" },
+        "personal": { "type": "boolean" },
+        "inTree": { "type": "boolean" }
+      }
+    },
+    "edge": {
+      "description": "A reference from `from` (the dependant) to `to` (the dependency). `path`: the JSON pointer of the reference in the dependant's item form. `to.scope` platform: a platform row, never a node. `required`: the reference is required. `missing`: no such target exists.",
+      "type": "object",
+      "required": ["from", "to", "path", "onDelete", "required", "missing"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "#/$defs/itemRef" },
+        "to": {
+          "type": "object",
+          "required": ["type", "key", "scope"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "$ref": "#/$defs/typeName" },
+            "key": { "$ref": "#/$defs/key" },
+            "scope": { "enum": ["tenant", "platform"] }
+          }
+        },
+        "path": { "$ref": "#/$defs/jsonPointer" },
+        "onDelete": { "enum": ["restrict", "cascade"] },
+        "required": { "type": "boolean" },
+        "missing": { "type": "boolean" }
+      }
+    },
+    "graph": {
+      "description": "`order`: every node, the smallest topological order in (type, key) code-point order over the edges minus `deferred`, minus platform and missing targets; nodes that cannot be ordered (a required cycle and what depends on it) end it in (type, key) order. `deferred`: the optional edges inside strongly connected components. `cycles`: components that still hold a required edge.",
+      "type": "object",
+      "required": ["nodes", "edges", "order", "deferred", "cycles", "nodeCount", "edgeCount", "hasCycle"],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "order": { "type": "array", "items": { "$ref": "#/$defs/itemRef" } },
+        "deferred": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "cycles": { "type": "array", "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/itemRef" } } },
+        "nodeCount": { "type": "integer", "minimum": 0 },
+        "edgeCount": { "type": "integer", "minimum": 0 },
+        "hasCycle": { "type": "boolean" }
+      }
+    },
+    "graphDocument": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": { "data": { "$ref": "#/$defs/graph" } }
+    },
+    "impact": {
+      "description": "Impact of one item. `direction` dependants (default: what refers to it) or dependencies (what it refers to). `direct`: the edges at distance 1; `transitive`: the nodes within the requested depth, the item excluded. A key no item has: `found` false and empty lists.",
+      "type": "object",
+      "required": ["node", "found", "direction", "direct", "transitive", "transitiveCount"],
+      "additionalProperties": false,
+      "properties": {
+        "node": { "$ref": "#/$defs/itemRef" },
+        "found": { "type": "boolean" },
+        "direction": { "enum": ["dependants", "dependencies"] },
+        "direct": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "transitive": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "transitiveCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "impactDocument": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": { "data": { "$ref": "#/$defs/impact" } }
+    },
+    "configTypeAttributes": {
+      "description": "A `config-types` resource's attributes; the resource id is the type name.",
+      "type": "object",
+      "required": ["name", "displayName", "description", "package", "readOnly", "naturalKey", "naturalKeySeparator", "displayField", "personalField", "schemaId", "schemaHash"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/typeName" },
+        "displayName": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "package": { "type": "string", "pattern": "^(core|module:[a-z][a-z0-9-]*)$" },
+        "readOnly": { "type": "boolean" },
+        "naturalKey": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "naturalKeySeparator": { "type": "string", "minLength": 1 },
+        "displayField": { "type": ["string", "null"] },
+        "personalField": { "type": ["string", "null"] },
+        "schemaId": { "type": "string", "pattern": "^https://schemas\\.kelta\\.io/" },
+        "schemaHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "configItemAttributes": {
+      "description": "A `config-items` resource's attributes; the resource id is `<type>/<key>`. `content` is the item form, which validates against the type's schema.",
+      "type": "object",
+      "required": ["type", "key", "provenance", "modified", "personal", "inTree", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/typeName" },
+        "key": { "$ref": "#/$defs/key" },
+        "provenance": { "$ref": "#/$defs/provenance" },
+        "modified": { "type": "boolean" },
+        "personal": { "type": "boolean" },
+        "inTree": { "type": "boolean" },
+        "content": { "type": "object" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "data": {
+        "nodes": [
+          { "type": "collections", "key": "accounts", "provenance": "tenant", "modified": false, "personal": false, "inTree": true },
+          { "type": "collections", "key": "orders", "provenance": "tenant", "modified": false, "personal": false, "inTree": true },
+          { "type": "field-types", "key": "LOOKUP", "provenance": "core", "modified": false, "personal": false, "inTree": false },
+          { "type": "field-types", "key": "STRING", "provenance": "core", "modified": false, "personal": false, "inTree": false },
+          { "type": "fields", "key": "accounts.name", "provenance": "tenant", "modified": false, "personal": false, "inTree": true },
+          { "type": "fields", "key": "orders.account", "provenance": "tenant", "modified": false, "personal": false, "inTree": true }
+        ],
+        "edges": [
+          { "from": { "type": "collections", "key": "accounts" }, "to": { "type": "fields", "key": "accounts.name", "scope": "tenant" }, "path": "/displayFieldId", "onDelete": "restrict", "required": false, "missing": false },
+          { "from": { "type": "fields", "key": "accounts.name" }, "to": { "type": "collections", "key": "accounts", "scope": "tenant" }, "path": "/collectionId", "onDelete": "cascade", "required": true, "missing": false },
+          { "from": { "type": "fields", "key": "accounts.name" }, "to": { "type": "field-types", "key": "STRING", "scope": "tenant" }, "path": "/type", "onDelete": "restrict", "required": true, "missing": false },
+          { "from": { "type": "fields", "key": "orders.account" }, "to": { "type": "collections", "key": "orders", "scope": "tenant" }, "path": "/collectionId", "onDelete": "cascade", "required": true, "missing": false },
+          { "from": { "type": "fields", "key": "orders.account" }, "to": { "type": "collections", "key": "accounts", "scope": "tenant" }, "path": "/referenceCollectionId", "onDelete": "restrict", "required": false, "missing": false },
+          { "from": { "type": "fields", "key": "orders.account" }, "to": { "type": "field-types", "key": "LOOKUP", "scope": "tenant" }, "path": "/type", "onDelete": "restrict", "required": true, "missing": false }
+        ],
+        "order": [
+          { "type": "collections", "key": "accounts" },
+          { "type": "collections", "key": "orders" },
+          { "type": "field-types", "key": "LOOKUP" },
+          { "type": "field-types", "key": "STRING" },
+          { "type": "fields", "key": "accounts.name" },
+          { "type": "fields", "key": "orders.account" }
+        ],
+        "deferred": [
+          { "from": { "type": "collections", "key": "accounts" }, "to": { "type": "fields", "key": "accounts.name", "scope": "tenant" }, "path": "/displayFieldId", "onDelete": "restrict", "required": false, "missing": false }
+        ],
+        "cycles": [],
+        "nodeCount": 6,
+        "edgeCount": 6,
+        "hasCycle": false
+      }
+    }
+  ]
+}

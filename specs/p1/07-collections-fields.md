@@ -448,7 +448,7 @@ first; the rest are design calls this spec recommends.
 - **Q13. Fields at `/api/fields` only (contradicts the P1.05 suite's fixture).** Phase 1 writes
   fields with `POST /api/fields` and `collectionId`, and reads them with
   `GET /api/fields?filter[collectionId][eq]=<id>` or the schema endpoint. The child route and
-  `?include=fields` are Phase 2 (§4). kn-acceptance `kn/platform/support/events.ts` (the P1.05
+  `?include=fields` are Phase 2 (§4). `acceptance/platform/support/events.ts` (the P1.05
   suite, `createFixture`) and today's e2e data factory use both. *Recommendation:* change that
   suite before 07 and 08 land, and the e2e data factory when it is ported; build no one-off
   alias.
@@ -477,49 +477,49 @@ none has run yet. kn-core tests use `kn_db::testing::TestDatabase` (`postgres: t
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R2, R3, R4 | `collections.spec.ts › create fills the platform values`, `› name is required`, `› name must match the pattern`, `› a duplicate name is refused` | kn-acceptance `kn/api/`, Kelta Next suite (runs when 08 lands) |
+| R1, R2, R3, R4 | `collections.spec.ts › create fills the platform values`, `› name is required`, `› name must match the pattern`, `› a duplicate name is refused` | `acceptance/api/`, Kelta Next suite (runs when 08 lands) |
 | R1–R4 | `core_metadata::collections::tests::create_rules` | kn-core unit |
-| R5, C10 | `collections.spec.ts › a collection cannot be renamed` | kn-acceptance `kn/api/` |
-| R6, C14 | `collections.spec.ts › a route segment is a reserved name`; `core_metadata::collections::tests::reserved_names_come_from_the_router` | kn-acceptance `kn/api/`; kn-core unit |
+| R5, C10 | `collections.spec.ts › a collection cannot be renamed` | `acceptance/api/` |
+| R6, C14 | `collections.spec.ts › a route segment is a reserved name`; `core_metadata::collections::tests::reserved_names_come_from_the_router` | `acceptance/api/`; kn-core unit |
 | R7 | spec 03 `system-collections.spec.ts › systemCollection cannot be set through the API` | spec 03 draft |
-| R8, R9, R10 | `fields.spec.ts › name is required, reserved and patterned` | kn-acceptance `kn/api/` |
-| R11, R12, R13 | `fields.spec.ts › basic types and aliases are stored canonical`, `› a Phase 2 type is refused` | kn-acceptance `kn/api/` |
+| R8, R9, R10 | `fields.spec.ts › name is required, reserved and patterned` | `acceptance/api/` |
+| R11, R12, R13 | `fields.spec.ts › basic types and aliases are stored canonical`, `› a Phase 2 type is refused` | `acceptance/api/` |
 | R11, R12 | `core_metadata::fields::tests::type_resolution` (table-driven, every key and alias) | kn-core unit |
 | R14 | `user-collection-storage.spec.ts › each basic type round-trips through a record` | kn-acceptance `api/` `@contract` (today's Kelta first; not yet run) |
-| R14 | `user-tables.sh › field columns have their storage type` | kn-acceptance `kn/platform/` |
-| R15, C2 | `fields.spec.ts › a new field is writable at once` (many writes through the edge, any replica) | kn-acceptance `kn/api/` |
+| R14 | `user-tables.sh › field columns have their storage type` | `acceptance/platform/` |
+| R15, C2 | `fields.spec.ts › a new field is writable at once` (many writes through the edge, any replica) | `acceptance/api/` |
 | R15 | `core_storage::it::create_collection_then_record` | kn-core integration |
 | R16 | `user-collection-storage.spec.ts › deleting a LOOKUP target clears the reference` | kn-acceptance `api/` `@contract` |
 | R17 | `user-collection-storage.spec.ts › deleting a MASTER_DETAIL parent deletes its children` | kn-acceptance `api/` `@contract` |
-| R16, R17 | `user-tables.sh › reference keys are composite with SET NULL or CASCADE` | kn-acceptance `kn/platform/` |
-| R18, C17 | `fields.spec.ts › a reference target by name or by id fills the other`, `› derived reference attributes` | kn-acceptance `kn/api/` |
-| R19 | spec 03 `api/validation.spec.ts › a duplicate unique value is refused`; `user-tables.sh › unique and reference indexes` | spec 03 draft; kn-acceptance `kn/platform/` |
-| R20, R21, C12 | `collections.spec.ts › an empty collection deletes without confirmation`, `› a collection with records needs confirmation` | kn-acceptance `kn/api/` |
-| R22 | `collections.spec.ts › an inactive collection is not served and keeps its records`; `fields.spec.ts › an inactive field is not served and keeps its values` | kn-acceptance `kn/api/` |
-| R23 | `collection-schema.spec.ts › the schema lists active fields in order`, `› an unknown or inactive collection is 404` | kn-acceptance `kn/api/` |
-| R24, R25, C21 | `reconcile.sh › a second migrate creates nothing`, `› a missing column is recreated`, `› an orphan is reported and kept`, `› a type mismatch fails migrate` | kn-acceptance `kn/platform/` |
+| R16, R17 | `user-tables.sh › reference keys are composite with SET NULL or CASCADE` | `acceptance/platform/` |
+| R18, C17 | `fields.spec.ts › a reference target by name or by id fills the other`, `› derived reference attributes` | `acceptance/api/` |
+| R19 | spec 03 `api/validation.spec.ts › a duplicate unique value is refused`; `user-tables.sh › unique and reference indexes` | spec 03 draft; `acceptance/platform/` |
+| R20, R21, C12 | `collections.spec.ts › an empty collection deletes without confirmation`, `› a collection with records needs confirmation` | `acceptance/api/` |
+| R22 | `collections.spec.ts › an inactive collection is not served and keeps its records`; `fields.spec.ts › an inactive field is not served and keeps its values` | `acceptance/api/` |
+| R23 | `collection-schema.spec.ts › the schema lists active fields in order`, `› an unknown or inactive collection is 404` | `acceptance/api/` |
+| R24, R25, C21 | `reconcile.sh › a second migrate creates nothing`, `› a missing column is recreated`, `› an orphan is reported and kept`, `› a type mismatch fails migrate` | `acceptance/platform/` |
 | R24, R25, C21 | `core_storage::reconcile::it::creates_missing_objects`, `::idempotent`, `::orphans_reported_not_dropped`, `::type_mismatch_fails_only_that_tenant`, `::report_lines` | kn-core integration |
-| R26 | spec 05 `record-events.spec.ts › create publishes one record.created event` (subject carries the name) | kn-acceptance `kn/platform/` (spec 05) |
+| R26 | spec 05 `record-events.spec.ts › create publishes one record.created event` (subject carries the name) | `acceptance/platform/` (spec 05) |
 | C1 | `core_storage::it::failed_ddl_rolls_back_the_definition`, `::failed_definition_write_rolls_back_the_ddl`, `::drop_table_in_delete_transaction` | kn-core integration |
-| C1 | `user-tables.sh › every field row has its column` | kn-acceptance `kn/platform/` |
+| C1 | `user-tables.sh › every field row has its column` | `acceptance/platform/` |
 | C2 | spec 03 `config-broadcast.sh` (registry refresh on the other replica); `core_storage::it::only_the_writer_runs_ddl` | spec 03 draft; kn-core integration |
-| C3, C4 | `user-tables.sh › data schema is t_ and the tenant id`, `› system columns and keys`, `› RLS is forced with one tenant_isolation policy`, `› owned by kn_platform, DML only for the app role` | kn-acceptance `kn/platform/` |
+| C3, C4 | `user-tables.sh › data schema is t_ and the tenant id`, `› system columns and keys`, `› RLS is forced with one tenant_isolation policy`, `› owned by kn_platform, DML only for the app role` | `acceptance/platform/` |
 | C4, Q7 | `core_storage::it::user_table_passes_check_catalog` | kn-core integration |
-| C5 | `user-tables.sh › field columns are nullable with no default` | kn-acceptance `kn/platform/` |
+| C5 | `user-tables.sh › field columns are nullable with no default` | `acceptance/platform/` |
 | C6 | `core_metadata::fields::tests::column_name_is_snake_case_of_name` (today's examples, table-driven) | kn-core unit |
-| C7 | `fields.spec.ts › a column clash is refused` | kn-acceptance `kn/api/` |
-| C8 | `collections.spec.ts › a name over 63 characters is refused`; `fields.spec.ts › a column over 63 bytes is refused` | kn-acceptance `kn/api/` |
-| C9 | `fields.spec.ts › name, type and reference target cannot change` | kn-acceptance `kn/api/` |
-| C11 | `fields.spec.ts › deleting a field with values needs confirmation`, `› deleting an empty field drops its column` | kn-acceptance `kn/api/` |
-| C13 | `collections.spec.ts › a referenced collection cannot be deleted` | kn-acceptance `kn/api/` |
-| C15 | `fields.spec.ts › a field on a system collection is refused` | kn-acceptance `kn/api/` |
-| C16 | `collections.spec.ts › a new collection has the four audit fields first`, `› audit fields refuse API writes` | kn-acceptance `kn/api/` |
-| C18 | `fields.spec.ts › a reference target must be an active collection` | kn-acceptance `kn/api/` |
-| C19 | `collections.spec.ts › every definition change increases currentVersion`, `› path and currentVersion are platform-set` | kn-acceptance `kn/api/` |
-| C20 | `collection-wizard.spec.ts › one call creates collection, fields and table`, `› an invalid field creates nothing`, `› a taken name creates nothing`, `› every error is reported with its pointer`, `› package-only keys are refused` | kn-acceptance `kn/api/` |
+| C7 | `fields.spec.ts › a column clash is refused` | `acceptance/api/` |
+| C8 | `collections.spec.ts › a name over 63 characters is refused`; `fields.spec.ts › a column over 63 bytes is refused` | `acceptance/api/` |
+| C9 | `fields.spec.ts › name, type and reference target cannot change` | `acceptance/api/` |
+| C11 | `fields.spec.ts › deleting a field with values needs confirmation`, `› deleting an empty field drops its column` | `acceptance/api/` |
+| C13 | `collections.spec.ts › a referenced collection cannot be deleted` | `acceptance/api/` |
+| C15 | `fields.spec.ts › a field on a system collection is refused` | `acceptance/api/` |
+| C16 | `collections.spec.ts › a new collection has the four audit fields first`, `› audit fields refuse API writes` | `acceptance/api/` |
+| C18 | `fields.spec.ts › a reference target must be an active collection` | `acceptance/api/` |
+| C19 | `collections.spec.ts › every definition change increases currentVersion`, `› path and currentVersion are platform-set` | `acceptance/api/` |
+| C20 | `collection-wizard.spec.ts › one call creates collection, fields and table`, `› an invalid field creates nothing`, `› a taken name creates nothing`, `› every error is reported with its pointer`, `› package-only keys are refused` | `acceptance/api/` |
 | C20 | `core_metadata::define::it::all_or_nothing` | kn-core integration |
-| C22 | `collections.spec.ts › the display field must belong to the collection` | kn-acceptance `kn/api/` |
-| C23 | `fields.spec.ts › turning unique on with duplicates is refused` | kn-acceptance `kn/api/` |
+| C22 | `collections.spec.ts › the display field must belong to the collection` | `acceptance/api/` |
+| C23 | `fields.spec.ts › turning unique on with duplicates is refused` | `acceptance/api/` |
 | Q4 | `kn_db::tests::ddl_session_only_in_own_schema`, `::ddl_session_drop_rolls_back`, `::no_elevation_outside_ddl_session` (trybuild) | kn-sdk-rust unit and compile-fail |
 | Q10 | `core_storage::it::version_increases_with_each_definition_write` | kn-core integration |
 | Q8 | `core_storage::it::reference_to_a_system_collection` (composite key to a `public` table; refusal without `UNIQUE (tenant_id, id)`) | kn-core integration |
@@ -561,7 +561,7 @@ kn-core core package: one setting definition, in spec 04's table form:
   section lists `reconcile-collection-tables` in `kn::steps()`.
 - Specs 02 and 03 when Q4–Q9 are decided: spec 02's `kn-db` API contract, conventions 2 and 7
   and Migrate contract step 5; spec 03's Write-pipeline contract, kernel `fields` and Tables.
-- kn-acceptance `kn/platform/support/events.ts` and, when ported, the e2e data factory (Q13).
+- `acceptance/platform/support/events.ts` and, when ported, the e2e data factory (Q13).
 - `inventory/features.yaml`: `core.metadata.collections`, `core.metadata.fields`,
   `core.metadata.relationships`, `core.storage.physical-ddl` and the API half of
   `core.metadata.collection-wizard` turn green when built; `kelta_migrations` is noted as not
@@ -683,7 +683,7 @@ Where the build differs from the text above:
     its row first, which holds `ROW SHARE` on `public.tenant` (the row's foreign key) until
     commit, then waited for the DDL lock. A collection delete holding that lock runs `DROP
     TABLE`, which needs `ACCESS EXCLUSIVE` on `public.tenant` (the table's `fk_<t>_tenant`). The
-    two deadlocked, and kn-acceptance's kn/ui suite, run in parallel, got `500` from `_define`.
+    two deadlocked, and acceptance/ui suite, run in parallel, got `500` from `_define`.
     Since kelta-io/kn-core#36 and #37, a stage 1a hook (`ddl-lock-first`) on every
     `collections` and `fields` write takes the DDL lock before anything is stored. That includes
     deletes, whose history and outbox rows hold `public.tenant` too. A delete or an update

@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# One gate suite's environment (kn-dev spec p1/12, "Fixtures (per run)"): maps the run's fixtures
+# (./fixtures.sh's KN_GATE_SECRETS file) to the variables the suite's README names, signs the
+# suite's accounts in for fresh access tokens, and runs the command with them.
+#
+#   acceptance/gate/env.sh <suite id> [<probe script>] -- <command> [<argument>…]
+#   acceptance/gate/env.sh --known <suite id> [<probe script>]
+#
+# <suite id> is an id of the gate list (p1.yaml); a `probes` suite also takes the script, since
+# each script reads its own variables. gate.sh runs every step of the suite through it, the
+# `--list` step included, so the list sees what the run sees. The list's own `env` (KN_PHASE,
+# CASES) is gate.sh's to export; this script sets only fixture values, and unsets
+# KN_SLICES (spec R8). `--known` exits 0 when the suite (and script) has a mapping, 2 when not,
+# and reads no file.
+#
+# Tokens: every access token is minted when the suite starts, with the runner's token client
+# (2 h access tokens, ./fixtures.sh step 4), so none expires during the suite; each one is also
+# appended to KN_GATE_SECRETS.minted (0600) for ./scan-secrets.sh. A suite that reads
+# an expired token (kn-edge) first waits until that token is two minutes past its
+# expiry. Nothing is printed on stdout; a wait prints one line on stderr.
+#
+# Direct login: the gate stacks have it on. The `kn-identity-direct-login-off` pass turns the
+# platform setting identity.direct-login.enabled off before its command and back on after it,
+# waiting each time until direct login answers that way; its exit code stays the command's.
+#
+# Environment:
+#   KN_GATE_SECRETS        required. The fixtures file: mode 0600, owned by this user.
+#   KN_GATE_PLATFORM_DIR   the acceptance/platform scripts (default ../platform next to this file).
+#   KN_GATE_POLL_SECONDS   the pause between direct-login probes (0.5).
+#
+# Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
+# is missing or unsafe, or an account cannot sign in. Needs bash 4.4+, curl, jq, openssl and, for
+# the fault and replica variables, docker compose v2.
+set -euo pipefail
+shopt -s inherit_errexit
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
+
+usage() {
+  printf 'usage: env.sh <suite id> [<probe script>] -- <command> [<argument>...]\n       env.sh --known <suite id> [<probe script>]\n' >&2
+  exit 2
+}
+die() { printf 'env: %s\n' "$1" >&2; exit 1; }
+
+known=0
+if [[ "${1:-}" == --known ]]; then
+  known=1
+  shift
+fi
+suite="${1:-}"
+[[ -n "$suite" && "$suite" != -- ]] || usage
+shift
+script=""
+if [[ $# -gt 0 && "$1" != -- ]]; then
+  script="$1"
+  shift
+fi
+if ((known == 0)); then
+  [[ "${1:-}" == -- ]] || usage
+  shift
+  [[ $# -gt 0 ]] || usage
+fi
+
+# The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
+case "$suite" in
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui)
+    [[ -z "$script" ]] || usage ;;
+  kn-probes)
+    case "$script" in
+      package-rows.sh | provisioning.sh | reconcile.sh | user-tables.sh | identity-bootstrap.sh | identity-startup.sh | identity-sessions.sh) ;;
+      *) printf 'env: no mapping for probe script "%s" of %s\n' "$script" "$suite" >&2; exit 2 ;;
+    esac ;;
+  settings-propagation) [[ -z "$script" || "$script" == settings-propagation.sh ]] || usage ;;
+  edge-lifecycle) [[ -z "$script" || "$script" == edge-lifecycle.sh ]] || usage ;;
+  *) printf 'env: no mapping for suite "%s"\n' "$suite" >&2; exit 2 ;;
+esac
+((known == 0)) || exit 0
+
+# --- the fixtures ------------------------------------------------------------------------------
+
+file="${KN_GATE_SECRETS:-}"
+[[ -n "$file" && -f "$file" ]] || die "KN_GATE_SECRETS does not name the fixtures file (run fixtures.sh first)"
+[[ "$(stat -c '%a %u' "$file")" == "600 $(id -u)" ]] || die "$file must be mode 0600 and owned by $(id -un)"
+# shellcheck source=/dev/null
+source "$file"
+
+unset KN_SLICES
+ORIGIN="$GATE_ORIGIN"
+A_BASE="$ORIGIN/$GATE_TENANT_A"
+B_BASE="$ORIGIN/$GATE_TENANT_B"
+PLATFORM_BASE="$ORIGIN/$GATE_PLATFORM_SLUG"
+read -r -a compose <<<"$GATE_COMPOSE"
+if [[ "$GATE_TOPOLOGY" == split ]]; then
+  WRITER=kn-core IDENTITY_SERVICE=kn-identity MIGRATE_SERVICE=kn-core-migrate
+  LOG_SERVICES="kn-core kn-identity kn-edge" INFO_URL=http://kn-identity:8080/actuator/info
+else
+  WRITER=kn IDENTITY_SERVICE=kn MIGRATE_SERVICE=kn-migrate
+  LOG_SERVICES=kn INFO_URL="$ORIGIN/actuator/info"
+fi
+
+# mint <var> <issuer> <username> <password var> [<ID token var>]: a fresh access token.
+mint() {
+  local out err
+  err="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
+  out="$(ISSUER="$2" USERNAME="$3" PASSWORD="${!4}" CLIENT_ID="$GATE_TOKEN_CLIENT" \
+    "$PLATFORM_DIR/identity-token.sh" 2>"$err")" || { local why; why="$(tail -n 1 "$err")"; rm -f "$err"; die "$3 could not sign in at $2: $why"; }
+  rm -f "$err"
+  printf -v "$1" '%s' "$(sed -n 's/^ACCESS_TOKEN=//p' <<<"$out")"
+  [[ -n "${!1}" ]] || die "$3 got no access token at $2"
+  if [[ -n "${5:-}" ]]; then printf -v "$5" '%s' "$(sed -n 's/^ID_TOKEN=//p' <<<"$out")"; fi
+  # ./scan-secrets.sh searches the run's output for these too (R24).
+  (umask 077 && sed -n 's/^\(ACCESS\|ID\)_TOKEN=//p' <<<"$out" >>"$file.minted")
+  export "${1?}"
+}
+admin_a() { mint API_TOKEN "$GATE_A_ISSUER" "$GATE_A_USERNAME" GATE_A_PASSWORD "$@"; }
+member() { mint MEMBER_TOKEN "$GATE_A_ISSUER" "$GATE_MEMBER_USERNAME" GATE_MEMBER_PASSWORD; }
+minimum() { mint NO_API_ACCESS_TOKEN "$GATE_A_ISSUER" "$GATE_MINIMUM_USERNAME" GATE_MINIMUM_PASSWORD; }
+platform() {
+  export PLATFORM_BASE_URL="$PLATFORM_BASE"
+  mint PLATFORM_TOKEN "$GATE_PLATFORM_ISSUER" "$GATE_PLATFORM_USERNAME" GATE_PLATFORM_PASSWORD
+}
+tenant_b() {
+  export TENANT_B_BASE_URL="$B_BASE"
+  mint TENANT_B_TOKEN "$GATE_B_ISSUER" "$GATE_B_USERNAME" GATE_B_PASSWORD
+}
+
+# direct_login <true|false>: writes the platform value of identity.direct-login.enabled as the
+# platform admin, then waits until tenant A's direct-login endpoint answers that way (404 when off,
+# anything else when on) ten times in a row, so every replica has the value. The token reaches curl
+# in a header file next to the fixtures file.
+direct_login() {
+  local want="$1" work status streak=0 tries=0
+  work="$(mktemp -d -p "$(dirname "$file")" .env.XXXXXX)"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$PLATFORM_TOKEN" >"$work/h")
+  status="$(jq -cn --argjson v "$want" '{data: {type: "setting-values", attributes: {value: $v}}}' \
+    | curl -sS -o "$work/body" -w '%{http_code}' --max-time 30 -X PUT -H @"$work/h" \
+      -H 'Accept: application/vnd.api+json' -H 'Content-Type: application/vnd.api+json' --data-binary @- \
+      "$PLATFORM_BASE/api/admin/settings/identity.direct-login.enabled/platform")" || status=000
+  rm -rf "$work"
+  [[ "$status" == 200 ]] || die "PUT identity.direct-login.enabled=$want answered $status"
+  while ((streak < 10)); do
+    ((tries < 240)) || die "direct login did not turn $want within 2 minutes"
+    status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' \
+      --data '{}' "$GATE_A_ISSUER/auth/direct-login")" || status=000
+    if [[ ("$want" == false && "$status" == 404) || ("$want" == true && "$status" != 404 && "$status" != 000) ]]; then
+      streak=$((streak + 1))
+    else
+      streak=0
+    fi
+    tries=$((tries + 1))
+    sleep "${KN_GATE_POLL_SECONDS:-0.5}"
+  done
+}
+
+# The expired tokens are usable once they are two minutes past expiry (fixtures.sh step 5).
+wait_expired() {
+  local left=$((GATE_EXPIRED_USABLE_AT - $(date +%s)))
+  if ((left > 0)); then
+    printf 'env: waiting %ss until the expired tokens are two minutes past expiry\n' "$left" >&2
+    sleep "$left"
+  fi
+}
+
+# containers <service>: the service's container names, replica 1 first.
+containers() { "${compose[@]}" ps --all --format '{{.Name}}' "$1" | sort -V; }
+first_container() {
+  local name
+  name="$(containers "$1" | head -n 1)"
+  [[ -n "$name" ]] || die "no $1 container in the stack"
+  printf '%s' "$name"
+}
+
+# The database and compose values of the acceptance/platform scripts (lib.sh).
+probe_common() {
+  export PGHOST="$GATE_PG_HOST" PGPORT="$GATE_PG_PORT" PGDATABASE="$GATE_PG_DATABASE"
+  export ADMIN_USER="$GATE_PG_USER" ADMIN_PASSWORD="$GATE_PG_PASSWORD"
+  export COMPOSE="$GATE_COMPOSE" ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
+}
+
+# --- the suites (their READMEs' Environment tables) ----------------------------------------------
+
+case "$suite" in
+  kn-api)
+    export API_BASE_URL="$A_BASE" EDGE_URL="$ORIGIN" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
+    admin_a; member; minimum; platform; tenant_b ;;
+  kn-edge)
+    wait_expired
+    export API_BASE_URL="$A_BASE" EDGE_URL="$ORIGIN" OIDC_ISSUER="$GATE_A_ISSUER" ALLOW_MUTATION=1
+    export EXPIRED_TOKEN="$GATE_EXPIRED_A_TOKEN" CORS_ORIGIN="$GATE_CORS_ORIGIN"
+    admin_a ID_TOKEN; export ID_TOKEN
+    # The revoked case ends its token's grant, so the token is from a sign-in of its own.
+    mint REVOCABLE_TOKEN "$GATE_A_ISSUER" "$GATE_A_USERNAME" GATE_A_PASSWORD
+    minimum; platform; tenant_b ;;
+  kn-identity | kn-identity-direct-login-off)
+    unset AUTH_BASE_URL
+    export OIDC_ISSUER="$GATE_A_ISSUER" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE"
+    export OIDC_CLIENT_ID=kelta-cli OIDC_REDIRECT_URI="$GATE_A_REDIRECT_URI"
+    export OIDC_USERNAME="$GATE_A_USERNAME" OIDC_PASSWORD="$GATE_A_PASSWORD" OIDC_LOGIN_NAME="$GATE_A_LOGIN_NAME"
+    export API_BASE_URL="$A_BASE"
+    export TENANT_B_ISSUER="$GATE_B_ISSUER" TENANT_B_USERNAME="$GATE_B_USERNAME" TENANT_B_PASSWORD="$GATE_B_PASSWORD"
+    export TENANT_B_REDIRECT_URI="http://127.0.0.1:53682/$GATE_TENANT_B/auth/callback"
+    export OIDC_SPA_CLIENT_ID=kelta-platform OIDC_SPA_REDIRECT_URI="$A_BASE/auth/callback" OIDC_SPA_ORIGIN="$ORIGIN"
+    export CORS_ALLOWED_ORIGIN="$ORIGIN" DIRECT_LOGIN=1 ALLOW_MUTATION=1
+    export OIDC_REFRESH_CLIENT_ID="$GATE_REFRESH_CLIENT" OIDC_REFRESH_REDIRECT_URI="$GATE_REFRESH_REDIRECT_URI"
+    export FORCED_ISSUER="$GATE_FORCED_ISSUER" FORCED_USERNAME="$GATE_FORCED_USERNAME"
+    export FORCED_PASSWORD="$GATE_FORCED_PASSWORD" FORCED_REDIRECT_URI="$GATE_FORCED_REDIRECT_URI"
+    export FORCED_LOCKOUT_ISSUER="$GATE_FORCED_LOCKOUT_ISSUER" FORCED_LOCKOUT_USERNAME="$GATE_FORCED_LOCKOUT_USERNAME"
+    export FORCED_LOCKOUT_REDIRECT_URI="$GATE_FORCED_LOCKOUT_REDIRECT_URI"
+    admin_a; platform
+    # The direct-login-off pass: the stack has direct login off while it runs (below).
+    [[ "$suite" == kn-identity ]] || export DIRECT_LOGIN=0 ;;
+  kn-platform)
+    export NATS_URL="$GATE_NATS_URL" API_BASE_URL="$A_BASE" LARGE_EVENT=1 ALLOW_MUTATION=1
+    admin_a; export ADMIN_TOKEN="$API_TOKEN"
+    member; platform; tenant_b
+    mint SECOND_TOKEN "$GATE_A_ISSUER" "$GATE_SECOND_USERNAME" GATE_SECOND_PASSWORD
+    # The fault cases (README "Fault cases"): kill one writer replica and start it again; stop
+    # NATS without deleting its store and start it again.
+    writer="$(first_container "$WRITER")" nats="$(first_container nats)"
+    export KILL_CMD="docker kill $writer" RECOVER_CMD="docker start $writer"
+    export NATS_KILL_CMD="docker stop $nats" NATS_RECOVER_CMD="docker start $nats" ;;
+  kn-ui)
+    export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A"
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
+    export UI_NO_API_USERNAME="$GATE_MINIMUM_USERNAME" UI_NO_API_PASSWORD="$GATE_MINIMUM_PASSWORD" ;;
+  kn-probes)
+    probe_common
+    case "$script" in
+      package-rows.sh)
+        export MIGRATE_CMD="$GATE_COMPOSE run --rm --no-deps -T $MIGRATE_SERVICE" ;;
+      provisioning.sh)
+        platform ;;
+      reconcile.sh)
+        export API_BASE_URL="$A_BASE" MIGRATE_CMD="$GATE_COMPOSE run --rm --no-deps -T $MIGRATE_SERVICE"
+        admin_a ;;
+      user-tables.sh)
+        export API_BASE_URL="$A_BASE" APP_ROLE=kn_app
+        admin_a ;;
+      identity-bootstrap.sh)
+        export SERVICE=kn-bootstrap LOG_SERVICES="$LOG_SERVICES" DIRECT_LOGIN=1
+        export CONFIDENTIAL_CLIENT_ID="$GATE_CONFIDENTIAL_CLIENT" ;;
+      identity-startup.sh)
+        export SERVICE="$IDENTITY_SERVICE" INFO_URL="$INFO_URL" STACK_DIRECT_LOGIN_ALLOWED=true
+        export ISSUER="$GATE_A_ISSUER" USERNAME="$GATE_A_USERNAME" PASSWORD="$GATE_A_PASSWORD"
+        platform ;;
+      identity-sessions.sh)
+        export SERVICE=kn-bootstrap DIRECT_LOGIN=1 ;;
+    esac ;;
+  settings-propagation)
+    # Each all-in-one kn replica's own listener (spec X1, D3), tenant A's slug.
+    pods=()
+    while IFS= read -r name; do pods+=("http://$name:8080/$GATE_TENANT_A"); done < <(containers kn)
+    ((${#pods[@]} >= 2)) || die "settings-propagation needs two kn replicas, found ${#pods[@]}"
+    POD_URLS="$(IFS=,; printf '%s' "${pods[*]}")"
+    export POD_URLS
+    admin_a ;;
+  edge-lifecycle)
+    export EDGE_URL="$ORIGIN" COMPOSE="$GATE_COMPOSE" EDGE_SERVICE=kn-edge CORE_SERVICE=kn-core NATS_SERVICE=nats ;;
+esac
+
+if [[ "$suite" == kn-identity-direct-login-off ]]; then
+  # Direct login off for this pass only, and back on whatever the command did: every other suite
+  # runs with it on.
+  direct_login false
+  trap 'direct_login true; exit 143' TERM INT
+  rc=0
+  "$@" || rc=$?
+  trap - TERM INT
+  direct_login true
+  exit "$rc"
+fi
+exec "$@"

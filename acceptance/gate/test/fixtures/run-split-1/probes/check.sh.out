@@ -1,0 +1,4 @@
+check: connecting
+PASS   first case
+PASS   second case (12 rows)
+SKIP   a proxy case: needs KN_EDGE_PROXY_PROTOCOL=required

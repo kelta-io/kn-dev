@@ -1,0 +1,14 @@
+[
+  {
+    "container": "kn-gate-split-kn-core-1",
+    "service": "kn-core",
+    "image": "ghcr.io/kelta-io/kn-core@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+    "container": "kn-gate-split-kn-edge-1",
+    "service": "kn-edge",
+    "image": "ghcr.io/kelta-io/kn-edge@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  }
+]

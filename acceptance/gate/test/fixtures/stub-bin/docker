@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Test stub of the docker CLI (env.test.mjs): `docker compose … ps … <service>` names two
+# replicas of the service, replica 2 first.
+set -euo pipefail
+[[ "${1:-}" == compose ]] || { echo "stub docker: only compose" >&2; exit 1; }
+service="${*: -1}"
+printf 'kn-gate-test-%s-2\nkn-gate-test-%s-1\n' "$service" "$service"

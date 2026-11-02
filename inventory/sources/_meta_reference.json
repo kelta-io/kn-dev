@@ -1,0 +1,13 @@
+{
+  "refSha": "fad5533c41dd3137b9aeffc349b56e112ae79c2e",
+  "repo": "kelta-io/kn-acceptance",
+  "generator": "gen/extract_acceptance.py (before spec ops/acceptance-in-kn-dev)",
+  "frozen": "kn-acceptance's reference suites of today's Kelta, retired with Java compatibility (spec ops/acceptance-in-kn-dev D8); never regenerated",
+  "counts": {
+    "api": 515,
+    "authz": 20,
+    "identity": 31,
+    "platform": 60,
+    "ui": 118
+  }
+}

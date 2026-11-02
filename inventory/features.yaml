@@ -40,9 +40,10 @@
     - "kn-acc:ui/tests/admin/collections/collection-detail.spec.ts"
     - "kn-acc:ui/tests/admin/collections/collections-crud.spec.ts"
     - "kn-acc:ui/tests/journeys/admin-collection-setup.spec.ts"
-    - "kn-acc:kn/ui/tests/admin/collections-crud.spec.ts"
-    - "kn-acc:kn/api/tests/collection-schema.spec.ts"
-    - "kn-acc:kn/api/tests/collections.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/collections-crud.spec.ts"
+    - "kn-dev:acceptance/api/tests/collection-schema.spec.ts"
+    - "kn-dev:acceptance/api/tests/collections.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/guards.spec.ts"
   notes: |
     Collection delete cascades field history, list views and record versions (CollectionDeletionScenarioTest).
     `GET /api/collections/{name}/schema` serves the per-collection schema (also used by MCP get_collection_schema).
@@ -63,8 +64,9 @@
   tests:
     - "e2e:admin/collections/collection-wizard.spec.ts › *"
     - "kn-acc:ui/tests/admin/collections/collection-wizard.spec.ts"
-    - "kn-acc:kn/ui/tests/admin/collection-wizard.spec.ts"
-    - "kn-acc:kn/api/tests/collection-wizard.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/collection-wizard.spec.ts"
+    - "kn-dev:acceptance/api/tests/collection-wizard.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/profiles.spec.ts"
   notes: |
     Slice p1/07 built 2026-11-01 (kn-core v0.8.0, #12): the API half is `POST /api/collections/_define`, a collection, its fields and its table in one transaction, every error answered at once on its pointer (`core_metadata::define`); the route is mounted by kn-core#14 (v0.11.0). The wizard page is slice 11's. kn-acceptance `kn/api/tests/collection-wizard.spec.ts` runs when slices 06, 08, 09a and 10 land, so the row stays open until it passes.
 
@@ -95,8 +97,8 @@
     - "kn-acc:api/tests/router-golden/get.spec.ts › router goldens: GET /api/{collection}/{id} › get_platform_non_system_field_not_found"
     - "kn-acc:api/tests/router-golden/get.spec.ts › router goldens: GET /api/{collection}/{id} › get_shared_system_field"
     - "kn-acc:ui/tests/admin/collections/collection-fields.spec.ts"
-    - "kn-acc:kn/ui/tests/admin/collection-fields.spec.ts"
-    - "kn-acc:kn/api/tests/fields.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/collection-fields.spec.ts"
+    - "kn-dev:acceptance/api/tests/fields.spec.ts"
   notes: |
     finding: CLAUDE.md lists `kelta.config.field.changed`, but field changes publish on `kelta.config.collection.changed` (FieldConfigEventPublisher); the doc row is stale.
     Fields are served as a child resource of collections (`/api/collections/{id}/fields`) and as the `fields` system collection.
@@ -137,10 +139,10 @@
   tests:
     - "kn-acc:ui/tests/journeys/field-types-journey.spec.ts"
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › create through the form persists every field type"
-    - "kn-acc:kn/api/tests/fields.spec.ts"
-    - "kn-acc:kn/platform/package-rows.sh"
-    - "kn-acc:kn/platform/user-tables.sh"
-    - "kn-acc:kn/ui/tests/admin/collection-fields.spec.ts"
+    - "kn-dev:acceptance/api/tests/fields.spec.ts"
+    - "kn-dev:acceptance/platform/package-rows.sh"
+    - "kn-dev:acceptance/platform/user-tables.sh"
+    - "kn-dev:acceptance/ui/tests/admin/collection-fields.spec.ts"
   notes: |
     planned: slice p1/03
     Phase 1 is the catalog (closed storage-type set, per-tenant core entries, read-only `/api/field-types`) and the basic types the system collections use plus `TEXT` (spec p1/03 Q5). The other types are `core.metadata.extended-field-types` (Phase 2), split by spec p1/03 Q13.
@@ -192,6 +194,8 @@
   tests:
     - "e2e:journeys/field-types-journey.spec.ts › *"
     - "e2e:journeys/record-parity.spec.ts › * › create through the form persists every field type"
+    - "kn-dev:acceptance/api/tests/field-type-records.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-types.spec.ts"
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
@@ -217,9 +221,9 @@
     - "kn-acc:api/tests/router-golden/create.spec.ts › router goldens: POST /api/{collection} › create_null_relationship"
     - "kn-acc:api/tests/router-golden/delete.spec.ts › router goldens: DELETE /api/{collection}/{id} › delete_referenced"
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_relationships"
-    - "kn-acc:kn/api/tests/fields.spec.ts"
-    - "kn-acc:kn/api/tests/router-golden.spec.ts"
-    - "kn-acc:kn/platform/user-tables.sh"
+    - "kn-dev:acceptance/api/tests/fields.spec.ts"
+    - "kn-dev:acceptance/api/tests/router-golden.spec.ts"
+    - "kn-dev:acceptance/platform/user-tables.sh"
   notes: |
     LOOKUP = FK ON DELETE SET NULL; MASTER_DETAIL = FK CASCADE; REFERENCED_RECORD error on a blocked delete.
     Slice p1/07 built 2026-11-01 (kn-core v0.8.0): a reference column has a composite key `(tenant_id, column)` to the target's `UNIQUE (tenant_id, id)` (`LOOKUP` `ON DELETE SET NULL (column)`, `MASTER_DETAIL` `CASCADE`) and an index; a target is a user collection or a system collection's `public` table, never `tenants`. The `@contract` cases (kn-acceptance `api/tests/user-collection-storage.spec.ts`, R14, R16, R17) pass on today's Kelta and run on Kelta Next when slice 08 lands, so the row stays open until they pass there.
@@ -320,6 +324,8 @@
     - "kn-acc:api/tests/endpoints/admin-unique-constraints.spec.ts › Endpoint index: composite unique constraints › GET /api/admin/collections/{name}/unique-constraints"
     - "kn-acc:api/tests/endpoints/admin-unique-constraints.spec.ts › Endpoint index: composite unique constraints › POST /api/admin/collections/{name}/unique-constraints"
     - "kn-acc:api/tests/router-golden/create.spec.ts › router goldens: POST /api/{collection} › create_duplicate"
+    - "kn-dev:acceptance/api/tests/field-type-records.spec.ts"
+    - "kn-dev:acceptance/api/tests/unique-constraints.spec.ts"
   notes: |
     planned: slice p2/05
     Phase 2 plan (specs/p2/README.md → Cut or merged): composite unique constraints are an attribute of the collection, carried in its config file; no separate endpoints (slice p2/05).
@@ -337,7 +343,7 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/api/tests/records.spec.ts › P1.08 record routes (Kelta Next) › _revert answers the new ETag"
+    - "kn-dev:acceptance/api/tests/records.spec.ts › P1.08 record routes (Kelta Next) › _revert answers the new ETag"
   notes: |
     planned: slice p1/03
     Added by spec p1/03 Q13: contract item 5 had no row. Phase 1 records the versions and serves the history, diff and revert endpoints; Phase 2 adds the admin UI. No undelete through revert in Phase 1 (spec p1/03 Q12).
@@ -384,6 +390,12 @@
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › GET /api/metadata/graph"
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › GET /api/metadata/impact"
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › POST /api/metadata/deployment-plan"
+    - "kn-dev:acceptance/metadata-contract/tests/config-types.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/graph.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/guards.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/items.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/schemas.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/validator.spec.ts"
   notes: |
     planned: slice p2/08
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slices p2/08 and p2/31: the graph API lists dependants and refuses a delete in use; the plan is the deployment plan.
@@ -438,9 +450,9 @@
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_system_second_hit"
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_system_collection"
     - "kn-acc:api/tests/router-golden/put.spec.ts › router goldens: PUT /api/{collection}/{id} › put_read_only"
-    - "kn-acc:kn/api/tests/router-golden.spec.ts"
-    - "kn-acc:kn/api/tests/system-collections.spec.ts"
-    - "kn-acc:kn/platform/package-rows.sh"
+    - "kn-dev:acceptance/api/tests/router-golden.spec.ts"
+    - "kn-dev:acceptance/api/tests/system-collections.spec.ts"
+    - "kn-dev:acceptance/platform/package-rows.sh"
   notes: |
     planned: slice p1/03
     Read-only system collections (direct-JDBC-written) refuse writes with READ_ONLY_COLLECTION (router goldens *read_only*).
@@ -462,9 +474,9 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/platform/settings-propagation.sh"
-    - "kn-acc:kn/platform/tests/settings-api.spec.ts"
-    - "kn-acc:kn/platform/tests/tenant-settings.spec.ts"
+    - "kn-dev:acceptance/platform/settings-propagation.sh"
+    - "kn-dev:acceptance/platform/tests/settings-api.spec.ts"
+    - "kn-dev:acceptance/platform/tests/tenant-settings.spec.ts"
   notes: |
     planned: slice p1/04
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
@@ -485,8 +497,8 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/platform/tests/settings-api.spec.ts"
-    - "kn-acc:kn/platform/tests/tier-precedence.spec.ts"
+    - "kn-dev:acceptance/platform/tests/settings-api.spec.ts"
+    - "kn-dev:acceptance/platform/tests/tier-precedence.spec.ts"
   notes: |
     planned: slice p1/04
     Precedence, validation and propagation are black-box testable: spec p1/04 §6 tests them as Kelta Next tests in kn-acceptance `kn/platform/`, none `@contract` (spec p1/04 Q15).
@@ -509,10 +521,11 @@
     - "harness:CollectionLifecycleScenarioTest#gatewayRoutesSeededCollection"
     - "harness:GeoCaptureScenarioTest#captureGeoFlipAndStampRoundTrips"
     - "kn-acc:api/tests/harness/collection-lifecycle.spec.ts"
-    - "kn-acc:kn/api/tests/collections.spec.ts"
-    - "kn-acc:kn/api/tests/fields.spec.ts"
-    - "kn-acc:kn/platform/reconcile.sh"
-    - "kn-acc:kn/platform/user-tables.sh"
+    - "kn-dev:acceptance/api/tests/collections.spec.ts"
+    - "kn-dev:acceptance/api/tests/fields.spec.ts"
+    - "kn-dev:acceptance/platform/reconcile.sh"
+    - "kn-dev:acceptance/platform/user-tables.sh"
+    - "kn-dev:acceptance/api/tests/record-crud.spec.ts › P1.08 record CRUD › each basic type round-trips through a record"
   notes: |
     `kelta_migrations` holds SchemaMigrationEngine's per-collection DDL history. Collection DDL runs in the migrate Job (SchemaBootstrapRunner, ArgoCD PreSync), not at pod start; runtime-created collections get their table via `collection.changed`.
     Slice p1/07 built 2026-11-01 (kn-sdk-rust v0.8.0, kn-core v0.8.0): DDL runs only in kn-db's DDL session (closed `DdlOp` set, per-tenant lock, `metadata.ddl.lock-timeout-ms`, `503 SCHEMA_BUSY`), in the definition write's own `TenantTx`, on the writing pod only; other pods reread definitions from the `ConfigChanged`. `migrate`'s `reconcile-collection-tables` creates what is missing, reports orphans and fails a tenant on a mismatch, with JSON report lines. Not ported: `kelta_migrations` (write-only DDL log; spec p1/07 §4). kn-acceptance `kn/platform/user-tables.sh` and `reconcile.sh` run when slices 08, 09a and 10 land, so the row stays open until they pass.
@@ -529,8 +542,8 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/platform/package-rows.sh"
-    - "kn-acc:kn/platform/reconcile.sh"
+    - "kn-dev:acceptance/platform/package-rows.sh"
+    - "kn-dev:acceptance/platform/reconcile.sh"
   notes: |
     Today: Flyway baseline V1 (#1189 flatten) + SchemaBootstrapRunner; deployed history keeps pre-flatten numbering. The upgrade scripts (`ci/upgrade-*.sh`) are on platform-ops.upgrade-check.
     Kelta Next: `kn-core migrate` on its own new database, sqlx history `_kn_migrations_core`, no Flyway (spec p1/02 C8, C13). kn-migrate-from-kelta (Phase 7) checks the source's `flyway_schema_history` for a tagged version.
@@ -600,8 +613,9 @@
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › another tenant's record id reads as not found"
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › another tenant's tenants record reads as not found"
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › search finds only the tenant's own records"
-    - "kn-acc:kn/api/tests/records.spec.ts"
-    - "kn-acc:kn/platform/user-tables.sh"
+    - "kn-dev:acceptance/api/tests/records.spec.ts"
+    - "kn-dev:acceptance/platform/user-tables.sh"
+    - "kn-dev:acceptance/platform/tests/realtime.spec.ts"
   notes: |
     Today: FORCE RLS, NOBYPASSRLS app role, pinned direct-login roles (V201), child tables via parent EXISTS, shared system rows.
     Kelta Next (spec p1/02): new database; role split (`kn_platform`); one policy form with the pin kept; children carry `tenant_id` with composite keys; no shared rows. The slug and token cases of TenantIsolationScenarioTest are on edge.tenant-resolution / edge.jwt-auth; the module `rlsIsolatesTenants` tests on their module rows.
@@ -693,13 +707,15 @@
     - "kn-acc:api/tests/router-golden/routing.spec.ts › router goldens: routing › routing_five_segments"
     - "kn-acc:api/tests/router-golden/routing.spec.ts › router goldens: routing › routing_post_on_child_record_path"
     - "kn-acc:api/tests/router-golden/routing.spec.ts › router goldens: routing › routing_post_on_record_path"
-    - "kn-acc:kn/platform/tests/cascade-events.spec.ts"
+    - "kn-dev:acceptance/platform/tests/cascade-events.spec.ts"
     - "kn-acc:ui/tests/admin/building/resource-browser-crud.spec.ts"
     - "kn-acc:ui/tests/end-user/record-crud.spec.ts"
     - "kn-acc:ui/tests/journeys/end-user-record-lifecycle.spec.ts"
-    - "kn-acc:kn/api/tests/records.spec.ts"
-    - "kn-acc:kn/api/tests/router-golden.spec.ts"
-    - "kn-acc:kn/ui/tests/end-user/record-crud.spec.ts"
+    - "kn-dev:acceptance/api/tests/records.spec.ts"
+    - "kn-dev:acceptance/api/tests/router-golden.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-crud.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-crud.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-crud.spec.ts › P1.08 record CRUD › each basic type round-trips through a record"
   notes: |
     Records resolve by id or display field (golden get_by_display_field). Never map `/**` under `/api`: the 4-segment catch-all shadows it (concerns.md).
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
@@ -744,9 +760,9 @@
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_system_second_hit"
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_unknown_collection"
     - "kn-acc:ui/tests/end-user/record-list.spec.ts"
-    - "kn-acc:kn/api/tests/list-query.spec.ts"
-    - "kn-acc:kn/api/tests/router-golden.spec.ts"
-    - "kn-acc:kn/ui/tests/end-user/record-list.spec.ts"
+    - "kn-dev:acceptance/api/tests/list-query.spec.ts"
+    - "kn-dev:acceptance/api/tests/router-golden.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-list.spec.ts"
   notes: |
     HTTP page size clamps at 200 (MAX_HTTP_PAGE_SIZE), internal at 1000.
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0): `core_query::grammar` (filters with today's operators and aliases, the operator and storage-type matrix, sort with `id` last, sparse fieldsets, `include` refused with `400` in Phase 1), every value a bound parameter (sea-query; `Expr::cust*` disallowed), page clamps from `query.page-size.*` and `query.filter.in-max-values`, count and page in one snapshot, collation `C` (kn-sdk-rust v0.10.0 refuses another). kn-core `docs/query.md`. Open until the Kelta Next suites pass (slices 09a, 10).
@@ -779,6 +795,7 @@
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_include_unknown"
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_include_users_audit"
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_shared_system_rows_include_fields"
+    - "kn-dev:acceptance/api/tests/include.spec.ts"
   notes: |
     planned: slice p2/03
     Spec p1/08 Q1 (review 2026-11-01, finding 3) drafts `api/tests/records/include.spec.ts` (`@contract`: by field name and has-many, on list and get; `type`/`id` linkage only). Kelta Next runs it from Phase 2; in Phase 1 it answers `include` with `400 INVALID_QUERY` (spec p1/08 C33).
@@ -943,8 +960,9 @@
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_if_match_missing_record"
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_if_match_wildcard"
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › a concurrent edit (409) prompts instead of overwriting"
-    - "kn-acc:kn/api/tests/records.spec.ts"
-    - "kn-acc:kn/api/tests/router-golden.spec.ts"
+    - "kn-dev:acceptance/api/tests/records.spec.ts"
+    - "kn-dev:acceptance/api/tests/router-golden.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-crud.spec.ts"
   notes: |
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0): the `ETag` is base64url of the served `updatedAt`, on every single-record answer (writes and `_revert` included); `If-Match` is compared after the row lock (`update_if`, `delete_if`), so a missing record is `404` first, then `409 STALE_WRITE`, then validation; `updatedAt` strictly increases. Open until the Kelta Next suites pass (slices 09a, 10).
 
@@ -1010,10 +1028,12 @@
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_include_unknown"
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_unknown_collection"
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_unknown_collection"
-    - "kn-acc:kn/api/tests/list-query.spec.ts"
-    - "kn-acc:kn/api/tests/records.spec.ts"
-    - "kn-acc:kn/edge/tests/errors.spec.ts"
-    - "kn-acc:kn/edge/tests/limits.spec.ts"
+    - "kn-dev:acceptance/api/tests/list-query.spec.ts"
+    - "kn-dev:acceptance/api/tests/records.spec.ts"
+    - "kn-dev:acceptance/edge/tests/errors.spec.ts"
+    - "kn-dev:acceptance/edge/tests/limits.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-crud.spec.ts"
+    - "kn-dev:acceptance/api/tests/validation.spec.ts"
   notes: |
     Codes are a black-box contract; wording moves to the `error-messages` catalog.
     finding: the error catalogue lives in kelta-marketing (`src/content/docs/api/errors.md`, 54 rows / 93 codes), not docs/authoring; 2 codes are deliberately undocumented (`MISSING_TENANT`, `invalid_input`).
@@ -1133,6 +1153,9 @@
     - "kn-acc:ui/tests/admin/security/profile-detail.spec.ts"
     - "kn-acc:ui/tests/admin/security/profiles.spec.ts"
     - "kn-acc:ui/tests/journeys/permission-enforcement.spec.ts"
+    - "kn-dev:acceptance/authz/tests/me-permissions.spec.ts"
+    - "kn-dev:acceptance/authz/tests/profiles.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/profiles.spec.ts"
   notes: |
     Most-permissive-wins across profile + groups; permission sets were removed.
     finding: e2e runs Cerbos allow-all, so no deny path is tested end to end; only CerbosGeneratedPolicyIT exercises real generated policies.
@@ -1157,6 +1180,8 @@
     - "harness:CerbosGeneratedPolicyIT#adminHasFullCrudEverywhere"
     - "harness:CerbosGeneratedPolicyIT#viewerReadsEverywhereOnly"
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Profile system permissions › *"
+    - "kn-dev:acceptance/authz/tests/permission-catalog.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/profiles.spec.ts"
   notes: |
     finding: status.md and ROADMAP say 7 built-in profiles; TenantProvisioningHook defines 8 (incl. Portal User).
     `MODIFY_FIELD` in SchemaMigrationEngine looks like a permission but is a migration step type.
@@ -1514,8 +1539,8 @@
     - "kn-acc:authz/tests/delegated-admin.spec.ts"
     - "kn-acc:ui/tests/admin/security/user-detail.spec.ts"
     - "kn-acc:ui/tests/admin/security/users.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/users.spec.ts"
-    - "kn-acc:kn/api/tests/users.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/users.spec.ts"
+    - "kn-dev:acceptance/api/tests/users.spec.ts"
   notes: |
     `/users` carries no permission wrapper (delegated admins use it); `/users/:id` requires MANAGE_USERS.
     Slice p1/06 built 2026-11-01 (kn-core v0.7.0; the permission and grant-holder stages in kn-core#9, merged after Craig's review, v0.10.0): the `users` hooks (login names normalized and unique both ways, `ANONYMIZED`, `SERVICE` users, no delete, `kn.inval.principal.<userId>`), the sign-in lookup and login recording for kn-identity, and the pipeline's access stage 1a with `users-permission` and `grant-holders`. kn-core `tenancy::it` and `authz_it` cover the internal rules; kn-acceptance `kn/api/tests/users.spec.ts` runs when slices 08, 09a and 10 land, so the row stays open until it passes.
@@ -1539,7 +1564,7 @@
     - "kn-acc:api/tests/endpoints/admin-users.spec.ts › Endpoint index: admin user actions › POST /api/admin/users/{userId}/reset-password"
     - "kn-acc:identity/tests/password-policy.spec.ts › Password strength › the change forced by an admin reset refuses a password below the policy"
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › an admin reset revokes the user's refresh tokens and forces a change at the next sign-in"
-    - "kn-acc:kn/identity/tests/claim-links.spec.ts"
+    - "kn-dev:acceptance/identity/tests/claim-links.spec.ts"
   notes: |
     Admin reset ends the user's signed-in kelta-auth session.
     planned: slice p2/17
@@ -1577,6 +1602,10 @@
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Callers › *"
     - "kn-acc:ui/tests/admin/security/admin-pat-mint.spec.ts"
     - "kn-acc:ui/tests/end-user/api-tokens.spec.ts"
+    - "kn-dev:acceptance/api/tests/pats.spec.ts"
+    - "kn-dev:acceptance/edge/tests/pat.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/user-api-tokens.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/api-tokens.spec.ts"
   notes: |
     `klt_` + 40 chars, SHA-256 hashed, ≤10 live per user; PATs must survive the Phase 7 migration.
     planned: slice p2/01
@@ -1605,7 +1634,8 @@
     - "kn-acc:authz/tests/effective-permissions.spec.ts › Effective permissions (/api/me) › *"
     - "kn-acc:authz/tests/effective-permissions.spec.ts › Permission changes › *"
     - "kn-acc:authz/tests/guest-access.spec.ts › Guest access › /api/me reports the Guest profile to an anonymous caller"
-    - "kn-acc:kn/api/tests/me.spec.ts"
+    - "kn-dev:acceptance/api/tests/me.spec.ts"
+    - "kn-dev:acceptance/authz/tests/me-permissions.spec.ts"
   notes: |
     `/api/whoami` is not routed through the gateway (internal). The SPA must never call an authenticated API during bootstrap (401 loops login).
     planned: authz/ — `/api/me` effective permissions match what the request path enforces
@@ -2375,9 +2405,9 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/platform/tests/lost-event.spec.ts"
-    - "kn-acc:kn/platform/tests/record-events.spec.ts"
-    - "kn-acc:kn/platform/tests/streams.spec.ts"
+    - "kn-dev:acceptance/platform/tests/lost-event.spec.ts"
+    - "kn-dev:acceptance/platform/tests/record-events.spec.ts"
+    - "kn-dev:acceptance/platform/tests/streams.spec.ts"
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › search finds every record written around the crash"
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › the record-triggered flow runs on every record written around the crash"
     - "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a collection subscriber receives a record's change"
@@ -2402,9 +2432,9 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/platform/tests/config-events.spec.ts"
-    - "kn-acc:kn/platform/tests/streams.spec.ts"
-    - "kn-acc:kn/platform/settings-propagation.sh"
+    - "kn-dev:acceptance/platform/tests/config-events.spec.ts"
+    - "kn-dev:acceptance/platform/tests/streams.spec.ts"
+    - "kn-dev:acceptance/platform/settings-propagation.sh"
   notes: |
     finding: `kelta.config.api-spec.changed`, `kelta.config.environment.changed`, `kelta.config.page.changed` and `kelta.config.promotion.executed` are published with no in-repo subscriber.
     finding: CLAUDE.md's NATS table omits `kelta.config.module.changed` and lists a nonexistent `kelta.config.field.changed`.
@@ -2426,7 +2456,7 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/platform/tests/streams.spec.ts"
+    - "kn-dev:acceptance/platform/tests/streams.spec.ts"
   notes: |
     untestable: internal plumbing with no public surface.
     Slice p1/05 builds the broadcast consumer; the work consumer (redelivery, dead letters, handler timeout) and its `events.consumer.*` settings come with their first user, the Phase 2 search slice (spec p1/05 Q11). The row turns green for that part then.
@@ -2589,9 +2619,9 @@
     - "harness:TenantAdminProvisioningScenarioTest#*"
     - "kn-acc:api/tests/endpoints/config-tenants.spec.ts › Endpoint index: tenant administration › POST /api/tenants/{id}/admin-invite"
     - "kn-acc:ui/tests/admin/tenants/tenants.spec.ts"
-    - "kn-acc:kn/api/tests/tenants.spec.ts"
-    - "kn-acc:kn/platform/provisioning.sh"
-    - "kn-acc:kn/platform/tests/tenant-settings.spec.ts"
+    - "kn-dev:acceptance/api/tests/tenants.spec.ts"
+    - "kn-dev:acceptance/platform/provisioning.sh"
+    - "kn-dev:acceptance/platform/tests/tenant-settings.spec.ts"
   notes: |
     New tenant admins are claimed by invite (no default password).
     Slice p1/06 building 2026-11-01 (kn-core v0.7.0, kn-sdk-rust v0.7.0; security PRs kn-core#9 and kn-sdk-rust#8 await Craig): `tenant` gains the slug `CHECK`, `status_changed_at` and the derived `data_schema`; `core_tenancy` holds the `TenantRegistry` (rule 3), `Provisioner` (tenant row, core package, first admin in one `PlatformTx`), the status transitions and the internal tenant reads; the platform tenant API (`/{slug}/api/admin/tenants`, `/{slug}/api/admin/platform-admins`) and `/internal/tenants` (replacing `/internal/tenants/slug-map` for `edge.tenant-resolution`) are in core-authz (kn-core#9). The admin invite moves to slice 09a's claim link (C9). kn-core `tenancy::it` and `authz_it` cover spec p1/06 §6's internal rules; kn-acceptance `kn/api/tests/tenants.spec.ts` and `kn/platform/provisioning.sh` run when slices 08, 09a and 10 land, so the row stays open until they pass.
@@ -3414,7 +3444,7 @@
     - "harness:CollectionLifecycleScenarioTest#unknownSlugReturns404"
     - "kn-acc:api/tests/harness/collection-lifecycle.spec.ts"
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › a token is refused on another tenant's slug"
-    - "kn-acc:kn/edge/tests/tenant-resolution.spec.ts"
+    - "kn-dev:acceptance/edge/tests/tenant-resolution.spec.ts"
   notes: |
     Slug map refresh poll → NATS-fed registry in kn-edge.
     Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the tenant registry fed by core's tenant feed and `ConfigChanged` (no poll), the slug as the first path segment on base `root` or `issuer`, `404` `TENANT_NOT_FOUND`, `Host` normalization, reserved top-level segments (kn-routes `top_level_segments`; kn-core refuses them as slugs, the issuer base's segment included). Black-box: kn-acceptance `api/tests/edge/tenant-resolution.spec.ts` (@contract) and `kn/edge/tests/tenant-resolution.spec.ts`.
@@ -3457,9 +3487,9 @@
     - "kn-acc:api/tests/harness/auth-flow.spec.ts"
     - "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a socket without a valid token is closed with 1008"
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › a token is refused on another tenant's slug"
-    - "kn-acc:kn/api/tests/caller-identity.spec.ts"
-    - "kn-acc:kn/edge/tests/caller-identity.spec.ts"
-    - "kn-acc:kn/edge/tests/jwt.spec.ts"
+    - "kn-dev:acceptance/api/tests/caller-identity.spec.ts"
+    - "kn-dev:acceptance/edge/tests/caller-identity.spec.ts"
+    - "kn-dev:acceptance/edge/tests/jwt.spec.ts"
   notes: |
     finding: the public-path list (`kelta.gateway.security.unauthenticated-paths`) hardcodes `/api/telehealth/visits` and `/api/telehealth/webhooks`; in Kelta Next a module declares its public routes in its manifest and the edge hardcodes none.
     Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): access-token checks against kn-identity's JWKS (`/internal/jwks`), the `KN_REVOCATIONS` view, the principal cache, the signed `Kn-Assertion` (ES256) on tenant routes; public routes are route data (`auth: public`), no hand-kept list. Black-box: kn-acceptance `api/tests/edge/jwt.spec.ts` (@contract) and `kn/edge/tests/jwt.spec.ts`, `caller-identity.spec.ts`.
@@ -3481,6 +3511,7 @@
   tests:
     - "harness:PortalPatCallerTypeScenarioTest#*"
     - "kn-acc:api/tests/endpoints/apps-me.spec.ts › Endpoint index: /api/me tokens › GET /api/me/tokens/validate/{tokenHash}"
+    - "kn-dev:acceptance/edge/tests/pat.spec.ts"
   notes: |
     planned: slice p2/01
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
@@ -3506,11 +3537,11 @@
     - "ci-script:ci/doc-http-paths.ts"
     - "kn-acc:api/tests/harness/auth-flow.spec.ts"
     - "kn-acc:api/tests/harness/collection-lifecycle.spec.ts"
-    - "kn-acc:kn/api/tests/caller-identity.spec.ts"
-    - "kn-acc:kn/edge/tests/errors.spec.ts"
-    - "kn-acc:kn/edge/tests/limits.spec.ts"
-    - "kn-acc:kn/edge/tests/routing.spec.ts"
-    - "kn-acc:kn/platform/edge-lifecycle.sh"
+    - "kn-dev:acceptance/api/tests/caller-identity.spec.ts"
+    - "kn-dev:acceptance/edge/tests/errors.spec.ts"
+    - "kn-dev:acceptance/edge/tests/limits.spec.ts"
+    - "kn-dev:acceptance/edge/tests/routing.spec.ts"
+    - "kn-dev:acceptance/platform/edge-lifecycle.sh"
   notes: |
     finding: a 2026-07 audit found real controllers unreachable because they lacked a static gateway route; the hand-kept list is the failure mode.
     Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the route registry in kn-core (`edge_route`, fed by `kn migrate` from the system-module packages, `GET /internal/edge-routes`, `kn.config.edge-routes.changed`), one shared validator (`kn-routes`), matching by specificity with path hygiene, on the Pingora fork `kelta-io/pingora` `0.9.0-kn.3` (kn-edge `v0.1.3`: the requests Pingora refuses before any filter answer the edge's envelope, spec p1/10 §9 difference 13). Black-box: kn-acceptance `kn/edge/tests/routing.spec.ts`, `limits.spec.ts`, `errors.spec.ts`.
@@ -3530,7 +3561,7 @@
     - "kn-acc:authz/tests/portal-users.spec.ts"
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Profile object permissions › *"
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Profile system permissions › *"
-    - "kn-acc:kn/edge/tests/route-check.spec.ts"
+    - "kn-dev:acceptance/edge/tests/route-check.spec.ts"
   notes: |
     finding: harness and e2e Cerbos is allow-all, so no route-level deny is tested.
     planned: authz/ — route-level deny for a profile without the route's permission; portal user denied admin routes
@@ -3613,8 +3644,8 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/edge/tests/cors.spec.ts"
-    - "kn-acc:kn/edge/tests/headers.spec.ts"
+    - "kn-dev:acceptance/edge/tests/cors.spec.ts"
+    - "kn-dev:acceptance/edge/tests/headers.spec.ts"
   notes: |
     planned: api/ — security headers and CSP on API and UI responses
     Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the response-header profiles (`edge.response-headers`, per route `responseHeaders`) and CORS from settings; the `shell` profile is seeded by slice p1/11. Black-box: kn-acceptance `kn/edge/tests/headers.spec.ts`, `cors.spec.ts`.
@@ -3639,6 +3670,9 @@
     - "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a socket without a valid token is closed with 1008"
     - "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › an unknown action is answered with an error"
     - "kn-acc:ui/tests/end-user/realtime-updates.spec.ts"
+    - "kn-dev:acceptance/edge/tests/realtime.spec.ts"
+    - "kn-dev:acceptance/platform/tests/realtime.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/realtime.spec.ts"
   notes: |
     planned: slice p2/02
     Invalidation-only: pushed data is never cached by the client. No per-subscriber FLS server-side.
@@ -3695,9 +3729,9 @@
     - "kn-acc:identity/tests/connected-apps.spec.ts › Token endpoint › *"
     - "kn-acc:identity/tests/sign-in.spec.ts › Authorization code with PKCE › *"
     - "kn-acc:identity/tests/sign-in.spec.ts › Refresh-token rotation › *"
-    - "kn-acc:kn/identity/tests/oidc.spec.ts"
-    - "kn-acc:kn/identity/tests/sign-in.spec.ts"
-    - "kn-acc:kn/platform/identity-startup.sh"
+    - "kn-dev:acceptance/identity/tests/oidc.spec.ts"
+    - "kn-dev:acceptance/identity/tests/sign-in.spec.ts"
+    - "kn-dev:acceptance/platform/identity-startup.sh"
   notes: |
     Paths read from code (spec p1/09a R1); OIDF conformance (spike e) is the real oracle. `/oauth2/revoke` moved to `identity.sessions-signout` (slice p1/09b); `/oauth2/introspect` to `identity.connected-app-oauth` (no caller, spec p1/09a "Not ported").
     Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): crate `kn-identity`: the per-tenant issuer `{KELTA_AUTH_ISSUER_URI}/{slug}`, discovery (and the RFC 8414 path), JWKS, authorize (PKCE S256), token (`none`, `client_secret_basic`, `client_secret_post`), userinfo, schema `identity` and the KV buckets `KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`; `kn` runs it all-in-one. Contract: kn-protocol `openapi/identity/oidc.yaml` (#10). The row stays open until the identity/ @contract suite and the OIDF job pass (follow-ups).
@@ -3739,10 +3773,10 @@
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › a reset through the emailed link revokes the user's refresh tokens"
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › an admin reset revokes the user's refresh tokens and forces a change at the next sign-in"
     - "kn-acc:identity/tests/sign-in.spec.ts › Refresh-token rotation › *"
-    - "kn-acc:kn/ui/tests/auth/refresh.spec.ts"
-    - "kn-acc:kn/identity/tests/refresh-cookie.spec.ts"
-    - "kn-acc:kn/identity/tests/refresh.spec.ts"
-    - "kn-acc:kn/identity/tests/revocation.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/refresh.spec.ts"
+    - "kn-dev:acceptance/identity/tests/refresh-cookie.spec.ts"
+    - "kn-dev:acceptance/identity/tests/refresh.spec.ts"
+    - "kn-dev:acceptance/identity/tests/revocation.spec.ts"
   notes: |
     Public SPA client gets rotating refresh tokens (30-day idle). finding: zero black-box test of refresh rotation; idle logout was a real prod bug (2026-10).
     Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): the refresh grant with rotation under the user lock, reuse revoking the family, 30-day idle and 90-day absolute limits (tenants may only shorten), the refresh cookie `__Secure-kn_rt` for `refreshTokenCookie` clients, and `POST /oauth2/revoke` (RFC 7009, owned by `identity.sessions-signout` here). Contract: kn-protocol `openapi/identity/oidc.yaml`. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/refresh.spec.ts`, `refresh-cookie.spec.ts`, `revocation.spec.ts` (`KN_SLICES` 09b).
@@ -3790,10 +3824,11 @@
     - "kn-acc:identity/tests/sign-in.spec.ts › Authorization code with PKCE › *"
     - "kn-acc:ui/tests/auth/login.spec.ts"
     - "kn-acc:ui/tests/auth/real-sign-in.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/real-sign-in.spec.ts"
-    - "kn-acc:kn/identity/tests/sign-in.spec.ts"
-    - "kn-acc:kn/platform/identity-bootstrap.sh"
-    - "kn-acc:kn/ui/tests/auth.setup.ts"
+    - "kn-dev:acceptance/ui/tests/auth/real-sign-in.spec.ts"
+    - "kn-dev:acceptance/identity/tests/sign-in.spec.ts"
+    - "kn-dev:acceptance/platform/identity-bootstrap.sh"
+    - "kn-dev:acceptance/ui/tests/auth.setup.ts"
+    - "kn-dev:acceptance/identity/tests/oidc.spec.ts"
   notes: |
     Kelta Next must verify today's `{bcrypt}` hashes (spike g). Kelta Next table: `identity.password_credential` (was `user_credential`).
     Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): the sign-in form (one argon2id and one bcrypt verification for every outcome, the failure floor and jitter, lockout under the user lock, bcrypt to argon2id rehash), the password rules (length, common passwords, personal data). The row stays open until the identity/ sign-in suite passes (follow-up).
@@ -3818,8 +3853,8 @@
     - "kn-acc:identity/tests/mfa.spec.ts › MFA required, not enrolled › *"
     - "kn-acc:identity/tests/password-policy.spec.ts › Lockout › *"
     - "kn-acc:identity/tests/sign-in.spec.ts › Direct login › *"
-    - "kn-acc:kn/identity/tests/direct-login.spec.ts"
-    - "kn-acc:kn/platform/identity-startup.sh"
+    - "kn-dev:acceptance/identity/tests/direct-login.spec.ts"
+    - "kn-dev:acceptance/platform/identity-startup.sh"
   notes: |
     Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): `POST {issuer}/auth/direct-login`, served only when the process sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` and the setting `identity.direct-login.enabled` is true; the dev stack never sets the variable. The row stays open until kn-acceptance's `directLogin` helper uses the path (follow-up).
 
@@ -3847,9 +3882,9 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth SSO session cookie and errors › POST /auth/session"
     - "kn-acc:identity/tests/sign-in.spec.ts › Sign-out › *"
     - "kn-acc:ui/tests/auth/logout.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/logout.spec.ts"
-    - "kn-acc:kn/identity/tests/revocation.spec.ts"
-    - "kn-acc:kn/identity/tests/sign-out.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/logout.spec.ts"
+    - "kn-dev:acceptance/identity/tests/revocation.spec.ts"
+    - "kn-dev:acceptance/identity/tests/sign-out.spec.ts"
   notes: |
     Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): browser sessions in NATS KV with idle and absolute limits and a throttled touch, `GET`/`POST /connect/logout` (RP-Initiated Logout 1.0), the revoke procedure with `KN_REVOCATIONS` markers through kn-identity's own outbox, and the user and tenant status sweeps. Not ported (spec p1/09b §4): `POST`/`DELETE /auth/session` and the internal revoke-sessions route. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/sign-out.spec.ts` (`KN_SLICES` 09b).
 
@@ -3910,8 +3945,8 @@
     - "kn-acc:identity/tests/password-policy.spec.ts › Password strength › the change forced by an admin reset refuses a password below the policy"
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › a password change revokes the user's refresh tokens on every device"
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › an admin reset revokes the user's refresh tokens and forces a change at the next sign-in"
-    - "kn-acc:kn/identity/tests/password-change.spec.ts"
-    - "kn-acc:kn/platform/identity-sessions.sh"
+    - "kn-dev:acceptance/identity/tests/password-change.spec.ts"
+    - "kn-dev:acceptance/platform/identity-sessions.sh"
   notes: |
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
     Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): `POST /auth/password/change` (bearer, JSON:API per kn-protocol `openapi/identity/account.yaml`) and the forced change at sign-in for a bootstrap password (`POST /change-password`, ticket in `KN_IDENTITY_TICKETS`); `GET /change-password` is not served (the form is the sign-in post's answer). Black-box: kn-acceptance `kn/identity/password-change.spec.ts` and `kn/platform/identity-sessions.sh` (`KN_SLICES` 09b).
@@ -3930,7 +3965,7 @@
   tests:
     - "harness:BaselineAdminPasswordScenarioTest#baselinePasswordIsRejected"
     - "harness:BaselineAdminPasswordScenarioTest#bootLogNamesTheAccountButNotTheValue"
-    - "kn-acc:kn/platform/identity-bootstrap.sh"
+    - "kn-dev:acceptance/platform/identity-bootstrap.sh"
   notes: |
     Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): `kn bootstrap` (crate `kn-identity-admin`, wired by kn-dev `kn/src/identity_commands.rs`): provisions the first tenant, grants the platform-admin role when no one holds an effective grant, and stores `KELTA_BOOTSTRAP_ADMIN_PASSWORD` with `force_change` or writes a claim link only to the `0600` file `--claim-link-out`; `--reset-admin-credential` is the recovery. The dev stack runs it as `kn-bootstrap`. The row stays open until kn-acceptance `identity-bootstrap.sh` passes (follow-up).
 
@@ -6492,11 +6527,11 @@
   tests:
     - "e2e:journeys/permission-enforcement.spec.ts › Permission Enforcement Journey › handles non-existent collection gracefully"
     - "kn-acc:ui/tests/journeys/permission-enforcement.spec.ts › Permission Enforcement Journey › handles non-existent collection gracefully"
-    - "kn-acc:kn/ui/tests/auth/bootstrap.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/unauthorized.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/a11y.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/routes.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/security.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/bootstrap.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/unauthorized.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/a11y.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/routes.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/security.spec.ts"
   notes: |
     Today has no portal-specific routes; portal users share `/app`.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the runtime router: React Router 7 data router built from the seeded `ui-routes` (read-only, kn-core#22), `component`/`redirect` targets, any-of permissions, the unknown-component placeholder, titles and focus. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
@@ -6522,14 +6557,14 @@
     - "kn-acc:ui/tests/auth/login.spec.ts"
     - "kn-acc:ui/tests/auth/unauthorized.spec.ts"
     - "kn-acc:ui/tests/auth/workspaces.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/bootstrap.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/login.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/logout.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/real-sign-in.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/refresh.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/unauthorized.spec.ts"
-    - "kn-acc:kn/ui/tests/auth/workspaces.spec.ts"
-    - "kn-acc:kn/ui/tests/auth.setup.ts"
+    - "kn-dev:acceptance/ui/tests/auth/bootstrap.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/login.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/logout.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/real-sign-in.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/refresh.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/unauthorized.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth/workspaces.spec.ts"
+    - "kn-dev:acceptance/ui/tests/auth.setup.ts"
   notes: |
     OIDC + PKCE with per-tenant tokens and cross-tab refresh (AuthContext). Never call an authenticated API during bootstrap — a 401 there loops login on every tenant.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the workspace chooser, login, callback, access denied and the boot state machine (oauth4webapi, PKCE, the refresh cookie, the loop guard: at most 2 automatic trips in 5 minutes), sign-out by POST form. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
@@ -6551,7 +6586,7 @@
   tests:
     - "e2e:admin/setup/setup-home.spec.ts › *"
     - "kn-acc:ui/tests/admin/setup/setup-home.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/setup-hub.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/setup-hub.spec.ts"
   notes: |
     finding: 8 setup routes have no hub entry (ai-settings, dashboards, email-settings, map-settings, reports, system-health, tenant-dashboard, setup itself).
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the setup hub generated from route rows with a `setupCategory` (no hand-kept list; the package check refuses an unlisted setup route without a hub entry). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
@@ -6579,7 +6614,7 @@
     - "e2e:end-user/navigation.spec.ts › *"
     - "kn-acc:ui/tests/end-user/home.spec.ts"
     - "kn-acc:ui/tests/end-user/navigation.spec.ts"
-    - "kn-acc:kn/ui/tests/end-user/home-nav.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/home-nav.spec.ts"
   notes: |
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the app chrome (Object navigation from active non-system collections, user menu, workspace switcher, theme), app home (Quick Actions, Recent Items). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
     deferred: favorites on the home page (they need a per-user collection) — Phase 2 (spec p1/11 §4)
@@ -6619,10 +6654,10 @@
     - "kn-acc:ui/tests/end-user/record-list.spec.ts"
     - "kn-acc:ui/tests/end-user/record-section-nav.spec.ts"
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts"
-    - "kn-acc:kn/ui/tests/admin/collections-crud.spec.ts"
-    - "kn-acc:kn/ui/tests/end-user/record-crud.spec.ts"
-    - "kn-acc:kn/ui/tests/end-user/record-list.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/errors.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/collections-crud.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-crud.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-list.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/errors.spec.ts"
   notes: |
     Admin and end-user pages are thin wrappers over RecordShell / RecordForm / RecordList; in Kelta Next these are catalog blocks.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): record list, detail and form as `@kn/blocks` (`kn.record-list`, `kn.record-detail`, `kn.record-form`), the collection wizard and collection detail as kn-shell core screens. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
@@ -6649,7 +6684,7 @@
     - "e2e:admin/building/resource-browser-crud.spec.ts › *"
     - "kn-acc:ui/tests/admin/building/resource-browser-crud.spec.ts"
     - "kn-acc:ui/tests/admin/building/resource-browser.spec.ts"
-    - "kn-acc:kn/ui/tests/shell/resource-browser.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/resource-browser.spec.ts"
   notes: |
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the resource browser (`core.resource-browser`) over every readable collection, with search. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
 
@@ -7129,7 +7164,7 @@
   docs:
     - "docs/authoring/api-components.md"
   tests:
-    - "kn-acc:kn/ui/tests/shell/a11y.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/a11y.spec.ts"
   notes: |
     untestable: library surface; covered per component by Ladle visual tests in kn-sdk-web.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): catalog v0: `@kn/ui` (tokens, i18n, icons, Radix primitives, layout), `@kn/sdk` (HTTP client, JSON:API hooks), `@kn/blocks`; CSP, Trusted Types, axe and visual checks over every story. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
@@ -7164,8 +7199,8 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
   tests:
-    - "kn-acc:kn/edge/tests/routing.spec.ts › routing › only health and info are public under /actuator"
-    - "kn-acc:kn/platform/edge-lifecycle.sh"
+    - "kn-dev:acceptance/edge/tests/routing.spec.ts › routing › only health and info are public under /actuator"
+    - "kn-dev:acceptance/platform/edge-lifecycle.sh"
   notes: |
     untestable: actuator/health endpoints are not extracted; covered by deploy smoke and the kill-mid-write check.
 

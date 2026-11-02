@@ -1,16 +1,12 @@
 {
-  "refSha": "80171bb69861b099dc72500233a577bc961c3d82",
   "generator": "gen/extract_acceptance.py",
   "counts": {
-    "api": 515,
-    "authz": 20,
-    "identity": 31,
-    "kn/api": 13,
-    "kn/edge": 10,
-    "kn/identity": 9,
-    "kn/platform": 17,
-    "kn/ui": 21,
-    "platform": 56,
-    "ui": 118
+    "acceptance/api": 21,
+    "acceptance/authz": 3,
+    "acceptance/edge": 12,
+    "acceptance/identity": 9,
+    "acceptance/metadata-contract": 6,
+    "acceptance/platform": 18,
+    "acceptance/ui": 25
   }
 }

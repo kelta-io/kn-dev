@@ -1034,7 +1034,7 @@ is a Kelta Next suite and runs on Kelta Next only. (review 2026-11-01) `@contrac
 the validator and error-envelope rules run against record CRUD on a user collection (R8–R10,
 R12–R17, Q22); each test creates its user collection through its stack's own admin API, and
 that fixture is not contract. Every system-collection test is a Kelta Next test. Kelta Next
-suites live in kn-acceptance under `kn/<suite>/` (`kn/api/`, `kn/platform/`), because every
+suites live in kn-acceptance under `kn/<suite>/` (`acceptance/api/`, `acceptance/platform/`), because every
 untagged test in the reference folders (`api/`, `platform/`, …) is a reference test of today's
 Kelta (ROADMAP → Acceptance); `metadata-contract/` keeps its top-level name, because
 `inventory/gen/check.py` and `inventory/features.yaml` name it. HTTP drafts first run on kn at the Phase 1
@@ -1069,20 +1069,20 @@ checked into kn-core `tests/fixtures/reference-definitions.json`.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `system-collections.spec.ts › every listed system collection answers a list read` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R1 | `system-collections.spec.ts › every listed system collection answers a list read` | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R1 | `core_model::tests::every_collection_is_served_at_api_name` | kn-core unit |
-| R2 | `system-collections.spec.ts › a created system record carries the four audit fields` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
-| R2 | `package-rows.sh › audit field rows come first` | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
-| R3 | `system-collections.spec.ts › create stamps audit fields`, `› update keeps createdBy and createdAt` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R2 | `system-collections.spec.ts › a created system record carries the four audit fields` | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R2 | `package-rows.sh › audit field rows come first` | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| R3 | `system-collections.spec.ts › create stamps audit fields`, `› update keeps createdBy and createdAt` | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R3 | `GOLDEN/create_system_collection.json`, `patch_system_collection.json` | slice 08 golden replay |
 | R3 | (spec 08 review 2026-11-01) `core_metadata::pipeline::tests::body_audit_values_are_ignored` (create and update: body `id` and audit values ignored, stamped from the `Actor`) | kn-core integration |
-| R4 | `system-collections.spec.ts › read-only collections refuse every write` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R4 | `system-collections.spec.ts › read-only collections refuse every write` | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R4 | `GOLDEN/create_read_only.json`, `put_read_only.json`, `delete_read_only.json`, `child_create_read_only.json`, `child_put_read_only.json`, `child_delete_read_only.json`, `list_read_only_system.json` | slice 08 golden replay |
-| R5 | `system-collections.spec.ts › server-only fields are never served` (skips collections the stack does not serve) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R5 | `system-collections.spec.ts › server-only fields are never served` (skips collections the stack does not serve) | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R5 | `core_metadata::pipeline::tests::server_only_dropped_on_write_and_absent_on_read` | kn-core unit |
-| R6 | `validation.spec.ts › system-maintained field refuses an API value` (follow-up 2026-11-01: creates its own tenant field with `systemMaintained: true`; runs when 07 lands) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R6 | `validation.spec.ts › system-maintained field refuses an API value` (follow-up 2026-11-01: creates its own tenant field with `systemMaintained: true`; runs when 07 lands) | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R6 | `core_metadata::pipeline::tests::system_maintained_rules` | kn-core unit |
-| R7 | `validation.spec.ts › fields.collectionId is immutable` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R7 | `validation.spec.ts › fields.collectionId is immutable` | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R7 | `core_metadata::pipeline::tests::collection_immutable_rules` | kn-core unit |
 | R8 | `errors/validation.spec.ts › several problems in one create produce one entry per field, sharing one requestId`, `› a null value stops at nullable and a wrong type stops at type: no rule entry follows either`, `› a PATCH checks only the attributes in its body: a required field it leaves out is not reported` (build 2026-11-01: merged into the `api/` suite's file) | `kn-acceptance` `api/` `@contract`, on a user collection (build 2026-11-01: passes on today's Kelta, two fresh-stack `make contract-oracle` runs, 54/54; lands with the `api/` suite, kn-acceptance #3, from branch `feature/p1-03-contract-validation`; Kelta Next at the Phase 1 gate) |
 | R8 | `core_metadata::validate::tests::rule_order_and_short_circuits` (table-driven) | kn-core unit |
@@ -1099,41 +1099,41 @@ checked into kn-core `tests/fixtures/reference-definitions.json`.
 | R15 | `errors/validation.spec.ts › unique: a value another record of a uniqueConstraint field holds answers 400 unique`, `› unique: an update that sends the record's own unique value back answers 200` | `kn-acceptance` `api/` `@contract`, on a user collection (build 2026-11-01: passes on today's Kelta, two fresh-stack `make contract-oracle` runs, 54/54; lands with the `api/` suite, kn-acceptance #3, from branch `feature/p1-03-contract-validation`; Kelta Next at the Phase 1 gate) |
 | R16 | `errors/validation.spec.ts › reference: a LOOKUP to a record that does not exist answers 400 reference with meta.field, meta.targetCollection and meta.value` | `kn-acceptance` `api/` `@contract`, on a user collection (build 2026-11-01: passes on today's Kelta, two fresh-stack `make contract-oracle` runs, 54/54; lands with the `api/` suite, kn-acceptance #3, from branch `feature/p1-03-contract-validation`; Kelta Next at the Phase 1 gate) |
 | R17 | `errors/validation.spec.ts › an attribute the collection does not define is ignored: 201, and the record does not carry it` | `kn-acceptance` `api/` `@contract`, on a user collection (build 2026-11-01: passes on today's Kelta, two fresh-stack `make contract-oracle` runs, 54/54; lands with the `api/` suite, kn-acceptance #3, from branch `feature/p1-03-contract-validation`; Kelta Next at the Phase 1 gate) |
-| R18 | `system-collections.spec.ts › another tenant's system record is 404` (needs a second tenant) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R18 | `system-collections.spec.ts › another tenant's system record is 404` (needs a second tenant) | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R18 | `GOLDEN/get_system_other_tenant.json` | slice 08 golden replay |
 | R18 | (build 2026-11-01) `core_metadata::store::tests::every_statement_carries_the_tenant` (every store statement and history read, with RLS and under `kn_db::testing::predicate_only_tx`) | kn-core integration |
-| R19 | `system-collections.spec.ts › each tenant reads its own system definitions` (needs a second tenant; follow-up 2026-11-01: renamed from "system definitions are visible from a second tenant") | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R19 | `system-collections.spec.ts › each tenant reads its own system definitions` (needs a second tenant; follow-up 2026-11-01: renamed from "system definitions are visible from a second tenant") | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R19 | `GOLDEN/get_shared_system_row.json`, `get_shared_system_field.json`, `list_shared_system_rows.json`, `list_shared_system_rows_include_fields.json`, `get_platform_non_system_row_not_found.json`, `get_platform_non_system_field_not_found.json`, `child_get_shared_system_field.json`, `child_get_platform_non_system_field_not_found.json` | slice 08 golden replay (revised 2026-11-01: on kn the shared-row goldens read the tenant's own definition row id, C26) |
-| R20 | `system-collections.spec.ts › tenants lists only the caller's tenant` (needs a second tenant) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
-| R21 | `package-rows.sh › each tenant has one active definition row per served system collection` (revised 2026-11-01), `› field rows follow the projection`, `› indexed means unique or reference`, `› constraints keys are the known six` | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
-| R22 | `package-rows.sh › a second migrate keeps every id` | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| R20 | `system-collections.spec.ts › tenants lists only the caller's tenant` (needs a second tenant) | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R21 | `package-rows.sh › each tenant has one active definition row per served system collection` (revised 2026-11-01), `› field rows follow the projection`, `› indexed means unique or reference`, `› constraints keys are the known six` | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| R22 | `package-rows.sh › a second migrate keeps every id` | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
 | R22 | `core_metadata::loader::tests::apply_never_deletes` | kn-core integration |
 | R23 | `core_model::kernel::tests::kernel_matches_reference` (kernel `CollectionSpec`s vs the golden dump, without table and column names; revised 2026-11-01; review 2026-11-01: without the fields C31 drops, and without `edition`'s enum and default and the `locale` and `timezone` defaults, C32) | kn-core unit |
-| R24 | `validation.spec.ts › the number alias is stored as DOUBLE` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
+| R24 | `validation.spec.ts › the number alias is stored as DOUBLE` | `acceptance/api/`, Kelta Next suite (not yet run: waits for slices 06–08, 10; review 2026-11-01: was `api/` `@contract`) |
 | R24 | `core_catalogs::field_types::tests::aliases_resolve_like_reference` | kn-core unit |
-| R25 | `config-broadcast.sh › a field added on pod A is used on pod B` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run; needs two replicas) |
-| R26 | `config-broadcast.sh › a system record changed on pod A is fresh on pod B` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run; needs two replicas) |
+| R25 | `config-broadcast.sh › a field added on pod A is used on pod B` | `acceptance/platform/`, Kelta Next suite (not yet run; needs two replicas) |
+| R26 | `config-broadcast.sh › a system record changed on pod A is fresh on pod B` | `acceptance/platform/`, Kelta Next suite (not yet run; needs two replicas) |
 | R26 | `GOLDEN/create_system_collection.json`, `patch_system_collection.json`, `delete_system_collection.json` (`cache.evict` after the write) | slice 08 golden replay |
-| R27 | `config-broadcast.sh › read-after-write on the writing pod` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| R27 | `config-broadcast.sh › read-after-write on the writing pod` | `acceptance/platform/`, Kelta Next suite (not yet run) |
 | R28 | `core_metadata::provenance::tests::hash_matches_reference_vectors` (vectors computed with the reference algorithm) and `core_metadata::provenance::tests::db::create_then_adopt` | kn-core unit + integration |
 | R29 | `core_metadata::provenance::tests::removal_decisions` | kn-core unit |
 | R30 | `core_metadata::natural_key::tests::formats_match_reference` | kn-core unit |
-| R31 | `history.spec.ts › a no-op update writes no version` (today system collections have no history) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
+| R31 | `history.spec.ts › a no-op update writes no version` (today system collections have no history) | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
 | R31 | `core_metadata::history::tests::snapshot_without_server_only`, `::versions_serialized_per_record` (concurrent updates of one record under its row lock, no advisory lock; revised 2026-11-01) | kn-core integration |
 | R32 | None in Phase 1 (review 2026-11-01): retention is Phase 2; the `core-audit` sweep's spec tests the `history.retention.*` settings (spec 04 Q22). | — |
 | R33 | Withdrawn (revised 2026-11-01): no test. The `package-rows.sh` case "definition rows belong to the system tenant" is removed (Q22); C26 covers per-tenant ownership. | — |
 | C1 | `core_model::registry::tests::built_from_embedded_package_without_db` | kn-core unit |
-| C1 | `package-rows.sh › kernel and package rows exist after migrate` | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| C1 | `package-rows.sh › kernel and package rows exist after migrate` | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
 | C2 | `kn_core::startup::tests::not_ready_until_package_state_matches` (missing row, other hash; revised 2026-11-01) | kn-core integration |
-| C3 | `system-collections.spec.ts › collections outside the installed packages are 404` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C3 | `system-collections.spec.ts › collections outside the installed packages are 404` | `acceptance/api/`, Kelta Next suite (not yet run) |
 | C4 | `core_metadata::loader::tests::updates_changed_attribute`, `::deactivates_removed_field`, `::writes_version_and_event_per_changed_row` | kn-core integration |
-| C4 | `package-rows.sh › a second migrate writes nothing` (counts versions; follow-up 2026-11-01: reads the `seq` identity sequences of `outbox` and `platform_outbox`, not row counts, because relayed rows are deleted, spec 05) | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
-| C5 | `package-rows.sh › system field types are catalog keys` | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
-| C5 | `system-collections.spec.ts › system field rows carry catalog keys and descriptions` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
-| C6 | `field-types.spec.ts › field-types lists the basic types and refuses writes` (follow-up 2026-11-01: was in a second `system-collections.spec.ts`) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
+| C4 | `package-rows.sh › a second migrate writes nothing` (counts versions; follow-up 2026-11-01: reads the `seq` identity sequences of `outbox` and `platform_outbox`, not row counts, because relayed rows are deleted, spec 05) | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| C5 | `package-rows.sh › system field types are catalog keys` | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| C5 | `system-collections.spec.ts › system field rows carry catalog keys and descriptions` | `acceptance/api/`, Kelta Next suite (not yet run) |
+| C6 | `field-types.spec.ts › field-types lists the basic types and refuses writes` (follow-up 2026-11-01: was in a second `system-collections.spec.ts`) | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
 | C6 | `core_metadata::loader::tests::each_tenant_gets_its_own_core_entries` (installed per tenant; tenant A reads none of B's; revised 2026-11-01) | kn-core integration |
 | C7 | `core_catalogs::storage::tests::storage_set_is_closed` (exhaustive `match` + `insta` snapshot of the set) | kn-core unit |
-| C8 | `validation.spec.ts › a field-level immutable field accepts its stored value` (follow-up 2026-11-01: creates its own tenant field with `immutable: true`; runs when 07 lands) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C8 | `validation.spec.ts › a field-level immutable field accepts its stored value` (follow-up 2026-11-01: creates its own tenant field with `immutable: true`; runs when 07 lands) | `acceptance/api/`, Kelta Next suite (not yet run) |
 | C8 | `core_metadata::pipeline::tests::field_immutable_same_value_accepted` | kn-core unit |
 | C9 | `core_model::package::tests::invalid_pattern_refused` | kn-core unit |
 | C10 | `core_model::package::tests::files_match_schema`, `::semantic_checks_report_every_problem`, `::format_covers_reference_definitions` (golden dump round trip) | kn-core unit |
@@ -1141,33 +1141,33 @@ checked into kn-core `tests/fixtures/reference-definitions.json`.
 | C10 | (build 2026-11-01) `kn_core::wiring::tests::core_registry_builds`, `core_metadata::checks::tests::core_package_passes_check_7`, `::defaults_and_records_are_validated`; `kn-core` `tests/metadata_docs.rs` (generated `docs/system-collections.md` and `docs/field-types.md` are current) | kn-core unit |
 | C11 | `core_metadata::pipeline::tests::data_and_log_kinds_write_no_version_or_config_event`, `::every_kind_emits_the_record_event` (review 2026-11-01) | kn-core unit |
 | C12 | `core_metadata::history::tests::version_in_same_transaction`, `::version_failure_fails_write` | kn-core integration |
-| C13 | `history.spec.ts › a version names the caller and source API` | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
-| C14 | `history.spec.ts › history lists versions newest first`, `› diff shows the changed field`, `› revert restores and writes a new version`, `› revert to the current state writes nothing`, `› history outlives the record` | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
-| C15 | `history.spec.ts › record-versions has no system-collection rows` (skips while `record-versions` is not served) | `kn-acceptance` `metadata-contract/`, Kelta Next suite (not yet run) |
+| C13 | `history.spec.ts › a version names the caller and source API` | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
+| C14 | `history.spec.ts › history lists versions newest first`, `› diff shows the changed field`, `› revert restores and writes a new version`, `› revert to the current state writes nothing`, `› history outlives the record` | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
+| C15 | `history.spec.ts › record-versions has no system-collection rows` (skips while `record-versions` is not served) | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
 | C15 | `core_metadata::history::tests::history_read_needs_record_read` | kn-core integration |
 | C16 | `core_metadata::pipeline::tests::one_config_changed_per_committed_write`, `::rollback_enqueues_nothing`; `kn-protocol` schema check of the payload | kn-core integration |
-| C16 | `config-broadcast.sh › a field deleted on pod A is gone on pod B` | `kn-acceptance` `kn/platform/`, Kelta Next suite (not yet run) |
+| C16 | `config-broadcast.sh › a field deleted on pod A is gone on pod B` | `acceptance/platform/`, Kelta Next suite (not yet run) |
 | C17 | trybuild: `ConfigDelivery` cannot be built outside `kn_nats::config`; `apply` without a delivery does not compile; `local_echo` refuses a receipt from an uncommitted transaction | kn-sdk-rust compile-fail (`kn_nats::config`, spec 05 Q24; review 2026-11-01: was kn-core) |
 | C18 | `kn_nats::config::tests::deliveries_during_initial_load_are_applied`, `::gap_triggers_full_reload` (review 2026-11-01: the registry lives in `kn_nats::config`) | kn-sdk-rust integration |
 | C19 | `kn_nats::config::tests::duplicate_event_applied_once` (review 2026-11-01) | kn-sdk-rust unit |
 | C20 | `core_metadata::provenance::tests::db::upgrade_updates_unedited_created`, `::keeps_edited_and_adopted`, `::never_recreates_deleted`, `::never_deletes` | kn-core integration |
-| C20 | `package-rows.sh › core records have provenance rows` | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| C20 | `package-rows.sh › core records have provenance rows` | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
 | C21 | `kn_core::wiring::tests::startup_refuses_unknown_binding`, `::binding_accepts_declared_platform_resource` (review 2026-11-01) + `insta` snapshot of every hook and handler binding | kn-core unit |
-| C22 | `system-collections.spec.ts › a foreign tenantId is refused` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C22 | `system-collections.spec.ts › a foreign tenantId is refused` | `acceptance/api/`, Kelta Next suite (not yet run) |
 | C22 | `GOLDEN/create_system_foreign_tenant.json`, `patch_system_foreign_tenant.json` (`400`), `create_system_matching_tenant.json` (`201`) | slice 08 golden replay |
-| C23 | `system-collections.spec.ts › systemCollection cannot be set through the API`, `› system definition rows refuse API writes` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
-| C24 | `system-collections.spec.ts › a user collection cannot take a system collection name` | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C23 | `system-collections.spec.ts › systemCollection cannot be set through the API`, `› system definition rows refuse API writes` | `acceptance/api/`, Kelta Next suite (not yet run) |
+| C24 | `system-collections.spec.ts › a user collection cannot take a system collection name` | `acceptance/api/`, Kelta Next suite (not yet run) |
 | C25 | `core_metadata::pipeline::tests::new_ids_are_uuid_v7` | kn-core unit |
 | C26 | `core_metadata::loader::tests::install_gives_each_tenant_its_own_definition_rows` (two tenants; no row outside a tenant; no `system_rows_read` policy) | kn-core integration |
-| C26 | `system-collections.spec.ts › each tenant has its own system definition rows` (same name, different ids, each tenant's `404` for the other's id) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C26 | `system-collections.spec.ts › each tenant has its own system definition rows` (same name, different ids, each tenant's `404` for the other's id) | `acceptance/api/`, Kelta Next suite (not yet run) |
 | C27 | `core_metadata::pipeline::tests::platform_write_stamps_null_actor` (`createdBy`, `updatedBy`, `changed_by`, `userId`) | kn-core integration |
 | C27 | (spec 06 review 2026-11-01) `core_metadata::actor::tests::only_a_user_of_the_tenant_is_stamped` (stamp only for `Actor::User` of the transaction's tenant; `change_source` per actor) | kn-core unit |
 | C28 | `core_catalogs::storage::tests::column_types_follow_conventions` (`insta` snapshot of storage type → column); spec 02's `catalog_follows_conventions` on this slice's tables (`uuid` ids and references, composite foreign keys) | kn-core unit; kn-core integration |
 | C29 | `kn_core::schema::tests::core_tables_are_exactly` (spec 02 C9 snapshot, updated with this slice's tables) | kn-core integration (insta) |
 | C30 | `core_metadata::loader::tests::skips_current_tenants`, `::one_tenant_failure_rolls_back_only_that_tenant`, `::package_state_written_only_when_all_succeed`, `::skips_decommissioned_tenants`, `::second_run_reads_only_package_install` (follow-up 2026-11-01) | kn-core integration |
-| C30 | `package-rows.sh › the migrate report names each tenant`, `› a second migrate reports nothing` (follow-up 2026-11-01: an empty item list and a summary of zeros, every tenant `skipped`; was "a second migrate reads only package_install", now the kn-core test above) | `kn-acceptance` `kn/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
+| C30 | `package-rows.sh › the migrate report names each tenant`, `› a second migrate reports nothing` (follow-up 2026-11-01: an empty item list and a summary of zeros, every tenant `skipped`; was "a second migrate reads only package_install", now the kn-core test above) | `acceptance/platform/`, Kelta Next suite (build 2026-11-01: passes on the dev stack, all-in-one `kn`) |
 | C31 | `core_model::kernel::tests::kept_tenant_and_user_fields` (exact field lists; review 2026-11-01) | kn-core unit |
-| C31 | `system-collections.spec.ts › tenants and users carry no settings, limits or IP allowlist attribute` (review 2026-11-01) | `kn-acceptance` `kn/api/`, Kelta Next suite (not yet run) |
+| C31 | `system-collections.spec.ts › tenants and users carry no settings, limits or IP allowlist attribute` (review 2026-11-01) | `acceptance/api/`, Kelta Next suite (not yet run) |
 | C32 | `core_model::kernel::tests::no_enum_or_default_for_edition_locale_timezone` (review 2026-11-01; slice 04 tests the `tier` validation and the setting defaults) | kn-core unit |
 | C33 | `core_metadata::loader::tests::platform_content_applied_once_per_deployment`, `::platform_content_updates_changed_and_marks_orphans`, `::platform_row_without_own_provenance_fails`, `::platform_change_emits_one_platform_event` (review 2026-11-01) | kn-core integration |
 Totals (review 2026-11-01): 33 rules (R33 withdrawn), 33 changes, 97 test-map rows (45 name a
@@ -1251,7 +1251,7 @@ kn-core.
     such as this step's (Loader contract → Report format).
 - (follow-up 2026-11-01) P1.02's fixture tenants. The slice 03 implementer updates P1.02's
   `plant_tenant` fixture (`acceptance-drafts/p1-02/lib.sh`, or its kn-acceptance copy in
-  `kn/platform/` once it has landed): fill `name` and `edition`, and use an upper-case
+  `acceptance/platform/` once it has landed): fill `name` and `edition`, and use an upper-case
   `status`. It lands in the same PR as the migration that adds those columns. Until then the
   P1.02 drafts keep the slice 02 schema.
 - `specs/p1/README.md`: slice 03 dependency on 05 (Q1) and status (done at review).
@@ -1333,8 +1333,7 @@ to both). Where the build differs from the text above:
     drafts in kn-dev.
 14. (fix 2026-11-01) **One report, one summary per reporting step** (Report format; spec 07
     Q9). `kn migrate` prints one report: every line names its `step`, and each reporting step
-    ends with its own summary (five in the all-in-one binary). kn-acceptance
-    `kn/platform/package-rows.sh` expected one summary in all; it now reads the lines of
+    ends with its own summary (five in the all-in-one binary). `acceptance/platform/package-rows.sh` expected one summary in all; it now reads the lines of
     `load-core-metadata-package` and still refuses any stdout line that is not an item or a
     summary with a `step` (kelta-io/kn-acceptance#33).
 

@@ -5,7 +5,7 @@
 > loader, the import map, the build checks); kn-core (`GET /api/ui/manifest`, the setup hub's key);
 > kn-protocol (the two manifest schemas, the OpenAPI path, the `shell.setup` edge route, the
 > `{scriptHashes}` placeholder); kn-edge (`{scriptHashes}`, `Kn-*` response headers removed);
-> kn-acceptance (`kn/ui/`) · **Extractor session:** subagent of kn-dev orchestrator session,
+> kn-dev (`acceptance/ui/`) · **Extractor session:** subagent of kn-dev orchestrator session,
 > 2026-11-02 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
@@ -51,10 +51,10 @@ Phase 2 adds most of the platform's admin UI: the generated editors, the profile
 component catalog, the menu and theme editors, Routes & Navigation, the view builder and the
 packages page. This slice makes the boundary structural before they land.
 
-Gate suites moved: none of Phase 1's. Every Phase 1 `kn/ui/` setup case must keep passing
+Gate suites moved: none of Phase 1's. Every Phase 1 `acceptance/ui/` setup case must keep passing
 through the bundle. Two cases change their expectation when this slice is built: the member
 case of `auth/unauthorized.spec.ts` (C3) and the `script-src` and inline-script assertions of
-`shell/security.spec.ts` (C4). It adds `kn/ui/tests/shell/setup-mfe.spec.ts`.
+`shell/security.spec.ts` (C4). It adds `acceptance/ui/tests/shell/setup-mfe.spec.ts`.
 
 ### What this slice builds
 
@@ -655,7 +655,7 @@ written, and this table is its pointer.
 
 ## 6. Test map
 
-### Black-box (kn-acceptance `kn/ui/`, Kelta Next only)
+### Black-box (`acceptance/ui/`, Kelta Next only)
 
 Every case of `tests/shell/setup-mfe.spec.ts` skips until slice p2/09a is built: `KN_PHASE` 2
 with `KN_SLICES` unset or naming `p2/09a`, or `KN_PHASE` 3 or later.
@@ -677,7 +677,7 @@ with `KN_SLICES` unset or naming `p2/09a`, or `KN_PHASE` 3 or later.
 | C3 | `auth/unauthorized.spec.ts › Unauthorized Page (member user) › a page the user may not open shows access denied in place` | phase-aware: when p2/09a is built, it expects C3's not-found in place |
 | C4 | `shell/security.spec.ts › Shell serving and headers › the shell carries the shell profile`, `… › assets are immutable, index.html is not cached` | phase-aware: when p2/09a is built, `script-src` is `'self'` plus one hash, and the one inline script is the import map |
 | R1, R3 | every Phase 1 setup case unchanged: `admin/collections-crud`, `admin/collection-wizard`, `admin/collection-fields`, `shell/setup-hub`, `shell/resource-browser`, `shell/users`, `shell/routes`, `shell/a11y` | the regression suite, now through the bundle |
-| R2, R5, R7 | every other Phase 1 `kn/ui/` case unchanged | — |
+| R2, R5, R7 | every other Phase 1 `acceptance/ui/` case unchanged | — |
 
 ### Internal (unit tests)
 
@@ -727,6 +727,6 @@ kn-core vendors the two `system-modules` files (`scripts/vendor-system-modules.s
   - `specs/ops/homelab-staging.md` §6 gets the slice's check: a member's walk requests nothing
     under `/ui/setup/`, and an admin opens `/setup` (README → Staging).
   - This status line.
-- **kn-acceptance.** `kn/ui/README.md`'s file and inventory tables, and `kn/gate/p1.yaml`'s count
+- **kn-dev `acceptance/`.** `acceptance/ui/README.md`'s file and inventory tables, and `acceptance/gate/p1.yaml`'s count
   and exclusions: in the tests' PR.
 - **Inventory.** No row turns green. `core.modules.ui-bundles` keeps its Phase 4 target.

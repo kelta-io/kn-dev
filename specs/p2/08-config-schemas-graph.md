@@ -1,7 +1,7 @@
 # P2.08 — Config type schemas and the dependency graph
 
 > **Status:** Spec ✍️ — ready to build
-> **Repos:** kn-core, kn-protocol, kn-acceptance · **Extractor session:** 2026-11-02 (Phase 2
+> **Repos:** kn-core, kn-protocol, kn-dev (`acceptance/`) · **Extractor session:** 2026-11-02 (Phase 2
 > extraction) · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at
 > that SHA over any doc.
@@ -535,7 +535,7 @@ The validator cases send bodies through the record API (`/api/<type>`); `collect
 | C2 | **Nodes are `(type, natural key)`**, types are config type names. Today nodes are UUIDs with a `MetadataType` enum name (`W/dependency/MetadataNode.java:33-39`, `MetadataType.java`). | yes | Keys are stable across environments (31); no enum to extend |
 | C3 | **No name heuristics.** Today flow references are found by property names (`collectionId`, `targetCollectionId`, `flowId`) anywhere in flow JSON (`W/service/MetadataDependencyService.java:396-430`). Here only schema-declared references are edges. | yes | A heuristic misses renamed properties and invents edges from unrelated ones |
 | C4 | **Routes move** to `/api/admin/config/graph` and `/api/admin/config/types/{type}/items/{key}/dependants` and `…/dependencies` (natural keys instead of ids; shapes per spec p2/40), with `VIEW_SETUP`; the response keeps today's member names where the concept is the same (`transitiveCount`, `found`, `nodeCount`, `edgeCount`, `cycles`, `hasCycle`). Today `/api/metadata/*` (`W/controller/MetadataDependencyController.java:33`; `kelta-gateway/…/RouteConfigService.java:253`). | yes | Admin APIs may change (rule 2); one `/api/admin/config/` family |
-| C5 | **References guard deletes, for every config type.** Deleting a referenced item answers `409` `IN_USE` (spec p2/05's code) with `meta.dependants` and `meta.dependantCount`. Today only database foreign keys (where they exist) refuse, and most metadata references are unguarded. This generic guard replaces spec p1/07 C13 and its code `COLLECTION_REFERENCED` (a Kelta Next code since p1/07; `kn/api/tests/collections.spec.ts`'s C13 case expects `IN_USE` once p2/08 is built). | yes | One mechanism instead of per-type guards; no dangling references in a tree |
+| C5 | **References guard deletes, for every config type.** Deleting a referenced item answers `409` `IN_USE` (spec p2/05's code) with `meta.dependants` and `meta.dependantCount`. Today only database foreign keys (where they exist) refuse, and most metadata references are unguarded. This generic guard replaces spec p1/07 C13 and its code `COLLECTION_REFERENCED` (a Kelta Next code since p1/07; `acceptance/api/tests/collections.spec.ts`'s C13 case expects `IN_USE` once p2/08 is built). | yes | One mechanism instead of per-type guards; no dangling references in a tree |
 | C6 | **Rename guard** (G4) for by-key references. | yes (no Phase 1 surface: every by-key target is read-only or platform) | A by-key reference must not dangle |
 | C7 | **Required reference cycles are refused** (G5). | yes (no Phase 1 surface) | A plan must always have an order |
 | C8 | **By-key references are checked on every write** (G1), including references inside JSON values. | yes | Today a string reference is unchecked |
@@ -604,13 +604,13 @@ the item form.
 | `x-kn-env` | `core_metadata::schema::tests::env_annotation_reaches_setting_values_through_schema_from` (the overlay itself is slice 20's, tested there) | kn-core unit |
 | Walker | `core_metadata::schema::tests::walker_follows_only_matching_branches` (`ui-routes.target` `component` vs `redirect`), `::walker_resolves_schema_from` | kn-core unit |
 | G1, C8 | `guards.spec.ts › an undefined setting key keeps the enum error`, `› an unknown field type keeps VALIDATION_FAILED`; `core_metadata::guards::tests::missing_by_key_target_is_refused_at_its_pointer`, `::already_reported_pointer_is_skipped` | `metadata-contract/`; kn-core |
-| G2, C5 | `guards.spec.ts › a referenced collection cannot be deleted`, `› confirmDestructive does not override`, `› a display field cannot be deleted`; `kn/api/tests/collections.spec.ts › C13` (expects `IN_USE` with p2/08 built) | `metadata-contract/`; kn-acceptance `kn/api/` |
+| G2, C5 | `guards.spec.ts › a referenced collection cannot be deleted`, `› confirmDestructive does not override`, `› a display field cannot be deleted`; `acceptance/api/tests/collections.spec.ts › C13` (expects `IN_USE` with p2/08 built) | `metadata-contract/`; `acceptance/api/` |
 | G3, C14 | `guards.spec.ts › a collection delete takes its fields out of the graph`; `core_metadata::guards::tests::cascade_deletes_write_history_per_item` | `metadata-contract/`; kn-core integration |
 | `within` | `core_metadata::graph::tests::within_self_target_key_is_the_referencing_key_plus_the_value` (a fixture collection with a `within: "self"` reference); `core_metadata::checks::tests::within_self_needs_a_two_part_key_led_by_this_type`; kn-protocol meta-schema example | kn-core unit; kn-protocol CI |
 | G4, C6 | `core_metadata::guards::tests::rename_of_a_by_key_target_is_refused` (a fixture package with a writable by-key target) | kn-core integration |
 | G5, C7 | `core_metadata::guards::tests::required_cycle_is_refused`, `::self_reference_is_a_cycle`, `::optional_cycle_is_deferred` | kn-core integration |
 | API | `config-types.spec.ts`, `schemas.spec.ts`, `items.spec.ts`, `graph.spec.ts` (shapes, paging, `403`, `404`, `400`); core route-table snapshot | `metadata-contract/`; kn-core |
-| Validator agrees | `validator.spec.ts › each schema constraint is refused at its pointer` (generated from the schema, per writable type), `› the builder's body is accepted`, `› a readOnly property is refused`, `› an unknown attribute is ignored`; `kn/api/tests/fields.spec.ts` (p1/07 C17: a derived value that differs is refused); `core_metadata::schema::tests::validator_agrees_with_schema` (property test over generated bodies, every Phase 1 type) | `metadata-contract/`; kn-core unit |
+| Validator agrees | `validator.spec.ts › each schema constraint is refused at its pointer` (generated from the schema, per writable type), `› the builder's body is accepted`, `› a readOnly property is refused`, `› an unknown attribute is ignored`; `acceptance/api/tests/fields.spec.ts` (p1/07 C17: a derived value that differs is refused); `core_metadata::schema::tests::validator_agrees_with_schema` (property test over generated bodies, every Phase 1 type) | `metadata-contract/`; kn-core unit |
 | C2, C4 | `graph.spec.ts › nodes are type and key`, route and member names in every graph case | `metadata-contract/` |
 | C9, C10, C11 | `schemas.spec.ts`, `items.spec.ts` | `metadata-contract/` |
 | C12 | `config-types.spec.ts › the collection schema endpoint reports kind and tenancy` | `metadata-contract/` |
@@ -653,7 +653,7 @@ in `kernel.rs` and `metadata/system/collections/*.json`.
   in `docs/config-types.md`; `docs/ui-routes.md` (references declared).
 - kn-protocol `README.md` contents (this spec's PR) and `schemas/config/README.md`.
 - kn-acceptance `README.md` (`metadata-contract/` built), `metadata-contract/README.md`;
-  `kn/api/README.md` (C13's code).
+  `acceptance/api/README.md` (C13's code).
 - kn-dev: this status line; p2 README row 08; `inventory/features.yaml`
   `core.metadata.dependency-graph` tests (the `metadata-contract/` cases) and status;
   regenerate `inventory/REPORT.md` with `inventory/gen/check.py`.

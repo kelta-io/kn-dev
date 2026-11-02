@@ -14,21 +14,21 @@ Every command takes `--file` (default: distribution.yaml at the repo root).
   topologies run the same code), then from a compose file's git build context (the shell's tag),
   then from the current file; `--set kn-core=v0.19.4` overrides one, `--set kn=<commit>` picks the
   all-in-one commit (default: the newest commit of kn-dev's `main` that has a `kn:<commit>` image;
-  `kn.yml` builds one only for commits that change `kn`'s paths), `--set kn-acceptance=<commit>`
-  the gate's suites (default: kn-acceptance's `main`). Each tag is peeled to its commit (the repos
+  `kn.yml` builds one only for commits that change `kn`'s paths). Each tag is peeled to its commit (the repos
   mix annotated and lightweight tags), each image `<name>:<commit>` resolved to its digest, and
   the libraries discovered from the services' manifests at their commits (`Cargo.toml` git
   dependencies and `[patch]`, `package.json` git dependencies), recursively. The infrastructure
-  images are the compose files' literal ones; the Playwright image is the version every
-  kn-acceptance suite pins, resolved to its digest.
+  images are the compose files' literal ones; the Playwright image is the version every suite of
+  this checkout's `acceptance/` pins, resolved to its digest. The gate's suites are not pinned:
+  they are the kn-dev commit the gate runs from (spec ops/acceptance-in-kn-dev).
 - **check** fails when the file breaks `schemas/distribution.schema.json`; a tag does not peel to
   its commit; an image `<name>:<commit>` does not resolve to its digest; `kn/Cargo.toml` or
   `kn/Cargo.lock` at the `kn` commit names another tag or commit of a kelta-io dependency; two
   manifests name different tags of one library, or a service's manifests name another tag of a
   service (kn-identity links kn-core); the discovered libraries are not the file's; a compose
   file's literal image differs from `infrastructure`, or names an image variable `env` does not
-  export; the Playwright image's version differs from `@playwright/test` in a kn-acceptance
-  suite at the pinned commit.
+  export; the Playwright image's version differs from `@playwright/test` in a suite of this
+  checkout's `acceptance/`.
 - **env** prints `export <NAME>_IMAGE=<image@digest>` for every service (the name upper-cased,
   `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, … The stacks read platform images only from these.
 - **get** prints one value by its dotted key.
@@ -623,19 +623,16 @@ def discover(services: dict[str, dict[str, Any]], sources: Sources) -> Discovery
 # --- check ----------------------------------------------------------------------------------
 
 
-def acceptance_playwright(sources: Sources, repo: str, commit: str) -> dict[str, str]:
-    """`{"<dir>/package.json": version}` of every kn-acceptance folder with @playwright/test:
-    the version its lock installs, else the one it names."""
-    files = sources.files(repo, commit)
+def acceptance_playwright(root: Path = ROOT) -> dict[str, str]:
+    """`{"acceptance/<suite>/package.json": version}` of every suite of this checkout with
+    @playwright/test: the version its lock installs, else the one it names."""
     versions = {}
-    for path in _manifest_paths(files, ""):
-        if not path.endswith("package.json"):
-            continue
-        lock_path = path[: -len("package.json")] + "package-lock.json"
-        lock = sources.read(repo, commit, lock_path) if lock_path in files else None
-        version = playwright_version(sources.read(repo, commit, path) or "{}", lock)
+    for manifest in sorted((root / "acceptance").glob("*/package.json")):
+        lock_path = manifest.with_name("package-lock.json")
+        lock = lock_path.read_text(encoding="utf-8") if lock_path.exists() else None
+        version = playwright_version(manifest.read_text(encoding="utf-8"), lock)
         if version:
-            versions[path] = version
+            versions[manifest.relative_to(root).as_posix()] = version
     return versions
 
 
@@ -674,11 +671,10 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
     problems += build_pin_problems(data, sources)
     problems += compose_problems(data, root)
 
-    acceptance = data["gate"]["kn-acceptance"]
     want_version = playwright_image_version(data["gate"]["playwright"])
-    for path, version in acceptance_playwright(sources, acceptance["repo"], acceptance["commit"]).items():
+    for path, version in acceptance_playwright(root).items():
         if version.lstrip("=") != want_version:
-            problems.append(f"gate.playwright: the image is {want_version}, kn-acceptance {path} installs {PLAYWRIGHT} {version}")
+            problems.append(f"gate.playwright: the image is {want_version}, {path} installs {PLAYWRIGHT} {version}")
     return problems
 
 
@@ -782,7 +778,7 @@ def pin(
     log=print,
 ) -> dict[str, Any]:
     services = {k: dict(v) for k, v in current["services"].items()} if current else default_services(root, sources)
-    unknown = set(sets) - set(services) - {"kn-acceptance"}
+    unknown = set(sets) - set(services)
     if unknown:
         raise Problem(f"--set names no service: {', '.join(sorted(unknown))} (services: {', '.join(services)})")
 
@@ -835,20 +831,16 @@ def pin(
         raise Problem("; ".join(infra_problems))
 
     gate = (current or {}).get("gate", {})
-    acceptance_repo = gate.get("kn-acceptance", {}).get("repo", f"{OWNER}/kn-acceptance")
-    acceptance_commit = sets.get("kn-acceptance") or sources.branch(acceptance_repo, "main")
-    if not acceptance_commit or not SHA.match(acceptance_commit):
-        raise Problem(f"{acceptance_repo}: {acceptance_commit!r} is not a commit")
-    versions = {v.lstrip("=") for v in acceptance_playwright(sources, acceptance_repo, acceptance_commit).values()}
+    versions = {v.lstrip("=") for v in acceptance_playwright(root).values()}
     if len(versions) != 1:
-        raise Problem(f"{acceptance_repo}@{acceptance_commit[:12]} installs {PLAYWRIGHT} {sorted(versions) or 'nowhere'}: one version expected")
+        raise Problem(f"acceptance/ installs {PLAYWRIGHT} {sorted(versions) or 'nowhere'}: one version expected")
     version = versions.pop()
     distro = re.search(r":v[^-@]+-(?P<d>[a-z]+)", gate.get("playwright", ""))
     tag = f"v{version}-{distro.group('d') if distro else 'noble'}"
     digest, how = sources.digest("mcr.microsoft.com/playwright", tag)
     if not digest:
         raise Problem(f"mcr.microsoft.com/playwright:{tag}: {how}")
-    log(f"distribution: kn-acceptance {acceptance_commit[:12]}, playwright {tag}")
+    log(f"distribution: playwright {tag}")
 
     return {
         "schema": 1,
@@ -857,7 +849,6 @@ def pin(
         "libraries": found.libraries,
         "infrastructure": dict(sorted(infra.items())),
         "gate": {
-            "kn-acceptance": {"repo": acceptance_repo, "commit": acceptance_commit},
             "playwright": f"mcr.microsoft.com/playwright:{tag}@{digest}",
         },
     }

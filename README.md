@@ -24,7 +24,8 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`compose.split.yaml`](compose.split.yaml), [`compose.split.test.yaml`](compose.split.test.yaml) | The split stack, one service per binary from `distribution.yaml`'s images, and its test override (spec p1/12) |
 | [`compose.gate.yaml`](compose.gate.yaml), [`compose.split.gate.yaml`](compose.split.gate.yaml) | The gate overrides of both topologies: pinned images only, no published port (spec p1/12) |
 | [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
-| [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: kn-acceptance's gate list against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kn-runner`) (spec p1/12) |
+| [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: the gate list [`acceptance/gate/p1.yaml`](acceptance/gate/p1.yaml) against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kn-runner`) (spec p1/12) |
+| [`acceptance/`](acceptance/) | The black-box acceptance suites of Kelta Next (one Playwright package per suite) and the gate tooling ([`acceptance/gate/`](acceptance/gate/README.md)); moved from kn-acceptance (spec [ops/acceptance-in-kn-dev](specs/ops/acceptance-in-kn-dev.md)) |
 | [`reports/`](reports/) | Phase gate results: `p1-gate.json` (the merged gate result) and the generated [`p1-parity.md`](reports/p1-parity.md). Phase 1 gate passed 2026-11-02 (spec p1/12) |
 
 ## Status
@@ -37,7 +38,7 @@ Next suite green twice in a row on both topologies (all-in-one and split), on `d
 ## Repos (planned, all private under `kelta-io`)
 
 `kn-protocol` · `kn-sdk-rust` · `kn-sdk-web` · `kn-core` · `kn-edge` · `kn-identity` ·
-`kn-shell` · `kn-cli` · `kn-acceptance` · `kn-dev` · one repo per module (`kn-notify`,
+`kn-shell` · `kn-cli` · `kn-dev` · one repo per module (`kn-notify`,
 `kn-files`, `kn-ai`, `kn-mcp`, `kn-observability`, `kn-webhooks`, `kn-billing`, `kn-telehealth`,
 `kn-alerting`, `kn-support`, `kn-campaigns`, `kn-analytics`, `kn-documents`, `kn-scim`,
 `kn-environments`, `kn-dataops`, `kn-external-data`). See `ROADMAP.md` → Repos.

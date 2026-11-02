@@ -1,0 +1,167 @@
+/**
+ * P1.07 — the wizard API, `POST /api/collections/_define` (spec Wizard API contract, C20).
+ *
+ * Kelta Next suite. Status (2026-11-01): not yet run; every case
+ * waits for 06 / 07 / 08 / 09a / 10 (gateOnCollectionSlices). Environment: see
+ * ../support/collections.ts.
+ */
+import { expect, test } from '@playwright/test';
+import {
+  AUDIT_FIELDS,
+  call,
+  createUserCollection,
+  deleteCollection,
+  errorAtPointer,
+  errorsOf,
+  fieldRows,
+  gateOnCollectionSlices,
+  includedOf,
+  isRecord,
+  postRecord,
+  relationTo,
+  resourceOf,
+  resourcesOf,
+  show,
+  tenantA,
+  uniqueName,
+  type UserCollection,
+} from '../support/collections';
+
+function define(attributes: Record<string, unknown>): Record<string, unknown> {
+  return { data: { type: 'collection-definitions', attributes } };
+}
+
+test.describe('P1.07 collection wizard API', () => {
+  gateOnCollectionSlices();
+
+  const made: string[] = [];
+  const targets: UserCollection[] = [];
+
+  test.afterEach(async ({ request }) => {
+    for (const id of [...made].reverse()) {
+      await deleteCollection(request, tenantA, id);
+    }
+    for (const target of targets) {
+      await deleteCollection(request, tenantA, target.id);
+    }
+    made.length = 0;
+    targets.length = 0;
+  });
+
+  async function noCollectionNamed(request: Parameters<typeof call>[0], name: string): Promise<void> {
+    const found = await call(request, tenantA, 'GET', `/api/collections?filter[name][eq]=${name}`);
+    expect(found.status, show(found)).toBe(200);
+    expect(resourcesOf(found), `no collection '${name}' was left behind`).toHaveLength(0);
+  }
+
+  test('one call creates collection, fields and table', async ({ request }) => {
+    const accounts = await createUserCollection(request, tenantA, [{ name: 'label', type: 'STRING' }]);
+    targets.push(accounts);
+    const name = uniqueName();
+    const created = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+      name,
+      displayName: 'Projects',
+      displayField: 'title',
+      fields: [
+        { name: 'title', type: 'STRING', required: true, validation: { maxLength: 200 } },
+        { name: 'budget', type: 'number' },
+        { name: 'account', type: 'MASTER_DETAIL', reference: { collection: accounts.name, relationshipName: 'Account' } },
+      ],
+    }));
+    expect(created.status, show(created)).toBe(201);
+    const collection = resourceOf(created);
+    made.push(collection.id);
+    expect(collection.type).toBe('collections');
+    expect(collection.attributes).toMatchObject({ name, displayName: 'Projects', currentVersion: 1, active: true });
+    expect(created.headers.location ?? '').toContain(`/api/collections/${collection.id}`);
+
+    const fields = includedOf(created).filter((item) => item.type === 'fields');
+    expect(fields.map((field) => field.attributes.name)).toEqual([...AUDIT_FIELDS, 'title', 'budget', 'account']);
+    expect(fields.find((field) => field.attributes.name === 'budget')?.attributes.type).toBe('DOUBLE');
+    const title = fields.find((field) => field.attributes.name === 'title');
+    const displayField = collection.relationships.displayFieldId;
+    expect(isRecord(displayField) && isRecord(displayField.data) ? displayField.data.id : null).toBe(title?.id);
+
+    // The table exists in the same commit: no wait before the first record.
+    const parent = await postRecord(request, tenantA, accounts.name, { label: 'parent' });
+    expect(parent.status, show(parent)).toBe(201);
+    const record = await postRecord(request, tenantA, name, { title: 'First', budget: 12.5 }, {
+      account: relationTo(accounts.name, resourceOf(parent).id),
+    });
+    expect(record.status, show(record)).toBe(201);
+    expect(resourceOf(record).attributes).toMatchObject({ title: 'First', budget: 12.5 });
+  });
+
+  test('an invalid field creates nothing', async ({ request }) => {
+    const name = uniqueName();
+    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+      name,
+      displayName: 'Broken',
+      fields: [
+        { name: 'one', type: 'STRING' },
+        { name: 'two', type: 'TEXT' },
+        { name: 'three', type: 'EMAIL' },
+      ],
+    }));
+    expect(refused.status, show(refused)).toBe(400);
+    expect(errorAtPointer(refused, '/data/attributes/fields/2/type', 'VALIDATION_FAILED').detail).toBe(
+      "Invalid field type: 'EMAIL'",
+    );
+    await noCollectionNamed(request, name);
+    const route = await call(request, tenantA, 'GET', `/api/${name}`);
+    expect(route.status, show(route)).toBe(404);
+  });
+
+  test('every error is reported with its pointer', async ({ request }) => {
+    // Spec: "It checks the whole document first and answers 400 with every error". The missing
+    // reference target (fields/1) needs the database. kn-core#10 (the first build) reports it only
+    // when the document has no other error, so this case fails there with 3 of the 4 errors.
+    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+      displayName: 'No name',
+      fields: [
+        { name: 'id', type: 'STRING' },
+        { name: 'ref', type: 'LOOKUP', reference: { collection: 'no_such_collection_p107' } },
+        { name: 'fooBar', type: 'STRING' },
+        { name: 'foo_bar', type: 'STRING' },
+      ],
+    }));
+    expect(refused.status, show(refused)).toBe(400);
+    errorAtPointer(refused, '/data/attributes/name', 'VALIDATION_FAILED');
+    errorAtPointer(refused, '/data/attributes/fields/0/name', 'VALIDATION_FAILED');
+    errorAtPointer(refused, '/data/attributes/fields/1/reference/collection', 'VALIDATION_FAILED');
+    errorAtPointer(refused, '/data/attributes/fields/3/name', 'COLUMN_NAME_CONFLICT');
+    expect(errorsOf(refused)).toHaveLength(4);
+  });
+
+  test('package-only keys are refused', async ({ request }) => {
+    const name = uniqueName();
+    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+      name,
+      displayName: 'Package keys',
+      table: 'somewhere',
+      fields: [{ name: 'title', type: 'STRING', column: 'heading' }],
+    }));
+    expect(refused.status, show(refused)).toBe(400);
+    expect(errorAtPointer(refused, '/data/attributes/table', 'VALIDATION_FAILED').detail).toBe(
+      "'table' cannot be set by a tenant",
+    );
+    expect(errorAtPointer(refused, '/data/attributes/fields/0/column', 'VALIDATION_FAILED').detail).toBe(
+      "'column' cannot be set by a tenant",
+    );
+    await noCollectionNamed(request, name);
+  });
+
+  test('a taken name creates nothing', async ({ request }) => {
+    const existing = await createUserCollection(request, tenantA);
+    targets.push(existing);
+    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+      name: existing.name,
+      displayName: 'Again',
+      fields: [{ name: 'title', type: 'STRING' }],
+    }));
+    expect(refused.status, show(refused)).toBe(400);
+    errorAtPointer(refused, '/data/attributes/name', 'unique');
+    const fields = await fieldRows(request, tenantA, existing.id);
+    expect(fields.map((field) => field.attributes.name)).toEqual([...AUDIT_FIELDS]);
+  });
+});

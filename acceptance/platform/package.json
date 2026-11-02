@@ -1,0 +1,16 @@
+{
+  "name": "kn-dev-acceptance-platform",
+  "private": true,
+  "description": "The acceptance/platform/ suite: black-box specs for Kelta Next's platform services (events first). Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "nats": "^2.29.3",
+    "typescript": "^5.9.3"
+  }
+}

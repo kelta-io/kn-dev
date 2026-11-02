@@ -1,0 +1,22 @@
+{
+  "status": 400,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "errors": [
+      {
+        "code": "INVALID_QUERY",
+        "detail": "Unknown field 'nope'",
+        "meta": {
+          "requestId": "<requestId>"
+        },
+        "source": {
+          "pointer": "/data/attributes/nope"
+        },
+        "status": "400",
+        "title": "Bad Request"
+      }
+    ]
+  }
+}

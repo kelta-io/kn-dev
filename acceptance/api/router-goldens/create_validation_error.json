@@ -1,0 +1,22 @@
+{
+  "status": 400,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "errors": [
+      {
+        "code": "pattern",
+        "detail": "Value is not allowed",
+        "meta": {
+          "requestId": "<requestId>"
+        },
+        "source": {
+          "pointer": "/data/attributes/name"
+        },
+        "status": "400",
+        "title": "Validation Error"
+      }
+    ]
+  }
+}

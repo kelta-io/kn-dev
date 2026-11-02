@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Extract kn-acceptance's test → feature-row tables into `sources/acceptance-tests.json`.
+"""Extract the acceptance suites' test → feature-row tables into `sources/acceptance-tests.json`.
 
 Usage (from the kn-dev root):
 
-    python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance checkout> --out inventory/sources/
-    python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance checkout> --out inventory/sources/ --sync-features
+    python3 inventory/gen/extract_acceptance.py
+    python3 inventory/gen/extract_acceptance.py --sync-features
 
-Each suite README records which inventory rows its tests cover, in a table under a heading
-`## Inventory rows`. A suite is a top-level folder (`<suite>/README.md`: the reference suites and
-`@contract` tests) or a Kelta Next suite under `kn/` (`kn/<suite>/README.md`); a nested suite's
-name is its path, `kn/<suite>`.
+Each suite README (`acceptance/<suite>/README.md` in this checkout) records which inventory rows
+its tests cover, in a table under a heading `## Inventory rows`. A suite's name is its path,
+`acceptance/<suite>`.
 
     | Test | Inventory rows |
     |---|---|
@@ -17,15 +16,16 @@ name is its path, `kn/<suite>`.
 
 The test cell is one backticked spec path relative to the suite directory, optionally followed by
 ` › <describe> › <title>`; the rows cell lists backticked row ids from `features.yaml`. An optional
-third column `Tags` lists the test's Playwright tags (`@contract`, `@drop`, `@later`); `@tag` words in
-the test cell count too. Each table row becomes an item `kn-acc:<suite>/<test cell>` with `rows`
-(the row ids it names) and `tags`, for example `kn-acc:api/tests/endpoints/list-views.spec.ts` or
-`kn-acc:kn/platform/tests/streams.spec.ts`. `check.py` reports a named row that does not exist (error) and
-a named row whose `tests` do not list the test (warning); a `contract: true` row needs a listed
-test tagged `@contract`. `--sync-features` adds the missing test ids to the rows' `tests`.
+third column `Tags` lists the test's Playwright tags (`@p2-05`, …); `@tag` words in the test cell
+count too. Each table row becomes an item `kn-dev:acceptance/<suite>/<test cell>` with `rows` (the
+row ids it names) and `tags`, for example `kn-dev:acceptance/platform/tests/streams.spec.ts`.
+`check.py` reports a named row that does not exist (error) and a named row whose `tests` do not
+list the test (warning). `--sync-features` adds the missing test ids to the rows' `tests`.
 
-Writes `sources/acceptance-tests.json` and `sources/_meta_acceptance.json` (`refSha`, `counts`).
-Python 3.12 + PyYAML.
+Writes `sources/acceptance-tests.json` and `sources/_meta_acceptance.json` (`counts`; no commit:
+the tables are this checkout's). The `kn-acc:` ids of kn-acceptance's retired reference suites
+are frozen in `sources/reference-tests.json` (spec ops/acceptance-in-kn-dev D8); this tool never
+writes them. Python 3.12 + PyYAML.
 """
 
 from __future__ import annotations
@@ -33,23 +33,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-SUITE_READMES = ["*/README.md", "kn/*/README.md"]  # reference suites; Kelta Next suites (ROADMAP → Acceptance)
+ROOT = Path(__file__).resolve().parents[2]
+SUITE_READMES = ["acceptance/*/README.md"]
+ID_PREFIX = "kn-dev:"
 HEADING = re.compile(r"^##\s+Inventory rows\s*$", re.I)
 TICKED = re.compile(r"`([^`]+)`")
 TAG = re.compile(r"(?<!\w)@[a-z][a-z0-9-]*")
-
-
-def git_head(root: Path) -> str | None:
-    try:
-        out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                             capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return out.stdout.strip() or None
 
 
 def table_rows(text: str) -> tuple[list[str], list[tuple[list[str], int]]]:
@@ -93,7 +85,7 @@ def extract(ref: Path) -> list[dict]:
             if not test:
                 continue
             title = cells[0].split("`", 2)[-1].strip()  # ` › describe › title` after the path
-            test_id = f"kn-acc:{suite}/{test[0]}" + (f" {title}" if title.startswith("›") else "")
+            test_id = f"{ID_PREFIX}{suite}/{test[0]}" + (f" {title}" if title.startswith("›") else "")
             item = items.setdefault(test_id, {"id": test_id, "file": rel, "line": line, "suite": suite,
                                               "rows": [], "tags": []})
             for row_id in TICKED.findall(cells[1]):
@@ -143,19 +135,20 @@ def sync_features(items: list[dict], features: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--ref", required=True, type=Path, help="a kn-acceptance checkout")
-    ap.add_argument("--out", required=True, type=Path, help="the sources/ directory")
+    ap.add_argument("--root", type=Path, default=ROOT, help="the kn-dev checkout (default: this one)")
+    ap.add_argument("--out", type=Path, help="the sources/ directory (default: <root>/inventory/sources)")
     ap.add_argument("--sync-features", action="store_true", help="add missing test ids to features.yaml")
     args = ap.parse_args()
 
-    items = extract(args.ref)
+    args.out = args.out or args.root / "inventory/sources"
+    items = extract(args.root)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "acceptance-tests.json").write_text(json.dumps(items, indent=2, ensure_ascii=False) + "\n")
     counts: dict[str, int] = {}
     for item in items:
         counts[item["suite"]] = counts.get(item["suite"], 0) + 1
     (args.out / "_meta_acceptance.json").write_text(json.dumps(
-        {"refSha": git_head(args.ref), "generator": "gen/extract_acceptance.py",
+        {"generator": "gen/extract_acceptance.py",
          "counts": dict(sorted(counts.items()))}, indent=2) + "\n")
     print(f"acceptance tests: {len(items)} ({', '.join(f'{k} {v}' for k, v in sorted(counts.items())) or 'none'})")
     if args.sync_features:

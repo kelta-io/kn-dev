@@ -1,4 +1,4 @@
-# Kelta Next test stack: the dev stack (compose.yaml) as kn-acceptance's `kn/` suites need it.
+# Kelta Next test stack: the dev stack (compose.yaml) as the acceptance/ suites need it.
 #
 #   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait
 #
@@ -19,7 +19,7 @@
 # First access is by claim link (spec p1/09b Q9, X10): a password set by `kn bootstrap` must be
 # changed at the first sign-in, so the suites could not sign in with it. `kn-bootstrap` writes
 # the admin's claim link to /tmp/kn-claim-link in its own container (never to its output), and
-# kn-acceptance's kn/platform/identity-first-access.sh copies it out of the exited container
+# acceptance/platform/identity-first-access.sh copies it out of the exited container
 # (`docker compose … cp kn-bootstrap:/tmp/kn-claim-link -`) and redeems it with the password the
 # suites use. The link lives as long as the container: `down` removes it. Once the admin has a
 # password, a rerun keeps it; an `up` before the link is redeemed finds the file and fails, so

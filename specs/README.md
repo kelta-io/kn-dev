@@ -25,4 +25,4 @@ is changed in the spec with a note, in the same PR.
 | [p1](p1/README.md) | 01–12 walking skeleton | ✅ built; gate passed 2026-11-02 (tag `phase-1`) |
 | [p2](p2/README.md) | 01–39 core breadth, tenant config as code | slice list drafted; no spec written yet |
 | ops | [homelab staging](ops/homelab-staging.md): the Phase 1 platform, split topology, on the homelab cluster | 🔵 Building |
-| ops | [acceptance in kn-dev](ops/acceptance-in-kn-dev.md): no compatibility with today's Kelta; the Kelta Next suites and the gate tooling move from kn-acceptance into kn-dev | ⚪ Draft |
+| ops | [acceptance in kn-dev](ops/acceptance-in-kn-dev.md): no compatibility with today's Kelta; the Kelta Next suites and the gate tooling move from kn-acceptance into kn-dev | 🟡 Cut over |
