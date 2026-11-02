@@ -53,7 +53,7 @@ token acts as its owner at the edge, and the user can list and revoke it. It del
   working; spec p1/10's interim migration refusal is lifted (Migration).
 
 Gate suites moved (README → The gate): `api/tests/edge/pat.spec.ts` (5 `@contract` cases, one
-new here) leaves the exclusions; the new Kelta Next cases are `kn/api/tests/pats.spec.ts`,
+new here; **compat dropped (Craig 2026-11-02): revisit before build**) leaves the exclusions; the new Kelta Next cases are `kn/api/tests/pats.spec.ts`,
 `kn/edge/tests/pat.spec.ts`, `kn/ui/tests/end-user/api-tokens.spec.ts` and
 `kn/ui/tests/admin/user-api-tokens.spec.ts`. Staging's per-release check "a PAT call" (README →
 Staging) is `api/tests/edge/pat.spec.ts › a PAT authenticates as its owner`.
@@ -500,7 +500,7 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
   (§1 there). The token routes are called by today's UI and CLI, both rebuilt, and by 31 requests
   in 30 days; an integration holds a PAT, it does not mint one. *Recommendation:* the contract is
   PAT auth (a minted token authenticates as its owner, and is refused once revoked, expired or
-  its owner is inactive), pinned by the five `@contract` cases; the token API is not contract,
+  its owner is inactive), pinned by the five `@contract` cases (**compat dropped (Craig 2026-11-02): revisit before build**); the token API is not contract,
   so it becomes JSON:API (C1). If it were contract, C1 and C2 would go, and Kelta Next would keep
   today's plain-JSON shapes.
 - **Q2. The new cases in the Phase 1 gate list.** `kn/gate/p1.yaml` counts every test of a gate
@@ -569,7 +569,8 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
 
 ## 6. Test map
 
-`@contract` covers what Q1 recommends as contract: PAT auth (R9, R12, R13, R15). Every case passed
+(**compat dropped (Craig 2026-11-02): revisit before build**: R9, R12, R13 and R15 and their
+`401` details were pinned as external contract.) `@contract` covers what Q1 recommends as contract: PAT auth (R9, R12, R13, R15). Every case passed
 twice on fresh reference stacks (kn-acceptance `Makefile`, project `kn-p201`, 2026-11-02: 5 passed,
 5 passed). The tests are kn-acceptance#45; the contracts are kn-protocol#26 (merged 2026-11-02). On
 Kelta Next they skip until this slice lands (`forSlice("p2/01")`, tag `@p2-01`: `KN_PHASE` 3 or
@@ -663,7 +664,7 @@ homelab manifests; the dev and test stacks run without NATS permissions).
 - kn-dev: `specs/p1/10-edge.md` gets a pointer under Credentials → PATs ("amended by spec p2/01:
   steps 3 and 5"); this status line; `specs/p2/README.md` row 01's spec link.
 - `inventory/features.yaml`: `core.identity-data.pats` and `edge.pat-auth`: `planned:` notes
-  point here; the tests of §6; each row turns green when its `@contract` cases pass on both stacks
+  point here; the tests of §6; each row turns green when its `@contract` cases pass on both stacks (**compat dropped (Craig 2026-11-02): revisit before build**)
   and its Kelta Next cases pass on Kelta Next.
 - kn-acceptance: `api/README.md` (the PAT row), `kn/api/README.md`, `kn/edge/README.md`,
   `kn/ui/README.md` (case tables), `kn/gate/p1.yaml` (counts and the proposed exclusions, Q2).

@@ -15,10 +15,10 @@ rule 10). Phase 2 builds fewer features than the ROADMAP's first list named: whe
 mechanism already does a job, the special feature is not built (→ Cut or merged). Items the
 usage re-decision moved to `later` stay out (→ Not in Phase 2).
 
-**Gate:** `@contract` (now with `include`, PAT and realtime), every Phase 1 suite again, and every
-Phase 2 Kelta Next suite (`kn/authz/`, `kn/config/`, `metadata-contract/` with the round trip,
-`ui-runtime/`, and the slices' cases in `kn/api`, `kn/edge`, `kn/identity`, `kn/platform`,
-`kn/ui`), green twice in a row on **both** topologies (all-in-one and split), from fresh
+**Gate:** every Phase 1 suite again, and every Phase 2 Kelta Next suite (`kn/authz/`,
+`kn/config/`, `metadata-contract/` with the round trip, `ui-runtime/`, and the slices' cases in
+`kn/api`, `kn/edge`, `kn/identity`, `kn/platform`, `kn/ui`; `include`, PATs and realtime are
+Kelta Next cases there, spec ops/acceptance-in-kn-dev §4), green twice in a row on **both** topologies (all-in-one and split), from fresh
 volumes, on one pinned `distribution.yaml`. Slice 39 runs it (→ The gate). Not run yet.
 
 | # | Slice | Repo | Inventory rows | Depends on | Spec |
@@ -85,8 +85,8 @@ keeps the module half, on 09a's loader.
 
 ## Order and waves
 
-The order follows the dependencies: the gate-critical contract rows first (PATs, realtime,
-`include`: 01, 02, 03); profiles (04) before the Cedar compiler (14), and both before field
+The order follows the dependencies: the rows the gate needs first (PATs, realtime, `include`:
+01, 02, 03); profiles (04) before the Cedar compiler (14), and both before field
 security, owner scope and guest access (24, 25); field types (05) before picklists, formula,
 rollup and validation (15, 16, 26, 27); the config type schemas (08) before the editors and the
 config tree generated from them (19, 20), then plan and apply (31), then bundles and the git
@@ -284,9 +284,8 @@ changes.
 
 - **The gate list** `kn/gate/p2.yaml` (kn-acceptance), with `env: { KN_PHASE: "2" }`:
   - every Phase 1 suite again, so Phase 1's 42 rows stay green;
-  - `@contract` with the Phase 2 cases back in: `api/tests/records/include.spec.ts` (03),
-    `api/tests/edge/pat.spec.ts` (01), the realtime case of `platform/tests/presence.spec.ts`
-    (02);
+  - the former `@contract` cases of Phase 2 jobs, now Kelta Next cases in the suites of their
+    areas (spec ops/acceptance-in-kn-dev §4): `include` (03), PATs (01) and realtime (02);
   - the new Kelta Next suites: `kn/authz/` (14, 24, 25: profile denies, FLS, owner scope, portal
     versus internal, guest), `kn/config/` (31, 36, 37: export, plan, apply, bundle import, drift,
     managed by git), `metadata-contract/` (08, 31: every system collection, round trip included),
@@ -298,15 +297,16 @@ changes.
   every `@p2-…` case is a gate case, so a Phase 2 slice tags its cases with `forSlice('p2/<nn>')`
   and adds no list entry.
 - **Phase 1 cases back in**: the setup hub's filter case (19) is an exclusion in `p1.yaml` that
-  `p2.yaml` drops. Already tagged, so gate cases at `KN_PHASE=2` with no list change: `include`
-  (03), PAT (01) and the realtime `@contract` cases (02); `tier-precedence.spec.ts` (06); "map
+  `p2.yaml` drops. Already tagged, so gate cases at `KN_PHASE=2` with no list change: the
+  ported `include` (03), PAT (01) and realtime (02) cases; `tier-precedence.spec.ts` (06); "map
   settings are client settings" (05); "member edits own user value" (23); "portal user cannot
   read admin settings" (25, through a PAT, design call 8); "the search index sees every committed
   create" (32).
-- **Exclusions kept**: portal and magic-link sign-in, OIDC federation, the SES feedback webhook
-  (Phase 5); the availability subject (Phase 6); the topology-bound cases (the issuer on its own
-  origin on all-in-one, `edge-lifecycle.sh` on all-in-one and its PROXY group,
-  `settings-propagation.sh` on split). `streams.spec.ts › the other kept streams…` stays out
+- **Exclusions kept**: the topology-bound cases (the issuer on its own origin on all-in-one,
+  `edge-lifecycle.sh` on all-in-one and its PROXY group, `settings-propagation.sh` on split).
+  The later-phase `@contract` cases (portal and magic-link sign-in, OIDC federation, the SES
+  feedback webhook: Phase 5; the availability subject: Phase 6) are no longer in any suite:
+  they were not ported (spec ops/acceptance-in-kn-dev §4 rule 3), so they need no exclusion. `streams.spec.ts › the other kept streams…` stays out
   too: none of its four streams is Phase 2's (`KELTA_TRIGGERS`, `KELTA_EVENTS`: Phase 3;
   `KELTA_AVAILABILITY`, `KELTA_VIDEO_SESSION`: Phase 6 modules), so slice 39 splits it by owner
   instead of skipping it by `KN_PHASE`.

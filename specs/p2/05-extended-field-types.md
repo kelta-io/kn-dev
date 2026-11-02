@@ -34,7 +34,7 @@ attribute of the collection, `uniqueConstraints`, reconciled by DDL; today's thr
 not ported. `@kn/blocks` gets a control and a display for each new type, and the `ui.map.*` client
 settings are seeded (spec 04 C18) for the geolocation display.
 
-It moves: `@contract` (the record cases of §6), the Kelta Next suites `kn/api/` (field types,
+It moves: `@contract` (the record cases of §6; **compat dropped (Craig 2026-11-02): revisit before build**), the Kelta Next suites `kn/api/` (field types,
 unique constraints), the lifted Phase 1 case `kn/platform/tests/settings-api.spec.ts › map
 settings are client settings`, and kn-sdk-web's unit suites.
 
@@ -108,6 +108,8 @@ column sizes (`ST/CollectionTableDdl.java:438-448`). The Phase 1 entries gain `s
 `STRING` and `TEXT` `fulltext`, every other `none` (D13).
 
 ### Value contract (record API, the external contract)
+
+**compat dropped (Craig 2026-11-02): revisit before build**: this table keeps today's wire shapes and codes as external contract.
 
 How each new type's value is written, read and refused on `/api/<collection>` (spec 08). Pointers
 are `/data/attributes/<field>`; "type" means `400` `type`, title `Validation Error`, detail
@@ -360,7 +362,7 @@ The kernel `collections` gains one attribute:
 
 - **D1. Type rules, not defaults** (C1). An entry's rules hold for every value of the type; a field
   adds rules. The failure keeps today's code `type` and detail, so clients see no difference from
-  today's hard-coded checks. `ValidationRules::over` goes; `Field::rules` holds the field's rules and
+  today's hard-coded checks (**compat dropped (Craig 2026-11-02): revisit before build**). `ValidationRules::over` goes; `Field::rules` holds the field's rules and
   `Field::type_rules` the entry's (and the companion's).
 - **D2. Companions are entry data** (C8). One generic mechanism replaces today's two `if`s and lets
   a tenant type store a unit or a code beside its value. A companion is a full attribute (C3, C5):
@@ -370,11 +372,11 @@ The kernel `collections` gains one attribute:
   the object. 0 production fields, so the conversion is free. A spatial index waits for a tenant who
   queries by distance.
 - **D4. `EXTERNAL_ID`'s uniqueness is the entry's `unique` index only.** Its duplicate keeps today's
-  `409` (R6; the record API's codes are contract). A field of the type may also set
+  `409` (R6; the record API's codes are contract; **compat dropped (Craig 2026-11-02): revisit before build**). A field of the type may also set
   `uniqueConstraint`, which adds the validator's `400` `unique` pre-check as for any field.
 - **D5. One-field items are allowed in `uniqueConstraints`** (R14). Mapping today's 22 one-column
   constraints to the field's `uniqueConstraint` would turn their `409` into the validator's `400`
-  (spec 03 R15): a contract change for no gain. The two remain distinct: `uniqueConstraint` is the
+  (spec 03 R15): a contract change for no gain (**compat dropped (Craig 2026-11-02): revisit before build**). The two remain distinct: `uniqueConstraint` is the
   field's checked rule, an item is a key the database holds.
 - **D6. `uc_<t>_<h>` names.** A hash of the column list, because joined column names collide
   (`(a_b, c)` and `(a, b_c)`) and long lists overflow 63 bytes; reconcile and the 409 mapping
@@ -425,7 +427,7 @@ The kernel `collections` gains one attribute:
 
 ## 6. Test map
 
-`@contract` cases run on today's Kelta first and on Kelta Next from Phase 2; Kelta Next skips them
+`@contract` cases run on today's Kelta first and on Kelta Next from Phase 2 (**compat dropped (Craig 2026-11-02): revisit before build**); Kelta Next skips them
 below `KN_PHASE` 2 unless `KN_SLICES` lists `p2-05`. (2026-11-02) All 11 pass on today's Kelta,
 twice, on a reference stack at kelta `main-73425a2` (`make api-dev`); the kn-acceptance PR's
 `contract` check runs them on a fresh stack. Kelta Next suite cases skip until then the same way (`kn/api/support/field-types.ts`).

@@ -50,12 +50,13 @@ For Craig. Each with the extractor's recommendation.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `api/records/filter.spec.ts › IN operator @contract` | `kn-acceptance` `@contract` (passes on today's Kelta and Kelta Next) |
-| R2 | `collections/create.spec.ts › duplicate name` | Kelta Next suite (black-box, Kelta Next only) |
+| R1 | `acceptance/api/tests/records/filter.spec.ts › IN operator` | Kelta Next suite (black-box) |
+| R2 | `acceptance/api/tests/collections/create.spec.ts › duplicate name` | Kelta Next suite (black-box) |
 | R3 | `core-query::filters::clamps_page_size` | `kn-core` unit test (internal rule) |
 
-Every rule from §2 and every change from §3 appears here. Only a rule inside the external
-contract (ROADMAP → Guiding rule 1) gets a `@contract` test.
+Every rule from §2 and every change from §3 appears here. Each test is a Kelta Next suite case
+(`acceptance/<suite>/…`, black-box) or a unit test in the repo (internal rule). Every test runs
+on Kelta Next only.
 
 ## 7. Contracts touched
 

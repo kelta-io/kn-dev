@@ -14,8 +14,7 @@ passes. After each move Craig decides whether to continue.
 - **UI** = a thin shell that loads micro-frontends (MFEs) declared in module manifests.
 - **Reference** = today's repo is the functional reference. It is not a target to match. A
   feature inventory decided by prod usage, plus per-slice specs, is the working spec. Kelta
-  Next matches today's Kelta only at a small external contract (see Guiding rule 1 and
-  Acceptance).
+  Next is not compatible with today's Kelta at any API (Guiding rule 1, revised 2026-11-02).
 
 **Timing.** Phase 0 starts once the current plan (external modules, slice 9) reaches 9g: the
 prod tenant runs the external Rust billing module and the JAR path is gone. Slice 9's protocol,
@@ -32,14 +31,14 @@ its `kelta-module` Rust SDK crate and the Rust billing module (9f) are the seeds
 so the two systems will not match for a long time, if ever. These replace the earlier
 in-place-migration and feature-freeze decisions:
 - **Compatible only at the external contract** (Guiding rule 1). Everything else may change, and
-  each slice spec records how.
+  each slice spec records how. *Superseded 2026-11-02: no compatibility at all (Guiding rule 1).*
 - **Cutover = per-tenant migration.** A tenant moves when every feature it uses exists in Kelta
   Next. The move exports the tenant's metadata and data from today's Kelta, converts them,
   imports them, and ports that tenant's own apps where an API changed on purpose. Today's Kelta
   keeps serving every tenant that has not moved.
 - **No platform-wide feature freeze.** Today's Kelta takes bug fixes, plus only the features a
   tenant that has not moved needs. A tenant's features freeze when its migration starts. Fixes
-  add a `kn-acceptance` test only when they touch the contract.
+  to today's Kelta add no Kelta Next test.
 - **The inventory is decided by prod usage.** A feature with no real use is `later`: it is built
   as a module or a slice when a tenant needs it.
 - **A new database (2026-11-01).** Kelta Next never reads, writes or adopts today's database. Its
@@ -84,23 +83,16 @@ well. Today's code shows what users need done, not how to build it. Wherever pos
 is data, configuration and dynamic metadata, not code (Guiding rule 8). The rules below follow
 from this.
 
-1. **Compatible only at the external contract.** Kelta Next keeps only what outside code
-   depends on:
-   - JSON:API record CRUD and its query grammar on tenant collections: filters, sort, include,
-     sparse fields, the pagination clamp, and the error envelope on those paths;
-   - OIDC discovery, auth code + PKCE, refresh;
-   - PAT auth; magic-link and portal sign-in; OIDC federation with JIT provisioning;
-   - tenant resolution by slug; `/api/me`;
-   - realtime record-change events;
-   - module routes at `/api/modules/{id}/…`;
-   - the inbound Stripe and SES webhook URLs;
-   - the NATS subject external availability pollers publish to (`kelta.availability.event.*`,
-     with its JSON body).
-
-   Everything else may change: admin and metadata APIs, UI routes and markup, MCP tool names,
-   CLI commands, error wording, and response fields no client reads. When a tenant's own app
-   uses a changed API, the app is ported as part of that tenant's migration. Only Craig adds to
-   the contract.
+1. **No compatibility with today's Kelta** (Craig, 2026-11-02, "drop java compat completely";
+   spec ops/acceptance-in-kn-dev). Kelta Next's external contract is its own: the OpenAPI,
+   AsyncAPI and JSON Schema in `kn-protocol` (Guiding rule 4). No path, shape, status code or
+   name is kept because today's Kelta has it. Each tenant's client apps, pollers and webhook
+   senders are ported to Kelta Next's API during that tenant's Phase 7 move. Data migration
+   stays (`kn-migrate-from-kelta`: metadata, records, users, password hashes, PATs): it imports
+   data; it is not API compatibility. OIDC is kept as a standard, not for compatibility. Only
+   Craig changes this policy. (Until 2026-11-02 this rule kept a small external contract:
+   record CRUD and its query grammar, OIDC, PATs, tenant resolution, `/api/me`, realtime, module
+   routes, inbound webhook URLs and the availability poller subject.)
 2. **The UI reuses what works; it does not match today.** Today's React components seed the
    catalog where they fit. Routes, markup and `data-testid`s are not a contract. UI tests are
    written against Kelta Next's own shell.
@@ -138,8 +130,8 @@ from this.
    services or library dependencies for chat, scheduling, provider availability, video visits or
    LiveKit. All of it lives in `kn-telehealth` (tenant tier), installed only where a tenant uses
    it, and declared through protocol v2 (`quotas[]`, `auditEvents[]`, `channels[]`,
-   `triggers[]`, `webhooks[]`, catalog `components[]`). The LiveKit webhook URL is not part of
-   the external contract. Portal users and magic-link sign-in are generic identity features and
+   `triggers[]`, `webhooks[]`, catalog `components[]`). The LiveKit webhook URL is `kn-telehealth`'s
+   own route. Portal users and magic-link sign-in are generic identity features and
    stay in core and `kn-identity`.
 10. **Tenant config is code: one file format, plan/apply, git-backed** (Craig, 2026-11-02).
     Every tenant's configuration exports to one canonical file tree: one file per config item,
@@ -526,7 +518,7 @@ host allow-list separate from the SSRF guard, breaker → `DEGRADED`, UI pin by 
 | MCP exposure | `actions[].mcp: true` → `kn-mcp` exposes it under the caller's permissions |
 | Streaming routes | SSE responses and WebSocket upgrades through edge |
 | Realtime from modules | `channels[] {name, authorize}` + `POST /api/modules/self/realtime` |
-| Legacy mounts | `routes[].mount: "<path>"` only for a path in the external contract (Guiding rule 1), for example an inbound webhook URL; collision-checked and granted per module by the platform admin |
+| Legacy mounts | `routes[].mount: "<path>"` only for a path in the external contract (Guiding rule 1), for example an inbound webhook URL; collision-checked and granted per module by the platform admin. With no compatibility since 2026-11-02 there is no such path: revisit before Phase 4 |
 
 System modules also get an **internal contract** (`kn-protocol/internal/`): principal
 resolution (PAT lookup, user + profile + groups claims), tenant + custom-domain resolution,
@@ -544,7 +536,7 @@ verification, JIT provisioning, session revocation. They may use NATS; tenant mo
 | modules | one repo each (table above) |
 | `kn-shell` | app shell, and in its pnpm workspace the `setup` bundle (the setup UI), `@kn/shell-api` and `@kn/mfe-vite` (spec p2/09a) |
 | `kn-cli` | `kelta` CLI port (TS + Bun, as today) |
-| `kn-acceptance` | the `@contract` suite (runs on both stacks); reference suites describing today's Kelta; the per-tenant `migration/` gate; progress report |
+| `kn-acceptance` | archived (2026-11-02); its Kelta Next suites and gate tooling moved to kn-dev `acceptance/` (spec ops/acceptance-in-kn-dev) |
 | `kn-dev` | Compose dev stack (Postgres+pgvector, NATS, Garage, Mailpit, Keycloak, stripe-mock; `kn-telehealth` brings its own LiveKit dev service) plus the all-in-one binary, `just` recipes, clone script, **`distribution.yaml`** (pinned versions = one releasable platform), org reusable CI workflows, Renovate config, shared agent docs, `ROADMAP.md` (this plan), `inventory/features.yaml`, slice specs |
 
 Module repo layout: `crates/`, `ui/` (optional), `manifest/` (manifest + metadata package),
@@ -737,9 +729,8 @@ existing specs, acceptance tests.
     screen of a used capability.
   - Security-baseline rows (MFA, password change, invites and resets, consent, SAML) are
     Craig's call.
-- **Gate:** every row has a decision. A row inside the contract (`contract: true`) maps to at
-  least one `@contract` test. Every other `port` or `change` row names the slice spec that will
-  build it, or states why it cannot be tested black-box.
+- **Gate:** every row has a decision. Every `port` or `change` row names the slice spec that
+  will build it, or states why it cannot be tested black-box.
 - The inventory tracks progress. A kept row turns green when its slice lands with its tests
   green on Kelta Next. A tenant can move once every row it uses is green.
 
@@ -759,11 +750,10 @@ Template:
 
 Per slice:
 1. An **extractor agent** reads the inventory rows, the reference code, the docs, existing specs,
-   and the reference suites in `kn-acceptance`, which show how today's Kelta behaves. It decides
-   per rule whether to keep today's behavior or change it, and writes the slice spec and the
+   and kn-acceptance's reference suites in that repo's history, which show how today's Kelta
+   behaves. It decides per rule how Kelta Next does the job, and writes the slice spec and the
    slice's tests.
-2. A test that covers a contract item is tagged `@contract` and must also pass on today's Kelta.
-   Every other slice test runs only on Kelta Next.
+2. Every slice test runs on Kelta Next only. No test runs on today's Kelta.
 3. **Craig reviews the spec, not the Rust code.** A wrong rule is cheapest to catch here.
    Security slices also get the reviewer bot on the spec.
 4. An **implementer agent**, in a different session, builds from the spec, contracts and tests.
@@ -774,7 +764,7 @@ Per slice:
 Bugs found in today's Kelta during extraction are fixed there as normal bug fixes (generic, with
 no identifiers, since that repo is public).
 
-## Acceptance (`kn-acceptance`)
+## Acceptance (kn-dev `acceptance/`)
 
 **Kelta Next differs from today's Kelta on purpose, so passing today's suite cannot define
 done.** Measured on 2026-10-31 (inventory, kn-dev#3; acceptance, kn-acceptance#3):
@@ -789,21 +779,23 @@ done.** Measured on 2026-10-31 (inventory, kn-dev#3; acceptance, kn-acceptance#3
   collections, module routes, and metadata writes from setup scripts. Those can be ported when
   their tenant moves.
 
-Four kinds of test:
+Every test runs on Kelta Next only (Guiding rule 1, revised 2026-11-02). Two kinds of test:
 
 | Kind | Runs on | Gates | What |
 |---|---|---|---|
-| `@contract` (a tag, in any suite) | today's Kelta **and** Kelta Next | every phase from Phase 1, and every tenant move | the external contract of Guiding rule 1, about 50–80 tests. Each test asserts what a client reads (status, the fields it uses, error codes), never a whole-body shape. A test enters only after passing on today's Kelta twice in a row, started from published images by `kn-acceptance`'s own compose file |
-| reference: every untagged test in `ui/`, `api/`, `authz/`, `identity/`, `platform/`, `modules/`, `scripts/` | today's Kelta only (nightly or on demand) | nothing | how today's Kelta behaves. Slice-spec extractors read it, and the `authz/` decision table also feeds spike (b). No new reference tests are written |
-| Kelta Next suites | Kelta Next only | the slice and the phase | written per slice from its spec, under `kn/<suite>/` (`kn/api/`, `kn/platform/`, …), because every untagged test in a reference folder is a reference test; plus `metadata-contract/` (every system collection gets the whole metadata contract) and `ui-runtime/` (route edits, views, slots, themes, live updates), which keep their top-level names because `inventory/gen/check.py` and `inventory/features.yaml` name them |
-| `migration/` | one tenant: export from today's Kelta → convert → import into Kelta Next | that tenant's move | per-collection counts + checksums, sample reads, logins, PATs, and the tenant's own app e2e against Kelta Next on a staging hostname |
+| Kelta Next suites | Kelta Next only | the slice and the phase | written per slice from its spec, in kn-dev `acceptance/<suite>/` (`api/`, `platform/`, `metadata-contract/`, `ui-runtime/`, …), with the gate tooling in `acceptance/gate/` |
+| `migration/` (planned) | one tenant: export from today's Kelta → convert → import into Kelta Next | that tenant's move | per-collection counts + checksums, sample reads, logins, PATs, and the tenant's own app e2e, ported to Kelta Next's API, against Kelta Next on a staging hostname |
 
-**Progress report** (nightly): `@contract` on both stacks, the Kelta Next suites, kept
-inventory rows green per phase, and tenants moved. "Done" for a tenant means its `migration/`
+There is no `@contract` kind and no reference kind any more (spec ops/acceptance-in-kn-dev).
+kn-acceptance's reference suites, which described today's Kelta, stay readable in that repo's
+history; the repo is archived. Extractors still read them to learn what users need done.
+
+**Progress report** (nightly): the Kelta Next suites, kept inventory rows green per phase, and
+tenants moved. "Done" for a tenant means its `migration/`
 gate is green and it runs on Kelta Next. "Done" for the project means every tenant Craig chose
 to move has moved and today's Kelta is retired.
 
-## Phases (each gate = `@contract` + that phase's Kelta Next suites green)
+## Phases (each gate = that phase's Kelta Next suites green)
 
 Phases 1–3 build the core mostly in sequence. Phase 4 can start after Phase 2. Phases 5–6 run in
 parallel, one session per repo. Every phase is split into slices. Each slice
@@ -821,9 +813,10 @@ for Phase 6.
 3. `kn-protocol` v2 + public API snapshot.
 4. Feature inventory (see Specification approach): generator, grouping, and a decision on every
    row, decided by prod usage.
-5. `kn-acceptance`: the `@contract` suite green on today's Kelta, twice in a row. Every
-   `contract: true` inventory row maps to a `@contract` test. The suites already written stay as
-   reference. Features merged during Phase 0 add their inventory row.
+5. *Retired 2026-11-02 (no compatibility, Guiding rule 1); kept as history.* `kn-acceptance`:
+   the `@contract` suite green on today's Kelta, twice in a row. Every `contract: true`
+   inventory row maps to a `@contract` test. The suites already written stay as reference.
+   Features merged during Phase 0 add their inventory row.
 6. Time-boxed spikes, each yes/no before Phase 1 (a "no" switches to the named fallback):
 
    | # | Spike | Pass criterion | Fallback |
@@ -842,7 +835,8 @@ for Phase 6.
    | l | ids | cost of converting `varchar(36)` ids to native `uuid` on a prod clone | keep `varchar(36)` |
    A spike whose feature the usage re-decision moves to `later` leaves Phase 0 and runs with
    that feature's slice.
-- Gate: inventory decided by usage; `@contract` green on today's stack; spikes answered.
+- Gate: inventory decided by usage; `@contract` green on today's stack (retired 2026-11-02);
+  spikes answered.
 
 **Phase 1 — Walking skeleton**: core (kernel metamodel + loader for core's metadata package,
 metadata contract items 1, 2, 5, 6, 8, settings service, tenants, users, profiles read,
@@ -854,7 +848,9 @@ fed by seeded `ui-routes`** (read-only yet) + catalog v0 (primitives, RecordList
 core screens for setup hub, collections and records.
 - Gate: the `@contract` rows for record CRUD, tenant resolution, `/me` and OIDC + PKCE +
   refresh; the Phase 1 slice tests (sign-in, collections, fields, records, RLS, outbox). PAT
-  auth and its `@contract` rows moved to Phase 2 (spec p1/10 Q1, decided 2026-11-01).
+  auth and its `@contract` rows moved to Phase 2 (spec p1/10 Q1, decided 2026-11-01). (History:
+  the gate passed with these rows; from 2026-11-02 the contract cases of Phase 1 jobs are Kelta
+  Next cases in the Phase 1 suites, spec ops/acceptance-in-kn-dev §4.)
 - **Status: passed 2026-11-02.** Both topologies green twice in a row (all-in-one 655 of 655,
   split 656 of 656 gate cases per run; `gate.yml` run 41391314036); all 42 Phase 1 rows green.
   Report: [`reports/p1-parity.md`](reports/p1-parity.md); tag `phase-1`.
@@ -884,8 +880,8 @@ job.
 - Slices: [`specs/p2/README.md`](specs/p2/README.md): slices 01–39 in five waves (slice 38, the
   permission simulator, moved to Phase 8: Q5), with its "Cut or merged" and "Not in Phase 2"
   tables and Craig's decisions (2026-11-02).
-- Gate: `@contract` green, including `include`, realtime and the PAT rows (spec p1/10 Q1,
-  2026-11-01); every Phase 1 suite again; the Phase 2 slice tests; authz rules from the slice
+- Gate: every Phase 1 suite again; the Phase 2 Kelta Next suites, with `include`, PATs and
+  realtime as Kelta Next cases (spec ops/acceptance-in-kn-dev §4); the Phase 2 slice tests; authz rules from the slice
   specs as Kelta Next tests (`kn/authz/`: profile denies, FLS, owner scope, portal vs internal,
   guest); `kn/config/`; `ui-runtime/`; `metadata-contract/` for every config type, the round
   trip included. Masking is not in the gate: its row stays `later` (spec p2 → Decisions, Q1).
@@ -909,20 +905,19 @@ module default routes/views/slots provisioned with provenance, `@kn/shell-api` a
 published from kn-sdk-web for modules, `kn-module`, `kn-conformance`,
 Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarative views).
 - Gate: `kn-conformance` against billing and a stub; billing's slice tests (stripe-mock);
-  `ui-runtime/` module rows; the `@contract` row for module routes.
+  `ui-runtime/` module rows; the module-route cases of the Phase 4 suites.
 
 **Phase 5 — Platform modules**: identity complete (MFA, federation, SAML, magic link + portal,
 connected apps, policies, revocation); `kn-files`, `kn-ai`, `kn-mcp`, `kn-observability`,
 `kn-webhooks`, `kn-notify` complete; `kn-cli` against the new stack.
 - Gate: OIDF conformance (code flow, PKCE, refresh, client_credentials) + SAML interop; the
-  `@contract` identity rows; each module's slice tests; `kn-cli` and `kn-mcp` smoke against
+  Phase 5 identity suites; each module's slice tests; `kn-cli` and `kn-mcp` smoke against
   Kelta Next.
 
 **Phase 6 — Tenant modules (parallel)**: telehealth, alerting, support, campaigns, analytics,
 SCIM, environments, data-ops, external data. Default to declarative views; a custom component
 only where the catalog cannot express it (and it then joins the catalog).
-- Gate: each module's slice tests, plus the `@contract` webhook rows for the modules that receive
-  them. A module is built when a tenant that is due to move uses it.
+- Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
 
 **Phase 7 — Tenant migration, one tenant at a time** (it starts once a tenant's used features
 exist, from the end of Phase 3 at the earliest)
@@ -939,9 +934,10 @@ exist, from the end of Phase 3 at the earliest)
   move switches that tenant's rule in homelab-argo.
 - **Per tenant:**
   1. Rehearse on a restored prod copy.
-  2. Run the `migration/` gate: counts + checksums, logins, PATs, and the tenant's own app e2e
+  2. Port the tenant's client apps, pollers and webhook senders to Kelta Next's API (no API
+     is compatible with today's Kelta, Guiding rule 1).
+  3. Run the `migration/` gate: counts + checksums, logins, PATs, and the tenant's own app e2e
      against Kelta Next on a staging hostname.
-  3. Port the tenant app's client wherever an API changed on purpose.
   4. Freeze writes for that tenant, take the final export, import it, switch its route, smoke.
 
   Rollback routes the tenant back to today's Kelta, whose data was left untouched. Writes made
@@ -970,7 +966,7 @@ UI, and with its slice tests.
 | Pingora is a framework, not a finished proxy | spike (i); edge logic stays small (filters), axum + hyper fallback |
 | Encryption / password-hash compatibility | spike (g); migrated-clone logins in `migration/` |
 | Polyrepo overhead for agents | contracts first, pinned distribution, `kn-dev` clones all |
-| A small contract lets a broken stack pass | every slice brings its own tests; a tenant moves only after its own app e2e passes against Kelta Next |
+| Phase gates miss what a tenant's app needs | every slice brings its own tests; a tenant moves only after its own app e2e passes against Kelta Next |
 | Agents port Java structure, accidental behavior and bugs into Rust | extractor and implementer are separate agents; the implementer works from the slice spec, contracts and tests, not from the Java |
 | A used feature is left out silently | inventory generated from today's code (an item no row owns fails the check) and decided by prod usage; a tenant cannot move until every row it uses is green and its app e2e passes |
 | Catalog or view schema churn breaks every module's UI | semver per component, majors side by side, view upgraders, server-side view validation on save and on module install |
@@ -978,7 +974,7 @@ UI, and with its slice tests.
 | Settings / catalog resolution on every request costs latency | resolved snapshot per tenant in memory, NATS-invalidated (same pattern as the collection registry); p99 budget checked in Phase 7 |
 | MCP tool and CLI command names change under agents and scripts | the agent guide and manifest are regenerated from metadata; a tenant's scripts are ported when the tenant moves |
 | Runtime routing misconfigured by an admin locks users out | validator on save; setup area routes cannot be disabled or retargeted; route history with one-click revert |
-| External consumers break (frontends, pollers, Stripe/SES webhooks) | the `@contract` suite on both stacks (inbound webhook URLs are in it); a tenant's app is ported and passes its e2e on a staging hostname before the tenant moves |
+| External consumers break (frontends, pollers, Stripe/SES webhooks) | each tenant's client apps, pollers and webhook senders are ported and pass their e2e against Kelta Next on a staging hostname before the tenant moves |
 | Migration data loss | per-tenant rehearsal on a restored copy; today's DB untouched; counts + checksums gate; rollback routes the tenant back |
 | Two stacks run side by side for a long time (ops cost, two sets of alerts) | small tenants first; each move is small; Craig's continue/pause/stop decision after each tenant |
 | A user or integration spans tenants on both stacks | tenants that share users or integrations move together |
@@ -988,9 +984,9 @@ UI, and with its slice tests.
 - Per slice: Craig reviews the spec before implementation starts; every rule in its test map has
   a passing test.
 - Per PR: repo CI gates (Library picks table) + that repo's tests.
-- Per phase: `@contract` and the phase's Kelta Next suites green on the pinned distribution,
-  twice in a row; progress report published.
-- Identity: OIDF conformance suite + SAML interop + the `@contract` identity rows.
+- Per phase: the phase's Kelta Next suites green on the pinned distribution, twice in a row;
+  progress report published.
+- Identity: OIDF conformance suite + SAML interop + the Kelta Next identity suites.
 - Modules: `kn-conformance` against each module; each module's slice tests on the full stack.
 - Per tenant move: its `migration/` rehearsal on a restored prod copy passes, and its own app's
   e2e passes against Kelta Next.

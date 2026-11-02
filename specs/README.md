@@ -10,7 +10,7 @@ and not one spec of everything up front: `ROADMAP.md` → Specification approach
 | Status | Meaning | Who moves it |
 |---|---|---|
 | ⚪ Draft | extractor agent wrote it with its acceptance tests | extractor |
-| 🟡 Spec reviewed | Craig approved the rules, changes and not-ported list; the new acceptance tests pass on today's Kelta | Craig |
+| 🟡 Spec reviewed | Craig approved the rules, changes and not-ported list | Craig |
 | 🔵 Building | an implementer session owns it | implementer |
 | ✅ Built | merged; every rule in its test map has a passing test; its inventory rows are green | implementer |
 
