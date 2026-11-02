@@ -2,7 +2,7 @@
 
 > **Status:** ✅ Built 2026-11-02 (kelta-io/kn-dev#148 (the build revisions), kelta-io/kn-sdk-rust#25
 > `v0.13.0`, kelta-io/kn-protocol#40 and #42, kelta-io/kn-core#50 `v0.25.0`, kelta-io/kn-edge#14
-> `v0.3.0`, kelta-io/kn-shell#17 and #19). The `acceptance/api` and `acceptance/edge` p2/01 cases and
+> `v0.3.0`, kelta-io/kn-shell#17 and #19 `v0.4.0`). The `acceptance/api` and `acceptance/edge` p2/01 cases and
 > the end-user UI cases passed on a local stack; the admin UI case waits for the setup bundle's
 > user page (§9 → Acceptance run). Security slice (Phase 2 README → Security slices; agent guide
 > rule 10). The security paths are:
@@ -704,7 +704,7 @@ Built 2026-11-02 by the implementer session.
   - `core-authz::pats`: the four public routes on spec p2/40's envelope (`enveloped`,
     `resource_object`).
   - `core-authz::internal`: the two internal routes.
-  - Migration `0011_personal_access_tokens.sql`; `0010` is p2/04's.
+  - Migration `0012_personal_access_tokens.sql`; `0010` is p2/04's and `0011` p2/12's.
   - Docs: `.claude/docs/pats.md` and `docs/schema.md`.
 - kn-edge: `kn_edge_core::pat` (shape, hash, cache, refusals, last-used batch) and the PAT branch
   of `pipeline::authenticate`.
