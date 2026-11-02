@@ -1,166 +1,174 @@
 /**
- * P1.04 — tier defaults and tenant overrides through governor limits
- * (spec: kn-dev/specs/p1/04-settings.md, R2, R5–R7, R9, R11).
+ * P2.06 — tier values and tenant values of the quotas (spec: kn-dev/specs/p2/06-quotas-tiers.md,
+ * R1–R3, R9–R11, R14, C2, C7, C14; first written for kn-dev/specs/p1/04-settings.md R2, R5–R7,
+ * R9, which slice p2/06 now carries).
  *
- * Kelta Next suite (spec Q15). Every case waits for slices 04, 06, 08,
- * 09a and 10 (support/settings.ts, `SETTINGS_SLICES`).
- * Black-box: HTTP only. Status: not yet run. Environment: see support/settings.ts.
+ * Kelta Next suite. Every case is `forSlice('p2/06')` (tag `@p2-06`) and needs the Phase 1
+ * settings slices (support/settings.ts, `SETTINGS_SLICES`). Black-box: HTTP only. Environment:
+ * see support/settings.ts.
  *
- * Phase 2: Kelta Next serves `/api/governor-limits` from the Phase 2 governor-limits spec (spec
- * Q8, slice p2/06), so every case skips until the stack has built p2/06 (`forSlice('p2/06')`,
- * support/slices.ts, which also tags it `@p2-06`). That spec decides the endpoint's request
- * and answer shapes; these cases assume today's: a plain JSON body, and an answer with `tier`,
- * `limits` and `aiEnabled` attributes. Per spec Q8 a limit is a setting `quota.<key>` with scopes
- * tier and tenant, so a tenant override is a tenant value written through the settings API.
- *
- * Writes need the platform-admin grant (spec C5, Q23) and act on the platform admin's own tenant.
- * Refused writes, and a tier write of the tier the tenant already has, run without
- * ALLOW_MUTATION. The override case changes tenant values and puts them back; it needs
- * ALLOW_MUTATION=1.
+ * The governor-limits endpoints are gone (spec C7): a tenant's limits are the effective values of
+ * the `quota.*` settings, its tier is its `edition`, written through the platform tenant API, and
+ * a platform admin reads and writes tenant A's values under `/api/admin/tenants/{id}/…`. The
+ * platform admin signs in to another tenant. Cases that change tenant A's edition or values put
+ * them back and need ALLOW_MUTATION=1. The `aiEnabled` case of spec p1/04 R11 moved to kn-ai
+ * (Phase 5): `ai.enabled` is that module's setting.
  */
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import {
   gateOnSettingsSlices,
   TIERS,
   admin,
-  adminRead,
   call,
-  deleteValue,
   expectError,
   member,
   needMutation,
   needPlatform,
-  putValue,
-  resourceOf,
-  restoreValue,
-  saveValue,
   until,
-  type Client,
-  type Tier,
+  valueBody,
+  scopePath,
 } from '../support/settings';
+import {
+  QUOTA_KEYS,
+  editionOf,
+  patchEdition,
+  restoreTenantValue,
+  saveTenantValue,
+  seededValue,
+  setEdition,
+  setTenantValue,
+  clearTenantValue,
+  tenantAId,
+  tenantSetting,
+} from '../support/quotas';
 import { forSlice } from '../support/slices';
 
 gateOnSettingsSlices();
 
-interface LimitsStatus {
-  readonly tier: Tier;
-  readonly limits: Record<string, unknown>;
-  readonly aiEnabled: boolean;
-}
-
-/** The tier values the cases check: today's defaults, which the `tiers` catalog seeds (spec Appendix B.3, R11). */
-const TIER_DEFAULTS: Record<Tier, { maxReports: number; maxWorkflows: number; aiEnabled: boolean }> = {
-  FREE: { maxReports: 10, maxWorkflows: 5, aiEnabled: false },
-  PROFESSIONAL: { maxReports: 200, maxWorkflows: 50, aiEnabled: true },
-  ENTERPRISE: { maxReports: 2000, maxWorkflows: 500, aiEnabled: true },
-  UNLIMITED: { maxReports: 2147483647, maxWorkflows: 2147483647, aiEnabled: true },
-};
-
-async function status(request: APIRequestContext, client: Client): Promise<LimitsStatus> {
-  const result = await call(request, client, 'GET', '/api/governor-limits', undefined, 'json');
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  return resourceOf(result).attributes as unknown as LimitsStatus;
-}
-
-test.describe('tier precedence', forSlice('p2/06'), () => {
-  test('governor limits report one of the four tiers', async ({ request }) => {
-    // spec R5: the four seeded `tier` rows (Q28)
-    expect(TIERS).toContain((await status(request, admin)).tier);
-  });
-
-  test('member gets 403 before body validation', async ({ request }) => {
-    // spec R2, R6
-    const empty = await call(request, member, 'PUT', '/api/governor-limits/tier', {}, 'json');
-    expect(empty.status, 'no tier in the body, but the permission check comes first').toBe(403);
-    const invalid = await call(request, member, 'PUT', '/api/governor-limits/tier', { tier: 'GOLD' }, 'json');
-    expect(invalid.status).toBe(403);
-    const limits = await call(request, member, 'PUT', '/api/governor-limits', { maxReports: 1 }, 'json');
-    expect(limits.status).toBe(403);
-  });
-
-  test('missing tier is 400 MISSING_TIER', async ({ request }) => {
-    // spec R6
+test.describe('P2.06 tier precedence', forSlice('p2/06'), () => {
+  test("a tenant's quotas resolve from its tier", async ({ request }) => {
+    // spec R1, R10: with no tenant value, each core quota is its tier's seeded value
     const operator = needPlatform();
-    for (const body of [{}, { tier: '' }, { tier: '   ' }, { tier: 3 }]) {
-      const result = await call(request, operator, 'PUT', '/api/governor-limits/tier', body, 'json');
-      expect(expectError(result, 400, 'MISSING_TIER').title, JSON.stringify(body)).toBe('Missing tier');
+    const tenantId = await tenantAId(request, admin);
+    const edition = await editionOf(request, operator, tenantId);
+    expect(TIERS as readonly string[], 'tenant A is on a seeded tier').toContain(edition);
+    for (const key of QUOTA_KEYS) {
+      const read = await tenantSetting(request, operator, tenantId, key);
+      if (read.source.scope === 'tenant') {
+        continue; // another suite's override; precedence is the next case's
+      }
+      expect(read.source, key).toEqual({ scope: 'tier', scopeId: edition });
+      expect(read.value, key).toEqual(seededValue(key, edition));
     }
   });
 
-  test('unknown tier is 400 INVALID_TIER', async ({ request }) => {
-    // spec R6: a tier is a seeded `tier` row (Q28)
-    const operator = needPlatform();
-    const before = await status(request, operator);
-    for (const tier of ['GOLD', 'PRO', 'FREEE', 'UNLIMITED!']) {
-      const result = await call(request, operator, 'PUT', '/api/governor-limits/tier', { tier }, 'json');
-      expect(expectError(result, 400, 'INVALID_TIER').title, tier).toBe('Invalid tier');
-    }
-    expect((await status(request, operator)).tier, 'a refused write changes nothing').toBe(before.tier);
-  });
-
-  test('tier write is trimmed, case-insensitive and answers with the new state', async ({ request }) => {
-    // spec R6, R9. Writes the tier the tenant already has, so nothing changes.
-    const operator = needPlatform();
-    const before = await status(request, operator);
-    const result = await call(
-      request,
-      operator,
-      'PUT',
-      '/api/governor-limits/tier',
-      { tier: `  ${before.tier.toLowerCase()} ` },
-      'json',
-    );
-    expect(result.status, JSON.stringify(result.body)).toBe(200);
-    const answered = resourceOf(result).attributes as unknown as LimitsStatus;
-    expect(answered.tier).toBe(before.tier);
-    expect(answered.limits).toEqual(before.limits);
-  });
-
-  test('a tenant override wins over the tier default key by key', async ({ request }) => {
-    // spec R7, R9: a tenant value of `quota.max-reports` wins; `quota.max-workflows`, with no
-    // tenant value, keeps the tier value.
+  test('a tenant value wins over the tier value key by key', async ({ request }) => {
+    // spec R1, R11: a tenant value of `quota.max-collections` wins; `quota.max-users`, with no
+    // tenant value, keeps the tier value
     const operator = needPlatform();
     needMutation();
-    const before = await status(request, operator);
-    const defaults = TIER_DEFAULTS[before.tier];
-    // A value no tier uses.
-    const probe = 7;
-    const savedReports = await saveValue(request, operator, 'quota.max-reports', 'tenant');
-    const savedWorkflows = await saveValue(request, operator, 'quota.max-workflows', 'tenant');
+    const tenantId = await tenantAId(request, admin);
+    const edition = await editionOf(request, operator, tenantId);
+    const savedCollections = await saveTenantValue(request, operator, tenantId, 'quota.max-collections');
+    const savedUsers = await saveTenantValue(request, operator, tenantId, 'quota.max-users');
     try {
-      const answered = await putValue(request, operator, 'quota.max-reports', 'tenant', probe);
-      expect(answered).toMatchObject({ value: probe, source: { scope: 'tenant' } });
-      await deleteValue(request, operator, 'quota.max-workflows', 'tenant');
+      const probe = 7; // a value no tier uses
+      await setTenantValue(request, operator, tenantId, 'quota.max-collections', probe);
+      await clearTenantValue(request, operator, tenantId, 'quota.max-users');
 
-      const after = await until(
-        () => status(request, operator),
-        (seen) => seen.limits.maxReports === probe && seen.limits.maxWorkflows === defaults.maxWorkflows,
+      const collections = await tenantSetting(request, operator, tenantId, 'quota.max-collections');
+      expect(collections.value, 'the tenant value wins').toBe(probe);
+      expect(collections.source.scope).toBe('tenant');
+      const users = await until(
+        () => tenantSetting(request, operator, tenantId, 'quota.max-users'),
+        (seen) => seen.source.scope === 'tier',
       );
-      expect(after.limits.maxReports, 'the override wins').toBe(probe);
-      expect(after.limits.maxWorkflows, 'a key without an override keeps the tier value').toBe(defaults.maxWorkflows);
-      const workflows = await adminRead(request, operator, 'quota.max-workflows');
-      expect(workflows.source).toEqual({ scope: 'tier', scopeId: before.tier });
+      expect(users.source, 'a key without a tenant value keeps the tier value').toEqual({
+        scope: 'tier',
+        scopeId: edition,
+      });
+      expect(users.value).toEqual(seededValue('quota.max-users', edition));
+
+      // The tenant's own admin sees the same effective values through its own read.
+      const own = await call(request, admin, 'GET', '/api/admin/settings/quota.max-collections');
+      expect(own.status, JSON.stringify(own.body)).toBe(200);
     } finally {
-      await restoreValue(request, operator, savedReports);
-      await restoreValue(request, operator, savedWorkflows);
+      await restoreTenantValue(request, operator, savedCollections);
+      await restoreTenantValue(request, operator, savedUsers);
     }
   });
 
-  test('aiEnabled follows the tier unless overridden', async ({ request }) => {
-    // spec R11. `ai.enabled` is kn-ai's setting (Phase 5, Appendix B.3). Before it exists, the
-    // governor limits report the tier default.
-    const current = await status(request, admin);
-    expect(current.limits.aiEnabled, 'limits and the top-level flag agree').toBe(current.aiEnabled);
-    const setting = await call(request, admin, 'GET', '/api/admin/settings/ai.enabled');
-    if (setting.status === 404) {
-      expect(current.aiEnabled).toBe(TIER_DEFAULTS[current.tier].aiEnabled);
-      return;
+  test("a tier change moves the tenant's limits", async ({ request }) => {
+    // spec R2, R11, R14, C7: the edition, written through the platform tenant API, trimmed and
+    // case-insensitive; the quotas follow on the next read on any replica
+    const operator = needPlatform();
+    needMutation();
+    const tenantId = await tenantAId(request, admin);
+    const before = await editionOf(request, operator, tenantId);
+    const target = before === 'FREE' ? 'ENTERPRISE' : 'FREE';
+    const saved = await saveTenantValue(request, operator, tenantId, 'quota.max-users');
+    try {
+      await clearTenantValue(request, operator, tenantId, 'quota.max-users');
+      const result = await patchEdition(request, operator, tenantId, `  ${target.toLowerCase()} `);
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      expect(await editionOf(request, operator, tenantId)).toBe(target);
+      const after = await until(
+        () => tenantSetting(request, operator, tenantId, 'quota.max-users'),
+        (seen) => seen.source.scopeId === target,
+      );
+      expect(after.source).toEqual({ scope: 'tier', scopeId: target });
+      expect(after.value).toBe(seededValue('quota.max-users', target));
+    } finally {
+      await setEdition(request, operator, tenantId, before);
+      await restoreTenantValue(request, operator, saved);
     }
-    expect(setting.status, JSON.stringify(setting.body)).toBe(200);
-    const read = await adminRead(request, admin, 'ai.enabled');
-    expect(current.aiEnabled, 'governor limits report the effective setting').toBe(read.value);
-    if (read.source.scope === 'tier') {
-      expect(read.value, 'the tier value is the tier default').toBe(TIER_DEFAULTS[current.tier].aiEnabled);
+  });
+
+  test('UNLIMITED has no limits', async ({ request }) => {
+    // spec C2: an unlimited quota is `null`, never 2147483647
+    const operator = needPlatform();
+    needMutation();
+    const tenantId = await tenantAId(request, admin);
+    const before = await editionOf(request, operator, tenantId);
+    const saved = await saveTenantValue(request, operator, tenantId, 'quota.max-users');
+    try {
+      await clearTenantValue(request, operator, tenantId, 'quota.max-users');
+      await setEdition(request, operator, tenantId, 'UNLIMITED');
+      for (const key of QUOTA_KEYS) {
+        const read = await tenantSetting(request, operator, tenantId, key);
+        if (read.source.scope === 'tier') {
+          expect(read.value, key).toBeNull();
+        }
+      }
+    } finally {
+      await setEdition(request, operator, tenantId, before);
+      await restoreTenantValue(request, operator, saved);
     }
+  });
+
+  test('an unknown edition is 400 enum', async ({ request }) => {
+    // spec C7 (was MISSING_TIER / INVALID_TIER): the edition names a tier row
+    const operator = needPlatform();
+    const tenantId = await tenantAId(request, admin);
+    const before = await editionOf(request, operator, tenantId);
+    for (const edition of ['GOLD', 'FREEE', 'UNLIMITED!']) {
+      const result = await patchEdition(request, operator, tenantId, edition);
+      const error = expectError(result, 400, 'enum');
+      expect(error.source?.pointer, edition).toBe('/data/attributes/edition');
+    }
+    expect(await editionOf(request, operator, tenantId), 'a refused write changes nothing').toBe(before);
+  });
+
+  test('a tenant admin cannot write its own quota', async ({ request }) => {
+    // spec R3, R9, C14: quotas are protected; the permission check comes before the body
+    const tenantAdmin = await call(request, admin, 'PUT', scopePath('quota.max-users', 'tenant'), valueBody(1000000));
+    expect(tenantAdmin.status, JSON.stringify(tenantAdmin.body)).toBe(403);
+    const invalid = await call(request, admin, 'PUT', scopePath('quota.max-users', 'tenant'), valueBody('lots'));
+    expect(invalid.status, 'the grant check runs before the schema').toBe(403);
+    const asMember = await call(request, member, 'PUT', scopePath('quota.max-users', 'tenant'), {});
+    expect(asMember.status).toBe(403);
+    const tenantId = await tenantAId(request, admin);
+    const nested = await call(request, admin, 'GET', `/api/admin/tenants/${tenantId}/settings/quota.max-users`);
+    expect(nested.status, 'the tenant routes are platform-admin only, even for the own tenant').toBe(403);
   });
 });

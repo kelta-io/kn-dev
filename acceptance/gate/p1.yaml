@@ -14,7 +14,8 @@
 # excluded cases included). The resolve step refuses another number, so a PR that adds, removes or
 # renames a test of a gate suite updates this list in the same commit. Counted at kn-acceptance
 # main 4cb9ee1 with KN_PHASE=1, KN_SLICES unset and every fixture set; recounted for kn-dev specs
-# p2/01, p2/02, p2/03, p2/04, p2/05 and p2/09a (2026-11-02), whose cases are all later-phase cases; and
+# p2/01, p2/02, p2/03, p2/04, p2/05, p2/06, p2/09, p2/09a, p2/10, p2/12 and p2/13 (2026-11-02),
+# whose cases are all later-phase cases; and
 # recounted when the suites moved to kn-dev `acceptance/` (spec ops/acceptance-in-kn-dev): the
 # `contract-*` suites are gone, their kept cases are ported into kn-api, kn-identity and
 # kn-platform (§8 there); kn-edge recounted for spec p2/02's revision (2026-11-02). Gate cases per
@@ -36,14 +37,14 @@ phase: 1
 topologies: [all-in-one, split]
 env: { KN_PHASE: "1" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 suites:                                # in run order (spec "Order")
-  - { id: kn-api,      dir: acceptance/api,      cases: 369, timeout: 1800 }
-  - { id: kn-edge,     dir: acceptance/edge,     cases: 82,  timeout: 900 }
-  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 121, timeout: 1800 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 386, timeout: 1800 }
+  - { id: kn-edge,     dir: acceptance/edge,     cases: 84,  timeout: 900 }
+  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 122, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
-  - { id: kn-platform, dir: acceptance/platform, cases: 79,  timeout: 1200 }
-  - { id: kn-ui,       dir: acceptance/ui,       cases: 137, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-platform, dir: acceptance/platform, cases: 95,  timeout: 1200 }
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 144, timeout: 3300 }   # its globalTimeout is 50 min
   - id: kn-probes
     dir: acceptance/platform
     probes:

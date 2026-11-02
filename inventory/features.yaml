@@ -477,6 +477,7 @@
     - "kn-dev:acceptance/platform/settings-propagation.sh"
     - "kn-dev:acceptance/platform/tests/settings-api.spec.ts"
     - "kn-dev:acceptance/platform/tests/tenant-settings.spec.ts"
+    - "kn-dev:acceptance/platform/tests/tenant-values.spec.ts"
   notes: |
     planned: slice p1/04
     Map settings (Mapbox token/style) persist through `useTenantSettings`; governor limits and feature toggles live on the tenant row and broadcast `kelta.config.feature.changed`.
@@ -2682,11 +2683,17 @@
     - "kn-acc:api/tests/endpoints/config-governor-limits.spec.ts › Endpoint index: governor limits › PUT /api/governor-limits/tier"
     - "kn-acc:platform/tests/rate-limits.spec.ts › Tenant API budget › *"
     - "kn-acc:ui/tests/admin/monitoring/governor-limits.spec.ts"
+    - "kn-dev:acceptance/platform/tests/tier-precedence.spec.ts"
+    - "kn-dev:acceptance/api/tests/quota-enforcement.spec.ts"
+    - "kn-dev:acceptance/platform/tests/quotas.spec.ts"
+    - "kn-dev:acceptance/platform/tests/tenant-values.spec.ts"
+    - "kn-dev:acceptance/platform/tests/tiers.spec.ts"
   notes: |
     finding: quotas `maxReports` and `maxWorkflows` are defined but never read; `maxUsers` is only displayed by GovernorLimitsController, never enforced.
     finding: `storageGb` is enforced only on attachment upload (AttachmentUploadController), which reads the tenant's explicit limit and falls back to a hardcoded 10 GB instead of the tier default (FREE = 1 GB, ENTERPRISE = unlimited); media-field uploads are not counted.
     planned: slice p2/06
     Phase 2 plan (specs/p2/README.md → Cut or merged): no `quotas` catalog: a quota is a setting definition `quota.<key>` with a usage counter; tier values are tier-scope setting values (slice p2/06).
+    Spec p2/06 (specs/p2/06-quotas-tiers.md): five core quotas (`quota.max-users`, `quota.max-portal-users`, `quota.max-collections`, `quota.max-fields-per-collection`, `quota.api-calls-per-day`) as protected setting definitions with a `quota` counter, tier values seeded as tier-scope values (`apply: seed`), `null` = unlimited, enforced in write stage 8b (`409 QUOTA_EXCEEDED`), usage as `meta.usage` on effective-settings, the tier admin API `/api/admin/tiers`, the platform admin's `/api/admin/tenants/{tenantId}/settings` and `/setting-values`, `tenancy.request-concurrency`. Not ported: `maxWorkflows`, `maxReports` (never read), `storageGb` (kn-files' own quota), the governor-limits endpoints and page.
 
 - id: core.tenancy.custom-domains
   name: "Custom domains (add, verify, remove)"
