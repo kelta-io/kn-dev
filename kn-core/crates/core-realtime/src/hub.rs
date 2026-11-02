@@ -78,6 +78,10 @@ struct Inner<G: Gate> {
     metrics: Metrics,
     shutdown: CancellationToken,
     slots: Mutex<Slots>,
+    /// Held for the whole of a scope recompute: the config and principal handlers run on separate
+    /// tasks, and a recompute that read before a commit must not apply its scopes after one that
+    /// read after it.
+    recomputing: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -229,6 +233,7 @@ where
                 metrics: Metrics::new(),
                 shutdown: CancellationToken::new(),
                 slots: Mutex::new(Slots::default()),
+                recomputing: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -650,9 +655,11 @@ where
     /// Recomputes the scope of every subscription of the sockets `filter` selects: per user, one
     /// read snapshot through [`read_decisions`]. A user no longer `ACTIVE` or without
     /// `API_ACCESS` closes with `4001`; a collection the user lost read on (`FORBIDDEN`) or that
-    /// is gone (`NOT_FOUND`) sends that `error` and ends the subscription (C15).
+    /// is gone (`NOT_FOUND`) sends that `error` and ends the subscription (C15). Recomputes run
+    /// one at a time, so each reads after every earlier one applied its scopes.
     async fn recompute(&self, filter: impl Fn(&crate::registry::Socket<G::Identity>) -> bool) {
         let inner = &self.inner;
+        let _one_at_a_time = inner.recomputing.lock().await;
         let held = inner.registry.held(filter);
         let mut users: HashMap<(TenantId, Uuid), Vec<Held<G::Identity>>> = HashMap::new();
         for socket in held {
@@ -708,10 +715,12 @@ where
                         },
                     ),
                     Some(Err(error)) => {
-                        if let Some(message) = refusal(error, name) {
-                            if inner.registry.unsubscribe(socket.socket, name) {
-                                inner.metrics.subscriptions(-1);
-                            }
+                        // The refusal ends a subscription the socket still holds, once: a
+                        // subscription the client ended meanwhile gets no message.
+                        if let Some(message) = refusal(error, name)
+                            && inner.registry.unsubscribe(socket.socket, name)
+                        {
+                            inner.metrics.subscriptions(-1);
                             socket.queue.push(message.text());
                         }
                     }

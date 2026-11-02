@@ -433,6 +433,19 @@ async fn subscribe(ws: &mut Ws, collection: &str) -> Value {
     next(ws).await
 }
 
+/// The answer to a `subscribe` of `collection` on a socket that may also carry events: the next
+/// message that is not a `record.changed`. Events of a subscribed collection may arrive between
+/// two subscribes (a write's event is relayed after its commit), and they never answer one.
+async fn subscribe_answer(ws: &mut Ws, collection: &str) -> Value {
+    send(ws, json!({"type": "subscribe", "collection": collection})).await;
+    loop {
+        let message = next(ws).await;
+        if message["type"] != "record.changed" {
+            return message;
+        }
+    }
+}
+
 async fn subscribed(ws: &mut Ws, collection: &str) {
     let answer = subscribe(ws, collection).await;
     assert_eq!(answer, json!({"type": "subscribed", "collection": collection}));
@@ -654,7 +667,9 @@ async fn subscribe_decision_equals_list_decision(pool: PgPoolOptions, connect: P
         for collection in collections {
             let path = format!("/{}/api/{collection}", h.a.slug);
             let (status, body) = h.call(&h.running, Method::GET, &path, &h.a, user, None).await;
-            let answer = subscribe(&mut ws, collection).await;
+            // The admins may list `users`, so the `users` events of the two users made above can
+            // reach this socket after its subscribe, whenever the relay publishes them.
+            let answer = subscribe_answer(&mut ws, collection).await;
             match status {
                 StatusCode::OK => {
                     assert_eq!(answer, json!({"type": "subscribed", "collection": collection}));
