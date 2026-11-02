@@ -37,7 +37,7 @@ Everything else auto-merges. Adding or bumping a dependency touches a manifest: 
 | `src/styles.css` | Tailwind, `@kn/ui`'s theme tokens and `@kn/blocks`' sources |
 | `docker/entrypoint.sh` | Validates `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, writes `/tmp/kn-shell/config.json`, starts nginx; `docker/entrypoint.test.sh` checks it |
 | `nginx.conf` | `/ui/shell/assets/` immutable (missing: 404), `/ui/shell/config.json` and every page `no-cache`, nothing else under `/ui/` |
-| `Dockerfile` | The image: build on Node, serve on unprivileged nginx, both pinned by digest |
+| `Dockerfile` | The image: build on Node, serve on unprivileged nginx, both pinned by digest. The build stage lays out `/etc/kn-shell` with its modes (no `COPY --chmod` into a directory the base image lacks); the last step checks, as the runtime user, that every added path is readable, so a bad image fails its build, not its start |
 
 The edge serves the shell on the Kelta origin (routes `shell.root`, `shell.assets`,
 `shell.pages`; upstream `kn-shell` = `KN_SHELL_URL`) and sets the security headers (the
