@@ -2,14 +2,16 @@
 # it introduces, in the PR that builds them; slice p1/08 adds the record API's codes and the
 # envelope's own rules (one renderer, `meta.requestId` on every error).
 #
-# Every error is the envelope of schemas/jsonapi/error-document.schema.json (spec p1/08 → Error
-# envelope contract): `{"errors": [{status, code, title, detail, source?, meta}]}`. `meta.requestId`
-# is the request id: the edge's `X-Request-Id` when it is 1–64 characters of `[A-Za-z0-9._-]`, else a
-# UUIDv7, also sent as the `X-Request-Id` response header and used as the `correlationId` of the
-# request's events (spec p1/08 C4). An error without `source` also has `meta.path`. A query-parameter
-# error has `source.parameter`, and `source.pointer` too when it names a field (C14). No error carries
-# database internals (`meta.sqlState`, SQL text, constraint names). On the record routes the codes,
-# statuses and the envelope are the external contract (ROADMAP → Guiding rule 1): a change needs Craig.
+# Every error is the JSON:API error document of schemas/jsonapi/error-document.schema.json (spec
+# p1/08 → Error envelope contract; spec p2/40 rule 7):
+# `{"jsonapi": {"version": "1.1"}, "errors": [{status, code, title, detail, source?, meta}]}`,
+# `Content-Type: application/vnd.api+json`. `meta.requestId` is the request id: the edge's
+# `X-Request-Id` when it is 1–64 characters of `[A-Za-z0-9._-]`, else a UUIDv7, also sent as the
+# `X-Request-Id` response header and used as the `correlationId` of the request's events (spec p1/08
+# C4). An error without `source` also has `meta.path`. `source` has exactly one of `pointer` (a body
+# member), `parameter` (a query parameter; a query error that names a field has it in `meta.field`,
+# spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
+# constraint names).
 codes:
   - code: SCOPE_NOT_ALLOWED
     status: 400
@@ -57,28 +59,28 @@ codes:
   - code: CONFIRMATION_REQUIRED
     status: 409
     title: Conflict
-    detail: "Deleting this collection would permanently destroy <n> records. Retry with ?force=true to confirm."
+    detail: "Deleting this collection would permanently destroy <n> records. Retry with ?confirmDestructive=true to confirm."
     since: p1/07
-    description: A delete would destroy data and the request lacks `?force=true`. A collection with records (C12) or a field with values (detail `Deleting field '<name>' would permanently destroy its values in <n> records. …`, C11). `meta.records` is the count.
+    description: A delete would destroy data and the request lacks `?confirmDestructive=true` (spec p1/07's `?force=true`, renamed by spec p2/40 A25). A collection with records (C12) or a field with values (detail `Deleting field '<name>' would permanently destroy its values in <n> records. …`, C11). `meta.records` is the count.
   - code: COLLECTION_REFERENCED
     status: 409
     title: Conflict
     detail: "Collection '<name>' is referenced by <collection>.<field>, …; delete or change those fields first"
     since: p1/07
-    description: A collection delete while fields of other collections reference it (C13); `?force=true` does not override it. `meta.fields` lists the referencing field ids.
+    description: A collection delete while fields of other collections reference it (C13); `?confirmDestructive=true` does not override it. `meta.fields` lists the referencing field ids.
   - code: IN_USE
     status: 409
     title: Conflict
     detail: "Field type '<key>' is used by <collection>.<field>, …; change or delete those fields first"
     since: p2/05
-    description: "A delete of a metadata row that other metadata still uses; `?force=true` does not override it, and nothing is deleted (spec p2/05 D8). A tenant field type that fields have, active or not (`meta.fields` lists their ids); a field a collection's `uniqueConstraints` item names (detail `Field '<name>' is part of unique constraint (<a>, <b>); remove it from uniqueConstraints first`). Admin API, outside the external contract. `meta.path`."
+    description: "A delete of a metadata row that other metadata still uses; `?confirmDestructive=true` does not override it, and nothing is deleted (spec p2/05 D8). A tenant field type that fields have, active or not (`meta.fields` lists their ids); a field a collection's `uniqueConstraints` item names (detail `Field '<name>' is part of unique constraint (<a>, <b>); remove it from uniqueConstraints first`). `meta.path`."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
     detail: "Field '<name>' would use column '<column>', which <field '<other>' | the platform> already uses; choose another name"
     source: pointer
     since: p1/07
-    description: A new field's column (the snake case of its name) equals another field's column or a system column (C7). Pointer `/data/attributes/name`, or `/data/attributes/fields/<i>/name` on `_define`. A companion column (`<column>_<suffix>`, spec p2/05 → Companion contract) counts, both ways, and the detail names the field that owns it.
+    description: A new field's column (the snake case of its name) equals another field's column or a system column (C7). Pointer `/data/attributes/name`, or `/data/attributes/fields/<i>/name` on `POST /api/collection-definitions`. A companion column (`<column>_<suffix>`, spec p2/05 → Companion contract) counts, both ways, and the detail names the field that owns it.
   - code: RESERVED_COLLECTION_NAME
     status: 400
     title: Validation Error
@@ -103,7 +105,7 @@ codes:
     title: Not Found
     detail: "Collection not found: <name>"
     since: p1/07
-    description: "`GET /api/collections/{name}/schema` names no active collection (R23)."
+    description: "`GET /api/collection-definitions/{name}` names no active collection (spec p1/07 R23; spec p2/40)."
   - code: INVALID_PATH
     status: 400
     title: Bad Request
@@ -194,20 +196,20 @@ codes:
     title: Bad Request
     detail: "Request body is missing or could not be parsed as JSON"
     since: p1/08
-    description: "A write body that is missing or not JSON, or (detail `Request body must be a JSON object`) a body or a `data` member that is not a JSON object (spec p1/08 R20, R33). `meta.path`."
+    description: "A write body that is missing or not JSON, or (detail `Request body must be a JSON object`) a body or a `data` member that is not a JSON object, or a body without a top-level `data` (spec p2/40 A7: a flat body is refused). A `PATCH` whose `data` has no `id` answers it with detail `data.id is required`, `source.pointer` `/data/id` (spec p2/40 rule 6). `meta.path` when there is no `source`."
   - code: INVALID_QUERY
     status: 400
     title: Bad Request
     detail: "Filter field does not exist in collection '<collection>'"
     source: parameter
     since: p1/08
-    description: "A list or get query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`), and `source.pointer` is `/data/attributes/<field>` when the error names a field. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1). From spec p2/03, `include` (`source.parameter` `include`): `Empty relationship name in include path '<path>'`; `include names more than <n> paths`; `Include path '<path>' is deeper than <n>`; `Unknown relationship '<name>' on '<type>' in include path '<path>'`; and `fields[<type>] names a type that is not in the document`; the aggregate's parameters (`groupBy`, `sumOf`, `avgOf`, `minOf`, `maxOf`): `Field '<f>' does not exist in collection '<c>'`; `<parameter> does not apply to field '<f>' of type <T>`; `<parameter> needs at least one field name`; `groupBy names more than <n> fields`."
+    description: "A query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33), or a parameter the route does not admit (spec p2/40 rule 2.3, D4): an unknown name (`foo`, `fooBar`), a JSON:API family the route does not serve (`include`, `sort`, `page[…]`), plain `fields` (detail `fields requires a type: fields[TYPE]`). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`, `foo`), never with a `source.pointer` (spec p2/40 C15); a query error that names a field has it in `meta.field`. Unknown-parameter details: `Unknown query parameter '<name>'`; `Query parameter '<name>' is not supported by this endpoint`. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1). From spec p2/03, `include` (`source.parameter` `include`): `Empty relationship name in include path '<path>'`; `include names more than <n> paths`; `Include path '<path>' is deeper than <n>`; `Unknown relationship '<name>' on '<type>' in include path '<path>'`; and `fields[<type>] names a type that is not in the document`; the aggregate's parameters (`groupBy`, `sumOf`, `avgOf`, `minOf`, `maxOf`): `Field '<f>' does not exist in collection '<c>'`; `<parameter> does not apply to field '<f>' of type <T>`; `<parameter> needs at least one field name`; `groupBy names more than <n> fields`."
   - code: STALE_WRITE
     status: 409
     title: Conflict
     detail: "This record was modified since you opened it. Reload the latest version and try again."
     since: p1/08
-    description: "`If-Match` on `PUT`, `PATCH` or `DELETE` is not blank, not `*` and not the current `ETag` of the row locked in the write's transaction; nothing is written. A missing record answers `404` first, and a stale write with an invalid body answers this before validation (spec p1/08 R30, C5). `meta.path`."
+    description: "`If-Match` on `PATCH` or `DELETE` is not blank, not `*` and not the current `ETag` of the row locked in the write's transaction; nothing is written. A missing record answers `404` first, and a stale write with an invalid body answers this before validation (spec p1/08 R30, C5). `meta.path`."
   - code: UNIQUE_VIOLATION
     status: 409
     title: Conflict
@@ -244,9 +246,10 @@ codes:
   - code: UNSUPPORTED_MEDIA_TYPE
     status: 415
     title: Unsupported Media Type
-    detail: "Content-Type '<as sent>' is not supported"
+    detail: "Content-Type must be application/vnd.api+json"
+    source: header
     since: p1/08
-    description: "A `POST`, `PUT` or `PATCH` whose `Content-Type` is not `application/json` or an `application/*+json` type (parameters ignored), or (detail `Content-Type is required`) one with no `Content-Type` (spec p1/08 R33). `meta.path`."
+    description: "A `POST` or `PATCH` on an API route whose `Content-Type` is missing or not `application/vnd.api+json` (`application/json` included, spec p2/40 D2), detail `Content-Type must be application/vnd.api+json`; whose media type has a parameter other than `ext` or `profile`, detail `Content-Type must be application/vnd.api+json without parameters other than ext or profile`; or whose `ext` names an extension the route does not support (none in Phase 2), detail `Unsupported extension '<uri>'`. Answered by the negotiation layer before authentication and before the body is read (spec p2/40 rule 2, D3). `source.header` `Content-Type`."
   - code: INTERNAL_ERROR
     status: 500
     title: Internal Server Error
@@ -270,7 +273,7 @@ codes:
     title: Conflict
     detail: "<what changed meanwhile>"
     since: p1/09a
-    description: "kn-identity's JSON:API routes. The claim-link mint (`openapi/identity/admin.yaml`): a concurrent mint for the same user won twice, or the user has a credential (spec p1/09a → Claim links). (spec p1/09b, finding 14) The self-service password change (`openapi/identity/account.yaml`): the stored hash changed after it was read (a concurrent change, claim or rehash), detail `Your password changed meanwhile. Try again.`; nothing is changed or counted. (spec p2/01) kn-core's token mint (`openapi/core/tokens.yaml`): the token's owner is not `ACTIVE`, detail `The user is not active`."
+    description: "(spec p2/40) kn-core's `POST /api/admin/setting-values`: a value is already stored for that key and scope (and tier), detail `Setting '<key>' already has a <scope> value`, with `meta.id` the stored value's id; `PATCH` it instead. kn-identity's JSON:API routes. The claim-link mint (`openapi/identity/admin.yaml`): a concurrent mint for the same user won twice, or the user has a credential (spec p1/09a → Claim links). (spec p1/09b, finding 14) The self-service password change (`openapi/identity/account.yaml`): the stored hash changed after it was read (a concurrent change, claim or rehash), detail `Your password changed meanwhile. Try again.`; nothing is changed or counted. (spec p2/01) kn-core's token mint (`openapi/core/tokens.yaml`): the token's owner is not `ACTIVE`, detail `The user is not active`."
   - code: CURRENT_PASSWORD_INVALID
     status: 400
     title: Bad Request
@@ -322,6 +325,34 @@ codes:
     detail: "This tenant has sent <n> mails through the API in the last hour"
     since: p2/07
     description: "kn-notify's public send: the tenant's API sends in the rolling hour reached `notify.api.max-sends-per-hour` (kn-dev spec p2/07 C14). `Retry-After` is the seconds until the oldest counted send leaves the hour. Mail sent through `notify.send` is never counted or refused."
+  - code: NOT_ACCEPTABLE
+    status: 406
+    title: Not Acceptable
+    detail: "The Accept header allows no supported JSON:API media type"
+    source: header
+    since: p2/40
+    description: "An API route's `Accept` holds at least one `application/vnd.api+json` instance and every such instance has a parameter other than `ext` or `profile`, or an `ext` the route does not support (none in Phase 2). Any other `Accept` (absent, `*/*`, `application/json`, a JSON:API instance with no parameter or only `profile`) is served, always as `application/vnd.api+json`. Answered by the negotiation layer before authentication (spec p2/40 rule 2.1, D3). `source.header` `Accept`."
+  - code: TYPE_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "Resource type '<sent>' does not match '<expected>'"
+    source: pointer
+    since: p2/40
+    description: "A `POST` or `PATCH` on an API route whose `data.type` is not the type the URL names (a collection's name, `personal-access-tokens`, `tenants`, …). Checked before field validation and before any write (spec p2/40 rule 6). `source.pointer` `/data/type`."
+  - code: ID_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "Resource id '<sent>' does not match '<url id>'"
+    source: pointer
+    since: p2/40
+    description: "A `PATCH` on an API route whose `data.id` is not the id in the URL. Checked before field validation and before any write (spec p2/40 rule 6). `source.pointer` `/data/id`."
+  - code: CLIENT_ID_UNSUPPORTED
+    status: 403
+    title: Forbidden
+    detail: "Client-generated ids are not supported"
+    source: pointer
+    since: p2/40
+    description: "A `POST` that creates a resource with a `data.id`: no route takes client-generated ids in Phase 2 (spec p2/40 rule 6). Checked before field validation and before any write. `source.pointer` `/data/id`."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -410,7 +441,7 @@ meta:
     description: The setting key a settings error is about.
   - key: field
     since: p1/03
-    description: The field a `reference` error is about (spec p1/03 R16).
+    description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15).
   - key: value
     since: p1/03
     description: The reference value that names no record (`reference`, spec p1/03 R16).
@@ -420,6 +451,9 @@ meta:
   - key: path
     since: p1/08
     description: Every error without `source`. The request path as the service received it, without the tenant prefix or the query string (`/api/…`; spec p1/08 → Error envelope contract).
+  - key: id
+    since: p2/40
+    description: The id of the stored value a duplicate `setting-values` create collides with (`CONFLICT`, spec p2/40 → Settings).
   - key: counts
     since: p1/08
     description: Per collection name, the records a refused cascade collected (`CASCADE_TOO_LARGE`, spec p1/08 C22).

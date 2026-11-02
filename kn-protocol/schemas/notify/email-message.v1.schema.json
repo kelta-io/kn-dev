@@ -124,6 +124,7 @@
       ]
     },
     "document": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument" }],
       "type": "object",
       "required": ["jsonapi", "data"],
       "additionalProperties": false,
@@ -133,6 +134,7 @@
       }
     },
     "list": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument" }],
       "description": "A page of the log, newest first (`createdAt` descending, then `id`), with spec p2/40's paging members.",
       "type": "object",
       "required": ["jsonapi", "data", "meta", "links"],

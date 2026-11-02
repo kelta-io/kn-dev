@@ -9,9 +9,11 @@
   },
   "scripts": {
     "validate": "node scripts/validate.mjs",
-    "generate": "node scripts/generate-protocol-types.mjs",
+    "generate": "node scripts/generate-protocol-types.mjs && node scripts/jsonapi-lint.mjs",
     "check:types": "node scripts/generate-protocol-types.mjs --check",
-    "check": "npm run validate && npm run check:types"
+    "lint:jsonapi": "node scripts/jsonapi-lint.mjs --check",
+    "test": "node --test scripts/jsonapi-lint.test.mjs",
+    "check": "npm run validate && npm run check:types && npm run lint:jsonapi && npm test"
   },
   "devDependencies": {
     "ajv": "8.20.0",

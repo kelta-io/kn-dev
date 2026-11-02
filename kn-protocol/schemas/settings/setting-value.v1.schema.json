@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/setting-value.v1.schema.json",
   "title": "Setting value v1",
-  "description": "The attributes of a `setting-values` record (spec p1/04 → Value contract): one tenant value of one setting. The collection is a tenant table (`setting_value`) behind slice 03's generic CRUD, history and `ConfigChanged`; natural key (`scope`, `key`). Phase 1 stores tenant values only (Q29): profile and user values add `profileId` and `userId` when the first setting needs them, and a `platform` or `tier` scope fails validation with constraint `enum` (platform and tier values are platform data, written only through `/api/admin/settings/{key}/platform` and `/tiers/{tier}`). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission, the size (`settings.value-max-bytes`), then the schema. `$defs.writeDocument` is the body of a `PUT` on `/api/admin/settings/{key}/…`.",
+  "description": "The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `tier` with its `tier` code, `platform`); tenant values live in the tenant table `setting_value`, tier and platform values in platform tables. The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.",
   "type": "object",
   "required": [
     "scope",
@@ -13,14 +13,20 @@
   "properties": {
     "scope": {
       "enum": [
-        "tenant"
+        "tenant",
+        "tier",
+        "platform"
       ],
-      "description": "Immutable. Phase 1 holds tenant values only; `profile` and `user` join with their values (Q29)."
+      "description": "Immutable. `profile` and `user` join with their values (spec p1/04 Q29)."
     },
     "key": {
       "type": "string",
       "maxLength": 128,
       "description": "Immutable. A defined key whose `allowedScopes` holds `scope`."
+    },
+    "tier": {
+      "type": "string",
+      "description": "Immutable. The tier code; present exactly when `scope` is `tier`. Trimmed and upper-cased on write; an unknown code answers `400` `enum` at `/data/attributes/tier`."
     },
     "value": {
       "description": "Any JSON value that passes the definition's schema; JSON `null` only when the schema allows it. At most `settings.value-max-bytes` bytes as compact JSON."
@@ -29,27 +35,48 @@
       "type": "string",
       "format": "date-time"
     },
-    "createdBy": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "format": "uuid"
-    },
     "updatedAt": {
       "type": "string",
       "format": "date-time"
-    },
-    "updatedBy": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "format": "uuid"
     }
   },
   "$defs": {
-    "writeDocument": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "setting-values"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "attributes": {
+          "$ref": "#"
+        },
+        "links": {
+          "type": "object",
+          "required": [
+            "self"
+          ],
+          "properties": {
+            "self": {
+              "type": "string",
+              "pattern": "^/[^/]+/api/admin/setting-values/[^/]+$"
+            }
+          }
+        }
+      }
+    },
+    "create": {
+      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier) is `409` `CONFLICT` with `meta.id`.",
       "type": "object",
       "required": [
         "data"
@@ -68,8 +95,73 @@
             "attributes": {
               "type": "object",
               "required": [
+                "key",
+                "scope",
                 "value"
               ],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "scope": {
+                  "enum": [
+                    "tenant",
+                    "tier",
+                    "platform"
+                  ]
+                },
+                "tier": {
+                  "type": "string"
+                },
+                "value": {}
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "query.page-size.default",
+              "scope": "tier",
+              "tier": "PRO",
+              "value": 100
+            }
+          }
+        }
+      ]
+    },
+    "update": {
+      "description": "`PATCH /api/admin/setting-values/{id}`: `value` only. `data.type` and `data.id` must equal the URL's (`409` `TYPE_CONFLICT` / `ID_CONFLICT`).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "setting-values"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
               "properties": {
                 "value": {}
               }
@@ -77,6 +169,38 @@
           }
         }
       }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/resource"
+            }
+          }
+        }
+      ]
+    },
+    "list": {
+      "description": "Not paged: one value per key and scope at most.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/resource"
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "examples": [
@@ -86,13 +210,40 @@
       "value": 50
     },
     {
-      "scope": "tenant",
-      "key": "users.timezone.default",
-      "value": "Europe/Amsterdam",
+      "scope": "tier",
+      "key": "query.page-size.default",
+      "tier": "PRO",
+      "value": 100,
       "createdAt": "2026-11-01T12:00:00Z",
-      "createdBy": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401",
-      "updatedAt": "2026-11-01T12:00:00Z",
-      "updatedBy": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401"
+      "updatedAt": "2026-11-01T12:00:00Z"
+    },
+    {
+      "scope": "platform",
+      "key": "users.timezone.default",
+      "value": "Europe/Amsterdam"
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "tier"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "tier"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "tier"
+          ]
+        }
+      }
     }
   ]
 }

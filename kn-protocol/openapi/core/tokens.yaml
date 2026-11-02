@@ -1,7 +1,6 @@
 # Personal access tokens: the self-service and admin token API (spec p2/01 → Self-service API,
-# Admin API, Lifecycle; C1, C3, C4, C10, C12). Not external contract (spec p2/01 Q1; ROADMAP →
-# Guiding rule 1): PAT authentication at the edge is, this API is not. Errors use the JSON:API
-# error envelope of slice p1/08 (`errors.yaml`).
+# Admin API, Lifecycle; C1, C3, C4, C10, C12; spec p2/40 S1, S2). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
 openapi: 3.1.0
 info:
   title: Kelta Next personal access token API
@@ -18,7 +17,9 @@ info:
     them to a caller signed in with a PAT (`403` `FORBIDDEN`, detail `Access denied`, at the
     edge). A list or a revoke with a PAT works.
 
-    Mint, in this order: (1) a JSON:API document, else `400` `INVALID_PAYLOAD`; (2) self-service
+    Mint, in this order: (1) a JSON:API document, else `400` `INVALID_PAYLOAD`; `data.type`
+    `personal-access-tokens`, else `409` `TYPE_CONFLICT`; no `data.id`, else `403`
+    `CLIENT_ID_UNSUPPORTED` (spec p2/40 rule 6); (2) self-service
     only: `pat.self-service-enabled` false → `403` `FORBIDDEN` `Personal access tokens are turned
     off`; (3) field rules, every failure in one answer: `name` trimmed, required (`nullable`), at
     most 200 characters (`maxLength`), no control character (`pattern`); `expiresAt` required
@@ -27,7 +28,7 @@ info:
     now`); (4) the owner `ACTIVE` (else `409` `CONFLICT` `The user is not active`) and not
     `SERVICE` (`403` `FORBIDDEN`); (5) fewer than `pat.max-live-per-user` live tokens (not revoked,
     not expired), else `409` `TOO_MANY_TOKENS`; (6) no live token of the owner with the same name,
-    else `400` `unique` at `name`; (7) `201`.
+    else `400` `unique` at `name`; (7) `201` with `Location` the token's `links.self`.
 
     A revoke keeps the row (`revoked_at`, `revoked_by`) and enqueues the `pat.<sha256>` revocation
     marker in its transaction (`asyncapi/internal.v1.yaml`, `revocationMarker`). A users write
@@ -44,16 +45,22 @@ paths:
   /api/me/tokens:
     get:
       operationId: listOwnTokens
+      x-kn-caller: member
       summary: The caller's tokens that are not revoked, expired ones included, newest first.
       responses:
         '200':
           description: The list. No `token` attribute.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/list' }
-        '401': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: mintOwnToken
+      x-kn-caller: member
       summary: Mints a token for the caller (steps 1–7 above).
       requestBody:
         required: true
@@ -62,39 +69,68 @@ paths:
             schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/create' }
       responses:
         '201': { $ref: '#/components/responses/Minted' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
   /api/me/tokens/{id}:
     parameters:
       - $ref: '#/components/parameters/id'
+    get:
+      operationId: getOwnToken
+      x-kn-caller: member
+      summary: One of the caller's tokens that is not revoked.
+      description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
+      responses:
+        '200':
+          description: The token.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     delete:
       operationId: revokeOwnToken
+      x-kn-caller: member
       summary: Revokes one of the caller's tokens; any credential may, the token itself included.
       description: A malformed id, an unknown id, another user's token or a revoked one answers `404` `NOT_FOUND`, detail `Personal access token '<id>' not found`. An expired token can be revoked.
       responses:
-        '204': { description: Revoked. }
-        '401': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
   /api/admin/users/{userId}/tokens:
     parameters:
       - $ref: '#/components/parameters/userId'
     get:
       operationId: listUserTokens
+      x-kn-caller: admin
       summary: A user's tokens, as the self-service list shows them.
       description: '`MANAGE_USERS` (else `403` `FORBIDDEN`, detail `Insufficient permissions: MANAGE_USERS required`); `userId` a user of the URL''s tenant (else `404` `NOT_FOUND`, detail `User ''<userId>'' not found`).'
       responses:
         '200':
           description: The list. No `token` attribute.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/list' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: mintUserToken
+      x-kn-caller: admin
       summary: Mints a token for a user of the tenant; `createdBy` is the admin.
       description: |
         `MANAGE_USERS`, then the user check as for the list, then: a user who holds the
@@ -108,23 +144,46 @@ paths:
             schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/create' }
       responses:
         '201': { $ref: '#/components/responses/Minted' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
   /api/admin/users/{userId}/tokens/{id}:
     parameters:
       - $ref: '#/components/parameters/userId'
       - $ref: '#/components/parameters/id'
+    get:
+      operationId: getUserToken
+      x-kn-caller: admin
+      summary: One of a user's tokens that is not revoked (the checks of the admin list).
+      description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
+      responses:
+        '200':
+          description: The token.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     delete:
       operationId: revokeUserToken
+      x-kn-caller: admin
       summary: Revokes one of a user's tokens (the checks of the admin mint, then the self-service revoke).
       responses:
-        '204': { description: Revoked. }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
   securitySchemes:
     bearer:
@@ -148,13 +207,10 @@ components:
     Minted:
       description: The new token, with `attributes.token`. `Cache-Control` is `no-store`.
       headers:
+        Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
         Cache-Control:
           schema: { const: no-store }
+        X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
       content:
         application/vnd.api+json:
           schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/document' }
-    Error:
-      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

@@ -10,7 +10,7 @@ tree's file format, the MCP and CLI descriptors, the `@kn/sdk` types and the dep
 | File | What |
 |---|---|
 | `config-type-schema.v1.schema.json` | The meta-schema: what a generated config type schema may contain. Its `examples` are two generated schemas |
-| `config-graph.v1.schema.json` | The config read API's answers: the graph (root), impact, `config-types` and `config-items` attributes, provenance, node, edge |
+| `config-graph.v1.schema.json` | The config read API's JSON:API documents (spec p2/40 S4–S6, S9): the `config-graphs` singleton (root), the dependants and dependencies collections, the `config-types` and `config-items` resources, provenance, node, edge |
 | `canonical-vectors.json` | Test vectors of the canonical serialization (compact and pretty) |
 | `types/<type>.v<N>.schema.json` | The generated schema of each core config type (added when kn-core builds slice p2/08; kn-core's test fails when one differs from the generator's output) |
 

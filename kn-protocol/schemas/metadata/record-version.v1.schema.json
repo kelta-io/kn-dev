@@ -2,27 +2,140 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/record-version.v1.schema.json",
   "title": "record-versions resource v1 (one metadata version)",
-  "description": "One metadata version of a record of a `config` collection (spec p1/03 → History contract), as GET /api/{collection}/{id}/_history and GET /api/{collection}/{id}/_history/{version} serve it: a JSON:API resource of type `record-versions` whose `id` is the version row's id. The attributes are exactly these and map 1:1 to the `record_version` columns.",
+  "description": "One metadata version of a record of a `config` collection (spec p1/03 → History contract), as `GET /api/{collection}/{id}/_history` and `GET /api/{collection}/{id}/_history/{version}` serve it: a JSON:API resource of type `record-versions` whose `id` is the version row's id. The foreign keys are relationships (spec p2/40 A15): `collection` (`collections`), `record` (the record's type) and `changedBy` (`users`, `null` for a platform write, spec p1/03 C27). `links.self` is `/{slug}/api/<collection>/<id>/_history/<versionNumber>`. `$defs/document` and `$defs/list` are the two answers.",
   "type": "object",
-  "required": ["type", "id", "attributes"],
+  "required": [
+    "type",
+    "id",
+    "attributes",
+    "relationships",
+    "links"
+  ],
   "additionalProperties": false,
   "properties": {
-    "type": { "const": "record-versions" },
-    "id": { "type": "string", "format": "uuid" },
+    "type": {
+      "const": "record-versions"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
     "attributes": {
       "type": "object",
-      "required": ["collectionId", "recordId", "versionNumber", "changeType", "changeSource", "changedBy", "changedFields", "snapshot", "createdAt"],
+      "required": [
+        "versionNumber",
+        "changeType",
+        "changeSource",
+        "changedFields",
+        "snapshot",
+        "createdAt"
+      ],
       "additionalProperties": false,
       "properties": {
-        "collectionId": { "type": "string", "format": "uuid", "description": "The collection's definition row id in the tenant (not its name)." },
-        "recordId": { "type": "string", "format": "uuid" },
-        "versionNumber": { "type": "integer", "minimum": 1, "description": "Previous + 1 per (tenant, collection, record), from 1." },
-        "changeType": { "enum": ["CREATED", "UPDATED", "DELETED"] },
-        "changeSource": { "enum": ["API", "WORKFLOW", "SYSTEM", "IMPORT"] },
-        "changedBy": { "description": "The acting user, or null for a platform write (spec p1/03 C27).", "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
-        "changedFields": { "type": "array", "items": { "type": "string" }, "description": "Non-audit attributes: non-null ones on create, changed ones on update, none on delete." },
-        "snapshot": { "type": "object", "description": "The record after the change (before it, for a delete), without server-only fields." },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "versionNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Previous + 1 per (tenant, collection, record), from 1."
+        },
+        "changeType": {
+          "enum": [
+            "CREATED",
+            "UPDATED",
+            "DELETED"
+          ]
+        },
+        "changeSource": {
+          "enum": [
+            "API",
+            "WORKFLOW",
+            "SYSTEM",
+            "IMPORT"
+          ]
+        },
+        "changedFields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Non-audit attributes: non-null ones on create, changed ones on update, none on delete."
+        },
+        "snapshot": {
+          "type": "object",
+          "description": "The record after the change (before it, for a delete), without server-only fields."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "relationships": {
+      "type": "object",
+      "required": [
+        "collection",
+        "record",
+        "changedBy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "The collection's definition row (type `collections`).",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "record": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "The record (its collection's type); it may have been deleted since.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "changedBy": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "description": "The acting user (type `users`), or `null` for a platform write.",
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/identifier"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "required": [
+        "self"
+      ],
+      "properties": {
+        "self": {
+          "type": "string",
+          "pattern": "^/"
+        }
       }
     }
   },
@@ -31,16 +144,94 @@
       "type": "record-versions",
       "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0401",
       "attributes": {
-        "collectionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0200",
-        "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
         "versionNumber": 2,
         "changeType": "UPDATED",
         "changeSource": "API",
-        "changedBy": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101",
-        "changedFields": ["description"],
-        "snapshot": { "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201", "name": "Standard User", "description": "Read and edit records", "isSystem": true },
+        "changedFields": [
+          "description"
+        ],
+        "snapshot": {
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201",
+          "name": "Standard User",
+          "description": "Read and edit records",
+          "isSystem": true
+        },
         "createdAt": "2026-11-01T10:15:00Z"
+      },
+      "relationships": {
+        "collection": {
+          "data": {
+            "type": "collections",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0200"
+          }
+        },
+        "record": {
+          "data": {
+            "type": "profiles",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+          }
+        },
+        "changedBy": {
+          "data": {
+            "type": "users",
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101"
+          }
+        }
+      },
+      "links": {
+        "self": "/acme/api/profiles/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201/_history/2"
       }
     }
-  ]
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "document": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#"
+            }
+          }
+        }
+      ]
+    },
+    "list": {
+      "description": "Newest first; not paged.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
 }

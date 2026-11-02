@@ -84,7 +84,7 @@
       "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801",
       "amr": "oidc",
       "htm": "GET",
-      "htu": "/acme/api/me/identity"
+      "htu": "/acme/api/me"
     },
     {
       "iss": "kn-edge",

@@ -43,7 +43,8 @@
           "source": {
             "enum": [
               "pointer",
-              "parameter"
+              "parameter",
+              "header"
             ]
           },
           "since": {

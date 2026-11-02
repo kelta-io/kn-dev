@@ -82,6 +82,7 @@
       }
     },
     "document": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument" }],
       "type": "object",
       "required": [
         "data"
@@ -96,6 +97,7 @@
       }
     },
     "list": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument" }],
       "type": "object",
       "required": [
         "data"

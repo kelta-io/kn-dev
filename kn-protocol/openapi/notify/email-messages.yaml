@@ -1,6 +1,5 @@
 # kn-notify's public API: the email send and the email log (kn-dev spec p2/07 → Public API).
-# JSON:API 1.1 exactly (kn-dev spec p2/40, rules 1–10, through `kn-jsonapi`). Not external
-# contract. The `/api/` segment `notify` is kn-notify's once `public-api/api-prefixes.yaml` lists
+# JSON:API 1.1 exactly (kn-dev spec p2/40, rules 1–10, through `kn-jsonapi`). The `/api/` segment `notify` is kn-notify's once `public-api/api-prefixes.yaml` lists
 # it (spec p2/07 Q1, Craig's decision); until then the edge refuses the routes. Errors use the
 # JSON:API error envelope (`errors.yaml`).
 openapi: 3.1.0
@@ -59,10 +58,10 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/list' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '406': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: sendEmailMessage
       summary: Queues one templated mail (steps 1–9 above).
@@ -76,18 +75,17 @@ paths:
         '201':
           description: The queued message; `Location` is its `links.self`.
           headers:
-            Location:
-              schema: { type: string }
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/document' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '406': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
-        '415': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
         '429':
           description: '`SEND_LIMIT_EXCEEDED`; `Retry-After` is the seconds until the oldest counted send leaves the hour.'
           headers:
@@ -95,7 +93,7 @@ paths:
               schema: { type: integer, minimum: 1 }
           content:
             application/vnd.api+json:
-              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   /api/notify/email-messages/{id}:
     parameters:
       - name: id
@@ -113,20 +111,14 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/document' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '406': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
       description: An OIDC access token or a PAT, verified by the edge; kn-notify reads the caller from the edge's `Kn-Assertion`.
-  responses:
-    Error:
-      description: The JSON:API error envelope (codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

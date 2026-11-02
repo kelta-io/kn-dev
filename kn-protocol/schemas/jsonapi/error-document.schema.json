@@ -2,13 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/jsonapi/error-document.schema.json",
   "title": "JSON:API error document",
-  "description": "The error envelope every Kelta Next route answers, kn-core's and the edge's (spec p1/08 → Error envelope contract; spec p1/10 C5): `{\"errors\": [E, …]}`. One renderer (`ApiError` in kn-core) builds it. Codes, titles and details are in `errors.yaml`. On the record routes it is part of the external contract (ROADMAP → Guiding rule 1): a change needs Craig.",
+  "description": "The error document every API route answers, kn-core's, kn-identity's JSON:API routes' and the edge's (kn-dev spec p2/40 → The rule, as checks, rule 7; spec p1/10 C5): `{\"jsonapi\": {\"version\": \"1.1\"}, \"errors\": [E, …]}`, `Content-Type: application/vnd.api+json`. One renderer (`kn-jsonapi` in kn-sdk-rust) builds it. Codes, titles and details are in `errors.yaml`. `document.schema.json`'s `errorDocument` is this schema.",
   "type": "object",
   "required": [
+    "jsonapi",
     "errors"
   ],
   "additionalProperties": false,
   "properties": {
+    "jsonapi": {
+      "$ref": "document.schema.json#/$defs/jsonapi"
+    },
     "errors": {
       "type": "array",
       "minItems": 1,
@@ -52,9 +56,27 @@
         },
         "source": {
           "type": "object",
+          "description": "What in the request is at fault: exactly one of `pointer` (a JSON Pointer into the request document; body errors only), `parameter` (a query parameter; query errors carry only this, the field they name is `meta.field`) or `header` (`Accept` on a `406`, `Content-Type` on a `415`, `Authorization` on a `401`).",
+          "oneOf": [
+            {
+              "required": [
+                "pointer"
+              ]
+            },
+            {
+              "required": [
+                "parameter"
+              ]
+            },
+            {
+              "required": [
+                "header"
+              ]
+            }
+          ],
           "minProperties": 1,
+          "maxProperties": 1,
           "additionalProperties": false,
-          "description": "What in the request is at fault. A query-parameter error has `parameter`, and `pointer` too when it names a field (C14).",
           "properties": {
             "pointer": {
               "type": "string",
@@ -64,7 +86,16 @@
             "parameter": {
               "type": "string",
               "minLength": 1,
-              "description": "The query parameter as sent: `filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`."
+              "description": "The query parameter as sent: `filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`, `fromVersion`, or an unknown name (`foo`)."
+            },
+            "header": {
+              "type": "string",
+              "enum": [
+                "Accept",
+                "Content-Type",
+                "Authorization"
+              ],
+              "description": "The request header at fault."
             }
           }
         },
@@ -73,7 +104,7 @@
           "required": [
             "requestId"
           ],
-          "description": "Always `requestId`. An error without `source` also has `path`. A code may add its own keys (`errors.yaml` `meta`): `fields`, `field`, `value`, `targetCollection`, `counts`, `records`, `setting`.",
+          "description": "Always `requestId`. An error without `source` also has `path`. A code may add its own keys (`errors.yaml` `meta`): `fields`, `field`, `value`, `targetCollection`, `counts`, `records`, `setting`, `id`.",
           "properties": {
             "requestId": {
               "type": "string",
@@ -98,6 +129,10 @@
                 "minimum": 0
               },
               "description": "`CASCADE_TOO_LARGE`: per collection name, the records collected before the limit."
+            },
+            "field": {
+              "type": "string",
+              "description": "The field an error is about: a `reference` error, or a query error that names a field (`INVALID_QUERY`, spec p2/40 C15)."
             }
           }
         }
@@ -123,6 +158,9 @@
   },
   "examples": [
     {
+      "jsonapi": {
+        "version": "1.1"
+      },
       "errors": [
         {
           "status": "404",
@@ -137,6 +175,9 @@
       ]
     },
     {
+      "jsonapi": {
+        "version": "1.1"
+      },
       "errors": [
         {
           "status": "400",
@@ -144,16 +185,19 @@
           "title": "Bad Request",
           "detail": "Filter field does not exist in collection 'accounts'",
           "source": {
-            "pointer": "/data/attributes/nope",
             "parameter": "filter[nope][eq]"
           },
           "meta": {
-            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718294"
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718294",
+            "field": "nope"
           }
         }
       ]
     },
     {
+      "jsonapi": {
+        "version": "1.1"
+      },
       "errors": [
         {
           "status": "400",
@@ -182,6 +226,9 @@
       ]
     },
     {
+      "jsonapi": {
+        "version": "1.1"
+      },
       "errors": [
         {
           "status": "409",
@@ -200,6 +247,9 @@
       ]
     },
     {
+      "jsonapi": {
+        "version": "1.1"
+      },
       "errors": [
         {
           "status": "503",
@@ -209,6 +259,44 @@
           "meta": {
             "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718296",
             "path": "/api/accounts"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "415",
+          "code": "UNSUPPORTED_MEDIA_TYPE",
+          "title": "Unsupported Media Type",
+          "detail": "Content-Type must be application/vnd.api+json",
+          "source": {
+            "header": "Content-Type"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718298"
+          }
+        }
+      ]
+    },
+    {
+      "jsonapi": {
+        "version": "1.1"
+      },
+      "errors": [
+        {
+          "status": "409",
+          "code": "TYPE_CONFLICT",
+          "title": "Conflict",
+          "detail": "Resource type 'conformance-wrong-type' does not match 'accounts'",
+          "source": {
+            "pointer": "/data/type"
+          },
+          "meta": {
+            "requestId": "019340b8-6c1e-7a3f-9b2d-4e5f60718299"
           }
         }
       ]

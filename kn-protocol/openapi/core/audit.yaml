@@ -1,5 +1,5 @@
-# The platform audit log (spec p2/11 → Read API; R5, C9). Admin API: outside the external
-# contract (ROADMAP → Guiding rule 1). The tenant audit log is not here: it is the log collection
+# The platform audit log (spec p2/11 → Read API; R5, C9). Platform admins only
+# (`x-kn-caller: platform`); JSON:API 1.1 (spec p2/40). The tenant audit log is not here: it is the log collection
 # `audit-events` of core's package, served by the generic record API (`records.yaml`,
 # `/api/audit-events`, readPermission `MANAGE_USERS`, read-only). Errors use the JSON:API error
 # envelope of slice p1/08 (`errors.yaml`).
@@ -30,16 +30,26 @@ paths:
   /api/admin/audit-events:
     get:
       operationId: listPlatformAuditEvents
+      x-kn-caller: platform
       summary: The platform audit log, newest first by default.
+      parameters:
+        - { name: 'filter[eventType][eq]', in: query, required: false, schema: { type: string } }
+        - { name: 'filter[targetId][eq]', in: query, required: false, schema: { type: string } }
+        - { name: 'filter[occurredAt][gte]', in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: 'filter[occurredAt][lt]', in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: sort, in: query, required: false, schema: { enum: [occurredAt, -occurredAt] }, description: 'Default `-occurredAt`; ties by `id` descending.' }
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
       responses:
         '200':
           description: One page.
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/core/audit-event.v1.schema.json#/$defs/platformList' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
   /api/admin/audit-events/{id}:
     parameters:
       - name: id
@@ -49,6 +59,7 @@ paths:
         description: The event id (a UUID; anything else is `404`).
     get:
       operationId: getPlatformAuditEvent
+      x-kn-caller: platform
       summary: One platform audit event.
       responses:
         '200':
@@ -56,18 +67,13 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/core/audit-event.v1.schema.json#/$defs/platformDocument' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
       description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
-  responses:
-    Error:
-      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

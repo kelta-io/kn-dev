@@ -85,6 +85,7 @@
       }
     },
     "platformDocument": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument" }],
       "type": "object",
       "required": ["jsonapi", "data"],
       "additionalProperties": false,
@@ -94,6 +95,7 @@
       }
     },
     "platformList": {
+      "allOf": [{ "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument" }],
       "type": "object",
       "required": ["jsonapi", "data", "meta", "links"],
       "additionalProperties": false,

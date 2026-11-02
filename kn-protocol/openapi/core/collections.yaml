@@ -1,36 +1,42 @@
-# User collection definitions (spec p1/07 → Wizard API contract and Schema endpoint contract).
-# Not the external contract: admin and metadata APIs may change (ROADMAP → Guiding rule 1).
-# The generic `collections` and `fields` CRUD (`/api/collections`, `/api/fields`) is slice p1/08's
-# record API; the rules spec p1/07 adds to it answer with the codes in errors.yaml.
+# Collection definitions (spec p2/40 → Non-resource endpoints, `collection-definitions`; spec p1/07
+# → Wizard API contract and Schema endpoint contract). One resource type for the wizard's write and
+# the schema read, `id` the collection's `name`; it replaces `POST /api/collections/_define` and
+# `GET /api/collections/{name}/schema`. The generic `collections` and `fields` CRUD
+# (`/api/collections`, `/api/fields`) is slice p1/08's record API; the rules spec p1/07 adds to it
+# answer with the codes in errors.yaml.
 openapi: 3.1.0
 info:
   title: Kelta Next collection definitions
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Served by kn-core under the edge's `/<slug>` prefix, behind core-authz's permission stage
     (`CUSTOMIZE_APPLICATION`). Every write runs spec p1/03's write pipeline in one `TenantTx`
     with the collection's table DDL (C1): a definition and its table commit or roll back together.
     A DDL lock not granted within `metadata.ddl.lock-timeout-ms` answers `503` `SCHEMA_BUSY` with
-    `Retry-After: 1`.
+    `Retry-After: 1`. `collection-definitions` is a reserved collection name.
 servers:
   - url: /{tenantSlug}
     variables:
       tenantSlug:
         default: acme
+security:
+  - bearer: []
 paths:
-  /api/collections/_define:
+  /api/collection-definitions:
     post:
-      operationId: defineCollection
-      summary: Create a collection, its fields and its table in one call, all or nothing (C20).
+      operationId: createCollectionDefinition
+      x-kn-caller: admin
+      summary: Create a collection, its fields and its table in one call, all or nothing (spec p1/07 C20).
       description: |
-        The whole document is checked first, and every problem is answered at once on its pointer
-        (`/data/attributes/<key>`, `/data/attributes/fields/<i>/<key>`,
-        `/data/attributes/fields/<i>/reference/collection`). Then the collection (with its four
-        audit fields), each field in order and `displayFieldId` are written through the write
-        pipeline, each with its history version and `ConfigChanged`. A later failure rolls back
-        everything and answers on the pointer of the element that failed.
-      security:
-        - bearer: []
+        `data.type` must be `collection-definitions` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
+        `CLIENT_ID_UNSUPPORTED`. Then the whole document is checked, and every problem is
+        answered at once on its pointer (`/data/attributes/<key>`,
+        `/data/attributes/fields/<i>/<key>`, `/data/attributes/fields/<i>/reference/collection`).
+        Then the collection (with its four audit fields), each field in order and
+        `displayFieldId` are written through the write pipeline, each with its history version and
+        `ConfigChanged`. A later failure rolls back everything and answers on the pointer of the
+        element that failed. The answer includes the `collections` record and the `fields`
+        records by default.
       requestBody:
         required: true
         content:
@@ -38,86 +44,50 @@ paths:
             schema: { $ref: '../../schemas/metadata/collection-definition.v1.schema.json' }
       responses:
         '201':
-          description: The `collections` resource, with its `fields` resources in field order (audit fields first) in `included`.
+          description: The `collection-definitions` resource, its `collection` and `fieldRecords` (field order, audit fields first) in `included`.
           headers:
-            Location:
-              description: '`/api/collections/<id>`'
-              schema: { type: string }
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '#/components/schemas/Defined' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Busy' }
-  /api/collections/{name}/schema:
+              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/collection-definitions/{name}:
     get:
-      operationId: getCollectionSchema
-      summary: A collection's active fields in field order, today's plain-JSON shape (R23).
+      operationId: getCollectionDefinition
+      x-kn-caller: admin
+      summary: A collection's definition and its active fields in field order (spec p1/07 R23).
+      description: |
+        No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is
+        `400` `INVALID_QUERY`. An unknown or inactive name answers `404` `COLLECTION_NOT_FOUND`.
       parameters:
         - name: name
           in: path
           required: true
           schema: { type: string }
-      security:
-        - bearer: []
+        - $ref: '../common/jsonapi.yaml#/components/parameters/include'
       responses:
         '200':
-          description: The schema.
-          content:
-            application/json:
-              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404':
-          description: '`COLLECTION_NOT_FOUND`: no active collection has this name.'
+          description: The `collection-definitions` resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '#/components/schemas/Errors' }
+              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
-      description: An OIDC access token (or, from Phase 2, a personal access token), verified by the edge.
-  responses:
-    Error:
-      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '#/components/schemas/Errors' }
-    Busy:
-      description: '`SCHEMA_BUSY`: the tenant''s DDL lock or a table lock was not granted in time; retry.'
-      headers:
-        Retry-After:
-          description: Seconds; `1`.
-          schema: { type: integer }
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '#/components/schemas/Errors' }
-  schemas:
-    Resource:
-      type: object
-      required: [type, id, attributes]
-      properties:
-        type: { type: string }
-        id: { type: string, format: uuid }
-        attributes: { type: object }
-        relationships: { type: object }
-    Defined:
-      type: object
-      required: [data, included]
-      properties:
-        data:
-          allOf:
-            - { $ref: '#/components/schemas/Resource' }
-            - properties:
-                type: { const: collections }
-        included:
-          type: array
-          items:
-            allOf:
-              - { $ref: '#/components/schemas/Resource' }
-              - properties:
-                  type: { const: fields }
-    Errors: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+      description: An OIDC access token or a personal access token, verified by the edge.

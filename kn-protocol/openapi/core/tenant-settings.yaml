@@ -1,6 +1,6 @@
 # Another tenant's settings (kn-dev spec p2/06 → Another tenant's settings; spec p1/04 Q23, spec
-# p1/06 X10). Admin API: outside the external contract (ROADMAP → Guiding rule 1). JSON:API 1.1
-# (kn-dev spec p2/40); errors use the JSON:API error envelope of slice p1/08 (`errors.yaml`).
+# p1/06 X10). Platform admins only (`x-kn-caller: platform`). JSON:API
+# 1.1 (kn-dev spec p2/40); errors use the JSON:API error envelope of slice p1/08 (`errors.yaml`).
 openapi: 3.1.0
 info:
   title: Kelta Next platform admin tenant settings API
@@ -37,6 +37,7 @@ paths:
       - $ref: '#/components/parameters/tenantId'
     get:
       operationId: listTenantSettings
+      x-kn-caller: platform
       summary: As `GET /api/admin/settings`, resolved for the target tenant.
       parameters:
         - name: filter[key][in]
@@ -53,10 +54,11 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/EffectiveSettingList' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
   /api/admin/tenants/{tenantId}/settings/{key}:
     parameters:
       - $ref: '#/components/parameters/tenantId'
@@ -66,6 +68,7 @@ paths:
         schema: { type: string, maxLength: 128 }
     get:
       operationId: getTenantSetting
+      x-kn-caller: platform
       summary: One setting of the target tenant, with `definition`, `chain` and, on a quota, `meta.usage`.
       responses:
         '200':
@@ -73,14 +76,16 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
   /api/admin/tenants/{tenantId}/setting-values:
     parameters:
       - $ref: '#/components/parameters/tenantId'
     get:
       operationId: listTenantSettingValues
+      x-kn-caller: platform
       summary: The target tenant's tenant-scope values. Paged as kn-dev spec p2/40's lists.
       parameters:
         - name: filter[key]
@@ -93,12 +98,14 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/SettingValueList' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createTenantSettingValue
+      x-kn-caller: platform
       summary: Stores a tenant value for the target tenant.
       description: A value already stored for the key answers `409` `CONFLICT` with `meta.id`, the stored value's id.
       requestBody:
@@ -110,16 +117,17 @@ paths:
         '201':
           description: The stored value, with `Location`.
           headers:
-            Location:
-              schema: { type: string }
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/SettingValueDocument' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
   /api/admin/tenants/{tenantId}/setting-values/{id}:
     parameters:
       - $ref: '#/components/parameters/tenantId'
@@ -130,17 +138,20 @@ paths:
         schema: { type: string }
     get:
       operationId: getTenantSettingValue
+      x-kn-caller: platform
       responses:
         '200':
           description: The value.
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/SettingValueDocument' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateTenantSettingValue
+      x-kn-caller: platform
       summary: Changes the value; `key` and `scope` are immutable.
       requestBody:
         required: true
@@ -153,18 +164,22 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/SettingValueDocument' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
     delete:
       operationId: deleteTenantSettingValue
+      x-kn-caller: platform
       summary: Removes the value; the tenant inherits again.
       responses:
         '204': { description: Removed. }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
   securitySchemes:
     bearer:
@@ -178,30 +193,23 @@ components:
       required: true
       description: A tenant id (a UUID; anything else is `404`).
       schema: { type: string }
-  responses:
-    Error:
-      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
   schemas:
     EffectiveSettingDocument:
-      type: object
-      required: [data]
-      properties:
-        data: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
-        meta: { type: object }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
     EffectiveSettingList:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: array
-          items: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
-        meta: { type: object }
+      description: Every setting the target tenant resolves; not paged (`links.self` only).
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
     SettingValueResource:
       type: object
-      required: [type, id, attributes]
+      required: [type, id, attributes, relationships, links]
       properties:
         type: { const: setting-values }
         id: { type: string, format: uuid }
@@ -209,24 +217,23 @@ components:
         relationships:
           type: object
           description: '`tenant`: `{"data": {"type": "tenants", "id": "<tenantId>"}}`.'
+          required: [tenant]
         links:
           type: object
           description: '`self`: `/{slug}/api/admin/tenants/{tenantId}/setting-values/{id}`.'
+          required: [self]
     SettingValueDocument:
-      type: object
-      required: [data]
-      properties:
-        data: { $ref: '#/components/schemas/SettingValueResource' }
-        meta: { type: object }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '#/components/schemas/SettingValueResource' }
     SettingValueList:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: array
-          items: { $ref: '#/components/schemas/SettingValueResource' }
-        links: { type: object }
-        meta: { type: object }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/SettingValueResource' }
     SettingValueCreate:
       type: object
       required: [data]

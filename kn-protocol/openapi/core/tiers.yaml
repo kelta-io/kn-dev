@@ -1,5 +1,5 @@
-# Tier admin API (kn-dev spec p2/06 → Tier admin API). Admin API: outside the external contract
-# (ROADMAP → Guiding rule 1). JSON:API 1.1 (kn-dev spec p2/40); errors use the JSON:API error
+# Tier admin API (kn-dev spec p2/06 → Tier admin API). Platform admins only
+# (`x-kn-caller: platform`). JSON:API 1.1 (kn-dev spec p2/40); errors use the JSON:API error
 # envelope of slice p1/08 (`errors.yaml`).
 openapi: 3.1.0
 info:
@@ -27,6 +27,7 @@ paths:
   /api/admin/tiers:
     get:
       operationId: listTiers
+      x-kn-caller: platform
       summary: Every tier, ordered by code. Not paged; `sort`, `page[…]` and `include` answer `400`.
       responses:
         '200':
@@ -34,11 +35,13 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/list' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createTier
+      x-kn-caller: platform
       summary: Creates a tier.
       description: '`code` required, then trimmed and upper-cased, then `^[A-Z][A-Z0-9_]{0,63}$` (`400` `pattern`); `label` required, 1–200 characters. An existing code answers `409` `DUPLICATE` with `meta.id`.'
       requestBody:
@@ -50,15 +53,16 @@ paths:
         '201':
           description: The new tier, with `Location`.
           headers:
-            Location:
-              schema: { type: string }
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/document' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
   /api/admin/tiers/{code}:
     parameters:
       - name: code
@@ -68,17 +72,20 @@ paths:
         schema: { type: string }
     get:
       operationId: getTier
+      x-kn-caller: platform
       responses:
         '200':
           description: The tier.
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/document' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateTier
+      x-kn-caller: platform
       summary: Renames a tier; a different `code` answers `400` `immutable`.
       requestBody:
         required: true
@@ -91,29 +98,27 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/document' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
     delete:
       operationId: deleteTier
+      x-kn-caller: platform
       summary: Deletes a tier and its tier values in one transaction.
       description: '`409` `TIER_IN_USE` (`meta.tenants`, `meta.defaultTier`) while a tenant''s `edition` names it, in any status, or the effective platform value of `tenancy.default-tier` names it.'
       responses:
         '204': { description: Deleted. }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
       description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
-  responses:
-    Error:
-      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

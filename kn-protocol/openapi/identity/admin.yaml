@@ -1,6 +1,7 @@
 # kn-identity's authenticated route (spec p1/09a → Claim links): minting a claim link. The edge
 # checks the bearer (spec 10) and adds `sub` and `amr` to the `Kn-Assertion`. Paths are relative
-# to the issuer base, as in oidc.yaml.
+# to the issuer base, as in oidc.yaml. A JSON:API route on the issuer base (spec p2/40 D1): it
+# follows the rule of `/api/**` in full (`x-kn-jsonapi: true`, checked by scripts/jsonapi-lint.mjs).
 openapi: 3.1.0
 info:
   title: Kelta Next identity admin
@@ -8,12 +9,18 @@ info:
   description: |
     A platform admin mints links for any tenant's users; a caller with `MANAGE_USERS` for its
     own tenant's users. The target must be `ACTIVE`, not a `SERVICE` user, and without a
-    credential; a grant holder's link only by a platform admin. Errors use the JSON:API error
-    envelope (`errors.yaml`).
+    credential; a grant holder's link only by a platform admin. Documents are
+    `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
 paths:
   /{slug}/claim-links:
     post:
       operationId: mintClaimLink
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      x-kn-no-location: The link is shown once and has no read URL (spec p2/40 A23).
+      description: |
+        `data.type` must be `claim-links` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
+        `CLIENT_ID_UNSUPPORTED` (spec p2/40 rule 6).
       parameters:
         - name: slug
           in: path
@@ -42,33 +49,49 @@ paths:
       responses:
         '201':
           description: 'The link (`Cache-Control: no-store`). `url` is the only place the token appears; it is never logged.'
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
           content:
             application/vnd.api+json:
               schema:
-                type: object
-                required: [data]
-                properties:
-                  data:
-                    type: object
-                    required: [type, id, attributes]
-                    properties:
-                      type: { const: claim-links }
-                      id: { type: string, format: uuid }
-                      attributes:
-                        type: object
-                        required: [tenantId, userId, url, expiresAt]
-                        properties:
-                          tenantId: { type: string, format: uuid }
-                          userId: { type: string, format: uuid }
-                          url: { type: string, format: uri, description: '`{I}/claim#<token>`.' }
-                          expiresAt: { type: string, format: date-time }
-        '400': { description: "A malformed body." }
-        '401': { description: "No authenticated caller." }
-        '403': { description: "The caller may not mint for the target." }
-        '404': { description: "Unknown target user or tenant." }
-        '409': { description: '`CONFLICT`: a concurrent mint won twice, or the user has a credential.' }
-        '503': { description: "Core or the database is unavailable." }
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - $ref: '#/components/schemas/ClaimLinkData'
+        '400': { $ref: '#/components/responses/Error', description: A malformed body. }
+        '401': { $ref: '#/components/responses/Error', description: No authenticated caller. }
+        '403': { $ref: '#/components/responses/Error', description: The caller may not mint for the target. }
+        '404': { $ref: '#/components/responses/Error', description: Unknown target user or tenant. }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/Error', description: '`CONFLICT`: a concurrent mint won twice, or the user has a credential; `TYPE_CONFLICT`.' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/Error', description: Core or the database is unavailable. }
 components:
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  schemas:
+    ClaimLinkData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, id, attributes]
+          properties:
+            type: { const: claim-links }
+            id: { type: string, format: uuid }
+            attributes:
+              type: object
+              required: [tenantId, userId, url, expiresAt]
+              properties:
+                tenantId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                url: { type: string, format: uri, description: '`{I}/claim#<token>`.' }
+                expiresAt: { type: string, format: date-time }
   securitySchemes:
     bearer:
       type: http

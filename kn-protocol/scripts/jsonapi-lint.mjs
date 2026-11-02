@@ -1,0 +1,285 @@
+#!/usr/bin/env node
+// The JSON:API lint (kn-dev spec p2/40 → The lint). For every OpenAPI operation under `/api/**`
+// and every operation tagged `x-kn-jsonapi: true` (kn-identity's two JSON:API routes) it checks:
+//
+//   media-type      request and response content types are `application/vnd.api+json` only;
+//   no-content      a `204` has no content;
+//   document        each response schema `$ref`s or `allOf`s `schemas/jsonapi/document.schema.json`'s
+//                   `resourceDocument`, `collectionDocument` or `errorDocument`, and every `4xx`/`5xx`
+//                   response is the error document;
+//   method          the method is `GET`, `POST`, `PATCH` or `DELETE`;
+//   query-parameter every query parameter is a JSON:API family (`include`, `fields[TYPE]`, `sort`,
+//                   `page[number]`, `page[size]`, `filter[…]`) or an implementation parameter whose
+//                   name has a character outside `a-z`;
+//   caller          `x-kn-caller` is `member`, `admin` or `platform`;
+//   location        a `201` declares a `Location` header unless `x-kn-no-location` says why.
+//
+// Then it writes generated/jsonapi-operations.json, the conformance suite's list of operations
+// (kn-dev `acceptance/api/conformance/operations.json` vendors it):
+//
+//   node scripts/jsonapi-lint.mjs           # lints and writes the file
+//   node scripts/jsonapi-lint.mjs --check   # lints and fails when the committed file is stale
+//
+// A failure names the file, the path, the method and the rule.
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import YAML from 'yaml'
+
+export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+export const OUT = join(root, 'generated/jsonapi-operations.json')
+
+const MEDIA_TYPE = 'application/vnd.api+json'
+const DOCUMENT_SCHEMA = 'schemas/jsonapi/document.schema.json'
+const DOCUMENT_DEFS = new Set(['resourceDocument', 'collectionDocument', 'errorDocument'])
+const ALLOWED_METHODS = ['get', 'post', 'patch', 'delete']
+const ALL_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
+const CALLERS = new Set(['member', 'admin', 'platform'])
+const RESERVED_BASES = ['include', 'fields', 'sort', 'page', 'filter']
+
+/**
+ * Classifies one query parameter name. A name in `{…}` is a template the client fills in
+ * (`fields[{type}]`, `filter[{field}][{op}]`).
+ * @returns {{family: string} | {implementation: true} | {error: string}}
+ */
+export function classifyParameter(name) {
+  if (name === 'include' || name === 'sort') return { family: name }
+  if (name === 'page[number]' || name === 'page[size]') return { family: 'page' }
+  if (/^fields\[[^[\]]+\]$/.test(name)) return { family: 'fields' }
+  if (/^filter(\[[^[\]]*\])+$/.test(name)) return { family: 'filter' }
+  for (const base of RESERVED_BASES) {
+    if (name === base || name.startsWith(`${base}[`)) {
+      return { error: `'${name}' is in the reserved family '${base}' but is not one of its members (include, fields[TYPE], sort, page[number], page[size], filter[…])` }
+    }
+  }
+  if (!/^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$/.test(name)) {
+    return { error: `'${name}' is not a JSON:API member name` }
+  }
+  if (/^[a-z]+$/.test(name)) {
+    return { error: `'${name}' is all lowercase: an implementation parameter needs a character outside a-z` }
+  }
+  return { implementation: true }
+}
+
+const readData = (file) => {
+  const text = readFileSync(file, 'utf8')
+  return file.endsWith('.json') ? JSON.parse(text) : YAML.parse(text)
+}
+
+const pointer = (doc, fragment) => {
+  let node = doc
+  for (const raw of fragment.replace(/^\//, '').split('/')) {
+    if (raw === '') continue
+    const part = raw.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (node === null || typeof node !== 'object' || !(part in node)) return undefined
+    node = node[part]
+  }
+  return node
+}
+
+/**
+ * Lints one OpenAPI document.
+ * @param {{file: string, doc: object}} input `file` is the document's path relative to the repo
+ *   root (relative `$ref`s resolve against it); `doc` its parsed content.
+ * @returns {{failures: string[], operations: object[]}}
+ */
+export function lintDocument({ file, doc }) {
+  const cache = new Map([[file, doc]])
+  const load = (f) => {
+    if (!cache.has(f)) cache.set(f, readData(join(root, f)))
+    return cache.get(f)
+  }
+  // The target of a $ref met in `from`: [file, fragment].
+  const targetOf = (from, ref) => {
+    const [path, fragment = ''] = ref.split('#')
+    return [path === '' ? from : relative(root, resolve(dirname(join(root, from)), path)), fragment]
+  }
+  // Follows $refs to the object they name: {file, node}.
+  const deref = (from, node) => {
+    const seen = new Set()
+    let current = { file: from, node }
+    while (current.node && typeof current.node === 'object' && typeof current.node.$ref === 'string') {
+      const [f, fragment] = targetOf(current.file, current.node.$ref)
+      const key = `${f}#${fragment}`
+      if (seen.has(key)) throw new Error(`$ref cycle at ${key}`)
+      seen.add(key)
+      current = { file: f, node: pointer(load(f), fragment) }
+      if (current.node === undefined) throw new Error(`$ref ${key} does not resolve`)
+    }
+    return current
+  }
+  // The document.schema.json def a schema $refs or allOfs (through local and file $refs), or null.
+  const documentDef = (from, schema, depth = 0) => {
+    if (!schema || typeof schema !== 'object' || depth > 20) return null
+    if (typeof schema.$ref === 'string') {
+      const [f, fragment] = targetOf(from, schema.$ref)
+      const match = /^\/\$defs\/([A-Za-z]+)$/.exec(fragment)
+      if (f === DOCUMENT_SCHEMA && match && DOCUMENT_DEFS.has(match[1])) return match[1]
+      const target = pointer(load(f), fragment)
+      return documentDef(f, target, depth + 1)
+    }
+    for (const part of schema.allOf ?? []) {
+      const found = documentDef(from, part, depth + 1)
+      if (found) return found
+    }
+    return null
+  }
+
+  const failures = []
+  const operations = []
+  const server = doc.servers?.[0]?.url ?? '{issuer}'
+  for (const [path, rawItem] of Object.entries(doc.paths ?? {})) {
+    const { file: itemFile, node: item } = deref(file, rawItem)
+    for (const method of ALL_METHODS) {
+      const op = item?.[method]
+      if (!op) continue
+      if (!path.startsWith('/api/') && op['x-kn-jsonapi'] !== true) continue
+      const where = `${file} ${method.toUpperCase()} ${path}`
+      const fail = (rule, message) => failures.push(`${where}: [${rule}] ${message}`)
+      if (!ALLOWED_METHODS.includes(method)) fail('method', `${method.toUpperCase()} is not a JSON:API method (GET, POST, PATCH, DELETE only)`)
+      if (!CALLERS.has(op['x-kn-caller'])) fail('caller', `x-kn-caller must be member, admin or platform, got ${JSON.stringify(op['x-kn-caller'])}`)
+      if (typeof op.operationId !== 'string' || op.operationId === '') fail('caller', 'operationId is required: the operations list names each operation by it')
+
+      // Query parameters, path-level then operation-level (an operation's entry wins by name).
+      const params = new Map()
+      for (const raw of [...(item.parameters ?? []), ...(op.parameters ?? [])]) {
+        const { node: p } = deref(itemFile, raw)
+        params.set(`${p.in}:${p.name}`, p)
+      }
+      const families = new Set()
+      const familyParameters = []
+      const implementation = []
+      for (const p of params.values()) {
+        if (p.in !== 'query') continue
+        const kind = classifyParameter(p.name)
+        if (kind.error) fail('query-parameter', kind.error)
+        else if (kind.family) {
+          families.add(kind.family)
+          familyParameters.push(p.name)
+        } else implementation.push({ name: p.name, required: p.required === true })
+      }
+
+      // Request body.
+      let body = false
+      if (op.requestBody) {
+        body = true
+        const { node: rb } = deref(itemFile, op.requestBody)
+        const types = Object.keys(rb?.content ?? {})
+        if (types.length !== 1 || types[0] !== MEDIA_TYPE) fail('media-type', `request content must be ${MEDIA_TYPE} only, got ${types.join(', ') || 'none'}`)
+      }
+
+      // Responses.
+      const statuses = Object.keys(op.responses ?? {})
+      for (const status of statuses) {
+        const { file: rFile, node: response } = deref(itemFile, op.responses[status])
+        const content = response?.content ?? {}
+        const types = Object.keys(content)
+        if (status === '204') {
+          if (types.length > 0) fail('no-content', '204 must not declare content')
+          continue
+        }
+        if (types.length !== 1 || types[0] !== MEDIA_TYPE) {
+          fail('media-type', `${status} content must be ${MEDIA_TYPE} only, got ${types.join(', ') || 'none'}`)
+          continue
+        }
+        const def = documentDef(rFile, content[MEDIA_TYPE].schema)
+        if (/^[45]/.test(status)) {
+          if (def !== 'errorDocument') fail('document', `${status} must be the error document (document.schema.json#/$defs/errorDocument), got ${def ?? 'no document schema'}`)
+        } else if (def !== 'resourceDocument' && def !== 'collectionDocument') {
+          fail('document', `${status} must $ref or allOf document.schema.json's resourceDocument or collectionDocument, got ${def ?? 'no document schema'}`)
+        }
+        if (status === '201') {
+          const noLocation = op['x-kn-no-location']
+          if (!response.headers?.Location && !(typeof noLocation === 'string' && noLocation.trim() !== '')) {
+            fail('location', '201 must declare a Location header, or the operation x-kn-no-location with the reason')
+          }
+        }
+      }
+
+      const success = statuses.filter((s) => /^2/.test(s)).sort()[0]
+      const entry = {
+        server,
+        method: method.toUpperCase(),
+        path,
+        operationId: op.operationId,
+        caller: op['x-kn-caller'],
+        body,
+        families: [...families].sort(),
+        familyParameters: familyParameters.sort(),
+        parameters: implementation.sort((a, b) => (a.name < b.name ? -1 : 1)),
+        success: success === undefined ? null : Number(success),
+        file,
+      }
+      if (op['x-kn-no-location'] !== undefined) entry.noLocation = op['x-kn-no-location']
+      operations.push(entry)
+    }
+  }
+  return { failures, operations }
+}
+
+function walk(dir, out = []) {
+  if (!existsSync(dir)) return out
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) walk(p, out)
+    else if (p.endsWith('.yaml')) out.push(p)
+  }
+  return out
+}
+
+const METHOD_ORDER = ['GET', 'POST', 'PATCH', 'DELETE', 'PUT', 'HEAD', 'OPTIONS', 'TRACE']
+
+/** Lints every OpenAPI document of the repo; returns the failures and the operations list. */
+export function lintRepo() {
+  const failures = []
+  const operations = []
+  for (const path of walk(join(root, 'openapi'))) {
+    const file = relative(root, path)
+    try {
+      const result = lintDocument({ file, doc: readData(path) })
+      failures.push(...result.failures)
+      operations.push(...result.operations)
+    } catch (e) {
+      failures.push(`${file}: ${e.message}`)
+    }
+  }
+  operations.sort(
+    (a, b) =>
+      (a.server < b.server ? -1 : a.server > b.server ? 1 : 0) ||
+      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
+      METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method),
+  )
+  return { failures, operations }
+}
+
+function main() {
+  const { failures, operations } = lintRepo()
+  if (failures.length > 0) {
+    for (const f of failures) console.error(`FAIL ${f}`)
+    process.exit(1)
+  }
+  const output = `${JSON.stringify(
+    {
+      description:
+        'Every JSON:API operation of kn-protocol (kn-dev spec p2/40 → Conformance suite). Generated by scripts/jsonapi-lint.mjs; do not edit.',
+      operations,
+    },
+    null,
+    2,
+  )}\n`
+  if (process.argv.includes('--check')) {
+    const current = existsSync(OUT) ? readFileSync(OUT, 'utf8') : ''
+    if (current !== output) {
+      console.error(`FAIL ${relative(root, OUT)} is stale: run npm run generate`)
+      process.exit(1)
+    }
+    console.log(`ok: ${operations.length} JSON:API operations pass the lint; ${relative(root, OUT)} is current`)
+  } else {
+    mkdirSync(dirname(OUT), { recursive: true })
+    writeFileSync(OUT, output)
+    console.log(`wrote ${relative(root, OUT)} (${operations.length} operations)`)
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main()

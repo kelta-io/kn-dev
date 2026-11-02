@@ -1,10 +1,10 @@
 # The platform tenant API and the platform-admin grant (spec p1/06 → Platform tenant API, Tenant
-# lifecycle contract; C1–C6, C10, C26). Admin API: outside the external contract (ROADMAP →
-# Guiding rule 1). Errors use the JSON:API error envelope of slice p1/08 (`errors.yaml`).
+# lifecycle contract; C1–C6, C10, C26; spec p2/40 A1, A3, A19). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
 openapi: 3.1.0
 info:
   title: Kelta Next platform tenant API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Only a platform admin may call these routes. Anyone else gets `403` `FORBIDDEN`, detail
     `Platform admin required`, checked before the body is read. The check re-reads the caller's
@@ -22,6 +22,11 @@ info:
     not revoked whose user is `ACTIVE` in a routable tenant): a grant revoke, a status change that
     takes a tenant whose users hold grants out of `ACTIVE`, and a users write that moves a grant
     holder out of `ACTIVE`. The count runs under one transaction-scoped advisory lock.
+
+    Writes check the resource first (spec p2/40 rule 6): `data.type` (`409` `TYPE_CONFLICT`), a
+    `data.id` on a create (`403` `CLIENT_ID_UNSUPPORTED`), `data.id` on a `PATCH` (`409`
+    `ID_CONFLICT`, missing `400`). `DELETE /api/admin/tenants/{id}` is not offered (spec p1/02
+    Q11; `405` with `Allow`): set the status to `DECOMMISSIONED` instead.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -33,6 +38,7 @@ paths:
   /api/admin/tenants:
     get:
       operationId: listTenants
+      x-kn-caller: platform
       summary: Every tenant, ordered by slug (one `PlatformTx` labelled `tenants-list`).
       parameters:
         - name: filter[status][eq]
@@ -43,26 +49,23 @@ paths:
           in: query
           required: false
           schema: { type: string }
-        - name: page[number]
-          in: query
-          required: false
-          description: Defaults to 1; at least 1 (spec p1/08 R9).
-          schema: { type: integer }
-        - name: page[size]
-          in: query
-          required: false
-          description: Defaults to the setting `query.page-size.default`, clamped like slice p1/08's list (R9, R10).
-          schema: { type: integer }
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
       responses:
         '200':
-          description: A JSON:API list document (spec p1/08 → List document).
+          description: A paged collection document; links built percent-encoded (spec p2/40 A3).
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/TenantList' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createTenant
+      x-kn-caller: platform
       summary: Provisions a tenant in one `PlatformTx` labelled `tenant-provision` (C1).
       description: |
         The write is built from an allow-list: `slug`, `name` and `edition` for the tenant, and
@@ -84,34 +87,47 @@ paths:
       responses:
         '201':
           description: The tenant, with the first admin's id in `meta.adminUserId`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/TenantCreated' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
         '503':
           description: '`PACKAGE_NOT_CURRENT` (retryable): this pod''s embedded core package differs from `package_state` (a rollout is in progress; C21).'
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '#/components/schemas/Errors' }
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   /api/admin/tenants/{id}:
     parameters:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getTenant
+      x-kn-caller: platform
       summary: One tenant.
       responses:
         '200':
           description: The tenant.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/TenantDocument' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateTenant
+      x-kn-caller: platform
       summary: Changes `name`, `edition` or `status`, in the target tenant's own `TenantTx`.
       description: |
         Built from the allow-list `name`, `edition` and `status`; every other attribute except
@@ -131,36 +147,41 @@ paths:
       responses:
         '200':
           description: The tenant as stored.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/TenantDocument' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
-    delete:
-      operationId: deleteTenant
-      summary: Not offered (spec p1/02 Q11); set the status to `DECOMMISSIONED` instead.
-      responses:
-        '405': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
   /api/admin/platform-admins:
     get:
       operationId: listPlatformAdmins
+      x-kn-caller: platform
       summary: Every grant that is not revoked.
       description: |
         Reads `platform_admin` in a `PlatformTx`, then each grantee's email in that tenant's own
         `TenantTx` (one per grantee tenant). The slug comes from the tenant registry.
       responses:
         '200':
-          description: The grants.
+          description: The grants. Not paged.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/GrantList' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: grantPlatformAdmin
+      x-kn-caller: platform
       summary: Grants a user the platform-admin role.
       description: |
         The user must be an `ACTIVE` `INTERNAL` user of a routable tenant, else `400` with a
@@ -176,29 +197,55 @@ paths:
       responses:
         '201':
           description: The grant.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/GrantDocument' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
   /api/admin/platform-admins/{id}:
     parameters:
       - $ref: '#/components/parameters/id'
+    get:
+      operationId: getPlatformAdmin
+      x-kn-caller: platform
+      summary: One grant that is not revoked (its `links.self`, the create's `Location`).
+      description: A grant already revoked, or unknown, answers `404`.
+      responses:
+        '200':
+          description: The grant.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/GrantDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     delete:
       operationId: revokePlatformAdmin
+      x-kn-caller: platform
       summary: Revokes a grant; the row stays with `revoked_at` and `revoked_by` (C26).
       description: |
         A grant already revoked, or unknown, answers `404`. A revoke that would leave no
         effective grant answers `409` `LAST_PLATFORM_ADMIN`. Emits the platform event
         `kn.config.platform-admins.changed` and one `security` log line.
       responses:
-        '204': { description: Revoked. }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
 components:
   securitySchemes:
     bearer:
@@ -211,16 +258,10 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
-  responses:
-    Error:
-      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
-      content:
-        application/vnd.api+json:
-          schema: { $ref: '#/components/schemas/Errors' }
   schemas:
     Tenant:
       type: object
-      required: [type, id, attributes]
+      required: [type, id, attributes, links]
       properties:
         type: { const: tenants }
         id: { type: string, format: uuid }
@@ -235,49 +276,38 @@ components:
             parentTenantId: { type: [string, 'null'], format: uuid }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
+        links: { $ref: '#/components/schemas/SelfLink' }
+    SelfLink:
+      type: object
+      required: [self]
+      properties:
+        self: { type: string, pattern: '^/' }
     TenantDocument:
-      type: object
-      required: [data]
-      properties:
-        data: { $ref: '#/components/schemas/Tenant' }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '#/components/schemas/Tenant' }
     TenantCreated:
-      type: object
-      required: [data, meta]
-      properties:
-        data: { $ref: '#/components/schemas/Tenant' }
-        meta:
-          type: object
-          required: [adminUserId]
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - required: [meta]
           properties:
-            adminUserId: { type: string, format: uuid, description: The first admin user's id. }
+            data: { $ref: '#/components/schemas/Tenant' }
+            meta:
+              type: object
+              required: [adminUserId]
+              properties:
+                adminUserId: { type: string, format: uuid, description: The first admin user's id. }
     TenantList:
-      type: object
-      required: [data, meta, metadata, links]
-      properties:
-        data:
-          type: array
-          items: { $ref: '#/components/schemas/Tenant' }
-        meta: { $ref: '#/components/schemas/ListMeta' }
-        metadata: { $ref: '#/components/schemas/ListMeta' }
-        links: { $ref: '#/components/schemas/ListLinks' }
-    ListMeta:
-      description: Spec p1/08 → List document (R8, R10).
-      type: object
-      required: [totalCount, currentPage, pageSize, totalPages]
-      properties:
-        totalCount: { type: integer, minimum: 0 }
-        currentPage: { type: integer, minimum: 1 }
-        pageSize: { type: integer, minimum: 1 }
-        totalPages: { type: integer, minimum: 0 }
-        requestedPageSize: { type: integer }
-        pageSizeClamped: { const: true }
-    ListLinks:
-      type: object
-      required: [self, prev, next]
-      properties:
-        self: { type: string }
-        prev: { type: [string, 'null'] }
-        next: { type: [string, 'null'] }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - required: [meta]
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Tenant' }
+            meta: { $ref: 'records.yaml#/components/schemas/list-meta' }
+            links: { $ref: 'records.yaml#/components/schemas/list-links' }
     TenantCreate:
       type: object
       required: [data]
@@ -304,10 +334,10 @@ components:
       properties:
         data:
           type: object
-          required: [type, attributes]
+          required: [type, id, attributes]
           properties:
             type: { const: tenants }
-            id: { type: string, format: uuid }
+            id: { type: string, format: uuid, description: 'The URL''s id, else `409` `ID_CONFLICT`.' }
             attributes:
               type: object
               description: '`name`, `edition` and `status` are written; `slug` may be resent unchanged; anything else is ignored.'
@@ -318,7 +348,7 @@ components:
                 slug: { type: string }
     Grant:
       type: object
-      required: [type, id, attributes]
+      required: [type, id, attributes, links]
       properties:
         type: { const: platform-admins }
         id: { type: string, format: uuid }
@@ -331,18 +361,19 @@ components:
             email: { type: string, description: The grantee's email (list only). }
             slug: { type: string, description: The grantee tenant's slug (list only). }
             createdAt: { type: string, format: date-time }
+        links: { $ref: '#/components/schemas/SelfLink' }
     GrantDocument:
-      type: object
-      required: [data]
-      properties:
-        data: { $ref: '#/components/schemas/Grant' }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '#/components/schemas/Grant' }
     GrantList:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: array
-          items: { $ref: '#/components/schemas/Grant' }
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Grant' }
     GrantCreate:
       type: object
       required: [data]
@@ -358,4 +389,3 @@ components:
               properties:
                 granteeTenantId: { type: string, format: uuid }
                 granteeUserId: { type: string, format: uuid }
-    Errors: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
