@@ -599,12 +599,12 @@ test.describe('settings API', () => {
   });
 
   test('map settings are client settings', forSlice('p2/05'), async ({ request }) => {
-    // spec C18, R12 (from slice p2/05, which seeds `ui.map.*`)
-    const style = await adminRead(request, admin, 'ui.map.style');
-    expect(style.chain?.at(-1)).toEqual({ scope: 'default', value: 'mapbox/dark-v11' });
-    expect(style.definition?.exposure).toBe('client');
-    expect((await adminRead(request, admin, 'ui.map.access-token')).definition?.exposure).toBe('client');
-    await meRead(request, member, 'ui.map.style');
-    await meRead(request, member, 'ui.map.access-token');
+    // spec C18, R12 (from slice p2/05, which seeds `ui.map.*`: the provider is data, with no default)
+    for (const key of ['ui.map.image-url', 'ui.map.style', 'ui.map.access-token', 'ui.map.zoom']) {
+      const read = await adminRead(request, admin, key);
+      expect(read.definition?.exposure, key).toBe('client');
+      expect(chainEntry(read, 'default')?.value ?? null, `${key} seeds no provider`).toBeNull();
+      await meRead(request, member, key);
+    }
   });
 });
