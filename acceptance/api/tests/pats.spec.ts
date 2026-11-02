@@ -64,7 +64,14 @@ gateOnTenancySlices();
 // ---------------------------------------------------------------------------------------------
 
 const TOKEN_SHAPE = /^klt_[A-Za-z0-9]{40}$/;
-const ATTRIBUTES = ['createdAt', 'createdBy', 'expiresAt', 'lastUsedAt', 'name', 'tokenPrefix'];
+const ATTRIBUTES = ['createdAt', 'expiresAt', 'lastUsedAt', 'name', 'tokenPrefix'];
+
+/** The `createdBy` relationship's user id (spec p2/40 S1: a relationship, not an attribute). */
+function createdBy(resource: Resource): unknown {
+  const relationship = resource.relationships?.createdBy as { data?: { type?: string; id?: string } | null } | undefined;
+  expect(relationship?.data?.type, 'createdBy is a users relationship').toBe('users');
+  return relationship?.data?.id;
+}
 
 const madeUsers: string[] = [];
 
@@ -201,7 +208,7 @@ test.describe('personal access tokens: self-service', forSlice('p2/01'), () => {
     expect(Object.keys(resource.attributes).sort()).toEqual([...ATTRIBUTES, 'token'].sort());
     expect(resource.attributes.tokenPrefix).toBe(token.slice(0, 8));
     expect(resource.attributes.name).toBe('nightly export');
-    expect(resource.attributes.createdBy).toBe(me.id);
+    expect(createdBy(resource)).toBe(me.id);
     expect(resource.attributes.lastUsedAt).toBeNull();
 
     // The token acts as its owner (R13).
@@ -415,7 +422,7 @@ test.describe('personal access tokens: admin', forSlice('p2/01'), () => {
     const target = await newUser(request);
     const self = await identityOf(request, admin);
     const { resource, token } = minted(await mintFor(request, admin, target, { name: tokenName(), expiresAt: inDays(1) }));
-    expect(resource.attributes.createdBy).toBe(self.userId);
+    expect(createdBy(resource)).toBe(self.userId);
     expect((await identityOf(request, bearer(token))).userId).toBe(target);
     expect((await listFor(request, target)).map((r) => r.id)).toEqual([resource.id]);
 

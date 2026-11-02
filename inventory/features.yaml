@@ -3537,7 +3537,7 @@
   notes: |
     planned: slice p2/01
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
-    Spec p1/10 specifies the PAT path; spec p2/01 amends it: the edge looks a token up in the URL's tenant (`GET /internal/pats/{tenantId}/{sha256}`, so another tenant's token is "Invalid or expired token"), revocation markers come through core's outbox, last-used stamps are batched, and the public validate route is gone (internal only). kn-acceptance `api/tests/edge/pat.spec.ts` (@contract) skips on Kelta Next until p2/01 is built (`KN_SLICES`); Kelta Next cases in kn/edge pat.spec.ts.
+    Spec p1/10 specifies the PAT path; spec p2/01 amends it: the edge looks a token up in the URL's tenant (`GET /internal/pats/{tenantId}/{sha256}`, so another tenant's token is "Invalid or expired token"), revocation markers come through core's outbox, last-used stamps are batched, and the public validate route is gone (internal only). Kelta Next cases in `acceptance/edge/tests/pat.spec.ts`.
 
 - id: edge.routing
   name: "Request routing to services"
