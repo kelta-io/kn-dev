@@ -1,6 +1,5 @@
 // The gate list's validator (schema/gate-list.schema.json plus listProblems): kn-dev spec p1/12
-// R1 (every exclusion names its reason), R8 (KN_SLICES never set), R9 (retired: @contract only from
-// CONTRACT_SUITES), and the plan gate.sh runs.
+// R1 (every exclusion names its reason), R8 (KN_SLICES never set), and the plan gate.sh runs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";

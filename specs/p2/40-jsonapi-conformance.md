@@ -3,7 +3,7 @@
 > **Status:** ⚪ Draft (security: kn-core authz paths (`/api/me`, the platform tenant API), kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`)
 > **Repos:** kn-sdk-rust (new crate `kn-jsonapi`); kn-core; kn-identity; kn-edge; kn-protocol
 > (OpenAPI, the JSON:API document schema, the lint); kn-sdk-web and kn-shell (the callers of
-> the changed routes); kn-acceptance (`kn/api/`, the conformance suite) · **Extractor
+> the changed routes); kn-dev (`acceptance/api/`, the conformance suite) · **Extractor
 > session:** subagent of kn-dev orchestrator session, 2026-11-02 · **Implementer session:** —
 > **Reference:** [JSON:API 1.1](https://jsonapi.org/format/1.1/) (final, 2022-09-30). Today's
 > Kelta is not a reference here: compatibility with it was dropped (Craig, 2026-11-02).
@@ -372,12 +372,12 @@ The implementation work, by repo, in merge order:
 6. **kn-sdk-web, kn-shell.** `@kn/sdk`'s HTTP layer (security path) sends `application/vnd.api+json`
    only, reads relationships for reference fields, `meta.page`, `/api/me` with
    `include=permissions`, `collection-definitions`, `setting-values`, `_revert`'s `included`.
-7. **kn-acceptance.** The conformance suite (written with this spec) and every existing case the
+7. **kn-dev `acceptance/`.** The conformance suite (written with this spec) and every existing case the
    changes touch (§6).
 
 ## Conformance suite
 
-**Where:** kn-acceptance `kn/api/` (the move of kn-acceptance into kn-dev has not landed at this
+**Where:** `acceptance/api/` (the move of kn-acceptance into kn-dev has not landed at this
 spec's date; it moves with the folder). Files:
 
 | File | What |
@@ -463,7 +463,7 @@ A failure names the file, path, method and rule.
 ## 3. Deliberate changes
 
 Changes against Kelta Next's own Phase 1 (there is no other reference). All are visible to a
-client; the callers in kn-sdk-web, kn-shell and kn-acceptance change in this slice.
+client; the callers in kn-sdk-web, kn-shell and kn-dev `acceptance/` change in this slice.
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
@@ -509,7 +509,7 @@ Product calls for Craig, each with a recommendation. The design calls are made a
 
 ## 6. Test map
 
-### Black-box (kn-acceptance `kn/api/`, Kelta Next only, `forSlice('p2/40')`)
+### Black-box (`acceptance/api/`, Kelta Next only, `forSlice('p2/40')`)
 
 | Rule | Test |
 |---|---|
@@ -585,10 +585,10 @@ specs are corrected in this PR (S1–S8).
   `.claude/docs/` where they describe the envelope, the media type or the moved routes; kn-edge
   `docs/routes.md` (nothing about matching changes; the error media type does).
 - kn-protocol `README.md` (the document schema, the lint, the operations list).
-- kn-acceptance `metadata-contract/` (p2/08's suite: the moved routes, `configType`, the vendored
+- kn-dev `acceptance/metadata-contract/` (p2/08's suite: the moved routes, `configType`, the vendored
   `config-graph.v1`).
-- kn-acceptance `kn/api/README.md` (the suite, its env, its inventory rows); every helper that
-  sends `application/json` to an API route (`kn/platform/support/settings.ts`,
-  `kn/platform/support/events.ts`, `kn/authz/support/authz.ts`, `kn/edge/support/edge.ts`,
-  `kn/api/support/records.ts`, `kn/gate/env.sh`, `kn/gate/fixtures.sh`; the OAuth calls keep
+- `acceptance/api/README.md` (the suite, its env, its inventory rows); every helper that
+  sends `application/json` to an API route (`acceptance/platform/support/settings.ts`,
+  `acceptance/platform/support/events.ts`, `acceptance/authz/support/authz.ts`, `acceptance/edge/support/edge.ts`,
+  `acceptance/api/support/records.ts`, `acceptance/gate/env.sh`, `acceptance/gate/fixtures.sh`; the OAuth calls keep
   theirs); kn-dev `scripts/stack-origin.sh` (settings writes).

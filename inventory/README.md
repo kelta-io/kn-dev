@@ -15,8 +15,9 @@ parity report counts green inventory rows, not only passing tests. Background:
 | `features.yaml` | the inventory: one row per feature, owning source items by id or pattern | curated |
 | `gen/usage.py` | fills `usage.requests30d` from production request counts (Mimir, aggregate per endpoint template) and writes `usage/` | generated |
 | `gen/rowcounts.py` | fills `usage.rowCount` and `usage.tenantsUsing` from production table counts (aggregate per table) and writes `usage/rowcounts.json` | generated |
-| `gen/extract_acceptance.py` | reads each kn-acceptance suite README's `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-acc:<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
-| `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, `sources/acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--check` compares instead of writing | generated, never hand-edited output |
+| `gen/extract_acceptance.py` | reads each `../acceptance/<suite>/README.md`'s `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-dev:acceptance/<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
+| `sources/reference-tests.json` | the `kn-acc:<suite>/<test>` ids of kn-acceptance's retired reference suites of today's Kelta, read at kn-acceptance `fad5533` (`_meta_reference.json`) | frozen, never regenerated |
+| `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, the frozen Phase 1 row mapping `../reports/p1-acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--check` compares instead of writing | generated, never hand-edited output |
 | `gen/test_parity.py` | `parity.py`'s tests (`python3 -m unittest discover -s inventory/gen -p 'test_*.py'`) | — |
 | `gen/bootstrap_features.py` | one-time script that drafted the first `features.yaml`; kept for provenance, never re-run | — |
 
@@ -37,10 +38,10 @@ parity report counts green inventory rows, not only passing tests. Background:
     - "ui-route:*/list-views*"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }   # aggregate only, no tenant identifiers
   docs: [".claude/docs/specs/_archive/…"]
-  tests:                            # e2e/harness/golden/kn-acceptance tests of this feature
+  tests:                            # e2e/harness/golden/reference/acceptance tests of this feature
     - "e2e:list-views.spec.ts › …"
-    - "kn-acc:api/tests/endpoints/list-views.spec.ts"
-    - "kn-acc:kn/api/tests/list-views.spec.ts"   # a Kelta Next suite's test
+    - "kn-acc:api/tests/endpoints/list-views.spec.ts"   # a retired reference suite's test of today's Kelta
+    - "kn-dev:acceptance/api/tests/list-views.spec.ts"   # an acceptance suite's test (Kelta Next)
   notes: |
     planned: slice p2/04 — the slice whose spec brings this row's tests
     planned: ui/ — a reference test of today's Kelta (informational)
@@ -79,26 +80,25 @@ per-tenant migration gate, so a `later` row a tenant uses holds back only that t
 | `check.py` | warning | — | drafting |
 | `check.py --reviewed` | error | error | inventory decided |
 
-A kn-acceptance table that names an unknown row is an error. A row the table names that does not
+An acceptance suite table that names an unknown row is an error. A row the table names that does not
 list the test under `tests` is a warning; `extract_acceptance.py --sync-features` fixes it. A
 slice that names an unknown row is an error; a slice that names a `drop` or `later` row is a
 warning.
 
 ## Acceptance suites
 
-`extract_acceptance.py` reads the `## Inventory rows` table of two kinds of kn-acceptance suite
-README (ROADMAP → Acceptance):
+`extract_acceptance.py` reads the `## Inventory rows` table of every `acceptance/<suite>/README.md`
+in this checkout (spec ops/acceptance-in-kn-dev):
 
-| README | Suite | Test id | What it tests |
-|---|---|---|---|
-| `<suite>/README.md` | `api`, `platform`, … | `kn-acc:<suite>/<test>` | today's Kelta (reference suites; their former `@contract` tests included) |
-| `kn/<suite>/README.md` | `kn/api`, `kn/platform`, … | `kn-acc:kn/<suite>/<test>` | Kelta Next only: a slice's black-box tests, written from its spec |
+| Source | Test id | What it tests |
+|---|---|---|
+| `acceptance/<suite>/README.md` (`sources/acceptance-tests.json`) | `kn-dev:acceptance/<suite>/<test>` | Kelta Next only: a slice's black-box tests, written from its spec |
+| `sources/reference-tests.json` (frozen) | `kn-acc:<suite>/<test>` | today's Kelta: kn-acceptance's reference suites, retired with compatibility (Guiding rule 1) and readable in that repo's history |
 
 `<test>` is the table's test cell: a spec path relative to the suite folder, optionally followed
-by ` › <describe> › <title>`. A Kelta Next suite's test never counts as
-reference coverage of today's Kelta; the report counts the rows that list one on their own line.
-Rule 3 for those rows is met by the slice that names them, as for any other row.
-Only `kn/` is read one level deeper; a README anywhere else below a suite folder is not read.
+by ` › <describe> › <title>`. An acceptance test never counts as reference coverage of today's
+Kelta; the report counts the rows that list one on their own line. Rule 3 for those rows is met
+by the slice that names them, as for any other row. A README below a suite folder is not read.
 
 ## Regenerate
 
@@ -109,7 +109,7 @@ plain snapshot.
 ```bash
 python3 inventory/gen/extract_backend.py  --ref <kelta checkout> --out inventory/sources/
 python3 inventory/gen/extract_frontend.py --ref <kelta checkout> --out inventory/sources/
-python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance checkout> --out inventory/sources/ --sync-features
+python3 inventory/gen/extract_acceptance.py --sync-features
 python3 inventory/gen/check.py --reviewed
 # usage: save the Mimir result of
 #   sum by (job, method, uri) (increase(http_server_requests_count[30d]))
@@ -127,11 +127,13 @@ The reference SHA each run used is recorded in `sources/_meta_*.json`.
 ## Parity report
 
 A phase ends with a parity report (spec p1/12 → Parity report v1), committed with the gate result
-it reads: `reports/p1-gate.json` (kn-acceptance's `verdict.mjs merge` of the gate runs, from the
-gate workflow's `p1-gate-<run id>-<attempt>` artifact) and `reports/p1-parity.md`, generated:
+it reads: `reports/p1-gate.json` (`acceptance/gate/verdict.mjs merge` of the gate runs, from the
+gate workflow's `p1-gate-<run id>-<attempt>` artifact), the row mapping of the gate's commit, and
+`reports/p1-parity.md`, generated. Phase 1's mapping is frozen as
+`reports/p1-acceptance-tests.json` and `reports/p1-acceptance-meta.json` (`extract_acceptance.py`'s
+output at kn-acceptance `80171bb`, the commit the Phase 1 gate ran; spec ops/acceptance-in-kn-dev D7):
 
 ```bash
-python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance at the gate's commit> --out inventory/sources/
 python3 inventory/gen/parity.py                 # writes reports/p1-parity.md
 python3 inventory/gen/parity.py --check --exit  # what CI runs
 ```
@@ -148,5 +150,6 @@ from a run), **untestable** when none maps to it and an `untestable:` note says 
 CI (`.github/workflows/parity.yml`, job `parity`) runs `parity.py`'s tests and, once
 `reports/p1-gate.json` exists, `parity.py --check --exit`: it fails when the report differs from
 what `parity.py` generates (a hand edit), when the gate did not pass, when the row mapping is not
-from the gate's kn-acceptance commit, or when a Phase 1 row is red or untested. Without a gate
+from the commit whose tests the gate ran (the result's `commits.knAcceptance` in the Phase 1
+record, else `commits.knDev`), or when a Phase 1 row is red or untested. Without a gate
 result, `reports/p1-parity.md` must not exist.

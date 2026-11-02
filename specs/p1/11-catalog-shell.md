@@ -1,12 +1,12 @@
 # P1.11 — Catalog v0 + shell: runtime router fed by seeded `ui-routes` (read-only), login pages, setup hub, collection + record pages, resource browser, end-user shell
 
-> **Status:** ✅ Built (2026-11-02): the Phase 1 gate passed (spec p1/12: `gate.yml` workflow run 41391314036, both topologies twice in a row; report `reports/p1-parity.md`, tag `phase-1`) with the shell behind the edge: kn-shell `v0.1.3` on kn-sdk-web `v0.1.1`; the `kn/ui/` suite passed (108 cases on all-in-one, 109 on split, setup steps included), and the seven slice-11 rows are green on both topologies. Merged after Craig's review: kelta-io/kn-shell#1 and #2 (scaffold; sign-in, session and boot), kelta-io/kn-sdk-web#1 and #2 (scaffold; the HTTP client). Merged: kelta-io/kn-sdk-web#3 and #4 (catalog v0; tagged `v0.1.0`), kelta-io/kn-protocol#16 and #18, kelta-io/kn-core#22 and #24 (`v0.15.0`, `v0.16.0`), kelta-io/kn-dev#66 and #68 (the TypeScript CI template), kelta-io/kn-acceptance#19, #23 and #24 (the `kn/ui/` suite). Merged: kelta-io/kn-shell#3 (the `@kn/*` dependencies) and #4 (the pages), tagged `v0.1.0`; #5 and #6 (`v0.1.1`). Fixes from the gate attempts (spec p1/12 §9 → Gate attempts): kelta-io/kn-shell#7 (`v0.1.2`, the image's version directory), kelta-io/kn-sdk-web#5 (`v0.1.1`, keyset paging), kelta-io/kn-shell#8 and #9 (`v0.1.3`, each collection once in the lists). §9 "As built" lists every deviation and design call. kn-shell auth/boot/entry paths, its manifests and kn-sdk-web's HTTP client are security paths (rule 10): those PRs need Craig's review and never auto-merge (rule 10's Phase 1 exception, under which they auto-merged once green, ended with the gate pass, kn-dev#112). (Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 23 findings accepted as amended.)
+> **Status:** ✅ Built (2026-11-02): the Phase 1 gate passed (spec p1/12: `gate.yml` workflow run 41391314036, both topologies twice in a row; report `reports/p1-parity.md`, tag `phase-1`) with the shell behind the edge: kn-shell `v0.1.3` on kn-sdk-web `v0.1.1`; the `acceptance/ui/` suite passed (108 cases on all-in-one, 109 on split, setup steps included), and the seven slice-11 rows are green on both topologies. Merged after Craig's review: kelta-io/kn-shell#1 and #2 (scaffold; sign-in, session and boot), kelta-io/kn-sdk-web#1 and #2 (scaffold; the HTTP client). Merged: kelta-io/kn-sdk-web#3 and #4 (catalog v0; tagged `v0.1.0`), kelta-io/kn-protocol#16 and #18, kelta-io/kn-core#22 and #24 (`v0.15.0`, `v0.16.0`), kelta-io/kn-dev#66 and #68 (the TypeScript CI template), kelta-io/kn-acceptance#19, #23 and #24 (the `acceptance/ui/` suite). Merged: kelta-io/kn-shell#3 (the `@kn/*` dependencies) and #4 (the pages), tagged `v0.1.0`; #5 and #6 (`v0.1.1`). Fixes from the gate attempts (spec p1/12 §9 → Gate attempts): kelta-io/kn-shell#7 (`v0.1.2`, the image's version directory), kelta-io/kn-sdk-web#5 (`v0.1.1`, keyset paging), kelta-io/kn-shell#8 and #9 (`v0.1.3`, each collection once in the lists). §9 "As built" lists every deviation and design call. kn-shell auth/boot/entry paths, its manifests and kn-sdk-web's HTTP client are security paths (rule 10): those PRs need Craig's review and never auto-merge (rule 10's Phase 1 exception, under which they auto-merged once green, ended with the gate pass, kn-dev#112). (Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 23 findings accepted as amended.)
 > **Repos:** kn-shell (new; security paths, Q6); kn-sdk-web (new; its HTTP client is a security
 > path, Q6); kn-core (the `ui-routes` and `ui-setup-categories`
 > collections and their seed rows, the `field-types` renderer keys); kn-protocol (UI schemas,
 > `kn-shell.routes.json`, the generated `@kn/protocol` package); kn-edge (the `kn-shell` upstream,
 > the `shell` header profile and its `{issuerOrigin}` placeholder, X1, X15); kn-dev (the
-> TypeScript CI template, the dev stack); kn-acceptance (the `kn/ui/` suite) · **Extractor
+> TypeScript CI template, the dev stack); kn-acceptance (the `acceptance/ui/` suite) · **Extractor
 > session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of
 > kn-dev orchestrator session, 2026-11-01 (with its own subagents for kn-core, kn-protocol, kn-sdk-web and kn-shell)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
@@ -50,7 +50,7 @@ suites (setup-home, resource-browser, home, navigation).
 | kn-protocol | `schemas/ui/*.v1.json` (§7), `packages/system-modules/kn-shell.routes.json`, and `packages/protocol`, the generated `@kn/protocol` TypeScript types (the README lists it as "next"). |
 | kn-edge | The upstream name `kn-shell` (`KN_SHELL_URL`, optional) and the `shell` profile in the seeded `edge.response-headers` (X1); the `{issuerOrigin}` placeholder (X15); `GET /` moves to the shell (X2, Q2). |
 | kn-dev | `.github/workflows/ts-ci.yml` (org TypeScript CI template) and its self-test; `kn-shell` in `compose.yaml`; the `kn-shell` upstream address in the all-in-one wiring; (review 2026-11-01, finding 8) the dev stack's setup step that writes its origins to the SPA client (X4). |
-| kn-acceptance | `kn/ui/`: the 35 gate cases ported, the rows' suites, the shell's own cases (§6). Drafts in `acceptance-drafts/p1-11/`. |
+| kn-acceptance | `acceptance/ui/`: the 35 gate cases ported, the rows' suites, the shell's own cases (§6). Drafts in `acceptance-drafts/p1-11/`. |
 
 ### Not in this slice
 
@@ -339,8 +339,8 @@ insecure-request option; on any other host it never does.
   signed in. Another tab's write reaches this tab through the `storage` event. The format is
   internal to the shell. Tests write it in exactly three places: to plant a remembered
   workspace (KAUI workspaces), to plant a stale or foreign session
-  (`kn/ui/auth/bootstrap.spec.ts`), and (review 2026-11-01, finding 14) to move their own
-  session's `expiresAt` close (`kn/ui/auth/refresh.spec.ts`).
+  (`acceptance/ui/auth/bootstrap.spec.ts`), and (review 2026-11-01, finding 14) to move their own
+  session's `expiresAt` close (`acceptance/ui/auth/refresh.spec.ts`).
   An access token in script reach lives at most 1 h; Q11 says why the refresh token does not.
 - **Refresh** (09b; R11). (review 2026-11-01, finding 2) The SPA client is a
   `refreshTokenCookie` client (spec 09b, X16): kn-identity sets the refresh token as the cookie
@@ -841,7 +841,7 @@ Phase 2); the deprecated `DataTable` and `FilterBuilder` (`INV` `sdk.components`
 - Status: toasts `role="status"`; errors `role="alert"`; loading `aria-busy`.
 - Motion: `prefers-reduced-motion` turns off transitions. Targets are at least 24 × 24 px.
 - Checks: Biome's a11y rules in CI; axe on every Ladle story (kn-sdk-web) and on every core page
-  in the e2e suite (`kn/ui/shell/a11y.spec.ts`), no serious or critical violation; a unit test
+  in the e2e suite (`acceptance/ui/shell/a11y.spec.ts`), no serious or critical violation; a unit test
   computes the contrast of every text/background token pair in both themes (≥ 4.5:1, ≥ 3:1 for
   large text and focus rings).
 
@@ -893,7 +893,7 @@ Phase 2); the deprecated `DataTable` and `FilterBuilder` (`INV` `sdk.components`
 
 - **Slice 09b (kn-identity):** (review 2026-11-01, finding 2) the `refreshTokenCookie` client
   flag and the refresh cookie (X16).
-- **Slice 12 (gate):** the `kn/ui/` suite and its setup (§6, the drafts' README). (review
+- **Slice 12 (gate):** the `acceptance/ui/` suite and its setup (§6, the drafts' README). (review
   2026-11-01, finding 1) The split topology runs the issuer on its own loopback host name,
   same-site with the app (`UI_BASE_URL` `http://app.localhost:<port>`, issuer base
   `http://auth.app.localhost:<port>`), so the gate exercises the production shape; the
@@ -1036,7 +1036,7 @@ configured slug).
   `@kn/*` aliases. **Decided (review 2026-11-01): accepted.**
 - **Q5. The gate's UI cases run as a ported Kelta Next suite.** UI routes, markup and test ids are
   not external contract (agent guide rule 2), so no UI case is `@contract`. *Recommendation:*
-  the gate is `kn/ui/` with the same 35 titles and flows; the differences are listed in the
+  the gate is `acceptance/ui/` with the same 35 titles and flows; the differences are listed in the
   drafts' README (three wizard steps, inline edit without a layout, sign-in through the form
   instead of direct-login token injection, the slug from the environment). **Decided (review
   2026-11-01): accepted.** (finding 15) The collections list now uses the blocks' default test
@@ -1298,7 +1298,7 @@ configured slug).
 
 ## 6. Test map
 
-Kelta Next suites are in kn-acceptance `kn/ui/` (drafts in `acceptance-drafts/p1-11/kn/ui/`).
+Kelta Next suites are in `acceptance/ui/` (drafts in `acceptance-drafts/p1-11/kn/ui/`).
 No UI case is `@contract` (Q5). Unit and component tests live in kn-shell (Vitest, `src/**`),
 kn-sdk-web (Vitest + Testing Library + msw; Ladle stories with axe, and screenshots of the token
 sheet and the blocks) and kn-core (Rust, the package checks). (review 2026-11-01, finding 23)
@@ -1311,7 +1311,7 @@ Every case needs the shell's boot path: slices 03 (package, generic CRUD of `ui-
 (`/api/me/settings`), 06 (`/api/me/*`, the tenant view), 08 (the JSON:API), 09a (sign-in), 10
 (edge) and 11. The last column lists what each case needs beyond that.
 
-| # | Case (`kn/ui/…`) | Beyond the boot path |
+| # | Case (`acceptance/ui/…`) | Beyond the boot path |
 |---|---|---|
 | 1 | `auth/login.spec.ts › Login Page › displays error message on failed login` | — |
 | 2 | `auth/login.spec.ts › Login Page › shows provider buttons on login page` | — |
@@ -1385,7 +1385,7 @@ Every case needs the shell's boot path: slices 03 (package, generic CRUD of `ui-
 | C19 | `shell/routes.spec.ts › the users pages list and open users`; (review 2026-11-01, finding 19) `shell/users.spec.ts › an admin creates a user and gets a sign-in link`; `account/signInLink.test.tsx › the link is shown once and never stored` | Kelta Next; kn-shell unit |
 | C20 | see R16 | — |
 | C21 | `auth/bootstrap.spec.ts › a stored session of another issuer is discarded`; `auth/storage.test.ts › discards a session whose iss differs` | Kelta Next; kn-shell unit |
-| C22 | `account/changePassword.test.tsx › maps a wrong current password to its field`, `› 204 keeps the session`; `kn/ui/auth/password.spec.ts › changing the password keeps this session` (with 09b P2, drafted then) | kn-shell unit; Kelta Next |
+| C22 | `account/changePassword.test.tsx › maps a wrong current password to its field`, `› 204 keeps the session`; `acceptance/ui/auth/password.spec.ts › changing the password keeps this session` (with 09b P2, drafted then) | kn-shell unit; Kelta Next |
 | C23 | (review 2026-11-01, finding 2) `auth/refresh.spec.ts › the refresh token is an HttpOnly cookie, never in storage` (`runsWhen('09b')`); see R10, R11; spec 09b's own tests of the cookie (X16) | Kelta Next |
 | C24 | (review 2026-11-01, finding 17) `auth/unauthorized.spec.ts › a page the user may not open shows access denied in place` (it also opens `/resources`); `ui_routes::tests::setup_routes_carry_a_permission` | Kelta Next; kn-core unit |
 | HTTP client | (review 2026-11-01, finding 3) `client.test.ts › an absolute or foreign-slug URL is refused before fetch`, `› a links.next on another origin is refused`, `› a path outside /api/ is refused`; `auth/issuerClient.test.ts › Authorization goes only to the password-change and claim-link paths`, `› credentials are included only on the token and revocation endpoints` | kn-sdk-web unit; kn-shell unit |
@@ -1508,7 +1508,7 @@ and its `{issuerOrigin}` placeholder (X2, X15).
 **kn-identity:** (review 2026-11-01) `docs/`: the refresh cookie and the same-site rule (X16,
 X17), with slice 09b's build.
 
-**kn-acceptance:** `kn/ui/README.md` (the suite, its environment, the sign-in setup, the
+**kn-acceptance:** `acceptance/ui/README.md` (the suite, its environment, the sign-in setup, the
 differences from `ui/`), `@axe-core/playwright` as a dev dependency, the `kn/ui` Playwright
 project. (review 2026-11-01) The drafts in `acceptance-drafts/p1-11/` follow this review.
 
@@ -1537,7 +1537,7 @@ What was built (security PRs merged after Craig's review, the rest auto-merged):
    (security, merged after Craig's review). Open: #3 the `@kn/*` git dependencies at kn-sdk-web
    `v0.1.0` (security, Craig's review); #4 the router, the chromes, the shell pages and the core
    screens (stacked on #3; no security path; rebased onto `main` and auto-merged after #3).
-6. kelta-io/kn-acceptance#19 (merged): `acceptance-drafts/p1-11/` ported as the `kn/ui/` suite
+6. kelta-io/kn-acceptance#19 (merged): `acceptance-drafts/p1-11/` ported as the `acceptance/ui/` suite
    (its own npm package like the other `kn/` suites); #23 (merged) the first-access note (the
    admin's password comes from 09b's claim link); #24 (merged) the `## Inventory rows` table.
 7. This PR: `compose.yaml` gains the `kn-shell` service (profile `shell`, item 13) and
@@ -1630,7 +1630,7 @@ Open after this slice:
 - **kn-shell#3 and #4**: Craig reviews #3; #4 is then rebased onto `main` and auto-merges;
   kn-shell is tagged `v0.1.0`, and the `profiles: [shell]` line leaves `compose.yaml`. (slice
   p1/10 wiring, 2026-11-01) Done: kn-shell `v0.1.0` is tagged, and the wiring PR drops the line.
-- (done 2026-11-02: the suite passed at the Phase 1 gate on both topologies) **The `kn/ui/` suite has not run.** `kn` pins kn-core `v0.14.1` on `main` (no `ui-routes`;
+- (done 2026-11-02: the suite passed at the Phase 1 gate on both topologies) **The `acceptance/ui/` suite has not run.** `kn` pins kn-core `v0.14.1` on `main` (no `ui-routes`;
   kelta-io/kn-dev#78 moves it to `v0.17.0`) and does not run the edge yet (slice 10's `kn`
   wiring). Then the dev stack's setup step must write the stack's origin to the SPA client's
   redirect URIs and `identity.cors.allowed-origins` (X4). (slice p1/10 wiring, 2026-11-01) The

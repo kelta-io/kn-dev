@@ -5,7 +5,7 @@
 > security path `crates/core-authz/`; nothing it changes in kn-shell is one. During Phase 2 its
 > PRs merge with squash auto-merge once every required check is green; each PR body names the
 > security paths it touches. The spec gets the reviewer bot.
-> **Repos:** kn-core, kn-protocol, kn-shell, kn-acceptance · **Extractor session:** subagent of the
+> **Repos:** kn-core, kn-protocol, kn-shell, kn-dev (`acceptance/`) · **Extractor session:** subagent of the
 > kn-dev orchestrator session, 2026-11-02 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at
 > that SHA over any doc.
@@ -57,9 +57,9 @@ values (23); the config tree, plan and apply that move profiles between environm
 groups, shares, masking and delegated admin (`later`, spec p2 → Not in Phase 2; seams below); the
 permission simulator (Phase 8, spec p2 Q5).
 
-Gate suites moved: the new Kelta Next suite `kn/authz/` (this slice founds it; 14, 24 and 25 add
+Gate suites moved: the new Kelta Next suite `acceptance/authz/` (this slice founds it; 14, 24 and 25 add
 their cases), one `@contract` case of `/api/me` in `api/tests/endpoints/apps-me.spec.ts` (**compat dropped (Craig 2026-11-02): revisit before build**), and
-`kn/ui/tests/admin/profiles.spec.ts`.
+`acceptance/ui/tests/admin/profiles.spec.ts`.
 
 ### Terms
 
@@ -495,51 +495,51 @@ Product calls for Craig, each with a recommendation. The design calls are made a
 
 ## 6. Test map
 
-Kelta Next suite `kn/authz/` is new (kn-acceptance; README there). Its cases skip with "runs
+Kelta Next suite `acceptance/authz/` is new (kn-dev; README there). Its cases skip with "runs
 when p2/04 lands" until the stack has the slice (→ kn/authz README: `KN_PHASE` 2, and `KN_SLICES`
 unset or listing `p2/04`). Every case, the kn/ui cases and the `@contract` case included, takes
 `forSlice('p2/04')` (tag `@p2-04`, kelta-io/kn-acceptance#49): defined at every phase, counted in
 the Phase 1 gate list and out of its gate by rule, with no exclusion (spec p1/12 §9 →
-Later-phase cases by rule). The Phase 1 wizard cases (`kn/ui/tests/admin/collection-wizard.spec.ts`) pass through
+Later-phase cases by rule). The Phase 1 wizard cases (`acceptance/ui/tests/admin/collection-wizard.spec.ts`) pass through
 the Authorization step when it is shown (`CollectionWizardPage.nextToReview`). The `@contract`
 case passed on today's Kelta (reference stack `main-73425a2`, 2026-11-02; **compat dropped (Craig 2026-11-02): revisit before build**).
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `kn/authz/tests/profiles.spec.ts › a profile admin creates, renames and deletes a custom profile`; `› profile names are unique in a tenant` | Kelta Next suite |
-| R2 | `kn/authz/tests/profiles.spec.ts › the seven built-in profiles hold their core grants` | Kelta Next suite |
-| R3 | `kn/authz/tests/system-grants.spec.ts › a custom profile is granted and revoked a permission`; `› a permission is granted once per profile`; `› a grant's profile and permission are immutable` | Kelta Next suite |
-| R4 | `kn/authz/tests/object-grants.spec.ts › a profile is granted access to a collection`; `› one object grant per profile and collection` | Kelta Next suite |
-| R5 | `kn/authz/tests/field-grants.spec.ts › a profile hides one field and makes another read-only`; `› one field grant per profile and field` | Kelta Next suite |
-| R6 | `kn/authz/tests/profiles.spec.ts › deleting a profile deletes its grants` | Kelta Next suite |
-| R7 | `kn/authz/tests/profiles.spec.ts › a profile its users hold cannot be deleted` | Kelta Next suite |
-| R8 | `kn/authz/tests/profiles.spec.ts › a caller without MANAGE_USERS or MODIFY_ALL_DATA cannot write profiles`; `kn/authz/tests/me-permissions.spec.ts › an object grant on a system collection adds to its permission lists` | Kelta Next suite |
-| R9 | `kn/authz/tests/me-permissions.spec.ts › objectPermissions lists every collection with the profile's access`; `› VIEW_ALL_DATA reads and MODIFY_ALL_DATA writes every data collection`; `› a new collection is closed to a custom profile until it is granted`; the access model's unit tests (`core_authz::access` tests: every step, in order) | Kelta Next suite; kn-core unit |
-| R10 | `kn/authz/tests/me-permissions.spec.ts › fieldPermissions lists the restricted fields of readable collections`; enforcement: slice 24's `kn/authz/` cases | Kelta Next suite |
-| R11 | `api/tests/endpoints/apps-me.spec.ts › /api/me grants › a member's object and field grants are in /api/me` `@contract`; `kn/authz/tests/me-permissions.spec.ts › a grant change reaches /api/me` | `@contract` (both stacks); Kelta Next suite |
-| R12 | `kn/authz/tests/me-permissions.spec.ts › systemPermissions lists every grantable permission`; spec p1/06's `@contract` cases `› a member's permissions are its profile's`, `› a platform admin holds MANAGE_TENANTS` (unchanged) | Kelta Next suite; `@contract` |
-| R13 | `kn/authz/tests/profiles.spec.ts › a built-in profile cannot be renamed, edited or deleted`; `kn/authz/tests/system-grants.spec.ts › a built-in profile's system grants are fixed`; `kn/ui/tests/admin/profiles.spec.ts › a built-in profile is read-only except its object and field permissions` | Kelta Next suite |
-| R14 | `kn/authz/tests/object-grants.spec.ts › a built-in profile takes object grants` | Kelta Next suite |
-| R15 | `kn/ui/tests/admin/profiles.spec.ts › the collection wizard grants the chosen profiles access`; kn-shell `src/core/wizard/steps.test.tsx` (the step's grants from its rows) | Kelta Next suite; kn-shell unit |
-| R16 | `kn/ui/tests/admin/profiles.spec.ts › an admin creates a profile and grants it a system permission`; `› an admin sets a profile's object permissions`; `› an admin hides a field for a profile`; kn-shell editor tests (Save writes only the changed rows, in order, and stops at the first error) | Kelta Next suite; kn-shell unit |
-| R17 | `kn/authz/tests/permission-catalog.spec.ts › the catalog lists core's permissions` | Kelta Next suite |
-| R18 | `kn/authz/tests/profiles.spec.ts › every caller reads profiles` | Kelta Next suite |
-| C1 | `kn/authz/tests/permission-catalog.spec.ts › the catalog lists core's permissions`; `› MANAGE_TENANTS is platform-only`; `› the catalog is read-only`; `› every caller reads the catalog`; kn-core `core_model::registry` tests (check 10 reads `permissions` records; a grant record naming an unknown or platform-only permission is refused) | Kelta Next suite; kn-core unit |
-| C2 | `kn/authz/tests/system-grants.spec.ts › a custom profile is granted and revoked a permission` (no `granted`); `kn/platform/provisioning.sh › profile grants are installed as held rows` (from p2/04: held rows only, no `granted` column, no `MANAGE_TENANTS` row; Phase 1's case keeps its name); kn-core migration test (the `granted = false` rows are gone) | Kelta Next suite; kn-core integration |
-| C3 | `kn/authz/tests/me-permissions.spec.ts › objectPermissions lists every collection with the profile's access`; `› a read-only collection is never writable`; `› fieldPermissions lists the restricted fields of readable collections` | Kelta Next suite |
-| C4 | `kn/authz/tests/me-permissions.spec.ts › systemPermissions lists every grantable permission` | Kelta Next suite |
-| C5 | `kn/authz/tests/profiles.spec.ts › a built-in profile cannot be renamed, edited or deleted`; `kn/authz/tests/system-grants.spec.ts › a built-in profile's system grants are fixed`; `kn/authz/tests/object-grants.spec.ts › a built-in profile takes object grants`; `kn/api/tests/system-collections.spec.ts › profile-system-permissions is read-only` (Phase 1 only from now) | Kelta Next suite |
-| C6 | `kn/ui/tests/admin/profiles.spec.ts › an admin copies a profile` | Kelta Next suite |
-| C7 | `kn/authz/tests/me-permissions.spec.ts › VIEW_ALL_DATA reads and MODIFY_ALL_DATA writes every data collection`; `› a system collection's access follows its permission lists`; `core_authz::access` unit tests (no permission name in the model: a catalog entry with other `dataActions` grants them) | Kelta Next suite; kn-core unit |
-| C8 | `kn/authz/tests/system-grants.spec.ts › grants are written by profile admins and read by data admins` | Kelta Next suite |
-| C9 | `kn/authz/tests/field-grants.spec.ts › a profile hides one field and makes another read-only` (no `collectionId`) | Kelta Next suite |
-| C10 | `kn/authz/tests/object-grants.spec.ts › object grants go with their collection`; `kn/authz/tests/field-grants.spec.ts › field grants go with their field` | Kelta Next suite |
-| C11 | `kn/authz/tests/field-grants.spec.ts › visibility is VISIBLE, READ_ONLY or HIDDEN` | Kelta Next suite |
-| C12 | `kn/authz/tests/me-permissions.spec.ts › a grant change reaches /api/me`; kn-core integration test (a grant write enqueues its `ConfigChanged` and a version) | Kelta Next suite; kn-core integration |
+| R1 | `acceptance/authz/tests/profiles.spec.ts › a profile admin creates, renames and deletes a custom profile`; `› profile names are unique in a tenant` | Kelta Next suite |
+| R2 | `acceptance/authz/tests/profiles.spec.ts › the seven built-in profiles hold their core grants` | Kelta Next suite |
+| R3 | `acceptance/authz/tests/system-grants.spec.ts › a custom profile is granted and revoked a permission`; `› a permission is granted once per profile`; `› a grant's profile and permission are immutable` | Kelta Next suite |
+| R4 | `acceptance/authz/tests/object-grants.spec.ts › a profile is granted access to a collection`; `› one object grant per profile and collection` | Kelta Next suite |
+| R5 | `acceptance/authz/tests/field-grants.spec.ts › a profile hides one field and makes another read-only`; `› one field grant per profile and field` | Kelta Next suite |
+| R6 | `acceptance/authz/tests/profiles.spec.ts › deleting a profile deletes its grants` | Kelta Next suite |
+| R7 | `acceptance/authz/tests/profiles.spec.ts › a profile its users hold cannot be deleted` | Kelta Next suite |
+| R8 | `acceptance/authz/tests/profiles.spec.ts › a caller without MANAGE_USERS or MODIFY_ALL_DATA cannot write profiles`; `acceptance/authz/tests/me-permissions.spec.ts › an object grant on a system collection adds to its permission lists` | Kelta Next suite |
+| R9 | `acceptance/authz/tests/me-permissions.spec.ts › objectPermissions lists every collection with the profile's access`; `› VIEW_ALL_DATA reads and MODIFY_ALL_DATA writes every data collection`; `› a new collection is closed to a custom profile until it is granted`; the access model's unit tests (`core_authz::access` tests: every step, in order) | Kelta Next suite; kn-core unit |
+| R10 | `acceptance/authz/tests/me-permissions.spec.ts › fieldPermissions lists the restricted fields of readable collections`; enforcement: slice 24's `acceptance/authz/` cases | Kelta Next suite |
+| R11 | `api/tests/endpoints/apps-me.spec.ts › /api/me grants › a member's object and field grants are in /api/me` `@contract`; `acceptance/authz/tests/me-permissions.spec.ts › a grant change reaches /api/me` | `@contract` (both stacks); Kelta Next suite |
+| R12 | `acceptance/authz/tests/me-permissions.spec.ts › systemPermissions lists every grantable permission`; spec p1/06's `@contract` cases `› a member's permissions are its profile's`, `› a platform admin holds MANAGE_TENANTS` (unchanged) | Kelta Next suite; `@contract` |
+| R13 | `acceptance/authz/tests/profiles.spec.ts › a built-in profile cannot be renamed, edited or deleted`; `acceptance/authz/tests/system-grants.spec.ts › a built-in profile's system grants are fixed`; `acceptance/ui/tests/admin/profiles.spec.ts › a built-in profile is read-only except its object and field permissions` | Kelta Next suite |
+| R14 | `acceptance/authz/tests/object-grants.spec.ts › a built-in profile takes object grants` | Kelta Next suite |
+| R15 | `acceptance/ui/tests/admin/profiles.spec.ts › the collection wizard grants the chosen profiles access`; kn-shell `src/core/wizard/steps.test.tsx` (the step's grants from its rows) | Kelta Next suite; kn-shell unit |
+| R16 | `acceptance/ui/tests/admin/profiles.spec.ts › an admin creates a profile and grants it a system permission`; `› an admin sets a profile's object permissions`; `› an admin hides a field for a profile`; kn-shell editor tests (Save writes only the changed rows, in order, and stops at the first error) | Kelta Next suite; kn-shell unit |
+| R17 | `acceptance/authz/tests/permission-catalog.spec.ts › the catalog lists core's permissions` | Kelta Next suite |
+| R18 | `acceptance/authz/tests/profiles.spec.ts › every caller reads profiles` | Kelta Next suite |
+| C1 | `acceptance/authz/tests/permission-catalog.spec.ts › the catalog lists core's permissions`; `› MANAGE_TENANTS is platform-only`; `› the catalog is read-only`; `› every caller reads the catalog`; kn-core `core_model::registry` tests (check 10 reads `permissions` records; a grant record naming an unknown or platform-only permission is refused) | Kelta Next suite; kn-core unit |
+| C2 | `acceptance/authz/tests/system-grants.spec.ts › a custom profile is granted and revoked a permission` (no `granted`); `acceptance/platform/provisioning.sh › profile grants are installed as held rows` (from p2/04: held rows only, no `granted` column, no `MANAGE_TENANTS` row; Phase 1's case keeps its name); kn-core migration test (the `granted = false` rows are gone) | Kelta Next suite; kn-core integration |
+| C3 | `acceptance/authz/tests/me-permissions.spec.ts › objectPermissions lists every collection with the profile's access`; `› a read-only collection is never writable`; `› fieldPermissions lists the restricted fields of readable collections` | Kelta Next suite |
+| C4 | `acceptance/authz/tests/me-permissions.spec.ts › systemPermissions lists every grantable permission` | Kelta Next suite |
+| C5 | `acceptance/authz/tests/profiles.spec.ts › a built-in profile cannot be renamed, edited or deleted`; `acceptance/authz/tests/system-grants.spec.ts › a built-in profile's system grants are fixed`; `acceptance/authz/tests/object-grants.spec.ts › a built-in profile takes object grants`; `acceptance/api/tests/system-collections.spec.ts › profile-system-permissions is read-only` (Phase 1 only from now) | Kelta Next suite |
+| C6 | `acceptance/ui/tests/admin/profiles.spec.ts › an admin copies a profile` | Kelta Next suite |
+| C7 | `acceptance/authz/tests/me-permissions.spec.ts › VIEW_ALL_DATA reads and MODIFY_ALL_DATA writes every data collection`; `› a system collection's access follows its permission lists`; `core_authz::access` unit tests (no permission name in the model: a catalog entry with other `dataActions` grants them) | Kelta Next suite; kn-core unit |
+| C8 | `acceptance/authz/tests/system-grants.spec.ts › grants are written by profile admins and read by data admins` | Kelta Next suite |
+| C9 | `acceptance/authz/tests/field-grants.spec.ts › a profile hides one field and makes another read-only` (no `collectionId`) | Kelta Next suite |
+| C10 | `acceptance/authz/tests/object-grants.spec.ts › object grants go with their collection`; `acceptance/authz/tests/field-grants.spec.ts › field grants go with their field` | Kelta Next suite |
+| C11 | `acceptance/authz/tests/field-grants.spec.ts › visibility is VISIBLE, READ_ONLY or HIDDEN` | Kelta Next suite |
+| C12 | `acceptance/authz/tests/me-permissions.spec.ts › a grant change reaches /api/me`; kn-core integration test (a grant write enqueues its `ConfigChanged` and a version) | Kelta Next suite; kn-core integration |
 | C13 | kn-core unit tests (each type's natural key renders as in the Grants table); kn-protocol `npm run check` (each schema's `examples`); the round trip with slice 31 | kn-core unit; kn-protocol |
-| C14 | `kn/authz/tests/system-grants.spec.ts › a grant names a catalog permission`; `› MANAGE_TENANTS is never granted to a profile` | Kelta Next suite |
-| C15 | `kn/authz/tests/profiles.spec.ts › isSystem is set only by packages` | Kelta Next suite |
-| C16 | slice 14's `kn/authz/` cases and its property test (Cedar equals the access model) | slice 14 |
+| C14 | `acceptance/authz/tests/system-grants.spec.ts › a grant names a catalog permission`; `› MANAGE_TENANTS is never granted to a profile` | Kelta Next suite |
+| C15 | `acceptance/authz/tests/profiles.spec.ts › isSystem is set only by packages` | Kelta Next suite |
+| C16 | slice 14's `acceptance/authz/` cases and its property test (Cedar equals the access model) | slice 14 |
 
 ## 7. Contracts touched
 
@@ -571,6 +571,6 @@ code.
 - kn-dev, with this spec: `specs/p2/README.md` row 04 (`Spec` column); the inventory rows'
   notes. At build: this status line; the rows' `status` with slice 14, since they turn green when
   the grants are enforced; a line in spec p1/06 C17 and C25 and spec p1/08 Q9 pointing here.
-- kn-acceptance: `kn/authz/README.md` (new), `README.md` (the suite), `kn/api/README.md` (the
-  Phase 1 case now Phase 1 only), `api/README.md` (the new `@contract` case), `kn/ui/README.md`
+- kn-dev: `acceptance/authz/README.md` (new), `README.md` (the suite), `acceptance/api/README.md` (the
+  Phase 1 case now Phase 1 only), `api/README.md` (the new `@contract` case), `acceptance/ui/README.md`
   (the new file). Done with the tests.

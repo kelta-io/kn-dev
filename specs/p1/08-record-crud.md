@@ -66,7 +66,7 @@ It delivers, in kn-core:
 - (review 2026-11-01, finding 28) **No system-collection cache.** Every read is answered from the
   database in the request's transaction (Q13).
 - **Two golden suites**: kn's own router goldens (`insta`, in kn-core) and a black-box replay
-  of today's CRUD goldens on Kelta Next (kn-acceptance `kn/api/`, Q16).
+  of today's CRUD goldens on Kelta Next (`acceptance/api/`, Q16).
 
 And in kn-protocol the record API, the error envelope, the package schema's two permission
 attributes and the API prefix list (§7); in kn-sdk-rust the `kn-db` amendments of X10; in
@@ -676,7 +676,7 @@ amended text.
     (`:287-689`, `:880`), replayed in process against a seeded tenant and recorded with
     `insta` (ids, timestamps, request ids normalized). This is kn's own golden set; a
     snapshot change needs review like any other.
-  - kn-acceptance `kn/api/router-golden.spec.ts` (draft here): the 40 user-collection CRUD
+  - `acceptance/api/router-golden.spec.ts` (draft here): the 40 user-collection CRUD
     goldens replayed black-box on Kelta Next, compared with today's golden bodies after the
     edits this spec makes (C4, C7, C14, C24, C25) and the live engine's messages where the
     golden ran on fakes (R16, R18, R26, spec 03's validator messages), each edit named in the
@@ -822,13 +822,13 @@ files are Kelta Next suites. Internal tests are kn-core unit (`#[test]`) or inte
 | R1 | `record-crud.spec.ts › create, read, update and delete a record` | `kn-acceptance` `api/` `@contract` |
 | R1 | `core_api::routes::tests::route_table_snapshot` (spec 01's snapshot, with the record routes) | kn-core unit |
 | R2 | `record-crud.spec.ts › an unknown collection is 404 on every record route` | `kn-acceptance` `api/` `@contract` |
-| R2 | `records.spec.ts › an inactive collection is 404` | `kn-acceptance` `kn/api/` |
-| R3 | `records.spec.ts › an unserved path is 404 and a wrong method 405` | `kn-acceptance` `kn/api/` |
-| R3 | `router-golden.spec.ts › routing_five_segments`, `› routing_post_on_record_path` | `kn-acceptance` `kn/api/` |
+| R2 | `records.spec.ts › an inactive collection is 404` | `acceptance/api/` |
+| R3 | `records.spec.ts › an unserved path is 404 and a wrong method 405` | `acceptance/api/` |
+| R3 | `router-golden.spec.ts › routing_five_segments`, `› routing_post_on_record_path` | `acceptance/api/` |
 | R4 | `record-crud.spec.ts › PUT is a partial update` | `kn-acceptance` `api/` `@contract` |
 | R5 | `record-crud.spec.ts › get by id answers the record with an ETag`, `› a missing id is 404` | `kn-acceptance` `api/` `@contract` |
-| R5 | `records.spec.ts › another tenant's record is 404` (needs tenant B) | `kn-acceptance` `kn/api/` |
-| R6 | `records.spec.ts › get by display field`; `router-golden.spec.ts › get_by_display_field`, `› get_not_found_display_lookup` | `kn-acceptance` `kn/api/` |
+| R5 | `records.spec.ts › another tenant's record is 404` (needs tenant B) | `acceptance/api/` |
+| R6 | `records.spec.ts › get by display field`; `router-golden.spec.ts › get_by_display_field`, `› get_not_found_display_lookup` | `acceptance/api/` |
 | R6 | `core_query::get::tests::display_field_only_when_unique_and_required` | kn-core unit |
 | R7 | `record-crud.spec.ts › a record serves every field, references twice` | `kn-acceptance` `api/` `@contract` |
 | R7 | `core_api::jsonapi::tests::resource_shape` (`insta`) | kn-core unit |
@@ -846,7 +846,7 @@ files are Kelta Next suites. Internal tests are kn-core unit (`#[test]`) or inte
 | R14 | the R13 cases, plus `list-query.spec.ts › neq never matches null`, `› isnull true and false`; (finding 6) `› isnull takes 0 and booleans in any case` | `kn-acceptance` `api/` `@contract` |
 | R14 | `core_query::sql::tests::operator_sql` (`insta` of the sea-query output per operator and storage type) | kn-core unit |
 | R14a | (finding 2) `core_query::grammar::tests::operator_type_matrix` (every cell of the matrix) | kn-core unit |
-| R14a | (finding 2) `list-query.spec.ts › an operator that does not fit the type is 400` (a text operator on a number, an ordering operator on a boolean and on `id`) | `kn-acceptance` `kn/api/` |
+| R14a | (finding 2) `list-query.spec.ts › an operator that does not fit the type is 400` (a text operator on a number, an ordering operator on a boolean and on `id`) | `acceptance/api/` |
 | R15 | `list-query.spec.ts › in takes commas and repeats`, `› in over the cap is 400` | `kn-acceptance` `api/` `@contract` |
 | R15 | `core_query::grammar::tests::in_values_trimmed_deduplicated`, `::eq_keeps_commas`, `::last_value_wins` | kn-core unit |
 | R16 | `list-query.spec.ts › filter on an unknown field is 400`, `› unknown operator is 400` | `kn-acceptance` `api/` `@contract` |
@@ -856,86 +856,86 @@ files are Kelta Next suites. Internal tests are kn-core unit (`#[test]`) or inte
 | R18 | `list-query.spec.ts › sparse fieldsets` | `kn-acceptance` `api/` `@contract` |
 | R19 | `record-crud.spec.ts › create answers 201 with the stored record`; (finding 30) `› data.type is not checked` | `kn-acceptance` `api/` `@contract` |
 | R20 | `record-crud.spec.ts › relationships set and clear a reference`; (finding 8) `› create with a null relationship stores null` | `kn-acceptance` `api/` `@contract` |
-| R20 | `records.spec.ts › a flat body is the attributes`; (finding 29) `› a body that is not an object is 400` | `kn-acceptance` `kn/api/` |
+| R20 | `records.spec.ts › a flat body is the attributes`; (finding 29) `› a body that is not an object is 400` | `acceptance/api/` |
 | R20 | `core_api::body::tests::forms_and_precedence`; (finding 29) `::non_object_body_is_400`, `::top_level_data_object_is_a_document` | kn-core unit |
 | R21 | `record-crud.spec.ts › PATCH changes only what it sends`, `› PATCH of a missing id is 404` | `kn-acceptance` `api/` `@contract` |
-| R21, Q20 | `records.spec.ts › audit fields come from the credential` (body audit values are ignored) | `kn-acceptance` `kn/api/` |
+| R21, Q20 | `records.spec.ts › audit fields come from the credential` (body audit values are ignored) | `acceptance/api/` |
 | R22 | `record-crud.spec.ts › DELETE is 204 and the record is gone`, `› DELETE of a missing id is 404` | `kn-acceptance` `api/` `@contract` |
-| R23 | `records.spec.ts › audit fields come from the credential` | `kn-acceptance` `kn/api/` |
+| R23 | `records.spec.ts › audit fields come from the credential` | `acceptance/api/` |
 | R24 | `record-crud.spec.ts › a validation error points at the field` | `kn-acceptance` `api/` `@contract` |
 | R24 | spec 03's `validation.spec.ts` (R8–R17 there) | `kn-acceptance` `api/` `@contract` |
-| R25 | spec 03's `system-collections.spec.ts › read-only collections refuse every write` | `kn-acceptance` `kn/api/` |
+| R25 | spec 03's `system-collections.spec.ts › read-only collections refuse every write` | `acceptance/api/` |
 | R26 | `record-crud.spec.ts › a duplicate unique value is refused` (400 `unique`) | `kn-acceptance` `api/` `@contract` |
 | R26 | `core_query::it::unique_race_answers_409_with_pointer` (two transactions, the validator passed in both) | kn-core integration |
 | R27 | `core_query::it::restricting_reference_answers_referenced_record` | kn-core integration |
-| R28 | spec 05's `record-events.spec.ts` (R1–R8 there); `core_query::it::every_write_path_emits_once` (spec 05 C5) | `kn-acceptance` `kn/platform/`; kn-core integration |
+| R28 | spec 05's `record-events.spec.ts` (R1–R8 there); `core_query::it::every_write_path_emits_once` (spec 05 C5) | `acceptance/platform/`; kn-core integration |
 | R29 | `record-crud.spec.ts › get by id answers the record with an ETag` | `kn-acceptance` `api/` `@contract` |
 | R29 | `core_api::etag::tests::is_base64url_of_served_updated_at` | kn-core unit |
 | R30 | `record-crud.spec.ts › If-Match: current passes, stale is 409, star and blank skip`, `› If-Match on a missing record is 404`, `› DELETE with a stale If-Match keeps the record`; (finding 21) `› stale If-Match with an invalid body is 409` | `kn-acceptance` `api/` `@contract` |
 | R31 | `record-crud.spec.ts › every error has the envelope` | `kn-acceptance` `api/` `@contract` |
 | R31, R32 | `core_api::error::tests::envelope_per_code` (`insta` of every row of §1's table) | kn-core unit |
 | R33 | `record-crud.spec.ts › malformed JSON is 400`, `› a non-JSON content type is 415` | `kn-acceptance` `api/` `@contract` |
-| R33 | (finding 29) `records.spec.ts › a write without Content-Type is 415` | `kn-acceptance` `kn/api/` |
+| R33 | (finding 29) `records.spec.ts › a write without Content-Type is 415` | `acceptance/api/` |
 | R34 | `core_api::error::tests::internal_error_hides_cause` | kn-core unit |
 | R35 | (finding 8) `record-crud.spec.ts › answers are a JSON media type` (200, 201 and error answers) | `kn-acceptance` `api/` `@contract` |
-| R35 | `records.spec.ts › the answer's media type follows Accept` | `kn-acceptance` `kn/api/` |
-| R36 | `records.spec.ts › another tenant's record is 404` (needs tenant B); spec 03's `system-collections.spec.ts › another tenant's system record is 404` | `kn-acceptance` `kn/api/` |
+| R35 | `records.spec.ts › the answer's media type follows Accept` | `acceptance/api/` |
+| R36 | `records.spec.ts › another tenant's record is 404` (needs tenant B); spec 03's `system-collections.spec.ts › another tenant's system record is 404` | `acceptance/api/` |
 | R36 | `core_query::it::every_statement_has_the_tenant_predicate` (`predicate_only_tx`, spec 02 R9) | kn-core integration |
-| R37 | spec 03's `config-broadcast.sh › a system record changed on pod A is fresh on pod B`, `› read-after-write on the writing pod` | `kn-acceptance` `kn/platform/` (two replicas) |
+| R37 | spec 03's `config-broadcast.sh › a system record changed on pod A is fresh on pod B`, `› read-after-write on the writing pod` | `acceptance/platform/` (two replicas) |
 | R38 | (finding 28) none in Phase 1: there is no cache, so the rule holds by construction | — |
-| Request contract, step 2 | (findings 15 and 30) `records.spec.ts › a bad credential is 401`, `› an unknown slug is TENANT_NOT_FOUND` | `kn-acceptance` `kn/api/` |
+| Request contract, step 2 | (findings 15 and 30) `records.spec.ts › a bad credential is 401`, `› an unknown slug is TENANT_NOT_FOUND` | `acceptance/api/` |
 | Request contract, step 2 | (findings 15 and 30) `core_api::identity::tests::expired_assertion_is_401_on_record_routes` (an expired assertion cannot be sent through the edge, which strips it, so this is kn-core's test), `::slug_is_stripped_before_routing`, `::meta_path_has_no_slug`; spec 06's `core_api::identity::tests::tid_other_than_the_url_tenant_is_401` | kn-core integration |
 | Request contract, step 4 | (finding 15) `core_api::identity::tests::inactive_user_is_401_on_record_routes`; (finding 20) `core_api::it::request_deadline_is_503_query_timeout` (a slow hook past `api.request-timeout-seconds`; nothing committed) | kn-core integration |
 | Request contract, steps 6–8 | (findings 25 and 30) `core_api::records::tests::read_only_before_access`, `::access_before_content_type`, `::read_only_before_content_type` | kn-core unit |
 | Request contract, step 10 | (finding 21) `core_query::it::if_match_before_validation` (`404`, then `409`, then `400`) | kn-core integration |
 | Routing contract | (finding 23) `core_api::routes::tests::static_prefixes_serve_record_subroutes` | kn-core unit |
 | Routing contract | (finding 22) `core_api::routes::tests::reserved_names_are_the_union` (static segments, kn-protocol's prefixes, registry prefixes); `core_query::it::migrate_reports_a_colliding_collection`, `::serve_is_not_ready_with_a_colliding_collection` | kn-core unit; kn-core integration |
-| C1 | `record-crud.spec.ts › an unknown collection is 404 on every record route` (status and code); `records.spec.ts › an unknown collection is kn-core's 404` (detail, title, meta) | `kn-acceptance` `api/` `@contract`; `kn/api/` |
-| C2 | `records.spec.ts › a sub-resource path is 404 in Phase 1` | `kn-acceptance` `kn/api/` |
-| C3 | `records.spec.ts › an unserved path is 404 and a wrong method 405`; (finding 24) `› GET on a write-only static path is 405` | `kn-acceptance` `kn/api/` |
-| C4 | `records.spec.ts › the request id is in the header and the error` | `kn-acceptance` `kn/api/` |
+| C1 | `record-crud.spec.ts › an unknown collection is 404 on every record route` (status and code); `records.spec.ts › an unknown collection is kn-core's 404` (detail, title, meta) | `kn-acceptance` `api/` `@contract`; `acceptance/api/` |
+| C2 | `records.spec.ts › a sub-resource path is 404 in Phase 1` | `acceptance/api/` |
+| C3 | `records.spec.ts › an unserved path is 404 and a wrong method 405`; (finding 24) `› GET on a write-only static path is 405` | `acceptance/api/` |
+| C4 | `records.spec.ts › the request id is in the header and the error` | `acceptance/api/` |
 | C4 | `core_api::request_id::tests::accepts_valid_header_else_uuid_v7`; `core_outbox::tests::correlation_id_is_request_id` (spec 05) | kn-core unit |
 | C5 | `core_query::it::if_match_is_atomic` (two transactions with the same `ETag`: one commits, the other answers `409`) | kn-core integration |
 | C6 | `core_query::it::updated_at_strictly_increases` (frozen clock) | kn-core integration |
-| C7 | `records.spec.ts › write answers carry the new ETag`; (finding 30) `› _revert answers the new ETag` | `kn-acceptance` `kn/api/` |
-| C8 | (finding 28) `records.spec.ts › _revert answers the new ETag` (a system record's `GET` carries its `ETag`) | `kn-acceptance` `kn/api/` |
-| C9 | `list-query.spec.ts › ties keep a stable order across pages` | `kn-acceptance` `kn/api/` |
-| C10 | `list-query.spec.ts › text operators match % and _ literally` | `kn-acceptance` `kn/api/` |
+| C7 | `records.spec.ts › write answers carry the new ETag`; (finding 30) `› _revert answers the new ETag` | `acceptance/api/` |
+| C8 | (finding 28) `records.spec.ts › _revert answers the new ETag` (a system record's `GET` carries its `ETag`) | `acceptance/api/` |
+| C9 | `list-query.spec.ts › ties keep a stable order across pages` | `acceptance/api/` |
+| C10 | `list-query.spec.ts › text operators match % and _ literally` | `acceptance/api/` |
 | C11 | `core_query::sql::tests::case_folding_in_database` | kn-core unit |
-| C12 | `list-query.spec.ts › a filter value of the wrong type is 400 without database detail` | `kn-acceptance` `kn/api/` |
-| C13 | (finding 6) `list-query.spec.ts › isnull takes true, false, 1 and 0 only` | `kn-acceptance` `kn/api/` |
-| C14 | `list-query.spec.ts › parameter errors name the parameter` | `kn-acceptance` `kn/api/` |
+| C12 | `list-query.spec.ts › a filter value of the wrong type is 400 without database detail` | `acceptance/api/` |
+| C13 | (finding 6) `list-query.spec.ts › isnull takes true, false, 1 and 0 only` | `acceptance/api/` |
+| C14 | `list-query.spec.ts › parameter errors name the parameter` | `acceptance/api/` |
 | C15 | `core_query::grammar::tests::server_only_is_unknown` (no Phase 1 user field is server-only); (finding 7) `::server_only_in_sparse_fieldset_is_400` | kn-core unit |
-| C16 | `list-query.spec.ts › get by id applies sparse fieldsets like the list`, `› a bracket for another type is ignored` | `kn-acceptance` `kn/api/` |
-| C17 | `list-query.spec.ts › links keep repeated parameters` | `kn-acceptance` `kn/api/` |
+| C16 | `list-query.spec.ts › get by id applies sparse fieldsets like the list`, `› a bracket for another type is ignored` | `acceptance/api/` |
+| C17 | `list-query.spec.ts › links keep repeated parameters` | `acceptance/api/` |
 | C18 | `core_query::pagination::tests::clamps_from_settings` (default above `max-http` is clamped; `max-internal` for internal callers) | kn-core unit |
 | C19 | `core_query::sql::tests::selects_only_served_columns`; (finding 12) `::writes_return_served_columns_only` | kn-core unit |
 | C19 | (finding 12) `core_query::it::server_only_never_in_event_or_history` (a test system collection with a server-only field: create, update, delete and a cascade) | kn-core integration |
 | C19a | (finding 18) `core_query::sql::tests::request_text_never_in_sql_string` (property test: no rendered SQL string contains a request-supplied byte sequence); the clippy `disallowed-methods` entry for `Expr::cust*` | kn-core unit; CI lint |
 | C20 | (finding 28) none in Phase 1: there is no cache | — |
-| C21 | `records.spec.ts › a new collection and field are served at once` (shows the rule only with two or more replicas) | `kn-acceptance` `kn/api/` |
+| C21 | `records.spec.ts › a new collection and field are served at once` (shows the rule only with two or more replicas) | `acceptance/api/` |
 | C21 | `core_query::it::stale_definition_retries_once` (write and read), `::registry_miss_reads_database`; (finding 14) `::stale_definition_second_mismatch_is_503`, `::dropped_table_is_404`, `::retry_reruns_access_with_the_same_request_id`, `::retry_metrics_count_attempts_and_retries` | kn-core integration |
-| C22 | `cascade-events.spec.ts › a parent delete publishes one event per cascaded child`, `› a cleared lookup publishes record.updated`; (finding 10) `› a lookup to a cascaded child is cleared with an event` | `kn-acceptance` `kn/platform/` (NATS) |
+| C22 | `cascade-events.spec.ts › a parent delete publishes one event per cascaded child`, `› a cleared lookup publishes record.updated`; (finding 10) `› a lookup to a cascaded child is cleared with an event` | `acceptance/platform/` (NATS) |
 | C22 | `core_query::it::cascade_collects_recursively_once`, `::lookup_clear_stamps_audit`; (finding 10) `::cascade_limit_is_409` (nothing deleted, `meta.counts`), `::cascade_locks_in_order`, `::cascade_clears_lookups_to_children`, `::cascade_member_referrer_gets_only_deleted`, `::cascade_config_child_emits_config_changed`; (finding 11) `::cascade_deleted_payload_follows_spec_05_r7` | kn-core integration |
 | C22 | (finding 10) `core_query::catalog::it::every_cascading_fk_has_a_field_row` (every tenant table: `ON DELETE CASCADE` or `SET NULL` only where a `MASTER_DETAIL` or `LOOKUP` field row declares it) | kn-core integration |
 | C23 | `core_query::it::db_error_mapping` (statement timeout, pool timeout, deadlock, `23503` on insert and on delete, `23505`; (finding 30) `40001` and `42501`); (finding 16) `::constraint_names_are_computed_not_parsed` (a name past 63 bytes), `::unmapped_constraint_is_500`; (finding 2) `::grammar_defect_sqlstates_are_500` | kn-core integration |
 | C23 | (finding 16) `core_api::error::tests::retry_after_from_setting` | kn-core unit |
-| C24 | `router-golden.spec.ts › create_valid`, `› create_null_relationship`, `› patch_relationships` (no echo; pending Q2) | `kn-acceptance` `kn/api/` |
-| C25 | `router-golden.spec.ts` (every user-collection golden, without those attributes) | `kn-acceptance` `kn/api/` |
+| C24 | `router-golden.spec.ts › create_valid`, `› create_null_relationship`, `› patch_relationships` (no echo; pending Q2) | `acceptance/api/` |
+| C25 | `router-golden.spec.ts` (every user-collection golden, without those attributes) | `acceptance/api/` |
 | C26 | `core_api::error::tests::every_code_has_wording` | kn-core unit |
-| C27 | spec 04's `settings` drafts (403 before validation); `core_api::records::tests::access_before_parse` | `kn-acceptance` `kn/api/`; kn-core unit |
+| C27 | spec 04's `settings` drafts (403 before validation); `core_api::records::tests::access_before_parse` | `acceptance/api/`; kn-core unit |
 | C28 | `core_query::pipeline::tests::trusted_skips_read_only_and_system_maintained`; (finding 13) `::trusted_on_platform_tx_creates_only`; (finding 25) `::trusted_stamps_null_with_system_source` | kn-core unit |
 | C28 | (finding 13) trybuild `kn_db::ui::create_scope_cannot_update_or_delete` (X10) | kn-sdk-rust compile-fail |
-| C29 | `list-query.spec.ts › a filter value of the wrong type is 400 without database detail` | `kn-acceptance` `kn/api/` |
+| C29 | `list-query.spec.ts › a filter value of the wrong type is 400 without database detail` | `acceptance/api/` |
 | C30 | (finding 17) `core_query::it::page_and_count_in_one_snapshot` (a concurrent insert between the two statements does not change the count); `kn_db::it::read_snapshot_is_repeatable_and_read_only` (X10) | kn-core integration; kn-sdk-rust integration |
-| C31 | `records.spec.ts › the answer's media type follows Accept` | `kn-acceptance` `kn/api/` |
+| C31 | `records.spec.ts › the answer's media type follows Accept` | `acceptance/api/` |
 | C32 | `core_api::jsonapi::tests::time_format_rfc3339_utc` | kn-core unit |
-| C33 | (finding 3) `list-query.spec.ts › include is 400 in Phase 1` | `kn-acceptance` `kn/api/` |
+| C33 | (finding 3) `list-query.spec.ts › include is 400 in Phase 1` | `acceptance/api/` |
 | C33, Q1 | (finding 3) `include.spec.ts › list include by field name`, `› list include has-many`, `› get include by field name`, `› get include has-many` (on Kelta Next from `KN_PHASE` 2) | `kn-acceptance` `api/` `@contract` |
-| C34, Q9 | (finding 9) `records.spec.ts › a member cannot write setup collections` (`403` on `POST /api/collections`, `POST /api/fields` and `POST /api/collections/_define`; needs `MEMBER_TOKEN`), `› an anonymous caller is 401 on a user collection` | `kn-acceptance` `kn/api/` |
+| C34, Q9 | (finding 9) `records.spec.ts › a member cannot write setup collections` (`403` on `POST /api/collections`, `POST /api/fields` and `POST /api/collections/_define`; needs `MEMBER_TOKEN`), `› an anonymous caller is 401 on a user collection` | `acceptance/api/` |
 | C34, Q9 | (finding 9) `core_api::access::tests::anonymous_is_401_unless_a_hook_admits`, `::permission_hook_reads_the_definition`, `::any_listed_permission_admits`, `::trusted_actors_skip_the_access_stage`, `::detail_is_todays_gateway_text`; `core_metadata::package::tests::unknown_permission_name_is_refused`; `core_model::kernel::tests::seeds_match_q9` | kn-core unit |
 | Q8 | (finding 25) `core_query::pipeline::tests::body_permission_stage_runs_after_if_match_and_before_stage_2`; spec 05's trybuild `kn_outbox::ui::receipt_needs_commit` | kn-core unit; kn-sdk-rust compile-fail |
-| Q16 | kn-core `tests/router_golden.rs` (`insta`); `kn-acceptance` `kn/api/router-golden.spec.ts` (40 goldens) | kn-core integration; `kn-acceptance` `kn/api/` |
+| Q16 | kn-core `tests/router_golden.rs` (`insta`); `acceptance/api/router-golden.spec.ts` (40 goldens) | kn-core integration; `acceptance/api/` |
 | X10 | (finding 27) `kn_db` tests of each `DbError` variant (one per SQLSTATE) | kn-sdk-rust integration |
 
 ## 7. Contracts touched
@@ -982,7 +982,7 @@ owns.
 
 kn-acceptance (Q1): `api/tests/records/record-crud.spec.ts`, `list-query.spec.ts` and (review
 2026-11-01, finding 3) `include.spec.ts` with the `@contract` tag; the tag removed from the 35
-router-golden replays; `kn/api/` gains this slice's Kelta Next files. It waits for PR #3 to
+router-golden replays; `acceptance/api/` gains this slice's Kelta Next files. It waits for PR #3 to
 merge (finding 26).
 
 kn-dev (review 2026-11-01, finding 4): `compose/postgres/10-kelta-next.sh` creates the database
@@ -1159,7 +1159,7 @@ Not built, and why:
   `db_error_mapping` as an integration test (a unit test covers the mapping:
   `core_query::constraint::tests::kinds`), `page_and_count_in_one_snapshot` (kn-sdk-rust's
   `read_snapshot_is_repeatable_and_read_only` covers the snapshot).
-- **The Kelta Next suites** (kn-acceptance `kn/api/records.spec.ts`, `list-query.spec.ts`,
+- **The Kelta Next suites** (`acceptance/api/records.spec.ts`, `list-query.spec.ts`,
   `router-golden.spec.ts`, #15) run once slices 09a and 10 give the stack an edge and an
   identity provider. The `@contract` cases passed on today's Kelta in kn-acceptance #15.
 - **The CNPG database resource with `C`/`C`** (X10.3): no Kelta Next database is deployed yet.

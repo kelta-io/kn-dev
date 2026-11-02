@@ -1,7 +1,8 @@
 # ops — Acceptance suites in kn-dev; no compatibility with today's Kelta
 
-> **Status:** ⚪ Draft (Craig's decision of 2026-11-02, "drop java compat completely"; this spec
-> records how it is carried out). Craig reviews it; every design call is in §5.
+> **Status:** 🟡 Cut over (2026-11-02): the suites run from kn-dev `acceptance/`; kn-acceptance is
+> archived after Craig's OK (§7 step 8). Craig's decision of 2026-11-02, "drop java compat
+> completely"; this spec records how it is carried out. Craig reviews it; every design call is in §5.
 > **Repos:** kn-dev (this spec, `acceptance/`, the gate and inventory tooling, the docs);
 > kn-acceptance (archived at the end, §7 step 8).
 > **Reference:** no behavior is ported. The suites move from `kelta-io/kn-acceptance` at the
@@ -166,16 +167,39 @@ docs; each repo updates its mentions in its next docs PR.
 
 ## 8. Cutover record
 
-Filled in by step 5 and step 6.
+- Cutover commit: kn-acceptance `main` at `fad5533c41dd3137b9aeffc349b56e112ae79c2e`
+  (2026-11-02, after #48 and #49; the contract-parallel PR closed unmerged).
+- kn-acceptance PRs open at the cutover: #8 (`identity/` `@contract` cases on a Keycloak contract
+  stack): obsolete with compatibility, not ported; to be closed. Opened after the cutover: #50
+  (the JSON:API 1.1 conformance suite, spec p2/40), to be ported into `acceptance/api/`.
+- The 144 `@contract` cases at the cutover: 89 ported, 47 dropped (a Kelta Next case of the same
+  job exists), 8 later (not ported; their rows carry `planned: slice …`).
 
-- Cutover commit: kn-acceptance `main` at `<sha>`.
-- kn-acceptance PRs open at the cutover: <list, each ported or closed>.
-
-| `@contract` case | Decision (§4) | Where now |
+| `@contract` source (kn-acceptance) | Decision (§4) | Where now |
 |---|---|---|
-| … | … | … |
+| `api/tests/endpoints/apps-me.spec.ts` | 6 port, 1 drop | `acceptance/api/tests/me.spec.ts` |
+| `api/tests/errors/validation.spec.ts` | 13 port, 4 drop | `acceptance/api/tests/validation.spec.ts` |
+| `api/tests/records/record-crud.spec.ts` | 13 port, 11 drop | `acceptance/api/tests/record-crud.spec.ts` |
+| `api/tests/user-collection-storage.spec.ts` | 1 port, the rest drop | `acceptance/api/tests/record-crud.spec.ts` |
+| `api/tests/records/list-query.spec.ts` | 20 port, 4 drop | `acceptance/api/tests/list-query.spec.ts` |
+| `api/tests/records/include.spec.ts` | 4 port (`forSlice('p2/03')`) | `acceptance/api/tests/include.spec.ts` |
+| `api/tests/extended-field-types.spec.ts` | 10 port (`forSlice('p2/05')`), 1 drop | `acceptance/api/tests/field-type-records.spec.ts` |
+| `platform/tests/tenant-isolation.spec.ts` | 1 port, 3 drop | `acceptance/api/tests/records.spec.ts` |
+| `api/tests/endpoints/oidc.spec.ts`, `identity/tests/sign-in.spec.ts` | port or drop per case | `acceptance/identity/tests/oidc.spec.ts` |
+| `api/tests/endpoints/oidc-sessions.spec.ts` | port or drop per case | `acceptance/identity/tests/refresh.spec.ts`, `sign-out.spec.ts`, `revocation.spec.ts` |
+| `platform/tests/presence.spec.ts` | 3 port (`forSlice('p2/02')`) | `acceptance/platform/tests/realtime.spec.ts` |
+| `api/tests/edge/jwt.spec.ts`, `edge/tenant-resolution.spec.ts`, `edge/pat.spec.ts` | drop | `acceptance/edge/`, `acceptance/api/tests/pats.spec.ts` |
+| `identity/tests/portal.spec.ts` (4), `identity/tests/oidc-federation.spec.ts` (2) | later | rows `identity.headless-portal-auth`, `identity.oidc-federation`: `planned: slice p5` |
+| `api/tests/endpoints/config-webhooks.spec.ts` (1, SES) | later | `notify.ses-feedback`: `planned: slice p5` |
+| `api/tests/messaging/availability-event.spec.ts` (1) | later | `alerting.availability-matcher`: `planned: slice p6` |
 
-Gate cases per run after the switch: <all-in-one> / <split> (Phase 1 was 655 / 656).
+Identity: 18 ported into 10 Kelta Next tests (several former cases share one); api: 68;
+platform: 3. The api README's "Cases ported from the retired `@contract` suites" lists what each
+port left out.
+
+Gate cases per run after the switch: the gate list counts 608 (all-in-one) / 609 (split); Phase 1
+was 655 / 656 with the 110 `@contract` cases, of which the Phase 1 ones now count in the
+Kelta Next suites.
 
 ## 9. Test map
 

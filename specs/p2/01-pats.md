@@ -9,7 +9,7 @@
 > policy and the route tags (kn-protocol, vendored by kn-core). During Phase 2 their PRs merge with
 > squash auto-merge once green (rule 10's Phase 2 exception); each PR body names the paths it
 > touches. The shell's pages are not a rule-10 path. This spec gets the reviewer bot.
-> **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-shell; tests in kn-acceptance ·
+> **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-shell; tests in kn-dev `acceptance/` ·
 > **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 · **Implementer
 > session:** —
 > **Reference:** `kelta-io/kelta` at `73425a2510551e56ba6e19059e1d5059ba8e688b` — trust the code at
@@ -53,9 +53,9 @@ token acts as its owner at the edge, and the user can list and revoke it. It del
   working; spec p1/10's interim migration refusal is lifted (Migration).
 
 Gate suites moved (README → The gate): `api/tests/edge/pat.spec.ts` (5 `@contract` cases, one
-new here; **compat dropped (Craig 2026-11-02): revisit before build**) leaves the exclusions; the new Kelta Next cases are `kn/api/tests/pats.spec.ts`,
-`kn/edge/tests/pat.spec.ts`, `kn/ui/tests/end-user/api-tokens.spec.ts` and
-`kn/ui/tests/admin/user-api-tokens.spec.ts`. Staging's per-release check "a PAT call" (README →
+new here; **compat dropped (Craig 2026-11-02): revisit before build**) leaves the exclusions; the new Kelta Next cases are `acceptance/api/tests/pats.spec.ts`,
+`acceptance/edge/tests/pat.spec.ts`, `acceptance/ui/tests/end-user/api-tokens.spec.ts` and
+`acceptance/ui/tests/admin/user-api-tokens.spec.ts`. Staging's per-release check "a PAT call" (README →
 Staging) is `api/tests/edge/pat.spec.ts › a PAT authenticates as its owner`.
 
 **Not in the config tree.** A PAT is a per-user credential. The tree holds no secrets, users or
@@ -516,7 +516,7 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
   its owner is inactive), pinned by the five `@contract` cases (**compat dropped (Craig 2026-11-02): revisit before build**); the token API is not contract,
   so it becomes JSON:API (C1). If it were contract, C1 and C2 would go, and Kelta Next would keep
   today's plain-JSON shapes.
-- **Q2. The new cases in the Phase 1 gate list.** `kn/gate/p1.yaml` counts every test of a gate
+- **Q2. The new cases in the Phase 1 gate list.** `acceptance/gate/p1.yaml` counts every test of a gate
   suite, skipped ones too, so the four new Kelta Next files enter it as exclusions with
   `status: proposed` (they skip below `KN_PHASE` 2, the same class as the later-phase exclusions
   accepted on 2026-11-01). Until accepted, a Phase 1 gate run cannot pass. *Recommendation:*
@@ -566,7 +566,7 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
 - **17 (invites, resets):** their mint routes carry the `credential-issuance` tag.
 - **18 (rate limits):** PAT refusals count against the client's budget (Edge → Ordering).
 - **25 (caller types):** a PAT carries its owner's user type through the principal; design call 8's
-  portal caller is an admin-minted PAT of a `PORTAL` user (`kn/api/tests/pats.spec.ts › a portal
+  portal caller is an admin-minted PAT of a `PORTAL` user (`acceptance/api/tests/pats.spec.ts › a portal
   user's token acts as a portal caller`).
 - **31, 37 (plan, apply, git workflow):** a CI deploy PAT is an admin-minted PAT of a dedicated
   `INTERNAL` user whose profile may apply config, rotated within `pat.max-lifetime-days`; 37's
@@ -593,38 +593,38 @@ implementer may place them in other modules and lists them in §9.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource`; `pat.spec.ts › a token of another shape is 401`; `core_identity_data::pats::tests::token_alphabet_and_length` | `kn/api/`, `kn/edge/`; kn-core unit |
-| R2 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource`, `› the list shows the caller's tokens newest first, expired ones too, and never a token`; `core_identity_data::pats::tests::only_the_hash_is_stored` | `kn/api/`; kn-core integration |
-| R3 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource` | `kn/api/` |
-| R4 | `pats.spec.ts › name and expiresAt are validated` | `kn/api/` |
-| R5 | `pats.spec.ts › at most ten live tokens; an expired one does not count`; `core_identity_data::pats::tests::concurrent_mints_respect_the_limit` | `kn/api/`; kn-core integration |
-| R6 | `pats.spec.ts › name and expiresAt are validated` | `kn/api/` |
-| R7 | `pats.spec.ts › the list shows the caller's tokens newest first, expired ones too, and never a token` | `kn/api/` |
-| R8 | `pats.spec.ts › a revoke answers 204 and the token leaves the list`, `› a revoke of an unknown, revoked or other user's token is 404` | `kn/api/` |
-| R9 | `api/tests/edge/pat.spec.ts › personal access tokens › a revoked PAT is 401 @contract`; `kn/edge` `pat.spec.ts › a revoked PAT is 401 Token has been revoked` | `api/` `@contract`; `kn/edge/` |
+| R1 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource`; `pat.spec.ts › a token of another shape is 401`; `core_identity_data::pats::tests::token_alphabet_and_length` | `acceptance/api/`, `acceptance/edge/`; kn-core unit |
+| R2 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource`, `› the list shows the caller's tokens newest first, expired ones too, and never a token`; `core_identity_data::pats::tests::only_the_hash_is_stored` | `acceptance/api/`; kn-core integration |
+| R3 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource` | `acceptance/api/` |
+| R4 | `pats.spec.ts › name and expiresAt are validated` | `acceptance/api/` |
+| R5 | `pats.spec.ts › at most ten live tokens; an expired one does not count`; `core_identity_data::pats::tests::concurrent_mints_respect_the_limit` | `acceptance/api/`; kn-core integration |
+| R6 | `pats.spec.ts › name and expiresAt are validated` | `acceptance/api/` |
+| R7 | `pats.spec.ts › the list shows the caller's tokens newest first, expired ones too, and never a token` | `acceptance/api/` |
+| R8 | `pats.spec.ts › a revoke answers 204 and the token leaves the list`, `› a revoke of an unknown, revoked or other user's token is 404` | `acceptance/api/` |
+| R9 | `api/tests/edge/pat.spec.ts › personal access tokens › a revoked PAT is 401 @contract`; `kn/edge` `pat.spec.ts › a revoked PAT is 401 Token has been revoked` | `api/` `@contract`; `acceptance/edge/` |
 | R10 | `core_identity_data::pats::tests::service_user_cannot_hold_a_token` (fixture row) | kn-core integration |
-| R11 | `pats.spec.ts › an admin mints, lists and revokes a user's tokens`, `› the admin routes need MANAGE_USERS`, `› another tenant's user and an unknown user are 404` | `kn/api/` |
-| R12 | `api/tests/edge/pat.spec.ts › personal access tokens › a deactivated user's PAT is 401 @contract`; `pats.spec.ts › deactivation revokes every token and reactivation restores none` | `api/` `@contract`; `kn/api/` |
-| R13 | `api/tests/edge/pat.spec.ts › personal access tokens › a PAT authenticates as its owner @contract`; `pats.spec.ts › a portal user's token acts as a portal caller`; `kn/edge` `pat.spec.ts › a PAT reaches core as its owner` | `api/` `@contract`; `kn/api/`, `kn/edge/` |
-| R14 | `kn/edge` `pat.spec.ts › the last use is stamped`; `core_identity_data::pats::tests::last_used_never_goes_back` | `kn/edge/`; kn-core integration |
-| R15 | `api/tests/edge/pat.spec.ts › personal access tokens › an unknown PAT is 401 @contract`, `› a PAT is refused on another tenant's slug @contract`; `kn/edge` `pat.spec.ts › an unknown PAT is 401 Invalid or expired token`, `› an expired PAT is 401 Token has expired` | `api/` `@contract`; `kn/edge/` |
+| R11 | `pats.spec.ts › an admin mints, lists and revokes a user's tokens`, `› the admin routes need MANAGE_USERS`, `› another tenant's user and an unknown user are 404` | `acceptance/api/` |
+| R12 | `api/tests/edge/pat.spec.ts › personal access tokens › a deactivated user's PAT is 401 @contract`; `pats.spec.ts › deactivation revokes every token and reactivation restores none` | `api/` `@contract`; `acceptance/api/` |
+| R13 | `api/tests/edge/pat.spec.ts › personal access tokens › a PAT authenticates as its owner @contract`; `pats.spec.ts › a portal user's token acts as a portal caller`; `kn/edge` `pat.spec.ts › a PAT reaches core as its owner` | `api/` `@contract`; `acceptance/api/`, `acceptance/edge/` |
+| R14 | `kn/edge` `pat.spec.ts › the last use is stamped`; `core_identity_data::pats::tests::last_used_never_goes_back` | `acceptance/edge/`; kn-core integration |
+| R15 | `api/tests/edge/pat.spec.ts › personal access tokens › an unknown PAT is 401 @contract`, `› a PAT is refused on another tenant's slug @contract`; `kn/edge` `pat.spec.ts › an unknown PAT is 401 Invalid or expired token`, `› an expired PAT is 401 Token has expired` | `api/` `@contract`; `acceptance/edge/` |
 | R16 | `core_identity_data::pats::tests::mint_and_revoke_write_one_security_line` (no token or hash in the line) | kn-core unit |
-| R17 | `end-user/api-tokens.spec.ts › creates a token, shows it once and lists it`, `› revokes a token after confirmation`, `› the user menu opens the API tokens page` | `kn/ui/` |
-| R18 | `admin/user-api-tokens.spec.ts › an admin creates and revokes a user's token from the user page` | `kn/ui/` |
-| C1 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource`, `› a revoke answers 204 and the token leaves the list` | `kn/api/` |
-| C2 | `pats.spec.ts › a mint with a PAT is refused; a list and a revoke with one work`; `kn/edge` `pat.spec.ts › a credential-issuance route refuses a PAT`; `kn_routes::tests::route_policies_validate_with_the_amr_context` | `kn/api/`, `kn/edge/`; kn-sdk-rust unit |
-| C3 | `pats.spec.ts › a name is unique among the user's tokens that are not revoked` | `kn/api/` |
-| C4 | `pats.spec.ts › the limits are settings`, `› self-service off stops a mint, not a list or a revoke` | `kn/api/` |
-| C5 | `kn/edge` `pat.spec.ts › another tenant's PAT is 401 Invalid or expired token`; `core_identity_data::internal::tests::pat_lookup_reads_only_the_named_tenant` | `kn/edge/`; kn-core integration |
+| R17 | `end-user/api-tokens.spec.ts › creates a token, shows it once and lists it`, `› revokes a token after confirmation`, `› the user menu opens the API tokens page` | `acceptance/ui/` |
+| R18 | `admin/user-api-tokens.spec.ts › an admin creates and revokes a user's token from the user page` | `acceptance/ui/` |
+| C1 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource`, `› a revoke answers 204 and the token leaves the list` | `acceptance/api/` |
+| C2 | `pats.spec.ts › a mint with a PAT is refused; a list and a revoke with one work`; `kn/edge` `pat.spec.ts › a credential-issuance route refuses a PAT`; `kn_routes::tests::route_policies_validate_with_the_amr_context` | `acceptance/api/`, `acceptance/edge/`; kn-sdk-rust unit |
+| C3 | `pats.spec.ts › a name is unique among the user's tokens that are not revoked` | `acceptance/api/` |
+| C4 | `pats.spec.ts › the limits are settings`, `› self-service off stops a mint, not a list or a revoke` | `acceptance/api/` |
+| C5 | `kn/edge` `pat.spec.ts › another tenant's PAT is 401 Invalid or expired token`; `core_identity_data::internal::tests::pat_lookup_reads_only_the_named_tenant` | `acceptance/edge/`; kn-core integration |
 | C6 | `core_identity_data::pats::tests::revoke_enqueues_the_marker_in_its_transaction` (a rolled-back revoke leaves no message); `kn_revocation::writer::tests::pat_marker_ttl_and_body` | kn-core integration; kn-sdk-rust unit |
 | C7 | `core_identity_data::users::tests::deactivation_revokes_tokens_in_the_write` (a refused write revokes nothing) | kn-core integration |
 | C8 | `core_identity_data::pats::tests::revoke_keeps_the_row` | kn-core integration |
 | C9 | `core_identity_data::pats::tests::only_the_hash_is_stored` | kn-core integration |
-| C10 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource` (no `scopes`, no `requestCount`) | `kn/api/` |
-| C11 | `kn/edge` `pat.spec.ts › the last use is stamped`; `kn_edge::pat::tests::last_used_batches_respect_the_max` | `kn/edge/`; kn-edge unit |
-| C12 | `pats.spec.ts › an inactive user gets no token`, `› a platform admin's tokens are minted only by a platform admin`; `core_identity_data::pats::tests::platform_admin_mints_for_a_grant_holder` | `kn/api/`; kn-core integration |
-| C13 | `kn/edge` `pat.spec.ts › the validate route is gone` | `kn/edge/` |
-| C14 | R17, R18's tests | `kn/ui/` |
+| C10 | `pats.spec.ts › a mint answers the token once, as a personal-access-tokens resource` (no `scopes`, no `requestCount`) | `acceptance/api/` |
+| C11 | `kn/edge` `pat.spec.ts › the last use is stamped`; `kn_edge::pat::tests::last_used_batches_respect_the_max` | `acceptance/edge/`; kn-edge unit |
+| C12 | `pats.spec.ts › an inactive user gets no token`, `› a platform admin's tokens are minted only by a platform admin`; `core_identity_data::pats::tests::platform_admin_mints_for_a_grant_holder` | `acceptance/api/`; kn-core integration |
+| C13 | `kn/edge` `pat.spec.ts › the validate route is gone` | `acceptance/edge/` |
+| C14 | R17, R18's tests | `acceptance/ui/` |
 | C15 | `kn_edge::pat::tests::failed_lookup_is_503_and_not_cached` (the lookup fails or times out: `503`, and the next request asks again) | kn-edge unit |
 | Edge cache and lifetimes (D6) | `kn_edge::pat::tests::cache_is_keyed_by_tenant_and_hash`, `::marker_evicts_every_tenant_entry`, `::cache_ttl_bound_is_below_the_bucket_age` | kn-edge unit |
 
@@ -679,8 +679,8 @@ homelab manifests; the dev and test stacks run without NATS permissions).
 - `inventory/features.yaml`: `core.identity-data.pats` and `edge.pat-auth`: `planned:` notes
   point here; the tests of §6; each row turns green when its `@contract` cases pass on both stacks (**compat dropped (Craig 2026-11-02): revisit before build**)
   and its Kelta Next cases pass on Kelta Next.
-- kn-acceptance: `api/README.md` (the PAT row), `kn/api/README.md`, `kn/edge/README.md`,
-  `kn/ui/README.md` (case tables), `kn/gate/p1.yaml` (counts and the proposed exclusions, Q2).
+- kn-dev `acceptance/` (was kn-acceptance; its `api/README.md` PAT row is retired): `acceptance/api/README.md`, `acceptance/edge/README.md`,
+  `acceptance/ui/README.md` (case tables), `acceptance/gate/p1.yaml` (counts and the proposed exclusions, Q2).
 
 ## 9. As built
 

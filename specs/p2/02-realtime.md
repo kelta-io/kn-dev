@@ -9,7 +9,7 @@
 > (`kn-routes`: `ws` allowed, `tenantFrom`; `kn-service`: the verifier accepts `cexp`/`cjti`);
 > kn-core (the socket, the protocol, subscribe and per-event authorization, fan-out, the
 > `realtime.*` settings, the route `realtime.socket`); kn-protocol (kelta-io/kn-protocol#21,
-> merged); kn-shell (the realtime provider); kn-acceptance (kelta-io/kn-acceptance#43) ·
+> merged); kn-shell (the realtime provider); kn-dev `acceptance/` (tests first written in kelta-io/kn-acceptance#43) ·
 > **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
 > **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
@@ -54,8 +54,8 @@ contract (agent guide rule 2; **compat dropped (Craig 2026-11-02): revisit befor
 
 Gate suites it moves: the realtime `@contract` cases of `platform/tests/presence.spec.ts` (five
 from this slice: the existing case and four new ones, all green on today's Kelta), and the Kelta
-Next cases `kn/edge/tests/realtime.spec.ts`, `kn/platform/tests/realtime.spec.ts`,
-`kn/ui/tests/end-user/realtime.spec.ts` (kelta-io/kn-acceptance#43).
+Next cases `acceptance/edge/tests/realtime.spec.ts`, `acceptance/platform/tests/realtime.spec.ts`,
+`acceptance/ui/tests/end-user/realtime.spec.ts` (kelta-io/kn-acceptance#43).
 
 **Built on**: spec p1/05 (record events through the outbox to `KELTA_RECORDS`, broadcast
 consumers), p1/06 (principals, `kn.inval.principal.<userId>`), p1/08 (the access stage, the
@@ -377,9 +377,9 @@ Realtime delivery is a read path from this slice on. The rules built after it ap
 
 | Slice | What it adds to realtime |
 |---|---|
-| 14 (Cedar) | The subscribe decision and `Rows(p)` come from the compiled policy set; its residual predicates must be evaluable in memory (the dual-evaluator corpus grows with its operators); a policy set change is a `ConfigChanged`, so scopes recompute. 14's `kn/authz/` cases add one realtime case: a profile without read on a collection gets `FORBIDDEN` on subscribe and no events. |
-| 24 (FLS) | No data is sent, so nothing is masked. One decision is 24's: an `UPDATED` whose `changedFields` are all hidden from the subscriber is **not delivered** (else its timing discloses a hidden field's change). The per-event check takes `changedFields` for this. A `kn/authz/` FLS case covers it. |
-| 25 (owner scope, caller types, guests) | Owner scope is one more predicate in `Rows(p)`; portal users get sockets like internal users (the route needs `API_ACCESS`; a portal profile without it gets `403`); a guest (anonymous) never gets a socket (the route is `auth: required`). A `kn/authz/` portal case covers it. |
+| 14 (Cedar) | The subscribe decision and `Rows(p)` come from the compiled policy set; its residual predicates must be evaluable in memory (the dual-evaluator corpus grows with its operators); a policy set change is a `ConfigChanged`, so scopes recompute. 14's `acceptance/authz/` cases add one realtime case: a profile without read on a collection gets `FORBIDDEN` on subscribe and no events. |
+| 24 (FLS) | No data is sent, so nothing is masked. One decision is 24's: an `UPDATED` whose `changedFields` are all hidden from the subscriber is **not delivered** (else its timing discloses a hidden field's change). The per-event check takes `changedFields` for this. A `acceptance/authz/` FLS case covers it. |
+| 25 (owner scope, caller types, guests) | Owner scope is one more predicate in `Rows(p)`; portal users get sockets like internal users (the route needs `API_ACCESS`; a portal profile without it gets `403`); a guest (anonymous) never gets a socket (the route is `auth: required`). A `acceptance/authz/` portal case covers it. |
 | 21 (server-only fields) | Events already omit server-only fields; a predicate on one is undecidable in memory and re-reads (above). |
 
 Read paths built before this slice: none deliver realtime events, so nothing is retrofitted.
@@ -525,64 +525,64 @@ stacks): `platform/tests/presence.spec.ts` five realtime cases, 5/5 and (with th
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `platform/tests/presence.spec.ts › Realtime and presence › a collection subscriber receives a record's change @contract`; `kn/edge/tests/realtime.spec.ts › Realtime handshake › a token in the query opens the socket` | `@contract`; Kelta Next |
-| R2 | `presence.spec.ts › … › a collection subscriber receives a record's change @contract`; `kn/platform/tests/realtime.spec.ts › Realtime (kn-core) › a subscribe is answered as a list read of the collection is` | `@contract`; Kelta Next |
-| R3 | `presence.spec.ts › … › an unsubscribed collection's changes no longer reach the socket @contract`; `kn/platform/…/realtime.spec.ts › an unsubscribe of a collection not subscribed is answered` | `@contract`; Kelta Next |
-| R4 | `presence.spec.ts › … › a collection subscriber receives a record's update and delete @contract`; `kn/platform/…/realtime.spec.ts › an event carries the change and no record data` | `@contract`; Kelta Next |
+| R1 | `platform/tests/presence.spec.ts › Realtime and presence › a collection subscriber receives a record's change @contract`; `acceptance/edge/tests/realtime.spec.ts › Realtime handshake › a token in the query opens the socket` | `@contract`; Kelta Next |
+| R2 | `presence.spec.ts › … › a collection subscriber receives a record's change @contract`; `acceptance/platform/tests/realtime.spec.ts › Realtime (kn-core) › a subscribe is answered as a list read of the collection is` | `@contract`; Kelta Next |
+| R3 | `presence.spec.ts › … › an unsubscribed collection's changes no longer reach the socket @contract`; `acceptance/platform/…/realtime.spec.ts › an unsubscribe of a collection not subscribed is answered` | `@contract`; Kelta Next |
+| R4 | `presence.spec.ts › … › a collection subscriber receives a record's update and delete @contract`; `acceptance/platform/…/realtime.spec.ts › an event carries the change and no record data` | `@contract`; Kelta Next |
 | R5 | `presence.spec.ts › … › a subscriber receives changes of the collections it subscribed to only @contract` | `@contract` |
-| R6 | `presence.spec.ts › Realtime tenant isolation › a subscriber receives its own tenant's changes only @contract`; `kn/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; `realtime::it::events_never_cross_tenants` | `@contract`; Kelta Next; kn-core integration |
-| R7 | `presence.spec.ts › … › an unknown action is answered with an error` (both stacks, untagged); `kn/platform/…/realtime.spec.ts › presence and chat actions are unknown` | reference + Kelta Next; Kelta Next |
-| R8 | `kn/platform/…/realtime.spec.ts › a malformed message is answered with an error and the socket stays open`; `realtime::protocol::tests::parse_errors_keep_todays_texts` | Kelta Next; kn-core unit |
-| R9 | `kn/platform/…/realtime.spec.ts › the subscription limit is a setting`; `realtime::registry::tests::fifty_first_subscription_is_refused` | Kelta Next; kn-core unit |
-| R10 | `kn/platform/…/realtime.spec.ts › the connection limit per tenant is a setting`; `realtime::registry::tests::tenant_user_and_process_limits_close_1013` | Kelta Next; kn-core unit |
-| R11 | `kn/platform/…/realtime.spec.ts › a socket is closed with 4001 when its token expires`; `kn/edge/…/realtime.spec.ts › an expired token answers 401`; `realtime::it::closes_4001_at_cexp` | Kelta Next; kn-core integration |
-| R12 | `kn/ui/tests/end-user/realtime.spec.ts › Realtime updates › an open list shows a record created elsewhere`, `› an open record page shows a change made elsewhere`; `src/realtime/provider.test.ts › invalidates the collection's list and record keys` | Kelta Next; kn-shell unit |
-| R13 | `kn/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/client.test.ts › backoff doubles from 1 s to 30 s with full jitter` | Kelta Next; kn-shell unit |
-| R14 | `kn/platform/…/realtime.spec.ts › a subscribe is idempotent` | Kelta Next |
+| R6 | `presence.spec.ts › Realtime tenant isolation › a subscriber receives its own tenant's changes only @contract`; `acceptance/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; `realtime::it::events_never_cross_tenants` | `@contract`; Kelta Next; kn-core integration |
+| R7 | `presence.spec.ts › … › an unknown action is answered with an error` (both stacks, untagged); `acceptance/platform/…/realtime.spec.ts › presence and chat actions are unknown` | reference + Kelta Next; Kelta Next |
+| R8 | `acceptance/platform/…/realtime.spec.ts › a malformed message is answered with an error and the socket stays open`; `realtime::protocol::tests::parse_errors_keep_todays_texts` | Kelta Next; kn-core unit |
+| R9 | `acceptance/platform/…/realtime.spec.ts › the subscription limit is a setting`; `realtime::registry::tests::fifty_first_subscription_is_refused` | Kelta Next; kn-core unit |
+| R10 | `acceptance/platform/…/realtime.spec.ts › the connection limit per tenant is a setting`; `realtime::registry::tests::tenant_user_and_process_limits_close_1013` | Kelta Next; kn-core unit |
+| R11 | `acceptance/platform/…/realtime.spec.ts › a socket is closed with 4001 when its token expires`; `acceptance/edge/…/realtime.spec.ts › an expired token answers 401`; `realtime::it::closes_4001_at_cexp` | Kelta Next; kn-core integration |
+| R12 | `acceptance/ui/tests/end-user/realtime.spec.ts › Realtime updates › an open list shows a record created elsewhere`, `› an open record page shows a change made elsewhere`; `src/realtime/provider.test.ts › invalidates the collection's list and record keys` | Kelta Next; kn-shell unit |
+| R13 | `acceptance/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/client.test.ts › backoff doubles from 1 s to 30 s with full jitter` | Kelta Next; kn-shell unit |
+| R14 | `acceptance/platform/…/realtime.spec.ts › a subscribe is idempotent` | Kelta Next |
 | R15 | `realtime::registry::tests::close_removes_every_subscription` | kn-core unit |
 | R16 | `realtime::it::rolled_back_write_sends_nothing` | kn-core integration |
 | C1 | `kn/tests/edge.rs › a_socket_through_the_edge_reaches_core_as_the_user` (kn-dev `kn`); every `kn/platform` realtime case runs through the edge | kn integration; Kelta Next |
-| C2 | `kn/platform/…/realtime.spec.ts › an event carries the change and no record data`; `realtime::protocol::tests::record_changed_has_exactly_five_members` | Kelta Next; kn-core unit |
-| C3 | `realtime::check::tests::rows_scope_matrix` (the table in § Per-event check, every cell), `realtime::check::tests::undecidable_create_rereads_as_subscriber`, `::undecidable_delete_is_not_delivered`, `realtime::it::narrowing_hook_filters_events` (a test access hook that narrows by owner), `query::eval::tests::sql_and_memory_agree` (the corpus); slice 14 adds `kn/authz/` › realtime | kn-core unit and integration |
-| C4 | `kn/edge/…/realtime.spec.ts › a handshake without a token answers 401`, `› an invalid token answers 401`, `› an expired token answers 401`; `presence.spec.ts › … › a socket without a valid token is closed with 1008` (today's Kelta only) | Kelta Next; reference |
-| C5 | `kn/platform/…/realtime.spec.ts › a subscribe is answered as a list read of the collection is`; `realtime::it::subscribe_decision_equals_list_decision` (one corpus through both) | Kelta Next; kn-core integration |
-| C6 | `kn/platform/…/realtime.spec.ts › a malformed message …`, `› presence and chat actions are unknown`, `› the subscription limit is a setting` | Kelta Next |
-| C7 | `kn/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
-| C8 | `kn/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; kn-edge-core `tenant::tests::credential_tenant_checks_iss_aud_and_routable`, `::unknown_or_suspended_tenant_in_token_is_401` | Kelta Next; kn-edge unit |
-| C9 | `kn/platform/…/realtime.spec.ts › a binary frame closes the socket with 1003`, `› a message over the size limit closes the socket with 1009`, `› a revoked token's socket is closed with 4001`; `realtime::it::inactive_user_closes_4001`, `::lost_api_access_closes_4001`, `::suspended_tenant_closes_4001`, `::shutdown_closes_1012`, `::rate_limit_closes_1008` | Kelta Next; kn-core integration |
-| C10 | `kn/platform/…/realtime.spec.ts › the subscription limit is a setting`, `› the connection limit per tenant is a setting`; kn-core package check: every `realtime.*` definition loads (`metadata::package::tests`) | Kelta Next; kn-core unit |
-| C11 | `kn/platform/…/realtime.spec.ts › every socket receives the change, whichever replica serves it` (two core replicas on split and on the gate's all-in-one ×2); `realtime::it::two_instances_fan_out` | Kelta Next; kn-core integration |
+| C2 | `acceptance/platform/…/realtime.spec.ts › an event carries the change and no record data`; `realtime::protocol::tests::record_changed_has_exactly_five_members` | Kelta Next; kn-core unit |
+| C3 | `realtime::check::tests::rows_scope_matrix` (the table in § Per-event check, every cell), `realtime::check::tests::undecidable_create_rereads_as_subscriber`, `::undecidable_delete_is_not_delivered`, `realtime::it::narrowing_hook_filters_events` (a test access hook that narrows by owner), `query::eval::tests::sql_and_memory_agree` (the corpus); slice 14 adds `acceptance/authz/` › realtime | kn-core unit and integration |
+| C4 | `acceptance/edge/…/realtime.spec.ts › a handshake without a token answers 401`, `› an invalid token answers 401`, `› an expired token answers 401`; `presence.spec.ts › … › a socket without a valid token is closed with 1008` (today's Kelta only) | Kelta Next; reference |
+| C5 | `acceptance/platform/…/realtime.spec.ts › a subscribe is answered as a list read of the collection is`; `realtime::it::subscribe_decision_equals_list_decision` (one corpus through both) | Kelta Next; kn-core integration |
+| C6 | `acceptance/platform/…/realtime.spec.ts › a malformed message …`, `› presence and chat actions are unknown`, `› the subscription limit is a setting` | Kelta Next |
+| C7 | `acceptance/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
+| C8 | `acceptance/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; kn-edge-core `tenant::tests::credential_tenant_checks_iss_aud_and_routable`, `::unknown_or_suspended_tenant_in_token_is_401` | Kelta Next; kn-edge unit |
+| C9 | `acceptance/platform/…/realtime.spec.ts › a binary frame closes the socket with 1003`, `› a message over the size limit closes the socket with 1009`, `› a revoked token's socket is closed with 4001`; `realtime::it::inactive_user_closes_4001`, `::lost_api_access_closes_4001`, `::suspended_tenant_closes_4001`, `::shutdown_closes_1012`, `::rate_limit_closes_1008` | Kelta Next; kn-core integration |
+| C10 | `acceptance/platform/…/realtime.spec.ts › the subscription limit is a setting`, `› the connection limit per tenant is a setting`; kn-core package check: every `realtime.*` definition loads (`metadata::package::tests`) | Kelta Next; kn-core unit |
+| C11 | `acceptance/platform/…/realtime.spec.ts › every socket receives the change, whichever replica serves it` (two core replicas on split and on the gate's all-in-one ×2); `realtime::it::two_instances_fan_out` | Kelta Next; kn-core integration |
 | C12 | `realtime::socket::tests::full_queue_becomes_one_resync`, `::no_pong_for_two_intervals_closes`; `realtime::it::reloaded_sends_resync` | kn-core unit and integration |
-| C13 | `kn/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/provider.test.ts › resubscribes and invalidates on subscribed after a reconnect`, `› resync invalidates every held collection` | Kelta Next; kn-shell unit |
-| C14 | `kn/edge/…/realtime.spec.ts › a token in the Authorization header opens the socket`, `› a token in both the header and the query answers 401`, `› two token parameters answer 401`, `› a token in the query of an http route is not read`; kn-edge-core `forward::tests::ws_target_drops_token_param`, `log::tests::token_param_is_redacted` | Kelta Next; kn-edge unit |
+| C13 | `acceptance/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/provider.test.ts › resubscribes and invalidates on subscribed after a reconnect`, `› resync invalidates every held collection` | Kelta Next; kn-shell unit |
+| C14 | `acceptance/edge/…/realtime.spec.ts › a token in the Authorization header opens the socket`, `› a token in both the header and the query answers 401`, `› two token parameters answer 401`, `› a token in the query of an http route is not read`; kn-edge-core `forward::tests::ws_target_drops_token_param`, `log::tests::token_param_is_redacted` | Kelta Next; kn-edge unit |
 | C15 | `realtime::it::lost_read_access_sends_forbidden_and_unsubscribes` (a profile change through the API, the `ConfigChanged` handler), `::deleted_collection_sends_not_found` | kn-core integration |
-| C16 | `kn/platform/…/realtime.spec.ts › presence and chat actions are unknown` | Kelta Next |
-| C17 | slice 33's `ui-runtime/` case (an open shell rebuilds its router on a `ui-routes` change); here `kn/ui/…/realtime.spec.ts › one socket serves the tab across pages` | Kelta Next |
+| C16 | `acceptance/platform/…/realtime.spec.ts › presence and chat actions are unknown` | Kelta Next |
+| C17 | slice 33's `ui-runtime/` case (an open shell rebuilds its router on a `ui-routes` change); here `acceptance/ui/…/realtime.spec.ts › one socket serves the tab across pages` | Kelta Next |
 | C18 | `realtime::it::per_record_order_is_commit_order`; the latency histogram in `realtime::it::two_instances_fan_out` (p99 < 1 s on the test stack, reported, not asserted) | kn-core integration |
 | C19 | kn-core package check `metadata::package::tests::realtime_socket_is_the_only_ws_route` (root base, no slug route for `/ws/realtime`) | kn-core unit |
 | E1 | kn-routes `validate::tests::ws_route_rules` (GET only, service target, auth required, cors edge); kn-edge `registry::tests::ws_is_refused_in_phase_1` becomes `::ws_route_is_accepted` | kn-sdk-rust and kn-edge unit |
-| E2 | `kn/edge/…/realtime.spec.ts › a token in both the header and the query answers 401`, `› two token parameters answer 401` | Kelta Next |
-| E3 | `kn/edge/…/realtime.spec.ts › a personal access token answers 401` (needs `PAT_TOKEN`, slice 01) | Kelta Next |
-| E4 | `kn/edge/…/realtime.spec.ts › a token in the query of an http route is not read` | Kelta Next |
-| E5 | `kn/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
-| E6 | `kn/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; kn-edge-core `tenant::tests::credential_tenant_*`; kn-routes `validate::tests::tenant_from_credential_only_on_tenantless_ws` | Kelta Next; unit |
-| E7 | `kn/edge/…/realtime.spec.ts › a request without an upgrade answers 400`, `› an unsupported WebSocket version answers 400`, `› a method other than GET answers 405` | Kelta Next |
-| E8 | `kn/edge/…/realtime.spec.ts › an upgrade on an http route is not tunnelled`; kn-edge `proxy_it::ws_burst_2000_no_resets` (M2), `proxy_it::ws_tunnel_ends_at_idle_timeout`, `::non_101_from_core_passes_through` | Kelta Next; kn-edge integration |
-| E9 | `kn/edge/…/realtime.spec.ts › no extension and no subprotocol is negotiated` | Kelta Next |
+| E2 | `acceptance/edge/…/realtime.spec.ts › a token in both the header and the query answers 401`, `› two token parameters answer 401` | Kelta Next |
+| E3 | `acceptance/edge/…/realtime.spec.ts › a personal access token answers 401` (needs `PAT_TOKEN`, slice 01) | Kelta Next |
+| E4 | `acceptance/edge/…/realtime.spec.ts › a token in the query of an http route is not read` | Kelta Next |
+| E5 | `acceptance/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
+| E6 | `acceptance/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; kn-edge-core `tenant::tests::credential_tenant_*`; kn-routes `validate::tests::tenant_from_credential_only_on_tenantless_ws` | Kelta Next; unit |
+| E7 | `acceptance/edge/…/realtime.spec.ts › a request without an upgrade answers 400`, `› an unsupported WebSocket version answers 400`, `› a method other than GET answers 405` | Kelta Next |
+| E8 | `acceptance/edge/…/realtime.spec.ts › an upgrade on an http route is not tunnelled`; kn-edge `proxy_it::ws_burst_2000_no_resets` (M2), `proxy_it::ws_tunnel_ends_at_idle_timeout`, `::non_101_from_core_passes_through` | Kelta Next; kn-edge integration |
+| E9 | `acceptance/edge/…/realtime.spec.ts › no extension and no subprotocol is negotiated` | Kelta Next |
 | E10 | kn-edge-core `assertion::tests::ws_route_adds_cexp_and_cjti`, `forward::tests::ws_target_drops_token_param`, `log::tests::token_param_is_redacted`; kn-sdk-rust `kn_service::assertion::tests::accepts_cexp_and_cjti` | unit |
-| S1 | `kn/ui/…/realtime.spec.ts › one socket serves the tab across pages`; `src/realtime/provider.test.ts › subscriptions are reference-counted` | Kelta Next; kn-shell unit |
-| S2 | `kn/ui/…/realtime.spec.ts › an open list shows a record created elsewhere`; `src/realtime/provider.test.ts › coalesces events per collection` | Kelta Next; kn-shell unit |
-| S3 | `kn/ui/…/realtime.spec.ts › after a gap …`; `src/realtime/client.test.ts › 1012 reconnects at once with jitter` | Kelta Next; kn-shell unit |
-| S4 | `kn/ui/…/realtime.spec.ts › after a 4001 close the provider reconnects with a fresh token`; `src/realtime/client.test.ts › token refresh opens the new socket before closing the old` | Kelta Next; kn-shell unit |
+| S1 | `acceptance/ui/…/realtime.spec.ts › one socket serves the tab across pages`; `src/realtime/provider.test.ts › subscriptions are reference-counted` | Kelta Next; kn-shell unit |
+| S2 | `acceptance/ui/…/realtime.spec.ts › an open list shows a record created elsewhere`; `src/realtime/provider.test.ts › coalesces events per collection` | Kelta Next; kn-shell unit |
+| S3 | `acceptance/ui/…/realtime.spec.ts › after a gap …`; `src/realtime/client.test.ts › 1012 reconnects at once with jitter` | Kelta Next; kn-shell unit |
+| S4 | `acceptance/ui/…/realtime.spec.ts › after a 4001 close the provider reconnects with a fresh token`; `src/realtime/client.test.ts › token refresh opens the new socket before closing the old` | Kelta Next; kn-shell unit |
 | S5 | `src/realtime/provider.test.ts › forbidden drops the collection without retry` | kn-shell unit |
 | S6 | `src/realtime/provider.test.ts › no socket without API_ACCESS or a held collection` | kn-shell unit |
 
-**Fixtures the Phase 2 gate needs** (slice 39's `kn/gate/env.sh`): kn/edge `PAT_TOKEN` (a tenant A
+**Fixtures the Phase 2 gate needs** (slice 39's `acceptance/gate/env.sh`): kn/edge `PAT_TOKEN` (a tenant A
 PAT, slice 01), `NO_API_ACCESS_TOKEN` and `EXPIRED_TOKEN` (already mapped); kn/platform
 `SOCKET_REVOCABLE_TOKEN` (an access token from its own sign-in, as `REVOCABLE_TOKEN`) and
 `SHORT_LIVED_TOKEN` (an access token from a client whose `accessTokenTtlSeconds` is 120, minted
 just before the suite), `MEMBER_TOKEN`, `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (already mapped).
-`kn/gate/p1.yaml` excludes the three new `kn/` files as later-phase work (status `proposed`,
+`acceptance/gate/p1.yaml` excludes the three new `kn/` files as later-phase work (status `proposed`,
 kelta-io/kn-acceptance#43); `p2.yaml` lists them.
 
 ## 7. Contracts touched
@@ -617,5 +617,5 @@ kelta-io/kn-acceptance#43); `p2.yaml` lists them.
 - `inventory/features.yaml` `edge.realtime`: the `planned:` note (done here); the kn-acceptance
   test ids once `extract_acceptance.py` reads kelta-io/kn-acceptance#43 (`--sync-features`);
   `status` when built.
-- kn-acceptance `kn/gate/p1.yaml`: the three exclusions' status once Craig accepts them.
+- `acceptance/gate/p1.yaml`: the three exclusions' status once Craig accepts them.
 - This status line.

@@ -5,7 +5,7 @@
 > recommendation in §5 on 2026-11-01; the decisions from the p1-02 drafts (kelta-io/kn-dev#17)
 > and the spec 03–05 reviews (#13 Q21, #14 Q29, #18) are applied in the text and the code. The
 > acceptance drafts in `acceptance-drafts/p1-02/` have not run yet (they wait for kn-acceptance's
-> `kn/platform/` suite); `core.storage.rls` and
+> `acceptance/platform/` suite); `core.storage.rls` and
 > `core.storage.migrate-job` stay open until they pass. The homelab-argo `kelta-next/` database,
 > managed roles and PreSync migrate Job (§8) follow in homelab-argo. Rewritten
 > the same day on Craig's review of the first draft: Kelta Next
@@ -413,7 +413,7 @@ PRs.
 - **Q15. Where the tests run.** Nothing here is the external contract (ROADMAP Guiding rule 1),
   so no test is `@contract` and none has to pass on today's Kelta. *Recommendation:* internal
   rules are kn-sdk-rust / kn-core integration tests on `sqlx::test` databases; the SQL probes
-  and compose runs become a Kelta Next suite in kn-acceptance `kn/platform/` (untagged tests in
+  and compose runs become a Kelta Next suite in `acceptance/platform/` (untagged tests in
   `platform/` and the other reference folders test today's Kelta). The drafts in
   `acceptance-drafts/p1-02/` were written for the first draft (today's tables, shared rows,
   parent-`EXISTS` children) and were rewritten against this spec (kelta-io/kn-dev#17).
@@ -446,9 +446,9 @@ create a tenant table and a child table that follow the conventions, inside the 
 |---|---|---|
 | R1 | `kn_db::testing::check_catalog` on kn-core's migrated schema (`kn_core::schema::tests::catalog_follows_conventions`) | kn-core integration |
 | R1 | `kn_db::tests::check_catalog_names_every_violation` (a table without `FORCE`, a tenant table without the policy, a platform table with a policy, a `varchar(36)` id, a child FK that is not composite; an exception that waives a key, one with no reason, one that waives nothing) | kn-sdk-rust integration |
-| R1 | `schema-conventions.sh › tenant is self-scoped by one tenant_isolation policy that reads the pin`, `› every tenant table has RLS forced and one tenant_isolation policy that reads the pin`, `› every platform table has RLS forced and no policy` (the stack's composed schema, after every migrator) | kn-acceptance `kn/platform/` |
+| R1 | `schema-conventions.sh › tenant is self-scoped by one tenant_isolation policy that reads the pin`, `› every tenant table has RLS forced and one tenant_isolation policy that reads the pin`, `› every platform table has RLS forced and no policy` (the stack's composed schema, after every migrator) | `acceptance/platform/` |
 | R2 | `kn_db::tests::bound_read_returns_only_own_rows` | kn-sdk-rust integration |
-| R2 | `rls-isolation.sh › bound to A, reads return only A` | kn-acceptance `kn/platform/` (Kelta Next suite, Q15) |
+| R2 | `rls-isolation.sh › bound to A, reads return only A` | `acceptance/platform/` (Kelta Next suite, Q15) |
 | R3 | `kn_db::tests::cross_tenant_update_delete_affect_zero_rows`, `::cross_tenant_insert_fails_42501` | kn-sdk-rust integration |
 | R4 | `kn_db::tests::child_of_other_tenants_parent_fails_23503` (also under `PlatformTx`) | kn-sdk-rust integration |
 | R5 | `kn_db::tests::binding_cleared_after_commit_rollback_drop_panic_cancel` (direct and PgBouncer) | kn-sdk-rust integration (from spike a `src/db_tests.rs`) |
@@ -458,17 +458,17 @@ create a tenant table and a child table that follow the conventions, inside the 
 | R8 | `kn_db::tests::platform_tx_sees_every_tenant` | kn-sdk-rust integration |
 | R9 | `kn_db::tests::tenant_predicate_shapes` (rendered SQL for each `TableTenancy`) | kn-sdk-rust unit |
 | R9 | every kn-core repository test under `predicate_only_tx` (by-id read, update and delete of B's row return nothing). Slice 02 has no repository; the first is slice 06's tenant registry. The double itself: `kn_db::tests::predicate_only_tx_isolates_by_the_predicate_alone` | kn-core integration (from slice 06); kn-sdk-rust integration |
-| R10 | `kn_db::tests::pinned_role_sees_only_its_tenant` (no, empty and foreign binding), `::pinned_role_cannot_read_platform_tables`; `kn_core::schema::tests::pinned_login_sees_only_its_tenant` (core's own `kn_pinned_tenant()`, which reads `tenant_db_role` the app role cannot); `rls-pinned.sh › pinned role sees only its tenant with no, empty or foreign binding`, `› pinned role reads nothing from tenant_db_role or any platform table`, `› kn_pinned_tenant() is SECURITY DEFINER, STABLE, …` (the pin function's shape) | kn-sdk-rust integration; kn-core integration; kn-acceptance `kn/platform/` |
-| R11 | `kn_core::migrate::tests::refuses_superuser_and_bypassrls_app_role`; `rls-isolation.sh › every service session is the app role` | kn-core integration; kn-acceptance `kn/platform/` |
+| R10 | `kn_db::tests::pinned_role_sees_only_its_tenant` (no, empty and foreign binding), `::pinned_role_cannot_read_platform_tables`; `kn_core::schema::tests::pinned_login_sees_only_its_tenant` (core's own `kn_pinned_tenant()`, which reads `tenant_db_role` the app role cannot); `rls-pinned.sh › pinned role sees only its tenant with no, empty or foreign binding`, `› pinned role reads nothing from tenant_db_role or any platform table`, `› kn_pinned_tenant() is SECURITY DEFINER, STABLE, …` (the pin function's shape) | kn-sdk-rust integration; kn-core integration; `acceptance/platform/` |
+| R11 | `kn_core::migrate::tests::refuses_superuser_and_bypassrls_app_role`; `rls-isolation.sh › every service session is the app role` | kn-core integration; `acceptance/platform/` |
 | R12 | `kn_db::tests::default_pool_options` | kn-sdk-rust unit |
 | R13 | `kn_core::cli::tests::serve_never_runs_the_migrator`; kn-dev `compose.yaml` (`kn` depends on `kn-migrate` with `service_completed_successfully`); kn `tests/process.rs › serve_names_kn_migrate_until_migrated` | kn-core unit; kn-dev review; kn integration |
-| R14 | kn-core `tests/process.rs › binds_no_listener`, `› migrate_exits_0_and_a_second_run_changes_nothing`; `migrate-job.sh › migrate exits 0` | kn-core integration (the real binary); kn-acceptance `kn/platform/` |
-| R15 | `kn_core::migrate::tests::step_collects_all_failures_then_fails`, kn-core `tests/process.rs › migrate_failure_exits_1`, `kn_db::tests::migrate_steps_run_in_order_and_collect_failures`; `migrate-job.sh › bad database password exits non-zero` | kn-core unit and integration; kn-sdk-rust integration; kn-acceptance `kn/platform/` |
-| R16 | `kn_core::migrate::tests::empty_database_migrates_to_head` (second run applies nothing), kn `tests/process.rs › migrate_needs_only_database_values_and_reaches_head`; `migrate-job.sh › second run adds no history rows and leaves the schema unchanged` | kn-core integration; kn integration; kn-acceptance `kn/platform/` |
+| R14 | kn-core `tests/process.rs › binds_no_listener`, `› migrate_exits_0_and_a_second_run_changes_nothing`; `migrate-job.sh › migrate exits 0` | kn-core integration (the real binary); `acceptance/platform/` |
+| R15 | `kn_core::migrate::tests::step_collects_all_failures_then_fails`, kn-core `tests/process.rs › migrate_failure_exits_1`, `kn_db::tests::migrate_steps_run_in_order_and_collect_failures`; `migrate-job.sh › bad database password exits non-zero` | kn-core unit and integration; kn-sdk-rust integration; `acceptance/platform/` |
+| R16 | `kn_core::migrate::tests::empty_database_migrates_to_head` (second run applies nothing), kn `tests/process.rs › migrate_needs_only_database_values_and_reaches_head`; `migrate-job.sh › second run adds no history rows and leaves the schema unchanged` | kn-core integration; kn integration; `acceptance/platform/` |
 | R17 | `kn_core::migrate::tests::tampered_checksum_fails` | kn-core integration |
 | R18 | `kn_core::schema::tests::dollar_brace_survives_migration` | kn-core integration |
 | R19 | `kn_core::migrate::tests::unknown_applied_version_is_accepted` | kn-core integration |
-| R20 | `migrate-job.sh › rows written before migrate survive it`; the release-to-release upgrade check once kn has a second release | kn-acceptance `kn/platform/` |
+| R20 | `migrate-job.sh › rows written before migrate survive it`; the release-to-release upgrade check once kn has a second release | `acceptance/platform/` |
 | C1 | spike a's 10 trybuild compile-fail fixtures, carried over | kn-sdk-rust compile-fail |
 | C2 | `kn_db::tests::empty_binding_reads_and_writes_nothing`; `kn_core::schema::tests::no_admin_bypass_policy` | kn-sdk-rust integration; kn-core integration |
 | C3 | `kn_db::tests::platform_tx_leaves_no_session_state` | kn-sdk-rust integration |
@@ -478,16 +478,16 @@ create a tenant table and a child table that follow the conventions, inside the 
 | C7 | `kn_db::tests::user_table_ref_needs_tenant_scope` (trybuild: no schema-less resolver exists) | kn-sdk-rust compile-fail |
 | C8 | `kn_core::migrate::tests::empty_database_migrates_to_head` (a new, empty database provisioned by the role contract reaches head in one run) | kn-core integration |
 | C9 | `kn_core::schema::tests::core_tables_are_exactly` (snapshot of the table list; a new table updates it in the PR that adds it) | kn-core integration (insta) |
-| C10 | R1's catalog check (every id column is `uuid`); `schema-conventions.sh › every id column is uuid with no default` | kn-core integration; kn-acceptance `kn/platform/` |
+| C10 | R1's catalog check (every id column is `uuid`); `schema-conventions.sh › every id column is uuid with no default` | kn-core integration; `acceptance/platform/` |
 | C11 | R4's test | — |
-| C12 | R1's catalog check (no policy other than `tenant_isolation`; platform tables have none); `schema-conventions.sh › every tenant table …`, `› every platform table …` | kn-core integration; kn-acceptance `kn/platform/` |
-| C13 | `kn_db::tests::app_role_cannot_write_any_history_table` (a module history created after core's default privileges: no app-role privilege, INSERT `42501`, a rerun revokes a re-grant); `migrate-job.sh › history recorded in _kn_migrations_core` | kn-sdk-rust integration; kn-acceptance `kn/platform/` |
+| C12 | R1's catalog check (no policy other than `tenant_isolation`; platform tables have none); `schema-conventions.sh › every tenant table …`, `› every platform table …` | kn-core integration; `acceptance/platform/` |
+| C13 | `kn_db::tests::app_role_cannot_write_any_history_table` (a module history created after core's default privileges: no app-role privilege, INSERT `42501`, a rerun revokes a re-grant); `migrate-job.sh › history recorded in _kn_migrations_core` | kn-sdk-rust integration; `acceptance/platform/` |
 | C14 | `kn_core::schema::tests::fresh_install_has_no_seed_rows` (slice 02 seeds nothing; later slices replace this with their own seed test) | kn-core integration |
 | C15 | `kn_core::migrate::tests::needs_only_database_values`; kn `tests/process.rs › migrate_needs_only_database_values_and_reaches_head` (only `DATABASE_URL` set) | kn-core unit; kn integration |
 | C16 | `kn_core::startup::tests::schema_behind_keeps_process_not_ready`, `::newer_schema_is_ready`; kn `tests/process.rs › serve_names_kn_migrate_until_migrated` (503 and "run `kn migrate`" until it runs, then 200) | kn-core integration; kn integration |
 | C17 | `kn_core::schema::tests::app_role_has_dml_only` (cannot `ALTER`, `DROP POLICY` or `DISABLE ROW LEVEL SECURITY`; DML on `tenant` only, nothing on `tenant_db_role`) | kn-core integration |
 | C18 | `kn_core::migrate::tests::refuses_superuser_and_bypassrls_app_role`, `kn_db::tests::migrate_checks_the_role_contract` (superuser, not a member of `kn_platform`, `INHERIT`) | kn-core integration; kn-sdk-rust integration |
-| C19 | `kn_db::tests::concurrent_migrate_runs_apply_once`; `migrate-job.sh › two concurrent runs both succeed with no duplicate history` | kn-sdk-rust integration; kn-acceptance `kn/platform/` |
+| C19 | `kn_db::tests::concurrent_migrate_runs_apply_once`; `migrate-job.sh › two concurrent runs both succeed with no duplicate history` | kn-sdk-rust integration; `acceptance/platform/` |
 | C20 | `kn_core::migrate::tests::dirty_history_refuses` | kn-core integration |
 | C21 | `kn_db::tests::long_transaction_logs_warning` (paused clock) | kn-sdk-rust unit |
 | C22 | `kn_core::cli::tests::serve_writes_nothing` | kn-core integration |

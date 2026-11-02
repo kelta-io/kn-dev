@@ -21,12 +21,14 @@ in `inventory/README.md`:
 4. `usage` holds aggregate counts only (null or a non-negative integer per allowed key).
 5. With --reviewed, every row has `decisionSource: reviewed`.
 
-Tests may name kn-acceptance tests (`kn-acc:<suite>/<path>`, or `kn-acc:kn/<suite>/<path>` for a
-Kelta Next suite), read from each suite README's "Inventory rows" table by
+Tests may name the acceptance suites' tests (`kn-dev:acceptance/<suite>/<path>`, kind
+`acceptance-tests`), read from each `acceptance/<suite>/README.md` "Inventory rows" table by
 `extract_acceptance.py`. A table that names an unknown row is an error; a table row the named
-feature row does not list under `tests` is a warning. A Kelta Next suite's test (`kn-acc:kn/…`)
-comes with a slice and is reported apart; every other test (e2e, harness, golden, the
-kn-acceptance reference suites) describes today's Kelta and is reported as reference coverage.
+feature row does not list under `tests` is a warning. An acceptance test comes with a slice and is
+reported apart; every other test (e2e, harness, golden, and `kn-acc:<suite>/<path>`, kind
+`reference-tests`: kn-acceptance's retired reference suites, frozen in
+`sources/reference-tests.json`, spec ops/acceptance-in-kn-dev D8) describes today's Kelta and is
+reported as reference coverage.
 
 Slices come from `specs/<phase>/README.md` tables with an "Inventory rows" column (slice id
 `<phase>/<#>`) and from `specs/<phase>/<n>-*.md` lines starting `Inventory rows:`. A slice that
@@ -81,11 +83,12 @@ OWNED_KINDS = [
     "mcp-tools",
     "cli-commands",
 ]
-TEST_KINDS = ["e2e-tests", "e2e-specs", "harness-tests", "router-goldens", "ci-scripts", "acceptance-tests"]
-OPTIONAL_KINDS = {"acceptance-tests"}  # absent until kn-acceptance suites record their rows
+TEST_KINDS = ["e2e-tests", "e2e-specs", "harness-tests", "router-goldens", "ci-scripts", "reference-tests",
+              "acceptance-tests"]
+OPTIONAL_KINDS: set[str] = set()
 SUITES = ["api", "authz", "identity", "platform", "modules", "ui", "scripts", "migration",
           "metadata-contract", "ui-runtime"]  # kn-acceptance suites (ROADMAP → Acceptance oracle)
-KN_SUITE_PREFIX = "kn-acc:kn/"  # tests of a Kelta Next suite (`kn/<suite>/`): Kelta Next only, not reference coverage
+KN_SUITE_PREFIX = "kn-dev:acceptance/"  # tests of an acceptance suite: Kelta Next only, not reference coverage
 PLANNED_RE = re.compile(r"^planned:\s*([a-z-]+)/(?:\s|$)")
 PLANNED_SLICE_RE = re.compile(r"^planned:\s*slice\s+(p\d+)(?:/(\w+))?\s*$")
 # `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)`; parity.py reads the same form.
@@ -275,7 +278,7 @@ class Row:
 
     @property
     def kn_tests(self) -> list[str]:
-        """Listed tests of the Kelta Next suites (kn-acceptance `kn/<suite>/`)."""
+        """Listed tests of the acceptance suites (`acceptance/<suite>/`)."""
         return [t for t in self.test_ids.get("acceptance-tests", []) if t.startswith(KN_SUITE_PREFIX)]
 
     @property
@@ -535,7 +538,7 @@ def check(rows_raw, src: Sources, text: str, reviewed: bool = False) -> tuple[li
         else:
             res.untested.append(row)
 
-    # kn-acceptance tables: every named row exists and lists the test
+    # acceptance suite tables: every named row exists and lists the test
     for test_id in src.by_kind.get("acceptance-tests", []):
         for rid in src.items[test_id].get("rows") or []:
             row = by_row.get(rid)
@@ -583,7 +586,7 @@ def write_report(rows: list[Row], res: Result, src: Sources, reviewed: bool = Fa
       "`inventory/sources/`. Do not edit by hand; rerun the checker.")
     w("")
     w(f"- Reference SHA: backend `{ref.get('_meta_backend')}`, frontend `{ref.get('_meta_frontend')}`"
-      + (f" · kn-acceptance `{ref.get('_meta_acceptance')}`" if "_meta_acceptance" in ref else ""))
+      + (f" · kn-acceptance reference suites `{ref.get('_meta_reference')}` (frozen)" if "_meta_reference" in ref else ""))
     w(f"- Mode: {'reviewed' if reviewed else 'draft'} · "
       f"result: **{'FAIL' if res.errors else 'PASS'}** — {len(res.errors)} errors, {len(res.warnings)} warnings")
     w("")
@@ -599,9 +602,9 @@ def write_report(rows: list[Row], res: Result, src: Sources, reviewed: bool = Fa
       f"are covered (a slice names them); {len(res.planned)} are planned (`planned: slice`); "
       f"{len(res.untestable)} state why they cannot be tested black-box; {len(res.untested)} have none of these")
     w(f"- Reference coverage of today's Kelta: {len(tested)} / {len(needs)} port/change rows "
-      f"({pct(len(tested), len(needs))}) have at least one e2e, harness, golden or kn-acceptance test")
+      f"({pct(len(tested), len(needs))}) have at least one e2e, harness, golden or reference-suite test")
     kn_tested = [r for r in needs if r.kn_tests]
-    w(f"- Kelta Next suite tests (kn-acceptance `kn/<suite>/`): {len(kn_tested)} / {len(needs)} port/change rows "
+    w(f"- Kelta Next suite tests (`acceptance/<suite>/`): {len(kn_tested)} / {len(needs)} port/change rows "
       f"({pct(len(kn_tested), len(needs))}) list at least one")
     w("")
     w("| Owned kind | Items | Owned | Unowned | Doubly owned |")

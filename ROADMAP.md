@@ -617,7 +617,7 @@ LiveKit runs only where `kn-telehealth` is installed; Superset is optional.
   - **split**: one pod per service for production.
   First-party modules call the platform through the `PlatformClient` trait, which has an HTTP
   and an in-process implementation. Both go through the same authz path, so behavior does not
-  change with topology. `kn-acceptance` runs on both. Third-party modules are always remote.
+  change with topology. The acceptance suites (kn-dev `acceptance/`) run on both. Third-party modules are always remote.
   Repo-per-module stays; `kn-dev` builds the all-in-one binary from pinned crates.
 - **Three execution modes for module code, one manifest** (`runtime: native | wasm | http`):
 
@@ -888,7 +888,7 @@ job.
   tables and Craig's decisions (2026-11-02).
 - Gate: every Phase 1 suite again; the Phase 2 Kelta Next suites, with `include`, PATs and
   realtime as Kelta Next cases (spec ops/acceptance-in-kn-dev §4); the Phase 2 slice tests; authz rules from the slice
-  specs as Kelta Next tests (`kn/authz/`: profile denies, FLS, owner scope, portal vs internal,
+  specs as Kelta Next tests (`acceptance/authz/`: profile denies, FLS, owner scope, portal vs internal,
   guest); `kn/config/`; `ui-runtime/`; `metadata-contract/` for every config type, the round
   trip included. Masking is not in the gate: its row stays `later` (spec p2 → Decisions, Q1).
 
