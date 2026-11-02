@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kelta-io/kn-dev/blob/main/schemas/distribution.schema.json",
+  "title": "distribution.yaml",
+  "description": "One releasable Kelta Next platform (kn-dev spec p1/12 → distribution.yaml): every deployable by digest, the kelta-io libraries they build with, the stacks' third-party images and the gate's test inputs. Written by scripts/distribution.py pin, checked by scripts/distribution.py check.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "name", "services", "libraries", "infrastructure", "gate"],
+  "properties": {
+    "schema": { "const": 1 },
+    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
+    "services": {
+      "description": "Deployables, by the name their image variable is made from (KN_CORE_IMAGE for kn-core).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/service" }
+    },
+    "libraries": {
+      "description": "Every kelta-io git dependency of a service, recursively, by repo name; discovered by pin.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/library" }
+    },
+    "infrastructure": {
+      "description": "Third-party images of the stacks, by compose service name.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/pinnedImage" }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kn-acceptance", "playwright"],
+      "properties": {
+        "kn-acceptance": {
+          "description": "The suites the gate runs, at one commit.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repo", "commit"],
+          "properties": {
+            "repo": { "$ref": "#/$defs/repo" },
+            "commit": { "$ref": "#/$defs/sha" }
+          }
+        },
+        "playwright": {
+          "description": "The runner image's base: its browser is the gate's browser.",
+          "type": "string",
+          "pattern": "^mcr\\.microsoft\\.com/playwright:v[0-9]+\\.[0-9]+\\.[0-9]+-[a-z]+@sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "repo": { "type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$" },
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "tag": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$" },
+    "pinnedImage": { "type": "string", "pattern": "^[a-z0-9][^@\\s]*@sha256:[0-9a-f]{64}$" },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "commit", "image"],
+      "properties": {
+        "repo": { "$ref": "#/$defs/repo" },
+        "tag": { "$ref": "#/$defs/tag", "description": "The release tag; absent for a service released by commit (kn)." },
+        "commit": { "$ref": "#/$defs/sha", "description": "The tag peeled to its commit; the image's :<commit> tag." },
+        "path": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", "description": "The folder the service builds from, when not the repo root (kn: kn)." },
+        "image": { "$ref": "#/$defs/pinnedImage" }
+      }
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "tag", "commit"],
+      "properties": {
+        "repo": { "$ref": "#/$defs/repo" },
+        "tag": { "$ref": "#/$defs/tag" },
+        "commit": { "$ref": "#/$defs/sha" }
+      }
+    }
+  }
+}

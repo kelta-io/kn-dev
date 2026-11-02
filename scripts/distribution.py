@@ -1,0 +1,928 @@
+#!/usr/bin/env python3
+"""distribution.yaml: one releasable Kelta Next platform (spec p1/12 → distribution.yaml).
+
+Usage (from the kn-dev root):
+
+    python3 scripts/distribution.py pin [--set NAME=VALUE]... [--name NAME]
+    python3 scripts/distribution.py check
+    eval "$(python3 scripts/distribution.py env)"
+    python3 scripts/distribution.py get gate.playwright
+
+Every command takes `--file` (default: distribution.yaml at the repo root).
+
+- **pin** writes the file. Service tags come from `kn/Cargo.toml` at the `kn` commit (both
+  topologies run the same code), then from a compose file's git build context (the shell's tag),
+  then from the current file; `--set kn-core=v0.19.4` overrides one, `--set kn=<commit>` picks the
+  all-in-one commit (default: the newest commit of kn-dev's `main` that has a `kn:<commit>` image;
+  `kn.yml` builds one only for commits that change `kn`'s paths), `--set kn-acceptance=<commit>`
+  the gate's suites (default: kn-acceptance's `main`). Each tag is peeled to its commit (the repos
+  mix annotated and lightweight tags), each image `<name>:<commit>` resolved to its digest, and
+  the libraries discovered from the services' manifests at their commits (`Cargo.toml` git
+  dependencies and `[patch]`, `package.json` git dependencies), recursively. The infrastructure
+  images are the compose files' literal ones; the Playwright image is the version every
+  kn-acceptance suite pins, resolved to its digest.
+- **check** fails when the file breaks `schemas/distribution.schema.json`; a tag does not peel to
+  its commit; an image `<name>:<commit>` does not resolve to its digest; `kn/Cargo.toml` or
+  `kn/Cargo.lock` at the `kn` commit names another tag or commit of a kelta-io dependency; two
+  manifests name different tags of one library, or a service's manifests name another tag of a
+  service (kn-identity links kn-core); the discovered libraries are not the file's; a compose
+  file's literal image differs from `infrastructure`, or names an image variable `env` does not
+  export; the Playwright image's version differs from `@playwright/test` in a kn-acceptance
+  suite at the pinned commit.
+- **env** prints `export <NAME>_IMAGE=<image@digest>` for every service (the name upper-cased,
+  `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, … The stacks read platform images only from these.
+- **get** prints one value by its dotted key.
+
+Registry digests: `ghcr.io` with the token in GHCR_TOKEN or GITHUB_TOKEN (packages: read), else
+`gh auth token`. When the registry refuses the token (no read:packages), the digest is read from
+the log of the CI job that pushed `<name>:<commit>` (`gh api`, the `<commit>: digest:` line of the
+Image job), and the output says so. Git: `git ls-remote` and shallow fetches of
+`https://github.com/<repo>` with whatever credentials git has (CI: the deploy keys' insteadOf).
+KN_DISTRIBUTION_CACHE keeps the fetched repos between runs.
+
+Python 3.12 + PyYAML and jsonschema (CI: scripts/requirements-distribution.txt). Exit status: 0
+done or clean; 1 a check failed or a pin could not be made; 2 bad usage or an unreadable file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Protocol
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "schemas" / "distribution.schema.json"
+DEFAULT_FILE = ROOT / "distribution.yaml"
+OWNER = "kelta-io"
+SELF_REPO = f"{OWNER}/kn-dev"
+GIT_TIMEOUT = 300
+HTTP_TIMEOUT = 30
+# How far back `pin` looks on kn-dev's main for a commit with a `kn:<commit>` image.
+KN_IMAGE_LOOKBACK = 60
+PLAYWRIGHT = "@playwright/test"
+MANIFESTS = ("Cargo.toml", "Cargo.lock", "package.json", "package-lock.json")
+HEADER = """\
+# kn-dev/distribution.yaml — one releasable Kelta Next platform (ROADMAP → Repos; spec p1/12).
+# Written by `scripts/distribution.py pin`; checked by `scripts/distribution.py check` in CI;
+# read by the stacks through `scripts/distribution.py env`. Never edit a digest by hand.
+"""
+MANIFEST_ACCEPT = ", ".join(
+    [
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    ]
+)
+
+SHA = re.compile(r"^[0-9a-f]{40}$")
+DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+IMAGE_VAR = re.compile(r"\$\{([A-Za-z0-9_]+)")
+# A kelta-io git URL in a manifest: https://github.com/kelta-io/x(.git), ssh://git@github.com/…,
+# git@github.com:…, git+https://…, git+ssh://….
+GITHUB_URL = re.compile(r"github\.com[:/]+(?P<owner>[A-Za-z0-9-]+)/(?P<repo>[A-Za-z0-9._-]+?)(?:\.git)?(?:[#?/&]|$)")
+LOCK_SOURCE = re.compile(r"^git\+(?P<url>[^?#]+)\?(?P<kind>tag|rev|branch)=(?P<ref>[^#]+)#(?P<commit>[0-9a-f]{40})$")
+
+
+class Problem(Exception):
+    """A pin or check that cannot go on: one line for the user."""
+
+
+# --- the file -------------------------------------------------------------------------------
+
+
+def load_file(path: Path) -> dict[str, Any]:
+    try:
+        data = yaml.safe_load(path.read_text())
+    except OSError as e:
+        raise SystemExit(f"distribution: cannot read {path}: {e.strerror}") from None
+    except yaml.YAMLError as e:
+        raise SystemExit(f"distribution: {path} is not YAML: {e}") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"distribution: {path} is not a mapping")
+    return data
+
+
+def schema_problems(data: Any) -> list[str]:
+    import jsonschema
+
+    schema = json.loads(SCHEMA.read_text())
+    validator = jsonschema.Draft202012Validator(schema)
+    found = []
+    for error in sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path)):
+        where = ".".join(str(p) for p in error.absolute_path) or "(top)"
+        found.append(f"schema: {where}: {error.message}")
+    return found
+
+
+def env_name(service: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "_", service.upper()) + "_IMAGE"
+
+
+def env_lines(data: dict[str, Any]) -> list[str]:
+    return [f"export {env_name(name)}={shlex.quote(s['image'])}" for name, s in data["services"].items()]
+
+
+def image_name(image: str) -> str:
+    """`ghcr.io/kelta-io/kn@sha256:…` → `ghcr.io/kelta-io/kn`."""
+    return image.split("@", 1)[0]
+
+
+def image_digest(image: str) -> str:
+    return image.split("@", 1)[1] if "@" in image else ""
+
+
+def _scalar(value: Any) -> str:
+    """A plain scalar when YAML reads it back as the same string (a sha of digits it would not)."""
+    text = str(value)
+    try:
+        plain = yaml.safe_load(f"{{k: {text}}}") == {"k": text}
+    except yaml.YAMLError:
+        plain = False
+    return text if plain else json.dumps(text)
+
+
+def _flow(entry: dict[str, Any]) -> str:
+    return "{ " + ", ".join(f"{k}: {_scalar(v)}" for k, v in entry.items()) + " }"
+
+
+def dump(data: dict[str, Any]) -> str:
+    """The file's text: one flow mapping per entry, keys aligned, as the spec writes it."""
+    out = [HEADER, f"schema: {data['schema']}", f"name: {data['name']}"]
+
+    def section(key: str, comment: str, entries: dict[str, Any]) -> None:
+        out.append(f"{key}:{' ' * max(1, 28 - len(key))}# {comment}")
+        width = max((len(k) for k in entries), default=0) + 1
+        for name, entry in entries.items():
+            value = _flow(entry) if isinstance(entry, dict) else _scalar(entry)
+            out.append(f"  {(name + ':').ljust(width)} {value}")
+
+    section("services", "deployables: tag, commit, image by digest", data["services"])
+    section("libraries", "every kelta-io git dependency of a service, discovered by `pin`", data["libraries"])
+    section("infrastructure", "third-party images of the stacks", data["infrastructure"])
+    section("gate", "what the gate runs the platform with", data["gate"])
+    return "\n".join(out) + "\n"
+
+
+# --- manifests ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Dep:
+    """A git dependency on a repo of OWNER, as one manifest names it."""
+
+    repo: str  # owner/name
+    kind: str  # tag | rev | branch | none
+    ref: str
+    where: str  # "<repo>@<ref>:<path>"
+
+
+def _repo_of(url: str) -> str | None:
+    m = GITHUB_URL.search(url)
+    if not m or m.group("owner") != OWNER:
+        return None
+    return f"{OWNER}/{m.group('repo')}"
+
+
+def _cargo_tables(doc: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        yield doc.get(key, {})
+    workspace = doc.get("workspace", {})
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        yield workspace.get(key, {})
+    for target in doc.get("target", {}).values():
+        for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+            yield target.get(key, {})
+    for patched in doc.get("patch", {}).values():
+        yield patched
+
+
+def cargo_deps(text: str, where: str) -> list[Dep]:
+    """Every kelta-io git dependency of a Cargo.toml, `[patch]` included."""
+    doc = tomllib.loads(text)
+    deps = []
+    for table in _cargo_tables(doc):
+        for spec in table.values():
+            if not isinstance(spec, dict) or "git" not in spec:
+                continue
+            repo = _repo_of(spec["git"])
+            if repo is None:
+                continue
+            kind = next((k for k in ("tag", "rev", "branch") if k in spec), "none")
+            deps.append(Dep(repo, kind, str(spec.get(kind, "")), where))
+    return deps
+
+
+def npm_deps(text: str, where: str) -> list[Dep]:
+    """Every kelta-io git dependency of a package.json (`…#<ref>&path:…` and `github:` forms)."""
+    doc = json.loads(text)
+    deps = []
+    for key in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+        for spec in (doc.get(key) or {}).values():
+            if not isinstance(spec, str):
+                continue
+            if spec.startswith("github:"):
+                spec = "https://github.com/" + spec[len("github:") :]
+            repo = _repo_of(spec)
+            if repo is None:
+                continue
+            ref = spec.split("#", 1)[1] if "#" in spec else ""
+            ref = ref.split("&", 1)[0]
+            if ref.startswith("semver:"):
+                deps.append(Dep(repo, "range", ref, where))
+            elif ref:
+                deps.append(Dep(repo, "tag", ref, where))
+            else:
+                deps.append(Dep(repo, "none", "", where))
+    return deps
+
+
+def lock_sources(text: str) -> list[tuple[str, str, str, str]]:
+    """`(repo, kind, ref, commit)` of every kelta-io git package in a Cargo.lock."""
+    doc = tomllib.loads(text)
+    found = set()
+    for package in doc.get("package", []):
+        m = LOCK_SOURCE.match(package.get("source", ""))
+        if not m:
+            continue
+        repo = _repo_of(m.group("url"))
+        if repo:
+            found.add((repo, m.group("kind"), m.group("ref"), m.group("commit")))
+    return sorted(found)
+
+
+def playwright_version(package_json: str, package_lock: str | None) -> str | None:
+    """The installed @playwright/test: the lock's version when there is a lock, else the pin."""
+    if package_lock:
+        lock = json.loads(package_lock)
+        entry = (lock.get("packages") or {}).get(f"node_modules/{PLAYWRIGHT}")
+        if entry and entry.get("version"):
+            return entry["version"]
+    doc = json.loads(package_json)
+    for key in ("devDependencies", "dependencies"):
+        version = (doc.get(key) or {}).get(PLAYWRIGHT)
+        if version:
+            return version
+    return None
+
+
+def playwright_image_version(image: str) -> str | None:
+    m = re.match(r"^[^@]*/playwright:v(?P<v>[0-9][^-@]*)", image)
+    return m.group("v") if m else None
+
+
+# --- compose --------------------------------------------------------------------------------
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Compose YAML: `!reset` and `!override` read as the value they carry."""
+
+
+def _tagged(loader: yaml.SafeLoader, _suffix: str, node: yaml.Node) -> Any:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+_ComposeLoader.add_multi_constructor("!", _tagged)
+
+
+def compose_files(root: Path) -> list[Path]:
+    return sorted(root.glob("compose*.yaml")) + sorted((root / "compose").glob("**/*.yaml"))
+
+
+def compose_services(root: Path) -> dict[str, dict[str, Any]]:
+    """`{"<file>": {service: definition}}` for every compose file of the repo."""
+    found = {}
+    for path in compose_files(root):
+        doc = yaml.load(path.read_text(), Loader=_ComposeLoader) or {}
+        services = doc.get("services") or {}
+        found[str(path.relative_to(root))] = {k: v or {} for k, v in services.items()}
+    return found
+
+
+def compose_infrastructure(root: Path) -> tuple[dict[str, str], list[str]]:
+    """The literal images of services that build nothing, by service name, and conflicts."""
+    images: dict[str, str] = {}
+    problems = []
+    for file, services in compose_services(root).items():
+        for name, service in services.items():
+            image = service.get("image")
+            if not isinstance(image, str) or "${" in image or "build" in service:
+                continue
+            if name in images and images[name] != image:
+                problems.append(f"{file}: {name} runs {image}, another compose file {images[name]}")
+            images.setdefault(name, image)
+    return images, problems
+
+
+def compose_build_refs(root: Path) -> dict[str, str]:
+    """`{repo: default ref}` of every git build context (`…/<repo>.git#${VAR:-<ref>}`)."""
+    refs = {}
+    for services in compose_services(root).values():
+        for service in services.values():
+            build = service.get("build")
+            context = build.get("context") if isinstance(build, dict) else build
+            if not isinstance(context, str) or "#" not in context:
+                continue
+            repo = _repo_of(context)
+            if repo is None:
+                continue
+            ref = context.split("#", 1)[1]
+            m = re.fullmatch(r"\$\{[A-Z0-9_]+:-(?P<ref>[^}]+)\}", ref)
+            refs[repo] = m.group("ref") if m else ref
+    return refs
+
+
+# --- sources: git, registries ---------------------------------------------------------------
+
+
+class Sources(Protocol):
+    def peel(self, repo: str, tag: str) -> str | None: ...
+    def branch(self, repo: str, branch: str) -> str | None: ...
+    def files(self, repo: str, commit: str) -> list[str]: ...
+    def read(self, repo: str, commit: str, path: str) -> str | None: ...
+    def history(self, repo: str, branch: str, limit: int) -> list[str]: ...
+    def digest(self, name: str, ref: str, repo: str | None = None) -> tuple[str | None, str]: ...
+
+
+# What `digest` says when the image does not exist.
+NO_IMAGE = "no such image"
+
+
+def parse_ls_remote(text: str, tag: str) -> str | None:
+    """The commit a tag names: the peeled `^{}` line of an annotated tag, else the tag's own."""
+    direct = peeled = None
+    for line in text.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref == f"refs/tags/{tag}^{{}}":
+            peeled = sha
+        elif ref == f"refs/tags/{tag}":
+            direct = sha
+    return peeled or direct
+
+
+def _run(args: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    except subprocess.CalledProcessError as e:
+        last = e.stderr.strip().splitlines()[-1] if e.stderr.strip() else str(e)
+        raise Problem(f"{' '.join(args[:3])} …: {last}") from None
+    except subprocess.TimeoutExpired:
+        raise Problem(f"{' '.join(args[:3])} … timed out after {GIT_TIMEOUT}s") from None
+
+
+class LiveSources:
+    """Git over https://github.com (with whatever credentials git has), registries over HTTPS."""
+
+    def __init__(self, cache: Path, root: Path = ROOT) -> None:
+        self.cache = cache
+        self.root = root
+        self._peeled: dict[tuple[str, str], str | None] = {}
+        self._token_read = False
+        self._token: str | None = None
+
+    def url(self, repo: str) -> str:
+        return f"https://github.com/{repo}"
+
+    def peel(self, repo: str, tag: str) -> str | None:
+        if (repo, tag) not in self._peeled:
+            out = _run(["git", "ls-remote", self.url(repo), f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"]).stdout
+            self._peeled[(repo, tag)] = parse_ls_remote(out, tag)
+        return self._peeled[(repo, tag)]
+
+    def branch(self, repo: str, branch: str) -> str | None:
+        out = _run(["git", "ls-remote", self.url(repo), f"refs/heads/{branch}"]).stdout.split()
+        return out[0] if out else None
+
+    def _has(self, git_dir: Path, commit: str) -> bool:
+        return _run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=git_dir, check=False).returncode == 0
+
+    def _git_dir(self, repo: str, commit: str) -> Path:
+        if repo == SELF_REPO and self._has(self.root, commit):
+            return self.root
+        git_dir = self.cache / (repo.replace("/", "__") + ".git")
+        if not git_dir.exists():
+            _run(["git", "init", "-q", "--bare", str(git_dir)])
+        if not self._has(git_dir, commit):
+            _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)
+        return git_dir
+
+    def files(self, repo: str, commit: str) -> list[str]:
+        return _run(["git", "ls-tree", "-r", "--name-only", commit], cwd=self._git_dir(repo, commit)).stdout.splitlines()
+
+    def read(self, repo: str, commit: str, path: str) -> str | None:
+        done = _run(["git", "show", f"{commit}:{path}"], cwd=self._git_dir(repo, commit), check=False)
+        return done.stdout if done.returncode == 0 else None
+
+    def history(self, repo: str, branch: str, limit: int) -> list[str]:
+        if repo == SELF_REPO:
+            ref = f"origin/{branch}"
+            if _run(["git", "rev-parse", "-q", "--verify", ref], cwd=self.root, check=False).returncode == 0:
+                return _run(["git", "rev-list", "--first-parent", "-n", str(limit), ref], cwd=self.root).stdout.split()
+        head = self.branch(repo, branch)
+        if head is None:
+            return []
+        git_dir = self.cache / (repo.replace("/", "__") + ".git")
+        if not git_dir.exists():
+            _run(["git", "init", "-q", "--bare", str(git_dir)])
+        _run(["git", "fetch", "-q", "--depth", str(limit), self.url(repo), head], cwd=git_dir)
+        return _run(["git", "rev-list", "--first-parent", "-n", str(limit), head], cwd=git_dir).stdout.split()
+
+    # -- registries --
+
+    def _user_token(self) -> str | None:
+        if not self._token_read:
+            self._token_read = True
+            self._token = os.environ.get("GHCR_TOKEN") or os.environ.get("GITHUB_TOKEN")
+            if not self._token and shutil.which("gh"):
+                done = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=30)
+                self._token = done.stdout.strip() if done.returncode == 0 else None
+        return self._token or None
+
+    def _registry(self, name: str, ref: str) -> tuple[str | None, int]:
+        """`(digest, status)` of `<name>:<ref>`: HEAD of the manifest, with a bearer token on 401."""
+        host, _, path = name.partition("/")
+        url = f"https://{host}/v2/{path}/manifests/{ref}"
+        headers = {"Accept": MANIFEST_ACCEPT}
+        for _ in range(2):
+            request = urllib.request.Request(url, method="HEAD", headers=headers)
+            try:
+                with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
+                    return response.headers.get("Docker-Content-Digest"), response.status
+            except urllib.error.HTTPError as e:
+                challenge = e.headers.get("WWW-Authenticate", "")
+                if e.code != 401 or "Authorization" in headers or not challenge.lower().startswith("bearer"):
+                    return None, e.code
+                params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+                query = urllib.parse.urlencode({k: v for k, v in params.items() if k in ("service", "scope")})
+                token_request = urllib.request.Request(f"{params.get('realm', '')}?{query}")
+                user_token = self._user_token() if host == "ghcr.io" else None
+                if user_token:
+                    basic = base64.b64encode(f"x:{user_token}".encode()).decode()
+                    token_request.add_header("Authorization", f"Basic {basic}")
+                try:
+                    with urllib.request.urlopen(token_request, timeout=HTTP_TIMEOUT) as response:
+                        body = json.load(response)
+                except urllib.error.HTTPError as e2:
+                    return None, e2.code
+                headers["Authorization"] = f"Bearer {body.get('token') or body.get('access_token')}"
+            except urllib.error.URLError as e:
+                raise Problem(f"{host}: {e.reason}") from None
+        return None, 401
+
+    def _from_ci_log(self, repo: str, commit: str) -> tuple[str | None, bool]:
+        """The digest `repo`'s CI Image job printed when it pushed `:<commit>`, and whether the
+        runs could be read at all (`gh api`; the job's `<commit>: digest: sha256:…` line)."""
+        if not shutil.which("gh"):
+            return None, False
+
+        def api(path: str) -> Any:
+            done = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=120)
+            return done.stdout if done.returncode == 0 else None
+
+        runs = api(f"repos/{repo}/actions/runs?head_sha={commit}&event=push&per_page=30")
+        if runs is None:
+            return None, False
+        for run in json.loads(runs).get("workflow_runs", []):
+            jobs = json.loads(api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") or "{}")
+            for job in jobs.get("jobs", []):
+                if not job["name"].endswith("Image") or job.get("conclusion") != "success":
+                    continue
+                log = api(f"repos/{repo}/actions/jobs/{job['id']}/logs") or ""
+                m = re.search(rf"\s{commit}: digest: (sha256:[0-9a-f]{{64}}) size:", log)
+                if m:
+                    return m.group(1), True
+        return None, True
+
+    def digest(self, name: str, ref: str, repo: str | None = None) -> tuple[str | None, str]:
+        """`(digest, how)`: from the registry; when ghcr.io refuses the token, from the log of the
+        CI job that pushed `:<commit>` (`repo` names it)."""
+        digest, status = self._registry(name, ref)
+        if digest:
+            return digest, "registry"
+        if status == 404:
+            return None, NO_IMAGE
+        refused = f"{name.partition('/')[0]} answered {status}"
+        if status in (401, 403) and name.startswith("ghcr.io/") and repo and SHA.match(ref):
+            refused += ": the token cannot read the package (read:packages; in CI, packages: read)"
+            from_log, readable = self._from_ci_log(repo, ref)
+            if from_log:
+                return from_log, f"the CI log of {repo}'s Image job ({refused})"
+            if readable:
+                return None, NO_IMAGE
+        return None, refused
+
+
+# --- discovery ------------------------------------------------------------------------------
+
+
+@dataclass
+class Discovery:
+    libraries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+    conflicts: bool = False
+
+
+def _manifest_paths(files: list[str], prefix: str) -> list[str]:
+    keep = []
+    for path in files:
+        if prefix and not path.startswith(prefix.rstrip("/") + "/"):
+            continue
+        parts = path.split("/")
+        if parts[-1] not in ("Cargo.toml", "package.json") or "node_modules" in parts:
+            continue
+        keep.append(path)
+    return keep
+
+
+def manifest_deps(sources: Sources, repo: str, commit: str, ref: str, prefix: str = "") -> list[Dep]:
+    deps = []
+    for path in _manifest_paths(sources.files(repo, commit), prefix):
+        text = sources.read(repo, commit, path) or ""
+        where = f"{repo.split('/')[1]}@{ref}:{path}"
+        try:
+            deps += cargo_deps(text, where) if path.endswith("Cargo.toml") else npm_deps(text, where)
+        except (tomllib.TOMLDecodeError, json.JSONDecodeError) as e:
+            raise Problem(f"{where}: {e}") from None
+    return deps
+
+
+def discover(services: dict[str, dict[str, Any]], sources: Sources) -> Discovery:
+    """The libraries the services build with (their manifests' kelta-io git dependencies, and
+    those libraries' own, recursively), and every disagreement: a dependency not pinned by tag,
+    two tags of one library, a service named at a tag other than its own (kn-identity links
+    kn-core: the kn-core it links is the kn-core service)."""
+    found = Discovery()
+    service_repos = {s["repo"]: (name, s) for name, s in services.items()}
+    tags: dict[str, dict[str, list[str]]] = {}
+    commits: dict[tuple[str, str], str | None] = {}
+    visited: set[tuple[str, str, str]] = set()
+
+    def visit(repo: str, commit: str, ref: str, prefix: str) -> None:
+        if (repo, commit, prefix) in visited:
+            return
+        visited.add((repo, commit, prefix))
+        for dep in manifest_deps(sources, repo, commit, ref, prefix):
+            if dep.repo == repo:
+                continue
+            if dep.kind != "tag":
+                found.problems.append(f"{dep.where} names {dep.repo} by {dep.kind} {dep.ref!r}, not a tag")
+                continue
+            if dep.repo in service_repos:
+                name, service = service_repos[dep.repo]
+                if service.get("tag") != dep.ref:
+                    found.problems.append(
+                        f"{dep.where} names {dep.repo} {dep.ref}, but the service {name} is {service.get('tag') or 'untagged'}"
+                    )
+                continue
+            tags.setdefault(dep.repo, {}).setdefault(dep.ref, []).append(dep.where)
+            key = (dep.repo, dep.ref)
+            if key not in commits:
+                commits[key] = sources.peel(dep.repo, dep.ref)
+                if commits[key] is None:
+                    found.problems.append(f"{dep.where} names {dep.repo} {dep.ref}, which is not a tag of it")
+            if commits[key]:
+                visit(dep.repo, commits[key], dep.ref, "")
+
+    for service in services.values():
+        visit(service["repo"], service["commit"], service.get("tag") or service["commit"][:12], service.get("path", ""))
+    for repo in sorted(tags):
+        if len(tags[repo]) > 1:
+            found.conflicts = True
+            listed = "; ".join(
+                f"{tag} by {', '.join(sorted({w.split(':')[0] for w in where}))}" for tag, where in sorted(tags[repo].items())
+            )
+            found.problems.append(f"{repo} is pinned at {len(tags[repo])} tags: {listed}")
+            continue
+        tag = next(iter(tags[repo]))
+        if commits[(repo, tag)]:
+            found.libraries[repo.split("/")[1]] = {"repo": repo, "tag": tag, "commit": commits[(repo, tag)]}
+    return found
+
+
+# --- check ----------------------------------------------------------------------------------
+
+
+def acceptance_playwright(sources: Sources, repo: str, commit: str) -> dict[str, str]:
+    """`{"<dir>/package.json": version}` of every kn-acceptance folder with @playwright/test:
+    the version its lock installs, else the one it names."""
+    files = sources.files(repo, commit)
+    versions = {}
+    for path in _manifest_paths(files, ""):
+        if not path.endswith("package.json"):
+            continue
+        lock_path = path[: -len("package.json")] + "package-lock.json"
+        lock = sources.read(repo, commit, lock_path) if lock_path in files else None
+        version = playwright_version(sources.read(repo, commit, path) or "{}", lock)
+        if version:
+            versions[path] = version
+    return versions
+
+
+def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) -> list[str]:
+    """Every way the file can disagree with the repos, the registries and the stacks."""
+    problems = schema_problems(data)
+    if problems:
+        return problems
+    services = data["services"]
+
+    for name, service in services.items():
+        if "tag" in service:
+            commit = sources.peel(service["repo"], service["tag"])
+            if commit != service["commit"]:
+                problems.append(f"services.{name}: {service['repo']} {service['tag']} is {commit or 'not a tag'}, not {service['commit']}")
+        repository = image_name(service["image"])
+        digest, how = sources.digest(repository, service["commit"], service["repo"])
+        if digest != image_digest(service["image"]):
+            problems.append(f"services.{name}: {repository}:{service['commit']} is {digest or 'unresolved'} ({how}), not {image_digest(service['image'])}")
+        elif how != "registry":
+            log(f"distribution: services.{name}: digest from {how}")
+
+    for name, library in data["libraries"].items():
+        commit = sources.peel(library["repo"], library["tag"])
+        if commit != library["commit"]:
+            problems.append(f"libraries.{name}: {library['repo']} {library['tag']} is {commit or 'not a tag'}, not {library['commit']}")
+
+    found = discover(services, sources)
+    problems += found.problems
+    if not found.conflicts:
+        want = {k: v["tag"] for k, v in found.libraries.items()}
+        have = {k: v["tag"] for k, v in data["libraries"].items()}
+        if want != have:
+            problems.append(f"libraries: the services build with {want or 'none'}, the file lists {have or 'none'}: run pin")
+
+    problems += build_pin_problems(data, sources)
+    problems += compose_problems(data, root)
+
+    acceptance = data["gate"]["kn-acceptance"]
+    want_version = playwright_image_version(data["gate"]["playwright"])
+    for path, version in acceptance_playwright(sources, acceptance["repo"], acceptance["commit"]).items():
+        if version.lstrip("=") != want_version:
+            problems.append(f"gate.playwright: the image is {want_version}, kn-acceptance {path} installs {PLAYWRIGHT} {version}")
+    return problems
+
+
+def build_pin_problems(data: dict[str, Any], sources: Sources) -> list[str]:
+    """A service built from a folder of its repo (kn: kn/ of kn-dev) pins exactly the file's tags
+    in its Cargo.toml and package.json files, and its Cargo.lock locks the file's commits."""
+    problems = []
+    pinned = {s["repo"]: (s.get("tag"), s["commit"]) for s in [*data["services"].values(), *data["libraries"].values()]}
+    for name, service in data["services"].items():
+        prefix = service.get("path", "")
+        if not prefix:
+            continue
+        commit = service["commit"]
+        for dep in manifest_deps(sources, service["repo"], commit, commit[:12], prefix):
+            tag, _ = pinned.get(dep.repo, (None, None))
+            if dep.kind != "tag" or dep.ref != tag:
+                problems.append(f"services.{name}: {dep.where} names {dep.repo} {dep.kind} {dep.ref}, the file {tag or 'nothing'}")
+        lock = sources.read(service["repo"], commit, f"{prefix.rstrip('/')}/Cargo.lock") or ""
+        for repo, kind, ref, locked in lock_sources(lock):
+            tag, want = pinned.get(repo, (None, None))
+            if kind != "tag" or ref != tag or locked != want:
+                problems.append(
+                    f"services.{name}: {prefix}/Cargo.lock locks {repo} {kind} {ref} at {locked}, the file has {tag or 'nothing'} at {want or 'nothing'}"
+                )
+    return problems
+
+
+def compose_problems(data: dict[str, Any], root: Path) -> list[str]:
+    """The compose files run the file's infrastructure images, and read only the image variables
+    `env` exports."""
+    infra, problems = compose_infrastructure(root)
+    for svc, image in infra.items():
+        pinned = data["infrastructure"].get(svc)
+        if pinned != image:
+            problems.append(f"infrastructure.{svc}: the compose files run {image}, the file pins {pinned or 'nothing'}")
+    for svc in data["infrastructure"]:
+        if svc not in infra:
+            problems.append(f"infrastructure.{svc}: no compose file runs it")
+    exported = {env_name(n) for n in data["services"]}
+    for file, services in compose_services(root).items():
+        for svc, definition in services.items():
+            for var in IMAGE_VAR.findall(str(definition.get("image", ""))):
+                if var not in exported:
+                    problems.append(f"{file}: services.{svc} reads {var}, which `env` does not export")
+    return problems
+
+
+# --- pin ------------------------------------------------------------------------------------
+
+
+def parse_sets(items: list[str]) -> dict[str, str]:
+    sets = {}
+    for item in items:
+        name, sep, value = item.partition("=")
+        if not sep or not name or not value:
+            raise SystemExit(f"distribution: --set {item!r} is not NAME=VALUE")
+        sets[name] = value
+    return sets
+
+
+def latest_image_commit(sources: Sources, repo: str, repository: str) -> tuple[str, str, str]:
+    """The newest first-parent commit of `main` with an image `<repository>:<commit>` (kn.yml
+    builds one only for commits that change kn's paths)."""
+    for commit in sources.history(repo, "main", KN_IMAGE_LOOKBACK):
+        digest, how = sources.digest(repository, commit, repo)
+        if digest:
+            return commit, digest, how
+        if how != NO_IMAGE:
+            raise Problem(f"{repository}:{commit}: {how}")
+    raise Problem(f"no {repository}:<commit> image among the last {KN_IMAGE_LOOKBACK} commits of {repo} main")
+
+
+def default_services(root: Path, sources: Sources) -> dict[str, dict[str, Any]]:
+    """A first pin's services: `kn` (kn/ of this repo); every kelta-io repo `kn/Cargo.toml` pins
+    that published an image `ghcr.io/<owner>/<repo>:<commit>` at that tag (the others are
+    libraries); every compose git build context (kn-shell)."""
+    services: dict[str, dict[str, Any]] = {"kn": {"repo": SELF_REPO, "path": "kn", "image": f"ghcr.io/{OWNER}/kn"}}
+    for dep in cargo_deps((root / "kn" / "Cargo.toml").read_text(), "kn/Cargo.toml"):
+        key = dep.repo.split("/")[1]
+        if key in services or dep.kind != "tag":
+            continue
+        commit = sources.peel(dep.repo, dep.ref)
+        repository = f"ghcr.io/{OWNER}/{key}"
+        if commit and sources.digest(repository, commit, dep.repo)[0]:
+            services[key] = {"repo": dep.repo, "tag": dep.ref, "image": repository}
+    for repo, ref in sorted(compose_build_refs(root).items()):
+        key = repo.split("/")[1]
+        services.setdefault(key, {"repo": repo, "tag": ref, "image": f"ghcr.io/{OWNER}/{key}"})
+    return services
+
+
+SERVICE_KEYS = ("repo", "tag", "commit", "path", "image")
+
+
+def pin(
+    current: dict[str, Any] | None,
+    sets: dict[str, str],
+    sources: Sources,
+    root: Path = ROOT,
+    name: str | None = None,
+    log=print,
+) -> dict[str, Any]:
+    services = {k: dict(v) for k, v in current["services"].items()} if current else default_services(root, sources)
+    unknown = set(sets) - set(services) - {"kn-acceptance"}
+    if unknown:
+        raise Problem(f"--set names no service: {', '.join(sorted(unknown))} (services: {', '.join(services)})")
+
+    # Untagged services (kn): a commit with an image, --set or the newest on main.
+    for key, service in services.items():
+        if "tag" in service:
+            continue
+        repository = image_name(service["image"])
+        if key in sets:
+            commit = sets[key]
+            if not SHA.match(commit):
+                raise Problem(f"--set {key}={commit}: a full commit sha")
+            digest, how = sources.digest(repository, commit, service["repo"])
+            if not digest:
+                raise Problem(f"{repository}:{commit}: {how}")
+        else:
+            commit, digest, how = latest_image_commit(sources, service["repo"], repository)
+        log(f"distribution: {key} {commit[:12]}: {repository}@{digest} ({how})")
+        service.update(commit=commit, image=f"{repository}@{digest}")
+
+    # Tagged services: --set, else the tag an untagged service's build pins (kn/Cargo.toml),
+    # else a compose git build context's default ref, else the current file's.
+    built_with: dict[str, str] = {}
+    for service in services.values():
+        if "tag" not in service and service.get("path"):
+            for dep in manifest_deps(sources, service["repo"], service["commit"], service["commit"][:12], service["path"]):
+                if dep.kind == "tag":
+                    built_with.setdefault(dep.repo, dep.ref)
+    build_refs = compose_build_refs(root)
+    for key, service in services.items():
+        if "tag" not in service:
+            continue
+        tag = sets.get(key) or built_with.get(service["repo"]) or build_refs.get(service["repo"]) or service["tag"]
+        commit = sources.peel(service["repo"], tag)
+        if commit is None:
+            raise Problem(f"{service['repo']} has no tag {tag}")
+        repository = image_name(service["image"])
+        digest, how = sources.digest(repository, commit, service["repo"])
+        if not digest:
+            raise Problem(f"{repository}:{commit} ({service['repo']} {tag}): {how}")
+        log(f"distribution: {key} {tag} = {commit[:12]}: {repository}@{digest} ({how})")
+        service.update(tag=tag, commit=commit, image=f"{repository}@{digest}")
+    services = {k: {f: v[f] for f in SERVICE_KEYS if f in v} for k, v in services.items()}
+
+    found = discover(services, sources)
+    if found.problems:
+        raise Problem("; ".join(found.problems))
+    infra, infra_problems = compose_infrastructure(root)
+    if infra_problems:
+        raise Problem("; ".join(infra_problems))
+
+    gate = (current or {}).get("gate", {})
+    acceptance_repo = gate.get("kn-acceptance", {}).get("repo", f"{OWNER}/kn-acceptance")
+    acceptance_commit = sets.get("kn-acceptance") or sources.branch(acceptance_repo, "main")
+    if not acceptance_commit or not SHA.match(acceptance_commit):
+        raise Problem(f"{acceptance_repo}: {acceptance_commit!r} is not a commit")
+    versions = {v.lstrip("=") for v in acceptance_playwright(sources, acceptance_repo, acceptance_commit).values()}
+    if len(versions) != 1:
+        raise Problem(f"{acceptance_repo}@{acceptance_commit[:12]} installs {PLAYWRIGHT} {sorted(versions) or 'nowhere'}: one version expected")
+    version = versions.pop()
+    distro = re.search(r":v[^-@]+-(?P<d>[a-z]+)", gate.get("playwright", ""))
+    tag = f"v{version}-{distro.group('d') if distro else 'noble'}"
+    digest, how = sources.digest("mcr.microsoft.com/playwright", tag)
+    if not digest:
+        raise Problem(f"mcr.microsoft.com/playwright:{tag}: {how}")
+    log(f"distribution: kn-acceptance {acceptance_commit[:12]}, playwright {tag}")
+
+    return {
+        "schema": 1,
+        "name": name or (current or {}).get("name") or "phase-1",
+        "services": services,
+        "libraries": found.libraries,
+        "infrastructure": dict(sorted(infra.items())),
+        "gate": {
+            "kn-acceptance": {"repo": acceptance_repo, "commit": acceptance_commit},
+            "playwright": f"mcr.microsoft.com/playwright:{tag}@{digest}",
+        },
+    }
+
+
+# --- main -----------------------------------------------------------------------------------
+
+
+def get(data: Any, key: str) -> Any:
+    for part in key.split("."):
+        if not isinstance(data, dict) or part not in data:
+            raise SystemExit(f"distribution: no {key}")
+        data = data[part]
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument("--file", type=Path, default=DEFAULT_FILE)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_pin = sub.add_parser("pin", help="write the file")
+    p_pin.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
+    p_pin.add_argument("--name")
+    sub.add_parser("check", help="check the file against the repos, the registries and the stacks")
+    sub.add_parser("env", help="export one <NAME>_IMAGE per service")
+    p_get = sub.add_parser("get", help="print one value by dotted key")
+    p_get.add_argument("key")
+    args = parser.parse_args(argv)
+
+    if args.command == "env":
+        print("\n".join(env_lines(load_file(args.file))))
+        return 0
+    if args.command == "get":
+        value = get(load_file(args.file), args.key)
+        print(json.dumps(value) if isinstance(value, (dict, list)) else value)
+        return 0
+
+    def say(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    with tempfile.TemporaryDirectory(prefix="kn-distribution-") as tmp:
+        cache = Path(os.environ.get("KN_DISTRIBUTION_CACHE") or tmp)
+        cache.mkdir(parents=True, exist_ok=True)
+        sources = LiveSources(cache)
+        try:
+            if args.command == "pin":
+                current = load_file(args.file) if args.file.exists() else None
+                data = pin(current, parse_sets(args.set), sources, name=args.name, log=say)
+                problems = schema_problems(data)
+                if problems:
+                    raise Problem("; ".join(problems))
+                args.file.write_text(dump(data))
+                say(f"distribution: wrote {args.file.name} (sha256 {hashlib.sha256(args.file.read_bytes()).hexdigest()})")
+                return 0
+            problems = check(load_file(args.file), sources, log=say)
+        except Problem as e:
+            say(f"distribution: {e}")
+            return 1
+    for problem in problems:
+        say(f"distribution: {problem}")
+    if problems:
+        return 1
+    say(f"distribution: {args.file.name} matches the repos, the registries and the stacks (sha256 {hashlib.sha256(args.file.read_bytes()).hexdigest()})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
