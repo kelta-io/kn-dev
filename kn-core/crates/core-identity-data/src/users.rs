@@ -1,6 +1,8 @@
 //! The `users` write rules (spec p1/06 → Users contract) as hooks, so they hold for every write
 //! path: generic CRUD, atomic operations, imports, provisioning. kn-core's wiring binds them with
-//! [`bind`]. The permission and grant-holder stages are core-authz's (rule 10).
+//! [`bind`]. The permission and grant-holder stages are core-authz's (rule 10). A user who leaves
+//! `ACTIVE` loses every personal access token in the write ([`crate::pats::RevokeOnDeactivation`],
+//! spec p2/01 C7).
 
 use std::sync::Arc;
 
@@ -46,6 +48,7 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .validator(USERS, "anonymized-status", Arc::new(AnonymizedStatus))
         .validator(USERS, "service-users", Arc::new(ServiceUsers))
         .effect(USERS, "principal-inval", Arc::new(PrincipalInval))
+        .effect(USERS, "pat-revoke", Arc::new(crate::pats::RevokeOnDeactivation))
         .delete_guard(USERS, "no-delete", Arc::new(NoDelete))
 }
 

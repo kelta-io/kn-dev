@@ -12,6 +12,8 @@ GET /internal/tenants/{id}
 GET /internal/principals/{tenantId}/{userId}
 POST /internal/users/lookup
 POST /internal/users/{userId}/logins
+GET /internal/pats/{tenantId}/{sha256}
+POST /internal/pats/last-used
 GET /internal/edge-routes
 GET /internal/edge-route-policies
 GET /{slug}/api/me
@@ -38,6 +40,14 @@ POST /{slug}/api/tenants
 GET /{slug}/api/tenants/{id}
 PATCH /{slug}/api/tenants/{id}
 DELETE /{slug}/api/tenants/{id}
+GET /{slug}/api/me/tokens
+POST /{slug}/api/me/tokens
+GET /{slug}/api/me/tokens/{id}
+DELETE /{slug}/api/me/tokens/{id}
+GET /{slug}/api/admin/users/{userId}/tokens
+POST /{slug}/api/admin/users/{userId}/tokens
+GET /{slug}/api/admin/users/{userId}/tokens/{id}
+DELETE /{slug}/api/admin/users/{userId}/tokens/{id}
 GET /{slug}/api/me/settings
 GET /{slug}/api/me/settings/{key}
 GET /{slug}/api/admin/settings

@@ -1,0 +1,809 @@
+//! Personal access tokens (spec p2/01 → Token, Store, Lifecycle): the token generator, the
+//! mint and revoke rules, the reads, and the `security` lines. The table is
+//! `personal_access_token`, a tenant table that is not a collection (D4): only this module
+//! writes it, always in a transaction of the owner's tenant.
+//!
+//! A token is `klt_` plus 40 characters from `[A-Za-z0-9]`, drawn from the OS CSPRNG with
+//! rejection sampling. Only its SHA-256 is stored (32 bytes, read as a [`Secret`]); the token
+//! itself lives only in the mint's answer. No log line, error or trace attribute carries a token
+//! or its hash: they name the token by id.
+//!
+//! A revoke keeps the row (`revoked_at`, `revoked_by`) and enqueues the `pat.<sha256>`
+//! revocation marker in the revoking transaction (kn-revocation `pat_revoked_message`), so a
+//! rolled-back revoke leaves no marker and a committed one cannot lose it (C6).
+
+use core_metadata::store::Tx;
+use core_metadata::{Actor, FieldError, WriteError};
+use kn_config::Secret;
+use kn_db::TenantId;
+use kn_db::TenantTx;
+use kn_outbox::{EventScope, Outbox, OutboxError, PendingReceipt};
+use serde_json::{Map, Value};
+use sha2::{Digest as _, Sha256};
+use uuid::Uuid;
+
+/// The JSON:API type of a token.
+pub const PERSONAL_ACCESS_TOKENS: &str = "personal-access-tokens";
+
+/// Every token starts with this.
+pub const TOKEN_PREFIX: &str = "klt_";
+
+/// The characters after the prefix.
+pub const TOKEN_BODY_LEN: usize = 40;
+
+/// The characters a token's prefix column keeps (`klt_` and 4 more).
+pub const LISTED_PREFIX_LEN: usize = 8;
+
+/// The longest name, in characters, after trimming.
+pub const NAME_MAX: usize = 200;
+
+/// `TOO_MANY_TOKENS` (409): the owner holds `pat.max-live-per-user` live tokens.
+pub const TOO_MANY_TOKENS: &str = "TOO_MANY_TOKENS";
+
+/// The setting that caps a user's live tokens.
+pub const MAX_LIVE_SETTING: &str = "pat.max-live-per-user";
+/// The setting that caps a token's lifetime, in days.
+pub const MAX_LIFETIME_SETTING: &str = "pat.max-lifetime-days";
+/// The setting that allows the self-service mint.
+pub const SELF_SERVICE_SETTING: &str = "pat.self-service-enabled";
+
+/// `pat.max-live-per-user`'s default (today's constant).
+pub const MAX_LIVE_DEFAULT: u64 = 10;
+/// `pat.max-lifetime-days`' default (today's constant).
+pub const MAX_LIFETIME_DEFAULT: u64 = 365;
+
+/// Details of the refusals.
+pub const NOT_ACTIVE_DETAIL: &str = "The user is not active";
+/// A `SERVICE` user's refusal (R10).
+pub const SERVICE_DETAIL: &str = "Service principals cannot hold personal access tokens";
+/// The self-service switch's refusal (D5).
+pub const TURNED_OFF_DETAIL: &str = "Personal access tokens are turned off";
+
+const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/// A fresh token: `klt_` plus 40 characters drawn uniformly from [`ALPHABET`] with the OS
+/// CSPRNG. A byte is kept only below 248 (4 × 62), so `byte % 62` has no bias.
+///
+/// # Errors
+///
+/// The OS random source failed.
+pub fn generate() -> Result<Secret<String>, getrandom::Error> {
+    let mut token = String::with_capacity(TOKEN_PREFIX.len() + TOKEN_BODY_LEN);
+    token.push_str(TOKEN_PREFIX);
+    let mut buffer = [0_u8; 64];
+    while token.len() < TOKEN_PREFIX.len() + TOKEN_BODY_LEN {
+        getrandom::fill(&mut buffer)?;
+        for byte in buffer {
+            if token.len() == TOKEN_PREFIX.len() + TOKEN_BODY_LEN {
+                break;
+            }
+            if byte < 248 {
+                token.push(char::from(ALPHABET[usize::from(byte % 62)]));
+            }
+        }
+    }
+    Ok(Secret::new(token))
+}
+
+/// Whether `token` has a PAT's shape: `^klt_[A-Za-z0-9]{40}$`.
+pub fn is_token_shape(token: &str) -> bool {
+    token.len() == TOKEN_PREFIX.len() + TOKEN_BODY_LEN
+        && token.starts_with(TOKEN_PREFIX)
+        && token[TOKEN_PREFIX.len()..].bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// The token hash: SHA-256 of the whole token's UTF-8 bytes.
+pub fn hash(token: &str) -> Secret<[u8; 32]> {
+    Secret::new(Sha256::digest(token.as_bytes()).into())
+}
+
+/// One token as the API lists it: never the token or its hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Token {
+    /// The token's id (UUIDv7).
+    pub id: Uuid,
+    /// The owner.
+    pub user_id: Uuid,
+    /// The name.
+    pub name: String,
+    /// The first 8 characters.
+    pub token_prefix: String,
+    /// When it expires.
+    pub expires_at: jiff::Timestamp,
+    /// The last use the edge reported.
+    pub last_used_at: Option<jiff::Timestamp>,
+    /// When it was minted.
+    pub created_at: jiff::Timestamp,
+    /// Who minted it.
+    pub created_by: Option<Uuid>,
+}
+
+/// What the edge needs of a token (`GET /internal/pats/{tenantId}/{sha256}`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lookup {
+    /// The token's id.
+    pub id: Uuid,
+    /// The owner.
+    pub user_id: Uuid,
+    /// When it expires.
+    pub expires_at: jiff::Timestamp,
+}
+
+/// Why a token operation was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum PatError {
+    /// Field rules (step 3) or the name's uniqueness (step 6).
+    #[error("validation failed")]
+    Validation(Vec<FieldError>),
+    /// The owner is not `ACTIVE` (409 `CONFLICT`).
+    #[error("{NOT_ACTIVE_DETAIL}")]
+    NotActive,
+    /// The owner is a `SERVICE` user (403).
+    #[error("{SERVICE_DETAIL}")]
+    Service,
+    /// The owner holds the maximum (409 `TOO_MANY_TOKENS`).
+    #[error("A user can hold at most {0} active personal access tokens")]
+    TooMany(u64),
+    /// The token (by its id as sent) is not one of the owner's tokens that is not revoked.
+    #[error("Personal access token '{0}' not found")]
+    NotFound(String),
+    /// The owner does not exist in the tenant.
+    #[error("User '{0}' not found")]
+    UserNotFound(Uuid),
+    /// The database.
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+    /// The outbox.
+    #[error(transparent)]
+    Outbox(#[from] OutboxError),
+    /// The random source.
+    #[error("random source: {0}")]
+    Random(getrandom::Error),
+}
+
+/// Why a token was revoked (the `reason` of the `pat.revoked` line).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevokeReason {
+    /// The owner revoked it.
+    SelfService,
+    /// An admin revoked it.
+    Admin,
+    /// Its owner left `ACTIVE`.
+    UserInactive,
+}
+
+impl RevokeReason {
+    /// The value logged.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SelfService => "self",
+            Self::Admin => "admin",
+            Self::UserInactive => "user-inactive",
+        }
+    }
+}
+
+/// A mint's limits, resolved from the settings for the owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// `pat.max-live-per-user`.
+    pub max_live: u64,
+    /// `pat.max-lifetime-days`.
+    pub max_lifetime_days: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_live: MAX_LIVE_DEFAULT,
+            max_lifetime_days: MAX_LIFETIME_DEFAULT,
+        }
+    }
+}
+
+/// What a mint answers: the row and the token, once.
+#[derive(Debug)]
+pub struct Minted {
+    /// The row.
+    pub token: Token,
+    /// The token itself; never stored, logged or listed.
+    pub secret: Secret<String>,
+}
+
+fn micros(value: i64) -> jiff::Timestamp {
+    jiff::Timestamp::from_microsecond(value).unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+}
+
+/// Step 3's field rules, every failure at once: the trimmed name and the expiry.
+pub fn validate(
+    attributes: &Map<String, Value>,
+    now: jiff::Timestamp,
+    max_lifetime_days: u64,
+) -> Result<(String, jiff::Timestamp), Vec<FieldError>> {
+    use core_metadata::messages::render;
+    let mut errors = Vec::new();
+    let name = match attributes.get("name") {
+        None | Some(Value::Null) => {
+            errors.push(FieldError::new("name", "nullable", render("nullable", &[])));
+            None
+        }
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                errors.push(FieldError::new("name", "nullable", render("nullable", &[])));
+                None
+            } else if trimmed.chars().count() > NAME_MAX {
+                let max = NAME_MAX.to_string();
+                errors.push(FieldError::new(
+                    "name",
+                    "maxLength",
+                    render("maxLength", &[("n", &max)]),
+                ));
+                None
+            } else if trimmed.chars().any(char::is_control) {
+                errors.push(FieldError::new("name", "pattern", render("pattern", &[])));
+                None
+            } else {
+                Some(trimmed.to_owned())
+            }
+        }
+        Some(_) => {
+            errors.push(FieldError::new("name", "type", render("type", &[("type", "STRING")])));
+            None
+        }
+    };
+    let expires_at = match attributes.get("expiresAt") {
+        None | Some(Value::Null) => {
+            errors.push(FieldError::new("expiresAt", "nullable", render("nullable", &[])));
+            None
+        }
+        Some(value) => match value.as_str().map(str::parse::<jiff::Timestamp>) {
+            Some(Ok(at)) => {
+                let days = i64::try_from(max_lifetime_days).unwrap_or(i64::MAX);
+                let latest = jiff::SignedDuration::from_hours(days.saturating_mul(24));
+                if at <= now {
+                    errors.push(FieldError::new("expiresAt", "minValue", "Value must be in the future"));
+                    None
+                } else if now.checked_add(latest).is_ok_and(|limit| at > limit) {
+                    errors.push(FieldError::new(
+                        "expiresAt",
+                        "maxValue",
+                        format!("Value must be at most {max_lifetime_days} days from now"),
+                    ));
+                    None
+                } else {
+                    Some(at)
+                }
+            }
+            _ => {
+                errors.push(FieldError::new(
+                    "expiresAt",
+                    "type",
+                    render("type", &[("type", "DATETIME")]),
+                ));
+                None
+            }
+        },
+    };
+    match (name, expires_at) {
+        (Some(name), Some(at)) if errors.is_empty() => Ok((name, at)),
+        _ => Err(errors),
+    }
+}
+
+const NOW_MICROS: &str = "SELECT (extract(epoch FROM now()) * 1000000)::bigint";
+
+const LOCK_OWNER: &str = "SELECT status, user_type FROM platform_user WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+
+const COUNT_LIVE: &str = "SELECT count(*) FROM personal_access_token \
+     WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()";
+
+const NAME_TAKEN: &str = "SELECT EXISTS (SELECT 1 FROM personal_access_token \
+     WHERE tenant_id = $1 AND user_id = $2 AND name = $3 AND revoked_at IS NULL)";
+
+const INSERT: &str = "INSERT INTO personal_access_token \
+     (id, tenant_id, user_id, name, token_prefix, token_hash, expires_at, created_at, created_by) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, now(), $8)";
+
+/// The listed columns of a token row.
+macro_rules! columns {
+    () => {
+        "id, user_id, name, token_prefix, \
+         (extract(epoch FROM expires_at) * 1000000)::bigint, \
+         (extract(epoch FROM last_used_at) * 1000000)::bigint, \
+         (extract(epoch FROM created_at) * 1000000)::bigint, created_by"
+    };
+}
+
+/// What a revoke returns: the marker's inputs.
+macro_rules! revoked_returning {
+    () => {
+        " RETURNING id, token_hash, \
+         (extract(epoch FROM expires_at) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint"
+    };
+}
+
+const LIST: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM personal_access_token WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL \
+     ORDER BY created_at DESC, id DESC"
+);
+
+const GET: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM personal_access_token WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND revoked_at IS NULL"
+);
+
+const REVOKE_ONE: &str = concat!(
+    "UPDATE personal_access_token SET revoked_at = now(), revoked_by = $4 \
+     WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND revoked_at IS NULL",
+    revoked_returning!()
+);
+
+const REVOKE_ALL: &str = concat!(
+    "UPDATE personal_access_token SET revoked_at = now(), revoked_by = $3 \
+     WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL",
+    revoked_returning!()
+);
+
+type TokenRow = (Uuid, Uuid, String, String, i64, Option<i64>, i64, Option<Uuid>);
+
+fn token(row: TokenRow) -> Token {
+    let (id, user_id, name, token_prefix, expires, used, created, created_by) = row;
+    Token {
+        id,
+        user_id,
+        name,
+        token_prefix,
+        expires_at: micros(expires),
+        last_used_at: used.map(micros),
+        created_at: micros(created),
+        created_by,
+    }
+}
+
+/// The owner's tokens that are not revoked, expired ones included, newest first (R7).
+pub async fn list(tx: &mut TenantTx<'_>, owner: Uuid) -> Result<Vec<Token>, sqlx::Error> {
+    let rows: Vec<TokenRow> = sqlx::query_as(LIST)
+        .bind(tx.tenant().as_uuid())
+        .bind(owner)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(rows.into_iter().map(token).collect())
+}
+
+/// One of the owner's tokens that is not revoked.
+pub async fn get(tx: &mut TenantTx<'_>, owner: Uuid, id: Uuid) -> Result<Option<Token>, sqlx::Error> {
+    let row: Option<TokenRow> = sqlx::query_as(GET)
+        .bind(tx.tenant().as_uuid())
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row.map(token))
+}
+
+/// The id, the stamp of an actor: the user of `actor` (any tenant's), or none.
+fn actor_user(actor: &Actor) -> Option<Uuid> {
+    match actor {
+        Actor::User { user_id, .. } | Actor::PlatformAdmin { user_id, .. } => Some(*user_id),
+        Actor::Platform(_) => None,
+    }
+}
+
+/// Mint steps 3 to 7 (but the commit) in `tx`, a transaction of the owner's tenant: field rules,
+/// the owner locked, `ACTIVE` and not `SERVICE`, the live count, the name, then the row and the
+/// `pat.created` line.
+pub async fn mint(
+    tx: &mut TenantTx<'_>,
+    owner: Uuid,
+    actor: &Actor,
+    attributes: &Map<String, Value>,
+    limits: Limits,
+) -> Result<Minted, PatError> {
+    let tenant = tx.tenant();
+    let now = micros(sqlx::query_scalar::<_, i64>(NOW_MICROS).fetch_one(tx.conn()).await?);
+    let (name, expires_at) = validate(attributes, now, limits.max_lifetime_days).map_err(PatError::Validation)?;
+    let owner_row: Option<(String, String)> = sqlx::query_as(LOCK_OWNER)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .fetch_optional(tx.conn())
+        .await?;
+    let Some((status, user_type)) = owner_row else {
+        return Err(PatError::UserNotFound(owner));
+    };
+    if status != "ACTIVE" {
+        return Err(PatError::NotActive);
+    }
+    if user_type == "SERVICE" {
+        return Err(PatError::Service);
+    }
+    let live: i64 = sqlx::query_scalar(COUNT_LIVE)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .fetch_one(tx.conn())
+        .await?;
+    if u64::try_from(live).unwrap_or(0) >= limits.max_live {
+        return Err(PatError::TooMany(limits.max_live));
+    }
+    let taken: bool = sqlx::query_scalar(NAME_TAKEN)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .bind(&name)
+        .fetch_one(tx.conn())
+        .await?;
+    if taken {
+        return Err(name_unique());
+    }
+    let secret = generate().map_err(PatError::Random)?;
+    let hashed = hash(secret.expose());
+    let prefix: String = secret.expose().chars().take(LISTED_PREFIX_LEN).collect();
+    let id = Uuid::now_v7();
+    let created_by = actor_user(actor);
+    let inserted = sqlx::query(INSERT)
+        .bind(id)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .bind(&name)
+        .bind(&prefix)
+        .bind(hashed.expose().as_slice())
+        .bind(expires_at.to_string())
+        .bind(created_by)
+        .execute(tx.conn())
+        .await;
+    if let Err(error) = inserted {
+        // A concurrent mint of the same name (the partial unique index, C3).
+        if constraint(&error) == Some("personal_access_token_live_name") {
+            return Err(name_unique());
+        }
+        return Err(error.into());
+    }
+    let row = get(tx, owner, id)
+        .await?
+        .ok_or_else(|| PatError::NotFound(id.to_string()))?;
+    security("pat.created", id, tenant, owner, actor, None);
+    Ok(Minted { token: row, secret })
+}
+
+fn name_unique() -> PatError {
+    PatError::Validation(vec![FieldError::new(
+        "name",
+        "unique",
+        core_metadata::messages::render("unique", &[]),
+    )])
+}
+
+fn constraint(error: &sqlx::Error) -> Option<&str> {
+    error.as_database_error().and_then(|e| e.constraint())
+}
+
+/// A revoked token: what its marker needs.
+struct Revoked {
+    id: Uuid,
+    hash: Secret<[u8; 32]>,
+    expires_at_ms: i64,
+    now_ms: i64,
+}
+
+type RevokedRow = (Uuid, Vec<u8>, i64, i64);
+
+fn revoked(rows: Vec<RevokedRow>) -> Result<Vec<Revoked>, PatError> {
+    rows.into_iter()
+        .map(|(id, hash, expires_at_ms, now_ms)| {
+            let hash: [u8; 32] = hash
+                .try_into()
+                .map_err(|_| PatError::Db(sqlx::Error::Protocol("a token hash is not 32 bytes".into())))?;
+            Ok(Revoked {
+                id,
+                hash: Secret::new(hash),
+                expires_at_ms,
+                now_ms,
+            })
+        })
+        .collect()
+}
+
+/// Where a marker is enqueued: the write's own transaction.
+pub enum MarkerTx<'c, 't> {
+    /// A `TenantTx` (the request paths).
+    Tenant(&'c mut kn_db::TenantTx<'t>),
+    /// A platform transaction writing into `tenant` (a trusted users write).
+    Platform(&'c mut kn_db::PlatformTx<'t>, TenantId),
+}
+
+impl MarkerTx<'_, '_> {
+    fn tenant(&self) -> TenantId {
+        match self {
+            Self::Tenant(t) => t.tenant(),
+            Self::Platform(_, tenant) => *tenant,
+        }
+    }
+
+    async fn enqueue(&mut self, outbox: &Outbox, revoked: &Revoked) -> Result<PendingReceipt, OutboxError> {
+        let message = kn_revocation::pat_revoked_message(revoked.hash.expose(), revoked.expires_at_ms, revoked.now_ms)?;
+        match self {
+            Self::Tenant(t) => outbox.enqueue(t, message).await,
+            Self::Platform(p, tenant) => outbox.enqueue_platform(p, EventScope::Tenant(*tenant), message).await,
+        }
+    }
+}
+
+/// Revokes one of `owner`'s tokens that is not revoked, by `id` as sent (a malformed id is
+/// [`PatError::NotFound`]), and enqueues its marker in `tx`. Commit with the outbox.
+pub async fn revoke(
+    tx: &mut MarkerTx<'_, '_>,
+    outbox: &Outbox,
+    owner: Uuid,
+    id: &str,
+    actor: &Actor,
+    reason: RevokeReason,
+) -> Result<PendingReceipt, PatError> {
+    let not_found = || PatError::NotFound(id.to_owned());
+    let token_id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let tenant = tx.tenant();
+    let query = sqlx::query_as(REVOKE_ONE)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .bind(token_id)
+        .bind(actor_user(actor));
+    let rows: Vec<RevokedRow> = match tx {
+        MarkerTx::Tenant(t) => query.fetch_all(t.conn()).await?,
+        MarkerTx::Platform(p, _) => query.fetch_all(p.conn()).await?,
+    };
+    let revoked = revoked(rows)?.into_iter().next().ok_or_else(not_found)?;
+    let pending = tx.enqueue(outbox, &revoked).await?;
+    security("pat.revoked", revoked.id, tenant, owner, actor, Some(reason));
+    Ok(pending)
+}
+
+/// Revokes every token of `owner` that is not revoked (a user who left `ACTIVE`, R12, C7), a
+/// marker and a `pat.revoked` line each.
+pub async fn revoke_all(
+    tx: &mut MarkerTx<'_, '_>,
+    outbox: &Outbox,
+    owner: Uuid,
+    actor: &Actor,
+) -> Result<Vec<PendingReceipt>, PatError> {
+    let tenant = tx.tenant();
+    let query = sqlx::query_as(REVOKE_ALL)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .bind(actor_user(actor));
+    let rows: Vec<RevokedRow> = match tx {
+        MarkerTx::Tenant(t) => query.fetch_all(t.conn()).await?,
+        MarkerTx::Platform(p, _) => query.fetch_all(p.conn()).await?,
+    };
+    let mut pending = Vec::new();
+    for token in revoked(rows)? {
+        pending.push(tx.enqueue(outbox, &token).await?);
+        security(
+            "pat.revoked",
+            token.id,
+            tenant,
+            owner,
+            actor,
+            Some(RevokeReason::UserInactive),
+        );
+    }
+    Ok(pending)
+}
+
+/// The token whose hash is `hash` and that is not revoked, expired or not (the edge's lookup,
+/// in the URL's tenant only: C5).
+pub async fn lookup(tx: &mut TenantTx<'_>, hash: &[u8; 32]) -> Result<Option<Lookup>, sqlx::Error> {
+    let row: Option<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT id, user_id, (extract(epoch FROM expires_at) * 1000000)::bigint FROM personal_access_token \
+         WHERE tenant_id = $1 AND token_hash = $2 AND revoked_at IS NULL",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(hash.as_slice())
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(row.map(|(id, user_id, expires)| Lookup {
+        id,
+        user_id,
+        expires_at: micros(expires),
+    }))
+}
+
+/// Stamps `last_used_at` = `LEAST(at, now())` on the tenant's tokens among `hashes` that are not
+/// revoked, never moving a stamp back (R14, C11). The number of rows stamped.
+pub async fn stamp_last_used(
+    tx: &mut TenantTx<'_>,
+    at: jiff::Timestamp,
+    hashes: &[[u8; 32]],
+) -> Result<u64, sqlx::Error> {
+    let hashes: Vec<Vec<u8>> = hashes.iter().map(|h| h.to_vec()).collect();
+    let done = sqlx::query(
+        "UPDATE personal_access_token SET last_used_at = LEAST($2::timestamptz, now()) \
+         WHERE tenant_id = $1 AND token_hash = ANY($3) AND revoked_at IS NULL \
+         AND (last_used_at IS NULL OR last_used_at < LEAST($2::timestamptz, now()))",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(at.to_string())
+    .bind(hashes)
+    .execute(tx.conn())
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// One `security` line per mint or revoke: the action, the token's id, the tenant, the owner, the
+/// actor and, for a revoke, the reason. Never the token, its hash, or an email.
+pub fn security(action: &str, token: Uuid, tenant: TenantId, owner: Uuid, actor: &Actor, reason: Option<RevokeReason>) {
+    let (actor_tenant, actor_user) = match actor {
+        Actor::User { tenant_id, user_id } => (Some(tenant_id.as_uuid()), Some(*user_id)),
+        Actor::PlatformAdmin {
+            user_id,
+            home_tenant_id,
+        } => (Some(home_tenant_id.as_uuid()), Some(*user_id)),
+        Actor::Platform(_) => (None, None),
+    };
+    tracing::info!(
+        target: "security",
+        action,
+        token_id = %token,
+        tenant_id = %tenant.as_uuid(),
+        owner_id = %owner,
+        actor_tenant_id = ?actor_tenant,
+        actor_user_id = ?actor_user,
+        reason = ?reason.map(RevokeReason::as_str),
+        "personal access token"
+    );
+}
+
+/// The `users` stage that revokes every token of a user who leaves `ACTIVE` (R12, C7), in the
+/// write's transaction. Bound after the grant-holder stage, so a refused write revokes nothing.
+#[derive(Debug)]
+pub struct RevokeOnDeactivation;
+
+impl core_metadata::hooks::EffectHook for RevokeOnDeactivation {
+    fn after_write<'a>(
+        &'a self,
+        context: core_metadata::hooks::HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a core_metadata::store::Record>,
+        stored: &'a core_metadata::store::Record,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async move {
+            let status = |r: &core_metadata::store::Record| r.get("status").and_then(Value::as_str).map(str::to_owned);
+            let Some(previous) = previous else {
+                return Ok(Vec::new());
+            };
+            if status(previous).as_deref() != Some("ACTIVE") || status(stored).as_deref() == Some("ACTIVE") {
+                return Ok(Vec::new());
+            }
+            let user = stored
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(|| WriteError::Internal("a user without an id".into()))?;
+            let tenant = tx
+                .tenant()
+                .ok_or_else(|| WriteError::Internal("users needs a tenant transaction".into()))?;
+            let outbox = context.emitter.outbox();
+            let mut marker_tx = match tx {
+                Tx::Tenant(t) => MarkerTx::Tenant(t),
+                Tx::PlatformFor(p, _) | Tx::Platform(p) => MarkerTx::Platform(p, tenant),
+            };
+            revoke_all(&mut marker_tx, outbox, user, context.actor)
+                .await
+                .map_err(|e| match e {
+                    PatError::Db(e) => WriteError::from(e),
+                    e => WriteError::Internal(e.to_string()),
+                })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn token_alphabet_and_length() {
+        // spec R1: klt_ plus 40 characters of [A-Za-z0-9]; tokens differ.
+        let mut seen = std::collections::HashSet::new();
+        let mut counts = [0_u32; 62];
+        for _ in 0..2000 {
+            let token = generate().unwrap();
+            let token = token.expose();
+            assert!(is_token_shape(token), "{} characters", token.len());
+            for b in token[4..].bytes() {
+                let i = ALPHABET.iter().position(|a| *a == b).unwrap();
+                counts[i] += 1;
+            }
+            assert!(seen.insert(token.clone()));
+        }
+        // 80,000 draws over 62 letters: every letter appears, none wildly more than another.
+        let (min, max) = (counts.iter().min().unwrap(), counts.iter().max().unwrap());
+        assert!(*min > 1000 && *max < 1600, "{min}..{max}");
+        assert!(!is_token_shape("klt_short"));
+        assert!(!is_token_shape(&format!("klt_{}-", "a".repeat(39))));
+        assert!(!is_token_shape(&format!("xyz_{}", "a".repeat(40))));
+    }
+
+    #[test]
+    fn hash_is_sha256_of_the_token() {
+        assert_eq!(
+            kn_revocation::sha256_hex(hash("klt_abc").expose()),
+            "c7b7577dab26df90475373876197e76f6db6e02f64bf908e1676e8d1dc90513d"
+        );
+    }
+
+    fn attrs(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap()
+    }
+
+    fn codes(result: Result<(String, jiff::Timestamp), Vec<FieldError>>) -> Vec<(String, String)> {
+        result
+            .unwrap_err()
+            .into_iter()
+            .map(|e| (e.field.unwrap_or_default(), e.code.unwrap_or_default()))
+            .collect()
+    }
+
+    #[test]
+    fn field_rules() {
+        let now: jiff::Timestamp = "2026-11-03T09:00:00Z".parse().unwrap();
+        let ok = validate(
+            &attrs(json!({"name": "  a  ", "expiresAt": "2026-11-04T09:00:00+01:00"})),
+            now,
+            365,
+        )
+        .unwrap();
+        assert_eq!(ok.0, "a");
+        assert_eq!(
+            codes(validate(&attrs(json!({})), now, 365)),
+            [
+                ("name".into(), "nullable".into()),
+                ("expiresAt".into(), "nullable".into())
+            ]
+        );
+        let at = "2026-11-04T00:00:00Z";
+        for (name, code) in [
+            (json!("   "), "nullable"),
+            (json!("x".repeat(201)), "maxLength"),
+            (json!("bell\u{7}"), "pattern"),
+            (json!(3), "type"),
+        ] {
+            assert_eq!(
+                codes(validate(&attrs(json!({"name": name, "expiresAt": at})), now, 365)),
+                [("name".into(), code.into())]
+            );
+        }
+        assert!(validate(&attrs(json!({"name": "y".repeat(200), "expiresAt": at})), now, 365).is_ok());
+        for (expires, code) in [
+            (json!("tomorrow"), "type"),
+            (json!("2026-11-04T00:00:00"), "type"),
+            (json!("2026-11-03T09:00:00Z"), "minValue"),
+            (json!("2027-11-04T09:00:00Z"), "maxValue"),
+        ] {
+            assert_eq!(
+                codes(validate(&attrs(json!({"name": "n", "expiresAt": expires})), now, 365)),
+                [("expiresAt".into(), code.into())]
+            );
+        }
+        let seven = validate(
+            &attrs(json!({"name": "n", "expiresAt": "2026-11-11T09:00:01Z"})),
+            now,
+            7,
+        )
+        .unwrap_err();
+        assert_eq!(seven[0].message, "Value must be at most 7 days from now");
+        // No minimum lifetime (D8).
+        assert!(
+            validate(
+                &attrs(json!({"name": "n", "expiresAt": "2026-11-03T09:00:01Z"})),
+                now,
+                365
+            )
+            .is_ok()
+        );
+    }
+}

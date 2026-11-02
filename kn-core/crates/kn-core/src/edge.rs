@@ -542,7 +542,8 @@ mod tests {
     use super::*;
 
     /// The declared tables pass the validator the edge runs, and core's routes are the four of
-    /// spec p1/10 → Sources and the realtime socket of spec p2/02.
+    /// spec p1/10 → Sources, the realtime socket of spec p2/02 and spec p2/01's two mint routes
+    /// (tag `credential-issuance`).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -556,7 +557,9 @@ mod tests {
                 "core.api.admin",
                 "core.api.tenants",
                 "core.api.tenants.one",
-                "realtime.socket"
+                "realtime.socket",
+                "core.api.me.tokens.mint",
+                "core.api.admin.users.tokens.mint"
             ]
         );
         for route in core {

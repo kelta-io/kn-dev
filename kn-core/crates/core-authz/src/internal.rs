@@ -4,12 +4,16 @@
 //! (`401`). Tenant data comes from the `tenant` table in a `PlatformTx` labelled
 //! `internal-tenants`, never the registry (finding 3); user data from the named tenant's
 //! `TenantTx`. A tenant that is not routable has no principal and no sign-in (C20, C24).
+//!
+//! The PAT routes (spec p2/01 → Internal API; `openapi/internal/pats.yaml`): the edge's lookup,
+//! read in the named tenant's `TenantTx` only (C5), and its batched last-use report, one
+//! `TenantTx` per tenant (rule 4).
 
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use core_identity_data::signin;
+use core_identity_data::{pats, signin};
 use core_tenancy::{Tenant, reads};
 use kn_config::Secret;
 use kn_db::{Db, TenantId};
@@ -53,6 +57,8 @@ where
         .get("/internal/principals/{tenantId}/{userId}", get_principal)
         .post("/internal/users/lookup", lookup)
         .post("/internal/users/{userId}/logins", record_login)
+        .get("/internal/pats/{tenantId}/{sha256}", pat_lookup)
+        .post("/internal/pats/last-used", pat_last_used)
 }
 
 fn check(state: &InternalState, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -170,5 +176,117 @@ async fn record_login(
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
         Err(not_found())
+    }
+}
+
+/// The most tokens one last-use report may carry.
+pub const LAST_USED_MAX: usize = 100_000;
+
+/// 64 lower-case hex digits as 32 bytes.
+fn sha256(raw: &str) -> Option<[u8; 32]> {
+    if raw.len() != 64 || !raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    let mut out = [0_u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&raw[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+/// `GET /internal/pats/{tenantId}/{sha256}`: the token of that hash in that tenant, not revoked
+/// (expired or not); anything else, a malformed hash included, is `404`.
+async fn pat_lookup(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    Path((tenant, hash)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    check(&state, &headers)?;
+    let not_found = || ApiError::not_found("Personal access token not found");
+    let (Some(tenant), Some(hash)) = (
+        Uuid::parse_str(&tenant).ok().and_then(|t| TenantId::from_uuid(t).ok()),
+        sha256(&hash),
+    ) else {
+        return Err(not_found());
+    };
+    let Some(found) = routable(&state, tenant).await? else {
+        return Err(not_found());
+    };
+    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let token = pats::lookup(&mut tx, &hash).await?;
+    tx.commit().await?;
+    match token {
+        Some(token) => Ok(json(
+            StatusCode::OK,
+            json!({ "id": token.id, "userId": token.user_id, "expiresAt": token.expires_at.to_string() }),
+        )),
+        None => Err(not_found()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LastUsedBody {
+    at: String,
+    tokens: Vec<LastUsedToken>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LastUsedToken {
+    tenant_id: Uuid,
+    sha256: String,
+}
+
+/// `POST /internal/pats/last-used`: stamps each tenant's tokens in its own `TenantTx`; an
+/// unknown or non-routable tenant is skipped.
+async fn pat_last_used(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    check(&state, &headers)?;
+    let request: LastUsedBody = body(&bytes)?;
+    let at: jiff::Timestamp = request
+        .at
+        .parse()
+        .map_err(|_| ApiError::invalid("at is not an RFC 3339 date-time"))?;
+    if request.tokens.is_empty() || request.tokens.len() > LAST_USED_MAX {
+        return Err(ApiError::invalid(format!(
+            "tokens must hold 1 to {LAST_USED_MAX} items"
+        )));
+    }
+    let mut by_tenant: std::collections::BTreeMap<Uuid, Vec<[u8; 32]>> = std::collections::BTreeMap::new();
+    for token in &request.tokens {
+        let hash = sha256(&token.sha256).ok_or_else(|| ApiError::invalid("sha256 is not 64 lower-case hex digits"))?;
+        by_tenant.entry(token.tenant_id).or_default().push(hash);
+    }
+    for (tenant, hashes) in by_tenant {
+        let Ok(tenant) = TenantId::from_uuid(tenant) else {
+            continue;
+        };
+        let Some(found) = routable(&state, tenant).await? else {
+            continue;
+        };
+        let mut tx = state.db.begin_tenant(&found.scope()).await?;
+        pats::stamp_last_used(&mut tx, at, &hashes).await?;
+        tx.commit().await?;
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn sha256_is_lower_case_hex() {
+        let hex = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+        assert_eq!(sha256(hex).unwrap()[0], 0x9f);
+        assert!(sha256(&hex.to_uppercase()).is_none());
+        assert!(sha256(&hex[1..]).is_none());
+        assert!(sha256(&format!("{}g", &hex[1..])).is_none());
     }
 }

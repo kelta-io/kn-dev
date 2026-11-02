@@ -51,6 +51,8 @@ uuid.workspace = true
 [dev-dependencies]
 async-nats.workspace = true
 insta.workspace = true
+jiff.workspace = true
+sha2.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }

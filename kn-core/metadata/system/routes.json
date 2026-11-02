@@ -71,6 +71,41 @@
       "auth": "required",
       "permission": "API_ACCESS",
       "kind": "ws"
+    },
+    {
+      "id": "core.api.me.tokens.mint",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/me/tokens",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "credential-issuance"
+      ]
+    },
+    {
+      "id": "core.api.admin.users.tokens.mint",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/users/*/tokens",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "credential-issuance"
+      ]
     }
   ]
 }

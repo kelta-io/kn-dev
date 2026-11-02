@@ -68,4 +68,5 @@ users validator login-names-unique
 users validator anonymized-status
 users validator service-users
 users effect principal-inval
+users effect pat-revoke
 users delete-guard no-delete

@@ -148,6 +148,10 @@ mod tests {
             "platform",
             false,
         ),
+        // Spec p2/01 → Settings.
+        ("pat.max-live-per-user", r#"10"#, "P N", "client", false),
+        ("pat.max-lifetime-days", r#"365"#, "P N", "client", false),
+        ("pat.self-service-enabled", r#"true"#, "P N R", "client", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

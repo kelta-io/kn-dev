@@ -5,7 +5,9 @@
     "core.setup-hub",
     "core.collection-wizard",
     "core.collection-detail",
+    "core.profile-editor",
     "core.resource-browser",
-    "core.users.sign-in-link"
+    "core.users.sign-in-link",
+    "core.users.api-tokens"
   ]
 }

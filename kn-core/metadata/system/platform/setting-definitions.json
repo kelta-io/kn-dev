@@ -1018,6 +1018,59 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "pat.max-live-per-user",
+      "label": "Personal access tokens per user",
+      "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
+      "category": "security",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "pat.max-lifetime-days",
+      "label": "Personal access token lifetime",
+      "description": "The longest a personal access token may live, in days: a mint's expiresAt is at most this many days from now (spec p2/01).",
+      "category": "security",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "pat.self-service-enabled",
+      "label": "Self-service personal access tokens",
+      "description": "Whether users may mint their own personal access tokens. Off, only an admin with MANAGE_USERS mints them; listing and revoking always work (spec p2/01 D5).",
+      "category": "security",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant",
+        "profile"
+      ],
+      "exposure": "client",
+      "writePermission": "MANAGE_USERS"
     }
   ]
 }

@@ -6,10 +6,13 @@
 //!   change the principal depends on (C16).
 //! - [`me`]: the `/api/me/identity` and `/api/me/permissions` documents of a resolved principal
 //!   (R22–R25).
+//! - [`pats`]: personal access tokens (spec p2/01): the generator, the mint and revoke rules, the
+//!   edge's lookup and last-use stamps, and the stage that revokes a deactivated user's tokens.
 //! - [`signin`]: the sign-in reads and the login recording kn-identity calls through the
 //!   internal API (R19, R20, C14, C20).
 
 pub mod me;
+pub mod pats;
 pub mod signin;
 pub mod users;
 

@@ -2327,3 +2327,5 @@ async fn config_read_api(pool: PgPoolOptions, connect: PgConnectOptions) {
         assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{rest}");
     }
 }
+
+mod pats;

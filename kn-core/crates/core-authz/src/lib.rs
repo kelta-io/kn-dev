@@ -17,7 +17,10 @@
 //!   collection definition routes of [`collections`].
 //! - [`collections`]: `_define` and the schema read (spec p1/07), behind the caller check and,
 //!   for `_define`, the `collections` collection's `writePermission`.
-//! - [`internal`]: `/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`.
+//! - [`pats`]: the personal access token API (spec p2/01): `/api/me/tokens/**` and
+//!   `/api/admin/users/{userId}/tokens/**`, JSON:API through kn-jsonapi.
+//! - [`internal`]: `/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`,
+//!   `/internal/pats/**`.
 
 pub mod access;
 pub mod api;
@@ -27,6 +30,7 @@ pub mod config_api;
 pub mod error;
 pub mod grant;
 pub mod internal;
+pub mod pats;
 pub mod principal;
 pub mod profiles;
 pub mod records;

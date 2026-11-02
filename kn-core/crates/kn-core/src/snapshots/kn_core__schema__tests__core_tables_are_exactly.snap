@@ -17,6 +17,7 @@ package_platform_resource
 package_resource
 package_state
 permission
+personal_access_token
 platform_admin
 platform_outbox
 platform_outbox_dead
