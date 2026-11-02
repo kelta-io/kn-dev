@@ -143,6 +143,13 @@ to the JSON:API error envelope. `jiff` for time, `rust_decimal` for money, UUIDv
 `tokio` `JoinSet` + `CancellationToken` for graceful shutdown. `tracing` + OTLP for traces, logs
 and metrics. Full library list: `ROADMAP.md` → Library picks.
 
+## Phase 2 delivery and releases
+
+User instruction (2026-11-02): continue Phase 2 implementation, validation and green-CI merges;
+**hold further tags and releases until Phase 2 is complete**, then tag and release the coordinated
+platform. Use exact source commits for unreleased cross-repo integration where needed. This
+Phase 2 instruction takes precedence over per-repo guidance to tag each completed slice.
+
 ## Git rules
 
 - Never commit to `main`. Cut every branch from a freshly fetched `main`.

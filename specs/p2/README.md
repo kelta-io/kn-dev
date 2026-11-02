@@ -71,6 +71,11 @@ Do not update the distribution with profiles slice 04 without enforcement slice 
 
 ### Release and validation order
 
+**Phase 2 release hold (2026-11-02):** continue source changes, validation and green-CI merges.
+Do not create further tags or releases until Phase 2 is complete. Integrate unreleased changes
+by exact source commits/candidate builds; the order below is the final coordinated rollout.
+
+
 1. Finish missing implementation and publish changed contracts in kn-protocol first.
 2. Release shared Rust/web SDKs, then consuming core/identity/edge/shell services on compatible
    dependency pins. For the UI refresh, release kn-sdk-web before kn-shell.
