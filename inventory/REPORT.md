@@ -457,7 +457,7 @@ Only `@contract` tests gate both stacks; every other port/change row gets its te
 | `p2/05` | 2 | written |
 | `p2/06` | 1 | listed |
 | `p2/07` | 3 | listed |
-| `p2/08` | 1 | listed |
+| `p2/08` | 1 | written |
 | `p2/10` | 1 | listed |
 | `p2/11` | 2 | listed |
 | `p2/14` | 2 | listed |
