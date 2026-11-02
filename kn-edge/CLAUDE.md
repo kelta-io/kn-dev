@@ -23,7 +23,7 @@ minutes after creating it that auto-merge is still off.
 | `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
 | `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks, the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`) | Credentials |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint); step 14's response-header profiles; the error envelope | Forwarding; Responses |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error envelope | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
 | `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
@@ -64,9 +64,16 @@ It decides nothing itself.
     - Stream the body, at most `plan.max_body_bytes`, and use `plan.timeouts`.
     - Retry only when `plan.retry_idempotent`, and only on a stale pooled connection.
     - Refuse an upgrade when `plan.deny_upgrades`.
-- When the upstream answers: `Edge::on_upstream_response(&plan, status, &headers)`. On `Pass`, apply
-  `plan.response` (`ResponseEdits::apply`). On `Refuse(reply)` (a `101` on a route that denies
-  upgrades), drop the upstream connection and write `reply`.
+- When the upstream answers: `Edge::on_upstream_response(&plan, status, &headers)`. On `Pass`, take
+  `plan.response.for_upstream(&headers)` (`ResponseEdits`) and apply it: remove its `remove` (every
+  `Kn-*` header of the upstream response, on every route) and the names it sets, then `set`, then
+  `append`. `for_upstream` fills the profile's `{scriptHashes}` from the upstream's
+  `Kn-Script-Hashes` (`headers::script_hashes`: 1 to 8 `'sha256-…='` tokens, else nothing; a
+  broken header logs a warning without its value) and warns once per profile when a profile
+  without `{scriptHashes}` gets the header (kn-dev spec p2/09a C5, X5, X6; docs/operations.md →
+  Response headers). `ResponseEdits::apply(&mut HeaderMap)` does the same on a `HeaderMap`. On
+  `Refuse(reply)` (a `101` on a route that denies upgrades), drop the upstream connection and
+  write `reply`.
 - When the transport fails before the response: `Edge::failure_reply(&plan, Failure)`.
   - `ConnectRefused` and `Reset` answer `502 UPSTREAM_UNAVAILABLE`.
   - `ConnectTimeout`, `ReadTimeout` and `WriteTimeout` answer `504 UPSTREAM_TIMEOUT`.

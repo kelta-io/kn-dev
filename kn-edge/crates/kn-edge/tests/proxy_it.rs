@@ -1115,3 +1115,37 @@ async fn trace_context_is_the_edge_span() {
     assert_eq!(trace, client_trace);
     assert_ne!(span, "00f067aa0ba902b7");
 }
+
+/// Spec p2/09a C5, X5, X6: no upstream `Kn-*` header reaches the client, on a `shell` route and
+/// on an `api` route; on the `shell` route `Kn-Script-Hashes` fills the CSP's `{scriptHashes}`.
+#[tokio::test]
+async fn upstream_kn_headers_never_reach_the_client() {
+    let hash = format!("'sha256-{}='", "A".repeat(43));
+    let answer = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nKn-Anything: secret\r\n\
+         KN-ASSERTION: forged\r\nKn-Script-Hashes: {hash}\r\nETag: \"1\"\r\n\r\nok"
+    );
+    let upstream = Upstream::start(move |_| Action::Respond(answer.clone().into_bytes())).await;
+    let mut shell = public_route("test.shell", "/api/page/**");
+    shell["responseHeaders"] = json!("shell");
+    let mut routes = test_routes();
+    routes.push(shell);
+    let edge = Running::start_with(EdgeBuilder::new(), upstream.addr, routes, &[], Duration::ZERO).await;
+    for (target, profile) in [("/acme/api/page/index.html", "shell"), ("/acme/api/public/x", "api")] {
+        let response = edge.get(target, &[]).await;
+        assert_eq!(response.status, 200, "{profile}: {}", response.text());
+        for (name, _) in &response.headers {
+            assert!(
+                !name.to_ascii_lowercase().starts_with("kn-"),
+                "{profile}: {name} reached the client"
+            );
+        }
+        assert_eq!(response.header("etag"), Some("\"1\""), "{profile}");
+        let csp = response.header("content-security-policy").unwrap();
+        if profile == "shell" {
+            assert!(csp.contains(&format!("script-src 'self' {hash}; style-src")), "{csp}");
+        } else {
+            assert_eq!(csp, "default-src 'none'; frame-ancestors 'none'");
+        }
+    }
+}

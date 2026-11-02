@@ -78,6 +78,32 @@ path is removed, and the slug stays. RFC 8414's path-inserted metadata URL
 (`/.well-known/oauth-authorization-server{issuer path}/{slug}`) reaches kn-identity's
 appended form.
 
+## Response headers
+
+The setting `edge.response-headers` maps a profile name to the headers the edge sets on every
+response of a route with that profile, replacing the upstream's. A value may hold two
+placeholders and no other brace:
+
+- `{issuerOrigin}`: the issuer base's origin, filled when the settings load.
+- `{scriptHashes}` (kn-dev spec p2/09a → The CSP hash): filled per response from the upstream's
+  `Kn-Script-Hashes` header, when it holds 1 to 8 tokens `'sha256-<43 base64 characters>='`
+  separated by single spaces. An absent or broken header (a 9th token, another algorithm, a
+  directive, a stray quote, the header repeated) fills it with nothing, and the space before
+  it goes: `script-src 'self' {scriptHashes};` becomes `script-src 'self';`. A broken header logs a
+  `warn` naming the profile, never the value. The edge's own replies (errors, preflights) always
+  fill it with nothing.
+
+The seeded `shell` profile's CSP has `script-src 'self' {scriptHashes}`: kn-shell's nginx sends
+the hash of the inline import map with each `index.html`. **An install that customized its
+`shell` profile keeps its value**: add `{scriptHashes}` to its `script-src`, or the browser blocks
+the import map and the shell cannot load its bundles. The edge logs a `warn`, once per profile
+and process, when an upstream sends `Kn-Script-Hashes` on a route whose profile has no
+`{scriptHashes}`.
+
+The edge removes every `Kn-*` header (any case) from every upstream response, on every route:
+`Kn-` is the edge's namespace in both directions, and a request's `Kn-*` headers are stripped
+too (step 3).
+
 ## Readiness
 
 Ready once every startup task finished: the `edge.*` settings, the NATS subscriptions, the

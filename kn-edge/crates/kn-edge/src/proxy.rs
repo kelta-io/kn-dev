@@ -493,13 +493,16 @@ impl ProxyHttp for EdgeProxy {
             return Ok(());
         }
         if let Some(plan) = ctx.plan.as_ref() {
-            for name in plan.response.set.keys() {
+            // The upstream's `Kn-*` headers go; `{scriptHashes}` is filled from its
+            // `Kn-Script-Hashes` (spec p2/09a C5).
+            let edits = plan.response.for_upstream(&response.headers);
+            for name in edits.remove.iter().chain(edits.set.keys()) {
                 response.remove_header(name);
             }
-            for (name, value) in &plan.response.set {
+            for (name, value) in &edits.set {
                 response.append_header(name.clone(), value.clone())?;
             }
-            for (name, value) in &plan.response.append {
+            for (name, value) in &edits.append {
                 response.append_header(name.clone(), value.clone())?;
             }
             if plan.close {

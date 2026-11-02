@@ -36,7 +36,7 @@ use crate::client_ip::{self, Cidr};
 use crate::clients::{CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
 use crate::errors::{EdgeError, render, wants_json_api};
-use crate::headers::DEFAULT_PROFILE;
+use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
@@ -129,25 +129,63 @@ pub struct Reply {
     pub close: bool,
 }
 
-/// Header edits on a response: `set` replaces, `append` adds.
+/// Header edits on a response: `remove` removes, `set` replaces, `append` adds.
+///
+/// A plan's edits are a template: [`ResponseEdits::for_upstream`] turns them into the edits of
+/// one upstream response (its `Kn-*` headers removed, `{scriptHashes}` filled from its
+/// `Kn-Script-Hashes`).
 #[derive(Clone, Debug, Default)]
 pub struct ResponseEdits {
-    /// Headers that replace the upstream's (the profile, CORS, `X-Request-Id`).
+    /// Headers removed from the upstream's: every `Kn-*` one (set by
+    /// [`ResponseEdits::for_upstream`]).
+    pub remove: Vec<HeaderName>,
+    /// Headers that replace the upstream's (the profile, CORS, `X-Request-Id`). A profile value
+    /// holding `{scriptHashes}` is here filled with nothing.
     pub set: HeaderMap,
     /// Headers added to the upstream's (`Vary: Origin`).
     pub append: HeaderMap,
+    /// The route's response-header profile.
+    pub profile: String,
+    /// The profile's headers whose value holds `{scriptHashes}`, filled per response.
+    pub script_hash_templates: Vec<(HeaderName, String)>,
 }
 
 impl ResponseEdits {
-    /// Applies the edits to `headers`.
+    /// The edits of one upstream response with headers `upstream`: remove its `Kn-*` headers,
+    /// and fill `{scriptHashes}` from its `Kn-Script-Hashes` when the profile uses it (else warn,
+    /// once per profile, when the upstream sent one).
+    pub fn for_upstream(&self, upstream: &HeaderMap) -> Self {
+        let mut edits = Self {
+            remove: headers::kn_names(upstream),
+            set: self.set.clone(),
+            append: self.append.clone(),
+            profile: self.profile.clone(),
+            script_hash_templates: Vec::new(),
+        };
+        if self.script_hash_templates.is_empty() {
+            headers::warn_unused_script_hashes(&self.profile, upstream);
+            return edits;
+        }
+        let hashes = headers::script_hashes(&self.profile, upstream);
+        for (name, template) in &self.script_hash_templates {
+            if let Ok(value) = HeaderValue::from_str(&headers::fill_script_hashes(template, &hashes)) {
+                edits.set.insert(name.clone(), value);
+            }
+        }
+        edits
+    }
+
+    /// Applies the edits of a response with headers `headers` ([`ResponseEdits::for_upstream`])
+    /// to them.
     pub fn apply(&self, headers: &mut HeaderMap) {
-        for name in self.set.keys() {
+        let edits = self.for_upstream(headers);
+        for name in edits.remove.iter().chain(edits.set.keys()) {
             headers.remove(name);
         }
-        for (name, value) in &self.set {
+        for (name, value) in &edits.set {
             headers.append(name.clone(), value.clone());
         }
-        for (name, value) in &self.append {
+        for (name, value) in &edits.append {
             headers.append(name.clone(), value.clone());
         }
     }
@@ -933,7 +971,11 @@ impl Edge {
         }
         remove.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         remove.dedup();
-        let mut response = ResponseEdits::default();
+        let mut response = ResponseEdits {
+            profile: route.response_headers.clone(),
+            script_hash_templates: parsed.profiles.script_hash_templates(&route.response_headers).to_vec(),
+            ..ResponseEdits::default()
+        };
         parsed.profiles.apply(&route.response_headers, &mut response.set);
         if let Some((cors_set, cors_append)) = answer.cors.take() {
             response.extend(cors_set, cors_append);
