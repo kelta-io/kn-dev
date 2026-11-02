@@ -44,7 +44,8 @@ const NAME = /^[a-z][a-zA-Z0-9]*$/;
 const CATEGORY = /^[a-z][a-z0-9-]*$/;
 const PART_ID = /^[a-z][a-z0-9-]*(-\{[a-z][a-zA-Z]*\})?$/;
 const PLACEMENTS = ['record-action', 'route'];
-const RESERVED_PROP_NAMES = ['id', 'links', 'relationships', 'type'];
+/** JSON:API 1.1 forbids these inside a complex attribute value; `type` and `id` only at the top level. */
+const RESERVED_PROP_NAMES = ['links', 'relationships'];
 const ATTRIBUTES = [
   'a11y',
   'category',

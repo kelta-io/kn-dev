@@ -130,9 +130,12 @@ spec p1/11's `{"$route": …}`, slice 29's kinds). No `$ref`, `if`/`then`, `allO
   node) may set: JSON values only. Callbacks are `events`, React nodes are `slots`. `testId` is
   described once by `testIds`; `className`, `style` and DOM pass-through attributes are not
   props: views style with tokens only (ROADMAP UI §1).
-- **Prop names** are camelCase (`^[a-z][a-zA-Z0-9]*$`) and never `links`, `relationships`, `type`
-  or `id`, at any depth: a descriptor is served inside a JSON:API attribute, where an object
-  with a `links` or `relationships` member is not allowed (spec p2/40 rule 4, D7).
+- **Prop names** are camelCase (`^[a-z][a-zA-Z0-9]*$`) and never `links` or `relationships`, at
+  any depth: a descriptor is served inside a JSON:API attribute, and JSON:API 1.1 forbids those two
+  members anywhere inside a complex attribute value (spec p2/40 rule 4, D7). `type` and `id` are
+  forbidden only as top-level attribute names; props always sit inside a complex value (a route's
+  `params`, a view node), so `id` is a valid prop name (`kn.record-detail`'s record id, which
+  core's routes pass).
 - **Keys of maps** (`routes`, `fieldControls`) are prop names too, or `additionalProperties`
   describes them.
 
@@ -425,7 +428,7 @@ every case is `forSlice('p2/09')`.
 | Rule | Test | What it checks |
 |---|---|---|
 | R1, C1 | `api › P2.09 component catalog › the catalog lists the shell's pages and blocks` | `GET /api/components` (every page): JSON:API resources of type `components`, the seeded page, block and action keys with their placements |
-| C2, R3, R7, R8 | `… › every entry is a well-formed descriptor` | each entry's attributes: key grammar, semver, placements, `propsSchema` (object, closed), prop names never `links`/`relationships`/`type`/`id` at any depth, events, slots, `testIds`, `a11y`; keys unique |
+| C2, R3, R7, R8 | `… › every entry is a well-formed descriptor` | each entry's attributes: key grammar, semver, placements, `propsSchema` (object, closed), prop names never `links`/`relationships` at any depth, events, slots, `testIds`, `a11y`; keys unique |
 | C3 | `… › every exported component is code-importable or placed` | `codeExport` set on every `kn.*` entry, null only on placed pages and actions; `kn.*` keys match their export names |
 | C5 | `… › only pages and record actions are placed` | placements are `route` or `record-action`; `kn.record-list`, `kn.record-detail`, `kn.record-form` are `route`; primitives and layout are code only |
 | C1 | `… › the catalog is read-only` | `POST`, `PATCH`, `DELETE` answer `403 READ_ONLY_COLLECTION` |
