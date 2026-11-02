@@ -1148,6 +1148,7 @@
     Most-permissive-wins across profile + groups; permission sets were removed.
     finding: e2e runs Cerbos allow-all, so no deny path is tested end to end; only CerbosGeneratedPolicyIT exercises real generated policies.
     planned: slice p2/04
+    Spec p2/04 (specs/p2/04-profiles-permissions.md): profiles and their system, object and field grants as editable tenant config with natural keys (`<profile>`, `<profile>:<permission>`, `<profile>:<collection>`, `<profile>:<collection>.<field>`); a system grant is its row (no `granted`); built-in profiles' name, description and system grants are core's package's (spec p2/04 Q2); `/api/me/permissions` reports the access model for every collection (spec p2/04 Q1). Object grants are enforced by slice p2/14 (same pin), field grants by p2/24; this row turns green with them. Custom rules, MASKED and groups are not ported (`later`).
 
 - id: core.authz.permission-catalog
   name: "System permissions and built-in profile templates"
@@ -1172,6 +1173,7 @@
     `MODIFY_FIELD` in SchemaMigrationEngine looks like a permission but is a migration step type.
     planned: slice p2/04
     Phase 2 plan (specs/p2/README.md → Cut or merged): the `profile-templates` catalog is not built: built-in profiles ship in core's package and tenant templates are bundles (slices p2/04, p2/36).
+    Spec p2/04 → The `permissions` catalog: a read-only config collection packages write (name, label, description, category, order, `platformOnly`, `dataActions`); core ships 16 entries (15 grantable, `MANAGE_TENANTS` platform-only); package check 10 and the grant validator read it; `VIEW_ALL_DATA` / `MODIFY_ALL_DATA` grant data actions through `dataActions`, not code. The eighth profile, Portal User, comes with slice p2/25.
 
 - id: core.authz.groups
   name: "User groups and memberships"
