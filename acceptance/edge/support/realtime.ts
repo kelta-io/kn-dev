@@ -9,6 +9,9 @@
  * envelope when it refuses (a browser's WebSocket sees only a close). A `101` resolves with the
  * response head and drops the connection.
  *
+ * The socket is `<tenant base>/ws/realtime` (a tenant route, spec E6). A browser sends its access
+ * token as the subprotocol entry `kn.bearer.<token>` beside `kn.realtime.v1` (spec E2, D3).
+ *
  * Environment (besides support/edge.ts):
  *   PAT_TOKEN   optional. A personal access token of a tenant A user (slice p2/01): the case that
  *               refuses PATs at the handshake skips without it.
@@ -17,7 +20,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 
-import { edgeUrl, isRecord, optional } from './edge';
+import { admin, edgeUrl, isRecord, optional } from './edge';
+
+const apiBase = admin.base;
 
 export const PAT_TOKEN = optional('PAT_TOKEN');
 
@@ -29,7 +34,9 @@ export interface Handshake {
 }
 
 export interface HandshakeOptions {
-  /** The request target on the edge origin. Default `/ws/realtime`. */
+  /** The tenant base (`<edge>/<slug>`) whose host is called. Default API_BASE_URL. */
+  readonly base?: string;
+  /** The request target. Default the base's `/ws/realtime`. */
   readonly target?: string;
   readonly method?: string;
   /** Added to (or replacing) the upgrade headers; `null` removes one. */
@@ -56,10 +63,11 @@ function lower(headers: IncomingHttpHeaders): Record<string, string> {
  * once the edge switched protocols (the connection is then dropped), or with the refusal.
  */
 export async function handshake(options: HandshakeOptions = {}): Promise<Handshake & { key: string }> {
-  if (edgeUrl === '') {
+  const baseUrl = options.base ?? apiBase;
+  if (baseUrl === '' || edgeUrl === '') {
     throw new Error('API_BASE_URL is required (see ../README.md)');
   }
-  const base = new URL(edgeUrl);
+  const base = new URL(baseUrl);
   const key = randomBytes(16).toString('base64');
   const headers: Record<string, string> = {
     Connection: 'Upgrade',
@@ -81,7 +89,7 @@ export async function handshake(options: HandshakeOptions = {}): Promise<Handsha
       hostname: base.hostname,
       port: base.port === '' ? undefined : base.port,
       method: options.method ?? 'GET',
-      path: options.target ?? '/ws/realtime',
+      path: options.target ?? socketTarget(baseUrl),
       headers,
       timeout: 30_000,
     });
@@ -110,9 +118,17 @@ export async function handshake(options: HandshakeOptions = {}): Promise<Handsha
   });
 }
 
-/** The socket target with a token in the query. */
-export function withToken(token: string, target = '/ws/realtime'): string {
-  return `${target}?token=${encodeURIComponent(token)}`;
+/** The socket's request target for a tenant base (`<edge>/<slug>`): `/<slug>/ws/realtime`. */
+export function socketTarget(base: string): string {
+  return `${new URL(base).pathname.replace(/\/$/, '')}/ws/realtime`;
+}
+
+/** The protocol the socket speaks (spec C20). */
+export const PROTOCOL = 'kn.realtime.v1';
+
+/** The `Sec-WebSocket-Protocol` header a browser sends: the protocol and the token's entry. */
+export function bearer(token: string): Record<string, string> {
+  return { 'Sec-WebSocket-Protocol': `${PROTOCOL}, kn.bearer.${token}` };
 }
 
 /** The first error of an edge envelope. */

@@ -1,17 +1,20 @@
 # P2.02 — Realtime (security): the first `ws` route, record-change events as invalidations, authorized per subscriber
 
-> **Status:** Spec ✍️ — ready to build
+> **Status:** Spec ✍️ — ready to build. Revised 2026-11-02 by the implementer before the build
+> (Java compatibility dropped, ROADMAP → Guiding rule 1): the socket is a tenant route
+> `/{slug}/ws/realtime`, the token travels in `Sec-WebSocket-Protocol` (never in the URL), and the
+> messages share one `type` discriminator (§ Revision 2026-11-02).
 > Security slice (rule 10): the edge's `ws` route and credential handling, core's subscribe and
 > per-event authorization, and the shell's token handling on reconnect are security paths. Under
 > rule 10's Phase 2 exception the code PRs auto-merge once green; each PR body names the paths.
-> **Repos:** kn-edge (the `ws` route, the handshake, the credential from the query, `tenantFrom`,
+> **Repos:** kn-edge (the `ws` route, the handshake, the credential from the subprotocol header,
 > the assertion's `cexp`/`cjti`); the Pingora fork `kelta-io/pingora` (M2); kn-sdk-rust
-> (`kn-routes`: `ws` allowed, `tenantFrom`; `kn-service`: the verifier accepts `cexp`/`cjti`);
+> (`kn-routes`: `ws` allowed; `kn-service`: the verifier accepts `cexp`/`cjti`);
 > kn-core (the socket, the protocol, subscribe and per-event authorization, fan-out, the
 > `realtime.*` settings, the route `realtime.socket`); kn-protocol (kelta-io/kn-protocol#21,
 > merged); kn-shell (the realtime provider); kn-dev `acceptance/` (tests first written in kelta-io/kn-acceptance#43) ·
 > **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
-> **Implementer session:** —
+> **Implementer session:** p2-02 implementer (kn-dev session), 2026-11-02
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
@@ -32,30 +35,33 @@ Inventory rows: `edge.realtime`
 Today a browser keeps one WebSocket to the gateway, `wss://<api>/ws/realtime?token=<JWT>`, and
 subscribes to collections; every record write in the tenant reaches each subscriber as a
 `record.changed` event, and the UI refetches what it shows (`DOC`; `GWS/RealtimeWebSocketHandler.java`;
-`GL/RealtimeBridge.java`). External clients use the same socket; the events are external
-contract (agent guide rule 2; **compat dropped (Craig 2026-11-02): revisit before build**). This slice delivers that job on Kelta Next:
+`GL/RealtimeBridge.java`). External clients use the same socket. Kelta Next keeps the job (agent
+guide rule 2: realtime record-change events are external contract) but none of today's shapes:
+compatibility with today's Kelta is dropped (ROADMAP → Guiding rule 1), so the URL, the
+credential's transport and the messages are designed fresh (§ Revision 2026-11-02). This slice
+delivers that job on Kelta Next:
 
-- **The edge's part (kn-edge)**: the first `ws` route, `realtime.socket` at `/ws/realtime`; the
-  WebSocket handshake checked like any request (credential, tenant, route permission) and
-  refused before the upgrade; the credential from the `token` query parameter (browsers cannot
-  set headers on a WebSocket) or `Authorization`; the tenant from the verified token; the
-  tunnel to kn-core; the Pingora upgrade fix (spec p1/10 M2).
-- **Core's part (kn-core)**: the socket itself, behind the edge. The message protocol (today's
-  messages kept; **compat dropped (Craig 2026-11-02): revisit before build**); a subscribe answered exactly as a list read of the collection is; every event
+- **The edge's part (kn-edge)**: the first `ws` route, `realtime.socket` at `/{slug}/ws/realtime`
+  (a tenant route like every other); the WebSocket handshake checked like any request
+  (credential, tenant, route permission) and refused before the upgrade; the credential from
+  the `kn.bearer.<token>` entry of `Sec-WebSocket-Protocol` (browsers cannot set any other header
+  on a WebSocket) or `Authorization`, never the URL; the tunnel to kn-core; the Pingora upgrade
+  fix (spec p1/10 M2).
+- **Core's part (kn-core)**: the socket itself, behind the edge. The message protocol
+  `kn.realtime.v1` (the negotiated subprotocol); a subscribe answered exactly as a list read of the collection is; every event
   checked against the subscriber's read access to that record when it is delivered; events
   without record data; fan-out from JetStream on every core replica; limits as settings; the
   socket closed when its credential expires or is revoked, or the user or tenant loses access.
-- **The contract (kn-protocol, kelta-io/kn-protocol#21, merged)**: `asyncapi/realtime.v1.yaml`,
-  the client and server message schemas, `tenantFrom` in `edge-route.v1`, `cexp`/`cjti` in
-  `kn-assertion.v1`, the TypeScript types.
+- **The contract (kn-protocol; kelta-io/kn-protocol#21 merged the first draft, this revision's
+  PR updates it)**: `asyncapi/realtime.v1.yaml`, the client and server message schemas,
+  `cexp`/`cjti` in `kn-assertion.v1`, the TypeScript types; `tenantFrom` leaves `edge-route.v1`.
 - **The shell's part (kn-shell)**: the realtime provider spec p1/11 §4 deferred: one socket per
   tab, subscriptions held by the pages that show a collection, refetch on each event, resync
   after a gap, a fresh token after 4001.
 
-Gate suites it moves: the realtime `@contract` cases of `platform/tests/presence.spec.ts` (five
-from this slice: the existing case and four new ones, all green on today's Kelta), and the Kelta
-Next cases `acceptance/edge/tests/realtime.spec.ts`, `acceptance/platform/tests/realtime.spec.ts`,
-`acceptance/ui/tests/end-user/realtime.spec.ts` (kelta-io/kn-acceptance#43).
+Gate suites it moves: `acceptance/edge/tests/realtime.spec.ts`,
+`acceptance/platform/tests/realtime.spec.ts` (which also holds the cases ported from
+kn-acceptance's former `@contract` `presence.spec.ts`), `acceptance/ui/tests/end-user/realtime.spec.ts`.
 
 **Built on**: spec p1/05 (record events through the outbox to `KELTA_RECORDS`, broadcast
 consumers), p1/06 (principals, `kn.inval.principal.<userId>`), p1/08 (the access stage, the
@@ -65,6 +71,22 @@ React Query cache). **Used by**: slice 33 (route changes reach an open shell as 
 events, §4 → Cut), slices 14, 24, 25 (their rules apply to the per-event check: → Every read
 path), slice 39 (the gate's fixtures for these cases: → Test map). **Seam left**: presence
 (`edge.presence`, `later`) attaches to this socket when it is built.
+
+### Revision 2026-11-02 (before the build)
+
+The first draft kept today's URL (`/ws/realtime?token=`), today's message shapes and texts, and
+`@contract` tests, only for compatibility with today's Kelta. Craig dropped that compatibility
+(ROADMAP → Guiding rule 1), so the implementer revised the spec before building it:
+
+- **The URL is a tenant route**, `/{slug}/ws/realtime` (D2, E6, C8, C19): no `tenantFrom`, no
+  exception to spec p1/10's tenant resolution, no rewrite of the forwarded target.
+- **The token is never in the URL** (D3, E2, E10, C14): `Sec-WebSocket-Protocol: kn.realtime.v1,
+  kn.bearer.<token>` from browsers, or `Authorization: Bearer` from other clients. Nothing to
+  strip from a target or redact from a log.
+- **A versioned subprotocol** `kn.realtime.v1`, selected by core (D14, E9, C20).
+- **One `type` discriminator**, errors with `code` and `detail` (D13, C6).
+- **Tests are Kelta Next's only** (§6); the former `@contract` cases are `acceptance/platform/`
+  cases. JWT-only authentication is unchanged (Q1).
 
 ### Where the socket lives: kn-core, behind the edge (D1)
 
@@ -95,14 +117,17 @@ serves.
 
 ### The flow
 
-1. The client opens `wss://<api origin>/ws/realtime?token=<access token>`.
-2. The edge matches `realtime.socket`, verifies the token (spec p1/10 checks 1–11), takes the
-   tenant from it (E6), checks the principal and `API_ACCESS` (route check), validates the
-   upgrade (E7), strips the token from the target, signs a `Kn-Assertion` with `cexp`/`cjti`,
-   and forwards `GET /{slug}/ws/realtime` to kn-core. Any failure answers an HTTP error; no
-   upgrade happens.
-3. kn-core verifies the assertion like any request, binds the tenant from the path, applies the
-   connection limits, answers `101`, and registers the socket.
+1. The client opens `wss://<api origin>/{slug}/ws/realtime` offering the subprotocols
+   `kn.realtime.v1` and `kn.bearer.<access token>` (a browser: `new WebSocket(url,
+   ['kn.realtime.v1', 'kn.bearer.' + token])`).
+2. The edge matches `realtime.socket` (the tenant from the slug, as on every route), verifies the
+   token (spec p1/10 checks 1–11, the token's tenant must be the URL's), checks the principal and
+   `API_ACCESS` (route check), validates the upgrade (E7), removes the `kn.bearer.` entry from
+   `Sec-WebSocket-Protocol`, signs a `Kn-Assertion` with `cexp`/`cjti`, and forwards the request
+   to kn-core. Any failure answers an HTTP error; no upgrade happens.
+3. kn-core verifies the assertion like any request, binds the tenant from the path, requires the
+   subprotocol `kn.realtime.v1`, applies the connection limits, answers `101` selecting
+   `kn.realtime.v1`, and registers the socket.
 4. The client sends `subscribe`; core runs the list read decision for the caller and the
    collection; `None` answers an `error` with the list path's code and detail; otherwise core
    registers the subscription with its read scope, then answers `subscribed`.
@@ -118,16 +143,16 @@ the Pingora adapter.
 
 | # | Rule |
 |---|---|
-| E1 | **`ws` routes are allowed.** kn-routes' validator stops refusing `kind` `ws` (spec p1/10 Phase 1 rule). A `ws` route's `methods` must be exactly `["GET"]`, its `target` a `service`, its `auth` `required`, and its `cors` `edge`; anything else fails the table. Core's package declares the one Phase 2 `ws` route: `{"id": "realtime.socket", "base": "root", "tenant": false, "tenantFrom": "credential", "path": "/ws/realtime", "methods": ["GET"], "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS", "kind": "ws"}` (kn-core `metadata/system/platform/routes.json`, owner `core`). |
-| E2 | **The credential on a `ws` route** is an access token from exactly one source: the query parameter `token`, or `Authorization: Bearer`. Both, two `token` parameters, or an empty one answer `401` `UNAUTHORIZED` `Invalid or expired JWT token`. Neither answers `401` `Missing Authorization header` (spec p1/10 R3's text). The value is the token as given, percent-decoded once. |
-| E3 | **Access tokens only.** A `klt_` token on a `ws` route answers `401` `Invalid or expired JWT token` before any PAT lookup: a PAT is a long-lived secret and would sit in a URL. |
-| E4 | **The `token` parameter is read only on `ws` routes.** On every other route it is an ordinary query parameter: never a credential, forwarded as given (spec p1/10 Path). |
+| E1 | **`ws` routes are allowed.** kn-routes' validator stops refusing `kind` `ws` (spec p1/10 Phase 1 rule). A `ws` route's `methods` must be exactly `["GET"]`, its `target` a `service`, its `auth` `required`, and its `cors` `edge`; anything else fails the table. Core's package declares the one Phase 2 `ws` route: `{"id": "realtime.socket", "base": "root", "tenant": true, "path": "/ws/realtime", "methods": ["GET"], "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS", "kind": "ws"}` (kn-core `metadata/system/routes.json`, owner `core`). |
+| E2 | **The credential on a `ws` route** is an access token from exactly one source: `Authorization: Bearer`, or one entry `kn.bearer.<token>` of `Sec-WebSocket-Protocol` (all of the request's `Sec-WebSocket-Protocol` headers read as one comma-separated list, entries trimmed). Both sources, two `kn.bearer.` entries, or an empty one answer `401` `UNAUTHORIZED` `Invalid or expired JWT token`. Neither answers `401` `Missing Authorization header` (spec p1/10 R3's text). The entry's value is the token as given (a JWT's base64url segments and dots are valid subprotocol characters, RFC 6455 §4.1, RFC 9110 `token`). |
+| E3 | **Access tokens only.** A `klt_` token on a `ws` route answers `401` `Invalid or expired JWT token` before any PAT lookup (Q1: JWT only in Phase 2). |
+| E4 | **The subprotocol entry is read only on `ws` routes.** On every other route `Sec-WebSocket-Protocol` is never a credential (and the upgrade is refused anyway, spec p1/10 Upgrades). |
 | E5 | **The route check applies** as on every route (spec p1/10 → Principal, Route check): a missing or inactive principal answers `401`; a principal without `API_ACCESS` answers `403` `FORBIDDEN`. |
-| E6 | **The tenant comes from the verified token** (`tenantFrom: credential`). Only a route with `tenant` false, base `root`, kind `ws` and auth `required` may say so (kn-protocol `edge-route.v1`, if/then). The edge reads `tenant_id` from the token's claims, looks the tenant up in its tenant registry (unknown or not routable: `401` `Invalid or expired JWT token`, so a token cannot probe tenants), then runs every check of spec p1/10 → Access tokens against that tenant, `iss` = `{issuer base}/{slug}` and `aud` ∋ `{issuer base}/{slug}/api` included. It forwards the request under `/{slug}` (`/{slug}/ws/realtime`), so kn-core binds the tenant from the path and checks the assertion's `tid` as on every other route. This is the one exception to spec p1/10's "a credential never selects a tenant": the URL names no tenant, and the token is valid for exactly one. |
-| E7 | **The upgrade is validated** before anything is forwarded: method `GET` (else `405` with `Allow: GET`), HTTP/1.1, `Upgrade: websocket` and `Connection` containing `upgrade` (case-insensitive), `Sec-WebSocket-Version: 13`, a `Sec-WebSocket-Key` of 16 base64 bytes. Anything else answers `400` `BAD_REQUEST` (`WebSocket upgrade required`; a version mismatch also carries `Sec-WebSocket-Version: 13`). A plain GET on `/ws/realtime` is a `400`, never forwarded. |
+| E6 | **The tenant comes from the URL**, as on every tenant route (spec p1/10 → Tenant resolution): the slug selects the tenant, and a token of another tenant answers `401` `Invalid or expired JWT token` (its `iss` and `aud` are not the URL tenant's). No route takes its tenant from the credential. |
+| E7 | **The upgrade is validated** before anything is forwarded: method `GET` (else `405` with `Allow: GET`), HTTP/1.1, `Upgrade: websocket` and `Connection` containing `upgrade` (case-insensitive), `Sec-WebSocket-Version: 13`, a `Sec-WebSocket-Key` of 16 base64 bytes. Anything else answers `400` `BAD_REQUEST` (`WebSocket upgrade required`; a version mismatch also carries `Sec-WebSocket-Version: 13`). A plain GET on `/{slug}/ws/realtime` is a `400`, never forwarded. The edge checks the upgrade before the credential, so a bad upgrade is `400` whatever the token. |
 | E8 | **The tunnel.** On core's `101` the adapter tunnels bytes both ways (`HttpUpstreamRequestPolicy` allowing the upgrade on this route only; every other route keeps `deny_upgrades()`, spec p1/10 Upgrades). Any other status from core passes through as a normal response. The upstream is always h1 (spec p1/10 M7). The tunnel counts toward `edge.downstream.max-connections`; it ends at the route's idle timeout (`edge.upstream.ws-idle-timeout-ms`, 1 h; core's pings keep a live socket busy) and at the edge's shutdown deadline (the client sees `1006` and reconnects). **M2**: the fork carries the upgrade-race fix (`proxy_h1.rs:331`, `:611`: after an upgrade, end the loop only on `UpgradedBody(_, true)`), the upstream issue is filed, and kn-edge's integration suite opens 2,000 sockets in a burst through the real server with zero resets. If the patched burst still shows resets, spec p1/10's fallback trigger applies (axum + hyper adapter). |
-| E9 | **No extension, no subprotocol.** The edge removes `Sec-WebSocket-Extensions` and `Sec-WebSocket-Protocol` from the forwarded request, so core negotiates neither: no `permessage-deflate` (messages are under 200 bytes; compression costs memory per socket and invites compression side channels). |
-| E10 | **The credential never leaves the edge.** The forwarded target drops the `token` parameter (and keeps every other parameter byte for byte); `htu` is that target. The assertion carries two more claims on a `ws` route with `amr` `oidc`: `cexp` (the token's `exp`) and `cjti` (its `jti`), so core can end the socket at expiry and on revocation without seeing the token. The access log, the span's `url.query` and every error log write the query with `token` replaced by `[redacted]`. A `Referer` is never logged. |
+| E9 | **No extension; the subprotocol is the service's.** The edge removes `Sec-WebSocket-Extensions` from the forwarded request (no `permessage-deflate`: messages are under 200 bytes; compression costs memory per socket and invites compression side channels). It forwards `Sec-WebSocket-Protocol` as one header holding the offered entries without the `kn.bearer.` one, in their order, and passes core's choice through in the `101`. The edge knows no protocol version: core selects one it speaks (`kn.realtime.v1`) or refuses the handshake. |
+| E10 | **The credential never leaves the edge.** Core never sees the token: the `kn.bearer.` entry and `Authorization` are removed from the forwarded request, and the target is forwarded byte for byte (no credential is in it). The assertion carries two more claims on a `ws` route with `amr` `oidc`: `cexp` (the token's `exp`) and `cjti` (its `jti`), so core can end the socket at expiry and on revocation without seeing the token. No log, span or audit event records a header value (spec p1/10 → Observability, kept); the subprotocol header is never logged. |
 
 **Not done at the edge, on purpose.** No `Origin` check: the socket's credential is never
 ambient (no cookie), so a cross-site page cannot open a socket as the user without already
@@ -153,35 +178,40 @@ check, and the shutdown hook. It runs in `serve` (all-in-one and split) on every
   closes with `1013` and reason `connection limit`: a browser's WebSocket cannot read an HTTP
   status, and 1013 ("try again later") tells the client to back off. A limit lowered at runtime
   applies to new sockets; open ones stay.
-- Core never negotiates an extension or subprotocol, and caps an incoming frame at
+- **The subprotocol.** The client must offer `kn.realtime.v1` in `Sec-WebSocket-Protocol`; core
+  selects it in the `101`. A handshake that does not offer it answers `400` `BAD_REQUEST`
+  `Subprotocol kn.realtime.v1 required` (the JSON:API error envelope) before the upgrade. A later
+  incompatible protocol is `kn.realtime.v2`, offered beside v1 by clients that speak both.
+- Core never negotiates an extension, and caps an incoming frame at
   `realtime.socket.max-message-bytes`.
 
 ### Messages (kn-protocol `asyncapi/realtime.v1.yaml`)
 
-Client → server, JSON objects in text frames:
+Every message is a JSON object in a text frame with a `type` member naming it (one
+discriminator for both directions). Client → server:
 
 | Message | Answer |
 |---|---|
-| `{"action":"subscribe","collection":"<name>"}` | `{"action":"subscribed","collection":"<name>"}` once the subscription is registered, or an `error` (below). A second subscribe of the same collection is answered again and changes nothing. |
-| `{"action":"unsubscribe","collection":"<name>"}` | `{"action":"unsubscribed","collection":"<name>"}`, always, also when not subscribed. |
+| `{"type":"subscribe","collection":"<name>"}` | `{"type":"subscribed","collection":"<name>"}` once the subscription is registered, or an `error` (below). A second subscribe of the same collection is answered again and changes nothing. |
+| `{"type":"unsubscribe","collection":"<name>"}` | `{"type":"unsubscribed","collection":"<name>"}`, always, also when not subscribed. |
 
 Server → client: `subscribed`, `unsubscribed`, `error`, `record.changed`, `resync`:
 
 ```json
-{"action":"error","code":"FORBIDDEN","message":"Insufficient permissions for read on users","collection":"users"}
-{"event":"record.changed","collection":"orders","changeType":"UPDATED","recordId":"<uuid>","timestamp":"2026-11-02T10:15:30.123Z"}
-{"event":"resync"}
+{"type":"error","code":"FORBIDDEN","detail":"Insufficient permissions for read on users","collection":"users"}
+{"type":"record.changed","collection":"orders","changeType":"UPDATED","recordId":"<uuid>","timestamp":"2026-11-02T10:15:30.123Z"}
+{"type":"resync"}
 ```
 
-Errors keep today's `message` texts (`GWS/RealtimeWebSocketHandler.java:144-196`) and add a
-`code` (**compat dropped (Craig 2026-11-02): revisit before build**):
+An `error` has a `code` (what a client branches on), a `detail` (for people; the member name of
+a JSON:API error object) and, when it concerns one, the `collection`:
 
-| Case | `code` | `message` |
+| Case | `code` | `detail` |
 |---|---|---|
-| not a JSON object, or a member of the wrong type | `INVALID_MESSAGE` | `Invalid message format` |
-| no `action` | `INVALID_MESSAGE` | `Missing action` |
-| `subscribe` / `unsubscribe` without `collection` | `INVALID_MESSAGE` | `Missing action or collection` |
-| any other `action` (`presence.*` and `chat.*` included, C16) | `UNKNOWN_ACTION` | `Unknown action: <action>` |
+| not a JSON object | `INVALID_MESSAGE` | `Message must be a JSON object` |
+| no `type`, or `type` not a string | `INVALID_MESSAGE` | `Member type must be a string` |
+| `subscribe` / `unsubscribe` whose `collection` is missing, not a string or empty | `INVALID_MESSAGE` | `Member collection must be a non-empty string` |
+| any other `type` (`presence.*` and `chat.*` included, C16) | `UNKNOWN_TYPE` | `Unknown message type: <type>` |
 | a list read would answer `404` | `NOT_FOUND` | the list path's detail: `Collection '<name>' not found` |
 | a list read would answer `403` | `FORBIDDEN` | the list path's detail: `Insufficient permissions for read on <name>` |
 | over `realtime.socket.max-subscriptions` | `SUBSCRIPTION_LIMIT` | `Subscription limit reached` |
@@ -246,7 +276,7 @@ A subscription's read scope is cached on the socket and changes only in a handle
 - **`kn.inval.principal.<userId>`** (spec p1/06 C16): recompute that user's subscriptions; a
   principal no longer `ACTIVE` or without `API_ACCESS` closes the user's sockets with `4001`.
 - **A tenant no longer routable** (`kn.config.tenants.>`): its sockets close with `4001`.
-- A recompute that yields `None` sends `{"action":"error","code":"FORBIDDEN","message":"Insufficient permissions for read on <name>","collection":"<name>"}`
+- A recompute that yields `None` sends `{"type":"error","code":"FORBIDDEN","detail":"Insufficient permissions for read on <name>","collection":"<name>"}`
   and removes the subscription (C15); `NOT_FOUND` (the collection was deleted or deactivated)
   does the same with `NOT_FOUND`.
 - `reloaded` on either subscription (spec p1/05 C17) recomputes every scope of the replica.
@@ -276,7 +306,7 @@ the window is the config broadcast's (p99 under 1 s, spec p1/05) and the event c
 ### Backpressure and liveness
 
 - Each socket has a send queue of `realtime.socket.send-queue-messages`. When it is full, core
-  clears it, queues one `{"event":"resync"}`, and counts the dropped events
+  clears it, queues one `{"type":"resync"}`, and counts the dropped events
   (`dropped{reason="queue-full"}`): a slow client refetches instead of being disconnected.
 - Core pings every `realtime.socket.ping-interval-ms`; a socket with no pong (or any frame) for
   two intervals is closed (TCP abort; counted `closes{code="timeout"}`). This also keeps the
@@ -289,7 +319,7 @@ the window is the config broadcast's (p99 under 1 s, spec p1/05) and the event c
 
 ### Credential expiry and revocation
 
-- At `cexp` core closes the socket with `4001` (today's `Token expired`, `GWS/RealtimeWebSocketHandler.java:111`).
+- At `cexp` core closes the socket with `4001` and reason `token expired` (today's `Token expired`, `GWS/RealtimeWebSocketHandler.java:111`).
 - Core runs its own `kn_revocation::RevocationView` (spec p1/10 → Revocation view; one per
   replica, a startup task) and closes the socket with `4001` when `j.<cjti>` appears, within the
   revocation bound (spec p1/09b: 1 s).
@@ -367,7 +397,7 @@ token), built on `@kn/protocol`'s `RealtimeClientMessage` and `RealtimeServerMes
 | S1 | **One socket per tab**, opened after boot when the user is signed in and holds `API_ACCESS`, closed on sign-out. Subscriptions are reference-counted: `useRealtimeCollection(name)` subscribes on mount and unsubscribes when the last user of that collection unmounts. The shell's chrome subscribes to `ui-routes` and `ui-setup-categories` (slice 33 rebuilds the router on their events). |
 | S2 | **Invalidate on each event.** A `record.changed` invalidates the React Query keys of the collection's lists and of that record (`refetchType: 'active'`: only what is on screen refetches; the rest is marked stale). The provider coalesces events per collection within 100 ms. Event data is never written into the cache (there is none, C2). |
 | S3 | **Reconnect and resync.** On a close other than `1000`, `4001` and sign-out, reconnect with exponential backoff, 1 s doubling to 30 s, full jitter (today's 1 s → 30 s, `UR/RealtimeClient.ts:249`); on `1012` reconnect at once with 0–5 s of jitter. After a reconnect, the provider resubscribes every held collection and invalidates each one when its `subscribed` arrives. A `resync` message invalidates every held collection. |
-| S4 | **Re-authenticate on 4001.** The provider asks the auth module for a fresh access token (a refresh, spec p1/09b), then reconnects. When the auth module refreshes the token on its own schedule, the provider opens a second socket with the new token, subscribes it, and closes the old one once every `subscribed` arrived (make before break): no gap, so no resync. The token is passed only in the socket URL, never logged, never stored outside the auth module. |
+| S4 | **Re-authenticate on 4001.** The provider asks the auth module for a fresh access token (a refresh, spec p1/09b), then reconnects. When the auth module refreshes the token on its own schedule, the provider opens a second socket with the new token, subscribes it, and closes the old one once every `subscribed` arrived (make before break): no gap, so no resync. The token is passed only as the `kn.bearer.<token>` subprotocol entry (`new WebSocket(url, ['kn.realtime.v1', 'kn.bearer.' + token])`), never in the URL, never logged, never stored outside the auth module. |
 | S5 | **Errors.** A `FORBIDDEN` or `NOT_FOUND` error for a held collection drops it from the provider's set (no retry loop); the page shows what its own reads answer. |
 | S6 | **No socket without a reason.** The provider opens no socket while no collection is held, and none for a user without `API_ACCESS` (`/api/me/permissions`), so the minimum-access user produces no 403 loop (spec p1/11 pitfall: no authenticated call in boot that can loop). |
 
@@ -394,20 +424,20 @@ PR): with V6's token, open the socket through the ingress, subscribe, create a r
 
 ## 2. Behavior to keep
 
-**compat dropped (Craig 2026-11-02): revisit before build**: R1 (the root path and `?token=`), R2–R4 (the message shapes) and R7–R8 (the
-error texts) are today's shapes, kept as external contract.
+The jobs below are kept; their shapes are Kelta Next's (§ Revision 2026-11-02): where a rule
+names a message, it is the Kelta Next message of § Messages, not today's.
 
 | # | Rule | Reference |
 |---|---|---|
-| R1 | The socket is `wss://<api origin>/ws/realtime?token=<access token>`, on the API origin's root (no slug); messages are JSON objects in text frames. | `kelta-gateway/src/main/java/io/kelta/gateway/config/WebSocketConfig.java:22`; `GWS/RealtimeWebSocketHandler.java:56-59`; `DOC` |
-| R2 | `{"action":"subscribe","collection":"<name>"}` answers `{"action":"subscribed","collection":"<name>"}`; that collection's changes follow. | `GWS/RealtimeWebSocketHandler.java:170-173`; `KA/platform/tests/presence.spec.ts` |
-| R3 | `{"action":"unsubscribe","collection":"<name>"}` answers `{"action":"unsubscribed","collection":"<name>"}`, and that collection's changes stop; other subscriptions stay. | `GWS/RealtimeWebSocketHandler.java:178-181` |
-| R4 | A change is `{"event":"record.changed","collection","changeType":"CREATED"\|"UPDATED"\|"DELETED","recordId","timestamp"}`, after commit. | `GL/RealtimeBridge.java:88-104`; `DOC` |
+| R1 | A client opens one socket with an access token and receives its tenant's record changes over it; messages are JSON objects in text frames. Kelta Next: `wss://<api origin>/{slug}/ws/realtime`, the token in the subprotocol (E2). | `kelta-gateway/src/main/java/io/kelta/gateway/config/WebSocketConfig.java:22`; `GWS/RealtimeWebSocketHandler.java:56-59`; `DOC` |
+| R2 | A subscribe of a collection is acknowledged; that collection's changes follow. | `GWS/RealtimeWebSocketHandler.java:170-173` |
+| R3 | An unsubscribe is acknowledged, and that collection's changes stop; other subscriptions stay. | `GWS/RealtimeWebSocketHandler.java:178-181` |
+| R4 | A change names the collection, the change type (`CREATED`, `UPDATED`, `DELETED`), the record id and the time, after commit. | `GL/RealtimeBridge.java:88-104`; `DOC` |
 | R5 | A socket receives the changes of the collections it subscribed to only. | `GWS/SubscriptionManager.java:36` (routing by tenant and collection) |
 | R6 | A socket receives its own tenant's changes only; the tenant is the token's. | `GWS/RealtimeWebSocketHandler.java:71`; `GWS/SubscriptionManager.java` (routing key `tenantId:collection`) |
-| R7 | An unknown action answers `{"action":"error","message":"Unknown action: <action>"}`; the socket stays open. | `GWS/RealtimeWebSocketHandler.java:192` |
-| R8 | A malformed message answers `Invalid message format`; no action `Missing action`; a subscribe or unsubscribe without collection `Missing action or collection`; the socket stays open. | `GWS/RealtimeWebSocketHandler.java:144`, `:149`, `:196` |
-| R9 | At most 50 subscriptions per socket; the 51st answers `Subscription limit reached`. | `GWS/SubscriptionManager.java:27`; `GWS/RealtimeWebSocketHandler.java:175`; `DOC` |
+| R7 | An unknown message is answered with an error; the socket stays open. | `GWS/RealtimeWebSocketHandler.java:192` |
+| R8 | A malformed message is answered with an error saying what is wrong; the socket stays open. | `GWS/RealtimeWebSocketHandler.java:144`, `:149`, `:196` |
+| R9 | At most 50 subscriptions per socket (default); the 51st is refused with an error. | `GWS/SubscriptionManager.java:27`; `GWS/RealtimeWebSocketHandler.java:175`; `DOC` |
 | R10 | At most 100 sockets per tenant per process; more are refused. | `GWS/SubscriptionManager.java:28`, `:54-56`; `DOC` |
 | R11 | A socket is closed with `4001` when its token expires; an expired token cannot open one. | `GWS/RealtimeWebSocketHandler.java:35`, `:73`, `:111-112` |
 | R12 | Invalidation only: the client refetches through the read API; it never caches pushed data. | `.claude/docs/conventions.md` (realtime rule); `UR/RealtimeProvider.tsx:80`, `:96`; `DOC` |
@@ -423,22 +453,23 @@ error texts) are today's shapes, kept as external contract.
 | C1 | **kn-core serves the socket behind the edge** (D1); the gateway served it itself. | no | Every authorization input is in core; later authorization slices cover realtime by covering core's read paths. |
 | C2 | **No record data.** `data` and `payloadOmitted` are gone from `record.changed`; today the bridge sends `data` unless the collection has masked fields, is owner-scoped, or the event was slim (`GL/RealtimeBridge.java:51-104`). Decided by the Phase 2 plan (row 02: "invalidations (never data)"; inventory `edge.realtime`). | yes: a client that read `data` must refetch | One authorization path for data, the read API's; no field security or masking logic in a push path; today's own UI already refetches (R12). |
 | C3 | **Each event is checked against the subscriber's read access to that record** when it is delivered (scope `All`/`Rows`; the per-event check). Today any subscriber gets every change of any collection of the tenant (only the data is held back). | yes: a restricted user gets fewer events | Record-level authorization on every read path (Phase 2 DoD); an event's id and timing are data too. |
-| C4 | **The handshake is refused with an HTTP status** before the upgrade: `401` for no, an invalid, expired or revoked token, a PAT, or two credentials; `403` without `API_ACCESS`; `400`/`405` for a bad upgrade. Today the gateway upgrades, then closes with `1008` (`GWS/RealtimeWebSocketHandler.java:56-81`). | yes: a browser sees close `1006` instead of `1008` | The edge checks every request before it reaches a service; nothing is tunnelled for an unauthenticated caller. |
+| C4 | **The handshake is refused with an HTTP status** before the upgrade: `401` for no, an invalid, expired or revoked token, a PAT, another tenant's token, or two credentials; `403` without `API_ACCESS`; `400`/`405` for a bad upgrade or a missing `kn.realtime.v1`. Today the gateway upgrades, then closes with `1008` (`GWS/RealtimeWebSocketHandler.java:56-81`). | yes: a browser sees close `1006` instead of `1008` | The edge checks every request before it reaches a service; nothing is tunnelled for an unauthenticated caller. |
 | C5 | **A subscribe is answered as a list read of the collection is**: `NOT_FOUND` for an unknown or inactive collection, `FORBIDDEN` without read access, with the list path's detail. Today any name subscribes, even a collection that does not exist or the caller cannot read. | yes: a new `error` for those cases | The same decision as the list path, one function. |
-| C6 | **Errors carry `code`** (`INVALID_MESSAGE`, `UNKNOWN_ACTION`, `NOT_FOUND`, `FORBIDDEN`, `SUBSCRIPTION_LIMIT`) and the `collection` they concern, beside today's `message`. | additive | A client can branch without matching text. |
+| C6 | **New message shapes**: one `type` discriminator in both directions (today: `action` on requests and replies, `event` on pushes); errors carry `code` (`INVALID_MESSAGE`, `UNKNOWN_TYPE`, `NOT_FOUND`, `FORBIDDEN`, `SUBSCRIPTION_LIMIT`), `detail` and the `collection` they concern (today: `message` only). | yes: every client message and reply changes | A client switches on one member and branches on a code, never on text; `detail` is the JSON:API error member's name. Compatibility is dropped (ROADMAP → Guiding rule 1). |
 | C7 | **`API_ACCESS` is required** to open a socket (the route's permission); today any valid token opens one. | yes: `403` for a user without it | The socket reads data; every data route needs `API_ACCESS` (spec p1/10 R8). |
-| C8 | **The tenant comes from the verified token at the edge** (`tenantFrom: credential`, E6), checked against `iss` and `aud` as on slug routes; today the handler reads the unverified-for-tenant `tenant_id` claim after decoding. | no | One verification code path; a token is valid for one tenant only. |
+| C8 | **The tenant comes from the URL** (`/{slug}/ws/realtime`, E6), and the token must be that tenant's, as on every tenant route; today the socket is on the root and the handler reads the token's `tenant_id` claim after decoding. | yes: the URL has the slug | One tenant-resolution rule for every route; no route takes its tenant from a credential. |
 | C9 | **More close codes**: `4001` also on revocation, an inactive user, lost `API_ACCESS` or an unroutable tenant (today: expiry only); `1012` on shutdown; `1013` for connection limits (today `1008`); `1009`, `1003`, `1008` for frame and rate limits. | yes | A client can tell "re-authenticate" from "back off" from "fix the client". |
 | C10 | **Limits are settings** (§ Settings): today's two constants plus per-user, per-process, frame size, message rate, send queue and ping interval. | only when changed | Rule 1. |
 | C11 | **Fan-out from JetStream on every core replica** (one ordered consumer on `kelta.record.changed.>` per replica); today each gateway pod subscribes to NATS core subjects. | no | Survives a NATS reconnect without loss (resume at last sequence + 1); the record events are already in `KELTA_RECORDS`. |
 | C12 | **Backpressure**: a bounded send queue per socket; on overflow the queue is replaced by one `resync`; pings detect dead peers. Today the session's send is unbounded. | yes: the new `resync` message | A slow client cannot grow a replica's memory, and is not disconnected for it. |
 | C13 | **Resync on reconnect**: after a reconnect the client refetches each collection when its `subscribed` arrives (and on `resync`). Today's client resubscribes but refetches nothing, so changes during the gap are lost on screen (`UR/RealtimeClient.ts`). | shell only | Nothing is replayed server-side (D5); a refetch is the one correct answer to a gap. |
-| C14 | **Credential sources**: also `Authorization: Bearer` (for clients that can set headers); never both; the `token` parameter only on `ws` routes; stripped before core and redacted in logs. Today: the query only, and the gateway logs the URL. | additive | Non-browser clients should not put tokens in URLs; a token in a URL must not reach logs. |
+| C14 | **The credential is never in the URL**: the `kn.bearer.<token>` subprotocol entry (browsers) or `Authorization: Bearer` (other clients), never both; both removed before core. Today: `?token=` in the query, which the gateway logs with the URL. | yes: a client moves the token from the query to the subprotocol | A URL lands in access logs, traces and proxy logs; a header does not, and the edge logs no header value. |
 | C15 | **Losing read access while subscribed** sends `FORBIDDEN` with the collection and ends the subscription; losing the user's access closes the socket with `4001`. Today a subscription outlives any permission change. | yes | Rule 3: authorization changes broadcast; a socket is a long-lived read. |
 | C16 | **Presence and chat actions are unknown** (`UNKNOWN_ACTION`). Today the socket also serves `presence.join`/`leave`/`heartbeat` and `chat.join`/`leave`. | yes | Presence is `later` (no usage signal); chat belongs to the telehealth module (Phase 4). §4. |
 | C17 | **No config channel**: config collections' changes reach the shell as `record.changed` of those collections (`ui-routes`, `ui-setup-categories`, …), which the shell subscribes to like any collection. | no (new in Kelta Next either way) | The plan row named a config channel for slice 33; the record events already carry every API write to a config collection (§4 → Cut). |
 | C18 | **Stated delivery guarantees**: at least once after commit, per-record order, p99 under 1 s from commit, nothing replayed across a reconnect. Today: best effort, no stated bound. | no | A contract a client can rely on (`asyncapi/realtime.v1.yaml`). |
-| C19 | **No `/{slug}/ws/realtime` alias.** Today's slug-stripping `WebFilter` also routes the slug-prefixed path to the socket by accident; Kelta Next serves the documented root path only (the shell's `/{slug}/**` pages own the other). | rarely: no documented client uses it | One URL; spec p1/11's page routes. |
+| C19 | **One URL, under the slug**: `/{slug}/ws/realtime` only; the root `/ws/realtime` is no socket (its first segment reads as a slug, as on every path, so it answers what an unknown tenant's path answers). | yes (C8) | One URL; the slug is how every route names its tenant. |
+| C20 | **A versioned subprotocol**: core selects `kn.realtime.v1`, and a handshake without it is refused (`400`). Today no subprotocol is negotiated. | yes: a client offers `kn.realtime.v1` | The protocol can change incompatibly as `kn.realtime.v2` with old clients still served. |
 
 ## 4. Not ported
 
@@ -448,7 +479,7 @@ error texts) are today's shapes, kept as external contract.
 | Chat channels (`chat.join`, `chat.leave`, conversation routing, `MAX_CONVERSATIONS_PER_SESSION`, the bridge's `chat-` skip) | Chat is the telehealth module's (Phase 4, module channels through protocol v2). The `chat-` skip existed because any subscriber received every collection's changes; the per-event check (C3) replaces it generically. | `GWS/RealtimeWebSocketHandler.java:160-168`, `:207`; `GWS/SubscriptionManager.java:30`; `GL/RealtimeBridge.java:58` |
 | `data` and `payloadOmitted` in events; the `containsMaskedFields` and `ownerScoped` data suppression | C2: no data is sent, so there is nothing to suppress. | `GL/RealtimeBridge.java:51-104` |
 | PATs on the socket | E3; today's handler accepts JWTs only as well. Integrations that need changes use webhooks and flows (Phase 3). Q1. | `GWS/RealtimeWebSocketHandler.java:59-66`; `DOC` |
-| The slug-prefixed socket path | C19. | `kelta-gateway/.../filter/TenantSlugExtractionFilter.java` (`WebFilter`) |
+| The root socket path and `?token=` | C8, C14, C19. | `kelta-gateway/src/main/java/io/kelta/gateway/config/WebSocketConfig.java:22` |
 
 **Cut, covered by an existing feature:**
 
@@ -472,13 +503,27 @@ error texts) are today's shapes, kept as external contract.
 
 - **D1. The socket lives in kn-core behind the edge** (§1). Rejected: the edge terminating the
   socket and asking core per event.
-- **D2. The root path only, with the tenant from the token** (E6, C19). Rejected: a
-  `/{slug}/ws/realtime` route (the URL as the tenant's source) beside the root one: two routes
-  for one socket, and the root one is the contract anyway (**compat dropped (Craig 2026-11-02): revisit before build**).
-- **D3. The token in the query is accepted, stripped and redacted** (E2, E10). Rejected: a
-  one-time ticket (`POST` for a ticket, then `?ticket=`): one more endpoint and store for the
-  same exposure window, and today's clients send `?token=` (**compat dropped (Craig 2026-11-02): revisit before build**). Rejected: the token in
-  `Sec-WebSocket-Protocol`: a header proxies log and a misuse of the field.
+- **D2. The socket is a tenant route, `/{slug}/ws/realtime`** (E6, C8, C19; revised
+  2026-11-02). The first draft kept today's root path and took the tenant from the token
+  (`tenantFrom: credential`), only for compatibility; it needed a route field, an exception to
+  spec p1/10's tenant resolution and a forwarding rewrite. Without compatibility the slug route
+  needs none of them.
+- **D3. The token travels in `Sec-WebSocket-Protocol`** as `kn.bearer.<token>` beside
+  `kn.realtime.v1` (E2, E9, E10; revised 2026-11-02; the pattern Kubernetes' API server uses for
+  browser WebSockets). A browser's WebSocket can set no other header. Rejected: the query
+  (`?token=`, the first draft's choice, kept only for compatibility): a URL is written to access
+  logs, traces and proxy logs, so the edge had to strip and redact it, and a proxy before the
+  edge still logs it. Rejected: the first frame (`{"type":"auth","token":…}`): the edge would
+  tunnel an unauthenticated connection and core would have to verify tokens, which it never does
+  (spec p1/06 caller identity). Rejected: a one-time ticket (`POST` for a ticket, then
+  `?ticket=`): one more endpoint, a store and a redemption at the edge, for an exposure the
+  header already avoids. A proxy that logs request headers would log `Authorization` too; the
+  edge itself never logs a header value.
+- **D13. One `type` discriminator; errors with `code` and `detail`** (C6; revised 2026-11-02).
+  Today's messages mix `action` (requests and replies) and `event` (pushes), and errors carry
+  text only. Rejected: keeping them (compatibility only).
+- **D14. A versioned subprotocol `kn.realtime.v1`, chosen by core** (C20). The edge stays
+  version-blind (E9). Rejected: a version in the URL: one more route per version.
 - **D4. Core learns expiry and revocation from two assertion claims** (`cexp`, `cjti`) instead
   of re-verifying the token: core never sees a credential (spec p1/06 caller identity).
 - **D5. Resync, not replay** (§4 → Cut).
@@ -496,12 +541,11 @@ error texts) are today's shapes, kept as external contract.
 
 ### Contradictions with other specs
 
-- **X1. Spec p1/10 → Tenant resolution**: "A credential never selects a tenant: it must match the
-  URL's." E6 adds the one exception, for a tenantless `ws` route with `tenantFrom: credential`.
-  kn-edge `docs/` and spec p1/10's Tenant resolution get a sentence pointing here.
-- **X2. Spec p1/10 → Forwarding → Path**: "The request target is forwarded byte for byte." A
-  `ws` route with `tenantFrom: credential` forwards under `/{slug}` and drops the `token`
-  parameter (E6, E10); every other route is unchanged.
+- **X1. Resolved by the 2026-11-02 revision.** The first draft's exception to spec p1/10's
+  "a credential never selects a tenant" (`tenantFrom: credential`) is gone: the socket is a slug
+  route (E6). kn-protocol's `edge-route.v1` drops `tenantFrom` (it was never built).
+- **X2. Resolved by the 2026-11-02 revision.** The target is forwarded byte for byte, as spec
+  p1/10 → Forwarding → Path says; only the `kn.bearer.` subprotocol entry is removed (E9, E10).
 - **X3. Spec p1/06 → Caller identity contract**: the assertion gains the optional claims `cexp`
   and `cjti` (kn-protocol `kn-assertion.v1`, merged). kn-sdk-rust's verifier must accept them
   (it must not refuse unknown claims) before kn-edge sends them: kn-sdk-rust's release comes
@@ -514,66 +558,63 @@ error texts) are today's shapes, kept as external contract.
 
 ## 6. Test map
 
-Black-box tests are in kn-acceptance (kelta-io/kn-acceptance#43). `@contract` cases run on
-today's Kelta and Kelta Next (**compat dropped (Craig 2026-11-02): revisit before build**); the `kn/` cases on Kelta Next only, and skip until this slice is
-built (`KN_PHASE=2` with `KN_SLICES` unset or naming `p2/02`, or `KN_PHASE>=3`). Internal tests
-are named as the implementer should write them (`<crate>::<module>::<test>`).
-
-**`@contract` results on today's Kelta** (reference `main-73425a2`, 2026-11-02, two runs on fresh
-stacks): `platform/tests/presence.spec.ts` five realtime cases, 5/5 and (with the plain stack's
-`make contract`) 9/9 with tenant isolation.
+Black-box tests are in kn-dev `acceptance/` (Kelta Next only; no `@contract` cases: compatibility
+is dropped). They skip until this slice is built (`forSlice('p2/02')`); the build's last PR
+removes the skip. Internal tests are named as the implementer should write them
+(`<crate>::<module>::<test>`). `A/` = `acceptance/`.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `platform/tests/presence.spec.ts › Realtime and presence › a collection subscriber receives a record's change @contract`; `acceptance/edge/tests/realtime.spec.ts › Realtime handshake › a token in the query opens the socket` | `@contract`; Kelta Next |
-| R2 | `presence.spec.ts › … › a collection subscriber receives a record's change @contract`; `acceptance/platform/tests/realtime.spec.ts › Realtime (kn-core) › a subscribe is answered as a list read of the collection is` | `@contract`; Kelta Next |
-| R3 | `presence.spec.ts › … › an unsubscribed collection's changes no longer reach the socket @contract`; `acceptance/platform/…/realtime.spec.ts › an unsubscribe of a collection not subscribed is answered` | `@contract`; Kelta Next |
-| R4 | `presence.spec.ts › … › a collection subscriber receives a record's update and delete @contract`; `acceptance/platform/…/realtime.spec.ts › an event carries the change and no record data` | `@contract`; Kelta Next |
-| R5 | `presence.spec.ts › … › a subscriber receives changes of the collections it subscribed to only @contract` | `@contract` |
-| R6 | `presence.spec.ts › Realtime tenant isolation › a subscriber receives its own tenant's changes only @contract`; `acceptance/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; `realtime::it::events_never_cross_tenants` | `@contract`; Kelta Next; kn-core integration |
-| R7 | `presence.spec.ts › … › an unknown action is answered with an error` (both stacks, untagged); `acceptance/platform/…/realtime.spec.ts › presence and chat actions are unknown` | reference + Kelta Next; Kelta Next |
-| R8 | `acceptance/platform/…/realtime.spec.ts › a malformed message is answered with an error and the socket stays open`; `realtime::protocol::tests::parse_errors_keep_todays_texts` | Kelta Next; kn-core unit |
-| R9 | `acceptance/platform/…/realtime.spec.ts › the subscription limit is a setting`; `realtime::registry::tests::fifty_first_subscription_is_refused` | Kelta Next; kn-core unit |
-| R10 | `acceptance/platform/…/realtime.spec.ts › the connection limit per tenant is a setting`; `realtime::registry::tests::tenant_user_and_process_limits_close_1013` | Kelta Next; kn-core unit |
-| R11 | `acceptance/platform/…/realtime.spec.ts › a socket is closed with 4001 when its token expires`; `acceptance/edge/…/realtime.spec.ts › an expired token answers 401`; `realtime::it::closes_4001_at_cexp` | Kelta Next; kn-core integration |
-| R12 | `acceptance/ui/tests/end-user/realtime.spec.ts › Realtime updates › an open list shows a record created elsewhere`, `› an open record page shows a change made elsewhere`; `src/realtime/provider.test.ts › invalidates the collection's list and record keys` | Kelta Next; kn-shell unit |
-| R13 | `acceptance/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/client.test.ts › backoff doubles from 1 s to 30 s with full jitter` | Kelta Next; kn-shell unit |
-| R14 | `acceptance/platform/…/realtime.spec.ts › a subscribe is idempotent` | Kelta Next |
+| R1 | `A/edge/tests/realtime.spec.ts › Realtime handshake › a token in the subprotocol opens the socket`; `A/platform/tests/realtime.spec.ts › Realtime (kn-core) › an event carries the change and no record data` | Kelta Next |
+| R2 | `A/platform/…/realtime.spec.ts › a subscribe is answered as a list read of the collection is`, `› a subscriber receives changes of the collections it subscribed to only` | Kelta Next |
+| R3 | `A/platform/…/realtime.spec.ts › an unsubscribed collection's changes no longer reach the socket`, `› an unsubscribe of a collection not subscribed is answered` | Kelta Next |
+| R4 | `A/platform/…/realtime.spec.ts › an event carries the change and no record data` | Kelta Next |
+| R5 | `A/platform/…/realtime.spec.ts › a subscriber receives changes of the collections it subscribed to only` | Kelta Next |
+| R6 | `A/platform/…/realtime.spec.ts › Realtime tenant isolation › a subscriber receives its own tenant's changes only`; `A/edge/…/realtime.spec.ts › a token of another tenant answers 401`; `realtime::it::events_never_cross_tenants` | Kelta Next; kn-core integration |
+| R7 | `A/platform/…/realtime.spec.ts › presence and chat messages are unknown` | Kelta Next |
+| R8 | `A/platform/…/realtime.spec.ts › a malformed message is answered with an error and the socket stays open`; `realtime::protocol::tests::parse_errors_keep_todays_texts` | Kelta Next; kn-core unit |
+| R9 | `A/platform/…/realtime.spec.ts › the subscription limit is a setting`; `realtime::registry::tests::fifty_first_subscription_is_refused` | Kelta Next; kn-core unit |
+| R10 | `A/platform/…/realtime.spec.ts › the connection limit per tenant is a setting`; `realtime::registry::tests::tenant_user_and_process_limits_close_1013` | Kelta Next; kn-core unit |
+| R11 | `A/platform/…/realtime.spec.ts › a socket is closed with 4001 when its token expires`; `A/edge/…/realtime.spec.ts › an expired token answers 401`; `realtime::it::closes_4001_at_cexp` | Kelta Next; kn-core integration |
+| R12 | `A/ui/tests/end-user/realtime.spec.ts › Realtime updates › an open list shows a record created elsewhere`, `› an open record page shows a change made elsewhere`; `src/realtime/provider.test.ts › invalidates the collection's list and record keys` | Kelta Next; kn-shell unit |
+| R13 | `A/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/client.test.ts › backoff doubles from 1 s to 30 s with full jitter` | Kelta Next; kn-shell unit |
+| R14 | `A/platform/…/realtime.spec.ts › a subscribe is idempotent` | Kelta Next |
 | R15 | `realtime::registry::tests::close_removes_every_subscription` | kn-core unit |
 | R16 | `realtime::it::rolled_back_write_sends_nothing` | kn-core integration |
 | C1 | `kn/tests/edge.rs › a_socket_through_the_edge_reaches_core_as_the_user` (kn-dev `kn`); every `kn/platform` realtime case runs through the edge | kn integration; Kelta Next |
-| C2 | `acceptance/platform/…/realtime.spec.ts › an event carries the change and no record data`; `realtime::protocol::tests::record_changed_has_exactly_five_members` | Kelta Next; kn-core unit |
+| C2 | `A/platform/…/realtime.spec.ts › an event carries the change and no record data`; `realtime::protocol::tests::record_changed_has_exactly_five_members` | Kelta Next; kn-core unit |
 | C3 | `realtime::check::tests::rows_scope_matrix` (the table in § Per-event check, every cell), `realtime::check::tests::undecidable_create_rereads_as_subscriber`, `::undecidable_delete_is_not_delivered`, `realtime::it::narrowing_hook_filters_events` (a test access hook that narrows by owner), `query::eval::tests::sql_and_memory_agree` (the corpus); slice 14 adds `acceptance/authz/` › realtime | kn-core unit and integration |
-| C4 | `acceptance/edge/…/realtime.spec.ts › a handshake without a token answers 401`, `› an invalid token answers 401`, `› an expired token answers 401`; `presence.spec.ts › … › a socket without a valid token is closed with 1008` (today's Kelta only) | Kelta Next; reference |
-| C5 | `acceptance/platform/…/realtime.spec.ts › a subscribe is answered as a list read of the collection is`; `realtime::it::subscribe_decision_equals_list_decision` (one corpus through both) | Kelta Next; kn-core integration |
-| C6 | `acceptance/platform/…/realtime.spec.ts › a malformed message …`, `› presence and chat actions are unknown`, `› the subscription limit is a setting` | Kelta Next |
-| C7 | `acceptance/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
-| C8 | `acceptance/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; kn-edge-core `tenant::tests::credential_tenant_checks_iss_aud_and_routable`, `::unknown_or_suspended_tenant_in_token_is_401` | Kelta Next; kn-edge unit |
-| C9 | `acceptance/platform/…/realtime.spec.ts › a binary frame closes the socket with 1003`, `› a message over the size limit closes the socket with 1009`, `› a revoked token's socket is closed with 4001`; `realtime::it::inactive_user_closes_4001`, `::lost_api_access_closes_4001`, `::suspended_tenant_closes_4001`, `::shutdown_closes_1012`, `::rate_limit_closes_1008` | Kelta Next; kn-core integration |
-| C10 | `acceptance/platform/…/realtime.spec.ts › the subscription limit is a setting`, `› the connection limit per tenant is a setting`; kn-core package check: every `realtime.*` definition loads (`metadata::package::tests`) | Kelta Next; kn-core unit |
-| C11 | `acceptance/platform/…/realtime.spec.ts › every socket receives the change, whichever replica serves it` (two core replicas on split and on the gate's all-in-one ×2); `realtime::it::two_instances_fan_out` | Kelta Next; kn-core integration |
+| C4 | `A/edge/…/realtime.spec.ts › a handshake without a token answers 401`, `› an invalid token answers 401`, `› an expired token answers 401`, `› a handshake without kn.realtime.v1 answers 400` | Kelta Next |
+| C5 | `A/platform/…/realtime.spec.ts › a subscribe is answered as a list read of the collection is`; `realtime::it::subscribe_decision_equals_list_decision` (one corpus through both) | Kelta Next; kn-core integration |
+| C6 | `A/platform/…/realtime.spec.ts › a malformed message …`, `› presence and chat messages are unknown`, `› the subscription limit is a setting` | Kelta Next |
+| C7 | `A/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
+| C8 | `A/edge/…/realtime.spec.ts › a token of another tenant answers 401`, `› tenant B's token opens tenant B's socket` | Kelta Next |
+| C9 | `A/platform/…/realtime.spec.ts › a binary frame closes the socket with 1003`, `› a message over the size limit closes the socket with 1009`, `› a revoked token's socket is closed with 4001`; `realtime::it::inactive_user_closes_4001`, `::lost_api_access_closes_4001`, `::suspended_tenant_closes_4001`, `::shutdown_closes_1012`, `::rate_limit_closes_1008` | Kelta Next; kn-core integration |
+| C10 | `A/platform/…/realtime.spec.ts › the subscription limit is a setting`, `› the connection limit per tenant is a setting`; kn-core package check: every `realtime.*` definition loads (`metadata::package::tests`) | Kelta Next; kn-core unit |
+| C11 | `A/platform/…/realtime.spec.ts › every socket receives the change, whichever replica serves it` (two core replicas on split and on the gate's all-in-one ×2); `realtime::it::two_instances_fan_out` | Kelta Next; kn-core integration |
 | C12 | `realtime::socket::tests::full_queue_becomes_one_resync`, `::no_pong_for_two_intervals_closes`; `realtime::it::reloaded_sends_resync` | kn-core unit and integration |
-| C13 | `acceptance/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/provider.test.ts › resubscribes and invalidates on subscribed after a reconnect`, `› resync invalidates every held collection` | Kelta Next; kn-shell unit |
-| C14 | `acceptance/edge/…/realtime.spec.ts › a token in the Authorization header opens the socket`, `› a token in both the header and the query answers 401`, `› two token parameters answer 401`, `› a token in the query of an http route is not read`; kn-edge-core `forward::tests::ws_target_drops_token_param`, `log::tests::token_param_is_redacted` | Kelta Next; kn-edge unit |
+| C13 | `A/ui/…/realtime.spec.ts › after a gap the list shows a record created while the socket was down`; `src/realtime/provider.test.ts › resubscribes and invalidates on subscribed after a reconnect`, `› resync invalidates every held collection` | Kelta Next; kn-shell unit |
+| C14 | `A/edge/…/realtime.spec.ts › a token in the Authorization header opens the socket`, `› a token in both the header and the subprotocol answers 401`, `› two bearer entries answer 401`, `› a token in the query is not read`; kn-edge-core `routing` tests of the bearer entry (`credential::tests::bearer_entry_*`), `forward::tests::ws_forwards_protocols_without_bearer` | Kelta Next; kn-edge unit |
 | C15 | `realtime::it::lost_read_access_sends_forbidden_and_unsubscribes` (a profile change through the API, the `ConfigChanged` handler), `::deleted_collection_sends_not_found` | kn-core integration |
-| C16 | `acceptance/platform/…/realtime.spec.ts › presence and chat actions are unknown` | Kelta Next |
-| C17 | slice 33's `ui-runtime/` case (an open shell rebuilds its router on a `ui-routes` change); here `acceptance/ui/…/realtime.spec.ts › one socket serves the tab across pages` | Kelta Next |
+| C16 | `A/platform/…/realtime.spec.ts › presence and chat messages are unknown` | Kelta Next |
+| C17 | slice 33's `ui-runtime/` case (an open shell rebuilds its router on a `ui-routes` change); here `A/ui/…/realtime.spec.ts › one socket serves the tab across pages` | Kelta Next |
 | C18 | `realtime::it::per_record_order_is_commit_order`; the latency histogram in `realtime::it::two_instances_fan_out` (p99 < 1 s on the test stack, reported, not asserted) | kn-core integration |
-| C19 | kn-core package check `metadata::package::tests::realtime_socket_is_the_only_ws_route` (root base, no slug route for `/ws/realtime`) | kn-core unit |
+| C19 | `A/edge/…/realtime.spec.ts › the root socket path is not a route`; kn-core package check `metadata::package::tests::realtime_socket_is_the_only_ws_route` | Kelta Next; kn-core unit |
+| C20 | `A/edge/…/realtime.spec.ts › a handshake without kn.realtime.v1 answers 400`, `› the socket negotiates kn.realtime.v1 and no extension` | Kelta Next |
 | E1 | kn-routes `validate::tests::ws_route_rules` (GET only, service target, auth required, cors edge); kn-edge `registry::tests::ws_is_refused_in_phase_1` becomes `::ws_route_is_accepted` | kn-sdk-rust and kn-edge unit |
-| E2 | `acceptance/edge/…/realtime.spec.ts › a token in both the header and the query answers 401`, `› two token parameters answer 401` | Kelta Next |
-| E3 | `acceptance/edge/…/realtime.spec.ts › a personal access token answers 401` (needs `PAT_TOKEN`, slice 01) | Kelta Next |
-| E4 | `acceptance/edge/…/realtime.spec.ts › a token in the query of an http route is not read` | Kelta Next |
-| E5 | `acceptance/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
-| E6 | `acceptance/edge/…/realtime.spec.ts › another tenant's token opens that tenant's socket`; kn-edge-core `tenant::tests::credential_tenant_*`; kn-routes `validate::tests::tenant_from_credential_only_on_tenantless_ws` | Kelta Next; unit |
-| E7 | `acceptance/edge/…/realtime.spec.ts › a request without an upgrade answers 400`, `› an unsupported WebSocket version answers 400`, `› a method other than GET answers 405` | Kelta Next |
-| E8 | `acceptance/edge/…/realtime.spec.ts › an upgrade on an http route is not tunnelled`; kn-edge `proxy_it::ws_burst_2000_no_resets` (M2), `proxy_it::ws_tunnel_ends_at_idle_timeout`, `::non_101_from_core_passes_through` | Kelta Next; kn-edge integration |
-| E9 | `acceptance/edge/…/realtime.spec.ts › no extension and no subprotocol is negotiated` | Kelta Next |
-| E10 | kn-edge-core `assertion::tests::ws_route_adds_cexp_and_cjti`, `forward::tests::ws_target_drops_token_param`, `log::tests::token_param_is_redacted`; kn-sdk-rust `kn_service::assertion::tests::accepts_cexp_and_cjti` | unit |
-| S1 | `acceptance/ui/…/realtime.spec.ts › one socket serves the tab across pages`; `src/realtime/provider.test.ts › subscriptions are reference-counted` | Kelta Next; kn-shell unit |
-| S2 | `acceptance/ui/…/realtime.spec.ts › an open list shows a record created elsewhere`; `src/realtime/provider.test.ts › coalesces events per collection` | Kelta Next; kn-shell unit |
-| S3 | `acceptance/ui/…/realtime.spec.ts › after a gap …`; `src/realtime/client.test.ts › 1012 reconnects at once with jitter` | Kelta Next; kn-shell unit |
-| S4 | `acceptance/ui/…/realtime.spec.ts › after a 4001 close the provider reconnects with a fresh token`; `src/realtime/client.test.ts › token refresh opens the new socket before closing the old` | Kelta Next; kn-shell unit |
+| E2 | `A/edge/…/realtime.spec.ts › a token in both the header and the subprotocol answers 401`, `› two bearer entries answer 401` | Kelta Next |
+| E3 | `A/edge/…/realtime.spec.ts › a personal access token answers 401` (needs `PAT_TOKEN`, slice 01) | Kelta Next |
+| E4 | `A/edge/…/realtime.spec.ts › a bearer subprotocol on an http route is not read` | Kelta Next |
+| E5 | `A/edge/…/realtime.spec.ts › a user without API_ACCESS is refused 403` | Kelta Next |
+| E6 | `A/edge/…/realtime.spec.ts › a token of another tenant answers 401`, `› tenant B's token opens tenant B's socket` | Kelta Next |
+| E7 | `A/edge/…/realtime.spec.ts › a request without an upgrade answers 400`, `› an unsupported WebSocket version answers 400`, `› a method other than GET answers 405` | Kelta Next |
+| E8 | `A/edge/…/realtime.spec.ts › an upgrade on an http route is not tunnelled`; kn-edge `proxy_it::ws_burst_2000_no_resets` (M2), `proxy_it::ws_tunnel_ends_at_idle_timeout`, `::non_101_from_core_passes_through` | Kelta Next; kn-edge integration |
+| E9 | `A/edge/…/realtime.spec.ts › the socket negotiates kn.realtime.v1 and no extension` | Kelta Next |
+| E10 | kn-edge-core `assertion::tests::ws_route_adds_cexp_and_cjti`, `forward::tests::ws_forwards_protocols_without_bearer`; kn-sdk-rust `kn_service::assertion::tests::accepts_cexp_and_cjti` | unit |
+| S1 | `A/ui/…/realtime.spec.ts › one socket serves the tab across pages`; `src/realtime/provider.test.ts › subscriptions are reference-counted` | Kelta Next; kn-shell unit |
+| S2 | `A/ui/…/realtime.spec.ts › an open list shows a record created elsewhere`; `src/realtime/provider.test.ts › coalesces events per collection` | Kelta Next; kn-shell unit |
+| S3 | `A/ui/…/realtime.spec.ts › after a gap …`; `src/realtime/client.test.ts › 1012 reconnects at once with jitter` | Kelta Next; kn-shell unit |
+| S4 | `A/ui/…/realtime.spec.ts › after a 4001 close the provider reconnects with a fresh token`; `src/realtime/client.test.ts › token refresh opens the new socket before closing the old` | Kelta Next; kn-shell unit |
 | S5 | `src/realtime/provider.test.ts › forbidden drops the collection without retry` | kn-shell unit |
 | S6 | `src/realtime/provider.test.ts › no socket without API_ACCESS or a held collection` | kn-shell unit |
 
@@ -582,21 +623,21 @@ PAT, slice 01), `NO_API_ACCESS_TOKEN` and `EXPIRED_TOKEN` (already mapped); kn/p
 `SOCKET_REVOCABLE_TOKEN` (an access token from its own sign-in, as `REVOCABLE_TOKEN`) and
 `SHORT_LIVED_TOKEN` (an access token from a client whose `accessTokenTtlSeconds` is 120, minted
 just before the suite), `MEMBER_TOKEN`, `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (already mapped).
-`acceptance/gate/p1.yaml` excludes the three new `kn/` files as later-phase work (status `proposed`,
-kelta-io/kn-acceptance#43); `p2.yaml` lists them.
+`acceptance/gate/p1.yaml` excludes the three files as later-phase work; `p2.yaml` lists them.
 
 ## 7. Contracts touched
 
-- **kn-protocol** (kelta-io/kn-protocol#21, merged): `asyncapi/realtime.v1.yaml` (new; external
-  contract for today's parts; **compat dropped (Craig 2026-11-02): revisit before build**), `schemas/realtime/realtime-client-message.v1.schema.json` and
+- **kn-protocol** (kelta-io/kn-protocol#21 merged the first draft; the 2026-11-02 revision
+  changes it): `asyncapi/realtime.v1.yaml` (external contract: the URL, the subprotocols, the
+  messages, the close codes), `schemas/realtime/realtime-client-message.v1.schema.json` and
   `realtime-server-message.v1.schema.json` (new), `schemas/internal/edge-route.v1.schema.json`
-  (`tenantFrom`, `kind` `ws` described), `schemas/internal/kn-assertion.v1.schema.json` (`cexp`,
+  (`kind` `ws` described; `tenantFrom` removed), `schemas/internal/kn-assertion.v1.schema.json` (`cexp`,
   `cjti`), `packages/protocol/src/index.ts` (`RealtimeClientMessage`, `RealtimeServerMessage`),
   `asyncapi/internal.v1.yaml` (header comment). X4's sentence fix is pending.
 - **kn-core package data**: `routes.json` (`realtime.socket`), `package.json`
   (`settingNamespaces` + `realtime`), `platform/setting-definitions.json` (the nine `realtime.*`
   definitions).
-- **kn-sdk-rust**: `kn-routes` (the `ws` rules, `tenantFrom`), `kn-service` (the verifier accepts
+- **kn-sdk-rust**: `kn-routes` (the `ws` rules), `kn-service` (the verifier accepts
   `cexp` and `cjti`).
 - **The Pingora fork**: patch (f), the M2 fix, with its upstream issue.
 
@@ -605,7 +646,7 @@ kelta-io/kn-acceptance#43); `p2.yaml` lists them.
 - kn-core `CLAUDE.md` and `.claude/docs/`: the `realtime` module (socket registry, consumer,
   per-event check, settings, metrics); the rule "a new read path's authorization also covers the
   realtime check".
-- kn-edge `docs/`: `ws` routes, `tenantFrom`, the credential in the query and its redaction, the
+- kn-edge `docs/`: `ws` routes, the credential in the subprotocol and its removal, the
   tunnel's limits; `docs/pingora.md`: the M2 patch and the burst test's result.
 - kn-shell `CLAUDE.md`: `src/realtime/` (the provider, `useRealtimeCollection`), a security path.
 - kn-dev `CLAUDE.md` → `kn serve`: the loopback listener also serves core's socket (the edge

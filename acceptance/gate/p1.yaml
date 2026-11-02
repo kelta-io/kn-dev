@@ -17,7 +17,8 @@
 # p2/01, p2/02, p2/04, p2/05 and p2/09a (2026-11-02), whose cases are all later-phase cases; and
 # recounted when the suites moved to kn-dev `acceptance/` (spec ops/acceptance-in-kn-dev): the
 # `contract-*` suites are gone, their kept cases are ported into kn-api, kn-identity and
-# kn-platform (§8 there). Gate cases per run, after the later-phase cases and the exclusions:
+# kn-platform (§8 there); kn-edge recounted for spec p2/02's revision (2026-11-02). Gate cases per
+# run, after the later-phase cases and the exclusions:
 #
 #   suite                 all-in-one  split
 #   kn-api                       212    212   (54 ported Phase 1 cases; 14 more are @p2-03/@p2-05; 67 @p2-40)
@@ -36,7 +37,7 @@ topologies: [all-in-one, split]
 env: { KN_PHASE: "1" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 suites:                                # in run order (spec "Order")
   - { id: kn-api,      dir: acceptance/api,      cases: 337, timeout: 1800 }
-  - { id: kn-edge,     dir: acceptance/edge,     cases: 78,  timeout: 900 }
+  - { id: kn-edge,     dir: acceptance/edge,     cases: 82,  timeout: 900 }
   - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 121, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
   # case that needs it off, and back on (env.sh).

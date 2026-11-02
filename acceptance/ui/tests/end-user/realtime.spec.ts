@@ -24,7 +24,7 @@ function waitForSubscribed(page: Page, collection: string): Promise<void> {
       ws.on('framereceived', (frame) => {
         try {
           const message = JSON.parse(String(frame.payload)) as Record<string, unknown>;
-          if (message.action === 'subscribed' && message.collection === collection) {
+          if (message.type === 'subscribed' && message.collection === collection) {
             resolve();
           }
         } catch {
@@ -66,8 +66,15 @@ class SocketTap {
   }
 }
 
-function tokenOf(url: string): string | null {
-  return new URL(url).searchParams.get('token');
+/** Counts the page's refresh-token grants (spec S4: a 4001 close refreshes the access token first). */
+function countRefreshes(page: Page): { readonly count: number } {
+  const seen = { count: 0 };
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /grant_type=refresh_token/.test(request.postData() ?? '')) {
+      seen.count += 1;
+    }
+  });
+  return seen;
 }
 
 test.describe('Realtime updates', forSlice('p2/02'), () => {
@@ -144,13 +151,12 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
     const subscribed = waitForSubscribed(page, collection.name);
     await RecordListPage.app(page, collection.name).goto();
     await subscribed;
-    const before = tokenOf(tap.urls[0] ?? '');
+    const refreshes = countRefreshes(page);
 
     const resubscribed = waitForSubscribed(page, collection.name);
     await tap.drop(4001);
     await resubscribed;
-    const after = tokenOf(tap.urls[tap.urls.length - 1] ?? '');
-    expect(after).not.toBeNull();
-    expect(after).not.toBe(before);
+    expect(refreshes.count, 'a refresh grant before the reconnect').toBeGreaterThan(0);
+    expect(tap.urls.length).toBeGreaterThan(1);
   });
 });
