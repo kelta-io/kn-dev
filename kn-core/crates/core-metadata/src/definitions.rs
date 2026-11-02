@@ -58,17 +58,17 @@ pub struct Config {
 /// Name of the stage 1a hook that takes the tenant's DDL lock first ([`DdlLockFirst`]).
 pub const DDL_LOCK_FIRST: &str = "ddl-lock-first";
 
-/// Stage 1a of every `collections` and `fields` create and update in a tenant transaction
-/// (spec p1/07 §9): takes the tenant's DDL lock before the write stores anything
-/// ([`core_storage::engine::lock`]). A write that stored its row first holds `ROW SHARE` on
-/// `public.tenant` while it waits for the lock, and a running `DROP TABLE` waits for that.
+/// Stage 1a of every `collections` and `fields` write in a tenant transaction (spec p1/07 §9):
+/// takes the tenant's DDL lock before the write stores anything
+/// ([`core_storage::engine::lock`]). A write that stored a row first (its own, a history row,
+/// an outbox row) holds `ROW SHARE` on `public.tenant` while it waits for the lock, and a running
+/// `DROP TABLE` waits for that.
 ///
 /// The lock order of a tenant's definition writes is: the `collections` row, then the DDL lock,
-/// then the rows written. An update and a delete lock their row before stage 1a, so a field
+/// then the rows written. An update and a delete lock their own row before stage 1a, so a field
 /// create locks its parent `FOR KEY SHARE` first: a collection delete, which holds the parent
-/// `FOR UPDATE` and takes the DDL lock in its effects, finishes before it. A delete keeps the
-/// DDL lock in its effects, after its row and the rows it deletes are locked. A write without
-/// DDL waits for the tenant's running DDL too, bounded by `metadata.ddl.lock-timeout-ms`.
+/// `FOR UPDATE`, finishes before it. A write without DDL waits for the tenant's running DDL too,
+/// bounded by `metadata.ddl.lock-timeout-ms`.
 #[derive(Debug)]
 pub struct DdlLockFirst {
     config: Arc<Config>,
@@ -84,7 +84,7 @@ impl AccessHook for DdlLockFirst {
         body: Option<&'a Record>,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
-            if matches!(access, Access::Delete) || !matches!(tx, Tx::Tenant(_)) {
+            if !matches!(tx, Tx::Tenant(_)) {
                 return Ok(());
             }
             if matches!(access, Access::Create)

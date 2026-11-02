@@ -1026,6 +1026,56 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     assert!(f.columns("other").await.contains(&"title".to_owned()));
 }
 
+/// Spec p1/07 §9: a collection delete takes the tenant's DDL lock before it deletes its field rows
+/// and writes their history and events, which hold `public.tenant` like any tenant row write.
+#[sqlx::test(migrations = false)]
+async fn a_delete_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let old = f.collection("old").await;
+    let gone = f.collection("gone").await;
+    let other = f.collection("other").await;
+    let actor = f.api();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let collections = f.registry.get(COLLECTIONS).unwrap();
+    let fields = f.registry.get(FIELDS).unwrap();
+    // Takes the DDL lock (a field add), then drops a table while it holds it.
+    let drop = async {
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let body = record(json!({"collectionId": other.to_string(), "name": "title", "type": "STRING"}));
+        let mut pending = f
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, fields, body)
+            .await
+            .unwrap()
+            .pending;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let deleted = f
+            .pipeline
+            .delete(&mut Tx::Tenant(&mut tx), &request, collections, old, false)
+            .await
+            .unwrap();
+        pending.extend(deleted.pending);
+        f.emitter.outbox().commit(tx, pending).await.unwrap();
+    };
+    // Starts while the drop's transaction holds the DDL lock.
+    let delete = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let deleted = f
+            .pipeline
+            .delete(&mut Tx::Tenant(&mut tx), &request, collections, gone, false)
+            .await
+            .unwrap();
+        f.emitter.outbox().commit(tx, deleted.pending).await.unwrap();
+    };
+    tokio::join!(drop, delete);
+    assert!(!f.table_exists("old").await);
+    assert!(!f.table_exists("gone").await);
+}
+
 /// Spec p1/07 §9: a field add locks its collection's row before it takes the DDL lock, in the
 /// order a collection delete takes them, so the two never deadlock: the add waits for the delete,
 /// then finds no collection.

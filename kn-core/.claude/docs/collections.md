@@ -24,7 +24,7 @@ definition guard (spec p1/03 C23: a system row is refused before these run):
 
 | Stage | `collections` (`CollectionRules`) | `fields` (`FieldRules`) |
 |---|---|---|
-| access (1a), `ddl-lock-first` | create, update: the tenant's DDL lock (`engine::lock`) before anything is stored | create: the parent row `FOR KEY SHARE` (`store::lock_key`), then the DDL lock; update: the DDL lock |
+| access (1a), `ddl-lock-first` | the tenant's DDL lock (`engine::lock`) before anything is stored | create: the parent row `FOR KEY SHARE` (`store::lock_key`), then the DDL lock; update, delete: the DDL lock |
 | normalize (6) | create: name rules (R1, R2, C8, R6); `path`, `currentVersion` platform-set. Update: name immutable (C10) | update: alias of the stored type kept canonical; `indexed` follows `uniqueConstraint`; derived attributes (C17) |
 | defaults (6) | | create: system parent refused for the API (C15); name rules (R8–R10); `columnName` (C6, C8); canonical type (R11, R12); derived attributes; reference target by name or id (R18, C18); `fieldOrder` last |
 | validator (8) | `displayFieldId` is a field of this collection (C22) | update: audit rows refuse the API (C16); name, type, target immutable (C9). Create: duplicate name, column clash (C7) |
@@ -36,11 +36,13 @@ definition guard (spec p1/03 C23: a system row is refused before these run):
 `collections` row (a delete's or update's first stage, a field create's `lock_key`), the
 tenant's DDL lock, then the rows they write. A row written first would hold `ROW SHARE` on
 `public.tenant` (its foreign key) while it waits for the DDL lock, and a user table's
-`DROP TABLE` under that lock needs `ACCESS EXCLUSIVE` there: a deadlock. A delete takes the DDL
-lock in its effects, after its rows. `a_create_never_deadlocks_with_a_drop` and
-`a_field_add_never_deadlocks_with_its_collection_delete` hold each order. A deadlock that is
-left (a `_define` that references a collection being deleted) answers `503 DATABASE_BUSY`
-(`WriteError::is_busy`, spec p1/08 C23).
+`DROP TABLE` under that lock needs `ACCESS EXCLUSIVE` there: a deadlock. A delete's history and
+outbox rows hold `public.tenant` the same way. `a_create_never_deadlocks_with_a_drop`,
+`a_delete_never_deadlocks_with_a_drop` and
+`a_field_add_never_deadlocks_with_its_collection_delete` hold each order. The deadlocks that are
+left answer `503 DATABASE_BUSY` (`WriteError::is_busy`, spec p1/08 C23). They are a `_define`
+that references a collection being deleted, and a field update or delete that runs next to its
+collection's delete (the field row, then the DDL lock).
 
 `DdlOp`s come from `core_storage::plan` and apply through `core_storage::engine::apply`, one
 kn-db DDL session per call. Its errors map in `definitions::storage_error`: `55P03` or `40P01` →
