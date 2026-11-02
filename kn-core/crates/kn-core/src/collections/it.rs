@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use core_metadata::collection_schema;
 use core_metadata::define::{self, Defined};
-use core_metadata::definitions::{COLLECTION_REFERENCED, COLUMN_NAME_CONFLICT, RESERVED_COLLECTION_NAME, SCHEMA_BUSY};
+use core_metadata::definitions::{COLUMN_NAME_CONFLICT, RESERVED_COLLECTION_NAME, SCHEMA_BUSY};
 use core_metadata::loader::Loader;
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, Pipeline, Request, WriteError};
@@ -799,7 +799,7 @@ async fn reference_to_a_system_collection(pool: PgPoolOptions, connect: PgConnec
 }
 
 /// C11, C12, C13: deleting values or records needs confirmation; a referenced collection
-/// cannot be deleted.
+/// cannot be deleted (spec p2/08 G2: `409 IN_USE`, confirmed or not).
 #[sqlx::test(migrations = false)]
 async fn deletes_that_destroy_data(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
@@ -824,9 +824,17 @@ async fn deletes_that_destroy_data(pool: PgPoolOptions, connect: PgConnectOption
     let tasks = f.collection("tasks").await;
     f.reference(tasks, "project", "LOOKUP", "projects").await.unwrap();
     match f.delete(COLLECTIONS, projects, true).await.unwrap_err() {
-        WriteError::Conflict { code, detail, .. } => {
-            assert_eq!(code, COLLECTION_REFERENCED);
-            assert!(detail.contains("tasks.project"), "{detail}");
+        WriteError::Conflict { code, detail, meta } => {
+            assert_eq!(code, core_metadata::guards::references::IN_USE);
+            assert_eq!(
+                detail,
+                "collections 'projects' is used by fields 'tasks.project'; change or delete them first"
+            );
+            assert_eq!(
+                meta["dependants"],
+                json!([{"type": "fields", "key": "tasks.project", "path": "/referenceCollectionId"}])
+            );
+            assert_eq!(meta["dependantCount"], json!(1));
         }
         other => panic!("{other:?}"),
     }

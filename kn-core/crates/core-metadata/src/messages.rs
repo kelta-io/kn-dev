@@ -24,6 +24,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "Referenced collection does not exist: {collection}",
     ),
     (
+        "unknownAttribute",
+        "Collection '{collection}' has no attribute '{field}'",
+    ),
+    (
         "systemMaintained",
         "Field '{field}' on collection '{collection}' is system-maintained and cannot be written through the API",
     ),

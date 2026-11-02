@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use core_authz::Grants;
 use core_metadata::guards::SystemDefinitionGuard;
+use core_metadata::guards::references::ReferenceGuard;
 use core_metadata::hooks::{Hooks, HooksBuilder, is_bindable};
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
 use core_model::{PlatformResource, SystemCollectionRegistry};
@@ -46,7 +47,7 @@ pub fn reserved_segments() -> Vec<String> {
 }
 
 /// The registry of the kernel and the embedded core package, checked (package checks 1 to 7
-/// and 9). Every problem is listed. Patterns check under the build-time backtrack limit; `serve`
+/// and 9, and spec p2/08's P10 to P15). Every problem is listed. Patterns check under the build-time backtrack limit; `serve`
 /// uses [`registry_with`] and the live setting.
 pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
     registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT)
@@ -58,7 +59,8 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
     let package = core_model::package::core()?;
     let registry =
         SystemCollectionRegistry::build(package, platform_resources(), &reserved_segments(), backtrack_limit)?;
-    let problems = core_metadata::checks::package_problems(&registry);
+    let mut problems = core_metadata::checks::package_problems(&registry);
+    problems.extend(core_metadata::checks::config_type_problems(&registry));
     if problems.is_empty() {
         Ok(registry)
     } else {
@@ -68,33 +70,45 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
 
 /// Every hook binding of the core, in registration order: slice p1/08's permission hook of
 /// every collection (`readPermission` / `writePermission`, C34), slice p1/03's guards, then
-/// slice p1/04's settings defaults and validators (C32), which read `settings`, then slice
-/// p1/06's `users` grant-holder stage (it reads `grants`) and `users` rules, then slice p2/04's
-/// profile and grant hooks, then slice p1/07's
-/// collection and field rules (they read `metadata.ddl.lock-timeout-ms` and the route
-/// segments).
-pub fn bind(builder: HooksBuilder, settings: &Settings, grants: &Grants) -> HooksBuilder {
+/// spec p2/08's reference delete guard of every config type (G2, G3: before any guard that asks
+/// for confirmation), slice p1/04's settings defaults and validators (C32), which read
+/// `settings`, then slice p1/06's `users` grant-holder stage (it reads `grants`) and `users`
+/// rules, then slice p2/04's profile and grant hooks, then slice p1/07's collection and field
+/// rules (they read `metadata.ddl.lock-timeout-ms` and the route segments), and last spec
+/// p2/08's reference validator of every config type (G1, K1, G4, G5), which reads setting
+/// definitions as the platform rows `setting-values.key` names.
+pub fn bind(
+    builder: HooksBuilder,
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+) -> HooksBuilder {
+    let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
+        settings.clone(),
+    )));
     let builder = builder.access_every(
         core_authz::records::COLLECTION_PERMISSION,
         Arc::new(core_authz::CollectionPermission),
     );
-    let builder = core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings);
+    let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
+    let builder = core_settings::hooks::bind(builder, settings);
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);
-    core_metadata::definitions::bind(
+    let builder = core_metadata::definitions::bind(
         builder,
         core_metadata::definitions::Config {
             lock_timeout: crate::settings::ddl_lock_timeout(settings),
             reserved_segments: reserved_segments().into_iter().collect(),
         },
-    )
+    );
+    references.bind_validators(builder, registry)
 }
 
 /// The core's hooks over `registry`: refused when a binding names neither a collection nor a
 /// declared platform resource (C21).
 pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings, grants: &Grants) -> Result<Hooks, Vec<String>> {
-    bind(Hooks::builder(), settings, grants).build(&|name| is_bindable(registry, name))
+    bind(Hooks::builder(), registry, settings, grants).build(&|name| is_bindable(registry, name))
 }
 
 #[cfg(test)]
@@ -185,7 +199,7 @@ mod tests {
     #[tokio::test]
     async fn startup_refuses_unknown_binding() {
         let registry = registry().unwrap();
-        let problems = match bind(Hooks::builder(), &settings(), &crate::testing::lazy_grants())
+        let problems = match bind(Hooks::builder(), &registry, &settings(), &crate::testing::lazy_grants())
             .validator("groups", "typo", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
         {
@@ -213,7 +227,7 @@ mod tests {
         let mut resources = platform_resources();
         resources.push(resource);
         let registry = SystemCollectionRegistry::build(package, resources, &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
-        bind(Hooks::builder(), &settings(), &crate::testing::lazy_grants())
+        bind(Hooks::builder(), &registry, &settings(), &crate::testing::lazy_grants())
             .validator("test-tiers", "tiers", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
             .unwrap();

@@ -5,8 +5,9 @@
 //!   (`403`, item 1); a created key starts with `CUSTOM_` (item 2); a tenant row holds only what a
 //!   tenant entry may (item 3), passes the catalog's entry checks, and keeps its storage
 //!   attributes (item 4).
-//! - **delete guard**: a core or module row is read-only (item 1); a type that any field has
-//!   answers `409` `IN_USE` (item 6, D8).
+//! - **delete guard**: a core or module row is read-only (item 1). A type that any field has
+//!   answers `409` `IN_USE` from the reference guard (item 6, spec p2/08 G2): `fields.fieldType`
+//!   names it by key.
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use core_model::kernel::FIELD_TYPES;
 use core_storage::definition::TENANT_TYPE_PREFIX;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::definitions::{invalid, text, uuid};
@@ -219,33 +220,7 @@ impl DeleteGuard for FieldTypeRules {
             {
                 return Err(read_only(&key, &package));
             }
-            let Some(tenant) = tx.tenant() else {
-                return Ok(());
-            };
-            let query = sqlx::query_as::<_, (Uuid, String, String)>(
-                "SELECT f.id, c.name, f.name FROM field f JOIN collection c ON c.tenant_id = f.tenant_id \
-                 AND c.id = f.collection_id WHERE f.tenant_id = $1 AND f.type = $2 ORDER BY c.name, f.name",
-            )
-            .bind(tenant.as_uuid())
-            .bind(&key);
-            let users: Vec<(Uuid, String, String)> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
-            if users.is_empty() {
-                return Ok(());
-            }
-            let names: Vec<String> = users.iter().map(|(_, c, f)| format!("{c}.{f}")).collect();
-            let mut meta = Map::new();
-            meta.insert(
-                "fields".into(),
-                json!(users.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>()),
-            );
-            Err(WriteError::Conflict {
-                code: IN_USE,
-                detail: format!(
-                    "Field type '{key}' is used by {}; change or delete those fields first",
-                    names.join(", ")
-                ),
-                meta,
-            })
+            Ok(())
         }
         .boxed()
     }
@@ -253,6 +228,8 @@ impl DeleteGuard for FieldTypeRules {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]

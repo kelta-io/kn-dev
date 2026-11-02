@@ -1,0 +1,602 @@
+//! One JSON Schema per collection, generated from its definition (spec p2/08 → Schema
+//! generation, The `x-kn-` vocabulary), and the walker that finds every reference, environment
+//! value and `x-kn-schema-from` location of an item through it (→ The walker).
+//!
+//! [`collection_schema`] works for any collection: a config type's carries its `$id`, package
+//! and natural key ([`config_type_schema`]); a tenant's own collection's has none (spec p2/10).
+//! Nothing here names a collection: every annotation comes from a definition key.
+
+pub mod json;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_catalogs::StorageType;
+use core_model::protocol::{self, CONFIG_TYPES_BASE};
+use core_model::{Collection, Field, Kind, OnDelete, Tenancy, Within};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use self::json::{Resources, escape};
+
+/// `$schema` of every generated schema.
+pub const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
+
+/// The major version of every Phase 1 and 2 type's schema (spec p2/08 → Publishing).
+pub const VERSION: u32 = 1;
+
+/// Whether `collection` is a config type: a system collection (kernel or package) of kind
+/// `config` and tenancy `tenant`.
+pub fn is_config_type(collection: &Collection) -> bool {
+    matches!(
+        collection.origin,
+        core_model::Origin::Kernel | core_model::Origin::Package
+    ) && collection.kind() == Kind::Config
+        && collection.tenancy() == Tenancy::Tenant
+}
+
+/// The `$id` of core's config type `name`.
+pub fn config_type_id(name: &str) -> String {
+    format!("{CONFIG_TYPES_BASE}{name}.v{VERSION}.schema.json")
+}
+
+/// The schema of config type `collection`, defined by package `package` (`core`,
+/// `module:<id>`).
+pub fn config_type_schema(collection: &Collection, package: &str) -> Value {
+    collection_schema(collection, Some((&config_type_id(collection.name()), package)))
+}
+
+/// The schema of any collection. `published`: the `$id` and package of a config type; `None`
+/// for a tenant's own collection (no `$id`, no package; a natural key only when it has one).
+pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)>) -> Value {
+    let spec = &collection.spec;
+    let mut root = Map::new();
+    root.insert("$schema".into(), json!(DRAFT));
+    if let Some((id, _)) = published {
+        root.insert("$id".into(), json!(id));
+    }
+    root.insert("title".into(), json!(spec.display_name));
+    if let Some(description) = &spec.description {
+        root.insert("description".into(), json!(description));
+    }
+    root.insert("type".into(), json!("object"));
+    root.insert("additionalProperties".into(), json!(false));
+    if spec.read_only {
+        root.insert("readOnly".into(), json!(true));
+    }
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    let mut embedded = BTreeMap::new();
+    let declared = collection.fields.iter().filter(|f| !f.audit);
+    for (order, field) in declared.enumerate() {
+        if field.spec.server_only {
+            continue;
+        }
+        if field.required && field.spec.default.is_none() && !field.spec.system_maintained && !field.spec.derived {
+            required.push(json!(field.name()));
+        }
+        properties.insert(
+            field.name().to_owned(),
+            property(collection, field, order, &mut embedded),
+        );
+    }
+    if !required.is_empty() {
+        root.insert("required".into(), Value::Array(required));
+    }
+    root.insert("properties".into(), Value::Object(properties));
+    if !embedded.is_empty() {
+        root.insert("$defs".into(), Value::Object(embedded.into_iter().collect()));
+    }
+    root.insert("x-kn-type".into(), json!(collection.name()));
+    if let Some((_, package)) = published {
+        root.insert("x-kn-package".into(), json!(package));
+    }
+    if let Some(key) = spec.natural_key_fields() {
+        root.insert("x-kn-natural-key".into(), json!(key));
+        root.insert("x-kn-natural-key-separator".into(), json!(spec.natural_key_separator()));
+    }
+    if let Some(display) = &spec.display_field {
+        root.insert("x-kn-display-field".into(), json!(display));
+    }
+    if let Some(personal) = &spec.personal_field {
+        root.insert("x-kn-personal".into(), json!(personal));
+    }
+    Value::Object(root)
+}
+
+/// A field pattern as a JSON Schema `pattern`: field patterns match the whole value (spec p1/03
+/// Q16), JSON Schema's match anywhere, so an unanchored one is anchored.
+fn anchored(pattern: &str) -> String {
+    if pattern.starts_with('^') && pattern.ends_with('$') {
+        pattern.to_owned()
+    } else {
+        format!("^(?:{pattern})$")
+    }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn number(n: f64) -> Value {
+    if n.fract() == 0.0 && n.abs() < 9.0e15 {
+        json!(n as i64)
+    } else {
+        json!(n)
+    }
+}
+
+/// The `x-kn-ref` of a reference: always its four members, `within` when it applies.
+fn reference(target: &str, by: &str, platform: bool, on_delete: OnDelete, within: Option<Within>) -> Value {
+    let mut r = Map::new();
+    r.insert("type".into(), json!(target));
+    r.insert("by".into(), json!(by));
+    r.insert("scope".into(), json!(if platform { "platform" } else { "tenant" }));
+    r.insert("onDelete".into(), json!(on_delete.as_str()));
+    if within.is_some() {
+        r.insert("within".into(), json!("self"));
+    }
+    Value::Object(r)
+}
+
+fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut BTreeMap<String, Value>) -> Value {
+    let spec = &field.spec;
+    let rules = &field.rules;
+    let mut p = Map::new();
+    p.insert("title".into(), json!(spec.label()));
+    if let Some(description) = &spec.description {
+        p.insert("description".into(), json!(description));
+    }
+    match field.storage() {
+        StorageType::String | StorageType::Text if field.config().many => {
+            p.insert("type".into(), json!("array"));
+            let mut items = Map::new();
+            items.insert("type".into(), json!("string"));
+            string_rules(&mut items, rules);
+            p.insert("items".into(), Value::Object(items));
+        }
+        StorageType::String | StorageType::Text => {
+            p.insert("type".into(), json!("string"));
+            string_rules(&mut p, rules);
+        }
+        StorageType::Integer => {
+            let (low, high) = if field.config().bits == Some(64) {
+                (i64::MIN, i64::MAX)
+            } else {
+                (i64::from(i32::MIN), i64::from(i32::MAX))
+            };
+            p.insert("type".into(), json!("integer"));
+            #[allow(clippy::cast_precision_loss)]
+            let min = rules.min_value.map_or(json!(low), |m| number(m.max(low as f64)));
+            #[allow(clippy::cast_precision_loss)]
+            let max = rules.max_value.map_or(json!(high), |m| number(m.min(high as f64)));
+            p.insert("minimum".into(), min);
+            p.insert("maximum".into(), max);
+        }
+        StorageType::Float | StorageType::Decimal => {
+            p.insert("type".into(), json!("number"));
+            if let Some(m) = rules.min_value {
+                p.insert("minimum".into(), number(m));
+            }
+            if let Some(m) = rules.max_value {
+                p.insert("maximum".into(), number(m));
+            }
+        }
+        StorageType::Boolean => {
+            p.insert("type".into(), json!("boolean"));
+        }
+        StorageType::Date => {
+            p.insert("type".into(), json!("string"));
+            p.insert("format".into(), json!("date"));
+        }
+        StorageType::Datetime => {
+            p.insert("type".into(), json!("string"));
+            p.insert("format".into(), json!("date-time"));
+        }
+        StorageType::Uuid | StorageType::Reference => {
+            p.insert("type".into(), json!("string"));
+        }
+        StorageType::Vector => {
+            p.insert("type".into(), json!("array"));
+            p.insert("items".into(), json!({"type": "number"}));
+        }
+        StorageType::Json | StorageType::Bytes => {
+            if let Some(id) = &spec.schema {
+                p.insert("$ref".into(), json!(id));
+                embed(id, embedded);
+            }
+            if let Some(from) = &spec.schema_from {
+                p.insert(
+                    "x-kn-schema-from".into(),
+                    json!({"ref": from.field, "pointer": from.pointer}),
+                );
+            }
+        }
+    }
+    if let Some(default) = &spec.default {
+        p.insert("default".into(), default.clone());
+    }
+    if let Some(values) = &spec.enum_values {
+        p.insert("enum".into(), json!(values));
+    }
+    p.insert("x-kn-order".into(), json!(order));
+    p.insert("x-kn-field-type".into(), json!(spec.type_key));
+    if let Some(target) = field.target() {
+        p.insert(
+            "x-kn-ref".into(),
+            reference(target, "id", false, field.on_delete(), None),
+        );
+    } else if let Some(r) = field.key_reference() {
+        p.insert(
+            "x-kn-ref".into(),
+            reference(r.target(), "key", r.resource.is_some(), field.on_delete(), r.within),
+        );
+    }
+    if collection.is_immutable(field.name()) {
+        p.insert("x-kn-immutable".into(), json!(true));
+    }
+    if spec.unique {
+        p.insert("x-kn-unique".into(), json!(true));
+    }
+    if spec.system_maintained {
+        p.insert("readOnly".into(), json!(true));
+    }
+    if spec.derived {
+        p.insert("x-kn-derived".into(), json!(true));
+    }
+    if spec.environment {
+        p.insert("x-kn-env".into(), json!(true));
+    }
+    if let Some(widget) = &spec.widget {
+        p.insert("x-kn-widget".into(), json!(widget));
+    }
+    if let Some(media) = &spec.media_type {
+        p.insert("contentMediaType".into(), json!(media));
+    }
+    Value::Object(p)
+}
+
+fn string_rules(p: &mut Map<String, Value>, rules: &core_catalogs::ValidationRules) {
+    if let Some(n) = rules.min_length {
+        p.insert("minLength".into(), json!(n));
+    }
+    if let Some(n) = rules.max_length {
+        p.insert("maxLength".into(), json!(n));
+    }
+    if let Some(pattern) = &rules.pattern {
+        p.insert("pattern".into(), json!(anchored(pattern)));
+    }
+}
+
+/// Embeds kn-protocol schema `id` (and every kn-protocol schema it `$ref`s) under `$defs`,
+/// keyed by file name, with its own `$id` (spec p2/08 → Self-contained). Its `$schema` and
+/// `examples` are left out: the root names the dialect.
+fn embed(id: &str, embedded: &mut BTreeMap<String, Value>) {
+    let Some(schema) = protocol::schema(id) else {
+        return;
+    };
+    if embedded.contains_key(&schema.name) {
+        return;
+    }
+    let mut document = schema.document.clone();
+    if let Value::Object(map) = &mut document {
+        map.remove("$schema");
+        map.remove("examples");
+    }
+    let mut nested = Vec::new();
+    refs_of(&document, &mut nested);
+    embedded.insert(schema.name.clone(), document);
+    for reference in nested {
+        let uri = reference.split('#').next().unwrap_or_default();
+        if !uri.is_empty() {
+            embed(uri, embedded);
+        }
+    }
+}
+
+fn refs_of(node: &Value, out: &mut Vec<String>) {
+    match node {
+        Value::Object(map) => {
+            if let Some(Value::String(r)) = map.get("$ref") {
+                out.push(r.clone());
+            }
+            map.values().for_each(|v| refs_of(v, out));
+        }
+        Value::Array(items) => items.iter().for_each(|v| refs_of(v, out)),
+        _ => {}
+    }
+}
+
+/// The lower-case hex SHA-256 of a schema's canonical compact form (`schemaHash`).
+pub fn schema_hash(schema: &Value) -> String {
+    core_model::canonical::content_hash(schema)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The walker
+// ---------------------------------------------------------------------------------------------
+
+/// `x-kn-ref`: a reference annotation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Ref {
+    /// The target type (a config type, or a platform resource when `platform`).
+    #[serde(rename = "type")]
+    pub target: String,
+    /// Stored as the target's id (`true`) or its natural key.
+    pub by_id: bool,
+    /// The target is a platform row.
+    pub platform: bool,
+    /// What a delete of the target does.
+    pub on_delete: OnDelete,
+    /// `within: "self"`: the value is the last part of the target's key.
+    pub within_self: bool,
+}
+
+impl Ref {
+    fn parse(value: &Value) -> Option<Self> {
+        let map = value.as_object()?;
+        Some(Self {
+            target: map.get("type")?.as_str()?.to_owned(),
+            by_id: map.get("by")?.as_str()? == "id",
+            platform: map.get("scope").and_then(Value::as_str) == Some("platform"),
+            on_delete: match map.get("onDelete").and_then(Value::as_str) {
+                Some("cascade") => OnDelete::Cascade,
+                _ => OnDelete::Restrict,
+            },
+            within_self: map.get("within").and_then(Value::as_str) == Some("self"),
+        })
+    }
+}
+
+/// `x-kn-schema-from`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchemaFrom {
+    /// The sibling reference property.
+    pub reference: String,
+    /// The JSON pointer of the schema in the referenced row.
+    pub pointer: String,
+}
+
+/// What an annotation says about the value at its path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Annotation {
+    /// The value names an item (or a platform row).
+    Ref {
+        /// The reference.
+        reference: Ref,
+        /// The value as it is in the walked document (a string: a key or an id).
+        value: String,
+        /// Whether the reference is required: its property is required at every level from
+        /// the item's root, and it is under no optional branch.
+        required: bool,
+    },
+    /// The value is environment-specific.
+    Env,
+    /// The value validates against a schema found in another row.
+    SchemaFrom(SchemaFrom),
+}
+
+/// One annotation and the JSON pointer of the value it applies to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// A JSON pointer into the walked item.
+    pub path: String,
+    /// The annotation.
+    pub annotation: Annotation,
+}
+
+/// Finds the schema of an `x-kn-schema-from` location: the item's value of the sibling
+/// reference, the reference, the pointer → the schema (`None`: not walked below).
+pub type SchemaSource<'a> = dyn Fn(&Ref, &str, &str) -> Option<Value> + 'a;
+
+/// Walks `value` (an item form) with `schema` (its type's), collecting every `x-kn-ref`,
+/// `x-kn-env` and `x-kn-schema-from` annotation with the pointer of its value (spec p2/08 → The
+/// walker). `source` resolves `x-kn-schema-from` schemas; their annotations are collected too.
+pub fn walk(schema: &Value, value: &Value, source: &SchemaSource<'_>) -> Vec<Found> {
+    let mut resources = Resources::new([schema]);
+    let base = schema
+        .get("$id")
+        .and_then(Value::as_str)
+        .unwrap_or("urn:kn:walked")
+        .to_owned();
+    if schema.get("$id").is_none() {
+        let mut copy = schema.clone();
+        if let Value::Object(map) = &mut copy {
+            map.insert("$id".into(), json!(base));
+        }
+        resources.add(&copy);
+    }
+    let mut walker = Walker {
+        resources,
+        found: Vec::new(),
+        source,
+    };
+    walker.visit(&base, schema, value, "", true, value, &BTreeSet::new());
+    // By pointer: a schema's keyword order depends on serde_json's map (insertion order when a
+    // crate in the build enables `preserve_order`), so the walk's order must not.
+    let mut found = walker.found;
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+struct Walker<'s> {
+    resources: Resources,
+    found: Vec<Found>,
+    source: &'s SchemaSource<'s>,
+}
+
+impl Walker<'_> {
+    fn valid(&self, base: &str, schema: &Value, value: &Value) -> bool {
+        json::is_valid(&self.resources, base, schema, value)
+    }
+
+    /// `item`: the object whose sibling properties an `x-kn-schema-from` names (the value's
+    /// parent object; the item itself at the root).
+    #[allow(clippy::too_many_arguments)]
+    /// `inherited`: the property names the schemas already applied to this same value require
+    /// (a `required` in the parent of an `allOf`, `if` branch or `$ref` covers the branch's
+    /// properties).
+    fn visit(
+        &mut self,
+        base: &str,
+        schema: &Value,
+        value: &Value,
+        path: &str,
+        required: bool,
+        parent: &Value,
+        inherited: &BTreeSet<String>,
+    ) {
+        let Some(map) = schema.as_object() else {
+            return;
+        };
+        let mut needed = inherited.clone();
+        if let Some(Value::Array(names)) = map.get("required") {
+            needed.extend(names.iter().filter_map(Value::as_str).map(str::to_owned));
+        }
+        let none = BTreeSet::new();
+        // A scalar that fails here yields nothing (spec p2/08 → The walker); a container is
+        // walked, and each failing value below it stops there.
+        if !value.is_object() && !value.is_array() && !self.valid(base, schema, value) {
+            return;
+        }
+        let base_owned;
+        let base = match map.get("$id").and_then(Value::as_str) {
+            Some(id) => {
+                base_owned = id.to_owned();
+                base_owned.as_str()
+            }
+            None => base,
+        };
+        if let Some(Value::String(reference)) = map.get("$ref")
+            && let Some((target_base, target)) = self.resources.resolve(base, reference)
+        {
+            let target = target.clone();
+            self.visit(&target_base, &target, value, path, required, parent, &needed);
+        }
+        if let (Some(r), Value::String(text)) = (map.get("x-kn-ref").and_then(Ref::parse), value) {
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::Ref {
+                    reference: r,
+                    value: text.clone(),
+                    required,
+                },
+            });
+        }
+        if map.get("x-kn-env") == Some(&Value::Bool(true)) {
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::Env,
+            });
+        }
+        if let Some(from) = map.get("x-kn-schema-from").and_then(Value::as_object) {
+            let reference = from.get("ref").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let pointer = from
+                .get("pointer")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::SchemaFrom(SchemaFrom {
+                    reference: reference.clone(),
+                    pointer: pointer.clone(),
+                }),
+            });
+            self.schema_from(base, parent, &reference, &pointer, value, path, required);
+        }
+        if let Value::Object(object) = value {
+            let properties = map.get("properties").and_then(Value::as_object);
+            // Properties whose schema comes from a sibling reference go last, so the sibling's
+            // annotation is known when they are walked.
+            let mut children: Vec<(&String, &Value)> = object.iter().collect();
+            children.sort_by_key(|(name, _)| {
+                properties
+                    .and_then(|p| p.get(name.as_str()))
+                    .is_some_and(|s| s.get("x-kn-schema-from").is_some())
+            });
+            for (name, child) in children {
+                let at = format!("{path}/{}", escape(name));
+                let child_required = required && needed.contains(name.as_str());
+                if let Some(s) = properties.and_then(|p| p.get(name)) {
+                    self.visit(base, s, child, &at, child_required, value, &none);
+                } else if let Some(additional) = map.get("additionalProperties").filter(|a| a.is_object()) {
+                    self.visit(base, additional, child, &at, false, value, &none);
+                }
+            }
+        }
+        if let Value::Array(items) = value {
+            let prefix = map.get("prefixItems").and_then(Value::as_array);
+            for (i, item) in items.iter().enumerate() {
+                let at = format!("{path}/{i}");
+                match prefix.and_then(|p| p.get(i)) {
+                    Some(s) => self.visit(base, s, item, &at, false, value, &none),
+                    None => {
+                        if let Some(s) = map.get("items") {
+                            self.visit(base, s, item, &at, false, value, &none);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(Value::Array(all)) = map.get("allOf") {
+            for s in all {
+                self.visit(base, s, value, path, required, parent, &needed);
+            }
+        }
+        for keyword in ["anyOf", "oneOf"] {
+            if let Some(Value::Array(branches)) = map.get(keyword) {
+                for s in branches {
+                    if self.valid(base, s, value) {
+                        self.visit(base, s, value, path, false, parent, &none);
+                    }
+                }
+            }
+        }
+        if let Some(condition) = map.get("if") {
+            let branch = if self.valid(base, condition, value) {
+                map.get("then")
+            } else {
+                map.get("else")
+            };
+            if let Some(s) = branch {
+                // An `if` branch is chosen by the value itself, not optional: its references
+                // keep the property's requiredness.
+                self.visit(base, s, value, path, required, parent, &needed);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn schema_from(
+        &mut self,
+        _base: &str,
+        parent: &Value,
+        reference: &str,
+        pointer: &str,
+        value: &Value,
+        path: &str,
+        required: bool,
+    ) {
+        let Some(key) = parent.get(reference).and_then(Value::as_str) else {
+            return;
+        };
+        // The sibling's own `x-kn-ref` (walked before this value) names the target type.
+        let parent_path = path.rsplit_once('/').map_or("", |(p, _)| p);
+        let sibling = format!("{parent_path}/{}", escape(reference));
+        let Some(r) = self.found.iter().find_map(|f| match &f.annotation {
+            Annotation::Ref { reference, .. } if f.path == sibling => Some(reference.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        let Some(mut schema) = (self.source)(&r, key, pointer) else {
+            return;
+        };
+        let id = format!("urn:kn:schema-from:{}:{key}", r.target);
+        if let Value::Object(map) = &mut schema {
+            map.insert("$id".into(), json!(id));
+        }
+        self.resources.add(&schema);
+        self.visit(&id, &schema, value, path, required, parent, &BTreeSet::new());
+    }
+}
+
+#[cfg(test)]
+mod tests;

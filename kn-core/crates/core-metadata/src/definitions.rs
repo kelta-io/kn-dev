@@ -43,8 +43,6 @@ pub const TOO_MANY_COLUMNS: &str = "TOO_MANY_COLUMNS";
 pub const COLUMN_NAME_CONFLICT: &str = "COLUMN_NAME_CONFLICT";
 /// `400` `RESERVED_COLLECTION_NAME` (R6).
 pub const RESERVED_COLLECTION_NAME: &str = "RESERVED_COLLECTION_NAME";
-/// `409` `COLLECTION_REFERENCED` (C13).
-pub const COLLECTION_REFERENCED: &str = "COLLECTION_REFERENCED";
 
 /// What the definition hooks read.
 #[derive(Clone, Debug)]
@@ -127,7 +125,8 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
         .validator(FIELDS, NAME, fields.clone())
         .effect(FIELDS, NAME, fields.clone())
         .delete_guard(FIELDS, NAME, fields.clone())
-        .delete_effect(FIELDS, NAME, fields)
+        .delete_effect(FIELDS, NAME, fields.clone())
+        .ownership(FIELDS, NAME, fields)
 }
 
 /// The string value of `name`.

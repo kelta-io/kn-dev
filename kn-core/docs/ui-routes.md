@@ -86,6 +86,12 @@ named unit test in `crates/core-model/src/ui_routes/tests.rs`:
 | `bindings_name_path_parameters` | Every `{"$route": p}` names a parameter of the row's path. |
 | `no_two_enabled_rows_share_a_pattern` | No two enabled rows match the same URLs (same literals, parameters in the same places, whatever their names). A literal next to a parameter (`/collections/new`, `/collections/:id`) is allowed: the literal wins. |
 | `redirect_and_category_targets_exist` | A redirect names an existing route; a `setupCategory` an existing category. |
+
+Both are config graph references (spec p2/08, `docs/config-types.md`): `setupCategory` is a
+by-key reference to `ui-setup-categories`, and a redirect's `target.ref` is an `x-kn-ref` to
+`ui-routes` in `ui-route-target.v1`. A tenant write naming a missing route or category is
+refused (G1); a route a redirect names, or a category a route names, cannot be deleted (G2,
+`409 IN_USE`); a redirect cycle is refused (G5).
 | `permissions_are_known` | Every permission is a system permission of the package (`profile-system-permissions`). |
 | `setup_routes_carry_a_permission` | Every `area: setup` row has a non-empty `permissions`. |
 | `setup_routes_are_hub_entries_or_listed` | Every enabled `setup` route without a path parameter has a `setupCategory`, except `NOT_HUB_ENTRIES`: `core.setup` (the hub), `core.collections.new` and `core.users.new` (opened from their lists). |

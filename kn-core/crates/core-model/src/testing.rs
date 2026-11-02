@@ -63,7 +63,7 @@ pub(crate) fn reference_shape(collection: &Collection) -> Value {
                 })),
                 "enumValues": f.spec.enum_values,
                 "reference": f.spec.reference.as_ref().map(|r| json!({
-                    "targetCollection": r.collection,
+                    "targetCollection": r.target(),
                     "targetField": "id",
                     "cascadeDelete": f.relationship() == Some(core_catalogs::Relationship::MasterDetail),
                     "relationshipType": f.relationship().map(|r| r.as_str()),

@@ -1,0 +1,309 @@
+#![allow(clippy::unwrap_used)]
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::config::{self, ConfigTypes, PlatformRows};
+use crate::hooks::Hooks;
+use crate::store::Record;
+use crate::testing::registry_with;
+
+fn node(kind: &str, key: &str) -> NodeId {
+    NodeId::new(kind, key)
+}
+
+fn edge(from: &NodeId, to: &NodeId, path: &str, required: bool, on_delete: OnDelete) -> Edge {
+    Edge {
+        from: from.clone(),
+        to: to.clone(),
+        platform: false,
+        path: path.into(),
+        on_delete,
+        required,
+        missing: false,
+        by_key: true,
+    }
+}
+
+fn record(value: Value) -> Record {
+    value.as_object().cloned().unwrap()
+}
+
+struct Definitions;
+
+impl PlatformRows for Definitions {
+    fn row(&self, resource: &str, key: &str) -> Option<Value> {
+        (resource == "setting-definitions" && key == "ui.theme.default")
+            .then(|| json!({"key": key, "schema": {"type": "string", "enum": ["light", "dark"]}}))
+    }
+}
+
+const C1: &str = "0190a0b0-0000-7000-8000-0000000000c1";
+const C2: &str = "0190a0b0-0000-7000-8000-0000000000c2";
+const F1: &str = "0190a0b0-0000-7000-8000-0000000000f1";
+const F2: &str = "0190a0b0-0000-7000-8000-0000000000f2";
+const P1: &str = "0190a0b0-0000-7000-8000-0000000000a1";
+
+fn id(n: u32) -> String {
+    format!("0190a0b0-0000-7000-8000-{n:012x}")
+}
+
+/// One item of each Phase 1 type with each of its references.
+fn phase1_rows() -> BTreeMap<String, Vec<Record>> {
+    let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    let mut add = |kind: &str, value: Value| rows.entry(kind.to_owned()).or_default().push(record(value));
+    add("collections", json!({"id": C1, "name": "accounts", "active": true}));
+    add(
+        "collections",
+        json!({"id": C2, "name": "orders", "active": true, "displayFieldId": F2,
+               "uniqueConstraints": [{"fields": ["account"]}]}),
+    );
+    add(
+        "fields",
+        json!({"id": F1, "collectionId": C1, "name": "name", "fieldType": "STRING", "active": true}),
+    );
+    add(
+        "fields",
+        json!({"id": F2, "collectionId": C2, "name": "account", "fieldType": "LOOKUP",
+               "referenceCollectionId": C1, "referenceTarget": "accounts", "active": true}),
+    );
+    add("field-types", json!({"id": id(1), "key": "STRING"}));
+    add("field-types", json!({"id": id(2), "key": "LOOKUP"}));
+    add("profiles", json!({"id": P1, "name": "Standard User"}));
+    add(
+        "profile-system-permissions",
+        json!({"id": id(3), "profileId": P1, "permissionName": "VIEW_SETUP", "granted": true}),
+    );
+    add(
+        "setting-values",
+        json!({"id": id(4), "scope": "tenant", "key": "ui.theme.default", "value": "dark"}),
+    );
+    add(
+        "ui-setup-categories",
+        json!({"id": id(5), "name": "data", "displayName": "Data", "group": "model"}),
+    );
+    add(
+        "ui-routes",
+        json!({"id": id(6), "name": "core.app.home", "path": "/home", "area": "app", "chrome": "app",
+               "target": {"kind": "component", "ref": "shell.app-home"}, "setupCategory": "data"}),
+    );
+    add(
+        "ui-routes",
+        json!({"id": id(7), "name": "core.app.root", "path": "/", "area": "app", "chrome": "app",
+               "target": {"kind": "redirect", "ref": "core.app.home"}}),
+    );
+    rows
+}
+
+fn summary(e: &Edge) -> String {
+    format!(
+        "{} {}{} -> {}{} {} {}{}",
+        e.from,
+        e.path,
+        if e.required { " (required)" } else { "" },
+        if e.platform { "platform " } else { "" },
+        e.to,
+        e.on_delete.as_str(),
+        if e.by_key { "by key" } else { "by id" },
+        if e.missing { " MISSING" } else { "" },
+    )
+}
+
+/// R1: every Phase 1 reference is an edge, found by the walker: by id (translated to keys), by
+/// key, inside JSON (`target.ref` of a redirect route) and to a platform row.
+#[test]
+fn edges_from_annotations() {
+    let registry = Arc::new(registry_with(&[], Vec::new()));
+    let types = ConfigTypes::new(registry);
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, phase1_rows(), &HashMap::new());
+    let edges: Vec<String> = snapshot.graph.edges().iter().map(summary).collect();
+    assert_eq!(
+        edges,
+        [
+            "collections 'orders' /displayFieldId -> fields 'orders.account' restrict by id",
+            "collections 'orders' /uniqueConstraints/0/fields/0 -> fields 'orders.account' restrict by key",
+            "fields 'accounts.name' /collectionId (required) -> collections 'accounts' cascade by id",
+            "fields 'accounts.name' /fieldType (required) -> field-types 'STRING' restrict by key",
+            "fields 'orders.account' /collectionId (required) -> collections 'orders' cascade by id",
+            "fields 'orders.account' /fieldType (required) -> field-types 'LOOKUP' restrict by key",
+            "fields 'orders.account' /referenceCollectionId -> collections 'accounts' restrict by id",
+            "profile-system-permissions 'Standard User:VIEW_SETUP' /profileId (required) -> profiles 'Standard User' cascade by id",
+            "setting-values 'tenant:ui.theme.default' /key (required) -> platform setting-definitions 'ui.theme.default' restrict by key",
+            "ui-routes 'core.app.home' /setupCategory -> ui-setup-categories 'data' restrict by key",
+            "ui-routes 'core.app.root' /target/ref (required) -> ui-routes 'core.app.home' restrict by key",
+        ]
+    );
+    let form = &snapshot.items[&node("fields", "orders.account")].content;
+    assert_eq!(
+        form["collectionId"],
+        json!("orders"),
+        "F3: a by-id reference is its target's key"
+    );
+    assert_eq!(form["referenceCollectionId"], json!("accounts"));
+    assert!(form.get("referenceTarget").is_none(), "F2: derived");
+    assert!(form.get("id").is_none(), "F1");
+    // A key that names nothing is missing; so is an undefined platform row.
+    let mut rows = phase1_rows();
+    rows.get_mut("setting-values").unwrap()[0].insert("key".into(), json!("nope"));
+    rows.get_mut("ui-routes").unwrap()[0].insert("setupCategory".into(), json!("gone"));
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, rows, &HashMap::new());
+    let missing: Vec<String> = snapshot
+        .graph
+        .edges()
+        .iter()
+        .filter(|e| e.missing)
+        .map(|e| e.to.to_string())
+        .collect();
+    assert_eq!(missing, ["setting-definitions 'nope'", "ui-setup-categories 'gone'"]);
+}
+
+/// R4: the order is the smallest topological order, so one graph gives one list; a node comes
+/// after everything it references.
+#[test]
+fn order_is_deterministic() {
+    let (a, b, c, d) = (node("t", "a"), node("t", "b"), node("t", "c"), node("u", "a"));
+    let edges = vec![
+        edge(&a, &c, "/x", true, OnDelete::Restrict),
+        edge(&b, &d, "/x", false, OnDelete::Restrict),
+    ];
+    let graph = Graph::new([d.clone(), c.clone(), b.clone(), a.clone()], edges.clone(), &|_| true);
+    let order = graph.order();
+    let at = |n: &NodeId| order.iter().position(|o| o == n).unwrap();
+    assert!(at(&c) < at(&a) && at(&d) < at(&b));
+    assert_eq!(order, [c.clone(), a.clone(), d.clone(), b.clone()]);
+    // The same graph, built from another input order, answers the same.
+    let mut reversed = edges;
+    reversed.reverse();
+    let again = Graph::new([a, b, c, d], reversed, &|_| true);
+    assert_eq!(again.order(), order);
+}
+
+/// R4: an optional edge inside a cycle is deferred and the order breaks there; nodes of a cycle
+/// of required edges, and what depends on them, end the order in `(type, key)` order.
+#[test]
+fn required_cycle_nodes_go_last() {
+    let (a, b, c, z) = (node("t", "a"), node("t", "b"), node("t", "c"), node("t", "z"));
+    let graph = Graph::new(
+        [a.clone(), b.clone(), c.clone(), z.clone()],
+        vec![
+            edge(&a, &b, "/next", true, OnDelete::Restrict),
+            edge(&b, &a, "/next", true, OnDelete::Restrict),
+            edge(&c, &a, "/x", true, OnDelete::Restrict),
+        ],
+        &|_| true,
+    );
+    assert_eq!(graph.order(), [z.clone(), a.clone(), b.clone(), c.clone()]);
+    assert_eq!(graph.cycles(), [vec![a.clone(), b.clone()]]);
+    assert!(graph.deferred().is_empty());
+    // An optional edge closing the same cycle is deferred instead.
+    let graph = Graph::new(
+        [a.clone(), b.clone(), z.clone()],
+        vec![
+            edge(&a, &b, "/next", true, OnDelete::Restrict),
+            edge(&b, &a, "/back", false, OnDelete::Restrict),
+        ],
+        &|_| true,
+    );
+    assert_eq!(graph.order(), [b.clone(), a.clone(), z]);
+    assert!(graph.cycles().is_empty());
+    let deferred: Vec<&str> = graph.deferred().iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(deferred, ["/back"]);
+    // A self-reference is a component of its own.
+    let graph = Graph::new(
+        [a.clone()],
+        vec![edge(&a, &a, "/me", true, OnDelete::Restrict)],
+        &|_| true,
+    );
+    assert_eq!(graph.cycles(), [vec![a.clone()]]);
+    assert_eq!(graph.order(), [a]);
+}
+
+/// `within: "self"`: the target's key is the referencing item's key, the target type's
+/// separator, then the value.
+#[test]
+fn within_self_target_key_is_the_referencing_key_plus_the_value() {
+    let reference = crate::schema::Ref {
+        target: "fields".into(),
+        by_id: false,
+        platform: false,
+        on_delete: OnDelete::Restrict,
+        within_self: true,
+    };
+    let found = vec![
+        Found {
+            path: "/uniqueConstraints/0/fields/1".into(),
+            annotation: Annotation::Ref {
+                reference: reference.clone(),
+                value: "code".into(),
+                required: false,
+            },
+        },
+        Found {
+            path: "/uniqueConstraints/0/fields/0".into(),
+            annotation: Annotation::Ref {
+                reference,
+                value: "name".into(),
+                required: false,
+            },
+        },
+        Found {
+            path: "/other".into(),
+            annotation: Annotation::Env,
+        },
+    ];
+    let from = node("collections", "orders");
+    let edges = edges_of(&from, &found, &|t| if t == "fields" { ".".into() } else { ":".into() });
+    let targets: Vec<(String, String)> = edges.iter().map(|e| (e.path.clone(), e.to.key.clone())).collect();
+    assert_eq!(
+        targets,
+        [
+            ("/uniqueConstraints/0/fields/0".to_owned(), "orders.name".to_owned()),
+            ("/uniqueConstraints/0/fields/1".to_owned(), "orders.code".to_owned()),
+        ]
+    );
+}
+
+/// R2: impact both ways, with a depth limit; G2's cascade set and restricting edges.
+#[test]
+fn impact_and_cascade() {
+    let registry = Arc::new(registry_with(&[], Vec::new()));
+    let types = ConfigTypes::new(registry);
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, phase1_rows(), &HashMap::new());
+    let graph = &snapshot.graph;
+    let accounts = node("collections", "accounts");
+    let names = |v: Vec<(NodeId, usize)>| v.into_iter().map(|(n, d)| format!("{n}@{d}")).collect::<Vec<_>>();
+    assert_eq!(
+        names(graph.impact(&accounts, Direction::Dependants, None)),
+        [
+            "collections 'orders'@2",
+            "fields 'accounts.name'@1",
+            "fields 'orders.account'@1"
+        ]
+    );
+    assert_eq!(
+        names(graph.impact(&accounts, Direction::Dependants, Some(1))),
+        ["fields 'accounts.name'@1", "fields 'orders.account'@1"]
+    );
+    assert_eq!(
+        names(graph.impact(&node("fields", "orders.account"), Direction::Dependencies, None)),
+        [
+            "collections 'accounts'@1",
+            "collections 'orders'@1",
+            "field-types 'LOOKUP'@1"
+        ]
+    );
+    let set = graph.cascade_set(&accounts);
+    assert_eq!(
+        set.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["collections 'accounts'", "fields 'accounts.name'"]
+    );
+    let restricting: Vec<String> = graph
+        .restricting(&set)
+        .iter()
+        .map(|e| format!("{} {}", e.from, e.path))
+        .collect();
+    assert_eq!(restricting, ["fields 'orders.account' /referenceCollectionId"]);
+}

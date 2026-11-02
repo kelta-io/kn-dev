@@ -170,7 +170,7 @@ fn semantic_checks_report_every_problem() {
           {"name": "parent", "type": "MASTER_DETAIL", "reference": {"collection": "tenants"}},
           {"name": "maker", "type": "LOOKUP", "reference": {"collection": "profiles"}},
           {"name": "other", "type": "LOOKUP", "reference": {"collection": "nowhere"}},
-          {"name": "plain", "type": "STRING", "reference": {"collection": "users"}},
+          {"name": "plain", "type": "INTEGER", "reference": {"collection": "users"}},
           {"name": "bare", "type": "LOOKUP"}
         ]}"#;
     let me = r#"{"name": "me", "displayName": "Me", "table": "gadget", "naturalKey": ["nope"],
@@ -371,7 +371,7 @@ fn from_document(spec: &CollectionSpec) -> Value {
                 "defaultValue": f.default,
                 "validationRules": rules,
                 "enumValues": f.enum_values,
-                "reference": f.reference.as_ref().map(|r| json!({"targetCollection": r.collection, "relationshipName": r.relationship_name})),
+                "reference": f.reference.as_ref().map(|r| json!({"targetCollection": r.target(), "relationshipName": r.relationship_name})),
                 "fieldTypeConfig": f.type_config,
                 "columnName": f.column,
                 "description": f.description,

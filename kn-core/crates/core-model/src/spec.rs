@@ -92,15 +92,90 @@ pub struct OwnerSpec {
     pub scope_reads: bool,
 }
 
-/// A reference field's target.
+/// What deleting a reference's target does to the referencing item (spec p2/08 → Guards).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OnDelete {
+    /// The delete is refused while the reference exists (`409 IN_USE`).
+    Restrict,
+    /// The referencing item is deleted with its target (a part-of relation).
+    Cascade,
+}
+
+impl OnDelete {
+    /// `restrict` or `cascade`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OnDelete::Restrict => "restrict",
+            OnDelete::Cascade => "cascade",
+        }
+    }
+}
+
+/// `reference.within`: the value is the last part of the target's natural key (spec p2/08 →
+/// `x-kn-ref`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Within {
+    /// The referencing item is the rest of the target's key.
+    #[serde(rename = "self")]
+    SelfItem,
+}
+
+/// A reference field's target: a collection (`LOOKUP` and `MASTER_DETAIL` by id, `STRING` by
+/// natural key) or, for a `STRING` field, a declared platform resource (spec p2/08 →
+/// Definition keys added).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReferenceSpec {
     /// The target collection's name.
-    pub collection: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
+    /// The target platform resource's name (a `STRING` field only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// The relationship's label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relationship_name: Option<String>,
+    /// What a delete of the target does; default `cascade` for a `MASTER_DETAIL`, else
+    /// `restrict`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_delete: Option<OnDelete>,
+    /// `self`: the value is the last part of the target's key (a `STRING` field only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<Within>,
+}
+
+impl ReferenceSpec {
+    /// A reference to `collection`.
+    pub fn to_collection(collection: &str) -> Self {
+        Self {
+            collection: Some(collection.to_owned()),
+            resource: None,
+            relationship_name: None,
+            on_delete: None,
+            within: None,
+        }
+    }
+
+    /// The target: the collection, else the platform resource.
+    pub fn target(&self) -> &str {
+        self.collection
+            .as_deref()
+            .or(self.resource.as_deref())
+            .unwrap_or_default()
+    }
+}
+
+/// `schemaFrom` of a `JSON` field: its value validates against the schema at `pointer` in the
+/// row the reference field `field` names (spec p2/08 → `x-kn-schema-from`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SchemaFromSpec {
+    /// A reference field of the same collection.
+    pub field: String,
+    /// A JSON pointer into the referenced row.
+    pub pointer: String,
 }
 
 /// One field of a collection document.
@@ -139,7 +214,8 @@ pub struct FieldSpec {
     /// Validation rules over the field type's defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation: Option<ValidationRules>,
-    /// The target of a `LOOKUP` or `MASTER_DETAIL`; refused on any other type.
+    /// The target of a `LOOKUP` or `MASTER_DETAIL` (by id), or of a `STRING` field (by natural
+    /// key; spec p2/08); refused on any other type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<ReferenceSpec>,
     /// Field-level immutability: an update may resend the stored value, never change it (C8).
@@ -154,6 +230,28 @@ pub struct FieldSpec {
     /// Type-specific settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub type_config: Option<Map<String, Value>>,
+    /// A `JSON` field's value schema: the `$id` of a kn-protocol schema kn-core embeds (spec
+    /// p2/08).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    /// A `JSON` field whose schema is in the row a sibling reference names (spec p2/08).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_from: Option<SchemaFromSpec>,
+    /// Computed from other attributes: a write may send only the computed value; never in the
+    /// item form (spec p2/08).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub derived: bool,
+    /// The value is environment-specific (spec p2/08: a config tree's overlay).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub environment: bool,
+    /// An editor control other than the field type's renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z][a-zA-Z0-9.-]*$"), length(max = 100))]
+    pub widget: Option<String>,
+    /// The media type of a long `STRING` value (`text/markdown`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z]+/[a-zA-Z0-9.+-]+$"))]
+    pub media_type: Option<String>,
 }
 
 impl FieldSpec {
@@ -175,6 +273,12 @@ impl FieldSpec {
             server_only: false,
             system_maintained: false,
             type_config: None,
+            schema: None,
+            schema_from: None,
+            derived: false,
+            environment: false,
+            widget: None,
+            media_type: None,
         }
     }
 
@@ -247,6 +351,10 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1), inner(regex(pattern = r"^[A-Z][A-Z0-9_]*$")), extend("uniqueItems" = true))]
     pub write_permission: Option<Vec<String>>,
+    /// A `LOOKUP` to `users`: an item with a value there is one user's, never in a config tree
+    /// (spec p2/08).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_field: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,
@@ -305,8 +413,8 @@ pub fn audit_fields() -> Vec<FieldSpec> {
     let lookup = |name: &str, relationship: &str, description: &str| FieldSpec {
         description: Some(description.to_owned()),
         reference: Some(ReferenceSpec {
-            collection: USERS.to_owned(),
             relationship_name: Some(relationship.to_owned()),
+            ..ReferenceSpec::to_collection(USERS)
         }),
         ..FieldSpec::new(name, "LOOKUP")
     };

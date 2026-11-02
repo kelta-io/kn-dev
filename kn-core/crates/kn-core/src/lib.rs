@@ -30,6 +30,8 @@ mod authz_it;
 mod records_it;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 

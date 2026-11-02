@@ -256,3 +256,29 @@ mod db {
         assert_eq!(count(&tdb, "SELECT count(*) FROM profile").await, 7);
     }
 }
+
+/// Spec p2/08 → Tree membership: a package row is modified when its recorded hash is null or
+/// differs from its current one.
+#[test]
+fn modified_when_hash_differs_or_is_null() {
+    assert!(!modified(Some("abc"), "abc"));
+    assert!(modified(Some("abc"), "abd"));
+    assert!(modified(None, "abc"));
+    assert_eq!(package_provenance("core"), "core");
+    assert_eq!(package_provenance("kn-edge"), "module:kn-edge");
+    assert_eq!(package_provenance("bundle:crm"), "bundle:crm");
+}
+
+/// Spec p2/08 → Tree membership: tenant rows and modified package rows are in the tree;
+/// platform rows never; a personal item never.
+#[test]
+fn personal_items_are_never_in_tree() {
+    assert!(in_tree(TENANT, false, false));
+    assert!(!in_tree(TENANT, false, true));
+    assert!(!in_tree("core", false, false));
+    assert!(in_tree("core", true, false));
+    assert!(!in_tree("core", true, true));
+    assert!(in_tree("module:kn-edge", true, false));
+    assert!(!in_tree(PLATFORM, true, false));
+    assert!(!in_tree(PLATFORM, false, false));
+}

@@ -7,7 +7,8 @@
 //! - [`registry`]: the kernel and a package resolved against the `field-types` catalog and
 //!   checked; `serve` and `migrate` build it without the database (C1).
 //! - [`schema`]: the JSON Schemas kn-protocol publishes, generated from these types.
-//! - [`canonical`]: canonical JSON and the content hash (R28).
+//! - [`canonical`]: canonical JSON (compact and pretty) and the content hash (R28).
+//! - [`protocol`]: the kn-protocol schemas kn-core embeds (spec p2/08).
 //! - [`ui_routes`]: the shell's route rows and setup categories, and their package checks
 //!   (spec p1/11).
 
@@ -15,6 +16,7 @@ pub mod canonical;
 pub mod kernel;
 pub mod package;
 pub mod platform;
+pub mod protocol;
 pub mod registry;
 pub mod schema;
 pub mod spec;
@@ -28,4 +30,6 @@ mod tests;
 pub use package::{Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::PlatformResource;
 pub use registry::{Collection, Field, Origin, Pattern, SystemCollectionRegistry, UniqueKey};
-pub use spec::{CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, Tenancy};
+pub use spec::{
+    CollectionSpec, FieldSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, SchemaFromSpec, Tenancy, Within,
+};

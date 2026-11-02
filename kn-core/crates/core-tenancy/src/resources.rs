@@ -12,10 +12,7 @@ pub const PLATFORM_ADMINS: &str = "platform-admins";
 fn lookup(name: &str, collection: &str, column: &str) -> FieldSpec {
     FieldSpec {
         column: Some(column.to_owned()),
-        reference: Some(ReferenceSpec {
-            collection: collection.to_owned(),
-            relationship_name: None,
-        }),
+        reference: Some(ReferenceSpec::to_collection(collection)),
         ..FieldSpec::new(name, "LOOKUP")
     }
 }

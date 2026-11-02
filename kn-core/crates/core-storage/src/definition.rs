@@ -100,8 +100,8 @@ impl UserField {
             enum_values,
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
-                collection: target.clone(),
                 relationship_name: a.relationship_name.clone(),
+                ..ReferenceSpec::to_collection(target)
             }),
             immutable: a.immutable,
             server_only: false,
@@ -197,6 +197,7 @@ impl UserCollection {
             owner: None,
             read_permission: None,
             write_permission: None,
+            personal_field: None,
             fields,
         })
     }

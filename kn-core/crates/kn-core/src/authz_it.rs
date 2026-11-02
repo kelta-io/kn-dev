@@ -2143,3 +2143,187 @@ impl Harness {
             .unwrap()
     }
 }
+
+// --- The config read API (spec p2/08 → API; spec p2/40 S4–S6, S9) ---
+
+fn config_path(tenant: &T, rest: &str) -> String {
+    format!("/{}/api/admin/config/{rest}", tenant.slug)
+}
+
+/// The five routes: the types (sorted, with the schema on one), a type's items (filters, paging),
+/// the graph (`filter[type]`), dependants and dependencies (`maxDepth`, `meta.found`); `404` on
+/// an unknown type, `400` on a bad parameter, `403` without `VIEW_SETUP`.
+#[sqlx::test(migrations = false)]
+async fn config_read_api(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let projects = definition("projects", json!([{"name": "title", "type": "STRING"}]));
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(admin),
+            Some(projects),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let (status, body) = h.get(&config_path(&h.b, "types"), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ids: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(ids, sorted);
+    for name in ["collections", "fields", "field-types", "setting-values", "ui-routes"] {
+        assert!(ids.contains(&name), "{name}: {ids:?}");
+    }
+    assert!(!ids.contains(&"users") && !ids.contains(&"tenants"));
+    let first = &body["data"][0];
+    assert_eq!(first["type"], json!("config-types"));
+    assert!(
+        first["attributes"].get("schema").is_none(),
+        "the list leaves the schema out"
+    );
+
+    let (status, body) = h.get(&config_path(&h.b, "types/collections"), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let attributes = &body["data"]["attributes"];
+    assert_eq!(attributes["naturalKey"], json!(["name"]));
+    assert_eq!(
+        attributes["schema"]["$id"], attributes["schemaId"],
+        "the schema is served as a value"
+    );
+    assert_eq!(
+        body["data"]["links"]["self"],
+        json!(config_path(&h.b, "types/collections"))
+    );
+    let (status, body) = h.get(&config_path(&h.b, "types/nope"), &h.b, admin).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+    assert_eq!(detail(&body), "Config type 'nope' not found");
+
+    let items = config_path(&h.b, "types/fields/items?filter[key]=projects.title");
+    let (status, body) = h.get(&items, &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let item = &body["data"][0];
+    assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(item["type"], json!("config-items"));
+    assert_eq!(item["id"], json!("fields/projects.title"));
+    assert_eq!(item["attributes"]["configType"], json!("fields"));
+    assert_eq!(item["attributes"]["provenance"], json!("tenant"));
+    assert_eq!(item["attributes"]["inTree"], json!(true));
+    assert_eq!(item["attributes"]["content"]["collectionId"], json!("projects"));
+    assert_eq!(item["attributes"]["content"]["fieldType"], json!("STRING"));
+    let (status, body) = h
+        .get(
+            &config_path(&h.b, "types/field-types/items?filter[provenance]=core&page[size]=1"),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["data"][0]["attributes"]["inTree"], json!(false));
+    assert!(body["meta"]["page"]["totalPages"].as_u64().unwrap() > 1, "{body}");
+    assert!(body["links"]["next"].is_string(), "{body}");
+    let (status, body) = h
+        .get(
+            &config_path(&h.b, "types/fields/items?filter[inTree]=maybe"),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_QUERY"));
+    assert_eq!(body["errors"][0]["source"]["parameter"], json!("filter[inTree]"));
+
+    let (status, body) = h
+        .get(&config_path(&h.b, "graph?filter[type]=collections,fields"), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let graph = &body["data"]["attributes"];
+    assert_eq!(body["data"]["id"], json!("current"));
+    assert_eq!(graph["hasCycle"], json!(false));
+    assert!(
+        graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["type"] == json!("collections") || n["type"] == json!("fields"))
+    );
+    assert_eq!(graph["nodeCount"], json!(graph["nodes"].as_array().unwrap().len()));
+    assert!(graph["edges"].as_array().unwrap().iter().any(|e| e
+        == &json!({"from": {"type": "fields", "key": "projects.title"},
+                   "to": {"type": "collections", "key": "projects", "scope": "tenant"},
+                   "path": "/collectionId", "onDelete": "cascade", "required": true, "missing": false})));
+
+    let (status, body) = h
+        .get(
+            &config_path(&h.b, "types/collections/items/projects/dependants"),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["found"], json!(true));
+    let title = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == json!("fields/projects.title"))
+        .expect("the field depends on its collection");
+    assert_eq!(title["meta"]["distance"], json!(1));
+    assert_eq!(
+        title["meta"]["edges"],
+        json!([{"path": "/collectionId", "onDelete": "cascade", "required": true, "missing": false}])
+    );
+    let (status, body) = h
+        .get(
+            &config_path(&h.b, "types/fields/items/projects.title/dependencies?maxDepth=1"),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ids: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["collections/projects", "field-types/STRING"]);
+    let (status, body) = h
+        .get(
+            &config_path(&h.b, "types/collections/items/nothing/dependants"),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((&body["meta"]["found"], &body["data"]), (&json!(false), &json!([])));
+    let (status, body) = h
+        .get(
+            &config_path(&h.b, "types/collections/items/projects/dependants?maxDepth=0"),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_QUERY"));
+    assert_eq!(body["errors"][0]["source"]["parameter"], json!("maxDepth"));
+
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    for rest in [
+        "types",
+        "types/collections",
+        "types/collections/items",
+        "graph",
+        "types/collections/items/projects/dependants",
+    ] {
+        let (status, body) = h.get(&config_path(&h.b, rest), &h.b, member).await;
+        assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{rest}");
+    }
+}

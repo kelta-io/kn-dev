@@ -9,10 +9,21 @@ CREATE TABLE gadget (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES ten
 CREATE TABLE entry (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     name text, created_at timestamptz NOT NULL DEFAULT now(), created_by uuid,
     updated_at timestamptz NOT NULL, updated_by uuid, UNIQUE (tenant_id, id));
+-- Spec p2/08's reference-guard collections (src/guards/tests.rs).
+CREATE TABLE link (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    name text NOT NULL, next text, back text, created_at timestamptz NOT NULL DEFAULT now(), created_by uuid,
+    updated_at timestamptz NOT NULL, updated_by uuid, UNIQUE (tenant_id, id), UNIQUE (tenant_id, name));
+CREATE TABLE label (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    scope text NOT NULL, name text NOT NULL, tool_id uuid, created_at timestamptz NOT NULL DEFAULT now(),
+    created_by uuid, updated_at timestamptz NOT NULL, updated_by uuid, UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, scope, name));
+CREATE TABLE part (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    tool_id uuid NOT NULL, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), created_by uuid,
+    updated_at timestamptz NOT NULL, updated_by uuid, UNIQUE (tenant_id, id), UNIQUE (tenant_id, tool_id, name));
 DO $$
 DECLARE t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['tool', 'gadget', 'entry'] LOOP
+    FOREACH t IN ARRAY ARRAY['tool', 'gadget', 'entry', 'link', 'label', 'part'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE ONLY %I FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('CREATE POLICY tenant_isolation ON %I FOR ALL '

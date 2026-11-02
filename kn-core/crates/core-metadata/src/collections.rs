@@ -10,8 +10,9 @@
 //! - **effect** (stage 10b): on create, the table, then the four audit field rows through the
 //!   pipeline (C16); on update, the definition version (C19); on both, the unique keys' indexes
 //!   (spec p2/05).
-//! - **delete guard**: a referenced collection is refused (C13); records need confirmation
-//!   (C12); then `prepare` deletes its field rows through the pipeline.
+//! - **delete guard**: records need confirmation (C12). A referenced collection is refused and
+//!   its field rows are deleted through the pipeline by spec p2/08's reference guards (G2, G3),
+//!   which replace C13 and this guard's own `prepare`.
 //! - **delete effect**: the table is dropped (R20).
 
 use std::sync::Arc;
@@ -26,15 +27,14 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::definitions::{
-    COLLECTION_REFERENCED, Config, DEFINITIONS, RESERVED_COLLECTION_NAME, invalid, is_user_collection, storage_error,
-    tenant_tx, text, uuid,
+    Config, DEFINITIONS, RESERVED_COLLECTION_NAME, invalid, is_user_collection, storage_error, tenant_tx, text, uuid,
 };
 use crate::error::{FieldError, WriteError};
 use crate::history;
 use crate::hooks::{DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, ValidatorHook};
 use crate::messages::render;
 use crate::pipeline::Request;
-use crate::store::{Record, Tx, on_conn};
+use crate::store::{Record, Tx};
 use crate::unique_constraints;
 
 /// The longest collection name: a Postgres identifier (C8).
@@ -235,7 +235,7 @@ fn audit_row(collection_id: Uuid, order: usize, spec: &FieldSpec) -> Record {
     row.insert("description".into(), json!(spec.description));
     row.insert(
         "referenceTarget".into(),
-        json!(spec.reference.as_ref().map(|r| r.collection.clone())),
+        json!(spec.reference.as_ref().map(|r| r.target().to_owned())),
     );
     row.insert(
         "relationshipName".into(),
@@ -304,25 +304,6 @@ impl EffectHook for CollectionRules {
     }
 }
 
-/// The other collections' fields that reference collection `id` (named `name`): (field id,
-/// collection name, field name).
-async fn referencing(tx: &mut Tx<'_, '_>, id: Uuid, name: &str) -> Result<Vec<(Uuid, String, String)>, WriteError> {
-    let tenant = tx
-        .tenant()
-        .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
-    let query = sqlx::query_as::<_, (Uuid, String, String)>(
-        "SELECT f.id, c.name, f.name FROM field f \
-         JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
-         WHERE f.tenant_id = $1 AND f.collection_id <> $2 \
-           AND (f.reference_collection_id = $2 OR f.reference_target = $3) \
-         ORDER BY c.name, f.name",
-    )
-    .bind(tenant.as_uuid())
-    .bind(id)
-    .bind(name);
-    Ok(on_conn!(tx, |conn| query.fetch_all(conn).await)?)
-}
-
 impl DeleteGuard for CollectionRules {
     fn check<'a>(
         &'a self,
@@ -335,27 +316,9 @@ impl DeleteGuard for CollectionRules {
             if !is_user_collection(record) {
                 return Ok(());
             }
-            let id = uuid(record, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
             let name = text(record, "name").unwrap_or_default();
-            // C13.
-            let referencing = referencing(tx, id, name).await?;
-            if !referencing.is_empty() {
-                let list: Vec<String> = referencing.iter().map(|(_, c, f)| format!("{c}.{f}")).collect();
-                let mut meta = Map::new();
-                meta.insert(
-                    "fields".into(),
-                    json!(referencing.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>()),
-                );
-                return Err(WriteError::Conflict {
-                    code: COLLECTION_REFERENCED,
-                    detail: format!(
-                        "Collection '{name}' is referenced by {}; delete or change those fields first",
-                        list.join(", ")
-                    ),
-                    meta,
-                });
-            }
-            // C12.
+            // C12. (C13 is spec p2/08's G2, a reference guard of every config type; the nested
+            // field deletes are its G3.)
             if !confirmed {
                 let records = engine::count(tenant_tx(tx)?, name, &[]).await?;
                 if records > 0 {
@@ -371,45 +334,6 @@ impl DeleteGuard for CollectionRules {
                 }
             }
             Ok(())
-        }
-        .boxed()
-    }
-
-    fn prepare<'a>(
-        &'a self,
-        context: HookContext<'a>,
-        tx: &'a mut Tx<'_, '_>,
-        record: &'a Record,
-    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
-        async move {
-            if !is_user_collection(record) {
-                return Ok(Vec::new());
-            }
-            let id = uuid(record, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
-            let tenant = tx
-                .tenant()
-                .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
-            let query = sqlx::query_scalar::<_, Uuid>(
-                "SELECT id FROM field WHERE tenant_id = $1 AND collection_id = $2 \
-                 ORDER BY field_order DESC NULLS FIRST, name DESC",
-            )
-            .bind(tenant.as_uuid())
-            .bind(id);
-            let ids: Vec<Uuid> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
-            let fields = context
-                .registry
-                .get(FIELDS)
-                .ok_or_else(|| WriteError::Internal("no fields collection".into()))?;
-            let request = Request {
-                actor: &DEFINITIONS,
-                correlation_id: context.correlation_id,
-            };
-            let mut pending = Vec::new();
-            for field in ids {
-                let written = context.pipeline.delete(tx, &request, fields, field, true).await?;
-                pending.extend(written.pending);
-            }
-            Ok(pending)
         }
         .boxed()
     }

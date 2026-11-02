@@ -18,6 +18,57 @@ pub fn to_canonical_string(value: &Value) -> String {
     out
 }
 
+/// `value` as canonical JSON in the pretty layout (spec p2/08 → Canonical serialization): the
+/// compact text re-indented, two spaces per level, `": "` after a key, `{}` and `[]` when empty,
+/// LF line ends and one final newline. Keys, numbers and escapes are the compact form's.
+pub fn to_canonical_pretty(value: &Value) -> String {
+    let mut out = String::new();
+    write_pretty(&mut out, value, 0);
+    out.push('\n');
+    out
+}
+
+fn indent(out: &mut String, depth: usize) {
+    out.push('\n');
+    for _ in 0..depth {
+        out.push_str("  ");
+    }
+}
+
+fn write_pretty(out: &mut String, value: &Value, depth: usize) {
+    match value {
+        Value::Array(items) if !items.is_empty() => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                indent(out, depth + 1);
+                write_pretty(out, item, depth + 1);
+            }
+            indent(out, depth);
+            out.push(']');
+        }
+        Value::Object(map) if !map.is_empty() => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, key) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                indent(out, depth + 1);
+                write_string(out, key);
+                out.push_str(": ");
+                write_pretty(out, &map[key], depth + 1);
+            }
+            indent(out, depth);
+            out.push('}');
+        }
+        other => write_value(out, other),
+    }
+}
+
 /// The lower-case hex SHA-256 of `value`'s canonical JSON.
 pub fn content_hash(value: &Value) -> String {
     sha256_hex(to_canonical_string(value).as_bytes())
@@ -150,6 +201,29 @@ mod tests {
             (9_999_999.0, "9999999.0"),
         ] {
             assert_eq!(java_double(d), text, "{d}");
+        }
+    }
+
+    /// kn-protocol `schemas/config/canonical-vectors.json` (vendored under `schemas/config/`):
+    /// both layouts of every vector.
+    #[test]
+    fn vectors() {
+        let file: Value = serde_json::from_str(include_str!("../../../schemas/config/canonical-vectors.json")).unwrap();
+        let vectors = file["vectors"].as_array().unwrap();
+        assert!(!vectors.is_empty());
+        for vector in vectors {
+            let name = vector["name"].as_str().unwrap();
+            let input: Value = serde_json::from_str(vector["input"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                to_canonical_string(&input),
+                vector["compact"].as_str().unwrap(),
+                "{name}"
+            );
+            assert_eq!(
+                to_canonical_pretty(&input),
+                vector["pretty"].as_str().unwrap(),
+                "{name}"
+            );
         }
     }
 

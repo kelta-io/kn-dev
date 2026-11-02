@@ -1,6 +1,5 @@
 ---
 source: crates/core-model/src/package/tests.rs
-assertion_line: 171
 expression: "problems.join(\"\\n\")"
 ---
 collection me: table gadget is also gadgets's
@@ -11,7 +10,7 @@ collection gadgets: field type: the name is reserved
 collection gadgets: field size: type SIZE is not a field-types key
 collection gadgets: field parent: a MASTER_DETAIL target must be a tenant collection
 collection gadgets: field other: reference collection nowhere is not a known collection
-collection gadgets: field plain: only a reference field has a reference
+collection gadgets: field plain: only a reference field or a STRING field has a reference
 collection gadgets: field bare: a LOOKUP field needs a reference
 collection gadgets: displayField names label, which is not a field
 collection gadgets: immutableFields names ghost, which is not a field

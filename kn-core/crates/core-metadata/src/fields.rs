@@ -37,7 +37,6 @@ use crate::history;
 use crate::hooks::{DefaultsHook, DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, ValidatorHook};
 use crate::messages::render;
 use crate::store::{self, Record, Tx, on_conn};
-use crate::unique_constraints;
 
 /// The field rules, bound by [`crate::definitions::bind`].
 #[derive(Debug)]
@@ -632,21 +631,8 @@ impl DeleteGuard for FieldRules {
                     "Field '{name}' on collection '{collection}' is a system field and cannot be written through the API"
                 )));
             }
-            // Spec p2/05: a field a unique constraint names stays, confirmed or not; a collection
-            // delete drops its constraints with its table.
-            if *context.actor != DEFINITIONS
-                && let Some(id) = uuid(&parent, "id")
-                && let Some(item) = unique_constraints::naming(tx, id, name).await?
-            {
-                return Err(WriteError::Conflict {
-                    code: crate::field_types::IN_USE,
-                    detail: format!(
-                        "Field '{name}' is part of unique constraint ({}); remove it from uniqueConstraints first",
-                        item.join(", ")
-                    ),
-                    meta: Map::new(),
-                });
-            }
+            // A field a unique constraint names stays, confirmed or not: the reference guard
+            // refuses it first (spec p2/08 G2, `unique-constraints.v1`).
             // A collection delete deletes its fields: it was confirmed (C12).
             if confirmed || *context.actor == DEFINITIONS || is_audit_row(record) {
                 return Ok(());
@@ -672,6 +658,14 @@ impl DeleteGuard for FieldRules {
             Ok(())
         }
         .boxed()
+    }
+}
+
+/// A user collection's audit field rows are the platform's (C16; spec p2/08 → Tree
+/// membership): the same predicate as their `403`.
+impl crate::hooks::OwnershipCheck for FieldRules {
+    fn platform_owned(&self, record: &Record, _rows: &dyn crate::hooks::Rows) -> bool {
+        is_audit_row(record)
     }
 }
 

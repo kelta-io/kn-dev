@@ -27,6 +27,12 @@ GET /{slug}/api/admin/platform-admins/{id}
 DELETE /{slug}/api/admin/platform-admins/{id}
 POST /{slug}/api/collection-definitions
 GET /{slug}/api/collection-definitions/{name}
+GET /{slug}/api/admin/config/types
+GET /{slug}/api/admin/config/types/{type}
+GET /{slug}/api/admin/config/types/{type}/items
+GET /{slug}/api/admin/config/types/{type}/items/{key}/dependants
+GET /{slug}/api/admin/config/types/{type}/items/{key}/dependencies
+GET /{slug}/api/admin/config/graph
 GET /{slug}/api/tenants
 POST /{slug}/api/tenants
 GET /{slug}/api/tenants/{id}

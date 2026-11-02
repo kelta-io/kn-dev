@@ -668,17 +668,25 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
     assert_eq!(body["data"]["type"], "bare");
     assert!(body["data"]["attributes"]["createdAt"].is_string(), "{body}");
     let second = h.create("bare", json!({})).await["id"].as_str().unwrap().to_owned();
-    // Spec p1/03 R17, p1/08 R21: an attribute it does not define and an audit value are
-    // ignored; the platform stamps the audit fields. `createdBy` is a relationship (spec p2/40
-    // D6), so the client's value comes as one.
+    // Spec p2/08 C16: an attribute it does not define is refused at its pointer; p1/08 R21:
+    // an audit value is ignored, the platform stamps the audit fields. `createdBy` is a
+    // relationship (spec p2/40 D6), so the client's value comes as one.
     let stranger = Uuid::now_v7().to_string();
-    let third = h
-        .create_document(
-            "bare",
-            linked(json!({"colour": "red"}), &[("createdBy", "users", Some(&stranger))]),
-        )
+    let (status, body) = h
+        .call(Method::POST, "bare", Some(document(json!({"colour": "red"}))))
         .await;
-    assert_eq!(third["attributes"].get("colour"), None, "{third}");
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "unknownAttribute"),
+        "{body}"
+    );
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"], "/data/attributes/colour",
+        "{body}"
+    );
+    let third = h
+        .create_document("bare", linked(json!({}), &[("createdBy", "users", Some(&stranger))]))
+        .await;
     assert_eq!(*related(&third, "createdBy"), json!(h.admin.to_string()), "{third}");
     let third = third["id"].as_str().unwrap().to_owned();
     let (status, body) = h.call(Method::POST, "bare", Some(json!(["not", "an", "object"]))).await;
@@ -761,8 +769,11 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
             Some(document(json!({"colour": "red"}))),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["attributes"].get("colour"), None, "{body}");
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "unknownAttribute"),
+        "{body}"
+    );
     let (status, body) = h
         .call(Method::PATCH, &format!("bare/{first}"), Some(json!("not an object")))
         .await;
@@ -871,8 +882,14 @@ async fn body_over_the_limit_is_the_413_envelope(pool: PgPoolOptions, connect: P
     );
 
     assert_eq!(h.count("gadgets").await, 0);
-    h.create("gadgets", json!({"name": "small", "padding": "x".repeat(3000)}))
-        .await;
+    // Padded with whitespace: an unknown attribute would be refused (spec p2/08 C16).
+    let small = format!("{}{}", document(json!({"name": "small"})), " ".repeat(3000));
+    let (status, body) = read(
+        h.send(Method::POST, "gadgets", Some(&small), &[("content-type", JSON_API)])
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
     h.stop().await;
 }
 

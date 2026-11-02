@@ -164,9 +164,32 @@ impl Field {
         self.entry.relationship
     }
 
-    /// The collection a reference field points at.
+    /// The collection a reference field (`LOOKUP`, `MASTER_DETAIL`) points at: stored as the
+    /// target's id. A `STRING` field's reference is by key ([`Field::key_reference`]).
     pub fn target(&self) -> Option<&str> {
-        self.spec.reference.as_ref().map(|r| r.collection.as_str())
+        self.relationship()?;
+        self.spec.reference.as_ref().and_then(|r| r.collection.as_deref())
+    }
+
+    /// The reference of a `STRING` field, which stores the target's natural key (spec p2/08).
+    pub fn key_reference(&self) -> Option<&crate::spec::ReferenceSpec> {
+        if self.relationship().is_some() {
+            return None;
+        }
+        self.spec.reference.as_ref()
+    }
+
+    /// What a delete of this field's target does (spec p2/08): `reference.onDelete`, else
+    /// `cascade` for a `MASTER_DETAIL` and `restrict` for every other reference.
+    pub fn on_delete(&self) -> crate::spec::OnDelete {
+        use crate::spec::OnDelete;
+        self.spec.reference.as_ref().and_then(|r| r.on_delete).unwrap_or(
+            if self.relationship() == Some(Relationship::MasterDetail) {
+                OnDelete::Cascade
+            } else {
+                OnDelete::Restrict
+            },
+        )
     }
 
     /// The Postgres column type.
@@ -377,6 +400,7 @@ impl SystemCollectionRegistry {
                 owner: None,
                 read_permission: None,
                 write_permission: None,
+                personal_field: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(
@@ -716,13 +740,32 @@ fn resolve(
         };
         match (entry.relationship, &field.reference) {
             (Some(_), None) => report(format!("field {fname}: a {} field needs a reference", field.type_key)),
-            (None, Some(_)) => report(format!("field {fname}: only a reference field has a reference")),
-            (Some(relationship), Some(reference)) => match tenancy_of.get(reference.collection.as_str()) {
+            // Spec p2/08: a STRING field may reference an item by natural key, or a platform
+            // row; P11 (core-metadata) checks its target.
+            (None, Some(reference)) => {
+                if entry.storage_type != StorageType::String {
+                    report(format!(
+                        "field {fname}: only a reference field or a STRING field has a reference"
+                    ));
+                }
+                if reference.collection.is_some() == reference.resource.is_some() {
+                    report(format!(
+                        "field {fname}: a reference names one collection or one platform resource"
+                    ));
+                }
+            }
+            (Some(_), Some(reference)) if reference.collection.is_none() || reference.resource.is_some() => report(
+                format!("field {fname}: a {} field references one collection", field.type_key),
+            ),
+            (Some(_), Some(reference)) if reference.within.is_some() => {
+                report(format!("field {fname}: within is for a STRING field's reference"));
+            }
+            (Some(relationship), Some(reference)) => match tenancy_of.get(reference.target()) {
                 // A user collection's target may be another user collection.
                 None if origin == Origin::User => {}
                 None => report(format!(
                     "field {fname}: reference collection {} is not a known collection",
-                    reference.collection
+                    reference.target()
                 )),
                 // Check 5.
                 Some(Tenancy::SelfScoped) if relationship == Relationship::MasterDetail => report(format!(

@@ -1,0 +1,575 @@
+//! Config types and their items (spec p2/08): the types a tenant configures, each item's form,
+//! natural key, provenance and tree membership, and the graph of one tenant's items.
+//!
+//! - **Config type**: a system collection (kernel or package) of kind `config` and tenancy
+//!   `tenant` ([`crate::schema::is_config_type`]). [`ConfigTypes`] holds each one's generated
+//!   schema, built once from the registry.
+//! - **Item form** (F1–F6, [`item_form`]): the attributes only, without the audit, system-
+//!   maintained, derived and server-only fields, by-id references as their target's natural key,
+//!   nulls left out.
+//! - **Snapshot** ([`load`]): every item of every config type of the transaction's tenant, with
+//!   its key, form, provenance and the [`Graph`] of their references (found by the walker,
+//!   never by property name).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use core_catalogs::StorageType;
+use core_model::{Collection, Field, SystemCollectionRegistry};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use serde_json::{Map, Value};
+use std::sync::Arc;
+use uuid::Uuid;
+
+use crate::error::WriteError;
+use crate::graph::{Graph, NodeId, edges_of};
+use crate::hooks::{Hooks, Rows};
+use crate::natural_key::natural_key;
+use crate::schema::{self, Found, Ref, SchemaSource};
+use crate::store::{self, Record, Tx, on_conn};
+
+pub use crate::provenance::{CORE_PACKAGE, PLATFORM, TENANT, in_tree, modified, package_provenance};
+
+/// The platform rows a config item may reference (`x-kn-ref` with `scope: "platform"`), read
+/// where they live (e.g. setting definitions in the settings registry), as JSON objects.
+pub trait PlatformRows: Send + Sync {
+    /// The row `key` of platform resource `resource`, if it exists.
+    fn row(&self, resource: &str, key: &str) -> Option<Value>;
+}
+
+/// No platform rows: every platform reference is missing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoPlatformRows;
+
+impl PlatformRows for NoPlatformRows {
+    fn row(&self, _resource: &str, _key: &str) -> Option<Value> {
+        None
+    }
+}
+
+/// One config type.
+#[derive(Clone, Debug)]
+pub struct ConfigType {
+    /// The type (its collection's name).
+    pub name: String,
+    /// The package that defines it (`core`, `module:<id>`).
+    pub package: String,
+    /// The generated schema.
+    pub schema: Value,
+    /// The schema's `$id`.
+    pub schema_id: String,
+    /// The lower-case hex SHA-256 of the schema's canonical compact form.
+    pub schema_hash: String,
+}
+
+/// Every config type of a registry, by name.
+#[derive(Clone, Debug)]
+pub struct ConfigTypes {
+    registry: Arc<SystemCollectionRegistry>,
+    types: BTreeMap<String, ConfigType>,
+    cyclic: BTreeSet<String>,
+}
+
+impl ConfigTypes {
+    /// The config types of `registry`, with their schemas.
+    pub fn new(registry: Arc<SystemCollectionRegistry>) -> Self {
+        let types = registry
+            .collections()
+            .iter()
+            .filter(|c| schema::is_config_type(c))
+            .map(|c| {
+                let schema = schema::config_type_schema(c, CORE_PACKAGE);
+                let config_type = ConfigType {
+                    name: c.name().to_owned(),
+                    package: CORE_PACKAGE.to_owned(),
+                    schema_id: schema::config_type_id(c.name()),
+                    schema_hash: schema::schema_hash(&schema),
+                    schema,
+                };
+                (c.name().to_owned(), config_type)
+            })
+            .collect::<BTreeMap<String, ConfigType>>();
+        let edges: BTreeMap<String, BTreeSet<String>> = types
+            .values()
+            .map(|t| (t.name.clone(), required_targets(&t.schema)))
+            .collect();
+        let cyclic = types.keys().filter(|t| reaches(&edges, t, t)).cloned().collect();
+        Self {
+            registry,
+            types,
+            cyclic,
+        }
+    }
+
+    /// Whether an item of `name` may close a cycle of required references: the type is on a
+    /// cycle of the types its required properties may reference (guard G5 runs only then).
+    pub fn may_close_required_cycle(&self, name: &str) -> bool {
+        self.cyclic.contains(name)
+    }
+
+    /// The registry.
+    pub fn registry(&self) -> &SystemCollectionRegistry {
+        &self.registry
+    }
+
+    /// Config type `name`.
+    pub fn get(&self, name: &str) -> Option<&ConfigType> {
+        self.types.get(name)
+    }
+
+    /// Every config type, by name.
+    pub fn iter(&self) -> impl Iterator<Item = &ConfigType> {
+        self.types.values()
+    }
+
+    /// The collection of config type `name`.
+    pub fn collection(&self, name: &str) -> Option<&Collection> {
+        self.types.get(name).and_then(|_| self.registry.get(name))
+    }
+
+    /// The natural-key separator of `name` (`:` for a type this registry does not know).
+    pub fn separator(&self, name: &str) -> String {
+        self.registry
+            .get(name)
+            .map_or(":", |c| c.spec.natural_key_separator())
+            .to_owned()
+    }
+}
+
+/// The tenant types the required properties of `schema` may reference, at any depth (a
+/// property that `$ref`s an embedded schema may reference what that schema does).
+fn required_targets(schema: &Value) -> BTreeSet<String> {
+    fn collect(value: &Value, out: &mut BTreeSet<String>, refs: &mut bool) {
+        match value {
+            Value::Object(map) => {
+                if let Some(r) = map.get("x-kn-ref")
+                    && r.get("scope").and_then(Value::as_str) != Some("platform")
+                    && let Some(t) = r.get("type").and_then(Value::as_str)
+                {
+                    out.insert(t.to_owned());
+                }
+                if map.contains_key("$ref") {
+                    *refs = true;
+                }
+                map.values().for_each(|v| collect(v, out, refs));
+            }
+            Value::Array(items) => items.iter().for_each(|v| collect(v, out, refs)),
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    let mut refs = false;
+    let required = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for name in required.iter().filter_map(Value::as_str) {
+        if let Some(property) = schema.pointer(&format!("/properties/{}", schema::json::escape(name))) {
+            collect(property, &mut out, &mut refs);
+        }
+    }
+    if refs && let Some(defs) = schema.get("$defs") {
+        collect(defs, &mut out, &mut false);
+    }
+    out
+}
+
+/// Whether `to` is reachable from `from` in one or more steps.
+fn reaches(edges: &BTreeMap<String, BTreeSet<String>>, from: &str, to: &str) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut stack: Vec<&str> = edges.get(from).into_iter().flatten().map(String::as_str).collect();
+    while let Some(at) = stack.pop() {
+        if at == to {
+            return true;
+        }
+        if seen.insert(at) {
+            stack.extend(edges.get(at).into_iter().flatten().map(String::as_str));
+        }
+    }
+    false
+}
+
+/// Whether `field` is an attribute of the item form (F2: no audit, system-maintained, derived
+/// or server-only field; no `id` or tenant column).
+pub fn in_item_form(field: &Field) -> bool {
+    !field.audit
+        && !field.spec.system_maintained
+        && !field.spec.derived
+        && !field.spec.server_only
+        && field.name() != "id"
+        && field.name() != "tenantId"
+}
+
+/// The item form of `record` (stored form) of `collection` (F1–F6): the attributes of
+/// [`in_item_form`] fields, in field order, nulls left out; a by-id reference's value is
+/// `reference_key(target, id)`, or the id itself when that is `None` (a missing target).
+pub fn item_form(
+    collection: &Collection,
+    record: &Record,
+    reference_key: &mut dyn FnMut(&str, &str) -> Option<String>,
+) -> Map<String, Value> {
+    let mut form = Map::new();
+    for field in collection.fields.iter().filter(|f| in_item_form(f)) {
+        let Some(value) = record.get(field.name()).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let value = match (field.target(), value) {
+            (Some(target), Value::String(id)) => Value::String(reference_key(target, id).unwrap_or_else(|| id.clone())),
+            _ => value.clone(),
+        };
+        form.insert(field.name().to_owned(), value);
+    }
+    form
+}
+
+/// The schema at `pointer` in a referenced row (an `x-kn-schema-from` target).
+pub fn schema_at(row: &Value, pointer: &str) -> Option<Value> {
+    row.pointer(pointer)
+        .filter(|s| s.is_object() || s.is_boolean())
+        .cloned()
+}
+
+/// One item of a snapshot.
+#[derive(Clone, Debug)]
+pub struct Item {
+    /// `(type, key)`.
+    pub node: NodeId,
+    /// The row's id.
+    pub id: Uuid,
+    /// The stored row.
+    pub record: Record,
+    /// The item form.
+    pub content: Map<String, Value>,
+    /// `core`, `module:<id>`, `bundle:<name>`, `platform` or `tenant`.
+    pub provenance: String,
+    /// A package row the tenant changed.
+    pub modified: bool,
+    /// The item belongs to one user.
+    pub personal: bool,
+    /// The item is in the tenant's tree.
+    pub in_tree: bool,
+    /// The walker's annotations of the item form.
+    pub found: Vec<Found>,
+}
+
+/// Every item of every config type of one tenant, and their graph.
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    /// The items, by `(type, key)`.
+    pub items: BTreeMap<NodeId, Item>,
+    /// The graph.
+    pub graph: Graph,
+    keys: HashMap<(String, String), String>,
+}
+
+impl Snapshot {
+    /// The key of row `id` of `kind`, if it is an item.
+    pub fn key_of(&self, kind: &str, id: &str) -> Option<&str> {
+        self.keys.get(&(kind.to_owned(), id.to_owned())).map(String::as_str)
+    }
+
+    /// The items of `kind`, by key.
+    pub fn of_type<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a Item> {
+        self.items.values().filter(move |i| i.node.kind == kind)
+    }
+}
+
+/// The loaded rows, for ownership checks.
+struct LoadedRows<'a>(&'a HashMap<(String, String), Record>);
+
+impl Rows for LoadedRows<'_> {
+    fn get(&self, collection: &str, id: &str) -> Option<&Record> {
+        self.0.get(&(collection.to_owned(), id.to_owned()))
+    }
+}
+
+/// The schema source of a walk over a set of item forms: a platform row through `platform`, an
+/// item by its key through `item` (by-key) or its id (by-id).
+pub fn source<'a>(
+    platform: &'a dyn PlatformRows,
+    item: &'a dyn Fn(&str, &str, bool) -> Option<Value>,
+) -> impl Fn(&Ref, &str, &str) -> Option<Value> + 'a {
+    move |reference: &Ref, value: &str, pointer: &str| {
+        let row = if reference.platform {
+            platform.row(&reference.target, value)
+        } else {
+            item(&reference.target, value, reference.by_id)
+        }?;
+        schema_at(&row, pointer)
+    }
+}
+
+/// The walker's annotations of item form `content` of `kind`.
+pub fn walk(types: &ConfigTypes, kind: &str, content: &Map<String, Value>, source: &SchemaSource<'_>) -> Vec<Found> {
+    match types.get(kind) {
+        Some(t) => schema::walk(&t.schema, &Value::Object(content.clone()), source),
+        None => Vec::new(),
+    }
+}
+
+/// The natural keys of `rows` (`(type, id)` → key), resolving by-id parts through each other.
+fn keys_of(types: &ConfigTypes, rows: &BTreeMap<String, Vec<Record>>) -> HashMap<(String, String), String> {
+    let mut keys: HashMap<(String, String), String> = HashMap::new();
+    // Each pass keys the rows whose by-id parts are keyed; a chain of n types needs n passes.
+    for _ in 0..=rows.len() {
+        let mut progress = false;
+        for (kind, records) in rows {
+            let Some(collection) = types.collection(kind) else {
+                continue;
+            };
+            for record in records {
+                let Some(id) = record.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if keys.contains_key(&(kind.clone(), id.to_owned())) {
+                    continue;
+                }
+                let key = natural_key(collection, record, &mut |target, value| {
+                    keys.get(&(target.to_owned(), value.as_str()?.to_owned())).cloned()
+                });
+                if let Some(key) = key {
+                    keys.insert((kind.clone(), id.to_owned()), key);
+                    progress = true;
+                }
+            }
+        }
+        if !progress {
+            break;
+        }
+    }
+    keys
+}
+
+/// The `package_resource` rows of the transaction's tenant: `(type, resource id)` → (package
+/// key, recorded hash).
+async fn provenance_rows(tx: &mut Tx<'_, '_>) -> Result<HashMap<(String, Uuid), (String, Option<String>)>, WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("config items are read in a tenant transaction".into()))?;
+    let query = sqlx::query_as::<_, (String, String, Uuid, Option<String>)>(
+        "SELECT package_key, resource_type, resource_id, content_hash FROM package_resource WHERE tenant_id = $1 \
+         ORDER BY package_key, resource_type, natural_key",
+    )
+    .bind(tenant.as_uuid());
+    let rows = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+    let mut map = HashMap::new();
+    for (package, kind, id, hash) in rows {
+        map.entry((kind, id)).or_insert((package, hash));
+    }
+    Ok(map)
+}
+
+/// Every config item of the transaction's tenant, with its provenance (ownership checks from
+/// `hooks`) and the graph; platform references are checked against `platform`.
+pub async fn load(
+    tx: &mut Tx<'_, '_>,
+    types: &ConfigTypes,
+    hooks: &Hooks,
+    platform: &dyn PlatformRows,
+) -> Result<Snapshot, WriteError> {
+    let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    for t in types.iter() {
+        if let Some(collection) = types.collection(&t.name) {
+            rows.insert(t.name.clone(), store::list(tx, collection).await?);
+        }
+    }
+    let provenance = provenance_rows(tx).await?;
+    Ok(build(types, hooks, platform, rows, &provenance))
+}
+
+/// [`load`] over rows already read.
+pub fn build(
+    types: &ConfigTypes,
+    hooks: &Hooks,
+    platform: &dyn PlatformRows,
+    rows: BTreeMap<String, Vec<Record>>,
+    provenance: &HashMap<(String, Uuid), (String, Option<String>)>,
+) -> Snapshot {
+    let keys = keys_of(types, &rows);
+    let by_id: HashMap<(String, String), Record> = rows
+        .iter()
+        .flat_map(|(kind, records)| {
+            records.iter().filter_map(move |r| {
+                let id = r.get("id")?.as_str()?.to_owned();
+                Some(((kind.clone(), id), r.clone()))
+            })
+        })
+        .collect();
+    let loaded = LoadedRows(&by_id);
+    // Item forms first: an `x-kn-schema-from` walk reads another item's form.
+    let mut forms: BTreeMap<NodeId, (Uuid, Record, Map<String, Value>)> = BTreeMap::new();
+    for (kind, records) in &rows {
+        let Some(collection) = types.collection(kind) else {
+            continue;
+        };
+        for record in records {
+            let Some(id) = record.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let (Some(key), Ok(uuid)) = (keys.get(&(kind.clone(), id.to_owned())), Uuid::parse_str(id)) else {
+                tracing::warn!(collection = %kind, id, "a config row without a natural key is not an item");
+                continue;
+            };
+            let content = item_form(collection, record, &mut |target, id| {
+                keys.get(&(target.to_owned(), id.to_owned())).cloned()
+            });
+            forms.insert(NodeId::new(kind, key), (uuid, record.clone(), content));
+        }
+    }
+    let item = |kind: &str, value: &str, by_id: bool| -> Option<Value> {
+        let key = if by_id {
+            keys.get(&(kind.to_owned(), value.to_owned()))?.clone()
+        } else {
+            value.to_owned()
+        };
+        forms
+            .get(&NodeId::new(kind, &key))
+            .map(|(_, _, c)| Value::Object(c.clone()))
+    };
+    let source = source(platform, &item);
+    let mut items = BTreeMap::new();
+    let mut edges = Vec::new();
+    for (node, (id, record, content)) in &forms {
+        let found = walk(types, &node.kind, content, &source);
+        edges.extend(edges_of(node, &found, &|t| types.separator(t)));
+        let collection = types.collection(&node.kind);
+        let (provenance, modified) = match provenance.get(&(node.kind.clone(), *id)) {
+            Some((package, recorded)) => {
+                let current = collection
+                    .map(|c| crate::provenance::content_hash(c, record))
+                    .unwrap_or_default();
+                (package_provenance(package), modified(recorded.as_deref(), &current))
+            }
+            None => {
+                let owned = hooks
+                    .of(&node.kind)
+                    .ownership
+                    .iter()
+                    .any(|(_, check)| check.platform_owned(record, &loaded));
+                ((if owned { PLATFORM } else { TENANT }).to_owned(), false)
+            }
+        };
+        let personal = collection
+            .and_then(|c| c.spec.personal_field.as_deref())
+            .is_some_and(|f| record.get(f).is_some_and(|v| !v.is_null()));
+        items.insert(
+            node.clone(),
+            Item {
+                node: node.clone(),
+                id: *id,
+                record: record.clone(),
+                content: content.clone(),
+                in_tree: in_tree(&provenance, modified, personal),
+                provenance,
+                modified,
+                personal,
+                found,
+            },
+        );
+    }
+    let graph = Graph::new(items.keys().cloned(), edges, &|to| {
+        platform.row(&to.kind, &to.key).is_some()
+    });
+    drop(source);
+    Snapshot { items, graph, keys }
+}
+
+// ---- Keys read in a transaction (the guards) ----------------------------------------------------
+
+/// The natural keys of rows read in one transaction, by `(collection, id)`.
+#[derive(Debug, Default)]
+pub struct KeyCache {
+    keys: HashMap<(String, Uuid), Option<String>>,
+}
+
+impl KeyCache {
+    /// The key parts of `record` of `collection`, by-id parts read in `tx` (each target once).
+    pub fn parts<'a>(
+        &'a mut self,
+        tx: &'a mut Tx<'_, '_>,
+        registry: &'a SystemCollectionRegistry,
+        collection: &'a Collection,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<Option<Vec<String>>, WriteError>> {
+        async move {
+            let mut targets: HashMap<(String, String), String> = HashMap::new();
+            for name in collection.natural_key() {
+                let Some(target) = collection.field(&name).and_then(Field::target) else {
+                    continue;
+                };
+                let Some(id) = record.get(&name).and_then(Value::as_str) else {
+                    return Ok(None);
+                };
+                let Some(key) = self.key_of(tx, registry, target, id).await? else {
+                    return Ok(None);
+                };
+                targets.insert((target.to_owned(), id.to_owned()), key);
+            }
+            Ok(crate::natural_key::parts(collection, record, &mut |target, value| {
+                targets.get(&(target.to_owned(), value.as_str()?.to_owned())).cloned()
+            }))
+        }
+        .boxed()
+    }
+
+    /// The natural key of row `id` of `collection`, if it exists.
+    pub fn key_of<'a>(
+        &'a mut self,
+        tx: &'a mut Tx<'_, '_>,
+        registry: &'a SystemCollectionRegistry,
+        collection: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, WriteError>> {
+        async move {
+            let (Some(target), Ok(uuid)) = (registry.get(collection), Uuid::parse_str(id)) else {
+                return Ok(None);
+            };
+            if let Some(known) = self.keys.get(&(collection.to_owned(), uuid)) {
+                return Ok(known.clone());
+            }
+            let key = match store::find(tx, target, uuid, false).await? {
+                Some(row) => self
+                    .parts(tx, registry, target, &row)
+                    .await?
+                    .map(|p| p.join(target.spec.natural_key_separator())),
+                None => None,
+            };
+            self.keys.insert((collection.to_owned(), uuid), key.clone());
+            Ok(key)
+        }
+        .boxed()
+    }
+
+    /// The row of `collection` whose natural key is `key`, if any. A one-part text key is one
+    /// lookup; any other key is compared with every row's (keys are never parsed, K2).
+    pub async fn find_by_key(
+        &mut self,
+        tx: &mut Tx<'_, '_>,
+        registry: &SystemCollectionRegistry,
+        collection: &Collection,
+        key: &str,
+    ) -> Result<Option<Record>, WriteError> {
+        let names = collection.natural_key();
+        if let [name] = names.as_slice()
+            && let Some(field) = collection.field(name)
+            && field.target().is_none()
+            && matches!(field.storage(), StorageType::String | StorageType::Text)
+        {
+            return Ok(store::find_by(tx, collection, name, &Value::String(key.to_owned()))
+                .await?
+                .into_iter()
+                .next());
+        }
+        for row in store::list(tx, collection).await? {
+            let parts = self.parts(tx, registry, collection, &row).await?;
+            if parts.is_some_and(|p| p.join(collection.spec.natural_key_separator()) == key) {
+                return Ok(Some(row));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests;

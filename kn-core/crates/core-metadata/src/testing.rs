@@ -51,7 +51,7 @@ pub(crate) fn widgets() -> Collection {
         if field.spec.name == "elsewhere"
             && let Some(reference) = field.spec.reference.as_mut()
         {
-            reference.collection = "nowhere".into();
+            reference.collection = Some("nowhere".into());
         }
     }
     widgets
@@ -299,8 +299,18 @@ impl Fixture {
         connect: PgConnectOptions,
         hooks: crate::hooks::HooksBuilder,
     ) -> Self {
+        Self::with(pool, connect, test_registry(), |_| hooks).await
+    }
+
+    /// A fixture of `registry` with the hooks `hooks` binds for it.
+    pub(crate) async fn with(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        registry: Arc<SystemCollectionRegistry>,
+        hooks: impl FnOnce(&SystemCollectionRegistry) -> crate::hooks::HooksBuilder,
+    ) -> Self {
         let tdb = database(pool, connect).await;
-        let registry = test_registry();
+        let hooks = hooks(&registry);
         let tenant = tenant(&tdb, "acme").await;
         install(&tdb.db(), registry.clone(), tenant).await;
         let hooks = hooks.build(&|name| crate::hooks::is_bindable(&registry, name)).unwrap();

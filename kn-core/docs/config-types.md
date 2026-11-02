@@ -1,0 +1,77 @@
+# Config types
+
+Spec: kn-dev `specs/p2/08-config-schemas-graph.md`. Contracts: kn-protocol
+`schemas/config/` (the meta-schema `config-type-schema.v1`, `config-graph.v1`, the canonical
+vectors, the published `types/<type>.v1.schema.json`) and `openapi/core/config.yaml`.
+
+## What a config type is
+
+A system collection with `kind: config` and `tenancy: tenant` is a config type
+(`core_metadata::config::ConfigTypes`). Every one gets a generated JSON Schema
+(`core_metadata::schema::config_type_schema`), a node per row in the tenant's config graph, and
+the reference guards. Adding one needs no code here: declare its references (below), run
+`KN_UPDATE_DOCS=1 cargo nextest run -p kn-core published_config_schemas_are_generated`, accept
+the `core_metadata::schema` snapshot, and copy `schemas/config/types/<type>.v1.schema.json` to
+kn-protocol. The acceptance suite (`acceptance/metadata-contract/`) needs a builder for it.
+
+## The item form
+
+What a schema describes and the graph reads (`config::item_form`): the row without `id`,
+`tenantId`, audit, `systemMaintained`, `derived` and `serverOnly` fields; nulls left out; a
+by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
+
+## Declaring references
+
+- A field's `reference` becomes `x-kn-ref`: `LOOKUP` and `MASTER_DETAIL` store the target's id
+  (`by: id`); a `STRING` field with a `reference` stores its natural key (`by: key`). `onDelete`
+  is `cascade` for `MASTER_DETAIL`, else `restrict`, unless `reference.onDelete` says otherwise.
+  `reference.resource` names a platform resource (`scope: platform`). `reference.within: "self"`:
+  the value is the last part of the target's key, the referencing item the rest.
+- A `JSON` field with `schema` (the `$id` of a kn-protocol schema vendored under `schemas/` and
+  embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
+  (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`
+  (`unique-constraints.v1`: each `fields[]` name, `within: "self"`). Refresh the copies with
+  `scripts/vendor-protocol-schemas.sh`.
+- A `JSON` field with `schemaFrom` validates against the schema in the row its sibling reference
+  names (`setting-values.value` against the setting definition's `schema`).
+- `checks::config_type_problems` (P10–P15, run where `wiring` builds the registry) refuses a
+  config type with a `serverOnly` field, a reference to an unknown target, a `schemaFrom`
+  without a reference sibling, a `personalField` that is not a user lookup, a schema the
+  meta-schema refuses, a cycle of required references between types, and a bad `within`.
+
+## Provenance and tree membership
+
+`core`, `module:<id>` (a `package_resource` row), `platform` (a row an `ownership` hook claims:
+a user collection's audit field rows), else `tenant`. `modified`: the recorded hash is not the
+row's. `inTree` = not personal and (tenant, or a modified package item).
+
+## Guards (`guards::references::ReferenceGuard`, hook name `reference-guard`)
+
+Bound by `kn_core::wiring::bind` to every config type: the delete guard right after
+`SystemDefinitionGuard`, the validator last.
+
+- **G1**: a by-key or platform reference names an existing target (`reference` at its pointer;
+  a pointer an earlier check reported is skipped). By-id references are p1/03 R16's.
+- **K1**: a composed natural key that collides with another item's (`409 UNIQUE_VIOLATION`).
+- **G2**: a delete whose cascade set has a `restrict` dependant outside it is `409 IN_USE`
+  (`meta.dependants` (first 50), `meta.dependantCount`); `?confirmDestructive=true` does not
+  override it. It is the only "in use" check of every config type: field types and unique
+  constraints have none of their own.
+- **G3**: the cascade set's other items are deleted as `Actor::Definitions`, each with its
+  history.
+- **G4**: a rename of a by-key target is refused while by-key references name it.
+- **G5**: a write that closes a cycle of required references is refused (only for a type on a
+  cycle of required types, `ConfigTypes::may_close_required_cycle`).
+
+Package installs (the loader) do not run the pipeline's hooks; package content is checked by
+P10–P15 and the package checks.
+
+## The read API (`core_authz::config_api`)
+
+`/{slug}/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`
+(`filter[key]`, `filter[provenance]`, `filter[inTree]`, paged 100/1000), `…/graph`
+(`filter[type]`), `…/types/{type}/items/{key}/dependants` and `…/dependencies` (`maxDepth`).
+`VIEW_SETUP` (`403`), never a portal user; `404 NOT_FOUND` for an unknown type; `400
+INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin does not see
+values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
+items list filtered to its key (there is no single-item route).

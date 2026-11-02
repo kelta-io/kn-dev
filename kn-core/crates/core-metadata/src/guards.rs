@@ -1,7 +1,12 @@
 //! System definition rows belong to packages (C23, Q9): an API write to a `collections` row
 //! with `systemCollection = true`, or to a `fields` row of such a collection, answers `403`
 //! `FORBIDDEN`. Platform writes (`migrate`, package installs) pass. The guard is an ordinary
-//! validator hook and delete guard, bound in `main()` like any other (C21).
+//! validator hook and delete guard, bound in `main()` like any other (C21). The same predicate
+//! is the rows' ownership check, so their provenance is `platform` (spec p2/08).
+//!
+//! [`references`] holds the reference guards of every config type (spec p2/08).
+
+pub mod references;
 
 use std::sync::Arc;
 
@@ -12,7 +17,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, OwnershipCheck, Rows, ValidatorHook};
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -29,8 +34,10 @@ impl SystemDefinitionGuard {
         builder
             .validator(COLLECTIONS, NAME, guard.clone())
             .delete_guard(COLLECTIONS, NAME, guard.clone())
+            .ownership(COLLECTIONS, NAME, guard.clone())
             .validator(FIELDS, NAME, guard.clone())
-            .delete_guard(FIELDS, NAME, guard)
+            .delete_guard(FIELDS, NAME, guard.clone())
+            .ownership(FIELDS, NAME, guard)
     }
 
     async fn refuse_system(context: HookContext<'_>, tx: &mut Tx<'_, '_>, record: &Record) -> Result<(), WriteError> {
@@ -75,6 +82,20 @@ fn is_system(record: &Record) -> bool {
     record.get("systemCollection").and_then(Value::as_bool) == Some(true)
 }
 
+impl OwnershipCheck for SystemDefinitionGuard {
+    fn platform_owned(&self, record: &Record, rows: &dyn Rows) -> bool {
+        if is_system(record) {
+            return true;
+        }
+        // A field: its collection's row.
+        record
+            .get("collectionId")
+            .and_then(Value::as_str)
+            .and_then(|id| rows.get(COLLECTIONS, id))
+            .is_some_and(is_system)
+    }
+}
+
 impl ValidatorHook for SystemDefinitionGuard {
     fn validate<'a>(
         &'a self,
@@ -103,3 +124,6 @@ impl DeleteGuard for SystemDefinitionGuard {
         Self::refuse_system(context, tx, record).boxed()
     }
 }
+
+#[cfg(test)]
+mod tests;

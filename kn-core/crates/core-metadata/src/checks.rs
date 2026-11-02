@@ -6,7 +6,11 @@
 //! - check 8: at migrate only, every table exists in `public` and every field's column exists
 //!   with its storage type's column type.
 //!
-//! Both report every problem, one line each. [`platform_package_problems`] runs checks 9 and 7 on a
+//! - spec p2/08's P10 to P15: the definition keys of config types (server-only fields,
+//!   reference targets, `schema` and `schemaFrom`, `personalField`, the generated schema against
+//!   the meta-schema, type-level cycles of required references).
+//!
+//! All report every problem, one line each. [`platform_package_problems`] runs checks 9 and 7 on a
 //! system module's package (spec p1/04 Q5), which carries platform content only.
 
 use std::collections::BTreeMap;
@@ -94,6 +98,168 @@ pub fn package_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
     }
     platform_record_problems(registry, package, &mut problems);
     problems
+}
+
+/// Spec p2/08's package checks P10 to P15 over every collection of `registry`. kn-core runs them
+/// with [`package_problems`] wherever it builds its registry (the build test, `migrate`, `serve`).
+pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
+    use core_model::kernel::USERS;
+    let mut problems = Vec::new();
+    let is_config = |c: &Collection| crate::schema::is_config_type(c);
+    let meta = core_model::protocol::schema(core_model::protocol::META_SCHEMA_ID);
+    // Type-level required references (P15): config type → the config types its required root
+    // fields reference.
+    let mut required: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for collection in registry.collections() {
+        let name = collection.name();
+        let mut report =
+            |field: &str, problem: String| problems.push(format!("collection {name}: field {field}: {problem}"));
+        for field in &collection.fields {
+            let fname = field.name();
+            // P10.
+            if is_config(collection) && field.spec.server_only {
+                report(
+                    fname,
+                    "a config type has no serverOnly field (a secret is a vault credential referenced by key)".into(),
+                );
+            }
+            // P11.
+            if let Some(reference) = field.key_reference() {
+                match (&reference.collection, &reference.resource) {
+                    (Some(target), _) => match registry.get(target) {
+                        None => report(
+                            fname,
+                            format!("reference collection {target} is not a known collection"),
+                        ),
+                        Some(t) if t.natural_key().is_empty() => {
+                            report(fname, format!("reference collection {target} has no natural key"));
+                        }
+                        Some(t) => {
+                            if field.required && is_config(collection) && is_config(t) {
+                                required.entry(name).or_default().push(t.name());
+                            }
+                            // `within: "self"`: the target's key is (a reference to this
+                            // collection, the value).
+                            if reference.within.is_some() {
+                                let key = t.natural_key();
+                                let led_by_this =
+                                    key.len() == 2 && t.field(&key[0]).and_then(|f| f.target()) == Some(name);
+                                if !led_by_this {
+                                    report(
+                                        fname,
+                                        format!(
+                                            "within self needs {target}'s natural key to be two parts, the first a \
+                                             reference to {name}"
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    },
+                    (None, Some(resource)) => {
+                        if registry.platform_resource(resource).is_none() {
+                            report(
+                                fname,
+                                format!("reference resource {resource} is not a declared platform resource"),
+                            );
+                        }
+                    }
+                    (None, None) => {}
+                }
+            }
+            if let Some(target) = field.target()
+                && field.required
+                && is_config(collection)
+                && registry.get(target).is_some_and(is_config)
+            {
+                required.entry(name).or_default().push(target);
+            }
+            // P12.
+            if let Some(id) = &field.spec.schema
+                && core_model::protocol::schema(id).is_none()
+            {
+                report(fname, format!("schema {id} is not an embedded kn-protocol schema"));
+            }
+            if let Some(from) = &field.spec.schema_from {
+                let reference = collection
+                    .field(&from.field)
+                    .is_some_and(|f| f.key_reference().is_some() || f.target().is_some());
+                if !reference {
+                    report(
+                        fname,
+                        format!("schemaFrom.field {} is not a reference field of {name}", from.field),
+                    );
+                }
+                if !(from.pointer.is_empty() || from.pointer.starts_with('/')) {
+                    report(
+                        fname,
+                        format!("schemaFrom.pointer {} is not a JSON pointer", from.pointer),
+                    );
+                }
+            }
+        }
+        // P13.
+        if let Some(personal) = &collection.spec.personal_field {
+            let lookup = collection.field(personal).is_some_and(|f| {
+                f.relationship() == Some(core_catalogs::Relationship::Lookup) && f.target() == Some(USERS)
+            });
+            if !lookup {
+                problems.push(format!(
+                    "collection {name}: personalField {personal} is not a LOOKUP to {USERS}"
+                ));
+            }
+        }
+        // P14.
+        if is_config(collection)
+            && let Some(meta) = meta
+        {
+            let schema = crate::schema::config_type_schema(collection, crate::config::CORE_PACKAGE);
+            let resources = crate::schema::json::Resources::new([&meta.document]);
+            for failure in crate::schema::json::validate(&resources, &meta.id, &meta.document, &schema) {
+                problems.push(format!(
+                    "collection {name}: the generated schema fails the meta-schema at {} ({})",
+                    failure.path, failure.keyword
+                ));
+            }
+        }
+    }
+    // P15.
+    for cycle in required_cycles(&required) {
+        problems.push(format!(
+            "collections {}: every reference of this cycle is required, so no tenant could create the first item",
+            cycle.join(" → ")
+        ));
+    }
+    problems
+}
+
+/// The cycles of `edges` (each from its smallest type, closed), one per set of types.
+fn required_cycles<'a>(edges: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<Vec<&'a str>> {
+    let mut cycles: Vec<Vec<&str>> = Vec::new();
+    let mut seen: std::collections::BTreeSet<Vec<&str>> = std::collections::BTreeSet::new();
+    for &start in edges.keys() {
+        // Depth-first paths from `start` that return to it through types not below it.
+        let mut stack: Vec<Vec<&str>> = vec![vec![start]];
+        while let Some(path) = stack.pop() {
+            let last = path[path.len() - 1];
+            for &next in edges.get(last).into_iter().flatten() {
+                if next == start {
+                    let mut members = path.clone();
+                    members.sort_unstable();
+                    if seen.insert(members) {
+                        let mut cycle = path.clone();
+                        cycle.push(start);
+                        cycles.push(cycle);
+                    }
+                } else if next > start && !path.contains(&next) {
+                    let mut longer = path.clone();
+                    longer.push(next);
+                    stack.push(longer);
+                }
+            }
+        }
+    }
+    cycles
 }
 
 /// Check 7 of `package`'s platform files: every record passes its resource's field validation.
@@ -191,6 +357,134 @@ pub async fn schema_problems(
 mod tests {
     use super::*;
     use crate::testing::{package_with, registry_with};
+
+    /// The platform resource `setting-values.key` names (kn-core declares the real one).
+    fn setting_definitions() -> core_model::PlatformResource {
+        core_model::PlatformResource {
+            name: "setting-definitions".into(),
+            table: "setting_definition".into(),
+            natural_key: vec!["key".into()],
+            fields: vec![core_model::FieldSpec::new("key", "STRING")],
+            check: None,
+            owner_field: None,
+        }
+    }
+
+    fn config_problems(files: &[(&str, &str)]) -> Vec<String> {
+        config_type_problems(&registry_with(files, vec![setting_definitions()]))
+    }
+
+    /// Spec p2/08 P10.
+    #[test]
+    fn config_type_server_only_is_refused() {
+        let file = r#"{"name": "vaults", "displayName": "Vaults", "table": "vault",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "secret", "type": "STRING", "serverOnly": true}]}"#;
+        assert_eq!(
+            config_problems(&[("collections/vaults.json", file)]),
+            [
+                "collection vaults: field secret: a config type has no serverOnly field (a secret is a vault credential \
+              referenced by key)"
+            ]
+        );
+        let data = file.replace(r#""table": "vault","#, r#""table": "vault", "kind": "data","#);
+        assert!(
+            config_problems(&[("collections/vaults.json", &data)]).is_empty(),
+            "data collections may"
+        );
+    }
+
+    /// Spec p2/08 P11.
+    #[test]
+    fn unknown_reference_target_is_refused() {
+        let file = r#"{"name": "pins", "displayName": "Pins", "table": "pin",
+            "fields": [{"name": "name", "type": "STRING"},
+                       {"name": "where", "type": "STRING", "reference": {"resource": "nowhere"}},
+                       {"name": "what", "type": "STRING", "reference": {"collection": "profiles"}}]}"#;
+        assert_eq!(
+            config_problems(&[("collections/pins.json", file)]),
+            ["collection pins: field where: reference resource nowhere is not a declared platform resource"]
+        );
+    }
+
+    /// Spec p2/08 P12.
+    #[test]
+    fn schema_from_needs_a_reference_field() {
+        let file = r#"{"name": "knobs", "displayName": "Knobs", "table": "knob",
+            "fields": [{"name": "name", "type": "STRING"},
+                       {"name": "value", "type": "JSON", "schemaFrom": {"field": "name", "pointer": "schema"}},
+                       {"name": "target", "type": "JSON", "schema": "https://example.invalid/none.json"}]}"#;
+        let problems: Vec<String> = config_problems(&[("collections/knobs.json", file)])
+            .into_iter()
+            .filter(|p| p.contains(": field "))
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                "collection knobs: field value: schemaFrom.field name is not a reference field of knobs",
+                "collection knobs: field value: schemaFrom.pointer schema is not a JSON pointer",
+                "collection knobs: field target: schema https://example.invalid/none.json is not an embedded \
+                 kn-protocol schema",
+            ]
+        );
+    }
+
+    /// Spec p2/08 P13.
+    #[test]
+    fn personal_field_is_a_user_lookup() {
+        let file = r#"{"name": "prefs", "displayName": "Prefs", "table": "pref", "personalField": "owner",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "owner", "type": "LOOKUP", "reference": {"collection": "profiles"}}]}"#;
+        assert_eq!(
+            config_problems(&[("collections/prefs.json", file)]),
+            ["collection prefs: personalField owner is not a LOOKUP to users"]
+        );
+        let good = file.replace(r#""collection": "profiles""#, r#""collection": "users""#);
+        assert!(config_problems(&[("collections/prefs.json", &good)]).is_empty());
+    }
+
+    /// Spec p2/08 P14: core's types pass (each failure would be one line).
+    #[test]
+    fn published_meta_schema_accepts_every_type() {
+        assert_eq!(config_problems(&[]), Vec::<String>::new());
+    }
+
+    /// Spec p2/08 P15.
+    #[test]
+    fn all_required_type_cycle_is_refused() {
+        let eggs = r#"{"name": "eggs", "displayName": "Eggs", "table": "egg",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "hen", "type": "STRING", "required": true, "reference": {"collection": "hens"}}]}"#;
+        let hens = r#"{"name": "hens", "displayName": "Hens", "table": "hen",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "egg", "type": "LOOKUP", "required": true, "reference": {"collection": "eggs"}}]}"#;
+        assert_eq!(
+            config_problems(&[("collections/eggs.json", eggs), ("collections/hens.json", hens)]),
+            [
+                "collections eggs → hens → eggs: every reference of this cycle is required, so no tenant could create \
+              the first item"
+            ]
+        );
+        let optional = hens.replace(
+            r#""required": true, "reference": {"collection": "eggs"}"#,
+            r#""reference": {"collection": "eggs"}"#,
+        );
+        assert!(config_problems(&[("collections/eggs.json", eggs), ("collections/hens.json", &optional)]).is_empty());
+    }
+
+    /// Spec p2/08 P11 (`within`).
+    #[test]
+    fn within_self_needs_a_two_part_key_led_by_this_type() {
+        let boards = r#"{"name": "boards", "displayName": "Boards", "table": "board",
+            "fields": [{"name": "name", "type": "STRING"},
+                       {"name": "lead", "type": "STRING", "reference": {"collection": "cards", "within": "self"}},
+                       {"name": "other", "type": "STRING", "reference": {"collection": "profiles", "within": "self"}}]}"#;
+        let cards = r#"{"name": "cards", "displayName": "Cards", "table": "card", "naturalKey": ["boardId", "name"],
+            "fields": [{"name": "boardId", "type": "MASTER_DETAIL", "reference": {"collection": "boards"}}, {"name": "name", "type": "STRING"}]}"#;
+        assert_eq!(
+            config_problems(&[("collections/boards.json", boards), ("collections/cards.json", cards)]),
+            [
+                "collection boards: field other: within self needs profiles's natural key to be two parts, the first a \
+              reference to boards"
+            ]
+        );
+    }
 
     /// Check 7 on the core package: the build test (C10).
     #[test]

@@ -68,6 +68,16 @@ pub fn natural_key(
     record: &Map<String, Value>,
     target_key: &mut dyn FnMut(&str, &Value) -> Option<String>,
 ) -> Option<String> {
+    parts(collection, record, target_key).map(|parts| parts.join(collection.spec.natural_key_separator()))
+}
+
+/// The parts of [`natural_key`], in key order. A key is compared as a whole and never split
+/// back into parts (spec p2/08 K2): a part may hold the separator.
+pub fn parts(
+    collection: &Collection,
+    record: &Map<String, Value>,
+    target_key: &mut dyn FnMut(&str, &Value) -> Option<String>,
+) -> Option<Vec<String>> {
     let key = collection.natural_key();
     if key.is_empty() {
         return None;
@@ -81,7 +91,7 @@ pub fn natural_key(
             None => scalar(value)?,
         });
     }
-    Some(parts.join(collection.spec.natural_key_separator()))
+    Some(parts)
 }
 
 fn scalar(value: &Value) -> Option<String> {
@@ -208,5 +218,32 @@ mod tests {
             Some("acme")
         );
         assert_eq!(key("profiles", json!({}), &mut collection_name), None, "a missing part");
+    }
+
+    /// Spec p2/08 K2: parts may hold the separator; keys are computed from rows and compared
+    /// whole, so two items whose parts differ can only collide as strings (K1 refuses that).
+    #[test]
+    fn keys_are_compared_never_parsed() {
+        let registry = registry_with(&[("collections/picklist-values.json", VALUES)], Vec::new());
+        let values = registry.get("picklist-values").unwrap();
+        let mut none = |_: &str, _: &Value| None;
+        let a = json!({"source": "a:b", "value": "c"});
+        let b = json!({"source": "a", "value": "b:c"});
+        let key_a = natural_key(values, a.as_object().unwrap(), &mut none).unwrap();
+        let key_b = natural_key(values, b.as_object().unwrap(), &mut none).unwrap();
+        assert_eq!(key_a, "a:b:c");
+        assert_eq!(key_a, key_b, "the composition collides; the parts do not");
+        assert_ne!(
+            parts(values, a.as_object().unwrap(), &mut none),
+            parts(values, b.as_object().unwrap(), &mut none)
+        );
+        let fields = registry.get("fields").unwrap();
+        let mut name = |_: &str, _: &Value| Some("orders.v2".to_owned());
+        let field = json!({"collectionId": "c", "name": "total.net"});
+        assert_eq!(
+            natural_key(fields, field.as_object().unwrap(), &mut name).as_deref(),
+            Some("orders.v2.total.net"),
+            "a `.` inside a part is kept as is"
+        );
     }
 }

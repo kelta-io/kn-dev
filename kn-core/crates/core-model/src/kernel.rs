@@ -48,6 +48,9 @@ trait Build: Sized {
     fn references(self, collection: &str, relationship: &str) -> Self;
     fn unique(self) -> Self;
     fn system_maintained(self) -> Self;
+    fn by_key(self, collection: &str) -> Self;
+    fn derived(self) -> Self;
+    fn schema(self, id: &str) -> Self;
 }
 
 impl Build for FieldSpec {
@@ -77,8 +80,8 @@ impl Build for FieldSpec {
     }
     fn references(mut self, collection: &str, relationship: &str) -> Self {
         self.reference = Some(ReferenceSpec {
-            collection: collection.to_owned(),
             relationship_name: Some(relationship.to_owned()),
+            ..ReferenceSpec::to_collection(collection)
         });
         self
     }
@@ -88,6 +91,18 @@ impl Build for FieldSpec {
     }
     fn system_maintained(mut self) -> Self {
         self.system_maintained = true;
+        self
+    }
+    fn by_key(mut self, collection: &str) -> Self {
+        self.reference = Some(ReferenceSpec::to_collection(collection));
+        self
+    }
+    fn derived(mut self) -> Self {
+        self.derived = true;
+        self
+    }
+    fn schema(mut self, id: &str) -> Self {
+        self.schema = Some(id.to_owned());
         self
     }
 }
@@ -112,6 +127,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         owner: None,
         read_permission: None,
         write_permission: None,
+        personal_field: None,
         fields,
     }
 }
@@ -334,9 +350,12 @@ fn collections_collection() -> CollectionSpec {
                     .default_value(json!(false))
                     .describe("Whether request-origin geo is stamped onto records."),
                 // Spec p2/05 → Unique constraints contract.
-                field("uniqueConstraints", "JSON").default_value(json!([])).describe(
-                    "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
-                ),
+                field("uniqueConstraints", "JSON")
+                    .default_value(json!([]))
+                    .schema(crate::protocol::UNIQUE_CONSTRAINTS_SCHEMA_ID)
+                    .describe(
+                        "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
+                    ),
                 field("ownerField", "STRING").max(100).describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",
@@ -382,13 +401,15 @@ fn fields() -> CollectionSpec {
                     .describe("API name of the field, as it appears in JSON:API attributes."),
                 field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
                 // JSON:API forbids an attribute named `type` (spec p2/40 R6): the field is
-                // `fieldType`, on the column `type` it always had.
+                // `fieldType`, on the column `type` it always had. Spec p2/08: a reference to
+                // the catalog entry by its key.
                 FieldSpec {
                     column: Some("type".into()),
                     ..field("fieldType", "STRING")
                 }
                 .required()
                 .max(50)
+                .by_key(FIELD_TYPES)
                 .describe("Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA."),
                 field("required", "BOOLEAN")
                     .default_value(json!(false))
@@ -396,12 +417,15 @@ fn fields() -> CollectionSpec {
                 field("uniqueConstraint", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether values must be unique across the collection."),
+                // Spec p2/08: derived (p1/07 C17), as the three below.
                 field("indexed", "BOOLEAN")
                     .default_value(json!(false))
+                    .derived()
                     .describe("Whether a database index is maintained on the column."),
                 field("defaultValue", "JSON").describe("Value applied when none is supplied."),
                 field("referenceTarget", "STRING")
                     .max(100)
+                    .derived()
                     .describe("Name of the collection a relationship field points at."),
                 field("fieldOrder", "INTEGER").describe("Ordinal position of the field within the collection."),
                 field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
@@ -416,12 +440,14 @@ fn fields() -> CollectionSpec {
                     .describe("Database sequence backing an auto-number field."),
                 field("relationshipType", "STRING")
                     .max(20)
+                    .derived()
                     .describe("LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade)."),
                 field("relationshipName", "STRING")
                     .max(100)
                     .describe("Human-readable name of the relationship."),
                 field("cascadeDelete", "BOOLEAN")
                     .default_value(json!(false))
+                    .derived()
                     .describe("Whether deleting the parent deletes referencing records."),
                 field("referenceCollectionId", "LOOKUP")
                     .references(COLLECTIONS, "Reference Collection")

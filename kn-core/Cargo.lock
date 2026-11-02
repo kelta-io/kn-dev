@@ -669,6 +669,7 @@ dependencies = [
  "core-model",
  "core-outbox",
  "core-storage",
+ "fancy-regex",
  "futures",
  "insta",
  "jiff",

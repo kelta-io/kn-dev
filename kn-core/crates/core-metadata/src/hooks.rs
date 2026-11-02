@@ -19,6 +19,8 @@
 //!   `409 CONFIRMATION_REQUIRED` unless the request is `confirmed` (`?confirmDestructive=true`); once every
 //!   guard passed, its `prepare` deletes the rows that depend on the record (spec p1/07 C12).
 //! - **delete effect** (after a delete, same transaction).
+//! - **ownership** (no stage; spec p2/08 → Tree membership): whether the platform owns a row,
+//!   so its provenance is `platform`. The same predicate as the type's `403`, so the two agree.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -159,6 +161,18 @@ pub trait DeleteEffect: Send + Sync {
     ) -> BoxFuture<'a, Result<(), WriteError>>;
 }
 
+/// The rows an [`OwnershipCheck`] may read: a loaded row of another collection by id.
+pub trait Rows {
+    /// The row `id` of `collection`, if loaded.
+    fn get(&self, collection: &str, id: &str) -> Option<&Record>;
+}
+
+/// Whether the platform owns a row (provenance `platform`, spec p2/08 → Tree membership).
+pub trait OwnershipCheck: Send + Sync {
+    /// Whether `record` (stored form) is the platform's; `rows` reads the rows it depends on.
+    fn platform_owned(&self, record: &Record, rows: &dyn Rows) -> bool;
+}
+
 /// The hooks of one collection, in registration order.
 #[derive(Clone, Default)]
 pub struct CollectionHooks {
@@ -176,6 +190,8 @@ pub struct CollectionHooks {
     pub delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
     /// After a delete.
     pub delete_effects: Vec<(String, Arc<dyn DeleteEffect>)>,
+    /// Ownership checks.
+    pub ownership: Vec<(String, Arc<dyn OwnershipCheck>)>,
 }
 
 /// Every hook, by collection name, and the access hooks bound to every collection.
@@ -220,6 +236,7 @@ impl Hooks {
             add("effect", hooks.effects.iter().map(|(n, _)| n).collect());
             add("delete-guard", hooks.delete_guards.iter().map(|(n, _)| n).collect());
             add("delete-effect", hooks.delete_effects.iter().map(|(n, _)| n).collect());
+            add("ownership", hooks.ownership.iter().map(|(n, _)| n).collect());
         }
         lines
     }
@@ -290,6 +307,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn delete_effect(mut self, collection: &str, name: &str, hook: Arc<dyn DeleteEffect>) -> Self {
         self.entry(collection).delete_effects.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds an ownership check.
+    #[must_use]
+    pub fn ownership(mut self, collection: &str, name: &str, hook: Arc<dyn OwnershipCheck>) -> Self {
+        self.entry(collection).ownership.push((name.to_owned(), hook));
         self
     }
 

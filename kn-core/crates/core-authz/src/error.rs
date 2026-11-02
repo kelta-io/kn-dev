@@ -413,7 +413,7 @@ mod tests {
         let mut meta = Map::new();
         meta.insert("fields".into(), json!(["f"]));
         let conflict = ApiError::from(WriteError::Conflict {
-            code: "COLLECTION_REFERENCED",
+            code: "IN_USE",
             detail: "referenced".into(),
             meta,
         });

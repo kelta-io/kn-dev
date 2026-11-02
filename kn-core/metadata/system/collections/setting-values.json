@@ -34,13 +34,20 @@
       "validation": {
         "maxLength": 128
       },
-      "description": "The setting key: a defined key whose allowedScopes holds scope."
+      "description": "The setting key: a defined key whose allowedScopes holds scope.",
+      "reference": {
+        "resource": "setting-definitions"
+      }
     },
     {
       "name": "value",
       "type": "JSON",
       "required": true,
-      "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON."
+      "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
+      "schemaFrom": {
+        "field": "key",
+        "pointer": "/schema"
+      }
     }
   ]
 }

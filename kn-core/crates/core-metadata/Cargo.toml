@@ -16,6 +16,7 @@ core-events.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true
 core-storage.workspace = true
+fancy-regex.workspace = true
 futures.workspace = true
 jiff.workspace = true
 kn-config.workspace = true

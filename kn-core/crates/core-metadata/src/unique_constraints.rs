@@ -244,26 +244,6 @@ pub async fn apply(
     }
 }
 
-/// The field-delete guard's refusal (`409` `IN_USE`) when an item of collection `collection`
-/// names field `field`.
-pub async fn naming(tx: &mut Tx<'_, '_>, collection: Uuid, field: &str) -> Result<Option<Vec<String>>, WriteError> {
-    let Some(tenant) = tx.tenant() else {
-        return Ok(None);
-    };
-    let query = sqlx::query_scalar::<_, Option<Value>>(
-        "SELECT unique_constraints FROM collection WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(tenant.as_uuid())
-    .bind(collection);
-    let stored: Option<Option<Value>> = on_conn!(tx, |conn| query.fetch_optional(conn).await)?;
-    let mut record = Record::new();
-    record.insert(ATTRIBUTE.into(), stored.flatten().unwrap_or(Value::Null));
-    Ok(items(&record)
-        .unwrap_or_default()
-        .into_iter()
-        .find(|item| item.iter().any(|f| f == field)))
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;

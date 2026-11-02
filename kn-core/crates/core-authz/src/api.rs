@@ -46,9 +46,9 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::caller::{Authenticator, Caller};
-use crate::collections;
 use crate::error::{ApiError, created, document, enveloped};
 use crate::grant::{self, Grants};
+use crate::{collections, config_api};
 
 /// The detail of the platform tenant API's `403`.
 pub const PLATFORM_ADMIN_REQUIRED: &str = "Platform admin required";
@@ -89,8 +89,9 @@ pub struct AuthzState {
     pub(crate) pipeline: Pipeline,
     pub(crate) db: Db,
     tenants: TenantRegistry,
-    settings: Settings,
+    pub(crate) settings: Settings,
     dispatcher: ConfigDispatcher,
+    pub(crate) config_types: crate::config_api::TypesCell,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -148,6 +149,7 @@ impl AuthzState {
             tenants,
             settings,
             dispatcher,
+            config_types: crate::config_api::TypesCell::default(),
         }
     }
 
@@ -208,6 +210,36 @@ where
             "/{slug}/api/collection-definitions/{name}",
             &DEFINITION,
             enveloped(collections::definition),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types",
+            &config_api::NONE,
+            enveloped(config_api::list_types),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}",
+            &config_api::NONE,
+            enveloped(config_api::get_type),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items",
+            &config_api::ITEMS,
+            enveloped(config_api::list_items),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items/{key}/dependants",
+            &config_api::IMPACT,
+            enveloped(config_api::dependants),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items/{key}/dependencies",
+            &config_api::IMPACT,
+            enveloped(config_api::dependencies),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/graph",
+            &config_api::GRAPH,
+            enveloped(config_api::graph),
         )
         .get_api("/{slug}/api/tenants", &TENANT_VIEW_LIST, enveloped(tenant_list))
         .post_api("/{slug}/api/tenants", &NONE, enveloped(tenant_write))

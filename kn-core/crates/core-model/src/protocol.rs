@@ -1,0 +1,97 @@
+//! The kn-protocol schemas kn-core embeds (spec p2/08 → Definition keys added, Publishing): the
+//! schemas a `JSON` field's `schema` may name, and the config type meta-schema. The files under
+//! `schemas/` are copies of kn-protocol's; change kn-protocol first, then copy them
+//! (`scripts/vendor-protocol-schemas.sh`).
+
+use std::sync::LazyLock;
+
+use serde_json::Value;
+
+/// The `$id` base of kn-protocol's schemas.
+pub const PROTOCOL_BASE: &str = "https://schemas.kelta.io/kn-protocol/schemas/";
+
+/// The `$id` base of core's generated config type schemas.
+pub const CONFIG_TYPES_BASE: &str = "https://schemas.kelta.io/kn-protocol/schemas/config/types/";
+
+/// `config-type-schema.v1`: what a generated config type schema may contain.
+pub const META_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json";
+
+/// `unique-constraints.v1`: the value of `collections.uniqueConstraints` (spec p2/05, p2/08).
+pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
+
+/// The embedded files: (path under kn-protocol's `schemas/`, contents).
+const FILES: [(&str, &str); 3] = [
+    (
+        "ui/ui-route-target.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-route-target.v1.schema.json"),
+    ),
+    (
+        "metadata/unique-constraints.v1.schema.json",
+        include_str!("../../../schemas/metadata/unique-constraints.v1.schema.json"),
+    ),
+    (
+        "config/config-type-schema.v1.schema.json",
+        include_str!("../../../schemas/config/config-type-schema.v1.schema.json"),
+    ),
+];
+
+/// One embedded schema.
+#[derive(Clone, Debug)]
+pub struct ProtocolSchema {
+    /// Its `$id`.
+    pub id: String,
+    /// The `$defs` key a self-contained schema embeds it under: its file name without
+    /// `.schema.json` (`ui-route-target.v1`).
+    pub name: String,
+    /// The document.
+    pub document: Value,
+}
+
+static SCHEMAS: LazyLock<Vec<ProtocolSchema>> = LazyLock::new(|| {
+    FILES
+        .iter()
+        .filter_map(|(path, text)| {
+            let document: Value = serde_json::from_str(text).ok()?;
+            let file = path.rsplit('/').next()?;
+            Some(ProtocolSchema {
+                id: format!("{PROTOCOL_BASE}{path}"),
+                name: file.trim_end_matches(".schema.json").to_owned(),
+                document,
+            })
+        })
+        .collect()
+});
+
+/// Every embedded schema.
+pub fn schemas() -> &'static [ProtocolSchema] {
+    &SCHEMAS
+}
+
+/// The embedded schema whose `$id` is `id`.
+pub fn schema(id: &str) -> Option<&'static ProtocolSchema> {
+    SCHEMAS.iter().find(|s| s.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Every file parses, and its `$id` is its kn-protocol path.
+    #[test]
+    fn embedded_schemas_are_named_by_their_path() {
+        assert_eq!(schemas().len(), FILES.len());
+        for schema in schemas() {
+            assert_eq!(
+                schema.document["$id"],
+                Value::String(schema.id.clone()),
+                "{}",
+                schema.name
+            );
+        }
+        assert!(schema(META_SCHEMA_ID).is_some());
+    }
+}

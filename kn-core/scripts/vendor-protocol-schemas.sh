@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Refreshes the kn-protocol schemas kn-core embeds (spec p2/08 → Definition keys added): the schemas
+# a JSON field's `schema` names, the config type meta-schema and the canonical test vectors. They
+# are copies; kn-protocol is the source. Run it from the repo root after a kn-protocol change, then
+# commit the diff with the change that needs it.
+#
+#   scripts/vendor-protocol-schemas.sh [<kn-protocol checkout>] [<ref>]
+#
+# Defaults: ../kn-protocol and origin/main (fetched first). The generated config type schemas
+# (schemas/config/types/) go the other way: kn-core writes them (KN_UPDATE_DOCS=1) and kn-protocol
+# publishes the copies.
+set -euo pipefail
+
+protocol="${1:-../kn-protocol}"
+ref="${2:-origin/main}"
+
+# Every vendored file, as a path below kn-protocol's schemas/.
+files=(
+  ui/ui-route-target.v1.schema.json
+  metadata/unique-constraints.v1.schema.json
+  config/config-type-schema.v1.schema.json
+  config/canonical-vectors.json
+)
+
+if [[ "$ref" == origin/* ]]; then
+  git -C "$protocol" fetch --quiet origin
+fi
+for file in "${files[@]}"; do
+  mkdir -p "schemas/$(dirname "$file")"
+  git -C "$protocol" show "$ref:schemas/$file" > "schemas/$file"
+done
+echo "copied ${#files[@]} files from kn-protocol $(git -C "$protocol" rev-parse --short "$ref")"

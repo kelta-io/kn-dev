@@ -159,5 +159,37 @@ pub fn removal(ownership: Ownership, present: bool, recorded: Option<&str>, curr
     }
 }
 
+// ---- Tree membership (spec p2/08) ------------------------------------------------------------
+
+/// The package of core's config types (kernel and core package).
+pub const CORE_PACKAGE: &str = "core";
+
+/// `provenance` of a row the platform owns.
+pub const PLATFORM: &str = "platform";
+
+/// `provenance` of a row the tenant made.
+pub const TENANT: &str = "tenant";
+
+/// The `provenance` of a `package_resource` row's package key: `core`, `module:<id>`, or a key
+/// that already names its kind (`bundle:<name>`).
+pub fn package_provenance(package_key: &str) -> String {
+    if package_key == CORE_PACKAGE || package_key.contains(':') {
+        package_key.to_owned()
+    } else {
+        format!("module:{package_key}")
+    }
+}
+
+/// `inTree` (spec p2/08 → Tree membership): not personal, and the tenant's, or a package row
+/// the tenant modified. `platform` rows never are.
+pub fn in_tree(provenance: &str, modified: bool, personal: bool) -> bool {
+    !personal && (provenance == TENANT || (provenance != PLATFORM && modified))
+}
+
+/// `modified`: a package row's recorded hash is null or differs from its current one.
+pub fn modified(recorded: Option<&str>, current: &str) -> bool {
+    recorded != Some(current)
+}
+
 #[cfg(test)]
 mod tests;

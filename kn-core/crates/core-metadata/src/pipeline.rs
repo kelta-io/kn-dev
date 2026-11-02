@@ -46,6 +46,9 @@ use crate::messages::render;
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
 
+/// The code of an attribute the collection does not have (spec p2/08 C16).
+pub const UNKNOWN_ATTRIBUTE: &str = "unknownAttribute";
+
 /// What the pipeline needs to know about the request.
 #[derive(Clone, Copy, Debug)]
 pub struct Request<'a> {
@@ -215,6 +218,16 @@ impl Pipeline {
         &self.registry
     }
 
+    /// The system collections, shared.
+    pub fn registry_arc(&self) -> Arc<SystemCollectionRegistry> {
+        self.registry.clone()
+    }
+
+    /// The bound hooks.
+    pub fn hooks(&self) -> &Hooks {
+        &self.hooks
+    }
+
     /// The emitter (its outbox commits the write).
     pub fn emitter(&self) -> &Emitter {
         &self.emitter
@@ -287,8 +300,25 @@ impl Pipeline {
                 )));
             }
         }
-        // Unknown attributes are ignored (R17); identity and audit values are the platform's
-        // (R3, stage 5).
+        // An unknown attribute is refused for an API caller (spec p2/08 C16, which reverses
+        // p1/03 R17); identity and audit values are the platform's, ignored (R3, stage 5).
+        if api {
+            let mut unknown: Vec<FieldError> = body
+                .keys()
+                .filter(|name| name.as_str() != "id" && collection.field(name).is_none())
+                .map(|name| {
+                    FieldError::new(
+                        name,
+                        UNKNOWN_ATTRIBUTE,
+                        render(UNKNOWN_ATTRIBUTE, &[("field", name), ("collection", collection.name())]),
+                    )
+                })
+                .collect();
+            if !unknown.is_empty() {
+                unknown.sort_by(|a, b| a.field.cmp(&b.field));
+                return Err(WriteError::Validation(unknown));
+            }
+        }
         body.retain(|name, _| collection.field(name).is_some_and(|f| !f.audit));
         let normalized = |name: &str, value: &Value| -> Value {
             collection.field(name).map_or_else(
@@ -396,10 +426,18 @@ impl Pipeline {
         }
         let mut after = stored.cloned().unwrap_or_default();
         after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
-        let mut errors = Vec::new();
+        let mut errors: Vec<FieldError> = Vec::new();
         for (_, hook) in validators {
             let context = self.context(collection, request);
-            errors.extend(hook.validate(context, tx, stored, &after).await?);
+            for error in hook.validate(context, tx, stored, &after).await? {
+                // Spec p2/08 G1: a reference error at a pointer another validator reported is
+                // left out, so that validator's code stays.
+                let reported = error.code() == crate::guards::references::REFERENCE
+                    && errors.iter().any(|e| e.pointer() == error.pointer());
+                if !reported {
+                    errors.push(error);
+                }
+            }
         }
         if errors.is_empty() {
             Ok(())

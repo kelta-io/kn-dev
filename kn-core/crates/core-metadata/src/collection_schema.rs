@@ -3,11 +3,13 @@
 //! collection's list starts with its four audit fields (C16). Spec p1/11 adds what the shell's
 //! catalog blocks need in the same call (kn-protocol `collection-schema.v1`): the collection's
 //! `readOnly` and `displayField`, and per field its label, `unique`, `immutable` and the
-//! client-side checks of its `constraints`. Spec p2/05: `unique` includes the field type's own
+//! client-side checks of its `constraints`. Spec p2/08 C12 adds the collection's `kind` and
+//! `tenancy` (a user collection: `data`, `tenant`). Spec p2/05: `unique` includes the field type's own
 //! `unique`; companions are columns, not fields, so the list leaves them out.
 
 use core_model::SystemCollectionRegistry;
 use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_model::spec::{Kind, Tenancy};
 use serde_json::{Map, Value, json};
 
 use crate::error::WriteError;
@@ -63,6 +65,10 @@ pub async fn schema(
     // field its `displayFieldId` names.
     let definition = registry.get(name).filter(|_| system);
     let read_only = definition.is_some_and(|c| c.spec.read_only);
+    // Spec p2/08 C12: a user collection holds tenant data.
+    let kind = definition.map_or(Kind::Data, |c| c.spec.kind).as_str();
+    let tenancy = serde_json::to_value(definition.map_or(Tenancy::Tenant, |c| c.spec.tenancy))
+        .map_err(|e| WriteError::Internal(format!("tenancy: {e}")))?;
     let display_field = match definition {
         Some(c) => c.spec.display_field.clone().map(Value::String),
         None => collection
@@ -162,6 +168,8 @@ pub async fn schema(
         "systemCollection": system,
         "readOnly": read_only,
         "displayField": display_field,
+        "kind": kind,
+        "tenancy": tenancy,
         "fields": out,
     })))
 }

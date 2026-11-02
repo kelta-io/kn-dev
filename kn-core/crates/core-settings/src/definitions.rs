@@ -316,3 +316,35 @@ mod tests {
         assert!(!key_is_valid(&format!("db.{}", "a".repeat(130))));
     }
 }
+
+/// The setting definitions as platform rows for config references (spec p2/08): a
+/// `setting-values.key` names one, and its `/schema` is the value's `x-kn-schema-from` schema.
+/// Read from the live settings registry, so a definition change reaches it with the registry.
+#[derive(Clone)]
+pub struct DefinitionRows {
+    settings: kn_settings::Settings,
+}
+
+impl DefinitionRows {
+    /// The definitions of `settings`.
+    pub fn new(settings: kn_settings::Settings) -> Self {
+        Self { settings }
+    }
+}
+
+impl std::fmt::Debug for DefinitionRows {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DefinitionRows").finish_non_exhaustive()
+    }
+}
+
+impl core_metadata::config::PlatformRows for DefinitionRows {
+    fn row(&self, resource: &str, key: &str) -> Option<serde_json::Value> {
+        if resource != RESOURCE {
+            return None;
+        }
+        let registry = self.settings.registry();
+        let definition = registry.definition(key)?;
+        Some(serde_json::json!({"key": definition.key, "schema": definition.schema}))
+    }
+}

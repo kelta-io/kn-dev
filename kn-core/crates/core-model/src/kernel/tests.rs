@@ -138,6 +138,12 @@ fn kernel_matches_reference() {
                 for name in immutable.iter_mut().filter(|n| **n == json!("type")) {
                     *name = json!("fieldType");
                 }
+                // Spec p2/08: `fieldType` references its `field-types` entry by key.
+                field_mut(&mut expected, "fieldType").insert(
+                    "reference".into(),
+                    json!({"cascadeDelete": false, "relationshipName": null, "relationshipType": null,
+                           "targetCollection": "field-types", "targetField": "id"}),
+                );
             }
             _ => {}
         }

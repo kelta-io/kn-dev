@@ -618,3 +618,35 @@ fn updated_at_strictly_increases() {
         previous = next;
     }
 }
+
+/// Spec p2/08 C16: an API caller's unknown attribute is refused `unknownAttribute` at its
+/// pointer, nothing stored; audit values stay ignored; a platform writer is not screened.
+#[sqlx::test(migrations = false)]
+async fn unknown_attribute_is_refused_for_api_callers(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let refused = f
+        .create(&f.user(), "tools", json!({"name": "a", "colour": "red", "amount": 3}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["amount:unknownAttribute", "colour:unknownAttribute"]);
+    match &refused {
+        WriteError::Validation(errors) => {
+            assert_eq!(errors[0].pointer(), "/data/attributes/amount");
+            assert_eq!(errors[0].message, "Collection 'tools' has no attribute 'amount'");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(count(&f.tdb, "SELECT count(*) FROM tool WHERE name = 'a'").await, 0);
+    let created = f
+        .create(&f.user(), "tools", json!({"name": "a", "createdBy": "someone"}))
+        .await
+        .unwrap();
+    let refused = f
+        .update(&f.user(), "tools", id(&created), json!({"colour": "red"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["colour:unknownAttribute"]);
+    f.create(&Actor::MIGRATE, "tools", json!({"name": "b", "colour": "red"}))
+        .await
+        .unwrap();
+}

@@ -56,7 +56,8 @@
       "name": "target",
       "type": "JSON",
       "required": true,
-      "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1)."
+      "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1).",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json"
     },
     {
       "name": "title",
@@ -93,7 +94,10 @@
       "validation": {
         "maxLength": 100
       },
-      "description": "A ui-setup-categories name: the route is a setup hub entry."
+      "description": "A ui-setup-categories name: the route is a setup hub entry.",
+      "reference": {
+        "collection": "ui-setup-categories"
+      }
     },
     {
       "name": "enabled",

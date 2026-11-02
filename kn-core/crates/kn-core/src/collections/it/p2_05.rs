@@ -2,7 +2,7 @@
 //! tenant field types on a migrated database. The spec names them `core_storage::it::…`,
 //! `core_metadata::it::…` and `core_model::it::…`; they live here with the fixture of slice p1/07.
 
-use core_metadata::field_types::IN_USE;
+use core_metadata::guards::references::IN_USE;
 use kn_db::ddl::names;
 
 use super::*;
@@ -103,12 +103,14 @@ async fn unique_constraints_reconcile(pool: PgPoolOptions, connect: PgConnectOpt
     f.update(COLLECTIONS, stock, keys).await.unwrap();
     assert!(f.indexes("stock").await.contains(&index));
     match f.delete(FIELDS, region, true).await.unwrap_err() {
-        WriteError::Conflict { code, detail, .. } => {
+        // Spec p2/08 G2: `uniqueConstraints` names its fields (`unique-constraints.v1`).
+        WriteError::Conflict { code, detail, meta } => {
             assert_eq!(code, IN_USE);
             assert_eq!(
                 detail,
-                "Field 'region' is part of unique constraint (region, qty); remove it from uniqueConstraints first"
+                "fields 'stock.region' is used by collections 'stock'; change or delete them first"
             );
+            assert_eq!(meta["dependantCount"], 1);
         }
         other => panic!("{other:?}"),
     }
