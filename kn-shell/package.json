@@ -17,10 +17,10 @@
     "lint": "biome ci ."
   },
   "dependencies": {
-    "@kn/blocks": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.1.2&path:/packages/blocks",
-    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.1.2&path:/packages/sdk",
+    "@kn/blocks": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.2.0&path:/packages/blocks",
+    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.2.0&path:/packages/sdk",
     "@kn/shell-api": "workspace:*",
-    "@kn/ui": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.1.2&path:/packages/ui",
+    "@kn/ui": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v0.2.0&path:/packages/ui",
     "@tanstack/react-query": "5.104.5",
     "oauth4webapi": "3.8.8",
     "react": "19.2.9",

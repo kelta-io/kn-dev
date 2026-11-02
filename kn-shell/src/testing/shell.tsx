@@ -117,6 +117,7 @@ export interface ShellOptions {
   readonly categories?: readonly UiSetupCategoryRow[];
   readonly system?: Readonly<Record<string, boolean>>;
   readonly objectPermissions?: MePermissions['objectPermissions'];
+  readonly settings?: Readonly<Record<string, unknown>>;
   readonly issuer?: Partial<IssuerClient>;
   readonly localStorage?: MemoryStorage;
   readonly email?: string | null;
@@ -144,6 +145,7 @@ export function testShell(options: ShellOptions = {}) {
       objectPermissions: options.objectPermissions ?? {},
       fieldPermissions: {},
     },
+    settings: options.settings ?? {},
     routes: createRouteTable(options.rows ?? SEED_ROUTES),
     setupCategories: options.categories ?? SEED_CATEGORIES,
     issuer,
@@ -238,6 +240,7 @@ export function renderWithShell(
             permissions={harness.shell.permissions}
             recordActions={options.recordActions ?? {}}
             fallbacks={FALLBACKS}
+            settings={harness.shell.settings}
           >
             {ui}
           </BlocksProvider>

@@ -18,6 +18,8 @@ export interface ShellValue {
   /** The caller's email for display: `/api/me/identity`, else the ID token's claim. */
   readonly email: string | null;
   readonly permissions: MePermissions;
+  /** Effective `client` settings by key (`GET /api/me/settings`); the blocks read `ui.map.*` (spec p2/05). */
+  readonly settings: Readonly<Record<string, unknown>>;
   readonly routes: RouteTable;
   readonly setupCategories: readonly UiSetupCategoryRow[];
   readonly issuer: IssuerClient;

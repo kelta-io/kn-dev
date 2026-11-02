@@ -23,7 +23,7 @@ export function ShellRoot({
 }: {
   readonly recordActions?: Readonly<Record<string, RecordAction>>;
 }): ReactNode {
-  const { permissions } = useShell();
+  const { permissions, settings } = useShell();
   const navigation = useShellNavigation();
   const announcement = useRouteEffects();
   // The chrome's own data (spec p2/02 S1, C17): slice 33 rebuilds the router on their events.
@@ -35,6 +35,7 @@ export function ShellRoot({
       permissions={permissions}
       recordActions={recordActions}
       fallbacks={FALLBACKS}
+      settings={settings}
     >
       <Outlet />
       <LiveRegion message={announcement} testId="route-announcer" />

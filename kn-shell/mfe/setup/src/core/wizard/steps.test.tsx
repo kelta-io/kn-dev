@@ -17,7 +17,14 @@ const TYPES = [
 const TYPE_MAP: ReadonlyMap<string, FieldTypeEntry> = new Map(
   TYPES.map((t) => [
     t.key,
-    { key: t.key, displayName: t.displayName, renderer: t.renderer, active: t.active !== false },
+    {
+      key: t.key,
+      displayName: t.displayName,
+      renderer: t.renderer,
+      formatter: null,
+      companions: [],
+      active: t.active !== false,
+    },
   ]),
 );
 const FIELD_TYPES = () =>

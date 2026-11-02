@@ -146,6 +146,7 @@ function WithActions({
       permissions={blocks.permissions}
       recordActions={{ ...blocks.recordActions, ...actions }}
       fallbacks={blocks.fallbacks}
+      settings={blocks.settings}
     >
       {children}
     </BlocksProvider>

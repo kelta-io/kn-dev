@@ -79,6 +79,7 @@ export function Workspace({
       identity: loads.identity,
       email: loads.identity.email ?? sessionEmail(peekSession(deps.localStorage, slug)),
       permissions: toSdkPermissions(loads.permissions),
+      settings: loads.settings,
       routes: createRouteTable(loads.routes),
       setupCategories: loads.setupCategories,
       issuer: createIssuerClient(config, slug, {

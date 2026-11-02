@@ -90,6 +90,12 @@ const TEST_REGISTRY: PageRegistry = { ...PAGE_REGISTRY, 'test.page': () => Promi
 
 const NoDialog = () => null;
 
+/** Shows the map style the blocks read from the client settings. */
+function SettingsPage() {
+  const { settings } = useBlocks();
+  return <h1>{String(settings['ui.map.style'])}</h1>;
+}
+
 /** Lists the labels of the record actions in reach. */
 function ActionsPage() {
   const t = useT();
@@ -217,6 +223,15 @@ describe('router/build', () => {
       system: {},
     });
     expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
+  });
+
+  it('the blocks read the client settings the shell loaded (spec p2/05 → Map settings)', async () => {
+    renderShell('/x', {
+      rows: [row({ name: 'x.page', path: '/x', target: { kind: 'component', ref: 'test.settings' } })],
+      registry: { ...PAGE_REGISTRY, 'test.settings': () => Promise.resolve(SettingsPage) },
+      settings: { 'ui.map.style': 'streets' },
+    });
+    expect(await screen.findByRole('heading', { name: 'streets' })).toBeVisible();
   });
 
   it('a path no row matches renders the not-found page', async () => {

@@ -11,7 +11,7 @@ const TYPES: ReadonlyMap<string, FieldTypeEntry> = new Map(
     { key: 'DOUBLE', displayName: 'Number', renderer: 'number', active: true },
     { key: 'LOOKUP', displayName: 'Lookup', renderer: 'reference', active: true },
     { key: 'RETIRED', displayName: 'Retired', renderer: 'text', active: false },
-  ].map((type) => [type.key, type]),
+  ].map((type) => [type.key, { ...type, formatter: null, companions: [] }]),
 );
 
 const COLLECTIONS = () =>
