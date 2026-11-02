@@ -3,7 +3,7 @@
  * C10–C12, D5; the Unique constraints contract).
  *
  * Kelta Next suite; no case is `@contract` (spec §6): the record answers to a duplicate key are
- * ../../../api/tests/extended-field-types.spec.ts's. Status (2026-11-02): not yet run; every case
+ * field-type-records.spec.ts's. Status (2026-11-02): not yet run; every case
  * waits for p2/05 (`forSlice('p2/05')`, ../support/slices.ts). Environment: see ../support/collections.ts; MEMBER_TOKEN for the
  * permission case.
  */

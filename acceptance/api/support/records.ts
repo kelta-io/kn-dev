@@ -2,9 +2,11 @@
  * P1.08 — shared environment and helpers for the record specs in ../tests (spec:
  * kn-dev/specs/p1/08-record-crud.md, reviewed 2026-11-01). Not a test file.
  *
- * Kelta Next only. No case here is `@contract`: these pin the deliberate changes (spec §3) and the
- * details of the error envelope, which may change (agent guide rule 2). The record API's contract
- * cases are ../../../api/tests/records/ and run on both stacks.
+ * Kelta Next only. These pin the record API: CRUD, the list query, optimistic locking, the error
+ * envelope and the deliberate changes from today's Kelta (spec §3). There is no compatibility with
+ * today's Kelta (kn-dev spec ops/acceptance-in-kn-dev.md): the former `@contract` cases of the
+ * record API are ported here as plain Kelta Next cases (../tests/record-crud.spec.ts,
+ * list-query.spec.ts, validation.spec.ts, include.spec.ts).
  *
  * Status (2026-11-01): none has run. Every case needs slices 07 (collections and fields) and 08
  * (records), and skips with "runs when 07 / 08 land" until KN_SLICES lists them
@@ -243,6 +245,101 @@ export function expectEnvelope(result: ApiResult): void {
     const requestId = error.meta?.requestId;
     expect(typeof requestId === 'string' && requestId !== '', `meta.requestId in ${show(result)}`).toBe(true);
   }
+}
+
+/** The media type of a reply's Content-Type, without parameters (`; charset=…`). */
+export function mediaTypeOf(result: ApiResult): string {
+  return (result.headers['content-type'] ?? '').split(';')[0].trim();
+}
+
+/** What one `errors[]` entry must carry (`expectEntry`). */
+export interface EntryExpectation {
+  readonly code: string;
+  readonly title: string;
+  /** Exact text; omitted: any non-empty string. */
+  readonly detail?: string;
+  /** `source.pointer`. With no `pointer`, the entry must have no `source`. */
+  readonly pointer?: string;
+  /** Further `meta` members the entry must have (toMatchObject). */
+  readonly meta?: Record<string, unknown>;
+}
+
+/**
+ * Asserts the status, the JSON:API media type and an `errors` array of exactly `count` entries;
+ * returns the entries.
+ */
+export function expectErrors(result: ApiResult, status: number, count: number): ApiError[] {
+  expect(result.status, show(result)).toBe(status);
+  expect(mediaTypeOf(result), show(result)).toBe('application/vnd.api+json');
+  const errors = errorsOf(result);
+  expect(Array.isArray(result.body.errors), `an errors array in ${show(result)}`).toBe(true);
+  expect(errors.length, show(result)).toBe(count);
+  return errors;
+}
+
+/**
+ * Asserts one `errors[]` entry exactly: `status` is the HTTP status as a string, `code`, `title`,
+ * `detail` (never empty), `source` (only `pointer`, or none), a non-empty `meta.requestId` (spec
+ * R31) and any further `meta`.
+ */
+export function expectEntry(entry: ApiError | undefined, status: number, expected: EntryExpectation): void {
+  const where = `error entry ${JSON.stringify(entry)}`;
+  expect(entry, `an entry with ${expected.code}`).toBeDefined();
+  const error = entry as ApiError;
+  expect(error.status, `${where}: status is the HTTP status as a string`).toBe(String(status));
+  expect(error.code, where).toBe(expected.code);
+  expect(error.title, where).toBe(expected.title);
+  expect(typeof error.detail === 'string' && error.detail !== '', `${where}: detail is never empty`).toBe(true);
+  if (expected.detail !== undefined) {
+    expect(error.detail, where).toBe(expected.detail);
+  }
+  if (expected.pointer === undefined) {
+    expect(error.source, `${where}: no source`).toBeUndefined();
+  } else {
+    expect(error.source, where).toEqual({ pointer: expected.pointer });
+  }
+  const requestId = error.meta?.requestId;
+  expect(typeof requestId === 'string' && requestId !== '', `${where}: meta.requestId`).toBe(true);
+  if (expected.meta !== undefined) {
+    expect(error.meta, where).toMatchObject(expected.meta);
+  }
+}
+
+/** Asserts a reply with exactly one error entry, checked with `expectEntry`; returns it. */
+export function expectOneError(result: ApiResult, status: number, expected: EntryExpectation): ApiError {
+  const [entry] = expectErrors(result, status, 1);
+  expectEntry(entry, status, expected);
+  return entry;
+}
+
+/** The entries of an error reply by `source.pointer`. */
+export function byPointer(errors: readonly ApiError[]): Map<string | undefined, ApiError> {
+  return new Map(errors.map((error) => [error.source?.pointer, error]));
+}
+
+/** The relationship data of `field` on a resource: `{type, id}`, `null`, or undefined. */
+export function relationshipData(resource: Resource, field: string): unknown {
+  const entry = resource.relationships?.[field];
+  return isRecord(entry) ? entry.data : undefined;
+}
+
+/**
+ * An RFC 3339 instant in microseconds since the epoch, its fraction rounded to six digits; NaN if
+ * it is not one. How many fraction digits Kelta Next prints is not part of its contract (spec
+ * p1/08 C32).
+ */
+function instantMicros(value: unknown): number {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/.exec(String(value));
+  if (match === null) {
+    return Number.NaN;
+  }
+  return Date.parse(`${match[1]}${match[3]}`) * 1000 + Math.round(Number(`0.${match[2] ?? '0'}`) * 1e6);
+}
+
+/** Asserts two served times are the same instant, to the microsecond (spec p1/08 C32). */
+export function expectSameInstant(actual: unknown, expected: unknown, what: string): void {
+  const difference = Math.abs(instantMicros(actual) - instantMicros(expected));
+  expect(difference, `${what}: ${String(actual)} is ${String(expected)}`).toBeLessThanOrEqual(1);
 }
 
 /** The ids of a list answer, in order. */

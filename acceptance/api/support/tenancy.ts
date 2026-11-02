@@ -2,9 +2,8 @@
  * P1.06 — shared environment and helpers for the tenancy specs in ../tests (spec:
  * kn-dev/specs/p1/06-tenants-users-me.md). Not a test file.
  *
- * Kelta Next only. No case here is `@contract` (spec §6): the tenants admin API, the users write
- * rules and the internal API are outside the external contract. `/api/me`'s contract cases live
- * in ../../../api/tests/endpoints/apps-me.spec.ts and run on both stacks.
+ * Kelta Next only. No case here is `@contract`. `/api/me`'s former `@contract` cases are
+ * ../tests/me.spec.ts › /api/me identity and permissions.
  *
  * Status (2026-11-01): none has run. Every case needs slices 06 (tenants, users, /api/me), 08
  * (the generic record API), 09a (callers sign in) and 10 (the edge), and skips with "runs when 06

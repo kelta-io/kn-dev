@@ -1,12 +1,15 @@
 /**
- * P1.08 — the list query rules Kelta Next changes on purpose (spec R12's collation, R14a, C9,
- * C10, C12–C14, C16, C17, C29, C33).
+ * P1.08 — the list query: paging and its clamp, sort, filters with every operator and alias,
+ * sparse fieldsets (spec R8–R18), and the rules Kelta Next changes on purpose (spec R12's
+ * collation, R14a, C9, C10, C12–C14, C16, C17, C29, C33).
  *
- * Kelta Next suite, Kelta Next only. Status: not yet run (runs when 07 / 08 land). The list
- * query's contract cases are ../../../api/tests/records/list-query.spec.ts.
+ * Kelta Next suite, Kelta Next only. Status: not yet run (runs when 07 / 08 land). The cases from
+ * `paging meta and links` to `sparse fieldsets` are the former `@contract` cases of
+ * kn-acceptance's api/tests/records/list-query.spec.ts, ported with Kelta Next's shape only (kn-dev
+ * spec ops/acceptance-in-kn-dev.md §4).
  *
- * Uses the read-only record fixture of the contract list-query spec (../support/records.ts), plus a
- * `texts` collection whose labels hold LIKE wildcards.
+ * Uses the read-only record fixture (../support/records.ts), plus a `texts` collection whose
+ * labels hold LIKE wildcards.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
@@ -20,10 +23,10 @@ import {
   expectError,
   gateOnRecordSlices,
   idsOf,
-  KN_PHASE,
   labelsOf,
   linksOf,
   metaOf,
+  relationshipData,
   resourceOf,
   resourcesOf,
   seedRecordFixture,
@@ -35,8 +38,20 @@ import {
   type Seed,
   type UserCollection,
 } from '../support/records';
+import { sliceBuilt } from '../support/slices';
 
 const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+
+/** The query parameters of a `links` entry (relative or absolute), decoded. */
+function paramsOf(link: unknown): URLSearchParams {
+  expect(typeof link, `link ${String(link)}`).toBe('string');
+  return new URL(String(link), 'http://link.invalid').searchParams;
+}
+
+/** The path of a `links` entry. */
+function pathOf(link: unknown): string {
+  return new URL(String(link), 'http://link.invalid').pathname;
+}
 
 /** Text labels with LIKE wildcards, and look-alikes a wildcard would also match. */
 const TEXTS = ['50% off', '500 off', 'a_b', 'axb', 'back\\slash', 'backslash'] as const;
@@ -96,6 +111,271 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     const reply = await list(request, texts.name, query);
     return idsOf(reply).map((id) => textIds.get(id) ?? id).sort();
   }
+
+  /** The seed labels of GET /api/<accounts>?<query>, asserting 200. */
+  async function labels(request: APIRequestContext, query: string): Promise<string[]> {
+    return labelsOf(await list(request, accounts(), query), seed);
+  }
+
+  // The list query grammar: the former `@contract` cases of kn-acceptance's
+  // api/tests/records/list-query.spec.ts (spec R8–R18), on the read-only fixture, seeded in this
+  // order:
+  //
+  //   label     name        slug      score  active  opened      region
+  //   acme      Acme        acme      10     true    2026-01-15  reg-1
+  //   beta      Beta        beta      null   false   null        null
+  //   gamma     Gamma       gamma     30     true    2026-03-01  reg-2
+  //   acmelabs  acme labs   acmelabs  20     false   2026-02-01  null
+  //
+  // A filter without `sort` answers in creation order (R11), so the expected labels are in seed
+  // order. Not ported: the default order (router-golden.spec.ts › list_default), sort and filter on
+  // an unknown field (`› parameter errors name the parameter` covers both) and `isnull` with 0 and
+  // booleans in any case (`› isnull takes true, false, 1 and 0 only`).
+
+  test('paging meta and links', async ({ request }) => {
+    // R8, R9; Q3: the deprecated `metadata` alias is the same object as `meta`.
+    const page2 = await list(request, accounts(), 'page[number]=2&page[size]=2');
+    expect(labelsOf(page2, seed)).toEqual(['gamma', 'acmelabs']);
+    const meta = metaOf(page2);
+    expect(meta).toMatchObject({ totalCount: 4, currentPage: 2, pageSize: 2, totalPages: 2 });
+    expect(page2.body.metadata).toEqual(meta);
+
+    const links = linksOf(page2);
+    expect(pathOf(links.self)).toMatch(new RegExp(`/api/${accounts()}$`));
+    expect(paramsOf(links.self).get('page[number]')).toBe('2');
+    expect(paramsOf(links.self).get('page[size]')).toBe('2');
+    expect(paramsOf(links.prev).get('page[number]')).toBe('1');
+    expect(links.next).toBeNull();
+
+    const page1 = await list(request, accounts(), 'page[number]=1&page[size]=2&filter[score][isnull]=false');
+    expect(metaOf(page1)).toMatchObject({ totalCount: 3, currentPage: 1, pageSize: 2, totalPages: 2 });
+    const first = linksOf(page1);
+    expect(first.prev).toBeNull();
+    expect(paramsOf(first.next).get('page[number]')).toBe('2');
+    // Links keep the other parameters.
+    expect(paramsOf(first.next).get('filter[score][isnull]')).toBe('false');
+
+    // totalPages rounds up; an empty answer has zero pages.
+    expect(metaOf(await list(request, accounts(), 'page[size]=3')).totalPages).toBe(2);
+    const empty = await list(request, accounts(), 'filter[slug][eq]=nomatch');
+    expect(empty.body.data).toEqual([]);
+    expect(metaOf(empty)).toMatchObject({ totalCount: 0, totalPages: 0 });
+  });
+
+  test('page size is clamped and says so', async ({ request }) => {
+    // R9
+    const defaults = metaOf(await list(request, accounts(), ''));
+    expect(defaults).toMatchObject({ currentPage: 1, pageSize: 20, totalCount: 4 });
+    expect(defaults.pageSizeClamped).toBeUndefined();
+
+    const clamped = metaOf(await list(request, accounts(), 'page[size]=500'));
+    expect(clamped).toMatchObject({ pageSize: 200, requestedPageSize: 500, pageSizeClamped: true });
+
+    const exact = metaOf(await list(request, accounts(), 'page[size]=200'));
+    expect(exact.pageSize).toBe(200);
+    expect(exact.pageSizeClamped).toBeUndefined();
+    expect(exact.requestedPageSize).toBeUndefined();
+  });
+
+  test('page parameters out of range fall back', async ({ request }) => {
+    // R9
+    expect(metaOf(await list(request, accounts(), 'page[number]=0')).currentPage).toBe(1);
+    expect(metaOf(await list(request, accounts(), 'page[number]=-3')).currentPage).toBe(1);
+    expect(metaOf(await list(request, accounts(), 'page[number]=abc')).currentPage).toBe(1);
+    expect(metaOf(await list(request, accounts(), 'page[size]=abc')).pageSize).toBe(20);
+    const smallest = await list(request, accounts(), 'page[size]=0');
+    expect(metaOf(smallest).pageSize).toBe(1);
+    expect(resourcesOf(smallest)).toHaveLength(1);
+  });
+
+  test('page number past the end is empty', async ({ request }) => {
+    // R9 (review 2026-11-01, finding 19): an empty page, not an error.
+    const past = await list(request, accounts(), 'page[number]=9&page[size]=2');
+    expect(past.body.data).toEqual([]);
+    expect(metaOf(past)).toMatchObject({ currentPage: 9, totalCount: 4 });
+    expect(linksOf(past).next).toBeNull();
+  });
+
+  test('sort ascending, descending and on two fields', async ({ request }) => {
+    // R10. Sorts use slug, score and active only, and never sort a null.
+    expect(await labels(request, 'sort=slug')).toEqual(['acme', 'acmelabs', 'beta', 'gamma']);
+    expect(await labels(request, 'sort=-slug')).toEqual(['gamma', 'beta', 'acmelabs', 'acme']);
+    expect(await labels(request, 'sort=score&filter[score][isnull]=false')).toEqual(['acme', 'acmelabs', 'gamma']);
+    expect(await labels(request, 'sort=-score&filter[score][isnull]=false')).toEqual(['gamma', 'acmelabs', 'acme']);
+    expect(await labels(request, 'sort=active,slug')).toEqual(['acmelabs', 'beta', 'acme', 'gamma']);
+    expect(await labels(request, 'sort=-active,-slug')).toEqual(['gamma', 'acme', 'beta', 'acmelabs']);
+    // Sort applies before paging.
+    expect(await labels(request, 'sort=-slug&page[size]=2&page[number]=2')).toEqual(['acmelabs', 'acme']);
+  });
+
+  test('comparison operators', async ({ request }) => {
+    // R13
+    expect(await labels(request, 'filter[score][eq]=30')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[score][gt]=10')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[score][gte]=20')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[score][lt]=20')).toEqual(['acme']);
+    expect(await labels(request, 'filter[score][lte]=20')).toEqual(['acme', 'acmelabs']);
+    expect(await labels(request, 'filter[slug][gt]=beta')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[active][eq]=false')).toEqual(['beta', 'acmelabs']);
+  });
+
+  test('text operators', async ({ request }) => {
+    // R13
+    expect(await labels(request, 'filter[name][contains]=cme')).toEqual(['acme', 'acmelabs']);
+    expect(await labels(request, 'filter[name][contains]=CME')).toEqual([]);
+    expect(await labels(request, 'filter[name][starts]=Ac')).toEqual(['acme']);
+    expect(await labels(request, 'filter[name][starts]=a')).toEqual(['acmelabs']);
+    expect(await labels(request, 'filter[name][ends]=labs')).toEqual(['acmelabs']);
+    expect(await labels(request, 'filter[name][ends]=ma')).toEqual(['gamma']);
+  });
+
+  test('case-insensitive operators', async ({ request }) => {
+    // R13
+    expect(await labels(request, 'filter[name][icontains]=CME')).toEqual(['acme', 'acmelabs']);
+    expect(await labels(request, 'filter[name][istarts]=AC')).toEqual(['acme', 'acmelabs']);
+    expect(await labels(request, 'filter[name][iends]=MA')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[name][ieq]=ACME')).toEqual(['acme']);
+    expect(await labels(request, 'filter[name][eq]=ACME')).toEqual([]);
+  });
+
+  test('long-form aliases', async ({ request }) => {
+    // R13: the filter builder's long forms; operators match in any case.
+    expect(await labels(request, 'filter[slug][equals]=beta')).toEqual(['beta']);
+    expect(await labels(request, 'filter[score][not_equals]=10')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[score][greater_than]=10')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[score][greater_than_or_equal]=20')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[score][less_than]=20')).toEqual(['acme']);
+    expect(await labels(request, 'filter[score][less_than_or_equal]=20')).toEqual(['acme', 'acmelabs']);
+    expect(await labels(request, 'filter[name][starts_with]=Ga')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[name][ends_with]=ta')).toEqual(['beta']);
+    expect(await labels(request, 'filter[slug][any]=acme,gamma')).toEqual(['acme', 'gamma']);
+    expect(await labels(request, 'filter[slug][EQ]=beta')).toEqual(['beta']);
+    expect(await labels(request, 'filter[slug][Equals]=beta')).toEqual(['beta']);
+  });
+
+  test('shorthand eq and ANDed filters', async ({ request }) => {
+    // R13
+    expect(await labels(request, 'filter[slug]=gamma')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[active]=false')).toEqual(['beta', 'acmelabs']);
+    expect(await labels(request, 'filter[active][eq]=true&filter[score][gt]=10')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[name][icontains]=acme&filter[active]=true')).toEqual(['acme']);
+    // A repeated parameter of another operator keeps its last value.
+    expect(await labels(request, 'filter[slug][eq]=acme&filter[slug][eq]=beta')).toEqual(['beta']);
+  });
+
+  test('neq never matches null', async ({ request }) => {
+    // R13: beta's score is null, neither equal nor unequal to 10.
+    expect(await labels(request, 'filter[score][neq]=10')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[opened][neq]=2026-01-15')).toEqual(['gamma', 'acmelabs']);
+  });
+
+  test('isnull true and false', async ({ request }) => {
+    // R13, C13
+    expect(await labels(request, 'filter[score][isnull]=true')).toEqual(['beta']);
+    expect(await labels(request, 'filter[score][isnull]=false')).toEqual(['acme', 'gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[region][isnull]=true')).toEqual(['beta', 'acmelabs']);
+    expect(await labels(request, 'filter[opened][isnull]=false')).toEqual(['acme', 'gamma', 'acmelabs']);
+  });
+
+  test('in takes commas and repeats', async ({ request }) => {
+    // R13
+    expect(await labels(request, 'filter[slug][in]=acme,gamma')).toEqual(['acme', 'gamma']);
+    expect(await labels(request, 'filter[slug][in]=acme&filter[slug][in]=beta')).toEqual(['acme', 'beta']);
+    // Trimmed, blanks dropped, duplicates removed.
+    expect(await labels(request, 'filter[slug][in]=%20acme%20,,acme')).toEqual(['acme']);
+    expect(await labels(request, 'filter[score][in]=10,30')).toEqual(['acme', 'gamma']);
+    // eq takes commas literally.
+    expect(await labels(request, 'filter[slug][eq]=acme,gamma')).toEqual([]);
+    // Nothing usable in the list is an error.
+    expectError(await call(request, tenantA, 'GET', `/api/${accounts()}?filter[slug][in]=,`), 400, 'INVALID_QUERY');
+  });
+
+  test('in over the cap is 400', async ({ request }) => {
+    // At the default cap (spec C18: query.filter.in-max-values = 200).
+    const values = (n: number) => Array.from({ length: n }, (_, i) => `v${i}`).join(',');
+    const at = await list(request, accounts(), `filter[slug][in]=acme,${values(199)}`);
+    expect(labelsOf(at, seed)).toEqual(['acme']);
+    expectError(await call(request, tenantA, 'GET', `/api/${accounts()}?filter[slug][in]=${values(201)}`), 400, 'INVALID_QUERY');
+  });
+
+  test('unknown operator is 400', async ({ request }) => {
+    // R14
+    expectError(await call(request, tenantA, 'GET', `/api/${accounts()}?filter[slug][like]=a`), 400, 'INVALID_QUERY');
+    expectError(await call(request, tenantA, 'GET', `/api/${accounts()}?filter[slug][eq][x]=a`), 400, 'INVALID_QUERY');
+  });
+
+  test('filter by id and audit fields', async ({ request }) => {
+    // R17
+    expect(await labels(request, `filter[id][eq]=${seed.gamma.id}`)).toEqual(['gamma']);
+    expect(await labels(request, `filter[id][in]=${seed.acme.id},${seed.beta.id}`)).toEqual(['acme', 'beta']);
+
+    const creator = String(seed.acme.attributes.createdBy);
+    expect(await labels(request, `filter[createdBy][eq]=${creator}`)).toEqual(['acme', 'beta', 'gamma', 'acmelabs']);
+
+    const createdAt = encodeURIComponent(String(seed.acme.attributes.createdAt));
+    expect(await labels(request, `filter[createdAt][gt]=${createdAt}`)).toEqual(['beta', 'gamma', 'acmelabs']);
+    expect(await labels(request, 'sort=-createdAt')).toEqual(['acmelabs', 'gamma', 'beta', 'acme']);
+  });
+
+  test('date filters', async ({ request }) => {
+    // R17
+    expect(await labels(request, 'filter[opened][eq]=2026-03-01')).toEqual(['gamma']);
+    expect(await labels(request, 'filter[opened][gte]=2026-02-01')).toEqual(['gamma', 'acmelabs']);
+    expect(await labels(request, 'filter[opened][lt]=2026-02-01')).toEqual(['acme']);
+    expect(await labels(request, 'sort=opened&filter[opened][isnull]=false')).toEqual(['acme', 'acmelabs', 'gamma']);
+  });
+
+  test('date-only value on a date-time filter', async ({ request }) => {
+    // R17 (review 2026-11-01, finding 1): a date-time filter takes an instant, a local date-time
+    // with or without seconds (UTC) or a date (start of that day, UTC), trimmed. The fixture was
+    // created after 2026-01-01.
+    const all = ['acme', 'beta', 'gamma', 'acmelabs'];
+    expect(await labels(request, 'filter[createdAt][gte]=2026-01-01')).toEqual(all);
+    expect(await labels(request, 'filter[createdAt][lt]=2000-01-01')).toEqual([]);
+    expect(await labels(request, 'filter[createdAt][gte]=2026-01-01T00:00')).toEqual(all);
+    expect(await labels(request, 'filter[createdAt][gte]=2026-01-01T00:00:00')).toEqual(all);
+    expect(await labels(request, 'filter[createdAt][gte]=%202026-01-01%20')).toEqual(all);
+    // A date filter takes an instant as its UTC date.
+    expect(await labels(request, 'filter[opened][eq]=2026-03-01T00:00:00Z')).toEqual(['gamma']);
+  });
+
+  test('a non-UUID id or reference value matches nothing', async ({ request }) => {
+    // R17 (review 2026-11-01, finding 5): no 400; `in` drops such values.
+    expect(await labels(request, 'filter[id][eq]=not-a-uuid')).toEqual([]);
+    expect(await labels(request, 'filter[region][eq]=not-a-uuid')).toEqual([]);
+    expect(await labels(request, `filter[id][in]=not-a-uuid,${seed.acme.id}`)).toEqual(['acme']);
+    expect(await labels(request, 'filter[region][in]=not-a-uuid')).toEqual([]);
+    // neq matches every row that has a value.
+    expect(await labels(request, 'filter[region][neq]=not-a-uuid')).toEqual(['acme', 'gamma']);
+  });
+
+  test('sparse fieldsets', async ({ request }) => {
+    // R18: the audit attributes stay; a reference field is kept as a relationship.
+    const rows = resourcesOf(await list(request, accounts(), `fields[${accounts()}]=name`));
+    expect(rows).toHaveLength(4);
+    for (const row of rows) {
+      expect(typeof row.id).toBe('string');
+      expect(row.type).toBe(accounts());
+      expect(row.attributes).toHaveProperty('name');
+      for (const audit of AUDIT) {
+        expect(row.attributes, `audit attribute ${audit}`).toHaveProperty(audit);
+      }
+      for (const left of ['slug', 'score', 'active', 'opened']) {
+        expect(row.attributes, `attribute ${left}`).not.toHaveProperty(left);
+      }
+      expect(row.relationships?.region, 'relationship region').toBeUndefined();
+    }
+
+    // The plain form, and a reference field kept as a relationship.
+    const plain = resourcesOf(await list(request, accounts(), 'fields=slug,region'));
+    const acme = plain.find((row) => row.id === seed.acme.id);
+    expect(acme?.attributes.slug).toBe('acme');
+    expect(acme?.attributes).not.toHaveProperty('name');
+    expect(acme === undefined ? undefined : relationshipData(acme, 'region')).toMatchObject({ id: seed['reg-1'].id });
+
+    // An unknown name is refused.
+    expectError(await call(request, tenantA, 'GET', `/api/${accounts()}?fields[${accounts()}]=nope`), 400, 'INVALID_QUERY');
+  });
 
   test('ties keep a stable order across pages', async ({ request }) => {
     // C9: `id` ascending is the last sort key, so equal `active` values page deterministically.
@@ -182,8 +462,9 @@ test.describe('P1.08 list query (Kelta Next)', () => {
   });
 
   test('include is 400 in Phase 1', async ({ request }) => {
-    // C33 (review 2026-11-01, finding 3): include is served from Phase 2.
-    test.skip(KN_PHASE >= 2, 'include is served from Phase 2 (core.query.includes)');
+    // C33 (review 2026-11-01, finding 3): include is served from slice p2/03 on
+    // (include.spec.ts, which skips exactly when this case runs).
+    test.skip(sliceBuilt('p2/03'), 'include is served from slice p2/03 (core.query.includes)');
     const paths = [`/api/${accounts()}?include=region`, `/api/${accounts()}/${seed.acme.id}?include=region`];
     for (const path of paths) {
       const reply = await call(request, tenantA, 'GET', path);

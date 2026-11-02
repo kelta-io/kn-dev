@@ -4,8 +4,10 @@
  * ETags on writes, the permission gate and fresh definitions (spec Request contract steps 2
  * and 7, R2, R3, R5, R6, R20, R21, R23, R33, R35, R36; C1–C4, C7, C8, C21, C31, C34; Q9, Q20).
  *
- * Kelta Next suite, Kelta Next only. Status: not yet run (runs when 07 / 08 land). The record
- * API's contract cases are ../../../api/tests/records/.
+ * Kelta Next suite, Kelta Next only. Status: not yet run (runs when 07 / 08 land). CRUD, the
+ * list query, validation and include are record-crud.spec.ts, list-query.spec.ts,
+ * validation.spec.ts and include.spec.ts. "a list holds only the tenant's own records" is the
+ * former `@contract` case of kn-acceptance's platform/tests/tenant-isolation.spec.ts.
  *
  * Environment (beyond ../support/records.ts): MEMBER_TOKEN for the permission case, TENANT_B_BASE_URL
  * and TENANT_B_TOKEN for the cross-tenant case.
@@ -25,6 +27,7 @@ import {
   expectEnvelope,
   expectError,
   gateOnRecordSlices,
+  idsOf,
   KN_PHASE,
   memberA,
   MISSING_ID,
@@ -237,6 +240,25 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     const still = await call(request, tenantA, 'GET', path);
     expect(still.status, show(still)).toBe(200);
     expect(resourceOf(still).attributes.title).toBe('A only');
+  });
+
+  test("a list holds only the tenant's own records", async ({ request }) => {
+    // R5, R36: two tenants with a collection of the same name; each list holds only its own
+    // tenant's records. (kn-acceptance platform/tests/tenant-isolation.spec.ts, ported.)
+    test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
+    const b = tenantB as Client;
+    const name = uniqueName('acc_p108r_iso');
+    await made1(request, tenantA, name);
+    await made1(request, b, name);
+    const mine = await createRecord(request, tenantA, name, { title: 'A only' });
+    const theirs = await createRecord(request, b, name, { title: 'B only' });
+
+    const listA = await call(request, tenantA, 'GET', `/api/${name}?page[size]=200`);
+    const listB = await call(request, b, 'GET', `/api/${name}?page[size]=200`);
+    expect(listA.status, show(listA)).toBe(200);
+    expect(listB.status, show(listB)).toBe(200);
+    expect(idsOf(listA)).toEqual([mine.id]);
+    expect(idsOf(listB)).toEqual([theirs.id]);
   });
 
   test('get by display field', async ({ request }) => {

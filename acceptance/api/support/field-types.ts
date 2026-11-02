@@ -3,8 +3,8 @@
  * (spec: kn-dev/specs/p2/05-extended-field-types.md). Not a test file.
  *
  * Kelta Next only. No case here is `@contract` (spec §6): the `field-types` and `collections`
- * admin API may change (agent guide rule 2). The contract half, record CRUD with the new types and
- * a composite key, is ../../../api/tests/extended-field-types.spec.ts and runs on both stacks.
+ * admin API may change (agent guide rule 2). Record CRUD with the new types and a composite key is
+ * ../tests/field-type-records.spec.ts.
  *
  * Status (2026-11-02): none has run. Every case needs slice p2/05: its describe takes
  * `forSlice('p2/05')` (./slices.ts), which tags it `@p2-05` and skips it with "runs when p2/05

@@ -3,9 +3,8 @@
  * kn-dev/specs/p1/07-collections-fields.md, reviewed 2026-11-01). Not a test file.
  *
  * Kelta Next only. No case here is `@contract` (spec §6): the collection and field admin API,
- * the wizard API and the schema endpoint may change (agent guide rule 2). The contract half,
- * record CRUD on a user collection (R14, R16, R17), is
- * ../../../api/tests/user-collection-storage.spec.ts and runs on both stacks.
+ * the wizard API and the schema endpoint may change (agent guide rule 2). R14 through a record is
+ * ../tests/record-crud.spec.ts › each basic type round-trips through a record.
  *
  * Status (2026-11-01): none has run. Every case needs slices 07 (the rules, the DDL engine), 08
  * (the generic CRUD, router and error envelope that serve collections, fields and records; spec
