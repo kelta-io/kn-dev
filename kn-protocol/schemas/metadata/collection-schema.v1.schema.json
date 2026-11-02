@@ -21,8 +21,18 @@
     "fields": {
       "type": "array",
       "items": { "$ref": "#/$defs/field" }
+    },
+    "schema": {
+      "description": "Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. Served on the `collection-definitions` resource (spec p2/40), which replaces this endpoint.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-type-schema.v1.schema.json"
+    },
+    "schemaHash": {
+      "description": "Spec p2/10: SHA-256 (lower-case hex) of `schema`'s canonical compact serialization (schemas/config/README.md → Canonical serialization). It changes exactly when the schema does.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     }
   },
+  "dependentRequired": { "schema": ["schemaHash"], "schemaHash": ["schema"] },
   "$defs": {
     "field": {
       "type": "object",

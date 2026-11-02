@@ -147,6 +147,10 @@ export type CollectionSchema = {
   /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
   displayField: string | null;
   fields: CollectionSchemaField[];
+  /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. Served on the `collection-definitions` resource (spec p2/40), which replaces this endpoint. */
+  schema?: unknown;
+  /** Spec p2/10: SHA-256 (lower-case hex) of `schema`'s canonical compact serialization (schemas/config/README.md → Canonical serialization). It changes exactly when the schema does. */
+  schemaHash?: string;
 };
 
 /**

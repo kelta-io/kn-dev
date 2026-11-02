@@ -23,6 +23,8 @@
 //      schemas/config/types/*.schema.json validate against the meta-schema, compile (the x-kn-
 //      vocabulary is registered with ajv) and are written in canonical pretty form, their file
 //      name matching their $id.
+//  10. collection type schemas (spec p2/10): every config type schema of step 9 is also a
+//      collection type schema, and the collection meta-schema's examples compile alone.
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
@@ -430,6 +432,25 @@ for (const [where, schema, file] of configTypeSchemas) {
     if (!file.endsWith(`/types/${schema.$id?.split('/').pop()}`) || !schema.$id?.split('/').pop()?.startsWith(name)) {
       fail(where, `file name must be the $id's last segment, <x-kn-type>.v<N>.schema.json`)
     }
+  }
+}
+
+// 10. Collection type schemas (spec p2/10): a config type schema is a collection schema too, and
+// the meta-schema's examples compile alone. (Its examples were validated against it in step 2.)
+const collectionMetaId = 'https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-type-schema.v1.schema.json'
+const checkCollectionType = ajv.getSchema(collectionMetaId)
+for (const [where, schema] of configTypeSchemas) {
+  if (!schema) continue
+  if (!checkCollectionType(schema)) fail(where, `not a collection type schema: ${formatErrors(checkCollectionType.errors)}`)
+}
+for (const [i, schema] of (byFile.get(join(root, 'schemas/metadata/collection-type-schema.v1.schema.json'))?.examples ?? []).entries()) {
+  try {
+    const alone = new Ajv2020({ strict: true, strictTypes: false, strictRequired: false })
+    addFormats(alone)
+    alone.addVocabulary(KN_VOCABULARY)
+    alone.compile(schema)
+  } catch (e) {
+    fail(`schemas/metadata/collection-type-schema.v1.schema.json examples[${i}]`, `does not compile: ${e.message}`)
   }
 }
 
