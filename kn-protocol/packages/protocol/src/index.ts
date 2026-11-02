@@ -426,7 +426,7 @@ export type CollectionSchemaField = {
   displayName: string | null;
   type: string;
   required: boolean;
-  /** The field's uniqueConstraint. */
+  /** The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it. */
   unique: boolean;
   /** Set on create only; an update that changes it is refused. */
   immutable: boolean;

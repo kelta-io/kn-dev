@@ -31,7 +31,25 @@
         "description": { "type": ["string", "null"] },
         "active": { "type": "boolean" },
         "displayField": { "type": "string", "description": "The name of one of its fields, or an audit field." },
-        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } }
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "uniqueConstraints": {
+          "type": ["array", "null"],
+          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+          "items": {
+            "type": "object",
+            "required": ["fields"],
+            "additionalProperties": false,
+            "properties": {
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 31,
+                "uniqueItems": true,
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
       }
     },
     "field": {
@@ -85,8 +103,10 @@
             { "name": "title", "type": "STRING", "required": true, "validation": { "maxLength": 200 } },
             { "name": "budget", "type": "number" },
             { "name": "owner", "type": "LOOKUP", "reference": { "collection": "users", "relationshipName": "Owner" } },
-            { "name": "account", "type": "MASTER_DETAIL", "reference": { "collection": "accounts" } }
-          ]
+            { "name": "account", "type": "MASTER_DETAIL", "reference": { "collection": "accounts" } },
+            { "name": "code", "type": "STRING" }
+          ],
+          "uniqueConstraints": [{ "fields": ["account", "code"] }]
         }
       }
     }

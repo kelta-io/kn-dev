@@ -66,13 +66,19 @@ codes:
     detail: "Collection '<name>' is referenced by <collection>.<field>, …; delete or change those fields first"
     since: p1/07
     description: A collection delete while fields of other collections reference it (C13); `?force=true` does not override it. `meta.fields` lists the referencing field ids.
+  - code: IN_USE
+    status: 409
+    title: Conflict
+    detail: "Field type '<key>' is used by <collection>.<field>, …; change or delete those fields first"
+    since: p2/05
+    description: "A delete of a metadata row that other metadata still uses; `?force=true` does not override it, and nothing is deleted (spec p2/05 D8). A tenant field type that fields have, active or not (`meta.fields` lists their ids); a field a collection's `uniqueConstraints` item names (detail `Field '<name>' is part of unique constraint (<a>, <b>); remove it from uniqueConstraints first`). Admin API, outside the external contract. `meta.path`."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
     detail: "Field '<name>' would use column '<column>', which <field '<other>' | the platform> already uses; choose another name"
     source: pointer
     since: p1/07
-    description: A new field's column (the snake case of its name) equals another field's column or a system column (C7). Pointer `/data/attributes/name`, or `/data/attributes/fields/<i>/name` on `_define`.
+    description: A new field's column (the snake case of its name) equals another field's column or a system column (C7). Pointer `/data/attributes/name`, or `/data/attributes/fields/<i>/name` on `_define`. A companion column (`<column>_<suffix>`, spec p2/05 → Companion contract) counts, both ways, and the detail names the field that owns it.
   - code: RESERVED_COLLECTION_NAME
     status: 400
     title: Validation Error
@@ -208,7 +214,7 @@ codes:
     detail: "Unique constraint violation: field '<field>' in collection '<collection>' already has value '<value>'"
     source: pointer
     since: p1/08
-    description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields. The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23)."
+    description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields; a one-field key (a field's `uniqueConstraint`, its entry's `unique`, or a one-field `uniqueConstraints` item) has no `meta.fields` (spec p2/05 R10, D5). The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23)."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict
@@ -291,7 +297,7 @@ constraints:
     description: "A required field (or a setting value) is null or missing: `Field is required` (spec p1/03 R9; spec p1/04 `type` with a null value)."
   - code: type
     since: p1/03
-    description: "A value that is not of the field's type after coercion: `Invalid type, expected <KEY>` (spec p1/03 R9, R12, R13). Also a setting value that fails the schema's `type` (spec p1/04)."
+    description: "A value that is not of the field's type after coercion: `Invalid type, expected <KEY>` (spec p1/03 R9, R12, R13). Also a value that fails its entry's type rules or `schema`, and a companion value (`Invalid type, expected <KEY>.<suffix>`, pointer `/data/attributes/<field>_<suffix>`) (spec p2/05 → Value contract). Also a setting value that fails the schema's `type` (spec p1/04)."
   - code: minValue
     since: p1/03
     description: "A number below the field's minimum: `Value must be >= <n>` (spec p1/03 R9). Also a setting's `minimum` or `exclusiveMinimum` (spec p1/04)."
@@ -315,7 +321,7 @@ constraints:
     description: "A value that is not an option of the field's picklist: `Value '<v>' is not a valid picklist option` (spec p1/03 R9)."
   - code: unique
     since: p1/03
-    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`."
+    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract)."
   - code: immutable
     since: p1/03
     description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7)."
@@ -331,7 +337,7 @@ meta:
     description: The records a confirmed delete would destroy (`CONFIRMATION_REQUIRED`).
   - key: fields
     since: p1/07
-    description: The ids of the fields that reference a collection (`COLLECTION_REFERENCED`); the names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26).
+    description: The ids of the fields that reference a collection (`COLLECTION_REFERENCED`); the names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26); the ids of the fields that have a field type (`IN_USE`, spec p2/05).
   - key: setting
     since: p1/04
     description: The setting key a settings error is about.

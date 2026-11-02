@@ -33,7 +33,7 @@
         "displayName": { "type": ["string", "null"], "description": "The field's label." },
         "type": { "type": "string" },
         "required": { "type": "boolean" },
-        "unique": { "type": "boolean", "description": "The field's uniqueConstraint." },
+        "unique": { "type": "boolean", "description": "The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it." },
         "immutable": { "type": "boolean", "description": "Set on create only; an update that changes it is refused." },
         "isRelationship": { "type": "boolean" },
         "description": { "type": ["string", "null"] },
