@@ -28,7 +28,7 @@ Everything else auto-merges. Adding or bumping a dependency touches a manifest: 
 | `src/account/` | `ChangePassword.tsx` (`shell.change-password`, through the issuer client) |
 | `src/home/` | `recent.ts`: recent records per workspace, `{collection, id}` only, 404/403 entries dropped |
 | `src/setup/` | `shortcuts.ts`: the setup hub's pinned and recent entries, by route name |
-| `src/shell/` | `context.tsx` (`ShellValue`, `useShell`, `hasSystemPermission`), `collections.ts` (the shell's collection lists), `permissions.ts` (boot's permissions in `@kn/sdk`'s shape) |
+| `src/shell/` | `context.tsx` (`ShellValue`, `useShell`, `hasSystemPermission`), `collections.ts` (the shell's collection lists, read by their unique `name` with `@kn/sdk`'s `fetchAllByKey`: each collection once while others are defined or deleted), `permissions.ts` (boot's permissions in `@kn/sdk`'s shape) |
 | `src/theme/` | `mode.ts` (`kelta_theme_mode`, `data-theme` on `<html>`), `apply.ts` (a token map through CSSOM; Phase 2's `ui-themes`) |
 | `src/i18n/` | `messages.ts`: the shell's English messages and `MESSAGES` (ui, blocks, auth, boot, shell); `messages.test.ts` checks every key the code uses has one |
 | `src/testing/` | Test fakes (storage, fetch, ID tokens, navigation) and `shell.tsx` (`renderShell` on the seed routes with a fake API, `renderWithShell`); excluded from coverage |

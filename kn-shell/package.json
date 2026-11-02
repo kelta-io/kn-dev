@@ -1,6 +1,6 @@
 {
   "name": "kn-shell",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Kelta Next shell: the single-page app and its static image (spec p1/11).",

@@ -1,16 +1,10 @@
 // The collection lists the shell's own pages read: the app navigation and home (active,
 // non-system, by display name; spec p1/11 → End-user shell) and the resource browser (every
-// collection, system ones included; R27). All pages, under the client's link rule. The query
-// key sits under the `collections` list keys, so a block that writes a collection refreshes them.
-import {
-  fetchAllPages,
-  filterParam,
-  type JsonApiResource,
-  type QueryPair,
-  recordKeys,
-  sortParam,
-  useApi,
-} from '@kn/sdk';
+// collection, system ones included, by name; R27). Every row once: the list is read by its
+// unique `name` (`fetchAllByKey`), never by `page[number]`, which reads a row twice or skips one
+// when another client defines or deletes a collection between two pages. The query key sits
+// under the `collections` list keys, so a block that writes a collection refreshes them.
+import { fetchAllByKey, filterParam, type JsonApiResource, type QueryPair, recordKeys, useApi } from '@kn/sdk';
 import { type UseQueryResult, useQuery } from '@tanstack/react-query';
 
 export interface CollectionSummary {
@@ -24,10 +18,22 @@ export interface CollectionSummary {
 
 export type CollectionScope = 'app' | 'all';
 
-const QUERIES: Readonly<Record<CollectionScope, readonly QueryPair[]>> = {
-  app: [filterParam('systemCollection', 'eq', false), filterParam('active', 'eq', true), sortParam('displayName')],
-  all: [sortParam('name')],
+const FILTERS: Readonly<Record<CollectionScope, readonly QueryPair[]>> = {
+  app: [filterParam('systemCollection', 'eq', false), filterParam('active', 'eq', true)],
+  all: [],
 };
+
+/** Code-unit order, as the server's byte-wise text sort (collation `C`). */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** `app` lists by display name, then name (unique); `all` keeps the server's order by name. */
+function ordered(scope: CollectionScope, rows: CollectionSummary[]): CollectionSummary[] {
+  return scope === 'app'
+    ? rows.sort((a, b) => compareText(a.displayName, b.displayName) || compareText(a.name, b.name))
+    : rows;
+}
 
 export function toCollectionSummary(resource: JsonApiResource): CollectionSummary | null {
   const a = resource.attributes;
@@ -46,13 +52,15 @@ export function toCollectionSummary(resource: JsonApiResource): CollectionSummar
 
 export function useCollections(scope: CollectionScope): UseQueryResult<CollectionSummary[]> {
   const client = useApi();
-  const query = QUERIES[scope];
   return useQuery({
     queryKey: [...recordKeys.collection(client.slug, 'collections'), 'list', 'all-pages', scope],
     queryFn: async ({ signal }) =>
-      (await fetchAllPages<JsonApiResource>(client, '/api/collections', query, { signal }))
-        .map(toCollectionSummary)
-        .filter((summary): summary is CollectionSummary => summary !== null),
+      ordered(
+        scope,
+        (await fetchAllByKey(client, '/api/collections', 'name', FILTERS[scope], { signal }))
+          .map(toCollectionSummary)
+          .filter((summary): summary is CollectionSummary => summary !== null),
+      ),
     staleTime: 30_000,
   });
 }
