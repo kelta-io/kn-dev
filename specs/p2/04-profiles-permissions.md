@@ -265,11 +265,14 @@ a caller with a profile:
   Clients read a missing field as `VISIBLE` (spec p1/06 R27).
 
 A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the
-grant (spec p1/06 R24, unchanged). The answer is computed per request: the profile's grants are
-read in the caller's `TenantTx` (as the principal is, spec p1/06 C18), and collections, fields and
-the catalog come from the tenant's registries, which change only in `ConfigChanged` handlers (rule
-3). A grant write shows in `/api/me` once its `ConfigChanged` reaches the pod (R11); the profile's
-own rows are read fresh.
+grant (spec p1/06 R24, unchanged). The answer is computed per request, in one read in the
+caller's `TenantTx` (as the principal is, spec p1/06 C18): the profile's grants, the catalog, the
+tenant's data collections and their fields. System collections and their fields come from core's
+registry. (Implementer, 2026-11-02: reading the tenant's rows per request instead of keeping a
+per-tenant registry of them is simpler, always consistent and needs no cache or handler; it is a
+handful of indexed reads. A grant or catalog write shows in `/api/me` on the next call.) Since
+spec p2/40 the answer is the `principal-permissions` resource, also served by
+`GET /api/me?include=permissions`.
 
 ### Events, caches and rule 3
 
@@ -404,6 +407,27 @@ open none of these routes, loads none of this code.
   `User in [Group]` and a group's grants; the schema reserves `Group` (spec p2 → 14).
 - What a write answers to a caller who may `edit` but not `read` a collection (today's flags are
   independent) is 14's call; this slice stores the flags as given.
+
+### Implementation notes (2026-11-02)
+
+Design calls the implementer made where this spec left a choice open:
+
+- **The grant validator and the built-in guard judge API callers only.** A package's records are
+  checked when the package is built: check 10 reads the catalog, and a new check refuses a grant
+  record naming an unknown or `platformOnly` entry, and `dataActions` that are not distinct record
+  actions (kn-core `core_model::registry::check_catalog`). `MANAGE_TENANTS` is a known name for
+  check 10: it is in the catalog, `platformOnly`.
+- **Delete steps run as the platform actor `profile-grants`.** A profile's, collection's or
+  field's grants are deleted through the pipeline before the parent, each with its version and
+  event; a grant already gone is skipped.
+- **A duplicate grant is `400 unique`** from a validator on each grant collection's composite
+  natural key, at the key's last field (`permissionName`, `collectionId`, `fieldId`); a race the
+  validator does not see maps through the constraint name to `409 UNIQUE_VIOLATION`.
+- **The editor's "from <permission>" hint** comes from the held catalog entries' `dataActions`
+  only, on data collections; a system collection's permission lists are not shown as hints.
+- **A failed wizard grant** keeps the wizard on screen with the list of profiles whose grant
+  failed (each a link to its editor) and a link to the new collection, instead of opening the
+  collection: the failures stay visible until the user leaves.
 
 ### Security paths
 

@@ -428,7 +428,8 @@ export async function mePermissions(
 }> {
   const result = await call(request, client, 'GET', '/api/me/permissions');
   expect(result.status, `${client.label}: ${show(result)}`).toBe(200);
-  return result.body as never;
+  // Spec p2/40: the `principal-permissions` resource; its attributes are the three maps.
+  return resourceOf(result).attributes as never;
 }
 
 // ---------------------------------------------------------------------------------------------

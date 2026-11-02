@@ -109,6 +109,18 @@ const SETTING_CANDIDATES: readonly [string, unknown][] = [
   ['query.page-size.default', 50],
 ];
 
+/** POST /api/profiles with a new custom profile; returns its id (spec p2/04). */
+async function createProfile(request: APIRequestContext, name = uniqueName('Acc p204 profile')): Promise<string> {
+  const created = await call(request, 'POST', '/api/profiles', { data: { type: 'profiles', attributes: { name } } });
+  expect(created.status, `create profile ${name}: ${show(created)}`).toBe(201);
+  return resourceOf(created).id;
+}
+
+/** Deletes a profile and, with it, its grants; any status is accepted (cleanup). */
+async function dropProfile(request: APIRequestContext, id: string): Promise<void> {
+  await call(request, 'DELETE', `/api/profiles/${id}`);
+}
+
 export const builders: Readonly<Record<string, Builder>> = {
   collections: {
     async prepare(request) {
@@ -147,6 +159,59 @@ export const builders: Readonly<Record<string, Builder>> = {
         };
       }
       return null;
+    },
+  },
+  profiles: {
+    async prepare(request) {
+      const prefix = uniqueName('Acc p204 profile');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix} ${n++}`, description: 'Acc p204' }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/profiles?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          if (made.status !== 200) return;
+          for (const r of resourcesOf(made)) await dropProfile(request, r.id);
+        },
+      };
+    },
+  },
+  // Spec p2/04's grants: one custom profile (and a collection with a field) per prepare. The
+  // natural key is (profile, target): the same on every call, as for setting-values, since the
+  // cases that create delete it again before the next body. A profile's delete deletes its grants.
+  'profile-system-permissions': {
+    async prepare(request) {
+      const profileId = await createProfile(request);
+      return {
+        body: () => ({ profileId, permissionName: 'API_ACCESS' }),
+        cleanup: () => dropProfile(request, profileId),
+      };
+    },
+  },
+  'profile-object-permissions': {
+    async prepare(request) {
+      const profileId = await createProfile(request);
+      const collectionId = await createCollection(request);
+      return {
+        body: () => ({ profileId, collectionId, canRead: true }),
+        async cleanup() {
+          await dropProfile(request, profileId);
+          await dropCollection(request, collectionId);
+        },
+      };
+    },
+  },
+  'profile-field-permissions': {
+    async prepare(request) {
+      const profileId = await createProfile(request);
+      const collectionId = await createCollection(request);
+      const fieldId = await createField(request, collectionId, { name: fieldName(), type: 'STRING' });
+      return {
+        body: () => ({ profileId, fieldId, visibility: 'HIDDEN' }),
+        async cleanup() {
+          await dropProfile(request, profileId);
+          await dropCollection(request, collectionId);
+        },
+      };
     },
   },
 };
