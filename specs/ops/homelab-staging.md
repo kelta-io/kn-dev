@@ -87,6 +87,7 @@ Verify):
 | V7 not reachable from outside the LAN | a request from a non-LAN address gets `403` from the ingress |
 | V8 a record change reaches a subscribed socket through the ingress (spec p2/02) | with V6's token: open `wss://<app origin>/<slug>/ws/realtime` with the subprotocols `kn.realtime.v1` and `kn.bearer.<token>`, subscribe a collection, create a record, receive `record.changed`; the socket stays open for 90 s (pings cross the ingress) |
 | V9 an API send reaches staging's Mailpit (spec p2/07) | with V6's token: `POST /<slug>/api/notify/email-messages` of a package template to an `example.com` address; the message reaches `SENT` and staging's Mailpit holds the mail; nothing leaves the namespace |
+| V10 members never load setup code (spec p2/09a) | as V6's second-tenant member (a user without a setup permission): open `/<slug>/app/home` with the browser's network log; no request goes under `/ui/setup/`. As an admin, open `/<slug>/setup`: `/ui/setup/ui-manifest.json` answers `no-cache`, the hub renders, and the CSP's `script-src` holds one `'sha256-…'` |
 
 ## 7. Contracts touched
 

@@ -112,10 +112,23 @@ test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {
     expect(response.status()).toBe(200);
     expect(response.headers()['cache-control'] ?? '').toContain('no-store');
 
+    // A JSON:API document (spec p2/40): the `ui-manifests` singleton, its two relationships always
+    // included, `included` in each relationship's order.
+    expect(response.headers()['content-type'] ?? '').toContain('application/vnd.api+json');
     const body = (await response.json()) as unknown;
     expect(isRecord(body)).toBe(true);
-    const manifest = body as Record<string, unknown>;
-    const routes = Array.isArray(manifest.routes) ? manifest.routes.filter(isRecord) : [];
+    const document = body as Record<string, unknown>;
+    const data = isRecord(document.data) ? document.data : {};
+    expect(data.type).toBe('ui-manifests');
+    const relationships = isRecord(data.relationships) ? data.relationships : {};
+    const linkage = (name: string): Record<string, unknown>[] => {
+      const relationship = relationships[name];
+      return isRecord(relationship) && Array.isArray(relationship.data) ? relationship.data.filter(isRecord) : [];
+    };
+    const included = Array.isArray(document.included) ? document.included.filter(isRecord) : [];
+    const ofType = (type: string) => included.filter((resource) => resource.type === type);
+    const routes = ofType('ui-routes').map((resource) => (isRecord(resource.attributes) ? resource.attributes : {}));
+    expect(ofType('ui-routes').map((resource) => resource.id)).toEqual(linkage('routes').map((id) => id.id));
     expect(routes.map((route) => route.name)).toContain('core.app.home');
     for (const route of routes) {
       expect(route.area, String(route.name)).not.toBe('setup');
@@ -123,7 +136,8 @@ test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {
       expect(route.setupCategory ?? null, String(route.name)).toBeNull();
     }
     expect(routes.map((route) => route.name)).not.toContain('core.setup');
-    expect(manifest.setupCategories).toEqual([]);
+    expect(linkage('setupCategories')).toEqual([]);
+    expect(ofType('ui-setup-categories')).toEqual([]);
     await expect(page.getByTestId('user-menu-button')).toBeVisible();
   });
 
