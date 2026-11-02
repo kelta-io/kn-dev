@@ -5,9 +5,9 @@
  * Kelta Next only: the token API is not external contract (spec Q1, C1). The edge's PAT cases are
  * ../../edge/tests/pat.spec.ts.
  *
- * Status (2026-11-02): not yet run. Every case is tagged `@p2-01` and skips until slice p2/01
- * lands (`forSlice('p2/01')`, ../support/slices.ts). Then they are expected to fail until the
- * slice is built.
+ * Status (2026-11-02): every case passed on a local p2/01 stack (../README.md → Personal access
+ * tokens; spec p2/01 §9). Every case is tagged `@p2-01` and skips until the stack has slice p2/01
+ * (`forSlice('p2/01')`, ../support/slices.ts).
  *
  * Each case makes its own users (the tenant A admin creates them; a user that signs in gets a
  * password through 09a's claim link and signs in by direct login, which the gate stacks allow)

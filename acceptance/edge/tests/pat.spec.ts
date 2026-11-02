@@ -8,9 +8,9 @@
  * (C13). Every refusal is `401` `UNAUTHORIZED` with `WWW-Authenticate: Bearer
  * error="invalid_token"` (spec p1/10 C6).
  *
- * Status (2026-11-02): not yet run. Every case is tagged `@p2-01` and skips until slice p2/01
- * lands (`forSlice('p2/01')`, ../support/slices.ts); then they are expected to fail until the
- * slice is built.
+ * Status (2026-11-02): every case passed on a local p2/01 stack (spec p2/01 §9). Every case is
+ * tagged `@p2-01` and skips until the stack has slice p2/01 (`forSlice('p2/01')`,
+ * ../support/slices.ts).
  *
  * The cases mint tokens as the tenant A admin (and tenant B's) through `POST /api/me/tokens` and
  * revoke every one at the end, so the admin stays under `pat.max-live-per-user`. Tokens are never

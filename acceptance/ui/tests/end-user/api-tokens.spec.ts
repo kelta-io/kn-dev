@@ -3,9 +3,9 @@
  * user creates a token, sees it once, lists and revokes it at `/<slug>/account/tokens` (today
  * `/<slug>/app/api-tokens`).
  *
- * Kelta Next only. Status (2026-11-02): not yet run. Every case is tagged `@p2-01` and skips until
- * slice p2/01 lands (`forSlice('p2/01')`, ../../support/slices.ts); then it is expected to fail
- * until the slice is built.
+ * Kelta Next only. Status (2026-11-02): every case passed on a local p2/01 stack (spec p2/01 §9).
+ * Every case is tagged `@p2-01` and skips until the stack has slice p2/01 (`forSlice('p2/01')`,
+ * ../../support/slices.ts).
  *
  * The cases run as the saved admin and revoke every token they make, so the admin stays under
  * `pat.max-live-per-user`. Tokens are never printed. Environment: see ../../support/ui.ts.

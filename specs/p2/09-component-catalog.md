@@ -52,7 +52,7 @@ Gate suites moved: none of Phase 1's. New cases: `acceptance/api/tests/component
    the subpath exports `@kn/ui/descriptors` and `@kn/blocks/descriptors`, with the checks K1–K8
    and a generated reference panel per component in Ladle (→ kn-sdk-web).
 3. **Descriptors for kn-shell's pages and record actions**: the shell's own (`shell.*`,
-   `core.api-tokens`) and the `setup` bundle's (`core.*`), and the merged, committed
+   among them slice 01's `shell.api-tokens`) and the `setup` bundle's (`core.*`), and the merged, committed
    `catalog/components.json`, checked by S1–S4 (→ kn-shell).
 4. **The `components` collection** in core's package, its records installed from that file
    (copied into kn-protocol, vendored by kn-core), and the package checks P1–P3 (→ kn-core).
@@ -153,14 +153,14 @@ component today, `route` and `record-action`; everything else is code only until
 | `@kn/blocks` | `kn.record-list`, `kn.record-detail`, `kn.record-form` | `data` | `route` |
 | `@kn/blocks` | `kn.field-value`, `kn.field-control`, `kn.search-box`, `kn.route-link`, `kn.confirm-dialog`, `kn.record-conflict-dialog` | `data` | — |
 | `@kn/blocks` | `kn.blocks-provider` | `providers` | — |
-| kn-shell (shell) | `shell.app-home`, `shell.access-denied`, `shell.change-password`, `core.api-tokens` | `pages` | `route` |
+| kn-shell (shell) | `shell.app-home`, `shell.access-denied`, `shell.change-password`, `shell.api-tokens` | `pages` | `route` |
 | kn-shell (`setup` bundle) | `core.setup-hub`, `core.collection-wizard`, `core.collection-detail`, `core.resource-browser`, `core.component-detail` | `pages` | `route` |
 | kn-shell (`setup` bundle) | `core.users.sign-in-link`, `core.users.api-tokens` | `actions` | `record-action` |
 
 The key is `kn.` plus the export's name in kebab case (`RecordList` → `kn.record-list`, matching
 spec p1/11's registry keys). Every descriptor starts at `1.0.0`. A later slice's page or action
 (04's `core.profile-editor`, 17's actions, 19, 22, 23, 33, 35, 36, 37) adds its descriptor in its
-own PR: S1 fails the build otherwise. A key built after this table (`core.api-tokens` and
+own PR: S1 fails the build otherwise. A key built after this table (`shell.api-tokens` and
 `core.users.api-tokens` are slice 01's) gets its descriptor in whichever of the two slices lands
 second.
 
