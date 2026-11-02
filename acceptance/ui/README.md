@@ -38,6 +38,7 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/admin/profiles.spec.ts` | Kelta Next suite (spec p2/04; the jobs of `ui/tests/admin/security/profiles.spec.ts` and `profile-detail.spec.ts`, by role and accessible name). Tagged `@p2-04` (`forSlice('p2/04')`): skips until p2/04 is built, and the Phase 1 gate leaves it out by rule | p2/04 R13, R15, R16, C5, C6 |
 | `tests/end-user/api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`, `forSlice('p2/01')`: skips until p2/01 lands) | p2/01 R17, C14 |
 | `tests/admin/user-api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`: skips until p2/01 lands) | p2/01 R18, C14 |
+| `tests/admin/security-audit.spec.ts` | Kelta Next suite (spec p2/11; tagged `@p2-11`, `forSlice('p2/11')`: skips until p2/11 lands) | p2/11 R1, R2, C5 |
 | `tests/shell/routes.spec.ts` | Kelta Next suite | R1–R3, C1, C19 |
 | `tests/shell/users.spec.ts` | inventory row suite (`core.identity-data.users`) | C19 |
 | `tests/shell/setup-hub.spec.ts` | inventory row suite | R26, C7 |
@@ -94,6 +95,7 @@ form, so it is an entry too.
 | `tests/admin/profiles.spec.ts` | `core.authz.profiles`, `core.authz.permission-catalog`, `core.metadata.collection-wizard` |
 | `tests/end-user/api-tokens.spec.ts` | `core.identity-data.pats` |
 | `tests/admin/user-api-tokens.spec.ts` | `core.identity-data.pats` |
+| `tests/admin/security-audit.spec.ts` | `core.audit.security-audit-log`, `core.audit.login-history` |
 | `tests/shell/routes.spec.ts` | `shell.routing` |
 | `tests/shell/users.spec.ts` | `core.identity-data.users` |
 | `tests/shell/setup-hub.spec.ts` | `shell.setup-hub` |
