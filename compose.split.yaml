@@ -1,0 +1,195 @@
+# Kelta Next split stack: one service per binary, as a split install runs them (spec p1/12 → The
+# split topology; the homelab `kelta-next/` app mirrors this shape in Kubernetes).
+#
+#   eval "$(python3 scripts/distribution.py env)"
+#   docker compose -f compose.split.yaml up --wait
+#
+# Every platform image is distribution.yaml's, by digest, from `scripts/distribution.py env`
+# (KN_IMAGE, KN_CORE_IMAGE, KN_IDENTITY_IMAGE, KN_EDGE_IMAGE, KN_SHELL_IMAGE). Nothing here
+# builds: the split stack runs what was released. Postgres and NATS are compose/infra.yaml's, the
+# same as the all-in-one stack's (compose.yaml).
+#
+#   kn-core-migrate      kn-core `migrate`: core's schema, streams, packages and checks
+#   kn-identity-migrate  kn-identity `migrate`: identity's schema and KV buckets
+#   kn-bootstrap         `kn bootstrap` from the all-in-one image (a Job in Kubernetes): the first
+#                        tenant, its admin's platform-admin grant, the admin's first credential
+#   kn-core              2 replicas (spec p1/12 D3): every case runs against more than one
+#                        process holding the registries
+#   kn-identity          the issuer; its internal listener (JWKS) on 8081 for the edge only
+#   kn-edge              the one published port; signs Kn-Assertion for core and identity
+#   kn-shell             the shell's static server, behind the edge
+#
+# Origins (spec p1/12 D2): the app on http://app.localhost:${KN_DEV_HTTP_PORT:-8080}, the issuer
+# base on its own origin, http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}: two origins of
+# one site, as in production. Browsers and curl resolve *.localhost to loopback, and it is a
+# secure context without flags. Clients use
+#
+#   shell   http://app.localhost:8080/<slug>/…
+#   issuer  http://auth.app.localhost:8080/<slug>
+#   API     http://app.localhost:8080/<slug>/api/…
+#
+# scripts/stack-origin.sh with STACK_ORIGIN=http://app.localhost:8080 and
+# ISSUER=http://auth.app.localhost:8080/<slug> lets the shell sign in (spec p1/11 X4).
+#
+# Dev only: the passwords, the encryption key, the internal token, the edge's signing key and its
+# public half, identity's signing key and hash key are compose.yaml's well-known dev values
+# (kn/tests/compose.rs checks they match). Never put real data in this stack. The stack never
+# sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a Q8): compose.split.test.yaml does.
+
+name: kelta-next-split
+
+include: [compose/infra.yaml]
+
+x-database: &database
+  DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+  DATABASE_PASSWORD: kn-dev
+  NATS_URL: nats://nats:4222
+
+# The issuer base on its own origin (spec p1/10 → Matching 1): kn-identity's, the edge's,
+# kn-core's (the reserved slugs), bootstrap's and kn-shell's.
+x-issuer: &issuer
+  KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
+
+# What core and identity need to trust the edge: the token the edge presents on internal calls
+# (spec p1/04 Q6) and the public half of the edge's Kn-Assertion key (spec p1/10 → Assertion).
+# TEST ONLY: the half of compose/kn/edge-assertion-signing-key.test-only.pem.
+x-trust-the-edge: &trust-the-edge
+  KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+  KN_ASSERTION_PUBLIC_KEYS: |
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+    wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+    -----END PUBLIC KEY-----
+
+x-encryption-key: &encryption-key
+  KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+
+# Identity's dev hash key: kn-identity checks client secrets and tokens with it, and
+# `kn identity-client-secret`, in a one-off container of `kn-bootstrap`, hashes with it.
+x-identity-hash-key: &identity-hash-key
+  KN_IDENTITY_HASH_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+
+x-readiness: &readiness
+  # Readiness decides by status alone (spec p1/01, R11): 503 until every startup task finished.
+  test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/actuator/health/readiness]
+  interval: 2s
+  timeout: 3s
+  retries: 60
+
+services:
+  kn-core-migrate:
+    image: ${KN_CORE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      <<: [*database, *issuer]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    restart: "no"
+
+  kn-identity-migrate:
+    image: ${KN_IDENTITY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      <<: *database
+    depends_on:
+      # identity's schema references core's tables and roles.
+      kn-core-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  kn-bootstrap:
+    image: ${KN_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [bootstrap]
+    environment:
+      <<: [*database, *issuer, *identity-hash-key]
+      KN_BOOTSTRAP_TENANT_SLUG: ${KN_DEV_TENANT_SLUG:-dev}
+      KN_BOOTSTRAP_TENANT_NAME: ${KN_DEV_TENANT_NAME:-Dev}
+      KN_BOOTSTRAP_ADMIN_EMAIL: ${KN_DEV_ADMIN_EMAIL:-admin@example.test}
+      # Stored as an argon2id hash, to be changed at the first sign-in; never logged.
+      KELTA_BOOTSTRAP_ADMIN_PASSWORD: ${KN_DEV_ADMIN_PASSWORD:-kn-dev-correct-horse-battery}
+    depends_on:
+      kn-core-migrate:
+        condition: service_completed_successfully
+      kn-identity-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  kn-core:
+    image: ${KN_CORE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    deploy:
+      replicas: 2
+    environment:
+      <<: [*database, *issuer, *trust-the-edge, *encryption-key]
+    depends_on:
+      kn-core-migrate:
+        condition: service_completed_successfully
+      kn-identity-migrate:
+        condition: service_completed_successfully
+      kn-bootstrap:
+        condition: service_completed_successfully
+    healthcheck: *readiness
+    stop_grace_period: 35s
+
+  kn-identity:
+    image: ${KN_IDENTITY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      <<: [*database, *issuer, *trust-the-edge, *encryption-key, *identity-hash-key]
+      # Identity's settings come from core's /internal/settings/layers.
+      KN_CORE_URL: http://kn-core:8080
+      # The internal listener: the JWKS the edge verifies access tokens with.
+      KN_IDENTITY_INTERNAL_PORT: "8081"
+      # Identity's dev signing key (RS256, kid kn-dev), compose.yaml's: anyone can sign a token
+      # with it. Never use it outside this stack.
+      JWK_SET: '{"keys":[{"kty":"RSA","kid":"kn-dev","use":"sig","alg":"RS256","n":"yuOC_hQDDYf8IGs49uDwSb81ZEtC_KlewqB_yQ_1OTQhFOg1642cghHiiQLVYCgRmx_HCeOklXC_xpJVaP4tLi7AjrYD-_VR4MKgkBHxUqDUPg6Mj6r4OVi8gCsTjgat0qDfQyk1pJlw909ZxrqYeJPWMNQr55xCSpGG3yu0BnKz16SaX-zwu2fSlgnlNW6Flxl840qZUku34Iyq31Kohg_fxjCtll1jvfAmFTfmzRj4kmuoYEluXJv1gpLeCaUkioN6x95lszb7Wul1UOYeMLitdF3_SG-cEtXcynqL1SbMYHZSmSZce594MDbr0r-YVlVPPW_ETngD691CPfCViw","e":"AQAB","d":"ETIQL52dlp-AYHUF-nKdGvsAOPRiBI0MUX2N5woZtBP1e9Kkg0bYzXNbmlYppIEw4M9kLLPlBp9sOZW8dG4agTAINPA7TTcBDgYg2qUSqXilFG9iPWj1qdKaA1jjSuXJBLGKyqPq_nzcxLEugDffZVTOUgwhfntRaQWFg1Ouad9XKk_zBYPdAiLJGaf65I0QsRKjPIMXNV79vE8qLU7Gxv6mGulWi9AN4wQsW3bB4nS5vJENVGRLskQnL5AhYCESNw2ibwL9QR4B_AM2yL2G_uxQ0doKKSxBHYXZ_tpV499fSscKyi025ph41IJ70RWg_qEWCsQEWzgAZOkCC5gH_Q","p":"8R4vRb72sj0bYwG806a7BsYtp4qcSvfn5RNaFVMg7418SZhyxOJayZDuqSOKfNJQ1vcW01jUMPtqQZ35inOjVxjpRu0rDWNnIjLufy1mKUYwa5xI7IUJjN1j12IKk9PVd5I6RwF0m-bcg_-4wwWVEH5Y_6quD4tnCuOsgUa2yb8","q":"12lIGiTN2KMiC950Q8rw66X5cDiE1sz1Fx1CI8df1Ja13z_nRo5T9ncdH8TxZuHAIEG4thVHYJyWId-y7oBZCFzM2s3YaT6V7tzwTSIgOC9Z-Q_s4iE9QfCROOz_FhGHYsN6_9pWp36ZRR9Donj8zpP6WBtE0q-N5CKC-mkhbzU","dp":"ec_LCAxaq19Nt64IDFE-SUTTicHwBbvKbqNhLkbJ69vpv3CCAs9sGErdF5v5-edyqbc409sbkAdj_fRmPjj_ex_9sjRdPK1MTC246Y0xAIcSLTtOaBcp5P1v1D8Wouow_PBl-rtUgvKV0yXc3MG0NhnusnMy7m15yDmPS9xCuhc","dq":"FcWuY_YUWDEk3848Mh3w--Bqtc0AoDVXEF8EsFkWdoZFG6t51MfN9LtVVkCxpZRrttbttHmyHTG2evYBP9n5Jb87dWIY3YpV3S63mxQ37XXbwjC54KE7b87A3uAVaEWdSX44kGOhHozNMQ9X5rQT2U1boEwhSKo1zTkvw9-cYYE","qi":"erjeQia9CbuAk-4e-bPe7Pv2jh7TBA6027cYJqkQJknWtac9sBvJOoF2JEk00j_umrTxNyLfi4MFZTjTy9obd1imA6O_fVGyZe9s3L6R0furE2ea07yn8_VMc6EIXjW54VV5GYEDvgCVn4H2ib0bkeItNfyttbuj9Lnpd4xevAk"}]}'
+    depends_on:
+      kn-core:
+        condition: service_healthy
+    healthcheck: *readiness
+    stop_grace_period: 35s
+
+  kn-edge:
+    image: ${KN_EDGE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      NATS_URL: nats://nats:4222
+      <<: *issuer
+      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+      KN_CORE_URL: http://kn-core:8080
+      KN_IDENTITY_URL: http://kn-identity:8080
+      KN_IDENTITY_INTERNAL_URL: http://kn-identity:8081
+      KN_SHELL_URL: http://kn-shell:8080
+      # No TLS and no PROXY header in front of the edge here; the homelab front adds both.
+      KN_EDGE_PUBLIC_SCHEME: http
+      KN_EDGE_PROXY_PROTOCOL: "off"
+      # The edge's Kn-Assertion signing key, as a file. TEST ONLY: compose.yaml's dev key; core
+      # and identity trust its public half (KN_ASSERTION_PUBLIC_KEYS above) and nothing else.
+      KN_EDGE_ASSERTION_SIGNING_KEY_FILE: /run/secrets/kn_edge_assertion_signing_key
+    secrets: [kn_edge_assertion_signing_key]
+    ports:
+      - 127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080
+    depends_on:
+      kn-core:
+        condition: service_healthy
+      kn-identity:
+        condition: service_healthy
+      kn-shell:
+        condition: service_started
+    healthcheck: *readiness
+    stop_grace_period: 35s
+
+  kn-shell:
+    image: ${KN_SHELL_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    environment:
+      <<: *issuer
+    read_only: true
+    tmpfs: [/tmp]
+
+secrets:
+  # TEST ONLY (above).
+  kn_edge_assertion_signing_key:
+    file: ./compose/kn/edge-assertion-signing-key.test-only.pem

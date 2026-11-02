@@ -347,8 +347,11 @@ and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, 
 `wget` for the healthcheck (`docker build --ssh default -t kn kn/` works too, with your own key
 in the agent).
 
-- **Role init script** (`compose/postgres/10-kelta-next.sh`): on an empty data volume the
-  postgres image runs it once as the superuser. It creates the database and role contract of
+- **Infrastructure** (`compose/infra.yaml`): `postgres`, `nats` and their volumes, which
+  `compose.yaml` and the split stack (below) both `include`, so the two topologies run one
+  definition. Its images are `distribution.yaml`'s `infrastructure` (`distribution.py check`).
+- **Role init script** (`compose/postgres/10-kelta-next.sh`, the config `kn-postgres-init` of
+  `compose/infra.yaml`): on an empty data volume the postgres image runs it once as the superuser. It creates the database and role contract of
   spec p1/02 (kn-core `docs/schema.md`): `kn_platform` (NOLOGIN, BYPASSRLS), the app role
   `kn_app` (LOGIN, NOINHERIT, member of `kn_platform`) and the database `kelta_next` owned by
   `kn_platform`, with collation and ctype `C` (spec p1/08 X10: text sorts byte-wise, as in
@@ -443,12 +446,68 @@ p1/10; the test edge of spec p1/09a §6 is retired).
 - **The shell's origin** (spec p1/11 X4): after first access, `ADMIN_PASSWORD=<the admin's new
   password> scripts/stack-origin.sh` (with the stack's `KN_DEV_HTTP_PORT`) adds the stack origin
   to the SPA client and `identity.cors.allowed-origins`, as on the dev stack (above).
-- Only this override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml`, which small
-  installs copy, never does (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge
-  signs with the dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key,
-  that the issuer base is under `/auth` on the one published port, that `kn-shell` is in the
-  default stack behind the edge, and that the test stack's bootstrap writes a claim link with the
-  password variable empty; `kn.yml` runs on changes to either compose file or `compose/kn/`.
+- Only this override and the split one (`compose.split.test.yaml`) set
+  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml` and `compose.split.yaml`, which installs
+  copy, never do (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge signs with the
+  dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key, that the issuer
+  base is under `/auth` on the one published port, that `kn-shell` is in the default stack behind
+  the edge, and that each test stack's bootstrap writes a claim link with the password variable
+  empty; it checks the split and gate stacks too (below). `kn.yml` runs on changes to any compose
+  file or `compose/`.
+
+## Split stack (`compose.split.yaml`)
+
+```bash
+eval "$(python3 scripts/distribution.py env)"
+docker compose -f compose.split.yaml up --wait                            # dev
+docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait # for the suites
+```
+
+One service per binary, the shape a split install runs (spec p1/12 → The split topology; the
+homelab `kelta-next/` app mirrors it in Kubernetes). It builds nothing: every platform image is
+`distribution.yaml`'s, by digest, through the `*_IMAGE` variables (`up` refuses an unset one).
+Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
+
+- **Services**: `kn-core-migrate` (kn-core `migrate`) → `kn-identity-migrate` (kn-identity
+  `migrate`) → `kn-bootstrap` (`kn bootstrap` from the all-in-one image, a Job in Kubernetes) →
+  `kn-core` ×2 (spec p1/12 D3) → `kn-identity` (internal listener 8081: the JWKS for the edge) →
+  `kn-edge` (the one published port, `127.0.0.1:${KN_DEV_HTTP_PORT:-8080}`), plus `kn-shell`.
+- **Origins** (spec p1/12 D2): the app on `http://app.localhost:8080`, the issuer base on its own
+  origin `http://auth.app.localhost:8080` (empty path): two origins of one site, as in
+  production. Browsers and curl resolve `*.localhost` to loopback; Node needs `--add-host` (the
+  gate runner) or `/etc/hosts`. The shell signs in after `scripts/stack-origin.sh` with
+  `STACK_ORIGIN=http://app.localhost:8080` and `ISSUER=http://auth.app.localhost:8080/<slug>`.
+- **Keys and tokens**: `compose.yaml`'s dev values. The edge signs with the test-only PEM (a
+  Compose secret); core and identity get its public half written out as
+  `KN_ASSERTION_PUBLIC_KEYS` (no `kn serve` derives it here). One `KN_INTERNAL_TOKEN` in edge,
+  core and identity; identity's `JWK_SET` and `KN_IDENTITY_HASH_KEY` (also in `kn-bootstrap`, for
+  `kn identity-client-secret`) and `KELTA_ENCRYPTION_KEY` are the dev stack's.
+- **`compose.split.test.yaml`**: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, and
+  first access by claim link on `kn-bootstrap`, as `compose.test.yaml` does. kn-acceptance's
+  scripts take the split service names (`kn-core`, `kn-identity`, `kn-edge`, `kn-core-migrate`,
+  `kn-bootstrap`, `nats`).
+- `kn/tests/compose.rs` checks the public half matches the PEM, the shared token and dev values,
+  the origins, that only the edge is published, and that the stack names only
+  `distribution.yaml`'s image variables.
+
+## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
+
+The gate (spec p1/12) runs each topology as dev stack + test override + gate override:
+`compose.yaml compose.test.yaml compose.gate.yaml` (all-in-one) and `compose.split.yaml
+compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --wait`.
+
+- `compose.gate.yaml` replaces every build of `compose.yaml` with `distribution.yaml`'s image
+  (`KN_IMAGE` for `kn`, `kn-migrate` and `kn-bootstrap`; `KN_SHELL_IMAGE`), drops the build
+  secrets and runs `kn` ×2 (each replica its own edge, core and identity).
+- Both publish **no host port** (`ports: !reset []`): gate stacks and developers' stacks on one
+  Docker daemon never collide. The runner container joins the stack's network and forwards its
+  own `127.0.0.1:8080` to the edge (kn-acceptance `kn/gate/loopback.mjs`).
+- Both hand the role init script and the edge's key over **by content**
+  (`configs`/`secrets` from the variables `KN_GATE_POSTGRES_INIT` and `KN_GATE_EDGE_SIGNING_KEY`):
+  on `kn-runner` the Docker daemon is the node's and cannot see the runner's checkout, so a bind
+  mount or a `file:` source from it would be empty. The dev and split stacks use files.
+- `kn/tests/compose.rs` checks no port, no bind mount, the content-sourced config and secret,
+  the pinned image variables and the replicas.
 
 ## `distribution.yaml`
 
