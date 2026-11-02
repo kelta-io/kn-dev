@@ -275,6 +275,11 @@ fn detail(body: &Value) -> &str {
     body["errors"][0]["detail"].as_str().unwrap_or_default()
 }
 
+/// `GET /{slug}/api/me`: the caller's `principals` resource.
+fn me_resource(tenant: &T) -> String {
+    format!("/{}/api/me", tenant.slug)
+}
+
 fn me(tenant: &T, what: &str) -> String {
     format!("/{}/api/me/{what}", tenant.slug)
 }
@@ -297,7 +302,7 @@ fn forbidden_detail(error: &WriteError) -> &str {
 #[sqlx::test(migrations = false)]
 async fn the_caller_comes_only_from_the_assertion(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let path = me(&h.a, "identity");
+    let path = me_resource(&h.a);
     let forged = h
         .http
         .get(h.running.url(&path))
@@ -362,14 +367,14 @@ async fn core_checks_the_tenant_and_the_user(pool: PgPoolOptions, connect: PgCon
         slug: "no-such-tenant",
         admin: h.b.admin,
     };
-    let (status, body) = h.get(&me(&unknown, "identity"), &unknown, unknown.admin).await;
+    let (status, body) = h.get(&me_resource(&unknown), &unknown, unknown.admin).await;
     assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "TENANT_NOT_FOUND"));
     assert_eq!(detail(&body), "Tenant not found: no-such-tenant");
 
-    let (status, _) = h.get(&me(&h.b, "identity"), &h.b, Uuid::now_v7()).await;
+    let (status, _) = h.get(&me_resource(&h.b), &h.b, Uuid::now_v7()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "unknown user");
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
-    assert_eq!(h.get(&me(&h.b, "identity"), &h.b, member).await.0, StatusCode::OK);
+    assert_eq!(h.get(&me_resource(&h.b), &h.b, member).await.0, StatusCode::OK);
     h.execute(
         "UPDATE platform_user SET status = 'INACTIVE' WHERE tenant_id = $1 AND id = $2",
         h.b.uuid(),
@@ -377,16 +382,16 @@ async fn core_checks_the_tenant_and_the_user(pool: PgPoolOptions, connect: PgCon
     )
     .await;
     assert_eq!(
-        h.get(&me(&h.b, "identity"), &h.b, member).await.0,
+        h.get(&me_resource(&h.b), &h.b, member).await.0,
         StatusCode::UNAUTHORIZED,
         "inactive user"
     );
 
-    let body = json!({"data": {"type": "tenants", "attributes": {"status": "SUSPENDED"}}});
+    let body = json!({"data": {"type": "tenants", "id": h.b.uuid(), "attributes": {"status": "SUSPENDED"}}});
     let path = admin_path(&h.a, &format!("tenants/{}", h.b.uuid()));
     let (status, _) = h.call(Method::PATCH, &path, &h.a, Some(h.a.admin), Some(body)).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, body) = h.get(&me(&h.b, "identity"), &h.b, h.b.admin).await;
+    let (status, body) = h.get(&me_resource(&h.b), &h.b, h.b.admin).await;
     assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "TENANT_NOT_FOUND"));
 }
 
@@ -397,26 +402,59 @@ async fn core_checks_the_tenant_and_the_user(pool: PgPoolOptions, connect: PgCon
 #[sqlx::test(migrations = false)]
 async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let (status, body) = h.get(&me(&h.a, "identity"), &h.a, h.a.admin).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["userId"], json!(h.a.admin));
-    assert_eq!(body["email"], json!("admin@tenant-a.example.com"));
-    assert_eq!(body["profileId"], json!(h.profile(&h.a, "System Administrator").await));
-    assert_eq!(body.as_object().unwrap().len(), 3);
+    let path = format!("/{}/api/me", h.a.slug);
+    let (status, body) = h.get(&path, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    assert_eq!(data["type"], json!("principals"));
+    assert_eq!(data["id"], json!(h.a.admin.to_string()));
+    assert_eq!(data["links"]["self"], json!(path));
+    assert_eq!(data["attributes"]["email"], json!("admin@tenant-a.example.com"));
+    assert_eq!(
+        data["relationships"]["profile"]["data"]["id"],
+        json!(h.profile(&h.a, "System Administrator").await.to_string())
+    );
+    assert!(body.get("included").is_none(), "permissions only on include");
+    let (_, body) = h.get(&format!("{path}?include=permissions"), &h.a, h.a.admin).await;
+    assert_eq!(body["included"][0]["type"], json!("principal-permissions"));
+    assert_eq!(
+        body["included"][0]["attributes"]["systemPermissions"]["MANAGE_TENANTS"],
+        json!(true)
+    );
+    let (status, body) = h.get(&format!("{path}?include=tenant"), &h.a, h.a.admin).await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_QUERY"));
 
     let (_, body) = h.get(&me(&h.a, "permissions"), &h.a, h.a.admin).await;
-    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(true));
-    assert_eq!(body["systemPermissions"]["MANAGE_USERS"], json!(true));
-    assert_eq!(body["objectPermissions"], json!({}));
-    assert_eq!(body["fieldPermissions"], json!({}));
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_TENANTS"],
+        json!(true)
+    );
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_USERS"],
+        json!(true)
+    );
+    assert_eq!(body["data"]["attributes"]["objectPermissions"], json!({}));
+    assert_eq!(body["data"]["attributes"]["fieldPermissions"], json!({}));
     let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, h.b.admin).await;
-    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(false));
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_TENANTS"],
+        json!(false)
+    );
 
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
-    assert_eq!(body["systemPermissions"]["API_ACCESS"], json!(true));
-    assert_eq!(body["systemPermissions"]["MANAGE_USERS"], json!(false));
-    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(false));
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["API_ACCESS"],
+        json!(true)
+    );
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_USERS"],
+        json!(false)
+    );
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_TENANTS"],
+        json!(false)
+    );
     // C18: a profile change shows on the next call.
     let admin_profile = h.profile(&h.b, "System Administrator").await;
     let mut admin = h.tdb.admin().await;
@@ -427,7 +465,10 @@ async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
         .await
         .unwrap();
     let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
-    assert_eq!(body["systemPermissions"]["MANAGE_USERS"], json!(true));
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_USERS"],
+        json!(true)
+    );
 }
 
 /// C10 (finding 15): a profile row naming `MANAGE_TENANTS` never confers the grant.
@@ -443,7 +484,10 @@ async fn profile_rows_never_confer_the_grant(pool: PgPoolOptions, connect: PgCon
     )
     .await;
     let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, h.b.admin).await;
-    assert_eq!(body["systemPermissions"]["MANAGE_TENANTS"], json!(false));
+    assert_eq!(
+        body["data"]["attributes"]["systemPermissions"]["MANAGE_TENANTS"],
+        json!(false)
+    );
     assert_eq!(
         h.get(&admin_path(&h.b, "tenants"), &h.b, h.b.admin).await.0,
         StatusCode::FORBIDDEN
@@ -514,8 +558,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
         .map(|t| t["attributes"]["slug"].as_str().unwrap())
         .collect();
     assert_eq!(slugs, ["tenant-a", "tenant-b"]);
-    assert_eq!(body["meta"]["totalCount"], json!(2));
-    assert_eq!(body["meta"], body["metadata"]);
+    assert_eq!(body["meta"]["page"]["total"], json!(2));
     let (_, body) = call(
         Method::GET,
         "tenants?filter[slug][eq]=tenant-b&page[size]=500".into(),
@@ -523,8 +566,9 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     )
     .await;
     assert_eq!(body["data"].as_array().unwrap().len(), 1);
-    assert_eq!(body["meta"]["pageSize"], json!(200));
-    assert_eq!(body["meta"]["requestedPageSize"], json!(500));
+    assert_eq!(body["meta"]["page"]["size"], json!(200));
+    assert_eq!(body["meta"]["page"]["requestedSize"], json!(500));
+    assert_eq!(body["meta"]["page"]["clamped"], json!(true));
 
     let create = json!({"data": {"type": "tenants", "attributes": {
         "slug": " Tenant-C ", "name": "Tenant C", "adminEmail": "Admin@Tenant-C.example.com",
@@ -541,7 +585,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
         admin: Uuid::parse_str(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
     };
     // C11: the writing pod serves the new tenant at once (local echo).
-    assert_eq!(h.get(&me(&c, "identity"), &c, c.admin).await.0, StatusCode::OK);
+    assert_eq!(h.get(&me_resource(&c), &c, c.admin).await.0, StatusCode::OK);
     let (status, body) = call(Method::POST, "tenants".into(), Some(create)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let reserved = json!({"data": {"type": "tenants", "attributes": {
@@ -558,7 +602,8 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     );
 
     let one = format!("tenants/{}", c.uuid());
-    let patch = |attributes: Value| Some(json!({"data": {"type": "tenants", "attributes": attributes}}));
+    let id = c.uuid();
+    let patch = |attributes: Value| Some(json!({"data": {"type": "tenants", "id": id, "attributes": attributes}}));
     let (status, body) = call(Method::GET, one.clone(), None).await;
     assert_eq!(
         (status, body["data"]["attributes"]["name"].clone()),
@@ -588,7 +633,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
 
     let (status, _) = call(Method::PATCH, one.clone(), patch(json!({"status": "SUSPENDED"}))).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(h.get(&me(&c, "identity"), &c, c.admin).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(h.get(&me_resource(&c), &c, c.admin).await.0, StatusCode::NOT_FOUND);
     let (status, body) = call(Method::PATCH, one.clone(), patch(json!({"status": "PROVISIONING"}))).await;
     assert_eq!(
         (status, code(&body)),
@@ -596,7 +641,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     );
     let (status, _) = call(Method::PATCH, one.clone(), patch(json!({"status": "ACTIVE"}))).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(h.get(&me(&c, "identity"), &c, c.admin).await.0, StatusCode::OK);
+    assert_eq!(h.get(&me_resource(&c), &c, c.admin).await.0, StatusCode::OK);
     let (status, _) = call(Method::PATCH, one.clone(), patch(json!({"status": "DECOMMISSIONED"}))).await;
     assert_eq!(status, StatusCode::OK);
     let (status, body) = call(Method::PATCH, one.clone(), patch(json!({"name": "Again"}))).await;
@@ -607,7 +652,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     let (status, _) = call(Method::DELETE, one, None).await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     let (_, body) = call(Method::GET, "tenants?filter[status][eq]=DECOMMISSIONED".into(), None).await;
-    assert_eq!(body["meta"]["totalCount"], json!(1));
+    assert_eq!(body["meta"]["page"]["total"], json!(1));
 }
 
 // --- The grant (C10, C23, C26; findings 7, 8, 9) ---
@@ -634,7 +679,7 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
 
     let (status, body) = call(Method::DELETE, format!("platform-admins/{first}"), None).await;
     assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
-    let suspend = json!({"data": {"type": "tenants", "attributes": {"status": "SUSPENDED"}}});
+    let suspend = json!({"data": {"type": "tenants", "id": h.a.uuid(), "attributes": {"status": "SUSPENDED"}}});
     let (status, body) = call(Method::PATCH, format!("tenants/{}", h.a.uuid()), Some(suspend)).await;
     assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
 
@@ -936,7 +981,7 @@ async fn platform_actions_write_a_security_log_line(pool: PgPoolOptions, connect
     let (status, body) = call(Method::POST, "tenants".into(), Some(create)).await;
     assert_eq!(status, StatusCode::CREATED);
     let c = body["data"]["id"].as_str().unwrap().to_owned();
-    let suspend = json!({"data": {"type": "tenants", "attributes": {"status": "SUSPENDED"}}});
+    let suspend = json!({"data": {"type": "tenants", "id": c, "attributes": {"status": "SUSPENDED"}}});
     assert_eq!(
         call(Method::PATCH, format!("tenants/{c}"), Some(suspend)).await.0,
         StatusCode::OK
@@ -1103,8 +1148,13 @@ async fn principal_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnec
 
 // --- Collection definitions (spec p1/07 Wizard API and Schema endpoint contracts) ---
 
-fn collections_path(tenant: &T, rest: &str) -> String {
-    format!("/{}/api/collections/{rest}", tenant.slug)
+/// `/{slug}/api/collection-definitions`, or one definition's path (spec p2/40 →
+/// `collection-definitions`).
+fn definitions_path(tenant: &T, name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("/{}/api/collection-definitions/{name}", tenant.slug),
+        None => format!("/{}/api/collection-definitions", tenant.slug),
+    }
 }
 
 fn definition(name: &str, fields: Value) -> Value {
@@ -1121,9 +1171,11 @@ fn names(resources: &Value) -> Vec<String> {
         .collect()
 }
 
-/// C20 through the router: `201` with `Location`, the `collections` resource and its `fields`
-/// in field order (audit fields first), `displayFieldId` as a relationship; the table exists
-/// at once; the schema read serves the new collection; R23's `404`.
+/// C20 through the router; spec p2/40 → `collection-definitions`: `201` with `Location` equal to
+/// `links.self`, the `collection-definitions` resource linking the `collections` record and its
+/// `fields` in field order (audit fields first), both included; `displayFieldId` as a
+/// relationship; the table exists at once; the definition read serves the new collection; R23's
+/// `404`.
 #[sqlx::test(migrations = false)]
 async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -1134,7 +1186,7 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
     let response = h
         .send(
             Method::POST,
-            &collections_path(&h.b, "_define"),
+            &definitions_path(&h.b, None),
             &h.b,
             Some(h.b.admin),
             Some(definition("projects", fields)),
@@ -1147,31 +1199,44 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
     let (status, body) = read(response).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let data = &body["data"];
-    let id = data["id"].as_str().unwrap();
-    assert_eq!(location.as_deref(), Some(collections_path(&h.b, id).as_str()));
-    assert_eq!(data["type"], json!("collections"));
-    assert_eq!(data["attributes"]["name"], json!("projects"));
-    assert_eq!(data["attributes"]["currentVersion"], json!(1));
-    let included = &body["included"];
-    let field_names = names(included);
+    let link = definitions_path(&h.b, Some("projects"));
+    assert_eq!(data["type"], json!("collection-definitions"));
+    assert_eq!(data["id"], json!("projects"));
+    assert_eq!(data["links"]["self"], json!(link));
+    assert_eq!(location.as_deref(), Some(link.as_str()));
+    let id = data["relationships"]["collection"]["data"]["id"].as_str().unwrap();
+    let included = body["included"].as_array().unwrap();
+    let collection = included
+        .iter()
+        .find(|r| r["type"] == json!("collections"))
+        .expect("the collection is included");
+    assert_eq!(collection["id"], json!(id));
+    assert_eq!(collection["attributes"]["name"], json!("projects"));
+    assert_eq!(collection["attributes"]["currentVersion"], json!(1));
+    let fields: Vec<&Value> = included.iter().filter(|r| r["type"] == json!("fields")).collect();
+    let linked: Vec<&Value> = data["relationships"]["fieldRecords"]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["id"])
+        .collect();
+    assert_eq!(
+        linked,
+        fields.iter().map(|f| &f["id"]).collect::<Vec<_>>(),
+        "in field order"
+    );
+    let field_names = names(&Value::Array(fields.iter().map(|f| (*f).clone()).collect()));
     assert_eq!(field_names.len(), 6, "{field_names:?}");
     assert_eq!(field_names[4..], ["title".to_owned(), "budget".to_owned()]);
     assert!(
-        included
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|f| f["type"] == json!("fields"))
-    );
-    assert!(
-        included.as_array().unwrap()[..4]
+        fields[..4]
             .iter()
             .all(|f| f["attributes"]["systemMaintained"] == json!(true)),
         "audit fields first"
     );
-    let budget = &included[5];
+    let budget = fields[5];
     assert_eq!(
-        budget["attributes"]["type"],
+        budget["attributes"]["fieldType"],
         json!("DOUBLE"),
         "aliases are stored canonical"
     );
@@ -1180,8 +1245,8 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
         json!({"type": "collections", "id": id})
     );
     assert_eq!(
-        data["relationships"]["displayFieldId"]["data"],
-        json!({"type": "fields", "id": included[4]["id"]})
+        collection["relationships"]["displayFieldId"]["data"],
+        json!({"type": "fields", "id": fields[4]["id"]})
     );
     let mut admin = h.tdb.admin().await;
     let columns: i64 = sqlx::query_scalar(
@@ -1193,10 +1258,10 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
     .unwrap();
     assert_eq!(columns, 2, "the table commits with the definition");
 
-    let (status, body) = h.get(&collections_path(&h.b, "projects/schema"), &h.b, h.b.admin).await;
+    let (status, body) = h.get(&definitions_path(&h.b, Some("projects")), &h.b, h.b.admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["name"], json!("projects"));
-    let schema_fields: Vec<&str> = body["fields"]
+    assert_eq!(body["data"]["attributes"]["name"], json!("projects"));
+    let schema_fields: Vec<&str> = body["data"]["attributes"]["fields"]
         .as_array()
         .unwrap()
         .iter()
@@ -1206,7 +1271,7 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
         schema_fields,
         field_names.iter().map(String::as_str).collect::<Vec<_>>()
     );
-    let (status, body) = h.get(&collections_path(&h.a, "projects/schema"), &h.a, h.a.admin).await;
+    let (status, body) = h.get(&definitions_path(&h.a, Some("projects")), &h.a, h.a.admin).await;
     assert_eq!(
         (status, code(&body)),
         (StatusCode::NOT_FOUND, "COLLECTION_NOT_FOUND"),
@@ -1221,7 +1286,7 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
 #[sqlx::test(migrations = false)]
 async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let path = collections_path(&h.b, "_define");
+    let path = definitions_path(&h.b, None);
     let (status, _) = h
         .call(
             Method::POST,
@@ -1276,6 +1341,7 @@ async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect:
             h.running.assertion(h.b.uuid(), Some(h.b.admin), "POST", &path),
         )
         .header(kn_service::REQUEST_ID_HEADER, "define-req-1")
+        .header("content-type", "application/vnd.api+json")
         .body("{not json")
         .send()
         .await
@@ -1287,7 +1353,7 @@ async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect:
     // Spec p1/08 C4, R31 (slice 07's leftover): the request id and the path in `meta`.
     assert_eq!(
         body["errors"][0]["meta"],
-        json!({"requestId": "define-req-1", "path": "/api/collections/_define"})
+        json!({"requestId": "define-req-1", "path": "/api/collection-definitions"})
     );
 }
 
@@ -1298,7 +1364,7 @@ async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect:
 #[sqlx::test(migrations = false)]
 async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let path = collections_path(&h.b, "_define");
+    let path = definitions_path(&h.b, None);
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let bad = json!({"nope": true});
     let (status, body) = h.call(Method::POST, &path, &h.b, Some(member), Some(bad.clone())).await;
@@ -1311,20 +1377,14 @@ async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, conn
     let (status, _) = h.call(Method::POST, &path, &h.b, None, Some(bad)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _) = h
-        .call(
-            Method::GET,
-            &collections_path(&h.b, "projects/schema"),
-            &h.b,
-            None,
-            None,
-        )
+        .call(Method::GET, &definitions_path(&h.b, Some("projects")), &h.b, None, None)
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let projects = definition("projects", json!([{"name": "title", "type": "STRING"}]));
     let (status, _) = h.call(Method::POST, &path, &h.b, Some(h.b.admin), Some(projects)).await;
     assert_eq!(status, StatusCode::CREATED);
-    let (status, body) = h.get(&collections_path(&h.b, "projects/schema"), &h.b, member).await;
+    let (status, body) = h.get(&definitions_path(&h.b, Some("projects")), &h.b, member).await;
     assert_eq!(status, StatusCode::OK, "metadata reads need no permission: {body}");
 
     let profile = h.profile(&h.b, "Standard User").await;
@@ -1403,7 +1463,7 @@ async fn record_routes_check_the_collection_permissions(pool: PgPoolOptions, con
 async fn anonymous_is_401_on_a_user_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let projects = definition("projects", json!([{"name": "title", "type": "STRING"}]));
-    let define = collections_path(&h.b, "_define");
+    let define = definitions_path(&h.b, None);
     let (status, _) = h
         .call(Method::POST, &define, &h.b, Some(h.b.admin), Some(projects.clone()))
         .await;
@@ -1411,7 +1471,7 @@ async fn anonymous_is_401_on_a_user_collection(pool: PgPoolOptions, connect: PgC
     let (status, _) = h
         .call(
             Method::POST,
-            &collections_path(&h.a, "_define"),
+            &definitions_path(&h.a, None),
             &h.a,
             Some(h.a.admin),
             Some(projects),
@@ -1427,7 +1487,7 @@ async fn anonymous_is_401_on_a_user_collection(pool: PgPoolOptions, connect: PgC
     assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
 
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
-    let title = json!({"data": {"attributes": {"title": "Roadmap"}}});
+    let title = json!({"data": {"type": "projects", "attributes": {"title": "Roadmap"}}});
     let (status, body) = h
         .call(
             Method::POST,
@@ -1487,20 +1547,21 @@ async fn public_route_takes_a_tid_only_assertion(pool: PgPoolOptions, connect: P
 /// Spec p1/06 C2 and X5: `tenants` is read-only through the generic API. Every write to
 /// `/api/tenants` or `/api/tenants/{id}` answers `403 READ_ONLY_COLLECTION`, to a tenant admin
 /// and to a platform admin alike, before the body is read (a body that is not a document gets the
-/// same answer), and changes nothing; a caller without `sub` is `401`.
+/// same answer), and changes nothing; a caller without `sub` is `401`. Negotiation runs first
+/// (spec p2/40 D3): a `POST` or `PATCH` with no JSON:API body is `415`.
 #[sqlx::test(migrations = false)]
 async fn tenants_writes_are_read_only(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let rename = json!({"data": {"type": "tenants", "attributes": {"name": "Renamed"}}});
     for (tenant, user) in [(&h.b, h.b.admin), (&h.a, h.a.admin)] {
         let one = format!("tenants/{}", tenant.uuid());
-        for (method, rest) in [
-            (Method::POST, "tenants".to_owned()),
-            (Method::PUT, one.clone()),
-            (Method::PATCH, one.clone()),
-            (Method::DELETE, one),
+        let documents = vec![Some(rename.clone()), Some(json!("not a document"))];
+        for (method, rest, bodies) in [
+            (Method::POST, "tenants".to_owned(), documents.clone()),
+            (Method::PATCH, one.clone(), documents.clone()),
+            (Method::DELETE, one, vec![None]),
         ] {
-            for body in [Some(rename.clone()), Some(json!("not a document")), None] {
+            for body in bodies {
                 let (status, response) = h
                     .call(method.clone(), &api_path(tenant, &rest), tenant, Some(user), body)
                     .await;

@@ -16,7 +16,10 @@ expression: "Value::Object(rendered)"
           "status": "503",
           "title": "Service Unavailable"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": "7",
     "status": 503
@@ -37,7 +40,10 @@ expression: "Value::Object(rendered)"
           "status": "409",
           "title": "Conflict"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 409
@@ -55,7 +61,10 @@ expression: "Value::Object(rendered)"
           "status": "404",
           "title": "Not Found"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 404
@@ -75,7 +84,10 @@ expression: "Value::Object(rendered)"
           "status": "400",
           "title": "Validation Error"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 400
@@ -93,7 +105,10 @@ expression: "Value::Object(rendered)"
           "status": "403",
           "title": "Forbidden"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 403
@@ -111,7 +126,10 @@ expression: "Value::Object(rendered)"
           "status": "500",
           "title": "Internal Server Error"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 500
@@ -123,16 +141,19 @@ expression: "Value::Object(rendered)"
           "code": "INVALID_QUERY",
           "detail": "Filter field does not exist in collection 'gadgets'",
           "meta": {
+            "field": "nope",
             "requestId": "req-1"
           },
           "source": {
-            "parameter": "filter[nope][eq]",
-            "pointer": "/data/attributes/nope"
+            "parameter": "filter[nope][eq]"
           },
           "status": "400",
           "title": "Bad Request"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 400
@@ -150,28 +171,13 @@ expression: "Value::Object(rendered)"
           "status": "405",
           "title": "Method Not Allowed"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 405
-  },
-  "missing type": {
-    "body": {
-      "errors": [
-        {
-          "code": "UNSUPPORTED_MEDIA_TYPE",
-          "detail": "Content-Type is required",
-          "meta": {
-            "path": "/api/gadgets",
-            "requestId": "req-1"
-          },
-          "status": "415",
-          "title": "Unsupported Media Type"
-        }
-      ]
-    },
-    "retryAfter": null,
-    "status": 415
   },
   "not json": {
     "body": {
@@ -186,7 +192,10 @@ expression: "Value::Object(rendered)"
           "status": "400",
           "title": "Bad Request"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 400
@@ -204,7 +213,10 @@ expression: "Value::Object(rendered)"
           "status": "400",
           "title": "Bad Request"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 400
@@ -222,7 +234,10 @@ expression: "Value::Object(rendered)"
           "status": "413",
           "title": "Payload Too Large"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 413
@@ -240,7 +255,10 @@ expression: "Value::Object(rendered)"
           "status": "403",
           "title": "Forbidden"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 403
@@ -258,7 +276,10 @@ expression: "Value::Object(rendered)"
           "status": "404",
           "title": "Not Found"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 404
@@ -278,7 +299,10 @@ expression: "Value::Object(rendered)"
           "status": "400",
           "title": "Validation Error"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 400
@@ -296,7 +320,10 @@ expression: "Value::Object(rendered)"
           "status": "409",
           "title": "Conflict"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 409
@@ -314,7 +341,10 @@ expression: "Value::Object(rendered)"
           "status": "404",
           "title": "Not Found"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 404
@@ -332,7 +362,10 @@ expression: "Value::Object(rendered)"
           "status": "409",
           "title": "Conflict"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 409
@@ -350,7 +383,10 @@ expression: "Value::Object(rendered)"
           "status": "503",
           "title": "Service Unavailable"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": "7",
     "status": 503
@@ -368,7 +404,10 @@ expression: "Value::Object(rendered)"
           "status": "404",
           "title": "Not Found"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 404
@@ -386,10 +425,34 @@ expression: "Value::Object(rendered)"
           "status": "503",
           "title": "Service Unavailable"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": "7",
     "status": 503
+  },
+  "type conflict": {
+    "body": {
+      "errors": [
+        {
+          "code": "TYPE_CONFLICT",
+          "detail": "Resource type 'x' does not match 'gadgets'",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
+    },
+    "retryAfter": null,
+    "status": 409
   },
   "unauthorized": {
     "body": {
@@ -404,7 +467,10 @@ expression: "Value::Object(rendered)"
           "status": "401",
           "title": "Unauthorized"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 401
@@ -424,7 +490,10 @@ expression: "Value::Object(rendered)"
           "status": "409",
           "title": "Conflict"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 409
@@ -464,27 +533,12 @@ expression: "Value::Object(rendered)"
           "status": "409",
           "title": "Conflict"
         }
-      ]
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
     },
     "retryAfter": null,
     "status": 409
-  },
-  "unsupported": {
-    "body": {
-      "errors": [
-        {
-          "code": "UNSUPPORTED_MEDIA_TYPE",
-          "detail": "Content-Type 'text/plain' is not supported",
-          "meta": {
-            "path": "/api/gadgets",
-            "requestId": "req-1"
-          },
-          "status": "415",
-          "title": "Unsupported Media Type"
-        }
-      ]
-    },
-    "retryAfter": null,
-    "status": 415
   }
 }

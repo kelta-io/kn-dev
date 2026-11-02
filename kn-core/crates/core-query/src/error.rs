@@ -12,8 +12,8 @@ pub struct QueryError {
     pub detail: String,
     /// `source.parameter`: the parameter as sent (`filter[name][eq]`, `sort`, `fields[accounts]`).
     pub parameter: String,
-    /// `source.pointer`: `/data/attributes/<field>`, when the error names a field.
-    pub pointer: Option<String>,
+    /// `meta.field`: the field the error is about, when it names one (spec p2/40 C15).
+    pub field: Option<String>,
 }
 
 impl QueryError {
@@ -22,14 +22,14 @@ impl QueryError {
         Self {
             detail: detail.into(),
             parameter: parameter.to_owned(),
-            pointer: None,
+            field: None,
         }
     }
 
     /// The same error, naming `field`.
     #[must_use]
     pub fn at(mut self, field: &str) -> Self {
-        self.pointer = Some(format!("/data/attributes/{field}"));
+        self.field = Some(field.to_owned());
         self
     }
 }

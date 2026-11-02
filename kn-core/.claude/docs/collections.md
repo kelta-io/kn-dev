@@ -1,9 +1,11 @@
 # User collections in kn-core (spec p1/07)
 
 The contract is kn-dev `specs/p1/07-collections-fields.md`. This page maps it onto the code. The
-HTTP routes `POST /{slug}/api/collections/_define` and `GET /{slug}/api/collections/{name}/schema`
-are core-authz's (`core_authz::collections`, a security path): they verify the caller, and
-`_define` needs `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` before its body is parsed. The
+HTTP routes `POST /{slug}/api/collection-definitions` and `GET
+/{slug}/api/collection-definitions/{name}` (spec p2/40 → `collection-definitions`; they were
+`_define` and `…/{name}/schema`) are core-authz's (`core_authz::collections`, a security path):
+they verify the caller, and the `POST` needs `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` before
+its body is parsed. The
 generic `collections`/`fields` CRUD is slice p1/08's.
 
 ## Data
@@ -68,9 +70,13 @@ adds what the shell's catalog blocks need in the same call (kn-protocol `collect
 `immutable` and the client-side checks of `constraints`, renamed and present only when set:
 `minLength`, `maxLength`, `pattern`, `minValue` → `minimum`, `maxValue` → `maximum`.
 
-The `_define` route answers `201` with `Location: /{slug}/api/collections/<id>`, `data` and
-`included` rendered by `core_metadata::resource::resource` (spec p1/08 R7: served fields in
-`attributes`, references also in `relationships`). Errors go through `core_authz::ApiError`:
+Both routes serve one `collection-definitions` resource (spec p2/40): `id` the collection's
+`name`, attributes the schema above, relationships `collection` (the `collections` record) and
+`fieldRecords` (its `fields` records, in field order; `fields` is already an attribute), `links.self`
+`/{slug}/api/collection-definitions/<name>`. The `POST` answers `201` with `Location` equal to
+`links.self` and `included` the collection and its fields, rendered by
+`core_metadata::resource::resource` (references are relationships only, spec p2/40 D6); the `GET`
+includes them on `include=collection,fieldRecords`. Errors go through `core_authz::ApiError`:
 a field error's code is its constraint (spec p1/03 R10, title `Validation Error`), and
 `SCHEMA_BUSY` is a `503` with `Retry-After`.
 

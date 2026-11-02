@@ -87,19 +87,29 @@ fn reserved_names_are_the_union() {
     let kernel: BTreeSet<String> = ["collections".to_owned()].into();
     let reserved = reserved_names(
         [
-            "/{slug}/api/me/identity",
+            "/{slug}/api/me/permissions",
             "/{slug}/api/admin/tenants",
-            "/{slug}/api/collections/_define",
+            "/{slug}/api/collection-definitions",
+            "/{slug}/api/collections/{name}",
             "/{slug}/api/{collection}",
             "/internal/tenants",
         ],
         &kernel,
         ["shop".to_owned()],
     );
-    let expected: BTreeSet<String> = ["admin", "files", "images", "me", "modules", "shop", "webhooks"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let expected: BTreeSet<String> = [
+        "admin",
+        "collection-definitions",
+        "files",
+        "images",
+        "me",
+        "modules",
+        "shop",
+        "webhooks",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
     assert_eq!(reserved, expected);
     assert_eq!(
         collisions(&reserved, [(1, "files".to_owned()), (2, "gadgets".to_owned())]),

@@ -167,7 +167,7 @@ fn user_field(record: &Record) -> UserField {
         id: uuid(record, "id").unwrap_or_default(),
         name: text(record, "name").unwrap_or_default().to_owned(),
         column: text(record, "columnName").unwrap_or_default().to_owned(),
-        type_key: text(record, "type").unwrap_or_default().to_owned(),
+        type_key: text(record, "fieldType").unwrap_or_default().to_owned(),
         unique: flag(record, "uniqueConstraint"),
         active: record.get("active").and_then(Value::as_bool).unwrap_or(true),
         required: flag(record, "required"),
@@ -183,7 +183,7 @@ fn user_field(record: &Record) -> UserField {
 /// The answer of a field without a column plan.
 fn plan_error(error: PlanError) -> WriteError {
     match error {
-        PlanError::UnknownType(t) => WriteError::field(type_error(&t, "type")),
+        PlanError::UnknownType(t) => WriteError::field(type_error(&t, "fieldType")),
         PlanError::NoTarget(_) => WriteError::field(invalid(
             "referenceTarget",
             "A reference field needs referenceTarget or referenceCollectionId",
@@ -323,10 +323,10 @@ impl DefaultsHook for FieldRules {
             }
             // R11, R12; spec p2/05: a tenant's own types too.
             let catalog = tenant_catalog(context.registry, tx).await?;
-            let entry = match record.get("type") {
-                Some(Value::String(input)) => match resolve_new_type(&catalog, input, "type") {
+            let entry = match record.get("fieldType") {
+                Some(Value::String(input)) => match resolve_new_type(&catalog, input, "fieldType") {
                     Ok(entry) => {
-                        record.insert("type".into(), json!(entry.key));
+                        record.insert("fieldType".into(), json!(entry.key));
                         Some(entry)
                     }
                     Err(error) => {
@@ -403,15 +403,15 @@ impl NormalizeHook for FieldRules {
         let api = context.actor.is_api_caller();
         let mut errors = Vec::new();
         // R12: re-sending the stored type by an alias is the stored type.
-        if let Some(Value::String(input)) = body.get("type")
+        if let Some(Value::String(input)) = body.get("fieldType")
             && let Some(entry) = context.registry.catalog().resolve(input)
-            && Some(entry.key.as_str()) == text(before, "type")
+            && Some(entry.key.as_str()) == text(before, "fieldType")
         {
-            body.insert("type".into(), json!(entry.key));
+            body.insert("fieldType".into(), json!(entry.key));
         }
         // C17: `indexed` follows `uniqueConstraint`; the relationship attributes follow the type.
         let reference = before.get("relationshipType").is_some_and(|v| !v.is_null());
-        let entry_unique = text(before, "type")
+        let entry_unique = text(before, "fieldType")
             .and_then(|key| context.registry.catalog().get(key))
             .is_some_and(FieldTypeEntry::is_unique);
         let unique = entry_unique
@@ -467,7 +467,7 @@ impl ValidatorHook for FieldRules {
                     // C9.
                     for (field, label) in [
                         ("name", "name"),
-                        ("type", "type"),
+                        ("fieldType", "type"),
                         ("referenceTarget", "reference target"),
                         ("referenceCollectionId", "reference target"),
                     ] {
@@ -508,7 +508,7 @@ impl ValidatorHook for FieldRules {
                         Some(entry) => plan::columns_of(entry, column),
                         None => vec![column.to_owned()],
                     };
-                    let mine = columns(text(after, "type").unwrap_or_default(), column);
+                    let mine = columns(text(after, "fieldType").unwrap_or_default(), column);
                     let used: Vec<(String, String)> = others
                         .iter()
                         .filter_map(|(other, c, key)| c.as_deref().map(|c| (other, c, key)))
@@ -653,7 +653,7 @@ impl DeleteGuard for FieldRules {
             }
             // C11; spec p2/05: a value in the field's column or a companion's.
             let column = text(record, "columnName").unwrap_or_default();
-            let columns = match text(record, "type").and_then(|key| catalog.get(key)) {
+            let columns = match text(record, "fieldType").and_then(|key| catalog.get(key)) {
                 Some(entry) => plan::columns_of(entry, column),
                 None => vec![column.to_owned()],
             };
@@ -664,7 +664,7 @@ impl DeleteGuard for FieldRules {
                 return Err(WriteError::ConfirmationRequired {
                     detail: format!(
                         "Deleting field '{name}' would permanently destroy its values in {records} records. Retry \
-                         with ?force=true to confirm."
+                         with ?confirmDestructive=true to confirm."
                     ),
                     meta,
                 });

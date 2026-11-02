@@ -598,7 +598,7 @@ impl Pipeline {
         })
     }
 
-    /// Deletes record `id` of `collection`. `confirmed` is the request's `?force=true`.
+    /// Deletes record `id` of `collection`. `confirmed` is the request's `?confirmDestructive=true`.
     pub async fn delete(
         &self,
         tx: &mut Tx<'_, '_>,

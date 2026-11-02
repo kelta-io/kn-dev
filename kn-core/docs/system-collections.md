@@ -120,7 +120,7 @@ Immutable: `collectionId`, `columnName`.
 | `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | Collection this row belongs to. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars | API name of the field, as it appears in JSON:API attributes. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
-| `type` | `STRING` | `type` | required, ≤ 50 chars | Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA. |
+| `fieldType` | `STRING` | `type` | required, ≤ 50 chars | Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA. |
 | `required` | `BOOLEAN` | `required` | default `false` | Whether a value must be supplied. |
 | `uniqueConstraint` | `BOOLEAN` | `unique_constraint` | default `false` | Whether values must be unique across the collection. |
 | `indexed` | `BOOLEAN` | `indexed` | default `false` | Whether a database index is maintained on the column. |

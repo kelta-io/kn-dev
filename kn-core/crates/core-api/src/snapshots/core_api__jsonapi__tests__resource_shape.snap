@@ -5,15 +5,15 @@ expression: value
 {
   "attributes": {
     "createdAt": "2026-03-01T10:00:00.123456Z",
-    "createdBy": "0192f1a2-b3c4-7d5e-8f70-000000000001",
     "name": "Widget",
-    "owner": "0192f1a2-b3c4-7d5e-8f70-000000000002",
     "seen": "2026-03-01T08:00:00.5Z",
     "size": 3,
-    "updatedAt": "2026-03-01T10:00:00Z",
-    "updatedBy": null
+    "updatedAt": "2026-03-01T10:00:00Z"
   },
   "id": "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6",
+  "links": {
+    "self": "/acme/api/gadgets/0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"
+  },
   "relationships": {
     "createdBy": {
       "data": {

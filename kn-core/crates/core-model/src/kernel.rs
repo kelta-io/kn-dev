@@ -378,10 +378,15 @@ fn fields() -> CollectionSpec {
                     .max(100)
                     .describe("API name of the field, as it appears in JSON:API attributes."),
                 field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
-                field("type", "STRING")
-                    .required()
-                    .max(50)
-                    .describe("Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA."),
+                // JSON:API forbids an attribute named `type` (spec p2/40 R6): the field is
+                // `fieldType`, on the column `type` it always had.
+                FieldSpec {
+                    column: Some("type".into()),
+                    ..field("fieldType", "STRING")
+                }
+                .required()
+                .max(50)
+                .describe("Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA."),
                 field("required", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether a value must be supplied."),

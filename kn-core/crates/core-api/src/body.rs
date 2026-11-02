@@ -1,103 +1,164 @@
-//! The write body (spec p1/08 R20, R33): the content type, then the JSON, then the document.
+//! The write body (spec p2/40 → The rule, as checks, 6; R10, R11): a JSON:API document whose
+//! `data` is a resource object. Its `type` and `id` are checked against the URL before any field
+//! is validated or written; a reference field is written only through
+//! `data.relationships.<f>.data`, a resource identifier of the field's target type or `null`.
+//! kn-jsonapi's negotiation has already checked `Content-Type` (`415`).
 
 use std::collections::BTreeSet;
 
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::StatusCode;
 use core_metadata::store::Record;
-use serde_json::Value;
+use core_model::Collection;
+use kn_jsonapi::Source;
+use serde_json::{Map, Value};
 
 use crate::error::ApiError;
 
-/// Whether a content type is JSON: `application/json` or `application/*+json` (R33).
-fn is_json(content_type: &str) -> bool {
-    let essence = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    essence == "application/json" || (essence.starts_with("application/") && essence.ends_with("+json"))
+/// What a write's URL names, for the `type` and `id` checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target<'a> {
+    /// `POST /api/<type>`: no client-generated id.
+    Create(&'a str),
+    /// `PATCH /api/<type>/<id>`.
+    Update(&'a str, &'a str),
 }
 
-/// Step 8: the content type of a write.
-pub fn content_type(headers: &HeaderMap) -> Result<(), ApiError> {
-    let Some(value) = headers.get(header::CONTENT_TYPE) else {
-        return Err(ApiError::worded(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "UNSUPPORTED_MEDIA_TYPE.missing",
-            &[],
-        ));
-    };
-    let text = String::from_utf8_lossy(value.as_bytes());
-    if is_json(&text) {
-        Ok(())
-    } else {
-        Err(ApiError::worded(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "UNSUPPORTED_MEDIA_TYPE.unsupported",
-            &[("type", &text)],
-        ))
-    }
+fn not_json() -> ApiError {
+    ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_json", &[])
 }
 
-fn not_object() -> ApiError {
+fn not_document() -> ApiError {
+    ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_document", &[])
+        .with_source(Source::Pointer("/data".into()))
+}
+
+fn not_object(pointer: &str) -> ApiError {
     ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_object", &[])
+        .with_source(Source::Pointer(pointer.into()))
+}
+
+/// The resource object of a body: `{"data": {…}}`, its `type` equal to `kind` (`409
+/// TYPE_CONFLICT`), and for `target` the id rules (`403 CLIENT_ID_UNSUPPORTED`, `400` without
+/// an id, `409 ID_CONFLICT`).
+pub fn resource_object(bytes: &[u8], target: Target<'_>) -> Result<Map<String, Value>, ApiError> {
+    let body: Value = serde_json::from_slice(bytes).map_err(|_| not_json())?;
+    let Value::Object(mut body) = body else {
+        return Err(not_document());
+    };
+    let Some(Value::Object(data)) = body.remove("data") else {
+        return Err(not_document());
+    };
+    let kind = match target {
+        Target::Create(kind) | Target::Update(kind, _) => kind,
+    };
+    match data.get("type") {
+        Some(Value::String(sent)) if sent == kind => {}
+        Some(Value::String(sent)) => {
+            return Err(ApiError::worded(
+                StatusCode::CONFLICT,
+                "TYPE_CONFLICT",
+                &[("sent", sent), ("expected", kind)],
+            )
+            .with_source(Source::Pointer("/data/type".into())));
+        }
+        _ => {
+            return Err(
+                ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_document", &[])
+                    .with_source(Source::Pointer("/data/type".into())),
+            );
+        }
+    }
+    match (target, data.get("id")) {
+        (Target::Create(_), None) => {}
+        (Target::Create(_), Some(_)) => {
+            return Err(ApiError::worded(StatusCode::FORBIDDEN, "CLIENT_ID_UNSUPPORTED", &[])
+                .with_source(Source::Pointer("/data/id".into())));
+        }
+        (Target::Update(_, id), Some(Value::String(sent))) if sent == id => {}
+        (Target::Update(_, id), Some(Value::String(sent))) => {
+            return Err(
+                ApiError::worded(StatusCode::CONFLICT, "ID_CONFLICT", &[("sent", sent), ("expected", id)])
+                    .with_source(Source::Pointer("/data/id".into())),
+            );
+        }
+        (Target::Update(..), _) => {
+            return Err(
+                ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.missing_id", &[])
+                    .with_source(Source::Pointer("/data/id".into())),
+            );
+        }
+    }
+    Ok(data)
 }
 
 /// What a write's body sends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sent {
-    /// The attributes to write.
+    /// The fields to write (a reference's id under its field name).
     pub attributes: Record,
-    /// The attributes the body sent as relationships, which errors point at (spec p1/07 C22).
+    /// The fields the body sent as relationships, which errors point at (spec p1/07 C22).
     pub relationships: BTreeSet<String>,
 }
 
-/// Step 9: the attributes a body writes (R20). See [`sent`].
-pub fn attributes(bytes: &[u8]) -> Result<Record, ApiError> {
-    sent(bytes).map(|sent| sent.attributes)
-}
-
-/// Step 9: what a body writes (R20). A body with a top-level `data` object is a JSON:API
-/// document: `data.attributes`, then `data.relationships.<f>.data` (`{id}` sets `f`, `null`
-/// clears it, an entry without `data` is ignored), which wins over the same attribute. Any
-/// other object is the attributes themselves.
-pub fn sent(bytes: &[u8]) -> Result<Sent, ApiError> {
-    let body: Value = serde_json::from_slice(bytes)
-        .map_err(|_| ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_json", &[]))?;
-    let Value::Object(mut body) = body else {
-        return Err(not_object());
-    };
-    let Some(data) = body.remove("data") else {
-        return Ok(Sent {
-            attributes: body,
-            relationships: BTreeSet::new(),
-        });
-    };
-    let Value::Object(mut data) = data else {
-        return Err(not_object());
-    };
+/// What a record write's body writes to `collection`: `data.attributes` (no reference field
+/// among them) and `data.relationships.<f>.data` (`{type, id}` of the field's target sets `f`,
+/// `null` clears it).
+pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result<Sent, ApiError> {
+    let mut data = resource_object(bytes, target)?;
     let mut attributes = match data.remove("attributes") {
-        None | Some(Value::Null) => Record::new(),
+        None => Record::new(),
         Some(Value::Object(map)) => map,
-        Some(_) => return Err(not_object()),
+        Some(_) => return Err(not_object("/data/attributes")),
     };
+    let target_of = |name: &str| {
+        collection
+            .fields
+            .iter()
+            .find(|f| f.name() == name)
+            .and_then(|f| f.target())
+    };
+    if let Some(name) = attributes.keys().find(|name| target_of(name).is_some()) {
+        return Err(ApiError::worded(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PAYLOAD.relationship",
+            &[("field", name)],
+        )
+        .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
+    }
     let mut sent = BTreeSet::new();
-    if let Some(Value::Object(relationships)) = data.remove("relationships") {
-        for (name, relationship) in relationships {
-            let Value::Object(relationship) = relationship else {
-                continue;
-            };
-            match relationship.get("data") {
-                None => {}
-                Some(Value::Null) => {
-                    attributes.insert(name.clone(), Value::Null);
-                    sent.insert(name);
-                }
-                Some(Value::Object(target)) => {
-                    if let Some(id) = target.get("id") {
-                        attributes.insert(name.clone(), id.clone());
-                        sent.insert(name);
-                    }
-                }
-                Some(_) => {}
+    match data.remove("relationships") {
+        None => {}
+        Some(Value::Object(relationships)) => {
+            for (name, relationship) in relationships {
+                // A relationship the collection does not define is ignored, as an unknown
+                // attribute is (spec p1/03 R17).
+                let Some(expected) = target_of(&name) else {
+                    continue;
+                };
+                let pointer = format!("/data/relationships/{name}/data");
+                let linkage = || {
+                    ApiError::worded(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_PAYLOAD.linkage",
+                        &[("type", expected)],
+                    )
+                    .with_source(Source::Pointer(pointer.clone()))
+                };
+                let value = match relationship.get("data") {
+                    Some(Value::Null) => Value::Null,
+                    Some(Value::Object(identifier)) => match (identifier.get("type"), identifier.get("id")) {
+                        (Some(Value::String(kind)), Some(Value::String(id))) if kind == expected => {
+                            Value::String(id.clone())
+                        }
+                        _ => return Err(linkage()),
+                    },
+                    _ => return Err(linkage()),
+                };
+                attributes.insert(name.clone(), value);
+                sent.insert(name);
             }
         }
+        Some(_) => return Err(not_object("/data/relationships")),
     }
     Ok(Sent {
         attributes,
@@ -105,17 +166,17 @@ pub fn sent(bytes: &[u8]) -> Result<Sent, ApiError> {
     })
 }
 
-/// The version a `_revert` body names (spec p1/03 → History contract):
+/// The version a `_revert` body names (spec p1/03 → History contract; spec p2/40 A14):
 /// `{"data": {"type": "metadata-reverts", "attributes": {"version": n}}}`, `n` from 1.
 pub fn revert_version(bytes: &[u8]) -> Result<i64, ApiError> {
-    let body: Value = serde_json::from_slice(bytes)
-        .map_err(|_| ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.not_json", &[]))?;
-    body.pointer("/data/attributes/version")
+    let data = resource_object(bytes, Target::Create("metadata-reverts"))?;
+    data.get("attributes")
+        .and_then(|a| a.get("version"))
         .and_then(Value::as_i64)
         .filter(|n| *n >= 1)
         .ok_or_else(|| {
             ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.revert", &[])
-                .with_source(serde_json::json!({ "pointer": "/data/attributes/version" }))
+                .with_source(Source::Pointer("/data/attributes/version".into()))
         })
 }
 
@@ -123,112 +184,100 @@ pub fn revert_version(bytes: &[u8]) -> Result<i64, ApiError> {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use axum::http::HeaderValue;
     use serde_json::json;
 
     use super::*;
+    use crate::testing::gadgets;
 
-    fn parse(value: &Value) -> Result<Record, ApiError> {
-        attributes(value.to_string().as_bytes())
+    fn create(value: &Value) -> Result<Sent, ApiError> {
+        sent(value.to_string().as_bytes(), Target::Create("gadgets"), &gadgets())
     }
 
-    /// R20: the document and the flat forms; a relationship wins over the same attribute;
-    /// `data: null` clears; an entry without `data` is ignored.
+    fn update(value: &Value) -> Result<Sent, ApiError> {
+        sent(value.to_string().as_bytes(), Target::Update("gadgets", "1"), &gadgets())
+    }
+
+    /// Spec p2/40 R10, R11: a wrong type is `409`, a client id on create `403`, a wrong id on
+    /// update `409`, a missing one `400`.
     #[test]
-    fn forms_and_precedence() {
-        let flat = parse(&json!({"name": "a", "size": 1})).unwrap();
-        assert_eq!(Value::Object(flat), json!({"name": "a", "size": 1}));
-        let document = parse(&json!({"data": {"type": "x", "id": "ignored",
-        "attributes": {"name": "a", "owner": "from-attributes", "manager": "m"},
-        "relationships": {
-            "owner": {"data": {"type": "users", "id": "u1"}},
-            "manager": {"data": null},
-            "other": {"links": {}}
-        }}}))
-        .unwrap();
+    fn type_and_id_conflicts() {
+        let wrong = create(&json!({"data": {"type": "conformance-wrong-type"}})).unwrap_err();
+        assert_eq!((wrong.status(), wrong.code()), (StatusCode::CONFLICT, "TYPE_CONFLICT"));
         assert_eq!(
-            Value::Object(document),
-            json!({"name": "a", "owner": "u1", "manager": null})
+            wrong.errors()[0]["detail"],
+            "Resource type 'conformance-wrong-type' does not match 'gadgets'"
         );
+        let id = create(&json!({"data": {"type": "gadgets", "id": "x"}})).unwrap_err();
+        assert_eq!(
+            (id.status(), id.code()),
+            (StatusCode::FORBIDDEN, "CLIENT_ID_UNSUPPORTED")
+        );
+        let other = update(&json!({"data": {"type": "gadgets", "id": "2"}})).unwrap_err();
+        assert_eq!((other.status(), other.code()), (StatusCode::CONFLICT, "ID_CONFLICT"));
+        let none = update(&json!({"data": {"type": "gadgets"}})).unwrap_err();
+        assert_eq!(none.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(none.errors()[0]["source"]["pointer"], "/data/id");
+        let wrong = update(&json!({"data": {"type": "users", "id": "1"}})).unwrap_err();
+        assert_eq!(wrong.code(), "TYPE_CONFLICT");
+        assert!(update(&json!({"data": {"type": "gadgets", "id": "1"}})).is_ok());
     }
 
-    /// R20 (finding 29): a body or a `data` that is no object is `400 INVALID_PAYLOAD`.
+    /// Spec p2/40 A7, A10, D6: only a document; a reference only as a relationship of the
+    /// field's type; `data: null` clears it.
     #[test]
-    fn non_object_body_is_400() {
+    fn flat_body_refused() {
         for body in [
+            json!({"name": "a"}),
             json!([]),
-            json!("x"),
-            json!(1),
             json!({"data": []}),
             json!({"data": "x"}),
         ] {
-            let error = parse(&body).unwrap_err();
-            assert_eq!(error.code(), "INVALID_PAYLOAD");
-            assert_eq!(error.errors()[0]["detail"], "Request body must be a JSON object");
+            let error = create(&body).unwrap_err();
+            assert_eq!(error.code(), "INVALID_PAYLOAD", "{body}");
+            assert_eq!(
+                error.errors()[0]["detail"],
+                "Request body must be a JSON:API document with a data object"
+            );
         }
-        let error = attributes(b"{not json").unwrap_err();
         assert_eq!(
-            error.errors()[0]["detail"],
+            sent(b"{not json", Target::Create("gadgets"), &gadgets())
+                .unwrap_err()
+                .errors()[0]["detail"],
             "Request body is missing or could not be parsed as JSON"
         );
-        assert!(attributes(b"").is_err());
-    }
-
-    /// R20 (finding 29): a top-level `data` object makes a document; a field named `data` is
-    /// reachable only through the document form.
-    #[test]
-    fn top_level_data_object_is_a_document() {
-        let record = parse(&json!({"data": {"name": "a"}})).unwrap();
-        assert!(record.is_empty());
-        let record = parse(&json!({"data": {"attributes": {"data": {"k": 1}}}})).unwrap();
-        assert_eq!(Value::Object(record), json!({"data": {"k": 1}}));
-    }
-
-    /// R33 (finding 29): JSON content types pass; others and a missing one are `415`.
-    #[test]
-    fn content_types() {
-        let mut headers = HeaderMap::new();
-        let error = content_type(&headers).unwrap_err();
-        assert_eq!(error.errors()[0]["detail"], "Content-Type is required");
-        for ok in [
-            "application/json",
-            "application/vnd.api+json",
-            "application/merge-patch+json; charset=utf-8",
-        ] {
-            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(ok));
-            assert!(content_type(&headers).is_ok(), "{ok}");
+        let attribute = create(&json!({"data": {"type": "gadgets", "attributes": {"owner": "u1"}}})).unwrap_err();
+        assert_eq!(attribute.errors()[0]["source"]["pointer"], "/data/attributes/owner");
+        assert_eq!(attribute.errors()[0]["detail"], "'owner' is a relationship");
+        for linkage in [json!({"id": "u1"}), json!({"type": "gadgets", "id": "u1"}), json!("u1")] {
+            let error = create(&json!({"data": {"type": "gadgets", "relationships": {"owner": {"data": linkage}}}}))
+                .unwrap_err();
+            assert_eq!(error.errors()[0]["source"]["pointer"], "/data/relationships/owner/data");
         }
-        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
-        let error = content_type(&headers).unwrap_err();
-        assert_eq!(error.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let ok = create(
+            &json!({"data": {"type": "gadgets", "attributes": {"name": "a"}, "relationships": {
+                "owner": {"data": {"type": "users", "id": "u1"}},
+            }}}),
+        )
+        .unwrap();
+        assert_eq!(Value::Object(ok.attributes), json!({"name": "a", "owner": "u1"}));
+        assert_eq!(ok.relationships, ["owner".to_owned()].into());
+        let unknown = create(&json!({"data": {"type": "gadgets", "relationships": {
+            "nope": {"data": {"type": "users", "id": "u1"}}, "name": {"meta": {}},
+        }}}))
+        .unwrap();
         assert_eq!(
-            error.errors()[0]["detail"],
-            "Content-Type 'text/plain' is not supported"
+            Value::Object(unknown.attributes),
+            json!({}),
+            "an unknown relationship is ignored"
         );
+        let cleared =
+            update(&json!({"data": {"type": "gadgets", "id": "1", "relationships": {"owner": {"data": null}}}}))
+                .unwrap();
+        assert_eq!(Value::Object(cleared.attributes), json!({"owner": null}));
     }
 
-    /// Spec p1/07 C22: the attributes a body sent as relationships (set or cleared) are named.
-    #[test]
-    fn relationships_are_named() {
-        let body = json!({"data": {"attributes": {"name": "a"}, "relationships": {
-            "owner": {"data": {"type": "users", "id": "u1"}},
-            "region": {"data": null},
-            "ignored": {"links": {}},
-        }}});
-        let sent = sent(body.to_string().as_bytes()).unwrap();
-        assert_eq!(
-            sent.relationships,
-            ["owner", "region"].into_iter().map(str::to_owned).collect()
-        );
-        let flat = sent_of(&json!({"owner": "u1"}));
-        assert!(flat.relationships.is_empty());
-    }
-
-    fn sent_of(value: &Value) -> Sent {
-        sent(value.to_string().as_bytes()).unwrap()
-    }
-
-    /// Spec p1/03 → History contract: the revert body names a version from 1.
+    /// Spec p1/03 → History contract: the revert body is a `metadata-reverts` document naming a
+    /// version from 1.
     #[test]
     fn revert_body_names_a_version() {
         let body = |v: Value| json!({"data": {"type": "metadata-reverts", "attributes": {"version": v}}}).to_string();
@@ -238,5 +287,7 @@ mod tests {
             assert_eq!(error.code(), "INVALID_PAYLOAD", "{bad}");
             assert_eq!(error.errors()[0]["source"]["pointer"], "/data/attributes/version");
         }
+        let wrong = json!({"data": {"type": "x", "attributes": {"version": 1}}}).to_string();
+        assert_eq!(revert_version(wrong.as_bytes()).unwrap_err().code(), "TYPE_CONFLICT");
     }
 }

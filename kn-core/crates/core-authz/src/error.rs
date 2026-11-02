@@ -1,4 +1,5 @@
-//! The JSON:API error envelope of core-authz's routes.
+//! The JSON:API error envelope of core-authz's routes, rendered by kn-jsonapi (spec p2/40 R1,
+//! R5, R13).
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -9,11 +10,12 @@ use axum::response::{IntoResponse, Response};
 use core_metadata::{FieldError, WriteError};
 use core_settings::api::Refusal;
 use core_tenancy::ProvisionError;
+use kn_jsonapi::ErrorObject;
 use kn_service::RequestId;
 use serde_json::{Map, Value, json};
 
 /// The JSON:API media type.
-pub const JSON_API: &str = "application/vnd.api+json";
+pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
 
 /// The title of a field error (spec p1/03 R10).
 pub const VALIDATION_TITLE: &str = "Validation Error";
@@ -242,12 +244,30 @@ impl From<core_tenancy::registry::TenantReadError> for ApiError {
     }
 }
 
+impl From<ErrorObject> for ApiError {
+    fn from(error: ErrorObject) -> Self {
+        Self {
+            status: error.status(),
+            errors: vec![error.to_value(&kn_jsonapi::ErrorMeta::default())],
+            retry_after_secs: None,
+        }
+    }
+}
+
+impl From<core_api::ApiError> for ApiError {
+    fn from(error: core_api::ApiError) -> Self {
+        Self {
+            status: error.status(),
+            errors: error.errors(),
+            retry_after_secs: None,
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = json!({ "errors": self.errors });
-        let mut response = (self.status, body.to_string()).into_response();
+        let mut response = kn_jsonapi::render(self.status, &json!({ "errors": self.errors })).into_response();
         let headers = response.headers_mut();
-        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
         if let Some(seconds) = self.retry_after_secs {
             headers.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
         }
@@ -296,7 +316,8 @@ pub async fn envelope(request: Request, next: Next) -> Response {
         return response;
     };
     with_request(&mut errors, request_id.as_str(), &path);
-    *response.body_mut() = Body::from(json!({ "errors": errors }).to_string());
+    *response.body_mut() =
+        Body::from(json!({ "jsonapi": { "version": kn_jsonapi::VERSION }, "errors": errors }).to_string());
     response.headers_mut().remove(header::CONTENT_LENGTH);
     response
 }
@@ -311,18 +332,27 @@ where
     handler.layer(axum::middleware::from_fn(envelope))
 }
 
-/// A `200`/`201` JSON:API document.
+/// A `200`/`201` JSON:API document (`jsonapi` added).
 pub fn document(status: StatusCode, body: Value) -> Response {
-    let mut response = (status, body.to_string()).into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
-    response
+    kn_jsonapi::render(status, &body).into_response()
 }
 
-/// A plain JSON answer (the internal API and `/api/me`, which are not JSON:API).
+/// A plain JSON answer (the internal API only, which is not JSON:API).
 pub fn json(status: StatusCode, body: Value) -> Response {
     (status, axum::Json(body)).into_response()
+}
+
+/// A `201` document with `Location`: the created resource's `links.self` (spec p2/40 A11).
+pub fn created(body: Value) -> Response {
+    let location = body
+        .pointer("/data/links/self")
+        .and_then(Value::as_str)
+        .and_then(|l| HeaderValue::from_str(l).ok());
+    let mut response = document(StatusCode::CREATED, body);
+    if let Some(location) = location {
+        response.headers_mut().insert(header::LOCATION, location);
+    }
+    response
 }
 
 /// `meta` of a document.

@@ -5,82 +5,82 @@ expression: "lines.join(\"\\n\")"
 [("filter[nope][eq]", "1")]
   detail: Filter field does not exist in collection 'gadgets'
   parameter: filter[nope][eq]
-  pointer: /data/attributes/nope
+  field: nope
 [("filter[name][like]", "a")]
   detail: unknown filter operator 'like'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in
   parameter: filter[name][like]
-  pointer: -
+  field: -
 [("filter[name][]", "a")]
   detail: filter operator is required; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in
   parameter: filter[name][]
-  pointer: -
+  field: -
 [("filter[name][eq][x]", "a")]
   detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
   parameter: filter[name][eq][x]
-  pointer: -
+  field: -
 [("filter", "a")]
   detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
   parameter: filter
-  pointer: -
+  field: -
 [("filter[]", "a")]
   detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
   parameter: filter[]
-  pointer: -
+  field: -
 [("filter[name]x", "a")]
   detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
   parameter: filter[name]x
-  pointer: -
+  field: -
 [("filter[name][in]", "")]
   detail: 'in' filter requires at least one value
   parameter: filter[name][in]
-  pointer: /data/attributes/name
+  field: name
 [("filter[name][in]", " , ")]
   detail: 'in' filter requires at least one non-blank value
   parameter: filter[name][in]
-  pointer: /data/attributes/name
+  field: name
 [("sort", "name,-nope")]
   detail: Sort field does not exist in collection 'gadgets'
   parameter: sort
-  pointer: /data/attributes/nope
-[("fields", "name,nope")]
+  field: nope
+[("fields[gadgets]", "name,nope")]
   detail: Requested field does not exist in collection 'gadgets'
-  parameter: fields
-  pointer: /data/attributes/nope
+  parameter: fields[gadgets]
+  field: nope
 [("fields[gadgets]", "token")]
   detail: Requested field does not exist in collection 'gadgets'
   parameter: fields[gadgets]
-  pointer: /data/attributes/token
+  field: token
 [("filter[size][eq]", "ten")]
   detail: filter value for field 'size' must be an integer
   parameter: filter[size][eq]
-  pointer: /data/attributes/size
+  field: size
 [("filter[ratio][gt]", "x")]
   detail: filter value for field 'ratio' must be a number
   parameter: filter[ratio][gt]
-  pointer: /data/attributes/ratio
+  field: ratio
 [("filter[active]", "yes")]
   detail: filter value for field 'active' must be true or false
   parameter: filter[active]
-  pointer: /data/attributes/active
+  field: active
 [("filter[born][lt]", "01/02/2026")]
   detail: filter value for field 'born' must be a date (YYYY-MM-DD)
   parameter: filter[born][lt]
-  pointer: /data/attributes/born
+  field: born
 [("filter[seen][gte]", "yesterday")]
   detail: filter value for field 'seen' must be a date-time (RFC 3339) or a date
   parameter: filter[seen][gte]
-  pointer: /data/attributes/seen
+  field: seen
 [("filter[name][isnull]", "yes")]
   detail: isnull takes true, false, 1 or 0
   parameter: filter[name][isnull]
-  pointer: /data/attributes/name
+  field: name
 [("filter[data][gt]", "1")]
   detail: operator 'gt' does not apply to field 'data' of type JSON
   parameter: filter[data][gt]
-  pointer: /data/attributes/data
+  field: data
 [("include", "owner")]
   detail: include is not supported yet
   parameter: include
-  pointer: -
+  field: -
 201 in values
   detail: 'in' filter accepts at most 200 values, got 201

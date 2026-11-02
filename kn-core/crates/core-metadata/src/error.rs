@@ -63,7 +63,7 @@ pub enum WriteError {
     /// `404` `NOT_FOUND` (R18).
     #[error("not found")]
     NotFound,
-    /// `409` `CONFIRMATION_REQUIRED`: a delete guard wants `?force=true`; `meta` holds the
+    /// `409` `CONFIRMATION_REQUIRED`: a delete guard wants `?confirmDestructive=true`; `meta` holds the
     /// counts (spec p1/07 review 2026-11-01).
     #[error("{detail}")]
     ConfirmationRequired {

@@ -9,8 +9,9 @@
 //! 5. the collection (`404`; C21: a name the registry does not know is read from the database);
 //! 6. read-only on a write (`403 READ_ONLY_COLLECTION`);
 //! 7. the access stage ([`Gate::access`]: `401`, `403`);
-//! 8. the content type of a write (`415`);
-//! 9. the body or the query (`400`);
+//! 8. the body or the query (`400`; the type and id checks of a write, `409`/`403`: spec p2/40
+//!    rule 6). `406`, `415` and an unadmitted query parameter were answered before step 2 by
+//!    kn-jsonapi's negotiation layer (spec p2/40 D3);
 //! 10. the engine (lock, `If-Match`, the pipeline's stages), then the definition check (C21);
 //! 11. the answer, after the commit.
 //!
@@ -34,12 +35,14 @@ use core_query::{DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, Pa
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantScope, TenantTx};
+use kn_jsonapi::{Document, LinkBuilder};
 use kn_service::RequestId;
 use kn_settings::{Settings, View};
 use opentelemetry::metrics::Counter;
-use serde_json::json;
+use serde_json::{Value, json};
 use url::form_urlencoded;
 
+use crate::body::Target;
 use crate::error::{ApiError, Context};
 use crate::{body, etag, jsonapi};
 
@@ -63,7 +66,7 @@ pub enum Operation {
     Read,
     /// A `POST`.
     Create,
-    /// A `PUT` or `PATCH`.
+    /// A `PATCH`.
     Update,
     /// A `DELETE`.
     Delete,
@@ -187,6 +190,11 @@ impl<G: Gate> RecordsState<G> {
     }
 }
 
+/// The tenant slug of a `/{slug}/api/…` path.
+fn slug_of(path: &str) -> &str {
+    path.trim_start_matches('/').split('/').next().unwrap_or("")
+}
+
 /// The path as core received it, without the tenant prefix or query string.
 pub fn path_without_tenant(path: &str) -> String {
     let rest = path.trim_start_matches('/');
@@ -201,7 +209,7 @@ pub fn context(request_id: RequestId, head: &RequestHead, settings: &Settings) -
     Context {
         request_id,
         path: path_without_tenant(head.uri.path()),
-        json_api: jsonapi::wants_json_api(&head.headers),
+        links: LinkBuilder::new(slug_of(head.uri.path())),
         retry_after_secs: settings.platform().u64_or(RETRY_AFTER_SECONDS, 1),
     }
 }
@@ -244,8 +252,9 @@ impl Op {
     }
 }
 
-/// A `_diff` version parameter: an integer from 1, or `current` where `current` is allowed
-/// (`400 INVALID_QUERY` naming the parameter otherwise; the last value of a repeat wins).
+/// A `_diff` version parameter (`fromVersion`, `toVersion`; spec p2/40 A13): an integer from
+/// 1, or `current` where `current` is allowed (`400 INVALID_QUERY` naming the parameter
+/// otherwise).
 fn diff_version(params: &[(String, String)], name: &str, current: bool) -> Result<DiffTarget, ApiError> {
     let value = params.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.trim());
     match value {
@@ -297,6 +306,11 @@ impl From<EngineError> for Failure {
             other => Failure::Api(other.into()),
         }
     }
+}
+
+/// A stored value that breaks a member rule (D7) is a server fault: `500`, the cause logged.
+fn document_error(error: kn_jsonapi::DocumentError) -> ApiError {
+    ApiError::internal(&error)
 }
 
 fn db_error(error: DbError) -> ApiError {
@@ -386,20 +400,47 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         }
     }
     if let Op::Delete(_) = op {
-        let mut response = ctx.document(StatusCode::NO_CONTENT, &json!(null));
-        *response.body_mut() = axum::body::Body::empty();
-        response.headers_mut().remove(header::CONTENT_TYPE);
-        return Ok(response);
+        return Ok(ctx.no_content());
     }
-    let status = if matches!(op, Op::Create(_)) {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    let data = jsonapi::record(collection, &written.record, None);
+    let data = jsonapi::record(collection, &written.record, None, &ctx.links).map_err(document_error)?;
+    let tag = etag::header_of(&written.record);
+    if let Op::Revert(id, bytes) = op {
+        // Spec p2/40 A14: the request created a `metadata-reverts` resource; the reverted record
+        // is included, its ETag in `meta.etag`. It has no read URL, so no `Location` (A23).
+        let new_version = written.version.unwrap_or_default();
+        let mut included = data;
+        if let (Some(tag), Value::Object(map)) = (&tag, &mut included) {
+            map.insert(
+                "meta".into(),
+                json!({ "etag": String::from_utf8_lossy(tag.as_bytes()) }),
+            );
+        }
+        let revert = kn_jsonapi::Resource::new("metadata-reverts", format!("{id}:{new_version}"))
+            .attribute("version", body::revert_version(bytes)?)
+            .attribute("newVersion", new_version)
+            .relationship(
+                "record",
+                kn_jsonapi::Relationship::to_one(Some(kn_jsonapi::Identifier::new(collection.name(), id.clone()))),
+            )
+            .self_link(ctx.links.path(&[collection.name(), id, "_revert"]))
+            .build()
+            .map_err(document_error)?;
+        let document = Document::resource(revert).include([included]);
+        return Ok(ctx.document(StatusCode::CREATED, &document.to_value()));
+    }
+    let created = matches!(op, Op::Create(_));
+    let status = if created { StatusCode::CREATED } else { StatusCode::OK };
+    let location = data
+        .pointer("/links/self")
+        .and_then(Value::as_str)
+        .and_then(|l| HeaderValue::from_str(l).ok());
     let mut response = ctx.document(status, &json!({ "data": data }));
-    if let Some(tag) = etag::header_of(&written.record) {
+    if let Some(tag) = tag {
         response.headers_mut().insert(header::ETAG, tag);
+    }
+    if created && let Some(location) = location {
+        // Spec p2/40 A11: `Location` is the new resource's `links.self`.
+        response.headers_mut().insert(header::LOCATION, location);
     }
     Ok(response)
 }
@@ -447,16 +488,16 @@ async fn perform<G: Gate>(
                 listed.total,
                 &page,
                 query.fields.as_ref(),
-                // R8: links are relative to the tenant's API base, like `meta.path`.
-                &ctx.path,
+                &ctx.links,
                 &params,
-            );
+            )
+            .map_err(document_error)?;
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::Get(id) => {
             let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
             let record = state.engine.get(tx, collection, id).await?;
-            let data = jsonapi::record(collection, &record, fields.as_ref());
+            let data = jsonapi::record(collection, &record, fields.as_ref(), &ctx.links).map_err(document_error)?;
             let mut response = ctx.document(StatusCode::OK, &json!({ "data": data }));
             if let Some(tag) = etag::header_of(&record) {
                 response.headers_mut().insert(header::ETAG, tag);
@@ -465,7 +506,11 @@ async fn perform<G: Gate>(
         }
         Op::History(id) => {
             let versions = state.engine.history(tx, collection, id).await?;
-            let data: Vec<_> = versions.iter().map(jsonapi::version).collect();
+            let data = versions
+                .iter()
+                .map(|v| jsonapi::version(collection, id, v, &ctx.links))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(document_error)?;
             return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
         }
         Op::Version(id, raw) => {
@@ -480,23 +525,22 @@ async fn perform<G: Gate>(
                     .into());
                 }
             };
-            let data = jsonapi::version(&version);
+            let data = jsonapi::version(collection, id, &version, &ctx.links).map_err(document_error)?;
             return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
         }
         Op::Diff(id) => {
-            let from = match diff_version(&params, "from", false)? {
+            let from = match diff_version(&params, "fromVersion", false)? {
                 DiffTarget::Version(n) => n,
-                DiffTarget::Current => unreachable!("from never takes current"),
+                DiffTarget::Current => unreachable!("fromVersion never takes current"),
             };
-            let to = diff_version(&params, "to", true)?;
+            let to = diff_version(&params, "toVersion", true)?;
             let changes = state.engine.diff(tx, collection, id, from, to).await?;
-            let data = jsonapi::diff(id, from, to, &changes);
+            let data = jsonapi::diff(collection, id, from, to, &changes, &ctx.links).map_err(document_error)?;
             return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
         }
         Op::Create(bytes) => {
-            // 8, 9.
-            body::content_type(&head.headers)?;
-            let sent = body::sent(bytes)?;
+            // 8.
+            let sent = body::sent(bytes, Target::Create(collection.name()), collection)?;
             let relationships = sent.relationships;
             state
                 .engine
@@ -505,8 +549,7 @@ async fn perform<G: Gate>(
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Update(id, bytes) => {
-            body::content_type(&head.headers)?;
-            let sent = body::sent(bytes)?;
+            let sent = body::sent(bytes, Target::Update(collection.name(), id), collection)?;
             let relationships = sent.relationships;
             let if_match = etag::if_match(&head.headers);
             state
@@ -516,7 +559,6 @@ async fn perform<G: Gate>(
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Revert(id, bytes) => {
-            body::content_type(&head.headers)?;
             let version = body::revert_version(bytes)?;
             state.engine.revert(tx, &request()?, collection, id, version).await?
         }
@@ -524,7 +566,7 @@ async fn perform<G: Gate>(
             let if_match = etag::if_match(&head.headers);
             let options = DeleteOptions {
                 if_match: if_match.as_deref(),
-                confirmed: params.iter().any(|(k, v)| k == "force" && v == "true"),
+                confirmed: params.iter().any(|(k, v)| k == "confirmDestructive" && v == "true"),
                 cascade_max: view.u64_or(CASCADE_MAX_RECORDS, 10_000),
             };
             state.engine.delete(tx, &request()?, collection, id, options).await?
@@ -649,7 +691,7 @@ pub async fn get<G: Gate>(
     handle(&state, request_id, head, &collection, Op::Get(id)).await
 }
 
-/// `PUT` and `PATCH /{slug}/api/{collection}/{id}` (R4: the same partial update).
+/// `PATCH /{slug}/api/{collection}/{id}`.
 pub async fn update<G: Gate>(
     State(state): State<RecordsState<G>>,
     request_id: RequestId,
@@ -690,7 +732,7 @@ pub async fn version<G: Gate>(
     handle(&state, request_id, head, &collection, Op::Version(id, version)).await
 }
 
-/// `GET /{slug}/api/{collection}/{id}/_diff?from=…&to=…`.
+/// `GET /{slug}/api/{collection}/{id}/_diff?fromVersion=…&toVersion=…`.
 pub async fn diff<G: Gate>(
     State(state): State<RecordsState<G>>,
     request_id: RequestId,

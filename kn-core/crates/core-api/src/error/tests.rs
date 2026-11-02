@@ -12,7 +12,7 @@ fn ctx() -> Context {
     Context {
         request_id: RequestId::parse("req-1").unwrap(),
         path: "/api/gadgets".into(),
-        json_api: false,
+        links: kn_jsonapi::LinkBuilder::new("acme"),
         retry_after_secs: 7,
     }
 }
@@ -113,19 +113,11 @@ fn every_case() -> Vec<(&'static str, ApiError)> {
         ),
         ("payload too large", ApiError::payload_too_large(10_485_760)),
         (
-            "unsupported",
+            "type conflict",
             ApiError::worded(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "UNSUPPORTED_MEDIA_TYPE.unsupported",
-                &[("type", "text/plain")],
-            ),
-        ),
-        (
-            "missing type",
-            ApiError::worded(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "UNSUPPORTED_MEDIA_TYPE.missing",
-                &[],
+                StatusCode::CONFLICT,
+                "TYPE_CONFLICT",
+                &[("sent", "x"), ("expected", "gadgets")],
             ),
         ),
         ("internal", EngineError::Internal("secret cause".into()).into()),
@@ -138,7 +130,8 @@ fn every_case() -> Vec<(&'static str, ApiError)> {
     ]
 }
 
-/// R31, R32: the envelope of every row of §1's table.
+/// R31, R32; spec p2/40 R1, R5, R13: the envelope of every row of §1's table, a valid JSON:API
+/// error document in `application/vnd.api+json`.
 #[tokio::test]
 async fn envelope_per_code() {
     let mut rendered = Map::new();
@@ -148,6 +141,7 @@ async fn envelope_per_code() {
             name.into(),
             json!({ "status": status.as_u16(), "retryAfter": retry, "body": body }),
         );
+        assert!(kn_jsonapi::check::document(&body).is_empty(), "{name}: {body}");
         for e in body["errors"].as_array().unwrap() {
             assert!(!e["detail"].as_str().unwrap().is_empty(), "{name}");
             assert_eq!(e["meta"]["requestId"], "req-1", "{name}");
@@ -165,7 +159,7 @@ async fn envelope_per_code() {
 fn every_code_has_wording() {
     for code in CODES {
         let worded = WORDING.iter().any(|(key, _)| key.split('.').next() == Some(code));
-        assert!(worded || *code == "INVALID_QUERY", "{code} has no wording");
+        assert!(worded || NEGOTIATION_CODES.contains(code), "{code} has no wording");
     }
     for (key, text) in WORDING {
         assert!(CODES.contains(&key.split('.').next().unwrap()), "{key}");

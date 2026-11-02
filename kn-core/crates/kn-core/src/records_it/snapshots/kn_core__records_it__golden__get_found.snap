@@ -1,6 +1,6 @@
 ---
 source: crates/kn-core/src/records_it/golden.rs
-expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
 ---
 {
   "body": {
@@ -8,15 +8,14 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
       "attributes": {
         "amount": 100.5,
         "createdAt": "<time>",
-        "createdBy": "admin",
         "name": "Acme",
-        "owner": null,
-        "region": "reg-1",
         "slug": "acme",
-        "updatedAt": "<time>",
-        "updatedBy": "admin"
+        "updatedAt": "<time>"
       },
       "id": "acc-1",
+      "links": {
+        "self": "/tenant-a/api/accounts/acc-1"
+      },
       "relationships": {
         "createdBy": {
           "data": {
@@ -41,10 +40,13 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
         }
       },
       "type": "accounts"
+    },
+    "jsonapi": {
+      "version": "1.1"
     }
   },
   "headers": {
-    "content-type": "application/json",
+    "content-type": "application/vnd.api+json",
     "etag": "<etag>"
   },
   "request": "GET accounts/{acc-1}",

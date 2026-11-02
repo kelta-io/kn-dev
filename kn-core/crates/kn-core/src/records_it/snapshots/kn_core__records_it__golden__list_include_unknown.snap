@@ -1,13 +1,13 @@
 ---
 source: crates/kn-core/src/records_it/golden.rs
-expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
 ---
 {
   "body": {
     "errors": [
       {
         "code": "INVALID_QUERY",
-        "detail": "include is not supported yet",
+        "detail": "Query parameter 'include' is not supported by this endpoint",
         "meta": {
           "requestId": "<request-id>"
         },
@@ -17,10 +17,13 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
         "status": "400",
         "title": "Bad Request"
       }
-    ]
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
   },
   "headers": {
-    "content-type": "application/json"
+    "content-type": "application/vnd.api+json"
   },
   "request": "GET accounts?include=bogus,contacts",
   "status": 400

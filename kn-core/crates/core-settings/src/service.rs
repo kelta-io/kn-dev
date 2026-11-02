@@ -28,6 +28,42 @@ use crate::value::{self, Limits};
 /// The label of the platform/tier write transaction.
 pub const WRITE_TX: &str = "settings.write";
 
+/// The label of the transaction that reads stored platform and tier values (spec p2/40 →
+/// Settings: the `setting-values` resource API).
+pub const READ_TX: &str = "settings.read-values";
+
+/// One stored value, as the `setting-values` resource API serves it (spec p2/40 → Settings):
+/// a tenant value is a `setting-values` record, a platform or tier value a
+/// `setting_platform_value` row; both ids are UUIDv7, so one id names one value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredValue {
+    /// The record or row id.
+    pub id: Uuid,
+    /// The setting key.
+    pub key: String,
+    /// `tenant`, `tier` or `platform`.
+    pub scope: Scope,
+    /// The tier's code, exactly when `scope` is `tier`.
+    pub tier: Option<String>,
+    /// The stored value; JSON `null` is a value.
+    pub value: Value,
+    /// When it was first stored (RFC 3339).
+    pub created_at: Option<String>,
+    /// When it last changed (RFC 3339).
+    pub updated_at: Option<String>,
+}
+
+impl StoredValue {
+    /// Where a write of this value goes, for the caller's `tenant`.
+    pub fn target(&self, tenant: &TenantScope) -> Target {
+        match (self.scope, &self.tier) {
+            (Scope::Tier, Some(code)) => Target::Tier(code.clone()),
+            (Scope::Platform, _) => Target::Platform,
+            _ => Target::Tenant(tenant.clone()),
+        }
+    }
+}
+
 /// Where a value is written.
 #[derive(Clone, Debug)]
 pub enum Target {
@@ -193,6 +229,101 @@ impl SettingsService {
                 key: key.to_owned(),
                 code: code.to_owned(),
             })
+    }
+
+    /// Every value stored for `tenant`, its tiers and the platform, ordered by key, then scope
+    /// (tenant, tier, platform), then tier code.
+    pub async fn values(&self, tenant: &TenantScope) -> Result<Vec<StoredValue>, SettingsFailure> {
+        let mut values = self.platform_values(None).await?;
+        let collection = self.collection()?;
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let records = store::list(&mut Tx::Tenant(&mut tx), collection).await;
+        tx.rollback().await?;
+        values.extend(records?.iter().filter_map(tenant_value));
+        values.sort_by(|a, b| {
+            (a.key.as_str(), rank(a.scope), a.tier.as_deref()).cmp(&(b.key.as_str(), rank(b.scope), b.tier.as_deref()))
+        });
+        Ok(values)
+    }
+
+    /// The value `id`: one of `tenant`'s, a tier's or the platform's; `None` when no value has it.
+    pub async fn value(&self, tenant: &TenantScope, id: Uuid) -> Result<Option<StoredValue>, SettingsFailure> {
+        if let Some(value) = self.platform_values(Some(id)).await?.pop() {
+            return Ok(Some(value));
+        }
+        let collection = self.collection()?;
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let record = store::find(&mut Tx::Tenant(&mut tx), collection, id, false).await;
+        tx.rollback().await?;
+        Ok(record?.as_ref().and_then(tenant_value))
+    }
+
+    /// The `id` of the value of `key` stored at `target`, if any (a `POST` that would replace
+    /// one is a conflict).
+    pub async fn stored_id(&self, key: &str, target: &Target) -> Result<Option<Uuid>, SettingsFailure> {
+        match target {
+            Target::Tenant(scope) => {
+                let mut tx = self.inner.db.begin_tenant(scope).await?;
+                let found = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key).await;
+                tx.rollback().await?;
+                Ok(found?.as_ref().and_then(record_id))
+            }
+            Target::Tier(code) => Ok(self
+                .platform_values(None)
+                .await?
+                .into_iter()
+                .find(|v| v.key == key && v.scope == Scope::Tier && v.tier.as_deref() == Some(code.as_str()))
+                .map(|v| v.id)),
+            Target::Platform => Ok(self
+                .platform_values(None)
+                .await?
+                .into_iter()
+                .find(|v| v.key == key && v.scope == Scope::Platform)
+                .map(|v| v.id)),
+        }
+    }
+
+    /// The platform and tier rows, or the one with `id`.
+    async fn platform_values(&self, id: Option<Uuid>) -> Result<Vec<StoredValue>, SettingsFailure> {
+        let mut tx = self.inner.db.begin_platform(READ_TX).await?;
+        type Row = (
+            Uuid,
+            String,
+            Option<Uuid>,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT id, scope, tier_id, key, value::text, \
+                    to_json(created_at) #>> '{}', to_json(updated_at) #>> '{}' \
+             FROM setting_platform_value WHERE $1::uuid IS NULL OR id = $1",
+        )
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let registry = self.inner.settings.registry();
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, scope, tier_id, key, value, created_at, updated_at)| {
+                let scope = Scope::parse(&scope)?;
+                let tier = match tier_id {
+                    Some(tier_id) => Some(registry.tiers().iter().find(|t| t.id == tier_id)?.code.clone()),
+                    None => None,
+                };
+                Some(StoredValue {
+                    id,
+                    key,
+                    scope,
+                    tier,
+                    value: serde_json::from_str(&value).ok()?,
+                    created_at,
+                    updated_at,
+                })
+            })
+            .collect())
     }
 
     /// Stores `value` of `key` at `target` (checks 5 to 7; the caller ran 1 to 4).
@@ -464,6 +595,29 @@ impl SettingsService {
             .commit_platform(tx, vec![pending])
             .await
             .map_err(|e| SettingsFailure::Unavailable(e.to_string()))
+    }
+}
+
+fn tenant_value(record: &Record) -> Option<StoredValue> {
+    if record.get("scope").and_then(Value::as_str) != Some(Scope::Tenant.as_str()) {
+        return None;
+    }
+    Some(StoredValue {
+        id: record_id(record)?,
+        key: record.get("key")?.as_str()?.to_owned(),
+        scope: Scope::Tenant,
+        tier: None,
+        value: record.get("value").cloned().unwrap_or(Value::Null),
+        created_at: record.get("createdAt").and_then(Value::as_str).map(str::to_owned),
+        updated_at: record.get("updatedAt").and_then(Value::as_str).map(str::to_owned),
+    })
+}
+
+fn rank(scope: Scope) -> u8 {
+    match scope {
+        Scope::Tenant => 0,
+        Scope::Tier => 1,
+        _ => 2,
     }
 }
 

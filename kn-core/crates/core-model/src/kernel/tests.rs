@@ -125,8 +125,16 @@ fn kernel_matches_reference() {
                         .unwrap();
                     fields.push(field.clone());
                 }
+                // Spec p2/40: JSON:API forbids an attribute named `type`; the field is
+                // `fieldType` (column `type`).
+                for field in fields.iter_mut().filter(|x| x["name"] == json!("type")) {
+                    field["name"] = json!("fieldType");
+                }
                 let immutable = expected["immutableFields"].as_array_mut().unwrap();
                 immutable.push(json!("columnName"));
+                for name in immutable.iter_mut().filter(|n| **n == json!("type")) {
+                    *name = json!("fieldType");
+                }
             }
             _ => {}
         }

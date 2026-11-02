@@ -231,7 +231,7 @@ fn audit_row(collection_id: Uuid, order: usize, spec: &FieldSpec) -> Record {
     row.insert("collectionId".into(), json!(collection_id.to_string()));
     row.insert("name".into(), json!(spec.name));
     row.insert("displayName".into(), json!(spec.label()));
-    row.insert("type".into(), json!(spec.type_key));
+    row.insert("fieldType".into(), json!(spec.type_key));
     row.insert("description".into(), json!(spec.description));
     row.insert(
         "referenceTarget".into(),
@@ -364,7 +364,7 @@ impl DeleteGuard for CollectionRules {
                     return Err(WriteError::ConfirmationRequired {
                         detail: format!(
                             "Deleting this collection would permanently destroy {records} records. Retry with \
-                             ?force=true to confirm."
+                             ?confirmDestructive=true to confirm."
                         ),
                         meta,
                     });

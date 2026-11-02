@@ -1,26 +1,29 @@
 //! The signed-in routes of spec p1/06, under the edge's `/{slug}` prefix:
 //!
-//! - `/api/me/identity` and `/api/me/permissions` (R22–R28; kn-protocol `openapi/core/me.yaml`),
-//!   built from the principal read for this request (C18);
+//! - `GET /api/me` (the caller as a `principals` resource, `include=permissions`) and
+//!   `GET /api/me/permissions` (its `principal-permissions` resource; spec p2/40 → `/api/me`;
+//!   R22–R28's content; kn-protocol `openapi/core/me.yaml`), built from the principal read for
+//!   this request (C18);
 //! - the platform tenant API (C2; `openapi/core/platform-admin.yaml`): `/api/admin/tenants/**`
 //!   and `/api/admin/platform-admins/**`, for a platform admin only (`403`, checked before the
 //!   body is read, from the grant row re-read for this request);
 //! - spec p1/07's collection definitions ([`crate::collections`]; `openapi/core/collections.yaml`):
-//!   `POST /api/collections/_define` and `GET /api/collections/{name}/schema`;
+//!   `POST /api/collection-definitions` and `GET /api/collection-definitions/{name}` (spec p2/40);
 //! - the tenant view (spec p1/06 R8, spec p1/08 Q9): `GET /api/tenants` and
 //!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only; a write to either
 //!   path is `403 READ_ONLY_COLLECTION` for every signed-in caller (spec p1/06 C2, X5).
+//!
+//! Every route is negotiated by kn-jsonapi first (spec p2/40 rule 2: `406`, `415`, `400`).
 //!
 //! Every route verifies the caller first ([`Authenticator::signed_in`]: `401`, `404`
 //! `TENANT_NOT_FOUND`), except the tenant view, which takes any assertion for the URL's tenant,
 //! with or without `sub` ([`Authenticator::tenant`]): the client reads it before sign-in.
 
-use std::collections::HashMap;
-
 use axum::body::Bytes;
-use axum::extract::{FromRef, Path, Query, State};
+use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use core_api::body::{Target, resource_object};
 use core_events::ConfigDispatcher;
 use core_identity_data::me;
 use core_metadata::store::{Record, Tx};
@@ -31,6 +34,7 @@ use core_tenancy::lifecycle::INVALID_STATUS_TRANSITION;
 use core_tenancy::provision::PROVISION_TX;
 use core_tenancy::{NewTenant, Provisioner, TENANTS, TenantRegistry, check_transition, reads};
 use kn_db::{Db, TenantId};
+use kn_jsonapi::{Document, Identifier, LinkBuilder, Policy, QueryParams, Relationship, Resource, page_meta};
 use kn_outbox::OutboxReceipt;
 use kn_service::{Routes, TenantStatus};
 use kn_settings::Settings;
@@ -39,7 +43,7 @@ use uuid::Uuid;
 
 use crate::caller::{Authenticator, Caller};
 use crate::collections;
-use crate::error::{ApiError, document, enveloped, json};
+use crate::error::{ApiError, created, document, enveloped};
 use crate::grant::{self, Grants};
 
 /// The detail of the platform tenant API's `403`.
@@ -158,6 +162,17 @@ impl AuthzState {
     }
 }
 
+/// `GET /api/me`: `permissions` may be included.
+const ME: Policy = Policy::new().include();
+/// `GET /api/admin/tenants`: `filter[status][eq]`, `filter[slug][eq]` and the page.
+const TENANT_LIST: Policy = Policy::new().filter().page();
+/// `GET /api/tenants`: the page (one tenant, one page).
+const TENANT_VIEW_LIST: Policy = Policy::new().page();
+/// `GET /api/collection-definitions/{name}`: `collection` and `fields` may be included.
+const DEFINITION: Policy = Policy::new().include();
+/// Every other route: no parameter.
+const NONE: Policy = Policy::NONE;
+
 /// The routes of this module.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
@@ -165,43 +180,62 @@ where
     AuthzState: FromRef<S>,
 {
     routes
-        .get("/{slug}/api/me/identity", enveloped(me_identity))
-        .get("/{slug}/api/me/permissions", enveloped(me_permissions))
-        .get("/{slug}/api/admin/tenants", enveloped(list_tenants))
-        .post("/{slug}/api/admin/tenants", enveloped(create_tenant))
-        .get("/{slug}/api/admin/tenants/{id}", enveloped(get_tenant))
-        .patch("/{slug}/api/admin/tenants/{id}", enveloped(update_tenant))
-        .get("/{slug}/api/admin/platform-admins", enveloped(list_grants))
-        .post("/{slug}/api/admin/platform-admins", enveloped(create_grant))
-        .delete("/{slug}/api/admin/platform-admins/{id}", enveloped(revoke_grant))
-        .post("/{slug}/api/collections/_define", enveloped(collections::define))
-        .get("/{slug}/api/collections/{name}/schema", enveloped(collections::schema))
-        .get("/{slug}/api/tenants", enveloped(tenant_list))
-        .post("/{slug}/api/tenants", enveloped(tenant_write))
-        .get("/{slug}/api/tenants/{id}", enveloped(tenant_one))
-        .put("/{slug}/api/tenants/{id}", enveloped(tenant_write))
-        .patch("/{slug}/api/tenants/{id}", enveloped(tenant_write))
-        .delete("/{slug}/api/tenants/{id}", enveloped(tenant_write))
+        .get_api("/{slug}/api/me", &ME, enveloped(me))
+        .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
+        .get_api("/{slug}/api/admin/tenants", &TENANT_LIST, enveloped(list_tenants))
+        .post_api("/{slug}/api/admin/tenants", &NONE, enveloped(create_tenant))
+        .get_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(get_tenant))
+        .patch_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(update_tenant))
+        .get_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(list_grants))
+        .post_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(create_grant))
+        .get_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(get_grant))
+        .delete_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(revoke_grant))
+        .post_api(
+            "/{slug}/api/collection-definitions",
+            &NONE,
+            enveloped(collections::define),
+        )
+        .get_api(
+            "/{slug}/api/collection-definitions/{name}",
+            &DEFINITION,
+            enveloped(collections::definition),
+        )
+        .get_api("/{slug}/api/tenants", &TENANT_VIEW_LIST, enveloped(tenant_list))
+        .post_api("/{slug}/api/tenants", &NONE, enveloped(tenant_write))
+        .get_api("/{slug}/api/tenants/{id}", &NONE, enveloped(tenant_one))
+        .patch_api("/{slug}/api/tenants/{id}", &NONE, enveloped(tenant_write))
+        .delete_api("/{slug}/api/tenants/{id}", &NONE, enveloped(tenant_write))
 }
 
 /// The tenant view of `tenant` (spec p1/06 R8): `name` and `slug`, never its settings, limits,
 /// edition or status.
-fn tenant_view(tenant: &core_tenancy::Tenant) -> Value {
+fn tenant_view(tenant: &core_tenancy::Tenant, links: &LinkBuilder) -> Value {
+    let id = tenant.id.as_uuid().to_string();
     json!({
         "type": TENANTS,
-        "id": tenant.id.as_uuid(),
+        "id": id,
         "attributes": { "name": tenant.name, "slug": tenant.slug },
+        "links": { "self": links.resource(TENANTS, &id) },
     })
 }
 
-/// `GET /{slug}/api/tenants`: a list of the URL's tenant alone, whatever the query asks (today's
-/// gateway narrowed it the same way).
-async fn tenant_list(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+/// `GET /{slug}/api/tenants`: a list of the URL's tenant alone (today's gateway narrowed it the
+/// same way); one page whatever `page[…]` asks.
+async fn tenant_list(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
     let (tenant, _) = state.auth.tenant(&head)?;
-    let meta = json!({ "totalCount": 1, "currentPage": 1, "pageSize": 1, "totalPages": 1 });
+    let links = LinkBuilder::new(&slug);
+    let path = links.path(&[TENANTS]);
     Ok(document(
         StatusCode::OK,
-        json!({ "data": [tenant_view(&tenant)], "meta": meta.clone(), "metadata": meta }),
+        json!({
+            "data": [tenant_view(&tenant, &links)],
+            "meta": { "page": page_meta(1, 1, 1, 1, None) },
+            "links": LinkBuilder::page_links::<&str, &str>(&path, &[], 1, 1, 1),
+        }),
     ))
 }
 
@@ -209,7 +243,7 @@ async fn tenant_list(State(state): State<AuthzState>, head: RequestHead) -> Resu
 async fn tenant_one(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path((_, id)): Path<(String, String)>,
+    Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let (tenant, _) = state.auth.tenant(&head)?;
     if Uuid::parse_str(&id).ok() != Some(tenant.id.as_uuid()) {
@@ -217,7 +251,11 @@ async fn tenant_one(
             "Record '{id}' not found in collection '{TENANTS}'"
         )));
     }
-    Ok(document(StatusCode::OK, json!({ "data": tenant_view(&tenant) })))
+    let links = LinkBuilder::new(&slug);
+    Ok(document(
+        StatusCode::OK,
+        json!({ "data": tenant_view(&tenant, &links) }),
+    ))
 }
 
 /// A write to `/{slug}/api/tenants` or `/{slug}/api/tenants/{id}` (spec p1/06 C2, X5): the
@@ -238,14 +276,84 @@ fn actor(caller: &Caller) -> Actor {
     }
 }
 
-async fn me_identity(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
-    let caller = state.auth.signed_in(&head).await?;
-    Ok(json(StatusCode::OK, me::identity(&caller.principal)))
+/// The caller's `principal-permissions` resource (spec p2/40 → `/api/me`): `id` the user id,
+/// the three maps of R23–R25 as attributes.
+fn permissions_resource(caller: &Caller, links: &LinkBuilder) -> Result<Value, ApiError> {
+    let Value::Object(maps) = me::permissions(&caller.principal) else {
+        return Err(ApiError::internal(&"the permissions document is not an object"));
+    };
+    Resource::new("principal-permissions", caller.principal.user_id.to_string())
+        .attributes(maps)
+        .self_link(links.path(&["me", "permissions"]))
+        .build()
+        .map_err(|e| ApiError::internal(&e))
 }
 
-async fn me_permissions(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+/// `GET /{slug}/api/me` (spec p2/40 → `/api/me`): the caller as a `principals` resource; with
+/// `include=permissions`, its permissions in `included` (the shell's boot reads both at once).
+async fn me(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    params: QueryParams,
+) -> Result<Response, ApiError> {
+    let include = params.include().unwrap_or_default();
+    if let Some(path) = include.iter().find(|p| **p != "permissions") {
+        return Err(ApiError::from(
+            kn_jsonapi::ErrorObject::new(
+                StatusCode::BAD_REQUEST,
+                kn_jsonapi::INVALID_QUERY,
+                format!("Relationship '{path}' cannot be included"),
+            )
+            .with_source(kn_jsonapi::Source::Parameter("include".into())),
+        ));
+    }
     let caller = state.auth.signed_in(&head).await?;
-    Ok(json(StatusCode::OK, me::permissions(&caller.principal)))
+    let links = LinkBuilder::new(&slug);
+    let principal = &caller.principal;
+    let user_id = principal.user_id.to_string();
+    let profile = principal
+        .profile_id
+        .map(|id| Identifier::new("profiles", id.to_string()));
+    let data = Resource::new("principals", user_id.clone())
+        .attribute("email", principal.email.clone())
+        .attribute("displayName", principal.display_name.clone())
+        .attribute("userType", principal.user_type.clone())
+        .attribute("status", principal.status.clone())
+        .attribute("platformAdmin", principal.platform_admin)
+        .relationship(
+            "user",
+            Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),
+        )
+        .relationship("profile", Relationship::to_one(profile))
+        .relationship(
+            "tenant",
+            Relationship::to_one(Some(Identifier::new(TENANTS, caller.tenant.id.as_uuid().to_string()))),
+        )
+        .relationship(
+            "permissions",
+            Relationship::to_one(Some(Identifier::new("principal-permissions", user_id)))
+                .with_related(links.path(&["me", "permissions"])),
+        )
+        .self_link(links.path(&["me"]))
+        .build()
+        .map_err(|e| ApiError::internal(&e))?;
+    let mut document_ = Document::resource(data);
+    if !include.is_empty() {
+        document_ = document_.include([permissions_resource(&caller, &links)?]);
+    }
+    Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+/// `GET /{slug}/api/me/permissions`: the caller's `principal-permissions` resource.
+async fn me_permissions(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    let data = permissions_resource(&caller, &LinkBuilder::new(&slug))?;
+    Ok(document(StatusCode::OK, json!({ "data": data })))
 }
 
 fn ts(micros: i64) -> String {
@@ -254,11 +362,12 @@ fn ts(micros: i64) -> String {
         .to_string()
 }
 
-fn tenant_resource(row: TenantRow) -> Value {
+fn tenant_resource(row: TenantRow, links: &LinkBuilder) -> Value {
     let (id, slug, name, edition, status, parent, created, updated) = row;
     json!({
         "type": TENANTS,
         "id": id,
+        "links": { "self": links.path(&["admin", "tenants", &id.to_string()]) },
         "attributes": {
             "slug": slug,
             "name": name,
@@ -271,11 +380,11 @@ fn tenant_resource(row: TenantRow) -> Value {
     })
 }
 
-async fn read_tenant(db: &Db, id: Uuid) -> Result<Option<Value>, ApiError> {
+async fn read_tenant(db: &Db, id: Uuid, links: &LinkBuilder) -> Result<Option<Value>, ApiError> {
     let mut tx = db.begin_platform(TENANTS_LIST_TX).await?;
     let row: Option<TenantRow> = sqlx::query_as(TENANT_ONE).bind(id).fetch_optional(tx.conn()).await?;
     tx.commit().await?;
-    Ok(row.map(tenant_resource))
+    Ok(row.map(|row| tenant_resource(row, links)))
 }
 
 fn tenant_not_found(id: &str) -> ApiError {
@@ -290,13 +399,13 @@ struct Page {
     requested: Option<u64>,
 }
 
-fn page(query: &HashMap<String, String>, default: u64, max: u64) -> Page {
+fn page(query: &QueryParams, default: u64, max: u64) -> Page {
     let number = query
-        .get("page[number]")
+        .page_number()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(1)
         .max(1);
-    let asked = query.get("page[size]").and_then(|v| v.parse::<i64>().ok());
+    let asked = query.page_size().and_then(|v| v.parse::<i64>().ok());
     let (size, requested) = match asked {
         Some(n) if n > i64::try_from(max).unwrap_or(i64::MAX) => (max, u64::try_from(n).ok()),
         Some(n) => (u64::try_from(n.max(1)).unwrap_or(1), None),
@@ -309,21 +418,36 @@ fn page(query: &HashMap<String, String>, default: u64, max: u64) -> Page {
     }
 }
 
-fn link(slug: &str, filters: &[(&str, &String)], number: u64, size: u64) -> String {
-    let mut link = format!("/{slug}/api/admin/tenants?");
-    for (name, value) in filters {
-        link.push_str(&format!("{name}={value}&"));
+/// The filters `GET /api/admin/tenants` serves: `filter[status][eq]` and `filter[slug][eq]`
+/// (`[eq]` may be left out); any other is `400` (spec p2/40 R4).
+fn tenant_filters(query: &QueryParams) -> Result<(Option<String>, Option<String>), ApiError> {
+    let (mut status, mut slug) = (None, None);
+    for (name, value) in query.filters() {
+        match name {
+            "[status][eq]" | "[status]" => status = Some(value.to_owned()),
+            "[slug][eq]" | "[slug]" => slug = Some(value.to_owned()),
+            _ => {
+                return Err(ApiError::from(
+                    kn_jsonapi::ErrorObject::new(
+                        StatusCode::BAD_REQUEST,
+                        kn_jsonapi::INVALID_QUERY,
+                        "Only filter[status][eq] and filter[slug][eq] are supported",
+                    )
+                    .with_source(kn_jsonapi::Source::Parameter(format!("filter{name}"))),
+                ));
+            }
+        }
     }
-    link.push_str(&format!("page[number]={number}&page[size]={size}"));
-    link
+    Ok((status, slug))
 }
 
 async fn list_tenants(
     State(state): State<AuthzState>,
     head: RequestHead,
     Path(slug): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    query: QueryParams,
 ) -> Result<Response, ApiError> {
+    let (status, slug_filter) = tenant_filters(&query)?;
     state.platform_admin(&head).await?;
     let platform = state.settings.platform();
     let page = page(
@@ -331,13 +455,11 @@ async fn list_tenants(
         platform.u64_or(PAGE_SIZE_DEFAULT, 20),
         platform.u64_or(PAGE_SIZE_MAX, 200),
     );
-    let status = query.get("filter[status][eq]");
-    let slug_filter = query.get("filter[slug][eq]");
     let offset = page.number.saturating_sub(1).saturating_mul(page.size);
     let mut tx = state.db.begin_platform(TENANTS_LIST_TX).await?;
     let total: i64 = sqlx::query_scalar(TENANT_COUNT)
-        .bind(status)
-        .bind(slug_filter)
+        .bind(status.as_deref())
+        .bind(slug_filter.as_deref())
         .fetch_one(tx.conn())
         .await?;
     let total = u64::try_from(total).unwrap_or(0);
@@ -345,8 +467,8 @@ async fn list_tenants(
         Vec::new()
     } else {
         sqlx::query_as(TENANT_PAGE)
-            .bind(status)
-            .bind(slug_filter)
+            .bind(status.as_deref())
+            .bind(slug_filter.as_deref())
             .bind(i64::try_from(page.size).unwrap_or(i64::MAX))
             .bind(i64::try_from(offset).unwrap_or(i64::MAX))
             .fetch_all(tx.conn())
@@ -354,56 +476,37 @@ async fn list_tenants(
     };
     tx.commit().await?;
     let pages = total.div_ceil(page.size);
-    let mut meta = Map::new();
-    meta.insert("totalCount".into(), json!(total));
-    meta.insert("currentPage".into(), json!(page.number));
-    meta.insert("pageSize".into(), json!(page.size));
-    meta.insert("totalPages".into(), json!(pages));
-    if let Some(requested) = page.requested {
-        meta.insert("requestedPageSize".into(), json!(requested));
-        meta.insert("pageSizeClamped".into(), json!(true));
-    }
-    let mut filters = Vec::new();
-    if let Some(v) = status {
-        filters.push(("filter[status][eq]", v));
-    }
-    if let Some(v) = slug_filter {
-        filters.push(("filter[slug][eq]", v));
-    }
-    let links = json!({
-        "self": link(&slug, &filters, page.number, page.size),
-        "prev": (page.number > 1).then(|| link(&slug, &filters, page.number - 1, page.size)),
-        "next": (page.number < pages).then(|| link(&slug, &filters, page.number + 1, page.size)),
-    });
-    let data: Vec<Value> = rows.into_iter().map(tenant_resource).collect();
+    let builder = LinkBuilder::new(&slug);
+    let path = builder.path(&["admin", "tenants"]);
+    let links = LinkBuilder::page_links(&path, query.pairs(), page.number, page.size, pages);
+    let data: Vec<Value> = rows.into_iter().map(|row| tenant_resource(row, &builder)).collect();
     Ok(document(
         StatusCode::OK,
-        json!({ "data": data, "meta": meta, "metadata": meta, "links": links }),
+        json!({
+            "data": data,
+            "meta": { "page": page_meta(page.number, page.size, total, pages, page.requested) },
+            "links": links,
+        }),
     ))
 }
 
 async fn get_tenant(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path((_, id)): Path<(String, String)>,
+    Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     state.platform_admin(&head).await?;
     let uuid = Uuid::parse_str(&id).map_err(|_| tenant_not_found(&id))?;
-    match read_tenant(&state.db, uuid).await? {
+    match read_tenant(&state.db, uuid, &LinkBuilder::new(&slug)).await? {
         Some(resource) => Ok(document(StatusCode::OK, json!({ "data": resource }))),
         None => Err(tenant_not_found(&id)),
     }
 }
 
-/// The `data.attributes` of a JSON:API body of `kind`.
-fn attributes(bytes: &Bytes, kind: &str) -> Result<Map<String, Value>, ApiError> {
-    let body: Value = serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not JSON"))?;
-    let data = body
-        .get("data")
-        .ok_or_else(|| ApiError::invalid("The body needs data"))?;
-    if data.get("type").and_then(Value::as_str) != Some(kind) {
-        return Err(ApiError::invalid(format!("data.type must be {kind}")));
-    }
+/// The `data.attributes` of a JSON:API body for `target` (spec p2/40 rule 6: `409` on a type or
+/// id that is not the URL's, `403` on a client id).
+fn attributes(bytes: &Bytes, target: Target<'_>) -> Result<Map<String, Value>, ApiError> {
+    let data = resource_object(bytes, target)?;
     match data.get("attributes") {
         Some(Value::Object(attributes)) => Ok(attributes.clone()),
         None => Ok(Map::new()),
@@ -431,9 +534,14 @@ fn optional_text(attributes: &Map<String, Value>, name: &str) -> Option<String> 
         .map(str::to_owned)
 }
 
-async fn create_tenant(State(state): State<AuthzState>, head: RequestHead, bytes: Bytes) -> Result<Response, ApiError> {
+async fn create_tenant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
-    let attributes = attributes(&bytes, TENANTS)?;
+    let attributes = attributes(&bytes, Target::Create(TENANTS))?;
     // The allow-list (finding 16): anything else is ignored.
     let new = NewTenant {
         slug: required_text(&attributes, "slug")?,
@@ -466,11 +574,10 @@ async fn create_tenant(State(state): State<AuthzState>, head: RequestHead, bytes
         .await
         .map_err(|e| ApiError::internal(&e))?;
     state.echo(&receipts).await;
-    let resource = read_tenant(&state.db, id)
+    let resource = read_tenant(&state.db, id, &LinkBuilder::new(&slug))
         .await?
         .ok_or_else(|| ApiError::internal(&"a provisioned tenant is missing"))?;
-    Ok(document(
-        StatusCode::CREATED,
+    Ok(created(
         json!({ "data": resource, "meta": { "adminUserId": done.admin_user_id } }),
     ))
 }
@@ -482,13 +589,13 @@ fn invalid_transition(detail: String) -> ApiError {
 async fn update_tenant(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path((_, id)): Path<(String, String)>,
+    Path((slug, id)): Path<(String, String)>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
     let uuid = Uuid::parse_str(&id).map_err(|_| tenant_not_found(&id))?;
     let tenant = TenantId::from_uuid(uuid).map_err(|_| tenant_not_found(&id))?;
-    let attributes = attributes(&bytes, TENANTS)?;
+    let attributes = attributes(&bytes, Target::Update(TENANTS, &id))?;
     let current = reads::tenant(&state.db, tenant)
         .await?
         .ok_or_else(|| tenant_not_found(&id))?;
@@ -568,16 +675,63 @@ async fn update_tenant(
     if let Some(to) = target {
         grant::security(&actor, &format!("tenant.status.{}", to.as_str()), uuid, None);
     }
-    let resource = read_tenant(&state.db, uuid)
+    let resource = read_tenant(&state.db, uuid, &LinkBuilder::new(&slug))
         .await?
         .ok_or_else(|| tenant_not_found(&id))?;
     Ok(document(StatusCode::OK, json!({ "data": resource })))
 }
 
-async fn list_grants(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+/// A grant resource with its `links.self`.
+fn grant_resource(mut resource: Value, links: &LinkBuilder) -> Value {
+    let id = resource
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if let Value::Object(map) = &mut resource {
+        map.insert(
+            "links".into(),
+            json!({ "self": links.path(&["admin", "platform-admins", &id]) }),
+        );
+    }
+    resource
+}
+
+async fn list_grants(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
     state.platform_admin(&head).await?;
-    let data = state.grants.list().await?;
+    let links = LinkBuilder::new(&slug);
+    let data: Vec<Value> = state
+        .grants
+        .list()
+        .await?
+        .into_iter()
+        .map(|g| grant_resource(g, &links))
+        .collect();
     Ok(document(StatusCode::OK, json!({ "data": data })))
+}
+
+/// `GET /{slug}/api/admin/platform-admins/{id}`: one grant (its `links.self`, spec p2/40 rule 4).
+async fn get_grant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    state.platform_admin(&head).await?;
+    let found = state
+        .grants
+        .list()
+        .await?
+        .into_iter()
+        .find(|g| g.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or_else(|| ApiError::not_found(format!("Platform admin grant '{id}' not found")))?;
+    Ok(document(
+        StatusCode::OK,
+        json!({ "data": grant_resource(found, &LinkBuilder::new(&slug)) }),
+    ))
 }
 
 fn uuid_attribute(attributes: &Map<String, Value>, name: &str) -> Result<Uuid, ApiError> {
@@ -595,13 +749,20 @@ fn uuid_attribute(attributes: &Map<String, Value>, name: &str) -> Result<Uuid, A
         })
 }
 
-async fn create_grant(State(state): State<AuthzState>, head: RequestHead, bytes: Bytes) -> Result<Response, ApiError> {
+async fn create_grant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
-    let attributes = attributes(&bytes, core_tenancy::PLATFORM_ADMINS)?;
+    let attributes = attributes(&bytes, Target::Create(core_tenancy::PLATFORM_ADMINS))?;
     let tenant = uuid_attribute(&attributes, "granteeTenantId")?;
     let user = uuid_attribute(&attributes, "granteeUserId")?;
     let resource = state.grants.grant(&actor(&caller), tenant, user).await?;
-    Ok(document(StatusCode::CREATED, json!({ "data": resource })))
+    Ok(created(
+        json!({ "data": grant_resource(resource, &LinkBuilder::new(&slug)) }),
+    ))
 }
 
 async fn revoke_grant(
@@ -620,8 +781,9 @@ async fn revoke_grant(
 mod tests {
     use super::*;
 
-    fn query(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    fn query(pairs: &[(&str, &str)]) -> QueryParams {
+        let text: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        kn_jsonapi::admit(Some(&text.join("&")), &TENANT_LIST).unwrap()
     }
 
     /// Spec p1/08 R9, R10 as the tenant list reads them.

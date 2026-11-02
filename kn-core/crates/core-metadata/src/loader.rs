@@ -294,7 +294,7 @@ fn field_row(collection_id: Uuid, order: usize, field: &Field, ids: &BTreeMap<St
     row.insert("collectionId".into(), json!(collection_id.to_string()));
     row.insert("name".into(), json!(spec.name));
     row.insert("displayName".into(), json!(spec.label()));
-    row.insert("type".into(), json!(spec.type_key));
+    row.insert("fieldType".into(), json!(spec.type_key));
     row.insert("required".into(), json!(field.required));
     row.insert("uniqueConstraint".into(), json!(spec.unique));
     row.insert("indexed".into(), json!(spec.unique || relationship.is_some()));

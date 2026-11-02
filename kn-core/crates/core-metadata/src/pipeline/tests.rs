@@ -258,7 +258,7 @@ async fn system_definition_rows_refuse_api_writes(pool: PgPoolOptions, connect: 
         .create(
             &f.user(),
             "fields",
-            json!({"collectionId": tools, "name": "extra", "type": "STRING"}),
+            json!({"collectionId": tools, "name": "extra", "fieldType": "STRING"}),
         )
         .await
         .unwrap_err();

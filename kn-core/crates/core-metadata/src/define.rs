@@ -272,7 +272,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
     body.insert("collectionId".into(), id.clone());
     for (key, attribute) in [
         ("name", "name"),
-        ("type", "type"),
+        ("type", "fieldType"),
         ("displayName", "displayName"),
         ("description", "description"),
         ("required", "required"),

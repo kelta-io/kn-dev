@@ -1,6 +1,6 @@
 ---
 source: crates/kn-core/src/records_it/golden.rs
-expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
 ---
 {
   "body": {
@@ -8,15 +8,14 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
       "attributes": {
         "amount": 5.0,
         "createdAt": "<time>",
-        "createdBy": "admin",
         "name": "Delta",
-        "owner": "admin",
-        "region": "reg-2",
         "slug": "delta",
-        "updatedAt": "<time>",
-        "updatedBy": "admin"
+        "updatedAt": "<time>"
       },
       "id": "<id>",
+      "links": {
+        "self": "/tenant-a/api/accounts/<id>"
+      },
       "relationships": {
         "createdBy": {
           "data": {
@@ -44,10 +43,13 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
         }
       },
       "type": "accounts"
+    },
+    "jsonapi": {
+      "version": "1.1"
     }
   },
   "headers": {
-    "content-type": "application/json",
+    "content-type": "application/vnd.api+json",
     "etag": "<etag>"
   },
   "request": "POST accounts",

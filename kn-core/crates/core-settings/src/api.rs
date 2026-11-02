@@ -1,27 +1,34 @@
-//! The settings read and write API (spec p1/04 → Read and write API contract; kn-protocol
-//! `openapi/core/settings.yaml`). The caller comes from a [`PrincipalSource`] (core-authz's, spec
-//! p1/06). The routes sit under the edge's `/{slug}` prefix, which the assertion binds.
+//! The settings read and write API (spec p1/04 → Read and write API contract; spec p2/40 →
+//! Settings; kn-protocol `openapi/core/settings.yaml`). Reads serve `effective-settings`; writes
+//! are the `setting-values` resource API under `/api/admin/setting-values`. Every route is
+//! negotiated by kn-jsonapi (`406`, `415`, query admission) before its handler runs. The caller
+//! comes from a [`PrincipalSource`] (core-authz's, spec p1/06). The routes sit under the edge's
+//! `/{slug}` prefix, which the assertion binds.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{FromRef, FromRequestParts, Path, Query, State};
+use axum::extract::{FromRef, FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use core_metadata::{Actor, FieldError};
 use futures::future::BoxFuture;
+use kn_jsonapi::{
+    Document, ErrorMeta, ErrorObject, INVALID_QUERY, LinkBuilder, Policy, QueryParams, Relationship, Rendered,
+    Resource, Source,
+};
 use kn_service::Routes;
-use kn_settings::{Definition, Scope, SourceDoc, View};
+use kn_settings::{Definition, SETTING_VALUES, Scope, SourceDoc, View};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::authz::{self, Level, Principal, VIEW_SETUP};
-use crate::service::{SettingsFailure, SettingsService, Target};
+use crate::service::{SettingsFailure, SettingsService, StoredValue, Target};
 
 /// The JSON:API media type.
-pub const JSON_API: &str = "application/vnd.api+json";
+pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
 
 /// The request id header a caller may send; otherwise one is made.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
@@ -83,6 +90,11 @@ impl ApiState {
     }
 }
 
+/// `GET` lists: `filter[…]` only (each list names the filters it reads).
+const LIST: Policy = Policy::new().filter();
+/// One resource, and every write: no query parameter.
+const NONE: Policy = Policy::NONE;
+
 /// The settings routes on `routes` (core's router state gives an [`ApiState`]).
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
@@ -90,16 +102,15 @@ where
     ApiState: FromRef<S>,
 {
     routes
-        .get("/{slug}/api/me/settings", list_me)
-        .get("/{slug}/api/me/settings/{key}", get_me)
-        .get("/{slug}/api/admin/settings", list_admin)
-        .get("/{slug}/api/admin/settings/{key}", get_admin)
-        .put("/{slug}/api/admin/settings/{key}/tenant", put_tenant)
-        .delete("/{slug}/api/admin/settings/{key}/tenant", delete_tenant)
-        .put("/{slug}/api/admin/settings/{key}/tiers/{tier}", put_tier)
-        .delete("/{slug}/api/admin/settings/{key}/tiers/{tier}", delete_tier)
-        .put("/{slug}/api/admin/settings/{key}/platform", put_platform)
-        .delete("/{slug}/api/admin/settings/{key}/platform", delete_platform)
+        .get_api("/{slug}/api/me/settings", &LIST, list_me)
+        .get_api("/{slug}/api/me/settings/{key}", &NONE, get_me)
+        .get_api("/{slug}/api/admin/settings", &LIST, list_admin)
+        .get_api("/{slug}/api/admin/settings/{key}", &NONE, get_admin)
+        .get_api("/{slug}/api/admin/setting-values", &LIST, list_values)
+        .post_api("/{slug}/api/admin/setting-values", &NONE, create_value)
+        .get_api("/{slug}/api/admin/setting-values/{id}", &NONE, get_value)
+        .patch_api("/{slug}/api/admin/setting-values/{id}", &NONE, update_value)
+        .delete_api("/{slug}/api/admin/setting-values/{id}", &NONE, delete_value)
 }
 
 /// The settings routes alone, with `state`.
@@ -107,204 +118,179 @@ pub fn routes(state: ApiState) -> Routes {
     add(Routes::<ApiState>::new()).with_state(state)
 }
 
-/// One JSON:API error.
-#[derive(Clone, Debug)]
-pub struct ApiError {
-    status: StatusCode,
-    code: String,
-    title: &'static str,
-    detail: String,
-    source: Option<(&'static str, String)>,
-    setting: Option<String>,
+fn error(status: StatusCode, code: &str, detail: impl Into<String>) -> ErrorObject {
+    ErrorObject::new(status, code, detail)
 }
 
-impl ApiError {
-    fn new(status: StatusCode, code: &str, title: &'static str, detail: impl Into<String>) -> Self {
-        Self {
-            status,
-            code: code.to_owned(),
-            title,
-            detail: detail.into(),
-            source: None,
-            setting: None,
-        }
-    }
-
-    fn unauthorized() -> Self {
-        Self::new(
-            StatusCode::UNAUTHORIZED,
-            "UNAUTHORIZED",
-            "Unauthorized",
-            "Sign in first",
-        )
-    }
-
-    fn tenant_not_found(slug: &str) -> Self {
-        Self::new(
-            StatusCode::NOT_FOUND,
-            "TENANT_NOT_FOUND",
-            "Not Found",
-            format!("Tenant not found: {slug}"),
-        )
-    }
-
-    fn forbidden() -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            "FORBIDDEN",
-            "Forbidden",
-            "You do not have permission for this setting",
-        )
-    }
-
-    fn not_found(key: &str) -> Self {
-        Self::new(
-            StatusCode::NOT_FOUND,
-            "NOT_FOUND",
-            "Not Found",
-            format!("Setting '{key}' not found"),
-        )
-        .parameter("key", key)
-    }
-
-    fn invalid_payload(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", "Bad Request", detail)
-    }
-
-    fn unavailable(detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "SERVICE_UNAVAILABLE",
-            "Service Unavailable",
-            detail,
-        )
-    }
-
-    fn parameter(mut self, name: &'static str, _value: &str) -> Self {
-        self.source = Some(("parameter", name.to_owned()));
-        self
-    }
-
-    fn pointer(mut self, pointer: String) -> Self {
-        self.source = Some(("pointer", pointer));
-        self
-    }
-
-    fn setting(mut self, key: &str) -> Self {
-        self.setting = Some(key.to_owned());
-        self
-    }
-
-    fn to_json(&self, request_id: &str) -> Value {
-        let mut meta = Map::new();
-        meta.insert("requestId".into(), json!(request_id));
-        if let Some(key) = &self.setting {
-            meta.insert("setting".into(), json!(key));
-        }
-        let mut error = json!({
-            "status": self.status.as_u16().to_string(),
-            "code": self.code,
-            "title": self.title,
-            "detail": self.detail,
-            "meta": meta,
-        });
-        if let Some((kind, value)) = &self.source {
-            error["source"] = json!({ *kind: value });
-        }
-        error
-    }
+fn unauthorized() -> ErrorObject {
+    error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Sign in first")
 }
 
-/// The errors of a request, rendered once with its request id.
-#[derive(Debug)]
-pub struct Errors(Vec<ApiError>, String);
-
-impl IntoResponse for Errors {
-    fn into_response(self) -> Response {
-        let Errors(errors, request_id) = self;
-        let status = errors.first().map_or(StatusCode::INTERNAL_SERVER_ERROR, |e| e.status);
-        let body = json!({ "errors": errors.iter().map(|e| e.to_json(&request_id)).collect::<Vec<_>>() });
-        document(status, &body)
-    }
+fn forbidden() -> ErrorObject {
+    error(
+        StatusCode::FORBIDDEN,
+        "FORBIDDEN",
+        "You do not have permission for this setting",
+    )
 }
 
-fn document(status: StatusCode, body: &Value) -> Response {
-    let mut response = (status, body.to_string()).into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
-    response
+fn not_found(key: &str) -> ErrorObject {
+    error(StatusCode::NOT_FOUND, "NOT_FOUND", format!("Setting '{key}' not found"))
 }
 
-/// The API errors of a refused write.
-pub fn errors_of(failure: SettingsFailure) -> Vec<ApiError> {
+fn value_not_found(id: &str) -> ErrorObject {
+    error(
+        StatusCode::NOT_FOUND,
+        "NOT_FOUND",
+        format!("Setting value '{id}' not found"),
+    )
+}
+
+fn invalid_payload(detail: impl Into<String>, pointer: &str) -> ErrorObject {
+    error(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail).with_source(Source::Pointer(pointer.to_owned()))
+}
+
+fn unavailable(detail: impl Into<String>) -> ErrorObject {
+    error(StatusCode::SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", detail)
+}
+
+fn internal() -> ErrorObject {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "INTERNAL_ERROR",
+        "An unexpected error occurred",
+    )
+}
+
+/// The errors of a refused write.
+fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
+    let setting = |e: ErrorObject, key: &str| e.with_meta("setting", json!(key));
     match failure {
-        SettingsFailure::NotFound(key) => vec![ApiError::not_found(&key)],
-        SettingsFailure::ScopeNotAllowed { key, scope } => vec![
-            ApiError::new(
+        SettingsFailure::NotFound(key) => vec![not_found(&key)],
+        SettingsFailure::ScopeNotAllowed { key, scope } => vec![setting(
+            error(
                 StatusCode::BAD_REQUEST,
                 "SCOPE_NOT_ALLOWED",
-                "Bad Request",
                 format!("Setting '{key}' cannot hold a value at scope '{scope}'"),
             )
-            .parameter("scope", scope)
-            .setting(&key),
-        ],
-        SettingsFailure::UnknownTier { key, code } => vec![
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "enum",
-                "Validation Error",
-                format!("{code} names no tier"),
-            )
-            .parameter("tier", &code)
-            .setting(&key),
-        ],
+            .with_source(Source::Pointer("/data/attributes/scope".into())),
+            &key,
+        )],
+        SettingsFailure::UnknownTier { key, code } => vec![setting(
+            error(StatusCode::BAD_REQUEST, "enum", format!("{code} names no tier"))
+                .with_source(Source::Pointer("/data/attributes/tier".into())),
+            &key,
+        )],
         SettingsFailure::Invalid { key, violations } => violations
             .into_iter()
             .map(|v| {
-                ApiError::new(StatusCode::BAD_REQUEST, v.code, "Validation Error", v.message)
-                    .pointer(format!("/data/attributes/value{}", v.path))
-                    .setting(&key)
+                setting(
+                    error(StatusCode::BAD_REQUEST, v.code, v.message)
+                        .with_source(Source::Pointer(format!("/data/attributes/value{}", v.path))),
+                    &key,
+                )
             })
             .collect(),
         SettingsFailure::Refused(errors) => errors.iter().map(field_error).collect(),
-        SettingsFailure::Forbidden(detail) => {
-            vec![ApiError::new(StatusCode::FORBIDDEN, "FORBIDDEN", "Forbidden", detail)]
-        }
+        SettingsFailure::Forbidden(detail) => vec![error(StatusCode::FORBIDDEN, "FORBIDDEN", detail)],
         SettingsFailure::Unavailable(message) => {
             tracing::warn!(%message, "settings unavailable");
-            vec![ApiError::unavailable("Settings are not available; try again")]
+            vec![unavailable("Settings are not available; try again")]
         }
     }
 }
 
-fn field_error(error: &FieldError) -> ApiError {
-    let mut api = ApiError::new(
-        StatusCode::BAD_REQUEST,
-        error.code(),
-        "Validation Error",
-        error.message.clone(),
-    )
-    .pointer(error.pointer());
-    if let Some(key) = error.meta.get("setting").and_then(Value::as_str) {
-        api = api.setting(key);
+fn field_error(field: &FieldError) -> ErrorObject {
+    let mut api = error(StatusCode::BAD_REQUEST, field.code(), field.message.clone())
+        .with_source(Source::Pointer(field.pointer()));
+    if let Some(key) = field.meta.get("setting").and_then(Value::as_str) {
+        api = api.with_meta("setting", json!(key));
     }
     api
 }
 
-struct Call {
+/// The errors of a request, rendered once with its request id and path.
+#[derive(Debug)]
+pub struct Errors {
+    errors: Vec<ErrorObject>,
     request_id: String,
+    path: String,
+}
+
+impl IntoResponse for Errors {
+    fn into_response(self) -> Response {
+        let status = self
+            .errors
+            .first()
+            .map_or(StatusCode::INTERNAL_SERVER_ERROR, ErrorObject::status);
+        let meta = ErrorMeta {
+            request_id: Some(&self.request_id),
+            path: Some(&self.path),
+        };
+        kn_jsonapi::errors(status, &self.errors, &meta).into_response()
+    }
+}
+
+/// One request: its id, path and links, before the caller is known.
+struct Request {
+    request_id: String,
+    path: String,
+    links: LinkBuilder,
+}
+
+impl Request {
+    fn of(head: &RequestHead, slug: &str) -> Self {
+        Self {
+            request_id: request_id(&head.headers),
+            path: head.uri.path().to_owned(),
+            links: LinkBuilder::new(slug),
+        }
+    }
+
+    fn fail_all(&self, errors: Vec<ErrorObject>) -> Errors {
+        Errors {
+            errors,
+            request_id: self.request_id.clone(),
+            path: self.path.clone(),
+        }
+    }
+
+    fn fail(&self, error: ErrorObject) -> Errors {
+        self.fail_all(vec![error])
+    }
+}
+
+struct Call {
+    request: Request,
     principal: Principal,
 }
 
 impl Call {
-    fn fail(&self, error: ApiError) -> Errors {
-        Errors(vec![error], self.request_id.clone())
+    fn fail(&self, error: ErrorObject) -> Errors {
+        self.request.fail(error)
     }
 
-    fn fail_all(&self, errors: Vec<ApiError>) -> Errors {
-        Errors(errors, self.request_id.clone())
+    fn fail_all(&self, errors: Vec<ErrorObject>) -> Errors {
+        self.request.fail_all(errors)
+    }
+
+    fn links(&self) -> &LinkBuilder {
+        &self.request.links
+    }
+
+    /// `200` (or `status`) with `document`, `meta.requestId` added.
+    fn document(&self, status: StatusCode, document: Document) -> Result<Response, Errors> {
+        Ok(document
+            .meta("requestId", json!(self.request.request_id))
+            .render(status)
+            .into_response())
+    }
+
+    fn rendered(&self, built: Result<Value, kn_jsonapi::DocumentError>) -> Result<Value, Errors> {
+        built.map_err(|e| {
+            tracing::error!(error = %e, "render a settings resource");
+            self.fail(internal())
+        })
     }
 }
 
@@ -317,27 +303,37 @@ fn request_id(headers: &HeaderMap) -> String {
 }
 
 /// Check 1: signed in.
-async fn signed_in(state: &ApiState, head: &RequestHead) -> Result<Call, Errors> {
-    let request_id = request_id(&head.headers);
+async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+    let request = Request::of(head, slug);
     match state.principals.principal(head).await {
-        Ok(principal) => Ok(Call { request_id, principal }),
-        Err(Refusal::Unauthorized) => Err(Errors(vec![ApiError::unauthorized()], request_id)),
-        Err(Refusal::TenantNotFound(slug)) => Err(Errors(vec![ApiError::tenant_not_found(&slug)], request_id)),
+        Ok(principal) => Ok(Call { request, principal }),
+        Err(Refusal::Unauthorized) => Err(request.fail(unauthorized())),
+        Err(Refusal::TenantNotFound(slug)) => Err(request.fail(error(
+            StatusCode::NOT_FOUND,
+            "TENANT_NOT_FOUND",
+            format!("Tenant not found: {slug}"),
+        ))),
         Err(Refusal::Unavailable(cause)) => {
             tracing::error!(%cause, "read the caller");
-            Err(Errors(
-                vec![ApiError::unavailable("The caller could not be read")],
-                request_id,
-            ))
+            Err(request.fail(unavailable("The caller could not be read")))
         }
     }
 }
 
 /// `/api/admin/**`: never a portal user (R13).
-async fn admin(state: &ApiState, head: &RequestHead) -> Result<Call, Errors> {
-    let call = signed_in(state, head).await?;
+async fn admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+    let call = signed_in(state, head, slug).await?;
     if call.principal.portal {
-        return Err(call.fail(ApiError::forbidden()));
+        return Err(call.fail(forbidden()));
+    }
+    Ok(call)
+}
+
+/// An admin read: `/api/admin/**` and `VIEW_SETUP`.
+async fn admin_reader(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+    let call = admin(state, head, slug).await?;
+    if !call.principal.has(VIEW_SETUP) {
+        return Err(call.fail(forbidden()));
     }
     Ok(call)
 }
@@ -348,7 +344,63 @@ async fn tenant_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
         .settings()
         .tenant(call.principal.tenant.id())
         .await
-        .map_err(|e| call.fail(ApiError::unavailable(format!("settings: {e}"))))
+        .map_err(|e| call.fail(unavailable(format!("settings: {e}"))))
+}
+
+/// The filters a list reads: `filter[<field>][<op>]` for each `(field, op)` of `allowed`, or the
+/// `400` of the first other one.
+fn filters<'q>(
+    call: &Call,
+    query: &'q QueryParams,
+    allowed: &[(&str, &str)],
+) -> Result<Vec<(&'q str, &'q str, &'q str)>, Errors> {
+    let mut found = Vec::new();
+    for (name, value) in query.filters() {
+        let parsed = name
+            .strip_prefix('[')
+            .and_then(|r| r.strip_suffix(']'))
+            .and_then(|r| r.split_once("]["))
+            .filter(|(field, op)| allowed.contains(&(*field, *op)));
+        match parsed {
+            Some((field, op)) => found.push((field, op, value)),
+            None => {
+                let parameter = format!("filter{name}");
+                return Err(call.fail(
+                    error(
+                        StatusCode::BAD_REQUEST,
+                        INVALID_QUERY,
+                        format!("Query parameter '{parameter}' is not supported by this endpoint"),
+                    )
+                    .with_source(Source::Parameter(parameter)),
+                ));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The keys of `filter[key][in]` (comma-separated) or `filter[key][eq]`, when given.
+fn keys_of(filters: &[(&str, &str, &str)]) -> Option<BTreeSet<String>> {
+    let mut keys: Option<BTreeSet<String>> = None;
+    for (field, op, value) in filters {
+        if *field != "key" {
+            continue;
+        }
+        let named: BTreeSet<String> = match *op {
+            "in" => value
+                .split(',')
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            _ => [(*value).to_owned()].into(),
+        };
+        keys = Some(match keys {
+            Some(before) => before.intersection(&named).cloned().collect(),
+            None => named,
+        });
+    }
+    keys
 }
 
 fn definition_doc(definition: &Definition) -> Value {
@@ -359,14 +411,23 @@ fn definition_doc(definition: &Definition) -> Value {
     doc
 }
 
-/// What an item carries besides `key`, `value` and `source`.
-#[derive(Clone, Copy)]
-struct Shape {
-    definition: bool,
-    chain: bool,
+/// Which read an `effective-settings` resource comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Read {
+    /// `/api/me/settings`: key, value and source.
+    Me,
+    /// `/api/admin/settings`: with the definition, and the relationship `values`.
+    AdminList,
+    /// `/api/admin/settings/{key}`: the list's, and the chain.
+    AdminOne,
 }
 
-fn item(view: &View, definition: &Definition, shape: Shape) -> Value {
+fn effective(
+    view: &View,
+    definition: &Definition,
+    read: Read,
+    links: &LinkBuilder,
+) -> Result<Value, kn_jsonapi::DocumentError> {
     let key = &definition.key;
     let (value, source) = match view.effective(key) {
         Ok(effective) => (effective.value.clone(), SourceDoc::from(effective.source)),
@@ -378,143 +439,222 @@ fn item(view: &View, definition: &Definition, shape: Shape) -> Value {
             },
         ),
     };
-    let mut attributes = json!({ "key": key, "value": value, "source": source });
-    if shape.chain
+    let mut resource = Resource::new(EFFECTIVE_SETTINGS, key.as_str())
+        .attribute("key", json!(key))
+        .attribute("value", value)
+        .attribute("source", json!(source));
+    if read == Read::AdminOne
         && let Ok(chain) = view.chain(key)
     {
-        attributes["chain"] = json!(chain);
+        resource = resource.attribute("chain", json!(chain));
     }
-    if shape.definition {
-        attributes["definition"] = definition_doc(definition);
-    }
-    json!({ "type": "effective-settings", "id": key, "attributes": attributes })
+    let self_link = if read == Read::Me {
+        links.path(&["me", "settings", key.as_str()])
+    } else {
+        resource = resource
+            .attribute("definition", definition_doc(definition))
+            .relationship(
+                "values",
+                Relationship::related(LinkBuilder::with_query(
+                    &links.path(&["admin", SETTING_VALUES]),
+                    &[("filter[key][eq]", key.as_str())],
+                )),
+            );
+        links.path(&["admin", "settings", key.as_str()])
+    };
+    resource.self_link(self_link).build()
 }
 
-fn one(call: &Call, data: Value) -> Response {
-    document(
-        StatusCode::OK,
-        &json!({ "data": data, "meta": { "requestId": call.request_id } }),
-    )
-}
-
-fn keys_filter(query: &HashMap<String, String>) -> Option<BTreeSet<String>> {
-    query.get("filter[key][in]").map(|keys| {
-        keys.split(',')
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            .map(str::to_owned)
-            .collect()
-    })
-}
+/// The type of a setting's effective value.
+pub const EFFECTIVE_SETTINGS: &str = "effective-settings";
 
 async fn list_me(
     State(state): State<ApiState>,
     head: RequestHead,
-    Query(query): Query<HashMap<String, String>>,
+    Path(slug): Path<String>,
+    query: QueryParams,
 ) -> Result<Response, Errors> {
-    let call = signed_in(&state, &head).await?;
+    let call = signed_in(&state, &head, &slug).await?;
+    let keys = keys_of(&filters(&call, &query, &[("key", "in"), ("key", "eq")])?);
     let view = tenant_view(&state, &call).await?;
-    let keys = keys_filter(&query);
-    let shape = Shape {
-        definition: false,
-        chain: false,
-    };
-    let items: Vec<Value> = view
+    let items = view
         .registry()
         .definitions()
         .filter(|d| authz::me_sees(d))
         .filter(|d| keys.as_ref().is_none_or(|k| k.contains(&d.key)))
-        .map(|d| item(&view, d, shape))
-        .collect();
-    Ok(one(&call, Value::Array(items)))
+        .map(|d| call.rendered(effective(&view, d, Read::Me, call.links())))
+        .collect::<Result<Vec<_>, _>>()?;
+    let link = call.links().path(&["me", "settings"]);
+    call.document(
+        StatusCode::OK,
+        Document::collection(items).links(self_link(&link, &query)),
+    )
 }
 
 async fn get_me(
     State(state): State<ApiState>,
     head: RequestHead,
-    Path((_, key)): Path<(String, String)>,
+    Path((slug, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    let call = signed_in(&state, &head).await?;
+    let call = signed_in(&state, &head, &slug).await?;
     let view = tenant_view(&state, &call).await?;
     match view.definition(&key).filter(|d| authz::me_sees(d)) {
         Some(definition) => {
-            let shape = Shape {
-                definition: false,
-                chain: false,
-            };
-            Ok(one(&call, item(&view, definition, shape)))
+            let data = call.rendered(effective(&view, definition, Read::Me, call.links()))?;
+            call.document(StatusCode::OK, Document::resource(data))
         }
-        None => Err(call.fail(ApiError::not_found(&key))),
+        None => Err(call.fail(not_found(&key))),
     }
 }
 
 async fn list_admin(
     State(state): State<ApiState>,
     head: RequestHead,
-    Query(query): Query<HashMap<String, String>>,
+    Path(slug): Path<String>,
+    query: QueryParams,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &head).await?;
-    if !call.principal.has(VIEW_SETUP) {
-        return Err(call.fail(ApiError::forbidden()));
-    }
+    let call = admin_reader(&state, &head, &slug).await?;
+    let filters = filters(&call, &query, &[("key", "in"), ("key", "eq"), ("category", "eq")])?;
+    let keys = keys_of(&filters);
+    let categories: Vec<&str> = filters
+        .iter()
+        .filter(|(f, _, _)| *f == "category")
+        .map(|(_, _, v)| *v)
+        .collect();
     let view = tenant_view(&state, &call).await?;
-    let keys = keys_filter(&query);
-    let category = query.get("filter[category][eq]");
-    let shape = Shape {
-        definition: true,
-        chain: false,
-    };
-    let items: Vec<Value> = view
+    let items = view
         .registry()
         .definitions()
         .filter(|d| authz::admin_sees(&call.principal, d))
         .filter(|d| keys.as_ref().is_none_or(|k| k.contains(&d.key)))
-        .filter(|d| category.is_none_or(|c| *c == d.category))
-        .map(|d| item(&view, d, shape))
-        .collect();
-    Ok(one(&call, Value::Array(items)))
-}
-
-/// The admin read of `key`: the setting with its chain and definition.
-async fn admin_read(state: &ApiState, call: &Call, key: &str) -> Result<Response, Errors> {
-    let view = tenant_view(state, call).await?;
-    match view.definition(key).filter(|d| authz::admin_sees(&call.principal, d)) {
-        Some(definition) => {
-            let shape = Shape {
-                definition: true,
-                chain: true,
-            };
-            Ok(one(call, item(&view, definition, shape)))
-        }
-        None => Err(call.fail(ApiError::not_found(key))),
-    }
+        .filter(|d| categories.iter().all(|c| *c == d.category))
+        .map(|d| call.rendered(effective(&view, d, Read::AdminList, call.links())))
+        .collect::<Result<Vec<_>, _>>()?;
+    let link = call.links().path(&["admin", "settings"]);
+    call.document(
+        StatusCode::OK,
+        Document::collection(items).links(self_link(&link, &query)),
+    )
 }
 
 async fn get_admin(
     State(state): State<ApiState>,
     head: RequestHead,
-    Path((_, key)): Path<(String, String)>,
+    Path((slug, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &head).await?;
-    if !call.principal.has(VIEW_SETUP) {
-        return Err(call.fail(ApiError::forbidden()));
+    let call = admin_reader(&state, &head, &slug).await?;
+    let view = tenant_view(&state, &call).await?;
+    match view.definition(&key).filter(|d| authz::admin_sees(&call.principal, d)) {
+        Some(definition) => {
+            let data = call.rendered(effective(&view, definition, Read::AdminOne, call.links()))?;
+            call.document(StatusCode::OK, Document::resource(data))
+        }
+        None => Err(call.fail(not_found(&key))),
     }
-    admin_read(&state, &call, &key).await
 }
 
-/// Write checks 1 to 5, in order; then the body is read.
-async fn write_checks(
-    state: &ApiState,
-    head: &RequestHead,
-    key: &str,
-    level: Level,
-    tier: Option<&str>,
-) -> Result<(Call, Target), Errors> {
-    let call = admin(state, head).await?;
+/// A collection's `links.self`: its path with the request's admitted parameters.
+fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
+    let mut links = Map::new();
+    links.insert("self".into(), json!(LinkBuilder::with_query(path, query.pairs())));
+    links
+}
+
+/// A stored value as a `setting-values` resource (kn-protocol `setting-value.v1`): `tier` only
+/// on a tier value.
+fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
+    let id = value.id.to_string();
+    let mut resource = Resource::new(SETTING_VALUES, id.as_str())
+        .attribute("key", json!(value.key))
+        .attribute("scope", json!(value.scope.as_str()))
+        .attribute("value", value.value.clone());
+    if let Some(tier) = &value.tier {
+        resource = resource.attribute("tier", json!(tier));
+    }
+    for (name, at) in [("createdAt", &value.created_at), ("updatedAt", &value.updated_at)] {
+        if let Some(at) = at {
+            resource = resource.attribute(name, json!(at));
+        }
+    }
+    resource
+        .self_link(links.path(&["admin", SETTING_VALUES, id.as_str()]))
+        .build()
+}
+
+/// Whether `principal` may read `value`: it may see the value's definition (`admin_sees`). An
+/// admin reads the platform and tier values its tenant's chain reads, as the admin read of the
+/// setting shows them; `setting-values` exposes nothing the chain does not.
+fn sees(state: &ApiState, principal: &Principal, value: &StoredValue) -> bool {
+    state
+        .service
+        .settings()
+        .platform()
+        .definition(&value.key)
+        .is_some_and(|d| authz::admin_sees(principal, d))
+}
+
+async fn list_values(
+    State(state): State<ApiState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    query: QueryParams,
+) -> Result<Response, Errors> {
+    let call = admin_reader(&state, &head, &slug).await?;
+    let filters = filters(&call, &query, &[("key", "in"), ("key", "eq"), ("scope", "eq")])?;
+    let keys = keys_of(&filters);
+    let scopes: Vec<&str> = filters
+        .iter()
+        .filter(|(f, _, _)| *f == "scope")
+        .map(|(_, _, v)| *v)
+        .collect();
+    let values = state
+        .service
+        .values(&call.principal.tenant)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?;
+    let items = values
+        .iter()
+        .filter(|v| sees(&state, &call.principal, v))
+        .filter(|v| keys.as_ref().is_none_or(|k| k.contains(&v.key)))
+        .filter(|v| scopes.iter().all(|s| *s == v.scope.as_str()))
+        .map(|v| call.rendered(value_resource(v, call.links())))
+        .collect::<Result<Vec<_>, _>>()?;
+    let link = call.links().path(&["admin", SETTING_VALUES]);
+    call.document(
+        StatusCode::OK,
+        Document::collection(items).links(self_link(&link, &query)),
+    )
+}
+
+/// The value `id` names, if the caller may see it; else `404`.
+async fn stored(state: &ApiState, call: &Call, id: &str) -> Result<StoredValue, Errors> {
+    let Ok(uuid) = id.parse::<Uuid>() else {
+        return Err(call.fail(value_not_found(id)));
+    };
+    match state.service.value(&call.principal.tenant, uuid).await {
+        Ok(Some(value)) if sees(state, &call.principal, &value) => Ok(value),
+        Ok(_) => Err(call.fail(value_not_found(id))),
+        Err(failure) => Err(call.fail_all(errors_of(failure))),
+    }
+}
+
+async fn get_value(
+    State(state): State<ApiState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, Errors> {
+    let call = admin_reader(&state, &head, &slug).await?;
+    let value = stored(&state, &call, &id).await?;
+    let data = call.rendered(value_resource(&value, call.links()))?;
+    call.document(StatusCode::OK, Document::resource(data))
+}
+
+/// Write checks 2 to 5, in order (the caller ran 1, and the body's rules 6).
+fn write_checks(state: &ApiState, call: &Call, key: &str, level: Level, tier: Option<&str>) -> Result<Target, Errors> {
     let view = state.service.settings().platform();
     // 2. The key exists (and the caller may see it).
     let Some(definition) = view.definition(key).filter(|d| authz::admin_sees(&call.principal, d)) else {
-        return Err(call.fail(ApiError::not_found(key)));
+        return Err(call.fail(not_found(key)));
     };
     // 3. The scope is allowed.
     let scope = match level {
@@ -527,18 +667,26 @@ async fn write_checks(
     }
     // 4. The permission.
     if !authz::may_write(&call.principal, definition, level) {
-        return Err(call.fail(ApiError::forbidden()));
+        return Err(call.fail(forbidden()));
     }
     // 5. The scope id exists.
-    let target = match (level, tier) {
+    match (level, tier) {
         (Level::Tier, Some(code)) => match state.service.tier(key, code) {
-            Ok(tier) => Target::Tier(tier.code),
-            Err(failure) => return Err(call.fail_all(errors_of(failure))),
+            Ok(tier) => Ok(Target::Tier(tier.code)),
+            Err(failure) => Err(call.fail_all(errors_of(failure))),
         },
-        (Level::Tenant, _) => Target::Tenant(call.principal.tenant.clone()),
-        _ => Target::Platform,
-    };
-    Ok((call, target))
+        (Level::Tier, None) => Err(call.fail(invalid_payload("A tier value names its tier", "/data/attributes/tier"))),
+        (Level::Tenant, _) => Ok(Target::Tenant(call.principal.tenant.clone())),
+        (Level::Platform, _) => Ok(Target::Platform),
+    }
+}
+
+fn level_of(scope: Scope) -> Level {
+    match scope {
+        Scope::Tier => Level::Tier,
+        Scope::Platform => Level::Platform,
+        _ => Level::Tenant,
+    }
 }
 
 fn actor(principal: &Principal, target: &Target) -> Actor {
@@ -554,103 +702,218 @@ fn actor(principal: &Principal, target: &Target) -> Actor {
     }
 }
 
-/// The value of a write body `{"data": {"type": "setting-values", "attributes": {"value": …}}}`,
-/// or what is wrong with it.
-fn body_value(body: &Bytes) -> Result<Value, String> {
-    let document: Value = serde_json::from_slice(body).map_err(|e| format!("not JSON: {e}"))?;
-    let data = document.get("data").ok_or("the body needs data")?;
-    if data.get("type").and_then(Value::as_str) != Some(kn_settings::SETTING_VALUES) {
-        return Err("data.type must be setting-values".to_owned());
+/// The attributes of a write body (rule 6): `{"data": {"type": "setting-values", …}}` with no
+/// client id on create (`403 CLIENT_ID_UNSUPPORTED`) and the URL's id on update (`409
+/// ID_CONFLICT`, `400` without one).
+fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<Map<String, Value>, Errors> {
+    let not_document = || {
+        call.fail(invalid_payload(
+            "Request body must be a JSON:API document with a data object",
+            "/data",
+        ))
+    };
+    let document: Value = serde_json::from_slice(body).map_err(|_| {
+        call.fail(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PAYLOAD",
+            "Request body is missing or could not be parsed as JSON",
+        ))
+    })?;
+    let Some(Value::Object(data)) = document.get("data") else {
+        return Err(not_document());
+    };
+    match data.get("type").and_then(Value::as_str) {
+        Some(SETTING_VALUES) => {}
+        Some(sent) => {
+            return Err(call.fail(
+                error(
+                    StatusCode::CONFLICT,
+                    "TYPE_CONFLICT",
+                    format!("Resource type '{sent}' does not match '{SETTING_VALUES}'"),
+                )
+                .with_source(Source::Pointer("/data/type".into())),
+            ));
+        }
+        None => return Err(call.fail(invalid_payload("data.type is required", "/data/type"))),
     }
-    data.get("attributes")
-        .and_then(|a| a.get("value"))
-        .cloned()
-        .ok_or_else(|| "the body needs data.attributes.value".to_owned())
+    match (id, data.get("id")) {
+        (None, None) => {}
+        (None, Some(_)) => {
+            return Err(call.fail(
+                error(
+                    StatusCode::FORBIDDEN,
+                    "CLIENT_ID_UNSUPPORTED",
+                    "The server assigns resource ids; send no data.id",
+                )
+                .with_source(Source::Pointer("/data/id".into())),
+            ));
+        }
+        (Some(id), Some(Value::String(sent))) if sent == id => {}
+        (Some(id), Some(Value::String(sent))) => {
+            return Err(call.fail(
+                error(
+                    StatusCode::CONFLICT,
+                    "ID_CONFLICT",
+                    format!("Resource id '{sent}' does not match '{id}'"),
+                )
+                .with_source(Source::Pointer("/data/id".into())),
+            ));
+        }
+        (Some(_), _) => return Err(call.fail(invalid_payload("data.id is required", "/data/id"))),
+    }
+    match data.get("attributes") {
+        Some(Value::Object(attributes)) => Ok(attributes.clone()),
+        None => Ok(Map::new()),
+        Some(_) => Err(call.fail(invalid_payload("data.attributes must be an object", "/data/attributes"))),
+    }
 }
 
-async fn put(
-    state: ApiState,
+/// The value written, then read back as a `setting-values` resource.
+async fn written(state: &ApiState, call: &Call, key: &str, target: &Target) -> Result<Value, Errors> {
+    let id = state
+        .service
+        .stored_id(key, target)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?
+        .ok_or_else(|| call.fail(unavailable("The value was written but could not be read back")))?;
+    let value = state
+        .service
+        .value(&call.principal.tenant, id)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?
+        .ok_or_else(|| call.fail(unavailable("The value was written but could not be read back")))?;
+    call.rendered(value_resource(&value, call.links()))
+}
+
+async fn create_value(
+    State(state): State<ApiState>,
     head: RequestHead,
-    key: String,
-    level: Level,
-    tier: Option<String>,
+    Path(slug): Path<String>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    let (call, target) = write_checks(&state, &head, &key, level, tier.as_deref()).await?;
-    let value = body_value(&body).map_err(|e| call.fail(ApiError::invalid_payload(e)))?;
+    let call = admin(&state, &head, &slug).await?;
+    let mut attributes = attributes(&call, &body, None)?;
+    let text = |name: &str| -> Result<Option<String>, Errors> {
+        match attributes.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(call.fail(invalid_payload(
+                format!("{name} must be a string"),
+                &format!("/data/attributes/{name}"),
+            ))),
+        }
+    };
+    let key = text("key")?.ok_or_else(|| call.fail(invalid_payload("key is required", "/data/attributes/key")))?;
+    let scope_name =
+        text("scope")?.ok_or_else(|| call.fail(invalid_payload("scope is required", "/data/attributes/scope")))?;
+    let tier = text("tier")?;
+    let scope = Scope::parse(&scope_name)
+        .filter(|s| matches!(s, Scope::Tenant | Scope::Tier | Scope::Platform))
+        .ok_or_else(|| {
+            call.fail(
+                error(
+                    StatusCode::BAD_REQUEST,
+                    "enum",
+                    "scope must be one of tenant, tier, platform",
+                )
+                .with_source(Source::Pointer("/data/attributes/scope".into())),
+            )
+        })?;
+    if scope != Scope::Tier && tier.is_some() {
+        return Err(call.fail(invalid_payload(
+            "Only a tier value names a tier",
+            "/data/attributes/tier",
+        )));
+    }
+    let Some(value) = attributes.remove("value") else {
+        return Err(call.fail(invalid_payload("value is required", "/data/attributes/value")));
+    };
+    let target = write_checks(&state, &call, &key, level_of(scope), tier.as_deref())?;
+    let existing = state
+        .service
+        .stored_id(&key, &target)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?;
+    if let Some(id) = existing {
+        return Err(call.fail(
+            error(
+                StatusCode::CONFLICT,
+                "CONFLICT",
+                format!("Setting '{key}' already has a value at scope '{scope_name}'; update it instead"),
+            )
+            .with_meta("id", json!(id.to_string()))
+            .with_meta("setting", json!(key)),
+        ));
+    }
     let actor = actor(&call.principal, &target);
     state
         .service
-        .put(&actor, Some(&call.request_id), &key, &target, value)
+        .put(&actor, Some(&call.request.request_id), &key, &target, value)
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;
-    admin_read(&state, &call, &key).await
+    let data = written(&state, &call, &key, &target).await?;
+    let location = data["links"]["self"].as_str().unwrap_or_default().to_owned();
+    let mut response = call.document(StatusCode::CREATED, Document::resource(data))?;
+    if let Ok(location) = HeaderValue::from_str(&location) {
+        response.headers_mut().insert(header::LOCATION, location);
+    }
+    Ok(response)
 }
 
-async fn delete(
-    state: ApiState,
+async fn update_value(
+    State(state): State<ApiState>,
     head: RequestHead,
-    key: String,
-    level: Level,
-    tier: Option<String>,
+    Path((slug, id)): Path<(String, String)>,
+    body: Bytes,
 ) -> Result<Response, Errors> {
-    let (call, target) = write_checks(&state, &head, &key, level, tier.as_deref()).await?;
+    let call = admin(&state, &head, &slug).await?;
+    let mut attributes = attributes(&call, &body, Some(&id))?;
+    let Some(value) = attributes.remove("value") else {
+        return Err(call.fail(invalid_payload("value is required", "/data/attributes/value")));
+    };
+    if let Some(name) = attributes.keys().next() {
+        return Err(call.fail(invalid_payload(
+            format!("Only value can change; '{name}' names another value"),
+            &format!("/data/attributes/{name}"),
+        )));
+    }
+    let stored = stored(&state, &call, &id).await?;
+    let target = write_checks(
+        &state,
+        &call,
+        &stored.key,
+        level_of(stored.scope),
+        stored.tier.as_deref(),
+    )?;
     let actor = actor(&call.principal, &target);
     state
         .service
-        .delete(&actor, Some(&call.request_id), &key, &target)
+        .put(&actor, Some(&call.request.request_id), &stored.key, &target, value)
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    let data = written(&state, &call, &stored.key, &target).await?;
+    call.document(StatusCode::OK, Document::resource(data))
 }
 
-async fn put_tenant(
+async fn delete_value(
     State(state): State<ApiState>,
     head: RequestHead,
-    Path((_, key)): Path<(String, String)>,
-    body: Bytes,
+    Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    put(state, head, key, Level::Tenant, None, body).await
-}
-
-async fn delete_tenant(
-    State(state): State<ApiState>,
-    head: RequestHead,
-    Path((_, key)): Path<(String, String)>,
-) -> Result<Response, Errors> {
-    delete(state, head, key, Level::Tenant, None).await
-}
-
-async fn put_tier(
-    State(state): State<ApiState>,
-    head: RequestHead,
-    Path((_, key, tier)): Path<(String, String, String)>,
-    body: Bytes,
-) -> Result<Response, Errors> {
-    put(state, head, key, Level::Tier, Some(tier), body).await
-}
-
-async fn delete_tier(
-    State(state): State<ApiState>,
-    head: RequestHead,
-    Path((_, key, tier)): Path<(String, String, String)>,
-) -> Result<Response, Errors> {
-    delete(state, head, key, Level::Tier, Some(tier)).await
-}
-
-async fn put_platform(
-    State(state): State<ApiState>,
-    head: RequestHead,
-    Path((_, key)): Path<(String, String)>,
-    body: Bytes,
-) -> Result<Response, Errors> {
-    put(state, head, key, Level::Platform, None, body).await
-}
-
-async fn delete_platform(
-    State(state): State<ApiState>,
-    head: RequestHead,
-    Path((_, key)): Path<(String, String)>,
-) -> Result<Response, Errors> {
-    delete(state, head, key, Level::Platform, None).await
+    let call = admin(&state, &head, &slug).await?;
+    let stored = stored(&state, &call, &id).await?;
+    let target = write_checks(
+        &state,
+        &call,
+        &stored.key,
+        level_of(stored.scope),
+        stored.tier.as_deref(),
+    )?;
+    let actor = actor(&call.principal, &target);
+    state
+        .service
+        .delete(&actor, Some(&call.request.request_id), &stored.key, &target)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?;
+    Ok(Rendered::no_content().into_response())
 }

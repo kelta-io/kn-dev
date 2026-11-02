@@ -25,13 +25,14 @@ use crate::spec::{AUDIT_FIELDS, CollectionSpec, FieldSpec, Kind, Tenancy, USERS,
 pub const DEFAULT_REGEX_BACKTRACK_LIMIT: usize = 1_000_000;
 
 /// Field names a package collection may not declare (package check 3): the JSON:API members
-/// and the implicit fields.
-pub const RESERVED_FIELD_NAMES: [&str; 9] = [
+/// (`links` too: spec p2/40 D7) and the implicit fields.
+pub const RESERVED_FIELD_NAMES: [&str; 10] = [
     "id",
     "tenantId",
     "type",
     "attributes",
     "relationships",
+    "links",
     "createdAt",
     "createdBy",
     "updatedAt",

@@ -1,6 +1,6 @@
 ---
 source: crates/kn-core/src/records_it/golden.rs
-expression: "serde_json::to_string_pretty(&recorded).unwrap()"
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
 ---
 {
   "body": {
@@ -15,10 +15,13 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
         "status": "409",
         "title": "Conflict"
       }
-    ]
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
   },
   "headers": {
-    "content-type": "application/json"
+    "content-type": "application/vnd.api+json"
   },
   "request": "DELETE accounts/{acc-1}",
   "status": 409

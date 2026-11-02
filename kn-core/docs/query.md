@@ -138,22 +138,28 @@ compares by byte, upper case before lower case, accented letters after ASCII.
 
 ## Documents
 
-A record is a JSON:API resource (`core_metadata::resource`): every served field is an attribute,
-a reference is also a relationship (`{"data": {"type", "id"}}` or `null`), and `createdBy` /
-`updatedBy` are relationships to `users`. Times are RFC 3339 UTC with microseconds (C32). A
-list adds `meta` (and today's `metadata` copy) with `totalCount`, `currentPage`, `pageSize`,
-`totalPages`, and `links` (`self`, `prev`, `next`) that keep the request's parameters (C17). Links
-are relative to the tenant's API base (`/api/…`, without the slug), like `meta.path`. The
-media type follows `Accept`: `application/vnd.api+json` when asked for, else
-`application/json` (R35, C31).
+A record is a JSON:API resource (`core_metadata::resource`, spec p2/40): every served field but
+a reference is an attribute; a reference is a relationship only (`{"data": {"type", "id"}}` or
+`null`, D6), `createdBy` / `updatedBy` included (to `users`); `links.self` is
+`/{slug}/api/<collection>/<id>`. Times are RFC 3339 UTC with microseconds (C32). A list adds
+`meta.page` (`number`, `size`, `total`, `totalPages`; `requestedSize` and `clamped` when the
+size was over the maximum, D5) and `links` (`self`, `first`, `last`, `prev`, `next`) that keep
+the request's parameters, percent-encoded (rule 10, D8). Links are path-absolute with the tenant
+slug (`/{slug}/api/…`, kn-jsonapi `LinkBuilder`). Every answer is `application/vnd.api+json`
+with `jsonapi: {"version": "1.1"}`; kn-jsonapi's negotiation answers `406` and `415` and refuses
+a query parameter the route does not admit (`400`) before the handler runs.
 
-A write takes a JSON:API document (`data.attributes` plus `data.relationships`, which win) or a
-flat object of attributes (R20); `data.type` is not checked. Audit fields come from the caller.
+A write takes a JSON:API document only (`core_api::body`): `data.type` must be the collection
+(`409 TYPE_CONFLICT`), a create sends no `data.id` (`403 CLIENT_ID_UNSUPPORTED`), a `PATCH`
+sends the URL's id (`409 ID_CONFLICT`, `400` without one); a reference is written only as
+`data.relationships.<f>.data` (an attribute is `400` at `/data/attributes/<f>`). A create
+answers `201` with `Location` equal to `links.self`; a delete `204`. Audit fields come from the
+caller.
 
 ## Optimistic locking (R29, R30, C5–C7)
 
 The `ETag` of a record is `"` + base64url (no padding) of its served `updatedAt` + `"`. Every
-`GET` of one record and every write answer carry it. `If-Match` on `PUT`, `PATCH` and `DELETE`:
+`GET` of one record and every write answer carry it. `If-Match` on `PATCH` and `DELETE`:
 a missing record is `404` first, then a tag other than the current one is `409 STALE_WRITE`
 (before the body is validated), then the body is validated; `*` and a blank value skip the
 check. The record is locked (`FOR UPDATE`) before the tag is compared, so two writes with the

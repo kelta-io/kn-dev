@@ -121,7 +121,7 @@ pub fn route_table() -> Vec<RouteEntry> {
 
 #[cfg(test)]
 mod tests {
-    use kn_service::{Process, check_no_wildcard_under_api};
+    use kn_service::{Process, Routes, check_api_routes_have_a_policy, check_no_wildcard_under_api};
 
     fn listener_table() -> Vec<kn_service::RouteEntry> {
         let mut table = Process::new(crate::BUILD).route_table();
@@ -133,6 +133,15 @@ mod tests {
     fn route_table() {
         let lines: Vec<String> = listener_table().iter().map(ToString::to_string).collect();
         insta::assert_snapshot!(lines.join("\n"));
+    }
+
+    /// Spec p2/40 rule 2: every `/api` route is negotiated by kn-jsonapi (`406`, `415`, query
+    /// admission) before its handler runs.
+    #[test]
+    fn api_routes_have_a_policy() {
+        if let Err(offending) = check_api_routes_have_a_policy(&super::table(Routes::new()), &[]) {
+            panic!("API routes without a JSON:API policy: {offending:?}");
+        }
     }
 
     #[test]

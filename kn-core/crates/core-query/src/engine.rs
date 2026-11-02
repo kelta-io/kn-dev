@@ -72,7 +72,7 @@ pub struct Listed {
 pub struct DeleteOptions<'a> {
     /// The request's `If-Match` (R30).
     pub if_match: Option<&'a str>,
-    /// `?force=true`: a delete guard's confirmation (spec p1/07).
+    /// `?confirmDestructive=true`: a delete guard's confirmation (spec p1/07).
     pub confirmed: bool,
     /// `query.cascade.max-records` (C22).
     pub cascade_max: u64,
@@ -493,7 +493,7 @@ impl Engine {
         Ok(written)
     }
 
-    /// `DELETE` (R22; `confirmed` is `?force=true` for a delete guard): locks the record and
+    /// `DELETE` (R22; `confirmed` is `?confirmDestructive=true` for a delete guard): locks the record and
     /// checks `if_match` (R30), then deletes what a
     /// `MASTER_DETAIL` cascade deletes with it and clears the `LOOKUP`s to every deleted
     /// record, each through the pipeline (C22), at most `cascade_max` records.
@@ -548,10 +548,10 @@ fn match_etag(stored: &Record, if_match: Option<&str>) -> Result<(), WriteError>
     }
 }
 
-/// The served names of a sparse fieldset (R18, C16): the named fields plus `id`, `type` and the
-/// audit attributes; `None` keeps everything.
+/// The served names of a sparse fieldset (spec p2/40 rule 9, A5): exactly the named fields
+/// (`type` and `id` stay in every resource); `None` keeps everything.
 pub fn keep(fields: Option<&BTreeSet<String>>, name: &str) -> bool {
-    fields.is_none_or(|f| f.contains(name) || core_model::spec::AUDIT_FIELDS.contains(&name))
+    fields.is_none_or(|f| f.contains(name))
 }
 
 #[cfg(test)]

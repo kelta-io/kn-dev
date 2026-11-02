@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.20.1"
+version = "0.21.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-core"
@@ -24,6 +24,7 @@ print_stdout = "warn"
 [workspace.dependencies]
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }

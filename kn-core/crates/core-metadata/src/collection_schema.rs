@@ -110,10 +110,10 @@ pub async fn schema(
             "displayName".into(),
             row.get("displayName").cloned().unwrap_or(Value::Null),
         );
-        field.insert("type".into(), row.get("type").cloned().unwrap_or(Value::Null));
+        field.insert("type".into(), row.get("fieldType").cloned().unwrap_or(Value::Null));
         field.insert("required".into(), flag("required"));
         let entry_unique = row
-            .get("type")
+            .get("fieldType")
             .and_then(Value::as_str)
             .and_then(|key| catalog.get(key))
             .is_some_and(|entry| entry.is_unique());

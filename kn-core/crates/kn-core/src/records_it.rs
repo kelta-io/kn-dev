@@ -79,6 +79,50 @@ fn document(attributes: Value) -> Value {
     json!({"data": {"attributes": attributes}})
 }
 
+/// A document whose `links` are references: `(field, target type, id)`, `None` to clear one
+/// (spec p2/40 D6: a reference is written only as a relationship).
+fn linked(attributes: Value, links: &[(&str, &str, Option<&str>)]) -> Value {
+    let relationships: serde_json::Map<String, Value> = links
+        .iter()
+        .map(|(field, kind, id)| {
+            let data = id.map_or(Value::Null, |id| json!({"type": kind, "id": id}));
+            ((*field).to_owned(), json!({"data": data}))
+        })
+        .collect();
+    json!({"data": {"attributes": attributes, "relationships": relationships}})
+}
+
+/// The id a record's relationship `field` names, or `Null`.
+fn related<'a>(record: &'a Value, field: &str) -> &'a Value {
+    &record["relationships"][field]["data"]["id"]
+}
+
+/// `body` with the resource object's `type` and, on `PATCH`, `id` taken from `rest`
+/// (`<collection>[/<id>]`) when the body leaves them out, as a client fills them (spec p2/40
+/// R10, R11). A body that is not a document is sent as given.
+fn identified(method: &Method, rest: &str, body: &str) -> String {
+    let path = rest.split('?').next().unwrap_or_default();
+    let Ok(Value::Object(mut document)) = serde_json::from_str::<Value>(body) else {
+        return body.to_owned();
+    };
+    if path.split('/').any(|s| s.starts_with('_')) {
+        // `_revert` and the like name their own resource type.
+        return body.to_owned();
+    }
+    let mut segments = path.split('/');
+    let kind = segments.next().unwrap_or_default();
+    let id = segments.next();
+    if let Some(Value::Object(data)) = document.get_mut("data") {
+        data.entry("type").or_insert_with(|| json!(kind));
+        if *method == Method::PATCH
+            && let Some(id) = id
+        {
+            data.entry("id").or_insert_with(|| json!(id));
+        }
+    }
+    Value::Object(document).to_string()
+}
+
 /// The test gate's switches, and the steps it saw in order.
 #[derive(Default)]
 struct Rules {
@@ -371,6 +415,7 @@ impl Harness {
         body: Option<&str>,
         headers: &[(&str, &str)],
     ) -> reqwest::Response {
+        let body = body.map(|b| identified(&method, rest, b));
         let mut request = self
             .http
             .request(method, format!("http://{}{}", self.server.addr, self.path(rest)));
@@ -378,7 +423,7 @@ impl Harness {
             request = request.header(*name, *value);
         }
         if let Some(body) = body {
-            request = request.body(body.to_owned());
+            request = request.body(body);
         }
         request.send().await.unwrap()
     }
@@ -395,7 +440,11 @@ impl Harness {
     }
 
     async fn create(&self, collection: &str, attributes: Value) -> Value {
-        let (status, body) = self.call(Method::POST, collection, Some(document(attributes))).await;
+        self.create_document(collection, document(attributes)).await
+    }
+
+    async fn create_document(&self, collection: &str, document: Value) -> Value {
+        let (status, body) = self.call(Method::POST, collection, Some(document)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         body["data"].clone()
     }
@@ -403,7 +452,7 @@ impl Harness {
     async fn count(&self, collection: &str) -> u64 {
         let (status, body) = self.call(Method::GET, collection, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        body["meta"]["totalCount"].as_u64().unwrap()
+        body["meta"]["page"]["total"].as_u64().unwrap()
     }
 
     fn steps(&self) -> Vec<String> {
@@ -482,7 +531,7 @@ async fn crud_round_trip(pool: PgPoolOptions, connect: PgConnectOptions) {
         .call(Method::GET, "gadgets?filter[size][gte]=2&sort=-name", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["meta"]["totalCount"], 1);
+    assert_eq!(body["meta"]["page"]["total"], 1);
     assert_eq!(body["data"][0]["id"].as_str(), Some(id.as_str()));
 
     let (status, body) = h
@@ -549,7 +598,7 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
     let (status, body) = h.call(Method::GET, "bare", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        (body["data"].clone(), body["meta"]["totalCount"].clone()),
+        (body["data"].clone(), body["meta"]["page"]["total"].clone()),
         (json!([]), json!(0))
     );
 
@@ -563,11 +612,17 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
     assert!(body["data"]["attributes"]["createdAt"].is_string(), "{body}");
     let second = h.create("bare", json!({})).await["id"].as_str().unwrap().to_owned();
     // Spec p1/03 R17, p1/08 R21: an attribute it does not define and an audit value are
-    // ignored; the platform stamps the audit fields.
+    // ignored; the platform stamps the audit fields. `createdBy` is a relationship (spec p2/40
+    // D6), so the client's value comes as one.
     let stranger = Uuid::now_v7().to_string();
-    let third = h.create("bare", json!({"colour": "red", "createdBy": stranger})).await;
+    let third = h
+        .create_document(
+            "bare",
+            linked(json!({"colour": "red"}), &[("createdBy", "users", Some(&stranger))]),
+        )
+        .await;
     assert_eq!(third["attributes"].get("colour"), None, "{third}");
-    assert_eq!(third["attributes"]["createdBy"], h.admin.to_string(), "{third}");
+    assert_eq!(*related(&third, "createdBy"), json!(h.admin.to_string()), "{third}");
     let third = third["id"].as_str().unwrap().to_owned();
     let (status, body) = h.call(Method::POST, "bare", Some(json!(["not", "an", "object"]))).await;
     assert_eq!(
@@ -613,13 +668,13 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["meta"]["totalCount"], 3, "{body}");
+    assert_eq!(body["meta"]["page"]["total"], 3, "{body}");
     assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
     let (status, body) = h
         .call(Method::GET, &format!("bare?filter[createdBy][eq]={}", h.admin), None)
         .await;
     assert_eq!(
-        (status, body["meta"]["totalCount"].as_u64()),
+        (status, body["meta"]["page"]["total"].as_u64()),
         (StatusCode::OK, Some(3)),
         "{body}"
     );
@@ -955,12 +1010,34 @@ async fn cascade_collects_recursively_once(pool: PgPoolOptions, connect: PgConne
     cascade_collections(&h).await;
     let project = id(&h.create("projects", json!({"title": "p"})).await);
     let other = id(&h.create("projects", json!({"title": "q"})).await);
-    let t1 = id(&h.create("tasks", json!({"title": "t1", "project": project})).await);
-    h.create("tasks", json!({"title": "t2", "project": project})).await;
-    let kept = id(&h.create("tasks", json!({"title": "t3", "project": other})).await);
-    h.create("notes", json!({"body": "n1", "task": t1})).await;
-    let cleared = id(&h.create("links", json!({"label": "l1", "task": t1})).await);
-    let untouched = id(&h.create("links", json!({"label": "l2", "task": kept})).await);
+    let t1 = id(&h
+        .create_document(
+            "tasks",
+            linked(json!({"title": "t1"}), &[("project", "projects", Some(&project))]),
+        )
+        .await);
+    h.create_document(
+        "tasks",
+        linked(json!({"title": "t2"}), &[("project", "projects", Some(&project))]),
+    )
+    .await;
+    let kept = id(&h
+        .create_document(
+            "tasks",
+            linked(json!({"title": "t3"}), &[("project", "projects", Some(&other))]),
+        )
+        .await);
+    h.create_document("notes", linked(json!({"body": "n1"}), &[("task", "tasks", Some(&t1))]))
+        .await;
+    let cleared = id(&h
+        .create_document("links", linked(json!({"label": "l1"}), &[("task", "tasks", Some(&t1))]))
+        .await);
+    let untouched = id(&h
+        .create_document(
+            "links",
+            linked(json!({"label": "l2"}), &[("task", "tasks", Some(&kept))]),
+        )
+        .await);
 
     let (status, body) = h.call(Method::DELETE, &format!("projects/{project}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
@@ -968,14 +1045,13 @@ async fn cascade_collects_recursively_once(pool: PgPoolOptions, connect: PgConne
     assert_eq!(h.count("tasks").await, 1);
     assert_eq!(h.count("notes").await, 0);
     let (_, link) = h.call(Method::GET, &format!("links/{cleared}"), None).await;
-    let attributes = &link["data"]["attributes"];
-    assert_eq!(attributes["task"], Value::Null, "{link}");
+    assert_eq!(link["data"]["relationships"]["task"]["data"], Value::Null, "{link}");
     assert_eq!(
         link["data"]["relationships"]["updatedBy"]["data"]["id"],
         h.admin.to_string()
     );
     let (_, link) = h.call(Method::GET, &format!("links/{untouched}"), None).await;
-    assert_eq!(link["data"]["attributes"]["task"], kept);
+    assert_eq!(*related(&link["data"], "task"), json!(kept));
 
     // One record.deleted per deleted record, one record.updated for the cleared lookup.
     let mut admin = h.tdb.admin().await;
@@ -997,9 +1073,19 @@ async fn cascade_limit_is_409(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::with(pool, connect, &[("query.cascade.max-records", "2")]).await;
     cascade_collections(&h).await;
     let project = id(&h.create("projects", json!({"title": "p"})).await);
-    let t1 = id(&h.create("tasks", json!({"title": "t1", "project": project})).await);
-    h.create("tasks", json!({"title": "t2", "project": project})).await;
-    h.create("notes", json!({"body": "n1", "task": t1})).await;
+    let t1 = id(&h
+        .create_document(
+            "tasks",
+            linked(json!({"title": "t1"}), &[("project", "projects", Some(&project))]),
+        )
+        .await);
+    h.create_document(
+        "tasks",
+        linked(json!({"title": "t2"}), &[("project", "projects", Some(&project))]),
+    )
+    .await;
+    h.create_document("notes", linked(json!({"body": "n1"}), &[("task", "tasks", Some(&t1))]))
+        .await;
 
     let (status, body) = h.call(Method::DELETE, &format!("projects/{project}"), None).await;
     assert_eq!(
@@ -1035,14 +1121,14 @@ async fn stale_definition_retries_once(pool: PgPoolOptions, connect: PgConnectOp
     h.system_write(
         FIELDS,
         None,
-        json!({"collectionId": gadgets.to_string(), "name": "colour", "type": "STRING"}),
+        json!({"collectionId": gadgets.to_string(), "name": "colour", "fieldType": "STRING"}),
     )
     .await;
     let created = h.create("gadgets", json!({"name": "alpha", "colour": "red"})).await;
     assert_eq!(created["attributes"]["colour"], "red");
     let (status, body) = h.call(Method::GET, "gadgets?filter[colour][eq]=red", None).await;
     assert_eq!(
-        (status, body["meta"]["totalCount"].as_u64()),
+        (status, body["meta"]["page"]["total"].as_u64()),
         (StatusCode::OK, Some(1)),
         "{body}"
     );
@@ -1116,12 +1202,15 @@ async fn read_only_before_access(pool: PgPoolOptions, connect: PgConnectOptions)
         .await,
     )
     .await;
-    assert_eq!(code(&body), "READ_ONLY_COLLECTION", "read-only before the content type");
+    // Spec p2/40 rule 2: the media type is negotiated before the handler runs, so a wrong
+    // `Content-Type` is `415` before any check of the route.
+    assert_eq!(code(&body), "UNSUPPORTED_MEDIA_TYPE", "negotiation first");
     h.stop().await;
 }
 
-/// Steps 7 to 9 (C27): the access stage refuses before the content type, the body and the
-/// query parameters are read.
+/// Steps 7 to 9 (C27): the access stage refuses before the body and the query parameters are
+/// read. The media type comes first of all (spec p2/40 rule 2: kn-jsonapi negotiates before the
+/// handler runs).
 #[sqlx::test(migrations = false)]
 async fn access_before_content_type_and_parse(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -1134,16 +1223,17 @@ async fn access_before_content_type_and_parse(pool: PgPoolOptions, connect: PgCo
     .await;
     assert_eq!(
         (status, code(&body)),
-        (StatusCode::FORBIDDEN, "FORBIDDEN"),
-        "access before the content type"
+        (StatusCode::UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE"),
+        "negotiation first"
     );
-    assert_eq!(h.steps(), ["caller", "access gadgets create"]);
+    assert!(h.steps().is_empty(), "no check ran");
     let (status, _) = read(
         h.send(Method::POST, "gadgets", Some("{"), &[("content-type", JSON_API)])
             .await,
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "access before the body");
+    assert_eq!(h.steps(), ["caller", "access gadgets create"]);
     let (status, _) = h.call(Method::GET, "gadgets?filter[nothing][eq]=1", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "access before the query");
     h.stop().await;
@@ -1191,7 +1281,7 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
     assert!(listed.windows(2).all(|w| w[0] > w[1]), "newest first: {listed:?}");
     assert_eq!(*listed.last().unwrap(), 1);
     assert_eq!(body["data"][0]["type"], "record-versions");
-    assert_eq!(body["data"][0]["attributes"]["recordId"], defined.to_string());
+    assert_eq!(*related(&body["data"][0], "record"), json!(defined.to_string()));
 
     let (status, body) = h.call(Method::GET, &format!("{path}/_history/1"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -1207,26 +1297,35 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
     }
 
     let (status, body) = h
-        .call(Method::GET, &format!("{path}/_diff?from=1&to=current"), None)
+        .call(
+            Method::GET,
+            &format!("{path}/_diff?fromVersion=1&toVersion=current"),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["type"], "metadata-diffs");
     assert_eq!(body["data"]["id"], format!("{defined}:1:current"));
-    assert_eq!(body["data"]["attributes"]["to"], "current");
+    assert_eq!(body["data"]["attributes"]["toVersion"], "current");
     let changes = body["data"]["attributes"]["changes"].as_array().unwrap();
     assert!(
         changes.contains(&json!({"field": "displayName", "from": "gadgets", "to": "Gadgets v2"})),
         "{changes:?}"
     );
     let (status, body) = h
-        .call(Method::GET, &format!("{path}/_diff?from=1&to={latest}"), None)
+        .call(
+            Method::GET,
+            &format!("{path}/_diff?fromVersion=1&toVersion={latest}"),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["attributes"]["to"], latest);
+    assert_eq!(body["data"]["attributes"]["toVersion"], latest);
     for (query, parameter) in [
-        ("to=current", "from"),
-        ("from=1&to=next", "to"),
-        ("from=current&to=1", "from"),
+        ("toVersion=current", "fromVersion"),
+        ("fromVersion=1&toVersion=next", "toVersion"),
+        ("fromVersion=current&toVersion=1", "fromVersion"),
+        ("from=1&to=current", "from"),
     ] {
         let (status, body) = h.call(Method::GET, &format!("{path}/_diff?{query}"), None).await;
         assert_eq!(
@@ -1241,9 +1340,13 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
     let (status, body) = h
         .call(Method::POST, &format!("{path}/_revert"), Some(revert_to(1)))
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(h.steps(), ["caller", "access collections edit"]);
-    assert_eq!(body["data"]["attributes"]["displayName"], "gadgets");
+    // Spec p2/40 → `_revert`: a `metadata-reverts` resource, the record included with its ETag.
+    assert_eq!(body["data"]["type"], "metadata-reverts");
+    assert_eq!(*related(&body["data"], "record"), json!(defined.to_string()));
+    assert_eq!(body["included"][0]["attributes"]["displayName"], "gadgets");
+    assert!(body["included"][0]["meta"]["etag"].is_string(), "{body}");
     let (_, after) = h.call(Method::GET, &format!("{path}/_history"), None).await;
     assert_eq!(versions(&after)[0], latest + 1, "the revert wrote a version");
     let response = h
@@ -1254,11 +1357,7 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
             &[("content-type", JSON_API)],
         )
         .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(
-        response.headers().get("etag").is_some(),
-        "C7: the revert answers its ETag"
-    );
+    assert_eq!(response.status(), StatusCode::CREATED);
     let (_, again) = h.call(Method::GET, &format!("{path}/_history"), None).await;
     assert_eq!(
         versions(&again)[0],
@@ -1267,7 +1366,11 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
     );
 
     let (status, body) = h
-        .call(Method::POST, &format!("{path}/_revert"), Some(json!({"data": {}})))
+        .call(
+            Method::POST,
+            &format!("{path}/_revert"),
+            Some(json!({"data": {"type": "metadata-reverts"}})),
+        )
         .await;
     assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
     assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/version");

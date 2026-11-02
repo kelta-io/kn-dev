@@ -1,6 +1,6 @@
-//! The error envelope (spec p1/08 → Error envelope contract, R31, R32, C26). Every `detail`
-//! comes from [`WORDING`], one table keyed by code with today's text: the seed of the Phase 2
-//! `error-messages` catalog.
+//! The error envelope (spec p1/08 → Error envelope contract, R31, R32, C26; spec p2/40 rule 7),
+//! rendered by kn-jsonapi. Every `detail` comes from [`WORDING`], one table keyed by code: the
+//! seed of the Phase 2 `error-messages` catalog.
 
 use std::collections::BTreeSet;
 
@@ -8,10 +8,9 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use core_metadata::{FieldError, WriteError};
 use core_query::{EngineError, QueryError};
+use kn_jsonapi::{ErrorMeta, ErrorObject, LinkBuilder, Source};
 use kn_service::RequestId;
 use serde_json::{Map, Value, json};
-
-use crate::jsonapi::{JSON, JSON_API};
 
 /// The title of a field error (spec p1/03 R10).
 pub const VALIDATION_TITLE: &str = "Validation Error";
@@ -24,6 +23,19 @@ pub const WORDING: &[(&str, &str)] = &[
         "Request body is missing or could not be parsed as JSON",
     ),
     ("INVALID_PAYLOAD.not_object", "Request body must be a JSON object"),
+    (
+        "INVALID_PAYLOAD.not_document",
+        "Request body must be a JSON:API document with a data object",
+    ),
+    ("INVALID_PAYLOAD.missing_id", "data.id is required"),
+    ("INVALID_PAYLOAD.relationship", "'{field}' is a relationship"),
+    (
+        "INVALID_PAYLOAD.linkage",
+        "Relationship data must be null or a resource identifier of type '{type}'",
+    ),
+    ("TYPE_CONFLICT", "Resource type '{sent}' does not match '{expected}'"),
+    ("ID_CONFLICT", "Resource id '{sent}' does not match '{expected}'"),
+    ("CLIENT_ID_UNSUPPORTED", "Client-generated ids are not supported"),
     (
         "INVALID_PAYLOAD.revert",
         "Request body must be a metadata-reverts document with a version number from 1",
@@ -60,15 +72,13 @@ pub const WORDING: &[(&str, &str)] = &[
         "Deleting record '{id}' would delete more than {limit} records",
     ),
     ("PAYLOAD_TOO_LARGE", "The request body is larger than {limit} bytes"),
-    (
-        "UNSUPPORTED_MEDIA_TYPE.unsupported",
-        "Content-Type '{type}' is not supported",
-    ),
-    ("UNSUPPORTED_MEDIA_TYPE.missing", "Content-Type is required"),
     ("INTERNAL_ERROR", "An unexpected error occurred"),
     ("QUERY_TIMEOUT", "The request took longer than the allowed time"),
     ("DATABASE_BUSY", "The database is busy; retry shortly"),
 ];
+
+/// The codes kn-jsonapi's negotiation words itself (`406`, `415`, a refused parameter).
+pub const NEGOTIATION_CODES: &[&str] = &["INVALID_QUERY", "UNSUPPORTED_MEDIA_TYPE", "NOT_ACCEPTABLE"];
 
 /// The codes of [`WORDING`]'s keys.
 pub const CODES: &[&str] = &[
@@ -86,6 +96,10 @@ pub const CODES: &[&str] = &[
     "CASCADE_TOO_LARGE",
     "PAYLOAD_TOO_LARGE",
     "UNSUPPORTED_MEDIA_TYPE",
+    "NOT_ACCEPTABLE",
+    "TYPE_CONFLICT",
+    "ID_CONFLICT",
+    "CLIENT_ID_UNSUPPORTED",
     "INTERNAL_ERROR",
     "QUERY_TIMEOUT",
     "DATABASE_BUSY",
@@ -106,41 +120,28 @@ pub fn wording(key: &str, args: &[(&str, &str)]) -> String {
 #[derive(Clone, Debug)]
 pub struct ApiError {
     status: StatusCode,
-    errors: Vec<Value>,
+    errors: Vec<ErrorObject>,
     retry_after: bool,
 }
 
-fn title(status: StatusCode) -> &'static str {
-    status.canonical_reason().unwrap_or("Error")
-}
-
-fn field_error(error: &FieldError) -> Value {
-    let mut object = json!({
-        "status": "400",
-        "code": error.code(),
-        "title": VALIDATION_TITLE,
-        "detail": error.message,
-        "source": { "pointer": error.pointer() },
-    });
-    if !error.meta.is_empty()
-        && let Value::Object(map) = &mut object
-    {
-        map.insert("meta".into(), Value::Object(error.meta.clone()));
-    }
-    object
+fn field_error(error: &FieldError) -> ErrorObject {
+    ErrorObject::new(StatusCode::BAD_REQUEST, error.code(), error.message.clone())
+        .with_title(VALIDATION_TITLE)
+        .with_source(Source::Pointer(error.pointer()))
+        .with_meta_map(error.meta.clone())
 }
 
 impl ApiError {
     /// One error with `detail` as given.
     pub fn new(status: StatusCode, code: &str, detail: impl Into<String>) -> Self {
+        Self::of(ErrorObject::new(status, code, detail))
+    }
+
+    /// One error object (kn-jsonapi's negotiation answers, another crate's error).
+    pub fn of(error: ErrorObject) -> Self {
         Self {
-            status,
-            errors: vec![json!({
-                "status": status.as_str(),
-                "code": code,
-                "title": title(status),
-                "detail": detail.into(),
-            })],
+            status: error.status(),
+            errors: vec![error],
             retry_after: false,
         }
     }
@@ -153,21 +154,25 @@ impl ApiError {
 
     /// The first error with `source`.
     #[must_use]
-    pub fn with_source(mut self, source: Value) -> Self {
-        if let Some(Value::Object(first)) = self.errors.first_mut() {
-            first.insert("source".into(), source);
-        }
+    pub fn with_source(mut self, source: Source) -> Self {
+        self.errors = self
+            .errors
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| if i == 0 { e.with_source(source.clone()) } else { e })
+            .collect();
         self
     }
 
     /// The first error with `meta` keys of its own.
     #[must_use]
     pub fn with_meta(mut self, meta: Map<String, Value>) -> Self {
-        if !meta.is_empty()
-            && let Some(Value::Object(first)) = self.errors.first_mut()
-        {
-            first.insert("meta".into(), Value::Object(meta));
-        }
+        self.errors = self
+            .errors
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| if i == 0 { e.with_meta_map(meta.clone()) } else { e })
+            .collect();
         self
     }
 
@@ -180,7 +185,7 @@ impl ApiError {
             return self;
         }
         for error in &mut self.errors {
-            let Some(Value::String(pointer)) = error.pointer_mut("/source/pointer") else {
+            let Some(Source::Pointer(pointer)) = error.source_mut() else {
                 continue;
             };
             let Some(rest) = pointer.strip_prefix("/data/attributes/") else {
@@ -271,27 +276,25 @@ impl ApiError {
 
     /// The first error's code.
     pub fn code(&self) -> &str {
-        self.errors
-            .first()
-            .and_then(|e| e.get("code"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
+        self.errors.first().map_or("", ErrorObject::code)
     }
 
-    /// The error objects.
-    pub fn errors(&self) -> &[Value] {
-        &self.errors
+    /// The error objects as JSON, without the request's `meta`.
+    pub fn errors(&self) -> Vec<Value> {
+        self.errors.iter().map(|e| e.to_value(&ErrorMeta::default())).collect()
     }
 }
 
+/// A query error names its parameter only (spec p2/40 C15: a `GET` has no request document to
+/// point into); the field it is about, when it names one, is `meta.field`.
 impl From<QueryError> for ApiError {
     fn from(error: QueryError) -> Self {
-        let mut source = Map::new();
-        if let Some(pointer) = error.pointer {
-            source.insert("pointer".into(), Value::String(pointer));
+        let mut object = ErrorObject::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", error.detail)
+            .with_source(Source::Parameter(error.parameter));
+        if let Some(field) = error.field {
+            object = object.with_meta("field", Value::String(field));
         }
-        source.insert("parameter".into(), Value::String(error.parameter));
-        Self::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", error.detail).with_source(Value::Object(source))
+        Self::of(object)
     }
 }
 
@@ -366,14 +369,14 @@ impl From<EngineError> for ApiError {
                         );
                         if !others.is_empty() {
                             meta.insert("fields".into(), json!(fields));
-                            if let Some(Value::Object(first)) = error.errors.first_mut()
-                                && let Some(Value::String(detail)) = first.get_mut("detail")
-                            {
-                                detail.push_str(&format!(" in combination with {}", others.join(", ")));
+                            for object in &mut error.errors {
+                                let detail = format!("{} in combination with {}", object.detail(), others.join(", "));
+                                *object =
+                                    ErrorObject::new(object.status(), object.code(), detail).with_title(object.title());
                             }
                         }
                         error
-                            .with_source(json!({ "pointer": format!("/data/attributes/{field}") }))
+                            .with_source(Source::Pointer(format!("/data/attributes/{field}")))
                             .with_meta(meta)
                             .errors
                     })
@@ -409,62 +412,45 @@ impl From<EngineError> for ApiError {
 }
 
 /// What every answer of one request carries: its id (C4), its path as core received it
-/// without the tenant prefix, and the media type `Accept` asks for (R35, C31).
+/// without the tenant prefix, and the tenant's links (spec p2/40 D8). Every answer is
+/// `application/vnd.api+json` (spec p2/40 R1).
 #[derive(Clone, Debug)]
 pub struct Context {
     /// The request id.
     pub request_id: RequestId,
     /// `/api/…`, without the tenant prefix or query string.
     pub path: String,
-    /// Whether `Accept` names `application/vnd.api+json`.
-    pub json_api: bool,
+    /// `/{slug}/api/…` links.
+    pub links: LinkBuilder,
     /// `api.retry-after-seconds`.
     pub retry_after_secs: u64,
 }
 
 impl Context {
-    /// The media type of every answer.
-    pub fn media_type(&self) -> &'static str {
-        if self.json_api { JSON_API } else { JSON }
-    }
-
     /// The error answer: `meta.requestId` on every error, `meta.path` on one without `source`
     /// (R31), `Retry-After` on a retryable `503`.
     pub fn error(&self, error: ApiError) -> Response {
-        let errors: Vec<Value> = error
-            .errors
-            .into_iter()
-            .map(|mut e| {
-                if let Value::Object(map) = &mut e {
-                    let has_source = map.contains_key("source");
-                    let meta = map.entry("meta").or_insert_with(|| Value::Object(Map::new()));
-                    if let Value::Object(meta) = meta {
-                        meta.insert("requestId".into(), Value::String(self.request_id.as_str().to_owned()));
-                        if !has_source {
-                            meta.insert("path".into(), Value::String(self.path.clone()));
-                        }
-                    }
-                }
-                e
-            })
-            .collect();
-        let body = json!({ "errors": errors });
-        let mut response = (error.status, body.to_string()).into_response();
-        let headers = response.headers_mut();
-        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(self.media_type()));
+        let meta = ErrorMeta {
+            request_id: Some(self.request_id.as_str()),
+            path: Some(&self.path),
+        };
+        let mut response = kn_jsonapi::errors(error.status, &error.errors, &meta).into_response();
         if error.retry_after {
-            headers.insert(header::RETRY_AFTER, HeaderValue::from(self.retry_after_secs));
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(self.retry_after_secs));
         }
         response
     }
 
-    /// A document answer.
+    /// A document answer: `body` is the top-level document without `jsonapi`.
     pub fn document(&self, status: StatusCode, body: &Value) -> Response {
-        let mut response = (status, body.to_string()).into_response();
-        response
-            .headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static(self.media_type()));
-        response
+        kn_jsonapi::render(status, body).into_response()
+    }
+
+    /// `204 No Content`.
+    pub fn no_content(&self) -> Response {
+        kn_jsonapi::Rendered::no_content().into_response()
     }
 }
 

@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use axum::extract::FromRef;
 use axum::response::Response;
 use core_settings::api::RequestHead;
+use kn_jsonapi::Policy;
 use kn_service::{PayloadTooLarge, RequestId, Routes};
 use kn_settings::Settings;
 
@@ -66,7 +67,18 @@ pub fn collisions<T: Clone>(
         .collect()
 }
 
-/// Adds the record routes for gate `G` to `routes`. A static segment that is also a
+/// `GET /api/{collection}`: the list grammar (spec p1/08; `include` waits for slice 03).
+pub const LIST: Policy = Policy::new().fields().sort().page().filter();
+/// `GET /api/{collection}/{id}`: a sparse fieldset.
+pub const GET: Policy = Policy::new().fields();
+/// `DELETE /api/{collection}/{id}`: a delete guard's confirmation (spec p2/40 A25).
+pub const DELETE: Policy = Policy::new().params(&["confirmDestructive"]);
+/// `GET /api/{collection}/{id}/_diff` (spec p2/40 A13).
+pub const DIFF: Policy = Policy::new().params(&["fromVersion", "toVersion"]);
+/// Every other record route: no parameter.
+pub const NONE: Policy = Policy::NONE;
+
+/// Adds the record routes for gate `G` to `routes`, each negotiated by its policy (spec p2/40). A static segment that is also a
 /// collection's name needs nothing more: its record paths reach these routes (finding 23).
 pub fn add<S, G>(routes: Routes<S>) -> Routes<S>
 where
@@ -75,19 +87,19 @@ where
     RecordsState<G>: FromRef<S>,
 {
     routes
-        .get("/{slug}/api/{collection}", records::list::<G>)
-        .post("/{slug}/api/{collection}", records::create::<G>)
-        .get("/{slug}/api/{collection}/{id}", records::get::<G>)
-        .put("/{slug}/api/{collection}/{id}", records::update::<G>)
-        .patch("/{slug}/api/{collection}/{id}", records::update::<G>)
-        .delete("/{slug}/api/{collection}/{id}", records::delete::<G>)
-        .get("/{slug}/api/{collection}/{id}/_history", records::history::<G>)
-        .get(
+        .get_api("/{slug}/api/{collection}", &LIST, records::list::<G>)
+        .post_api("/{slug}/api/{collection}", &NONE, records::create::<G>)
+        .get_api("/{slug}/api/{collection}/{id}", &GET, records::get::<G>)
+        .patch_api("/{slug}/api/{collection}/{id}", &NONE, records::update::<G>)
+        .delete_api("/{slug}/api/{collection}/{id}", &DELETE, records::delete::<G>)
+        .get_api("/{slug}/api/{collection}/{id}/_history", &NONE, records::history::<G>)
+        .get_api(
             "/{slug}/api/{collection}/{id}/_history/{version}",
+            &NONE,
             records::version::<G>,
         )
-        .get("/{slug}/api/{collection}/{id}/_diff", records::diff::<G>)
-        .post("/{slug}/api/{collection}/{id}/_revert", records::revert::<G>)
+        .get_api("/{slug}/api/{collection}/{id}/_diff", &DIFF, records::diff::<G>)
+        .post_api("/{slug}/api/{collection}/{id}/_revert", &NONE, records::revert::<G>)
 }
 
 /// `404 NOT_FOUND` `No handler for <METHOD> <path>` (R3, C2): the process's fallback.

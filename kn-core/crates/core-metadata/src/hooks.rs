@@ -16,7 +16,7 @@
 //! - **effect** (stage 10b, spec p1/07 review 2026-11-01): after the store, in the same
 //!   transaction, with the stored and the previous record.
 //! - **delete guard** (before a delete): may refuse, or ask for confirmation with
-//!   `409 CONFIRMATION_REQUIRED` unless the request is `confirmed` (`?force=true`); once every
+//!   `409 CONFIRMATION_REQUIRED` unless the request is `confirmed` (`?confirmDestructive=true`); once every
 //!   guard passed, its `prepare` deletes the rows that depend on the record (spec p1/07 C12).
 //! - **delete effect** (after a delete, same transaction).
 

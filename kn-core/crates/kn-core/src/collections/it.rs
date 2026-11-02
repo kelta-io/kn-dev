@@ -273,7 +273,7 @@ impl Fixture {
     async fn field(&self, collection: Uuid, name: &str, type_: &str) -> Result<Record, WriteError> {
         self.create(
             FIELDS,
-            json!({"collectionId": collection.to_string(), "name": name, "type": type_}),
+            json!({"collectionId": collection.to_string(), "name": name, "fieldType": type_}),
         )
         .await
     }
@@ -281,7 +281,7 @@ impl Fixture {
     async fn reference(&self, collection: Uuid, name: &str, type_: &str, target: &str) -> Result<Record, WriteError> {
         self.create(
             FIELDS,
-            json!({"collectionId": collection.to_string(), "name": name, "type": type_, "referenceTarget": target}),
+            json!({"collectionId": collection.to_string(), "name": name, "fieldType": type_, "referenceTarget": target}),
         )
         .await
     }
@@ -465,7 +465,7 @@ async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOp
         ]
     );
     let title = f.field(id, "projectTitle", "string").await.unwrap();
-    assert_eq!(title["type"], json!("STRING"), "R12");
+    assert_eq!(title["fieldType"], json!("STRING"), "R12");
     assert_eq!(title["columnName"], json!("project_title"), "C6");
     assert_eq!(title["fieldOrder"], json!(4));
     assert!(f.columns("projects").await.contains(&"project_title".to_owned()));
@@ -630,9 +630,9 @@ async fn definition_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
         message(&error),
         "Field name cannot be changed after creation (it is 'title')"
     );
-    let error = f.update(FIELDS, title, json!({"type": "TEXT"})).await.unwrap_err();
-    assert_eq!(fields(&error), [("type".to_owned(), "immutable".to_owned())]);
-    f.update(FIELDS, title, json!({"type": "string", "name": "title"}))
+    let error = f.update(FIELDS, title, json!({"fieldType": "TEXT"})).await.unwrap_err();
+    assert_eq!(fields(&error), [("fieldType".to_owned(), "immutable".to_owned())]);
+    f.update(FIELDS, title, json!({"fieldType": "string", "name": "title"}))
         .await
         .unwrap();
 
@@ -666,7 +666,7 @@ async fn definition_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     let error = f
         .create(
             FIELDS,
-            json!({"collectionId": id.to_string(), "name": "x", "type": "LOOKUP"}),
+            json!({"collectionId": id.to_string(), "name": "x", "fieldType": "LOOKUP"}),
         )
         .await;
     assert_eq!(
@@ -698,7 +698,7 @@ async fn reference_attributes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let projects = f.collection("projects").await;
     let tasks = f.collection("tasks").await;
     let by_name = f.reference(tasks, "project", "reference", "projects").await.unwrap();
-    assert_eq!(by_name["type"], json!("MASTER_DETAIL"));
+    assert_eq!(by_name["fieldType"], json!("MASTER_DETAIL"));
     assert_eq!(by_name["referenceCollectionId"], json!(projects.to_string()));
     assert_eq!(by_name["relationshipType"], json!("MASTER_DETAIL"));
     assert_eq!(by_name["cascadeDelete"], json!(true));
@@ -706,7 +706,7 @@ async fn reference_attributes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let by_id = f
         .create(
             FIELDS,
-            json!({"collectionId": tasks.to_string(), "name": "related", "type": "LOOKUP",
+            json!({"collectionId": tasks.to_string(), "name": "related", "fieldType": "LOOKUP",
                    "referenceCollectionId": projects.to_string()}),
         )
         .await
@@ -716,7 +716,7 @@ async fn reference_attributes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let error = f
         .create(
             FIELDS,
-            json!({"collectionId": tasks.to_string(), "name": "other", "type": "LOOKUP",
+            json!({"collectionId": tasks.to_string(), "name": "other", "fieldType": "LOOKUP",
                    "referenceTarget": "projects", "cascadeDelete": true}),
         )
         .await
@@ -952,7 +952,7 @@ async fn concurrent_field_adds_serialize(pool: PgPoolOptions, connect: PgConnect
                 actor,
                 correlation_id: None,
             };
-            let body = record(json!({"collectionId": id.to_string(), "name": name, "type": "STRING"}));
+            let body = record(json!({"collectionId": id.to_string(), "name": name, "fieldType": "STRING"}));
             let written = f
                 .pipeline
                 .create(&mut Tx::Tenant(&mut tx), &request, fields_collection, body)
@@ -992,7 +992,7 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     // Takes the DDL lock (a field add), then drops a table while it holds it.
     let drop = async {
         let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
-        let body = record(json!({"collectionId": other.to_string(), "name": "title", "type": "STRING"}));
+        let body = record(json!({"collectionId": other.to_string(), "name": "title", "fieldType": "STRING"}));
         let mut pending = f
             .pipeline
             .create(&mut Tx::Tenant(&mut tx), &request, fields, body)
@@ -1044,7 +1044,7 @@ async fn a_delete_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     // Takes the DDL lock (a field add), then drops a table while it holds it.
     let drop = async {
         let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
-        let body = record(json!({"collectionId": other.to_string(), "name": "title", "type": "STRING"}));
+        let body = record(json!({"collectionId": other.to_string(), "name": "title", "fieldType": "STRING"}));
         let mut pending = f
             .pipeline
             .create(&mut Tx::Tenant(&mut tx), &request, fields, body)
@@ -1109,7 +1109,7 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     let add = async {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
-        let body = record(json!({"collectionId": doomed.to_string(), "name": "title", "type": "STRING"}));
+        let body = record(json!({"collectionId": doomed.to_string(), "name": "title", "fieldType": "STRING"}));
         let result = f
             .pipeline
             .create(&mut Tx::Tenant(&mut tx), &request, fields, body)
@@ -1419,21 +1419,21 @@ async fn schema_carries_the_catalog_flags_and_checks(pool: PgPoolOptions, connec
     let title = f
         .create(
             FIELDS,
-            json!({"collectionId": id.to_string(), "name": "title", "type": "STRING", "displayName": "Title",
+            json!({"collectionId": id.to_string(), "name": "title", "fieldType": "STRING", "displayName": "Title",
                 "uniqueConstraint": true, "constraints": {"minLength": 2, "maxLength": 120, "pattern": "^[A-Z].*$"}}),
         )
         .await
         .unwrap();
     f.create(
         FIELDS,
-        json!({"collectionId": id.to_string(), "name": "budget", "type": "DOUBLE",
+        json!({"collectionId": id.to_string(), "name": "budget", "fieldType": "DOUBLE",
             "constraints": {"minValue": 0, "maxValue": 1000}}),
     )
     .await
     .unwrap();
     f.create(
         FIELDS,
-        json!({"collectionId": id.to_string(), "name": "code", "type": "STRING", "immutable": true}),
+        json!({"collectionId": id.to_string(), "name": "code", "fieldType": "STRING", "immutable": true}),
     )
     .await
     .unwrap();
@@ -1603,7 +1603,7 @@ async fn reconcile_type_mismatch_fails_only_that_tenant(pool: PgPoolOptions, con
         &other,
         other_admin,
         FIELDS,
-        json!({"collectionId": invoices.to_string(), "name": "total", "type": "DOUBLE"}),
+        json!({"collectionId": invoices.to_string(), "name": "total", "fieldType": "DOUBLE"}),
     )
     .await
     .unwrap();

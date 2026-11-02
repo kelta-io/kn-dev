@@ -52,7 +52,7 @@ fn operator_type_matrix() {
         let error = parse_with(&[(key, "1")]).unwrap_err();
         assert_eq!(error.detail, detail);
         assert_eq!(error.parameter, key);
-        assert!(error.pointer.is_some());
+        assert!(error.field.is_some());
     }
 }
 
@@ -105,8 +105,8 @@ fn last_value_wins() {
         ("sort", "-size"),
         ("page[size]", "5"),
         ("page[size]", "7"),
-        ("fields", "name"),
-        ("fields", "size"),
+        ("fields[gadgets]", "name"),
+        ("fields[gadgets]", "size"),
     ])
     .unwrap();
     assert_eq!(query.sort.len(), 1);
@@ -127,7 +127,7 @@ fn last_value_wins() {
     ));
 }
 
-/// R16, R18, C14, C33: today's details, the parameter as sent and the field pointer.
+/// R16, R18, C33; spec p2/40 C15: the details, the parameter as sent and the field.
 #[test]
 fn messages_match_reference() {
     let cases: &[&[(&str, &str)]] = &[
@@ -141,7 +141,7 @@ fn messages_match_reference() {
         &[("filter[name][in]", "")],
         &[("filter[name][in]", " , ")],
         &[("sort", "name,-nope")],
-        &[("fields", "name,nope")],
+        &[("fields[gadgets]", "name,nope")],
         &[("fields[gadgets]", "token")],
         &[("filter[size][eq]", "ten")],
         &[("filter[ratio][gt]", "x")],
@@ -156,10 +156,10 @@ fn messages_match_reference() {
     for pairs in cases {
         let error = parse_with(pairs).unwrap_err();
         lines.push(format!(
-            "{pairs:?}\n  detail: {}\n  parameter: {}\n  pointer: {}",
+            "{pairs:?}\n  detail: {}\n  parameter: {}\n  field: {}",
             error.detail,
             error.parameter,
-            error.pointer.as_deref().unwrap_or("-")
+            error.field.as_deref().unwrap_or("-")
         ));
     }
     let many: Vec<String> = (0..201).map(|i| i.to_string()).collect();
@@ -249,7 +249,7 @@ fn server_only_is_unknown() {
     let unknown = parse_with(&[("sort", "nope")]).unwrap_err();
     let server_only = parse_with(&[("sort", "-token")]).unwrap_err();
     assert_eq!(unknown.detail, server_only.detail);
-    assert_eq!(server_only.pointer.as_deref(), Some("/data/attributes/token"));
+    assert_eq!(server_only.field.as_deref(), Some("token"));
     assert!(query_field(&gadgets(), "token").is_none());
 }
 
@@ -258,18 +258,17 @@ fn server_only_is_unknown() {
 #[test]
 fn server_only_in_sparse_fieldset_is_400() {
     let collection = gadgets();
-    for pairs in [&[("fields", "name,token")][..], &[("fields[gadgets]", "token")][..]] {
+    for pairs in [
+        &[("fields[gadgets]", "name,token")][..],
+        &[("fields[gadgets]", "token")][..],
+    ] {
         let error = get_params(&params(pairs), &collection).unwrap_err();
         assert_eq!(error.detail, "Requested field does not exist in collection 'gadgets'");
-        assert_eq!(error.pointer.as_deref(), Some("/data/attributes/token"));
+        assert_eq!(error.field.as_deref(), Some("token"));
         assert!(parse(&params(pairs), &collection, 200).is_err());
     }
     let chosen = get_params(
-        &params(&[
-            ("fields[gadgets]", "name"),
-            ("fields", "size"),
-            ("fields[users]", "nope"),
-        ]),
+        &params(&[("fields[gadgets]", "name"), ("fields[users]", "nope")]),
         &collection,
     )
     .unwrap();

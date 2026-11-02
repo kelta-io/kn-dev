@@ -31,6 +31,7 @@ core-tenancy.workspace = true
 futures.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
+kn-jsonapi.workspace = true
 kn-routes.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true

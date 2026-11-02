@@ -1,7 +1,9 @@
 # Errors
 
 The error envelope of the record routes and the codes they answer (spec p1/08 R31–R35,
-C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WORDING` table).
+C23, C26; spec p2/40). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WORDING`
+table); the document is rendered by kn-jsonapi (`errors`, one renderer for core, kn-identity and
+the edge).
 
 ## The envelope
 
@@ -13,17 +15,19 @@ C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WOR
       "code": "STALE_WRITE",
       "title": "Conflict",
       "detail": "This record was modified since you opened it. Reload the latest version and try again.",
-      "source": {"pointer": "/data/attributes/name", "parameter": "filter[name][eq]"},
-      "meta": {"requestId": "…", "path": "/api/accounts/…"}
+      "source": {"pointer": "/data/attributes/name"},
+      "meta": {"requestId": "…"}
     }
-  ]
+  ],
+  "jsonapi": {"version": "1.1"}
 }
 ```
 
 - `status` is the HTTP status as a string; `title` is its reason phrase.
 - `source.pointer` names a body member: `/data/attributes/<f>`, or `/data/relationships/<f>`
-  when the body sent `f` as a relationship (spec p1/07 C22); `source.parameter` names a query
-  parameter (C14).
+  when the body sent `f` as a relationship (spec p1/07 C22). A query error has
+  `source.parameter` only (the parameter's name) and the field in `meta.field` (spec p2/40
+  C15): a pointer names the request document, and a `GET` has none.
 - `meta.requestId` is the request id (`X-Request-Id`, also a response header, C4).
 - `meta.path` is the path without the tenant prefix, on errors without a `source`.
 - `meta` may carry a code's own keys (`counts` of `CASCADE_TOO_LARGE`).
@@ -34,8 +38,9 @@ C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WOR
 
 | Status | Code | Detail | When |
 |---|---|---|---|
-| 400 | `INVALID_PAYLOAD` | `Request body is missing or could not be parsed as JSON`; `Request body must be a JSON object`; `Request body must be a metadata-reverts document with a version number from 1` (`_revert`, pointer `/data/attributes/version`) | R20, R33 |
-| 400 | `INVALID_QUERY` | the grammar's messages (`Filter field does not exist …`, `unknown filter operator …`, …) | R12–R18, C33 |
+| 400 | `INVALID_PAYLOAD` | `Request body is missing or could not be parsed as JSON`; `Request body must be a JSON:API document with a data object` (pointer `/data`); a missing `data.id` on `PATCH` (pointer `/data/id`); `'<f>' is a relationship` (pointer `/data/attributes/<f>`); a linkage that is not `{type, id}` of the field's target or `null` (pointer `/data/relationships/<f>/data`); `Request body must be a metadata-reverts document with a version number from 1` (`_revert`, pointer `/data/attributes/version`) | R20, spec p2/40 R10, R11, D6 |
+| 400 | `INVALID_QUERY` | the grammar's messages (`Filter field does not exist …`, `unknown filter operator …`, …); kn-jsonapi's admission (`Unknown query parameter '<name>'`, `Query parameter '<name>' is not supported by this endpoint`, `… is given more than once`) | R12–R18, C33, spec p2/40 D4 |
+| 403 | `CLIENT_ID_UNSUPPORTED` | a create sent `data.id` (pointer `/data/id`) | spec p2/40 R11 |
 | 400 | field codes (`required`, `type`, `unique`, `reference`, …) | the validator's messages, `source.pointer` at the field | R24, R26 (validator) |
 | 403 | `READ_ONLY_COLLECTION` | `Collection '<name>' is read-only` | R25 |
 | 401 | `UNAUTHORIZED` | `Authentication required` | step 2 |
@@ -43,12 +48,15 @@ C23, C26). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WOR
 | 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `Version '<n>' of record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, spec p1/03 history, R3 |
 | 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | step 2 |
 | 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |
+| 406 | `NOT_ACCEPTABLE` | `The Accept header allows no supported JSON:API media type` (`source.header` `Accept`) | spec p2/40 (kn-jsonapi) |
+| 409 | `TYPE_CONFLICT` | `Resource type '<sent>' does not match '<expected>'` (pointer `/data/type`) | spec p2/40 R10 |
+| 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
 | 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |
 | 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | the body passed `edge.request.max-body-bytes` (the tenant's value on a `/{slug}/api` route): kn-service's body-limit layer, before the route for a `Content-Length` over it, else when a streamed body passes it (spec p1/10 X13) |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type '<type>' is not supported`; `Content-Type is required` | R33 |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type must be application/vnd.api+json`; `… without parameters other than ext or profile`; `Unsupported extension '<uri>'` (`source.header` `Content-Type`; kn-jsonapi, on `POST` and `PATCH`) | spec p2/40 |
 | 500 | `INTERNAL_ERROR` | `An unexpected error occurred` | R34 |
 | 503 | `QUERY_TIMEOUT` | `The request took longer than the allowed time` | statement timeout, request deadline |
 | 503 | `DATABASE_BUSY` | `The database is busy; retry shortly` | pool timeout, deadlock, serialization failure, a definition that changed twice |

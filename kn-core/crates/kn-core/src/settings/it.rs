@@ -1153,13 +1153,13 @@ impl Api {
         }
     }
 
-    async fn call(
+    async fn send(
         &self,
         method: Method,
         path: &str,
         caller: Option<&str>,
         body: Option<String>,
-    ) -> (StatusCode, Value) {
+    ) -> (StatusCode, Value, Option<String>) {
         let mut request = self.http.request(method, format!("{}{SLUG_PREFIX}{path}", self.base));
         if let Some(caller) = caller {
             request = request.header("x-test-caller", caller);
@@ -1169,12 +1169,28 @@ impl Api {
         }
         let response = request.send().await.unwrap();
         let status = response.status();
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let bytes = response.bytes().await.unwrap();
         let body = if bytes.is_empty() {
             Value::Null
         } else {
             serde_json::from_slice(&bytes).unwrap()
         };
+        (status, body, location)
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        caller: Option<&str>,
+        body: Option<String>,
+    ) -> (StatusCode, Value) {
+        let (status, body, _) = self.send(method, path, caller, body).await;
         (status, body)
     }
 
@@ -1182,13 +1198,43 @@ impl Api {
         self.call(Method::GET, path, Some(caller), None).await
     }
 
-    async fn put(&self, path: &str, caller: &str, value: Value) -> (StatusCode, Value) {
-        let body = json!({"data": {"type": "setting-values", "attributes": {"value": value}}});
-        self.call(Method::PUT, path, Some(caller), Some(body.to_string())).await
+    /// `POST /api/admin/setting-values`: `key` at `scope` (`tier` for a tier value).
+    async fn create(
+        &self,
+        caller: &str,
+        key: &str,
+        scope: &str,
+        tier: Option<&str>,
+        value: Value,
+    ) -> (StatusCode, Value) {
+        let body = json!({"data": {"type": "setting-values", "attributes": {
+            "key": key, "scope": scope, "tier": tier, "value": value,
+        }}});
+        let (status, body, location) = self
+            .send(Method::POST, VALUES, Some(caller), Some(body.to_string()))
+            .await;
+        if status == StatusCode::CREATED {
+            assert_eq!(location.as_deref(), body["data"]["links"]["self"].as_str(), "Location");
+        }
+        (status, body)
     }
 
-    async fn delete(&self, path: &str, caller: &str) -> StatusCode {
-        self.call(Method::DELETE, path, Some(caller), None).await.0
+    /// `PATCH /api/admin/setting-values/{id}` with `value`.
+    async fn update(&self, caller: &str, id: &str, value: Value) -> (StatusCode, Value) {
+        let body = json!({"data": {"type": "setting-values", "id": id, "attributes": {"value": value}}});
+        self.call(
+            Method::PATCH,
+            &format!("{VALUES}/{id}"),
+            Some(caller),
+            Some(body.to_string()),
+        )
+        .await
+    }
+
+    async fn delete(&self, id: &str, caller: &str) -> StatusCode {
+        self.call(Method::DELETE, &format!("{VALUES}/{id}"), Some(caller), None)
+            .await
+            .0
     }
 
     async fn stop(self) {
@@ -1197,12 +1243,19 @@ impl Api {
     }
 }
 
+/// The `setting-values` resource API (spec p2/40 → Settings).
+const VALUES: &str = "/api/admin/setting-values";
+
 fn error_of(body: &Value) -> (String, Value) {
     let error = &body["errors"][0];
     (
         error["code"].as_str().unwrap_or_default().to_owned(),
         error["source"].clone(),
     )
+}
+
+fn id_of(body: &Value) -> String {
+    body["data"]["id"].as_str().unwrap().to_owned()
 }
 
 /// Spec p1/08 C34: the pipeline's `collection-permission` stage reads the writer's permissions
@@ -1221,9 +1274,7 @@ async fn api_pipeline_refusal_is_403(pool: PgPoolOptions, connect: PgConnectOpti
         ))
         .await;
     let api = Api::serve(&f).await;
-    let (status, body) = api
-        .put(&format!("/api/admin/settings/{PAGE}/tenant"), "admin", json!(50))
-        .await;
+    let (status, body) = api.create("admin", PAGE, "tenant", None, json!(50)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(error_of(&body).0, "FORBIDDEN");
     assert_eq!(
@@ -1233,88 +1284,149 @@ async fn api_pipeline_refusal_is_403(pool: PgPoolOptions, connect: PgConnectOpti
     api.stop().await;
 }
 
-/// R1, R4, R9: a tenant value round-trips with its JSON type; the PUT answers the new state; the
-/// other tenant does not see it.
+/// R1, R4, R9; spec p2/40 → Settings, C12: a tenant value round-trips with its JSON type as a
+/// `setting-values` resource (`201` with `Location`, `GET`, `PATCH`); a second create for the
+/// same key and scope is `409 CONFLICT` naming the value; the other tenant does not see it.
 #[sqlx::test(migrations = false)]
 async fn api_tenant_value_round_trips(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let api = Api::serve(&f).await;
-    let path = format!("/api/admin/settings/{PAGE}/tenant");
-    let (status, body) = api.put(&path, "admin", json!(50)).await;
+    let (status, body) = api.create("admin", PAGE, "tenant", None, json!(50)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = id_of(&body);
+    assert_eq!(body["data"]["type"], "setting-values");
+    let attributes = body["data"]["attributes"].as_object().unwrap();
+    assert_eq!(
+        (&attributes["key"], &attributes["scope"], &attributes["value"]),
+        (&json!(PAGE), &json!("tenant"), &json!(50))
+    );
+    assert!(attributes.get("tier").is_none(), "tier only on a tier value");
+    assert!(attributes["createdAt"].is_string() && attributes["updatedAt"].is_string());
+    let link = format!("{SLUG_PREFIX}{VALUES}/{id}");
+    assert_eq!(body["data"]["links"]["self"], link);
+    assert_eq!(body["jsonapi"]["version"], "1.1");
+    assert!(body["meta"]["requestId"].is_string());
+    assert_eq!(
+        api.get(&format!("{VALUES}/{id}"), "member").await.1["data"],
+        body["data"]
+    );
+
+    let (status, again) = api.create("admin", PAGE, "tenant", None, json!(60)).await;
+    assert_eq!(
+        (status, error_of(&again).0.as_str()),
+        (StatusCode::CONFLICT, "CONFLICT")
+    );
+    assert_eq!(again["errors"][0]["meta"]["id"], id);
+    let (status, body) = api.update("admin", &id, json!(60)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["value"], json!(60));
+    assert_eq!(id_of(&body), id);
+
+    let (status, body) = api.get(&format!("/api/me/settings/{PAGE}"), "member").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["type"], "effective-settings");
+    assert_eq!(body["data"]["attributes"]["value"], json!(60));
+    assert_eq!(
+        body["data"]["links"]["self"],
+        format!("{SLUG_PREFIX}/api/me/settings/{PAGE}")
+    );
+    let (_, body) = api.get(&format!("/api/admin/settings/{PAGE}"), "admin").await;
     let attributes = &body["data"]["attributes"];
-    assert_eq!(attributes["value"], json!(50));
     assert_eq!(attributes["source"]["scope"], "tenant");
     assert_eq!(attributes["definition"]["exposure"], "client");
     assert!(attributes["definition"].get("key").is_none());
     assert!(attributes["chain"].is_array());
-    assert!(body["meta"]["requestId"].is_string());
+    let related = body["data"]["relationships"]["values"]["links"]["related"]
+        .as_str()
+        .unwrap();
+    let (_, listed) = api.get(related.strip_prefix(SLUG_PREFIX).unwrap(), "admin").await;
+    assert_eq!(listed["data"].as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(id_of(&json!({"data": listed["data"][0]})), id);
 
-    let (status, body) = api.get(&format!("/api/me/settings/{PAGE}"), "member").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["data"]["attributes"]["value"], json!(50));
     let (_, body) = api.get(&format!("/api/me/settings/{PAGE}"), "other").await;
     assert_eq!(body["data"]["attributes"]["value"], json!(20));
     assert_eq!(body["data"]["attributes"]["source"]["scope"], "default");
+    let (status, _) = api.get(&format!("{VALUES}/{id}"), "other").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "another tenant's value");
     api.stop().await;
 }
 
-/// R2, R3, R6, C3, C4, C5, C19: the write checks, in order, and their error documents.
+/// R2, R3, R6, C3, C4, C5, C19; spec p2/40 R10, R11: the body's rules, then the write checks in
+/// order, and their error documents.
 #[sqlx::test(migrations = false)]
 async fn api_write_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let api = Api::serve(&f).await;
-    let tenant = format!("/api/admin/settings/{PAGE}/tenant");
 
-    let (status, _) = api.call(Method::PUT, &tenant, None, Some("{}".to_owned())).await;
+    let (status, _) = api.call(Method::POST, VALUES, None, Some("{}".to_owned())).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _) = api
-        .call(Method::PUT, &tenant, Some("member"), Some("not json".to_owned()))
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "permission before the body");
     let (status, body) = api
-        .put("/api/admin/settings/query.nope/tenant", "admin", json!(1))
-        .await;
-    assert_eq!(
-        (status, error_of(&body)),
-        (
-            StatusCode::NOT_FOUND,
-            ("NOT_FOUND".to_owned(), json!({"parameter": "key"}))
-        )
-    );
-    let (status, body) = api
-        .put(
-            &format!("/api/admin/settings/{LOCALE}/tiers/PROFESSIONAL"),
-            "operator",
-            json!("nl_NL"),
-        )
+        .call(Method::POST, VALUES, Some("admin"), Some("not json".to_owned()))
         .await;
     assert_eq!(
         (status, error_of(&body).0.as_str()),
-        (StatusCode::BAD_REQUEST, "SCOPE_NOT_ALLOWED")
+        (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD")
     );
-    for (path, caller) in [
-        (format!("/api/admin/settings/{TENANT_TIMEOUT}/tenant"), "admin"),
-        (format!("/api/admin/settings/{PAGE}/platform"), "admin"),
-        (format!("/api/admin/settings/{PAGE}/tiers/ENTERPRISE"), "admin"),
-        (format!("/api/admin/settings/{PAGE}/tenant"), "portal"),
+    for (body, code) in [
+        (json!({"data": {}}), "INVALID_PAYLOAD"),
+        (json!({"data": {"type": "settings"}}), "TYPE_CONFLICT"),
+        (
+            json!({"data": {"type": "setting-values", "id": "x"}}),
+            "CLIENT_ID_UNSUPPORTED",
+        ),
+        (
+            json!({"data": {"type": "setting-values", "attributes": {"key": PAGE, "scope": "user", "value": 1}}}),
+            "enum",
+        ),
+        (
+            json!({"data": {"type": "setting-values", "attributes": {"key": PAGE, "scope": "tenant"}}}),
+            "INVALID_PAYLOAD",
+        ),
     ] {
-        let (status, _) = api.put(&path, caller, json!(30)).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{caller} {path}");
+        let (_, answer) = api
+            .call(Method::POST, VALUES, Some("admin"), Some(body.to_string()))
+            .await;
+        assert_eq!(error_of(&answer).0, code, "{body}");
     }
+    let (status, body) = api.create("admin", "query.nope", "tenant", None, json!(1)).await;
+    assert_eq!(
+        (status, error_of(&body).0.as_str()),
+        (StatusCode::NOT_FOUND, "NOT_FOUND")
+    );
     let (status, body) = api
-        .put(&format!("/api/admin/settings/{PAGE}/tiers/GOLD"), "operator", json!(30))
+        .create("operator", LOCALE, "tier", Some("PROFESSIONAL"), json!("nl_NL"))
         .await;
     assert_eq!(
         (status, error_of(&body)),
         (
             StatusCode::BAD_REQUEST,
-            ("enum".to_owned(), json!({"parameter": "tier"}))
+            (
+                "SCOPE_NOT_ALLOWED".to_owned(),
+                json!({"pointer": "/data/attributes/scope"})
+            )
+        )
+    );
+    for (key, scope, tier, caller) in [
+        (TENANT_TIMEOUT, "tenant", None, "admin"),
+        (PAGE, "platform", None, "admin"),
+        (PAGE, "tier", Some("ENTERPRISE"), "admin"),
+        (PAGE, "tenant", None, "portal"),
+        (PAGE, "tenant", None, "member"),
+    ] {
+        let (status, _) = api.create(caller, key, scope, tier, json!(30)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{caller} {key} {scope}");
+    }
+    let (status, body) = api.create("operator", PAGE, "tier", Some("GOLD"), json!(30)).await;
+    assert_eq!(
+        (status, error_of(&body)),
+        (
+            StatusCode::BAD_REQUEST,
+            ("enum".to_owned(), json!({"pointer": "/data/attributes/tier"}))
         )
     );
     let pointer = json!({"pointer": "/data/attributes/value"});
     for (value, code) in [(json!(0), "minValue"), (json!("x"), "type"), (Value::Null, "nullable")] {
-        let (status, body) = api.put(&tenant, "admin", value).await;
+        let (status, body) = api.create("admin", PAGE, "tenant", None, value).await;
         assert_eq!(
             (status, error_of(&body)),
             (StatusCode::BAD_REQUEST, (code.to_owned(), pointer.clone()))
@@ -1322,44 +1434,69 @@ async fn api_write_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOp
         assert_eq!(body["errors"][0]["meta"]["setting"], PAGE);
     }
     let (status, body) = api
-        .put(
-            &format!("/api/admin/settings/{LOCALE}/tenant"),
-            "admin",
-            json!("x".repeat(70_000)),
-        )
+        .create("admin", LOCALE, "tenant", None, json!("x".repeat(70_000)))
         .await;
     assert_eq!(
         (status, error_of(&body).0.as_str()),
         (StatusCode::BAD_REQUEST, "maxBytes")
     );
     assert_eq!(body["errors"].as_array().map(Vec::len), Some(1), "size alone");
-    let (status, body) = api
-        .call(Method::PUT, &tenant, Some("admin"), Some("{\"data\": {}}".to_owned()))
-        .await;
-    assert_eq!(
-        (status, error_of(&body).0.as_str()),
-        (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD")
-    );
 
     let (status, body) = api
-        .put(
-            &format!("/api/admin/settings/{PAGE}/tiers/enterprise"),
-            "operator",
-            json!(100),
-        )
+        .create("operator", PAGE, "tier", Some("enterprise"), json!(100))
         .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["attributes"]["tier"], "ENTERPRISE");
+    let id = id_of(&body);
+    let (_, body) = api.get(&format!("/api/admin/settings/{PAGE}"), "operator").await;
     assert_eq!(
         body["data"]["attributes"]["value"],
         json!(20),
         "a's tier is PROFESSIONAL"
     );
     assert_eq!(f.count("SELECT count(*) FROM setting_value").await, 0);
+
+    let other = Uuid::now_v7().to_string();
+    let wrong = json!({"data": {"type": "setting-values", "id": other, "attributes": {"value": 1}}});
+    let (_, body) = api
+        .call(
+            Method::PATCH,
+            &format!("{VALUES}/{id}"),
+            Some("operator"),
+            Some(wrong.to_string()),
+        )
+        .await;
+    assert_eq!(error_of(&body).0, "ID_CONFLICT");
+    let moved = json!({"data": {"type": "setting-values", "id": id, "attributes": {"value": 1, "scope": "platform"}}});
+    let (status, body) = api
+        .call(
+            Method::PATCH,
+            &format!("{VALUES}/{id}"),
+            Some("operator"),
+            Some(moved.to_string()),
+        )
+        .await;
+    assert_eq!(
+        (status, error_of(&body)),
+        (
+            StatusCode::BAD_REQUEST,
+            (
+                "INVALID_PAYLOAD".to_owned(),
+                json!({"pointer": "/data/attributes/scope"})
+            )
+        )
+    );
+    assert_eq!(
+        api.update("admin", &id, json!(1)).await.0,
+        StatusCode::FORBIDDEN,
+        "a tier value"
+    );
+    assert_eq!(api.update("operator", &other, json!(1)).await.0, StatusCode::NOT_FOUND);
     api.stop().await;
 }
 
-/// C6, C8, R13: reads follow exposure; admin items carry the definition; portal users never
-/// reach `/api/admin`.
+/// C6, C8, R13; spec p2/40 rule 2: reads follow exposure; admin items carry the definition;
+/// portal users never reach `/api/admin`; a parameter a read does not take is `400`.
 #[sqlx::test(migrations = false)]
 async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
@@ -1384,6 +1521,7 @@ async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOption
         .collect();
     assert_eq!(keys(&body), client);
     assert!(keys(&body).contains(&PAGE.to_owned()));
+    assert_eq!(body["links"]["self"], format!("{SLUG_PREFIX}/api/me/settings"));
     assert_eq!(
         api.get(&format!("/api/me/settings/{LOCALE}"), "member").await.0,
         StatusCode::NOT_FOUND
@@ -1392,6 +1530,13 @@ async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOption
         api.call(Method::GET, "/api/me/settings", None, None).await.0,
         StatusCode::UNAUTHORIZED
     );
+    let (_, body) = api
+        .get(
+            &format!("/api/me/settings?filter%5Bkey%5D%5Bin%5D={PAGE},{ZONE}"),
+            "member",
+        )
+        .await;
+    assert_eq!(keys(&body), [PAGE.to_owned()], "{body}");
 
     let (status, body) = api.get("/api/admin/settings", "member").await;
     assert_eq!(status, StatusCode::OK);
@@ -1410,6 +1555,22 @@ async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOption
     assert_eq!(status, StatusCode::OK);
     assert!(body["data"]["attributes"]["chain"].is_array());
 
+    for query in [
+        "sort=key",
+        "page[size]=1",
+        "include=values",
+        "foo=1",
+        "filter[nope][eq]=1",
+    ] {
+        let (status, body) = api.get(&format!("/api/admin/settings?{query}"), "member").await;
+        assert_eq!(
+            (status, error_of(&body).0.as_str()),
+            (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+            "{query}"
+        );
+        assert!(body["errors"][0]["source"]["parameter"].is_string(), "{body}");
+    }
+
     assert_eq!(
         api.get(&format!("/api/admin/settings/{VALUE_MAX}"), "admin").await.0,
         StatusCode::NOT_FOUND
@@ -1419,12 +1580,13 @@ async fn api_reads_follow_exposure(pool: PgPoolOptions, connect: PgConnectOption
         StatusCode::OK
     );
     assert_eq!(api.get("/api/admin/settings", "portal").await.0, StatusCode::FORBIDDEN);
+    assert_eq!(api.get(VALUES, "portal").await.0, StatusCode::FORBIDDEN);
     api.stop().await;
 }
 
-/// C13: a delete inherits the next level and is idempotent.
+/// C13: deleting a value inherits the next level; the value is gone (`404` on a second delete).
 #[sqlx::test(migrations = false)]
-async fn api_delete_inherits_and_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn api_delete_inherits(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let api = Api::serve(&f).await;
     let me = format!("/api/me/settings/{PAGE}");
@@ -1434,31 +1596,31 @@ async fn api_delete_inherits_and_is_idempotent(pool: PgPoolOptions, connect: PgC
             body["data"]["attributes"]["source"]["scope"].clone(),
         )
     };
-    assert_eq!(
-        api.put(&format!("/api/admin/settings/{PAGE}/platform"), "operator", json!(30))
-            .await
-            .0,
-        StatusCode::OK
-    );
-    assert_eq!(
-        api.put(&format!("/api/admin/settings/{PAGE}/tenant"), "admin", json!(50))
-            .await
-            .0,
-        StatusCode::OK
-    );
+    let (status, platform) = api.create("operator", PAGE, "platform", None, json!(30)).await;
+    assert_eq!(status, StatusCode::CREATED, "{platform}");
+    let (status, tenant) = api.create("admin", PAGE, "tenant", None, json!(50)).await;
+    assert_eq!(status, StatusCode::CREATED, "{tenant}");
+    let (_, listed) = api.get(&format!("{VALUES}?filter[key][eq]={PAGE}"), "admin").await;
+    let scopes: Vec<&str> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["attributes"]["scope"].as_str().unwrap())
+        .collect();
+    assert_eq!(scopes, ["tenant", "platform"]);
+    let (_, listed) = api
+        .get(
+            &format!("{VALUES}?filter[key][eq]={PAGE}&filter[scope][eq]=platform"),
+            "admin",
+        )
+        .await;
+    assert_eq!(listed["data"].as_array().map(Vec::len), Some(1));
     assert_eq!(read(&api.get(&me, "member").await.1), (json!(50), json!("tenant")));
-    for _ in 0..2 {
-        assert_eq!(
-            api.delete(&format!("/api/admin/settings/{PAGE}/tenant"), "admin").await,
-            StatusCode::NO_CONTENT
-        );
-    }
+    assert_eq!(api.delete(&id_of(&tenant), "admin").await, StatusCode::NO_CONTENT);
+    assert_eq!(api.delete(&id_of(&tenant), "admin").await, StatusCode::NOT_FOUND);
     assert_eq!(read(&api.get(&me, "member").await.1), (json!(30), json!("platform")));
-    assert_eq!(
-        api.delete(&format!("/api/admin/settings/{PAGE}/platform"), "operator")
-            .await,
-        StatusCode::NO_CONTENT
-    );
+    assert_eq!(api.delete(&id_of(&platform), "admin").await, StatusCode::FORBIDDEN);
+    assert_eq!(api.delete(&id_of(&platform), "operator").await, StatusCode::NO_CONTENT);
     assert_eq!(read(&api.get(&me, "member").await.1), (json!(20), json!("default")));
     api.stop().await;
 }

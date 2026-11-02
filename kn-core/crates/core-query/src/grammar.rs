@@ -141,19 +141,16 @@ fn split_list(value: &str) -> impl Iterator<Item = &str> {
     value.split(',').map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// The sparse fieldset of a request on `collection` (R18, C16): `fields[<collection>]`, else
-/// plain `fields` (the last of each); a bracket naming another type is ignored in Phase 1. A
-/// name the collection does not serve is `400`. A field keeps its companions (spec p2/05 C5).
+/// The sparse fieldset of a request on `collection` (R18, C16; spec p2/40 rule 9):
+/// `fields[<collection>]`; a bracket naming another type is ignored (no other type is served).
+/// Plain `fields` never reaches here: kn-jsonapi's admission refuses it (A6). A name the
+/// collection does not serve is `400`. A field keeps its companions (spec p2/05 C5).
 pub fn sparse_fields(
     params: &[(String, String)],
     collection: &Collection,
 ) -> Result<Option<BTreeSet<String>>, QueryError> {
     let typed = format!("fields[{}]", collection.name());
-    let chosen = params
-        .iter()
-        .rev()
-        .find(|(k, _)| *k == typed)
-        .or_else(|| params.iter().rev().find(|(k, _)| k == "fields"));
+    let chosen = params.iter().rev().find(|(k, _)| *k == typed);
     let Some((parameter, value)) = chosen else {
         return Ok(None);
     };

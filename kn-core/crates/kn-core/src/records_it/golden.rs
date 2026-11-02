@@ -366,19 +366,19 @@ async fn seed(h: &Harness) -> Labels {
     let rows = [
         (
             "acc-1",
-            json!({"name": "Acme", "slug": "acme", "amount": 100.5, "region": labels["reg-1"]}),
+            json!({"name": "Acme", "slug": "acme", "amount": 100.5}),
+            Some(labels["reg-1"].clone()),
         ),
-        (
-            "acc-2",
-            json!({"name": "Beta", "slug": "beta", "amount": null, "region": null}),
-        ),
+        ("acc-2", json!({"name": "Beta", "slug": "beta", "amount": null}), None),
         (
             "acc-3",
-            json!({"name": "Gamma", "slug": "gamma", "region": labels["reg-2"]}),
+            json!({"name": "Gamma", "slug": "gamma"}),
+            Some(labels["reg-2"].clone()),
         ),
     ];
-    for (label, attributes) in rows {
-        let created = h.create("accounts", attributes).await;
+    for (label, attributes, region) in rows {
+        let document = super::linked(attributes, &[("region", "regions", region.as_deref())]);
+        let created = h.create_document("accounts", document).await;
         labels.insert(label.to_owned(), super::id(&created));
     }
     Labels(labels)
