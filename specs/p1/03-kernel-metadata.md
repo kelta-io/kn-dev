@@ -675,7 +675,7 @@ only when its package version ships it.
   The rows are exclusive: find the row by the first two columns, then by the hash.
 
 - **Removal** (module uninstall, Phase 6) uses today's decisions (R29).
-- Provenance is not served through the API in Phase 1 (Q10).
+- Provenance is not served through the API in Phase 1 (Q10; served from Phase 2 by the config items API, spec p2/08 C11).
 
 ## 2. Behavior to keep
 
@@ -886,7 +886,8 @@ decisions of the cross-check of specs 03–05. The body above already follows th
   be written through the API".
 - **Q10. Show provenance through the API?** *Recommendation:* not in Phase 1 (the `migrate`
   report only). Phase 2's admin editors show `meta.provenance: {source, modified}` on system
-  records.
+  records. Lifted by spec p2/08 C11: the config items API serves each item's `provenance`,
+  `modified`, `personal` and `inTree`.
 - **Q11. Subject token.** ROADMAP's example is `kn.config.ui-route.changed.<tenant>`
   (singular). *Recommendation:* the collection name verbatim (`kn.config.ui-routes.changed…`),
   so no singular-name table exists. Fix the ROADMAP example.

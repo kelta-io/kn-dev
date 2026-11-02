@@ -10,7 +10,13 @@ stack serves (`GET /api/admin/config/types`), so a slice that adds a config type
 without editing a test. Nothing lists a type by name except the Phase 1 floor
 (`config-types.spec.ts`) and the builders (`support/builders.ts`).
 
-**Status (2026-11-02): none of these has run.** Every describe takes `forSlice('p2/08')`
+**Run (2026-11-02, slice p2/08 built):** the suite with `KN_PHASE=2 KN_SLICES=p2/08`, one worker,
+twice in a row, against a local test stack (`compose.yaml` + `compose.test.yaml`, kn-core v0.24.0,
+kn-identity v0.5.2) as its bootstrap admin: 36 passed, 11 skipped (the 10 p2/10 cases, and
+`› the config read API needs VIEW_SETUP` without `MEMBER_TOKEN`). The validator cases send a
+by-id reference as a relationship, as the type's schema says (spec p2/40 D6).
+
+Every describe takes `forSlice('p2/08')`
 (`support/slices.ts`, acceptance/api's file: `../gate/test/slices.test.mjs` checks the copy), which
 tags its cases `@p2-08` and skips them with "runs when p2/08 lands" until the stack has the slice:
 `KN_PHASE` 3 or later, `KN_PHASE` 2 with `KN_SLICES` unset (the Phase 2 gate), or `KN_SLICES`
@@ -33,7 +39,7 @@ listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
 | `support/config.ts` | the read API, the vendored schemas compiled with ajv 2020 and the `x-kn-` vocabulary, the canonical layout check, R30, the walker | — |
 | `support/collection-schemas.ts` | (spec p2/10) the definitions read, canonical compact and `schemaHash`, the record form a schema implies and its comparison with a served record, a schema-only sample value, the suite's two `acc_p210_…` collections (references written as relationships, spec p2/40) | — |
 | `support/builders.ts` | one builder per writable config type, and the two-collection fixture of the graph and guard cases | — |
-| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` (at `2b78014`: `typeName` admits `_`), `config-graph.v1.schema.json` (at `69c0a35`) and `schemas/metadata/collection-type-schema.v1.schema.json` (at `2b78014`) | — |
+| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and `config-graph.v1.schema.json` (at `1833a4b`, kn-protocol#41), `schemas/jsonapi/document.schema.json` and `error-document.schema.json` (as `jsonapi-*.schema.json`, at `1833a4b`) and `schemas/metadata/collection-type-schema.v1.schema.json` (at `2b78014`) | — |
 
 The suite checks the canonical layout and key order of each schema, not its number formatting:
 kn-core's unit test reproduces the exact bytes (kn-protocol `schemas/config/canonical-vectors.json`).

@@ -4,7 +4,8 @@
  * returns a fresh valid body each time. A slice that makes a type writable adds its builder here;
  * `config-types.spec.ts › every writable config type has a builder` fails until it does.
  *
- * Bodies are record API bodies (`POST /api/<type>`): a by-id reference holds the target's UUID.
+ * Bodies are flat: a by-id reference holds the target's UUID, and the validator cases send it as
+ * a relationship (spec p2/40 D6), as the type's schema says (`x-kn-ref` with `by: "id"`).
  */
 import { expect, type APIRequestContext } from '@playwright/test';
 import { call, resourceOf, resourcesOf, show, uniqueName } from './api';
@@ -136,8 +137,23 @@ export const builders: Readonly<Record<string, Builder>> = {
     async prepare(request) {
       const collectionId = await createCollection(request);
       return {
-        body: () => ({ collectionId, name: fieldName(), displayName: 'Acc p208 field', type: 'STRING' }),
+        body: () => ({ collectionId, name: fieldName(), displayName: 'Acc p208 field', fieldType: 'STRING' }),
         cleanup: () => dropCollection(request, collectionId),
+      };
+    },
+  },
+  // Spec p2/05's tenant field types: a new `CUSTOM_` key on every call.
+  'field-types': {
+    async prepare(request) {
+      const prefix = `CUSTOM_P208_${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+      let n = 0;
+      return {
+        body: () => ({ key: `${prefix}_${n++}`, displayName: 'Acc p208 field type', storageType: 'string' }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/field-types?filter[key][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          if (made.status !== 200) return;
+          for (const r of resourcesOf(made)) await call(request, 'DELETE', `/api/field-types/${r.id}`);
+        },
       };
     },
   },

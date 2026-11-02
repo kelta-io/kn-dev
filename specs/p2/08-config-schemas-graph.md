@@ -1,8 +1,11 @@
 # P2.08 — Config type schemas and the dependency graph
 
-> **Status:** Spec ✍️ — ready to build
+> **Status:** ✅ Built 2026-11-02 (kelta-io/kn-core#54 in `v0.24.0`, kelta-io/kn-protocol#41,
+> kelta-io/kn-identity `v0.5.2`, kelta-io/kn-dev#160 pins `kn`). The `acceptance/metadata-contract/`
+> suite passed twice on a local test stack, and the `acceptance/api` cases of C5 and G2
+> (`metadata-contract/README.md` → Run); the `VIEW_SETUP` case waits for a member token.
 > **Repos:** kn-core, kn-protocol, kn-dev (`acceptance/`) · **Extractor session:** 2026-11-02 (Phase 2
-> extraction) · **Implementer session:** 2026-11-02 (in progress)
+> extraction) · **Implementer session:** 2026-11-02
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at
 > that SHA over any doc.
 
@@ -257,7 +260,7 @@ refuses an unknown key, as today):
 - **P14.** The generated schema of every config type validates against the meta-schema
   `config-type-schema.v1` (embedded from kn-protocol).
 - **P15.** No cycle of required references among the package's types where every edge is
-  required (a type-level cycle the required-cycle guard G4 could never let a tenant satisfy).
+  required (a type-level cycle the required-cycle guard G5 could never let a tenant satisfy).
 
 ### Tree membership (Q2, Q3)
 
@@ -582,6 +585,42 @@ file format. Until 20 lands nothing changes: the loader keeps reading Phase 1's 
 **Decided: yes** (Craig's direction of 2026-11-02, ROADMAP Guiding rule 10: "package samples in
 the same file format as a compressed bundle"). Slice 20 moves core's and modules' packages to
 the item form.
+
+**Implementation calls (implementer session, 2026-11-02).** Made while building; none changes
+the external contract:
+
+- **G1 checks by-key and platform references only.** A by-id reference's target is already
+  checked by spec p1/03 R16 (`reference`, `Referenced record … does not exist`); G1 does not
+  check it twice.
+- **G3 cascades as `Actor::Definitions`.** The cascaded deletes run through the pipeline as the
+  definitions actor, so `readOnly` and system-definition checks do not stop a cascade the
+  caller's delete started.
+- **The package loader bypasses the guards.** Package content is checked by P10–P15 where
+  wiring builds the registry (`kn-core` `wiring.rs`); the loader writes rows without the
+  pipeline's hooks, so a package that passes P10–P15 always loads.
+- **G5 has a type-level prefilter.** A write runs the cycle walk only when its type sits on a
+  type-level cycle of required references; every other write skips it.
+- **The exposure filter lives in the config API.** Items, graph and dependants drop
+  `setting-values` whose definition has `platform` exposure unless the caller is a platform
+  admin (`Graph::retain`); the guards still see every row.
+- **An item's `links.self` is the filtered items list** (`…/items?filter[key]=<key>`): items
+  have no route of their own.
+- **No `routes.json` change.** The edge's existing `/api/admin/**` route to core covers the new
+  routes; the route-table snapshot changes in core only.
+- **`x-kn-env` is in kn-protocol only.** kn-edge's setting definitions carry it in kn-protocol's
+  copy; kn-core's vendored kn-edge package is not re-vendored by this slice.
+- **`fields.fieldType` is a by-key reference** to `field-types` (`onDelete: restrict`), so
+  spec p2/05's field-type delete guard is G2; a dependant's path is `/fieldType`.
+- **Unique constraints are G2's.** kn-protocol `schemas/metadata/unique-constraints.v1` carries
+  the `within: "self"` reference on `fields[]`; spec p2/05's own `IN_USE` check is removed.
+- **The walker sorts what it finds by path.** A workspace build turns on serde_json's
+  `preserve_order`, so schema keyword order varies; edges do not.
+- **Found for slice 04:** `profile-system-permissions.permissionName` has no `x-kn-ref` to
+  `permissions` yet (Handoffs → Slice 04).
+- **Found for spec p2/40:** a missing required relationship (`fields` without `collectionId`) is
+  answered `400 nullable` at `/data/attributes/collectionId`, a pointer to nothing in the
+  request; it belongs at `/data/relationships/collectionId`. The validator case takes either
+  pointer until kn-core fixes it.
 
 ## 6. Test map
 

@@ -404,6 +404,7 @@
     Spec p2/08 (specs/p2/08-config-schemas-graph.md): a JSON Schema per config type with the `x-kn-` vocabulary (kn-protocol `schemas/config/`), items by natural key, the graph and impact API under `/api/admin/config/`, and the generic guards (`409 IN_USE` with `meta.dependants`); the deployment plan is slice p2/31's. Acceptance: kn-acceptance `metadata-contract/`.
     finding: no e2e or harness test covers `/api/metadata/{graph,impact,deployment-plan}`.
     planned: api/ — dependency graph, impact analysis and deployment plan status and shape
+    Slice p2/08 built 2026-11-02 (kn-core #54 in v0.24.0, kn-protocol #41, kn-identity v0.5.2): a generated JSON Schema per config type (`schemas/config/types/`, kn-protocol and kn-core), items by natural key, the graph (`core_metadata::graph`), the reference guards G1–G5 (`core_metadata::guards::references`, `409 IN_USE` with `meta.dependants` and `meta.dependantCount` for every config type, replacing `COLLECTION_REFERENCED` and spec p2/05's own checks), and the read API under `/api/admin/config/` (`core_authz::config_api`: types, items, graph, dependants, dependencies). kn-core `docs/config-types.md`; acceptance in kn-dev `acceptance/metadata-contract/`.
 
 - id: core.metadata.system-collections-package
   name: "System collections as core's metadata package"
