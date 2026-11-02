@@ -41,6 +41,8 @@ const TYPES = [
   ['RecordListMeta', 'openapi/core/records.yaml', '/components/schemas/list-meta'],
   ['RecordListLinks', 'openapi/core/records.yaml', '/components/schemas/list-links'],
   ['FilterOperator', 'openapi/core/records.yaml', '/components/schemas/filter-operator'],
+  ['RealtimeClientMessage', 'schemas/realtime/realtime-client-message.v1.schema.json', ''],
+  ['RealtimeServerMessage', 'schemas/realtime/realtime-server-message.v1.schema.json', ''],
   [
     'ClaimLinkDocument',
     'openapi/identity/admin.yaml',

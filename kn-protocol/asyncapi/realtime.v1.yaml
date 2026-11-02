@@ -1,0 +1,128 @@
+# The realtime socket (spec p2/02): the WebSocket clients open to receive record-change events.
+# External contract (ROADMAP → Guiding rule 1, "realtime record-change events"): the URL, the
+# `token` query parameter, `subscribe` / `unsubscribe` and their replies, `error` with `message`,
+# and `record.changed` with `event`, `collection`, `changeType`, `recordId` and `timestamp`.
+# Everything marked "new in Kelta Next" may still change before the Phase 2 gate. The NATS
+# subjects the server reads the changes from are internal (asyncapi/internal.v1.yaml).
+asyncapi: 3.0.0
+info:
+  title: Kelta realtime socket
+  version: 1.0.0
+  description: |
+    One WebSocket per client (a browser tab), on the API origin's root: `wss://<api origin>/ws/realtime`.
+
+    **Handshake** (kn-edge, the route `realtime.socket`, spec p2/02 → Edge). A GET with
+    `Upgrade: websocket` and `Sec-WebSocket-Version: 13`. The credential is an OIDC access token
+    of the tenant, either in the query (`?token=<access token>`, for browsers, which cannot set
+    headers on a WebSocket) or in `Authorization: Bearer <access token>`, never both. The tenant
+    is the token's. The edge refuses the handshake before the upgrade with the JSON:API error
+    envelope: `401 UNAUTHORIZED` (no token, an invalid, expired or revoked one, a personal
+    access token, two credentials), `403 FORBIDDEN` (the user lacks `API_ACCESS`), `400
+    BAD_REQUEST` (not a valid upgrade), `405` (not GET). No extension (no `permessage-deflate`)
+    and no subprotocol is negotiated. The token never reaches kn-core and is redacted from the
+    edge's logs and traces.
+
+    **Messages.** JSON objects in text frames: `realtime-client-message.v1` from the client,
+    `realtime-server-message.v1` from the server. Events carry no record data: the client
+    refetches what it shows.
+
+    **Authorization.** A subscribe is answered as a list read of the collection by the same
+    caller is (`NOT_FOUND`, `FORBIDDEN`). Each change is delivered only if the caller may read
+    the record, before or after the change, under the policy in force when it is delivered. A
+    caller who loses read access to a subscribed collection gets `error` `FORBIDDEN` with the
+    collection, and the subscription ends.
+
+    **Delivery.** At least once, after commit, in commit order per record; p99 under 1 s from
+    commit. Nothing is replayed across a reconnect: after one, the client refetches each
+    collection when its `subscribed` reply arrives. `resync` asks for the same refetch without
+    a reconnect.
+
+    **Liveness.** The server pings every `realtime.socket.ping-interval-ms` (30 s) and drops a
+    socket that answered no ping for two intervals.
+
+    **Close codes** (sent by the server):
+
+    | Code | When | Client does |
+    |---|---|---|
+    | 1000 | the client closed | — |
+    | 1003 | a binary frame | fix the client |
+    | 1008 | over `realtime.socket.client-messages-per-minute` | reconnect after backoff |
+    | 1009 | a frame over `realtime.socket.max-message-bytes` | fix the client |
+    | 1011 | an internal error | reconnect after backoff |
+    | 1012 | the server is restarting (graceful shutdown) | reconnect at once, with jitter |
+    | 1013 | a connection limit (`realtime.socket.max-per-tenant`, `max-per-user`, `max-per-process`) | reconnect after backoff |
+    | 4001 | re-authenticate: the token expired or was revoked, the user is no longer active or lost `API_ACCESS`, or the tenant is no longer routable | get a fresh access token, then reconnect |
+
+    Today's gateway closes with 1008 for a bad token and the tenant limit, and with 4001
+    `Token expired`; Kelta Next refuses a bad token at the handshake (spec p2/02 C4, C9).
+defaultContentType: application/json
+servers:
+  api:
+    host: '{apiHost}'
+    protocol: wss
+    description: The API origin of an install (the edge's public listener).
+    variables:
+      apiHost:
+        description: The API host, with its port when not the default.
+channels:
+  realtime:
+    address: /ws/realtime
+    description: The socket. Tenantless in the URL; the tenant comes from the verified token.
+    servers:
+      - $ref: '#/servers/api'
+    messages:
+      subscribe:
+        $ref: '#/components/messages/subscribe'
+      unsubscribe:
+        $ref: '#/components/messages/unsubscribe'
+      serverMessage:
+        $ref: '#/components/messages/serverMessage'
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          properties:
+            token:
+              type: string
+              description: An OIDC access token of the tenant (`typ` `at+jwt`). Read only on this route; never with an `Authorization` header; given once.
+        headers:
+          type: object
+          properties:
+            Authorization:
+              type: string
+              description: '`Bearer <access token>`, for clients that can set headers. Never with `token`.'
+        bindingVersion: 0.1.0
+operations:
+  sendSubscribe:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    messages:
+      - $ref: '#/channels/realtime/messages/subscribe'
+      - $ref: '#/channels/realtime/messages/unsubscribe'
+    description: The client subscribes to or unsubscribes from a collection's changes.
+  receiveServerMessage:
+    action: receive
+    channel:
+      $ref: '#/channels/realtime'
+    messages:
+      - $ref: '#/channels/realtime/messages/serverMessage'
+    description: Replies, errors, `record.changed` and `resync`.
+components:
+  messages:
+    subscribe:
+      name: subscribe
+      title: subscribe
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/subscribe'
+    unsubscribe:
+      name: unsubscribe
+      title: unsubscribe
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/unsubscribe'
+    serverMessage:
+      name: serverMessage
+      title: subscribed, unsubscribed, error, record.changed, resync
+      payload:
+        $ref: '../schemas/realtime/realtime-server-message.v1.schema.json'

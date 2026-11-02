@@ -280,6 +280,24 @@ export type RecordListLinks = {
  */
 export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
 
+/**
+ * Realtime client message v1
+ *
+ * A message a client sends on the realtime socket `/ws/realtime` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame. External contract (ROADMAP → Guiding rule 1: realtime record-change events): `subscribe` and `unsubscribe` with `collection` are today's messages and keep their shape. The server ignores members it does not know. A frame that is not a JSON object, or a member of the wrong type, is answered with an `error` of code `INVALID_MESSAGE` (`Invalid message format`); a missing `action` with `Missing action`; a `subscribe` or `unsubscribe` without `collection` with `Missing action or collection`; any other `action` with `UNKNOWN_ACTION` (`Unknown action: <action>`). Presence (`presence.*`) and chat (`chat.*`) actions of today's gateway are unknown here (spec p2/02 C16). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009.
+ *
+ * Source: `schemas/realtime/realtime-client-message.v1.schema.json`.
+ */
+export type RealtimeClientMessage = (RealtimeClientMessageSubscribe | RealtimeClientMessageUnsubscribe);
+
+/**
+ * Realtime server message v1
+ *
+ * A message the server sends on the realtime socket `/ws/realtime` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame. External contract (ROADMAP → Guiding rule 1): `subscribed`, `unsubscribed`, `error` with `message`, and `record.changed` with `event`, `collection`, `changeType`, `recordId` and `timestamp`. Kelta Next never sends record data: today's `data` and `payloadOmitted` are gone (spec p2/02 C2), so a client refetches what it shows (invalidation only). New members may be added; a client ignores members and `event` values it does not know.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json`.
+ */
+export type RealtimeServerMessage = (RealtimeServerMessageSubscribed | RealtimeServerMessageUnsubscribed | RealtimeServerMessageError | RealtimeServerMessageRecordChanged | RealtimeServerMessageResync);
+
 /** Source: `openapi/identity/admin.yaml#/paths/~1{slug}~1claim-links/post/responses/201/content/application~1vnd.api+json/schema`. */
 export type ClaimLinkDocument = {
   data: {
@@ -416,4 +434,86 @@ export type EffectiveSettingDefinition = {
   userEditable: boolean;
   protected: boolean;
   owner: string;
+};
+
+/**
+ * A collection's `name`, as in the record API's `/api/{collection}`.
+ *
+ * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/collection`.
+ */
+export type RealtimeClientMessageCollection = string;
+
+/**
+ * Start receiving `record.changed` for the collection. Answered with `subscribed` once the subscription is registered (no change committed after the reply is missed), or with an `error`: `NOT_FOUND` and `FORBIDDEN` exactly when a list read of the collection by the same caller answers 404 or 403, with the list path's detail as `message`; `SUBSCRIPTION_LIMIT` (`Subscription limit reached`) over `realtime.socket.max-subscriptions`. A second subscribe of the same collection is answered again and changes nothing.
+ *
+ * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/subscribe`.
+ */
+export type RealtimeClientMessageSubscribe = {
+  action: "subscribe";
+  collection: RealtimeClientMessageCollection;
+  [key: string]: unknown;
+};
+
+/**
+ * Stop receiving the collection's changes. Always answered with `unsubscribed`, also for a collection the socket did not subscribe to.
+ *
+ * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/unsubscribe`.
+ */
+export type RealtimeClientMessageUnsubscribe = {
+  action: "unsubscribe";
+  collection: RealtimeClientMessageCollection;
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/collection`. */
+export type RealtimeServerMessageCollection = string;
+
+/**
+ * The subscription is registered: every change of the collection committed after this reply reaches the socket, if the caller may read the record (spec p2/02 C3). After a reconnect, a client refetches the collection when this reply arrives (resync, spec p2/02 C13).
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/subscribed`.
+ */
+export type RealtimeServerMessageSubscribed = {
+  action: "subscribed";
+  collection: RealtimeServerMessageCollection;
+};
+
+/** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/unsubscribed`. */
+export type RealtimeServerMessageUnsubscribed = {
+  action: "unsubscribed";
+  collection: RealtimeServerMessageCollection;
+};
+
+/** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/error`. */
+export type RealtimeServerMessageError = {
+  action: "error";
+  /** New in Kelta Next (spec p2/02 C6); `message` keeps today's text. */
+  code: "INVALID_MESSAGE" | "UNKNOWN_ACTION" | "NOT_FOUND" | "FORBIDDEN" | "SUBSCRIPTION_LIMIT";
+  /** Today's texts: `Invalid message format`, `Missing action`, `Missing action or collection`, `Unknown action: <action>`, `Subscription limit reached`; for `NOT_FOUND` and `FORBIDDEN` the record API's detail for a list read (`Collection '<name>' not found`, `Insufficient permissions for read on <name>`). */
+  message: string;
+  /** The collection the failed request named. A `FORBIDDEN` with `collection` and no request before it means the caller lost read access: the subscription is gone (spec p2/02 C15). */
+  collection?: RealtimeServerMessageCollection;
+};
+
+/**
+ * A record of a subscribed collection was created, updated or deleted. Delivered at least once, after commit, in commit order per record; a duplicate is harmless (the client refetches). No record data.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/recordChanged`.
+ */
+export type RealtimeServerMessageRecordChanged = {
+  event: "record.changed";
+  collection: RealtimeServerMessageCollection;
+  changeType: "CREATED" | "UPDATED" | "DELETED";
+  recordId: string;
+  /** When the write committed (the event envelope's timestamp), RFC 3339 in UTC. */
+  timestamp: string;
+};
+
+/**
+ * New in Kelta Next (spec p2/02 C12): events for this socket may have been dropped (its send queue overflowed, or the server's event consumer restarted past a gap). The client refetches every collection it subscribes to; the subscriptions stay.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/resync`.
+ */
+export type RealtimeServerMessageResync = {
+  event: "resync";
 };

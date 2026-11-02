@@ -1,6 +1,7 @@
 # Kelta Next internal NATS contract (spec p1/05 §7, Q32). Only Kelta processes publish or
 # subscribe to these subjects; none is part of the external contract (ROADMAP → Guiding rule 1).
-# The realtime record-change events kn-edge sends to clients are contract (`edge.realtime`);
+# The realtime record-change events clients receive on `/ws/realtime` are contract (`edge.realtime`,
+# asyncapi/realtime.v1.yaml; kn-core serves the socket behind kn-edge, spec p2/02);
 # the subject they are read from is not. The one public NATS subject, `kelta.availability.event.>`,
 # goes into asyncapi/public.v1.yaml with kn-alerting (Phase 6).
 #

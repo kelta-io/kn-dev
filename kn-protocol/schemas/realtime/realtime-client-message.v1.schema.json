@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/realtime/realtime-client-message.v1.schema.json",
+  "title": "Realtime client message v1",
+  "description": "A message a client sends on the realtime socket `/ws/realtime` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame. External contract (ROADMAP → Guiding rule 1: realtime record-change events): `subscribe` and `unsubscribe` with `collection` are today's messages and keep their shape. The server ignores members it does not know. A frame that is not a JSON object, or a member of the wrong type, is answered with an `error` of code `INVALID_MESSAGE` (`Invalid message format`); a missing `action` with `Missing action`; a `subscribe` or `unsubscribe` without `collection` with `Missing action or collection`; any other `action` with `UNKNOWN_ACTION` (`Unknown action: <action>`). Presence (`presence.*`) and chat (`chat.*`) actions of today's gateway are unknown here (spec p2/02 C16). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009.",
+  "oneOf": [
+    { "$ref": "#/$defs/subscribe" },
+    { "$ref": "#/$defs/unsubscribe" }
+  ],
+  "$defs": {
+    "collection": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "A collection's `name`, as in the record API's `/api/{collection}`."
+    },
+    "subscribe": {
+      "type": "object",
+      "required": ["action", "collection"],
+      "properties": {
+        "action": { "const": "subscribe" },
+        "collection": { "$ref": "#/$defs/collection" }
+      },
+      "description": "Start receiving `record.changed` for the collection. Answered with `subscribed` once the subscription is registered (no change committed after the reply is missed), or with an `error`: `NOT_FOUND` and `FORBIDDEN` exactly when a list read of the collection by the same caller answers 404 or 403, with the list path's detail as `message`; `SUBSCRIPTION_LIMIT` (`Subscription limit reached`) over `realtime.socket.max-subscriptions`. A second subscribe of the same collection is answered again and changes nothing."
+    },
+    "unsubscribe": {
+      "type": "object",
+      "required": ["action", "collection"],
+      "properties": {
+        "action": { "const": "unsubscribe" },
+        "collection": { "$ref": "#/$defs/collection" }
+      },
+      "description": "Stop receiving the collection's changes. Always answered with `unsubscribed`, also for a collection the socket did not subscribe to."
+    }
+  },
+  "examples": [
+    { "action": "subscribe", "collection": "orders" },
+    { "action": "unsubscribe", "collection": "orders" }
+  ]
+}

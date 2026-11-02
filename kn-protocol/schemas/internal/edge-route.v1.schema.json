@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json",
   "title": "Edge route registry v1",
-  "description": "The edge's route registry (spec p1/10 \u2192 Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, no ws in Phase 1, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml).",
+  "description": "The edge's route registry (spec p1/10 \u2192 Route registry contract). The document is the answer of core's `GET /internal/edge-routes`: the table's version (it grows with every change) and every route. `$defs.routesFile` is a package's routes file (`routes.json`), whose entries carry no `owner`: the file names it. kn-sdk-rust's `kn-routes` holds the same types and the table validator that kn migrate and kn-edge both run (unique ids, no conflicting patterns, no `internal`/`actuator` after a slug, no permission on a public route, forwardCredentials only on public routes, no ws in Phase 1 (spec p2/02 allows it), `tenantFrom` `credential` only on a tenantless `ws` route with base `root` and auth `required`, `/api/<segment>` prefixes of other services listed in public-api/api-prefixes.yaml).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,6 +24,39 @@
   "$defs": {
     "route": {
       "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "tenantFrom"
+            ],
+            "properties": {
+              "tenantFrom": {
+                "const": "credential"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "tenant": {
+                "const": false
+              },
+              "base": {
+                "const": "root"
+              },
+              "kind": {
+                "const": "ws"
+              },
+              "auth": {
+                "const": "required"
+              }
+            }
+          }
+        }
+      ],
       "additionalProperties": false,
       "required": [
         "id",
@@ -55,6 +88,14 @@
         "tenant": {
           "type": "boolean",
           "description": "true: the first segment after the base is the tenant slug."
+        },
+        "tenantFrom": {
+          "enum": [
+            "url",
+            "credential"
+          ],
+          "default": "url",
+          "description": "Where the request's tenant comes from (spec p2/02 E6). `url`: the slug in the path (`tenant` true), or no tenant. `credential`: the verified access token's tenant (`tenant_id`, with `iss` = `{issuer base}/{slug}` of that tenant); only on a route with `tenant` false, base `root`, kind `ws` and auth `required`. The edge then forwards the request under `/{slug}`, so the service binds the tenant from the path as on every other route."
         },
         "path": {
           "type": "string",
@@ -145,7 +186,7 @@
             "ws"
           ],
           "default": "http",
-          "description": "Timeout defaults and streaming. ws is refused in Phase 1."
+          "description": "Timeout defaults and streaming. ws is refused in Phase 1; from Phase 2 (spec p2/02) a ws route tunnels a WebSocket after its handshake passes every edge check."
         },
         "timeouts": {
           "type": "object",
@@ -200,6 +241,39 @@
     },
     "declaredRoute": {
       "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "tenantFrom"
+            ],
+            "properties": {
+              "tenantFrom": {
+                "const": "credential"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "tenant": {
+                "const": false
+              },
+              "base": {
+                "const": "root"
+              },
+              "kind": {
+                "const": "ws"
+              },
+              "auth": {
+                "const": "required"
+              }
+            }
+          }
+        }
+      ],
       "additionalProperties": false,
       "required": [
         "id",
@@ -225,6 +299,14 @@
         "tenant": {
           "type": "boolean",
           "description": "true: the first segment after the base is the tenant slug."
+        },
+        "tenantFrom": {
+          "enum": [
+            "url",
+            "credential"
+          ],
+          "default": "url",
+          "description": "Where the request's tenant comes from (spec p2/02 E6). `url`: the slug in the path (`tenant` true), or no tenant. `credential`: the verified access token's tenant (`tenant_id`, with `iss` = `{issuer base}/{slug}` of that tenant); only on a route with `tenant` false, base `root`, kind `ws` and auth `required`. The edge then forwards the request under `/{slug}`, so the service binds the tenant from the path as on every other route."
         },
         "path": {
           "type": "string",
@@ -315,7 +397,7 @@
             "ws"
           ],
           "default": "http",
-          "description": "Timeout defaults and streaming. ws is refused in Phase 1."
+          "description": "Timeout defaults and streaming. ws is refused in Phase 1; from Phase 2 (spec p2/02) a ws route tunnels a WebSocket after its handshake passes every edge check."
         },
         "timeouts": {
           "type": "object",
@@ -408,6 +490,23 @@
           },
           "auth": "required",
           "permission": "API_ACCESS"
+        },
+        {
+          "id": "realtime.socket",
+          "owner": "core",
+          "base": "root",
+          "tenant": false,
+          "tenantFrom": "credential",
+          "path": "/ws/realtime",
+          "methods": [
+            "GET"
+          ],
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "required",
+          "permission": "API_ACCESS",
+          "kind": "ws"
         },
         {
           "id": "edge.robots",
