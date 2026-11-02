@@ -119,6 +119,28 @@ impl Stack {
     }
 }
 
+/// Spec p2/40 A22 (C16): `201` with the `password-changes` resource, a UUIDv7 id and
+/// `changedAt`, no `Location` and no `links`.
+fn assert_password_change(answer: &Answer) {
+    assert_eq!(answer.headers["content-type"], "application/vnd.api+json");
+    assert_eq!(answer.headers["cache-control"], "no-store");
+    assert!(answer.headers.get("location").is_none());
+    let document = answer.json();
+    let data = &document["data"];
+    assert_eq!(document["jsonapi"], json!({"version": "1.1"}));
+    assert_eq!(data["type"], "password-changes");
+    let id = Uuid::parse_str(data["id"].as_str().unwrap()).unwrap();
+    assert_eq!(id.get_version_num(), 7);
+    let changed_at = data["attributes"]["changedAt"].as_str().unwrap();
+    assert!(changed_at.parse::<jiff::Timestamp>().is_ok(), "{changed_at}");
+    let mut members: Vec<&String> = data.as_object().unwrap().keys().collect();
+    members.sort_unstable();
+    assert_eq!(members, ["attributes", "id", "type"], "no links: no read URL");
+    let mut top: Vec<&String> = document.as_object().unwrap().keys().collect();
+    top.sort_unstable();
+    assert_eq!(top, ["data", "jsonapi"]);
+}
+
 fn assert_unauthorized(answer: &Answer, case: &str) {
     assert_eq!(answer.status, 401, "{case}: {}", answer.body);
     assert_eq!(
@@ -225,7 +247,7 @@ async fn locked_and_missing_look_like_wrong(pool: PgPoolOptions, connect: PgConn
     assert_eq!(wrong.status, 400);
     assert_eq!(
         wrong.json(),
-        json!({"errors": [{
+        json!({"jsonapi": {"version": "1.1"}, "errors": [{
             "status": "400", "code": "CURRENT_PASSWORD_INVALID", "title": "Bad Request",
             "detail": CURRENT_PASSWORD_INCORRECT,
             "source": {"pointer": "/data/attributes/currentPassword"},
@@ -344,8 +366,8 @@ async fn grant_holder_changes_own(pool: PgPoolOptions, connect: PgConnectOptions
     s.h.core.put_principal(root.clone());
     let (tokens, _) = s.tokens(&mut Jar::default(), "root@example.test").await;
     let answer = s.change(Some(&access_of(&tokens)), PASSWORD, NEW_PASSWORD).await;
-    assert_eq!(answer.status, 204, "{}", answer.body);
-    assert!(answer.body.is_empty());
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_password_change(&answer);
     assert!(!s.signs_in("root@example.test", PASSWORD).await);
     assert!(s.signs_in("root@example.test", NEW_PASSWORD).await);
     let credential = s.credential(root.user_id).await.unwrap();
@@ -369,7 +391,7 @@ async fn caller_grant_survives_every_session_ends(pool: PgPoolOptions, connect: 
     ];
 
     let answer = s.change(Some(&access_of(&mine)), PASSWORD, NEW_PASSWORD).await;
-    assert_eq!(answer.status, 204, "{}", answer.body);
+    assert_eq!(answer.status, 201, "{}", answer.body);
     assert_eq!(answer.headers["cache-control"], "no-store");
 
     assert_eq!(s.userinfo(&access_of(&mine)).await.status, 200, "the caller's grant");
@@ -544,7 +566,7 @@ async fn concurrent_changes_one_wins(pool: PgPoolOptions, connect: PgConnectOpti
     );
     let mut statuses = [first.status, second.status];
     statuses.sort_unstable();
-    assert_eq!(statuses, [204, 409], "{} / {}", first.body, second.body);
+    assert_eq!(statuses, [201, 409], "{} / {}", first.body, second.body);
     let (loser, winner_password) = if first.status == 409 {
         (&first, THIRD_PASSWORD)
     } else {
@@ -552,7 +574,7 @@ async fn concurrent_changes_one_wins(pool: PgPoolOptions, connect: PgConnectOpti
     };
     assert_eq!(
         loser.json(),
-        json!({"errors": [{
+        json!({"jsonapi": {"version": "1.1"}, "errors": [{
             "status": "409", "code": "CONFLICT", "title": "Conflict",
             "detail": PASSWORD_CHANGED_MEANWHILE,
             "meta": {"requestId": "req-1", "path": CHANGE},
@@ -578,7 +600,7 @@ async fn direct_login_grant_is_revoked(pool: PgPoolOptions, connect: PgConnectOp
     let direct_access = access_of(&direct.json());
     let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
     let answer = s.change(Some(&access_of(&tokens)), PASSWORD, NEW_PASSWORD).await;
-    assert_eq!(answer.status, 204, "{}", answer.body);
+    assert_eq!(answer.status, 201, "{}", answer.body);
     assert_eq!(s.userinfo(&direct_access).await.status, 401);
     assert_eq!(s.revoke_reasons(ada.user_id).await, vec!["password-change"]);
 }
@@ -801,4 +823,74 @@ async fn guard_miss_rerenders_and_counts_nothing(pool: PgPoolOptions, connect: P
         .change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
         .await;
     assert_eq!(done.status, 303, "the ticket survived the miss: {}", done.body);
+}
+
+/// Spec p2/40 rule 2 (G2), D3: negotiation answers before the tenant, the bearer or the body is
+/// read. A body that is not `application/vnd.api+json` (or has a foreign parameter) is `415`; an
+/// `Accept` whose JSON:API instances all carry a foreign parameter is `406`; a query parameter is
+/// `400`. Then, after authentication, rule 6: a wrong `data.type` is `409`, a `data.id` `403`.
+#[sqlx::test(migrations = false)]
+async fn negotiation_and_document_checks(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    s.user_with_password("ada@example.test", PASSWORD).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    let bearer = ("authorization", format!("Bearer {}", access_of(&tokens)));
+    let body = change_body(PASSWORD, NEW_PASSWORD);
+    let send = |path: String, headers: Vec<(&'static str, String)>, content_type: &'static str, body: String| {
+        let s = &s;
+        async move { s.send("POST", &path, None, &headers, Some((content_type, body))).await }
+    };
+    for content_type in [
+        "application/json",
+        "application/x-www-form-urlencoded",
+        "application/vnd.api+json; charset=utf-8",
+    ] {
+        for path in [CHANGE.to_owned(), format!("/{SLUG}/claim-links")] {
+            // No bearer: negotiation answers before authentication.
+            let answer = send(path.clone(), vec![], content_type, body.clone()).await;
+            assert_eq!(answer.status, 415, "{path} {content_type}: {}", answer.body);
+            assert_eq!(answer.headers["content-type"], "application/vnd.api+json");
+            assert_eq!(answer.json()["errors"][0]["code"], "UNSUPPORTED_MEDIA_TYPE");
+            assert_eq!(answer.json()["errors"][0]["source"], json!({"header": "Content-Type"}));
+        }
+    }
+    let accept = ("accept", "application/vnd.api+json; charset=utf-8".to_owned());
+    let answer = send(
+        CHANGE.to_owned(),
+        vec![accept],
+        "application/vnd.api+json",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(answer.status, 406, "{}", answer.body);
+    assert_eq!(answer.json()["errors"][0]["code"], "NOT_ACCEPTABLE");
+    let answer = send(
+        format!("{CHANGE}?include=x"),
+        vec![],
+        "application/vnd.api+json",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(answer.json()["errors"][0]["source"], json!({"parameter": "include"}));
+
+    let wrong_type = json!({"data": {"type": "users", "attributes": {}}}).to_string();
+    let answer = send(
+        CHANGE.to_owned(),
+        vec![bearer.clone()],
+        "application/vnd.api+json",
+        wrong_type,
+    )
+    .await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(answer.json()["errors"][0]["code"], "TYPE_CONFLICT");
+    assert_eq!(answer.json()["errors"][0]["source"], json!({"pointer": "/data/type"}));
+    let with_id = json!({"data": {"type": "password-changes", "id": "x",
+        "attributes": {"currentPassword": PASSWORD, "newPassword": NEW_PASSWORD}}})
+    .to_string();
+    let answer = send(CHANGE.to_owned(), vec![bearer], "application/vnd.api+json", with_id).await;
+    assert_eq!(answer.status, 403, "{}", answer.body);
+    assert_eq!(answer.json()["errors"][0]["code"], "CLIENT_ID_UNSUPPORTED");
+    assert_eq!(answer.json()["errors"][0]["source"], json!({"pointer": "/data/id"}));
+    assert!(s.signs_in("ada@example.test", PASSWORD).await, "nothing changed");
 }

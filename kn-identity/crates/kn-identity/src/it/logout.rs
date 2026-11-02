@@ -475,7 +475,7 @@ async fn code_from_an_ended_session_is_invalid_grant(pool: PgPoolOptions, connec
             Some(("application/vnd.api+json", body.to_string())),
         )
         .await;
-    assert_eq!(changed.status, 204, "{}", changed.body);
+    assert_eq!(changed.status, 201, "{}", changed.body);
     let refused = s.redeem(&code).await;
     assert_eq!(refused.status, 400, "self-service change: {}", refused.body);
     assert_eq!(refused.json()["error"], "invalid_grant");

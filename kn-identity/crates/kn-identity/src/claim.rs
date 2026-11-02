@@ -8,13 +8,15 @@
 use std::time::Duration;
 
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use futures::StreamExt as _;
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::TenantTx;
-use serde_json::{Value, json};
+use kn_jsonapi::{ErrorObject, Resource, Source};
+use kn_service::RequestId;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::core_client::{CoreError, Principal};
@@ -22,7 +24,9 @@ use crate::pages::{PASSWORDS_DIFFER, security_headers};
 use crate::password::policy;
 use crate::store::sql::{self, LinkInsertError, NewLink};
 use crate::util::{b64url, b64url_decode, random_bytes, sha256};
-use crate::web::{AppState, Identity, cors, pairs, resolve, single};
+use crate::web::{
+    AppState, Identity, REQUIRED, api_created, api_error, cors, create_attributes, field_error, pairs, resolve, single,
+};
 
 pub use crate::web::JSON_API;
 /// `MANAGE_USERS`.
@@ -173,23 +177,6 @@ pub fn url(issuer: &str, token: &Secret<String>) -> Secret<String> {
     Secret::new(format!("{issuer}/claim#{}", token.expose()))
 }
 
-fn api_error(status: StatusCode, code: &str, detail: &str, pointer: Option<&str>) -> Response {
-    let mut error = json!({
-        "status": status.as_str(),
-        "code": code,
-        "title": status.canonical_reason().unwrap_or("Error"),
-        "detail": detail,
-    });
-    if let (Some(pointer), Some(object)) = (pointer, error.as_object_mut()) {
-        object.insert("source".into(), json!({ "pointer": pointer }));
-    }
-    let mut response = (status, json!({ "errors": [error] }).to_string()).into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
-    response
-}
-
 /// The mint body.
 #[derive(Debug, PartialEq, Eq)]
 pub struct MintBody {
@@ -199,26 +186,36 @@ pub struct MintBody {
     pub tenant_id: Option<Uuid>,
 }
 
-/// Reads `{"data":{"type":"claim-links","attributes":{"userId","tenantId"?}}}`.
-pub fn parse_body(body: &str) -> Option<MintBody> {
-    let value: Value = serde_json::from_str(body).ok()?;
-    let data = value.get("data")?;
-    if data.get("type")?.as_str()? != "claim-links" {
-        return None;
-    }
-    let attributes = data.get("attributes")?.as_object()?;
-    let uuid = |name: &str| {
-        attributes
-            .get(name)
-            .and_then(Value::as_str)
+/// The JSON:API type of the mint body and answer.
+pub const TYPE: &str = "claim-links";
+
+/// Reads `{"data":{"type":"claim-links","attributes":{"userId","tenantId"?}}}`: the document
+/// checks of [`create_attributes`] (`400`, `409` `TYPE_CONFLICT`, `403` `CLIENT_ID_UNSUPPORTED`),
+/// then `userId` (required, a UUID) and `tenantId` (absent, `null` or a UUID), each a field error
+/// at its pointer.
+// An error object is the refusal path's value, built once per refused request (as in
+// kn-jsonapi); boxing it would only move the allocation.
+#[allow(clippy::result_large_err)]
+pub fn parse_body(body: &str) -> Result<MintBody, ErrorObject> {
+    let attributes = create_attributes(body, TYPE)?;
+    let uuid = |name: &str| match attributes.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_str()
             .and_then(|v| Uuid::parse_str(v).ok())
+            .map(Some)
+            .ok_or_else(|| {
+                field_error(
+                    "type",
+                    "Invalid type, expected UUID",
+                    &format!("/data/attributes/{name}"),
+                )
+            }),
     };
-    Some(MintBody {
-        user_id: uuid("userId")?,
-        tenant_id: match attributes.get("tenantId") {
-            None | Some(Value::Null) => None,
-            Some(_) => Some(uuid("tenantId")?),
-        },
+    let user_id = uuid("userId")?.ok_or_else(|| field_error("required", REQUIRED, "/data/attributes/userId"))?;
+    Ok(MintBody {
+        user_id,
+        tenant_id: uuid("tenantId")?,
     })
 }
 
@@ -259,6 +256,7 @@ pub async fn mint_route(
     Path(slug): Path<String>,
     method: Method,
     uri: Uri,
+    request_id: RequestId,
     headers: HeaderMap,
     body: String,
 ) -> Response {
@@ -266,7 +264,11 @@ pub async fn mint_route(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let mut response = mint_answer(&state, &ctx, &body).await;
+    let answers = Answers {
+        request_id: &request_id,
+        path: uri.path(),
+    };
+    let mut response = mint_answer(&state, &ctx, &body, &answers).await;
     security_headers(response.headers_mut());
     cors(
         &headers,
@@ -277,44 +279,52 @@ pub async fn mint_route(
     response
 }
 
-async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str) -> Response {
-    let unavailable = || api_error(StatusCode::SERVICE_UNAVAILABLE, "UNAVAILABLE", "Try again later", None);
-    let Some(sub) = ctx.assertion.subject else {
-        return api_error(
-            StatusCode::UNAUTHORIZED,
-            "UNAUTHORIZED",
-            "Authentication required",
-            None,
-        );
+/// The request id and path of one mint's error documents.
+struct Answers<'a> {
+    request_id: &'a RequestId,
+    path: &'a str,
+}
+
+impl Answers<'_> {
+    fn error(&self, status: StatusCode, code: &str, detail: &str) -> Response {
+        self.object(ErrorObject::new(status, code, detail))
+    }
+
+    fn object(&self, error: ErrorObject) -> Response {
+        api_error(self.request_id, self.path, error)
+    }
+}
+
+async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str, answers: &Answers<'_>) -> Response {
+    let unavailable = || {
+        answers.error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SERVICE_UNAVAILABLE",
+            "The service is unavailable",
+        )
     };
-    let Some(request) = parse_body(body) else {
-        return api_error(
-            StatusCode::BAD_REQUEST,
-            "INVALID_PAYLOAD",
-            "The body is not a claim-links document",
-            None,
-        );
+    let Some(sub) = ctx.assertion.subject else {
+        return answers.error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Authentication required");
+    };
+    let request = match parse_body(body) {
+        Ok(request) => request,
+        Err(error) => return answers.object(error),
     };
     let caller = match state.core.principal(ctx.id(), sub).await {
         Ok(p) if p.status == "ACTIVE" => p,
         Ok(_) | Err(CoreError::NotFound) => {
-            return api_error(
-                StatusCode::UNAUTHORIZED,
-                "UNAUTHORIZED",
-                "Authentication required",
-                None,
-            );
+            return answers.error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Authentication required");
         }
         Err(CoreError::Unavailable(_)) => return unavailable(),
     };
     let target_tenant = request.tenant_id.unwrap_or(ctx.id());
     if target_tenant != ctx.id() && !caller.platform_admin {
-        return api_error(StatusCode::FORBIDDEN, "FORBIDDEN", "Platform admin required", None);
+        return answers.error(StatusCode::FORBIDDEN, "FORBIDDEN", "Platform admin required");
     }
     if target_tenant == ctx.id() && !caller.platform_admin && !caller.has(MANAGE_USERS) {
-        return api_error(StatusCode::FORBIDDEN, "FORBIDDEN", "MANAGE_USERS required", None);
+        return answers.error(StatusCode::FORBIDDEN, "FORBIDDEN", "MANAGE_USERS required");
     }
-    let not_found = || api_error(StatusCode::NOT_FOUND, "NOT_FOUND", "User not found", None);
+    let not_found = || answers.error(StatusCode::NOT_FOUND, "NOT_FOUND", "User not found");
     let Some(tenant) = state.tenants.by_id(target_tenant).filter(|t| t.is_routable()) else {
         return not_found();
     };
@@ -325,13 +335,15 @@ async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str) 
     };
     match decide(&caller, &target) {
         Decision::Allow => {}
-        Decision::Forbidden(detail) => return api_error(StatusCode::FORBIDDEN, "FORBIDDEN", detail, None),
+        Decision::Forbidden(detail) => return answers.error(StatusCode::FORBIDDEN, "FORBIDDEN", detail),
         Decision::NotEligible => {
-            return api_error(
-                StatusCode::BAD_REQUEST,
-                "INVALID_PAYLOAD",
-                "The user is not an ACTIVE INTERNAL user",
-                Some("/data/attributes/userId"),
+            return answers.object(
+                ErrorObject::new(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The user is not an ACTIVE INTERNAL user",
+                )
+                .with_source(Source::Pointer("/data/attributes/userId".into())),
             );
         }
     }
@@ -362,11 +374,10 @@ async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str) 
                 break;
             }
             Err(MintError::CredentialExists) => {
-                return api_error(
+                return answers.error(
                     StatusCode::CONFLICT,
                     "CREDENTIAL_EXISTS",
                     "The user already has a password",
-                    None,
                 );
             }
             Err(MintError::Conflict) => continue,
@@ -374,32 +385,16 @@ async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str) 
         }
     }
     let Some(minted) = minted else {
-        return api_error(
-            StatusCode::CONFLICT,
-            "CONFLICT",
-            "A concurrent request minted a link",
-            None,
-        );
+        return answers.error(StatusCode::CONFLICT, "CONFLICT", "A concurrent request minted a link");
     };
     let issuer = state.issuer.tenant_issuer(&tenant.slug);
     let link = url(&issuer, &minted.token);
-    let document = json!({
-        "data": {
-            "type": "claim-links",
-            "id": minted.id,
-            "attributes": {
-                "tenantId": tenant.id,
-                "userId": target.user_id,
-                "url": link.expose(),
-                "expiresAt": minted.expires_at.to_string(),
-            }
-        }
-    });
-    let mut response = (StatusCode::CREATED, document.to_string()).into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
-    response
+    let resource = Resource::new(TYPE, minted.id.to_string())
+        .attribute("tenantId", tenant.id.to_string())
+        .attribute("userId", target.user_id.to_string())
+        .attribute("url", link.expose().as_str())
+        .attribute("expiresAt", minted.expires_at.to_string());
+    api_created(answers.request_id, answers.path, resource)
 }
 
 /// `GET I/claim`: the static form; a token in the query is ignored (finding 15).
@@ -740,15 +735,44 @@ mod tests {
     #[test]
     fn mint_body() {
         let user = Uuid::now_v7();
-        let body = json!({"data": {"type": "claim-links", "attributes": {"userId": user}}}).to_string();
+        let body = serde_json::json!({"data": {"type": "claim-links", "attributes": {"userId": user}}}).to_string();
         assert_eq!(
-            parse_body(&body),
-            Some(MintBody {
+            parse_body(&body).unwrap(),
+            MintBody {
                 user_id: user,
                 tenant_id: None
-            })
+            }
         );
-        assert_eq!(parse_body(r#"{"data":{"type":"users","attributes":{}}}"#), None);
-        assert_eq!(parse_body("nope"), None);
+        // Spec p2/40 rule 6, then the attributes.
+        let refused = |body: &str| {
+            let error = parse_body(body).unwrap_err();
+            (
+                error.status().as_u16(),
+                error.code().to_owned(),
+                error.source().cloned(),
+            )
+        };
+        let at = |p: &str| Some(Source::Pointer(p.to_owned()));
+        assert_eq!(
+            refused(r#"{"data":{"type":"users","attributes":{}}}"#),
+            (409, "TYPE_CONFLICT".to_owned(), at("/data/type"))
+        );
+        assert_eq!(
+            refused(&format!(
+                r#"{{"data":{{"type":"claim-links","id":"x","attributes":{{"userId":"{user}"}}}}}}"#
+            )),
+            (403, "CLIENT_ID_UNSUPPORTED".to_owned(), at("/data/id"))
+        );
+        assert_eq!(refused("nope"), (400, "INVALID_PAYLOAD".to_owned(), None));
+        assert_eq!(
+            refused(r#"{"data":{"type":"claim-links","attributes":{}}}"#),
+            (400, "required".to_owned(), at("/data/attributes/userId"))
+        );
+        assert_eq!(
+            refused(&format!(
+                r#"{{"data":{{"type":"claim-links","attributes":{{"userId":"{user}","tenantId":"no"}}}}}}"#
+            )),
+            (400, "type".to_owned(), at("/data/attributes/tenantId"))
+        );
     }
 }

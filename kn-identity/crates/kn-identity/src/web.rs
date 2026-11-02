@@ -7,8 +7,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use kn_config::Secret;
 use kn_db::{Db, TenantId, TenantScope};
+use kn_jsonapi::{Document, ErrorMeta, ErrorObject, Resource, Source};
+use kn_service::RequestId;
 use kn_service::assertion::{Assertion, Verifier};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::config::IssuerBase;
 use crate::core_client::{CoreApi, TenantDoc};
@@ -213,72 +215,111 @@ pub fn temporarily_unavailable() -> Response {
     response
 }
 
-/// The media type of kn-identity's JSON:API answers.
-pub const JSON_API: &str = "application/vnd.api+json";
+/// The media type of kn-identity's JSON:API answers (kn-jsonapi's).
+pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
 
-/// One error of a JSON:API error document (kn-protocol
-/// `schemas/jsonapi/error-document.schema.json`; codes, titles and details in `errors.yaml`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ApiError<'a> {
-    /// The code: `UPPER_SNAKE` for a request-level error, `lowerCamel` for a field error.
-    pub code: &'a str,
-    /// The HTTP reason phrase, or `Validation Error` for a field error.
-    pub title: &'a str,
-    /// Never empty; fixed text or a rule's message, never a request value.
-    pub detail: &'a str,
-    /// `source.pointer`, when the error names a body member.
-    pub pointer: Option<&'a str>,
+/// The detail of a body that is not JSON.
+pub const NOT_JSON: &str = "Request body is missing or could not be parsed as JSON";
+/// The detail of a body that is not a document with a `data` object.
+pub const NOT_OBJECT: &str = "Request body must be a JSON object";
+/// The detail of a missing member.
+pub const REQUIRED: &str = "Field is required";
+/// The title of a field error.
+pub const VALIDATION: &str = "Validation Error";
+
+/// A field error (`required`, `type`, `VALIDATION_FAILED`, …) at `pointer`, titled
+/// `Validation Error`.
+pub fn field_error(code: &str, detail: impl Into<String>, pointer: &str) -> ErrorObject {
+    ErrorObject::new(StatusCode::BAD_REQUEST, code, detail)
+        .with_title(VALIDATION)
+        .with_source(Source::Pointer(pointer.to_owned()))
 }
 
-/// The request id of an error document: the edge's `X-Request-Id` when it is 1–64 characters of
-/// `[A-Za-z0-9._-]`, else a new UUIDv7 (`errors.yaml`).
-pub fn request_id(headers: &HeaderMap) -> String {
-    headers
-        .get("x-request-id")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| {
-            (1..=64).contains(&v.len())
-                && v.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        })
-        .map_or_else(|| uuid::Uuid::now_v7().to_string(), str::to_owned)
+/// `400` `INVALID_PAYLOAD` with `detail`.
+pub fn invalid_payload(detail: &str) -> ErrorObject {
+    ErrorObject::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail)
 }
 
-/// A JSON:API error document with `status`: every error carries `meta.requestId`, and one
-/// without a `source` also `meta.path`. The answer sends `X-Request-Id` and `no-store`.
-pub fn api_errors(status: StatusCode, request_id: &str, path: &str, errors: &[ApiError<'_>]) -> Response {
-    let errors: Vec<Value> = errors
-        .iter()
-        .map(|e| {
-            let mut error = json!({
-                "status": status.as_str(),
-                "code": e.code,
-                "title": e.title,
-                "detail": e.detail,
-                "meta": { "requestId": request_id },
-            });
-            if let Some(object) = error.as_object_mut() {
-                match e.pointer {
-                    Some(pointer) => {
-                        object.insert("source".into(), json!({ "pointer": pointer }));
-                    }
-                    None => {
-                        if let Some(meta) = object.get_mut("meta").and_then(Value::as_object_mut) {
-                            meta.insert("path".into(), json!(path));
-                        }
-                    }
-                }
-            }
-            error
-        })
-        .collect();
-    let mut response = (status, json!({ "errors": errors }).to_string()).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(value) = HeaderValue::from_str(request_id) {
-        headers.insert("x-request-id", value);
+/// The attributes of a create body `{"data": {"type": <kind>, "attributes": {…}}}` (spec p2/40
+/// rule 6), checked before any field: a body that is not JSON, or not an object with a `data`
+/// object (with `attributes`, when present, an object), is `400` `INVALID_PAYLOAD`; a missing or
+/// non-string `data.type` is `400` `required` at `/data/type`; another type is `409`
+/// `TYPE_CONFLICT` at `/data/type`; any `data.id` is `403` `CLIENT_ID_UNSUPPORTED` at `/data/id`
+/// (no route takes client-generated ids). Absent or `null` attributes are an empty map.
+// An error object is the refusal path's value, built once per refused request (as in
+// kn-jsonapi); boxing it would only move the allocation.
+#[allow(clippy::result_large_err)]
+pub fn create_attributes(body: &str, kind: &str) -> Result<Map<String, Value>, ErrorObject> {
+    let value: Value = serde_json::from_str(body).map_err(|_| invalid_payload(NOT_JSON))?;
+    let Value::Object(mut document) = value else {
+        return Err(invalid_payload(NOT_OBJECT));
+    };
+    let Some(Value::Object(mut data)) = document.remove("data") else {
+        return Err(invalid_payload(NOT_OBJECT));
+    };
+    match data.get("type") {
+        Some(Value::String(sent)) if sent == kind => {}
+        Some(Value::String(sent)) => {
+            return Err(ErrorObject::new(
+                StatusCode::CONFLICT,
+                "TYPE_CONFLICT",
+                format!("Resource type '{sent}' does not match '{kind}'"),
+            )
+            .with_source(Source::Pointer("/data/type".into())));
+        }
+        _ => return Err(field_error("required", REQUIRED, "/data/type")),
     }
+    if data.contains_key("id") {
+        return Err(ErrorObject::new(
+            StatusCode::FORBIDDEN,
+            "CLIENT_ID_UNSUPPORTED",
+            "Client-generated ids are not supported",
+        )
+        .with_source(Source::Pointer("/data/id".into())));
+    }
+    match data.remove("attributes") {
+        None | Some(Value::Null) => Ok(Map::new()),
+        Some(Value::Object(attributes)) => Ok(attributes),
+        Some(_) => Err(invalid_payload(NOT_OBJECT)),
+    }
+}
+
+/// A JSON:API error document with `status`, through kn-jsonapi's one renderer: every error
+/// carries `meta.requestId`, and one without a `source` also `meta.path`. The answer is
+/// `no-store`; kn-service's request-id layer sends `X-Request-Id`.
+pub fn api_errors(status: StatusCode, request_id: &RequestId, path: &str, errors: &[ErrorObject]) -> Response {
+    let meta = ErrorMeta {
+        request_id: Some(request_id.as_str()),
+        path: Some(path),
+    };
+    no_store(kn_jsonapi::errors(status, errors, &meta).into_response())
+}
+
+/// [`api_errors`] with one error, at its own status.
+pub fn api_error(request_id: &RequestId, path: &str, error: ErrorObject) -> Response {
+    api_errors(error.status(), request_id, path, &[error])
+}
+
+/// A `201` with the resource document of `resource` and `no-store`. No `Location` and no
+/// `links`: kn-identity's resources have no read URL (spec p2/40 A22, A23).
+pub fn api_created(request_id: &RequestId, path: &str, resource: Resource) -> Response {
+    match resource.build() {
+        Ok(data) => no_store(Document::resource(data).render(StatusCode::CREATED).into_response()),
+        Err(error) => {
+            tracing::error!(%error, "a created resource breaks the JSON:API rules");
+            api_error(
+                request_id,
+                path,
+                ErrorObject::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Internal error"),
+            )
+        }
+    }
+}
+
+fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
@@ -451,43 +492,28 @@ mod tests {
         );
     }
 
-    /// The error envelope (kn-protocol `error-document.schema.json`): `meta.requestId` on every
-    /// error, `meta.path` on one without `source`; a bad `X-Request-Id` gets a fresh one.
+    /// The error document through kn-jsonapi (spec p2/40 rule 7): `jsonapi`, `meta.requestId`
+    /// on every error, `meta.path` on one without `source`; `application/vnd.api+json`,
+    /// `no-store`.
     #[tokio::test]
     async fn api_errors_follow_the_envelope() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-request-id", "req-1.a_b".parse().unwrap());
-        assert_eq!(request_id(&headers), "req-1.a_b");
-        headers.insert("x-request-id", "bad id".parse().unwrap());
-        assert_ne!(request_id(&headers), "bad id");
-        headers.insert("x-request-id", "a".repeat(65).parse().unwrap());
-        assert_eq!(request_id(&headers).len(), 36);
+        let id = RequestId::parse("req-1").unwrap();
         let response = api_errors(
             StatusCode::BAD_REQUEST,
-            "req-1",
+            &id,
             "/acme/auth/password/change",
             &[
-                ApiError {
-                    code: "INVALID_PAYLOAD",
-                    title: "Bad Request",
-                    detail: "Request body must be a JSON object",
-                    pointer: None,
-                },
-                ApiError {
-                    code: "required",
-                    title: "Validation Error",
-                    detail: "Field is required",
-                    pointer: Some("/data/attributes/newPassword"),
-                },
+                invalid_payload(NOT_OBJECT),
+                field_error("required", REQUIRED, "/data/attributes/newPassword"),
             ],
         );
         assert_eq!(response.headers()[header::CONTENT_TYPE], JSON_API);
-        assert_eq!(response.headers()["x-request-id"], "req-1");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let bytes = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(
             body,
-            json!({"errors": [
+            json!({"jsonapi": {"version": "1.1"}, "errors": [
                 {"status": "400", "code": "INVALID_PAYLOAD", "title": "Bad Request",
                  "detail": "Request body must be a JSON object",
                  "meta": {"requestId": "req-1", "path": "/acme/auth/password/change"}},
@@ -496,6 +522,65 @@ mod tests {
                  "meta": {"requestId": "req-1"}},
             ]})
         );
+        assert!(kn_jsonapi::check::document(&body).is_empty(), "{body}");
+    }
+
+    /// Spec p2/40 A22, A23: a created resource is `201` with its document, `no-store`, no
+    /// `Location` and no `links`.
+    #[tokio::test]
+    async fn created_has_no_location() {
+        let id = RequestId::parse("req-2").unwrap();
+        let response = api_created(
+            &id,
+            "/acme/claim-links",
+            Resource::new("claim-links", "0190").attribute("userId", "u"),
+        );
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], JSON_API);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(!response.headers().contains_key(header::LOCATION));
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body,
+            json!({"jsonapi": {"version": "1.1"},
+                   "data": {"type": "claim-links", "id": "0190", "attributes": {"userId": "u"}}})
+        );
+    }
+
+    /// Spec p2/40 rule 6: the document checks of a create body, in order.
+    #[test]
+    fn create_body_checks() {
+        let codes = |body: &str| {
+            let e = create_attributes(body, "things").unwrap_err();
+            (e.status().as_u16(), e.code().to_owned(), e.source().cloned())
+        };
+        let at = |p: &str| Some(Source::Pointer(p.to_owned()));
+        assert_eq!(codes("{"), (400, "INVALID_PAYLOAD".into(), None));
+        assert_eq!(codes(r#"{"data": 1}"#), (400, "INVALID_PAYLOAD".into(), None));
+        assert_eq!(codes(r#"{"data": {}}"#), (400, "required".into(), at("/data/type")));
+        assert_eq!(
+            codes(r#"{"data": {"type": "others", "id": "1"}}"#),
+            (409, "TYPE_CONFLICT".into(), at("/data/type"))
+        );
+        assert_eq!(
+            codes(r#"{"data": {"type": "things", "id": "1"}}"#),
+            (403, "CLIENT_ID_UNSUPPORTED".into(), at("/data/id"))
+        );
+        assert_eq!(
+            codes(r#"{"data": {"type": "things", "attributes": []}}"#),
+            (400, "INVALID_PAYLOAD".into(), None)
+        );
+        let e = create_attributes(r#"{"data": {"type": "others"}}"#, "things").unwrap_err();
+        assert_eq!(e.detail(), "Resource type 'others' does not match 'things'");
+        assert!(
+            create_attributes(r#"{"data": {"type": "things"}}"#, "things")
+                .unwrap()
+                .is_empty()
+        );
+        let attributes =
+            create_attributes(r#"{"data": {"type": "things", "attributes": {"a": 1}}}"#, "things").unwrap();
+        assert_eq!(attributes["a"], 1);
     }
 
     #[test]

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.4"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-identity"
@@ -22,8 +22,9 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-# kn-sdk-rust v0.11.5: the release kn-core v0.19.4 builds on, so kn-core and kn-identity link
-# one kn_service and one kn_db.
+# kn-sdk-rust v0.12.1 (kn-jsonapi, spec p2/40): the release kn-core v0.20.1 builds on, so kn-core
+# and kn-identity link one kn_service and one kn_db.
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }

@@ -131,7 +131,7 @@ async fn new_route_bodies_are_not_logged(pool: PgPoolOptions, connect: PgConnect
             Some(("application/vnd.api+json", body(PASSWORD, MARKER_NEW))),
         )
         .await;
-    assert_eq!(changed.status, 204, "{}", changed.body);
+    assert_eq!(changed.status, 201, "{}", changed.body);
     // The forced change: refused, then done.
     let root = s.user_with_password("root@example.test", PASSWORD).await;
     let mut admin = s.tdb.admin().await;

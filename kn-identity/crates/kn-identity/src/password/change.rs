@@ -21,6 +21,8 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use kn_config::Secret;
+use kn_jsonapi::{ErrorObject, Resource, Source};
+use kn_service::RequestId;
 use serde_json::Value;
 use tokio::time::Instant;
 
@@ -32,7 +34,10 @@ use crate::password::forced::{end_sessions, refused, sessions_ended};
 use crate::password::{pad_failure, policy};
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, LiveGrant};
-use crate::web::{ApiError, AppState, Identity, TenantCtx, api_errors, cors, request_id, resolve};
+use crate::web::{
+    AppState, Identity, REQUIRED, TenantCtx, api_created, api_error, api_errors, cors, create_attributes, field_error,
+    resolve,
+};
 
 /// The JSON:API type of the body.
 pub const TYPE: &str = "password-changes";
@@ -43,11 +48,7 @@ pub const NEW_POINTER: &str = "/data/attributes/newPassword";
 /// The detail of every refused bearer, grant or user check (`errors.yaml` `UNAUTHORIZED`).
 pub const INVALID_TOKEN: &str = "Invalid or expired JWT token";
 
-const NOT_JSON: &str = "Request body is missing or could not be parsed as JSON";
-const NOT_OBJECT: &str = "Request body must be a JSON object";
-const REQUIRED: &str = "Field is required";
 const NOT_STRING: &str = "Invalid type, expected STRING";
-const VALIDATION: &str = "Validation Error";
 const BAD_REQUEST: &str = "Bad Request";
 
 /// The parsed body: both passwords, secrets from parsing on.
@@ -59,63 +60,21 @@ pub struct ChangeBody {
     pub new: Secret<String>,
 }
 
-/// One field error of the body (`required` or `type`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FieldError {
-    /// `required` or `type`.
-    pub code: &'static str,
-    /// Its fixed detail.
-    pub detail: &'static str,
-    /// `/data/attributes/<name>`.
-    pub pointer: &'static str,
-}
-
-/// Why the body was refused.
-#[derive(Debug, PartialEq, Eq)]
-pub enum BodyError {
-    /// `INVALID_PAYLOAD` with this detail.
-    Payload(&'static str),
-    /// One field error per bad attribute.
-    Fields(Vec<FieldError>),
-}
-
 /// Reads `{"data":{"type":"password-changes","attributes":{"currentPassword","newPassword"}}}`.
-/// A body that is not JSON, or not an object with a `data` object of that type (with
-/// `attributes`, when present, an object), is `INVALID_PAYLOAD`; a missing, null, empty or
-/// non-string attribute is a field error.
-pub fn parse_body(body: &str) -> Result<ChangeBody, BodyError> {
-    let mut value: Value = serde_json::from_str(body).map_err(|_| BodyError::Payload(NOT_JSON))?;
-    let data = value
-        .as_object_mut()
-        .and_then(|o| o.get_mut("data"))
-        .and_then(Value::as_object_mut)
-        .ok_or(BodyError::Payload(NOT_OBJECT))?;
-    if data.get("type").and_then(Value::as_str) != Some(TYPE) {
-        return Err(BodyError::Payload(NOT_OBJECT));
-    }
-    let mut empty = serde_json::Map::new();
-    let attributes = match data.get_mut("attributes") {
-        None | Some(Value::Null) => &mut empty,
-        Some(Value::Object(attributes)) => attributes,
-        Some(_) => return Err(BodyError::Payload(NOT_OBJECT)),
-    };
+/// The document checks of [`create_attributes`] come first (`400` `INVALID_PAYLOAD`, `409`
+/// `TYPE_CONFLICT`, `403` `CLIENT_ID_UNSUPPORTED`); then a missing, null, empty or non-string
+/// attribute is a field error (`required`, `type`), one per bad attribute.
+pub fn parse_body(body: &str) -> Result<ChangeBody, Vec<ErrorObject>> {
+    let mut attributes = create_attributes(body, TYPE).map_err(|e| vec![e])?;
     let mut errors = Vec::new();
     let mut take = |name: &str, pointer: &'static str| match attributes.remove(name) {
         Some(Value::String(text)) if !text.is_empty() => Some(Secret::new(text)),
         None | Some(Value::Null) | Some(Value::String(_)) => {
-            errors.push(FieldError {
-                code: "required",
-                detail: REQUIRED,
-                pointer,
-            });
+            errors.push(field_error("required", REQUIRED, pointer));
             None
         }
         Some(_) => {
-            errors.push(FieldError {
-                code: "type",
-                detail: NOT_STRING,
-                pointer,
-            });
+            errors.push(field_error("type", NOT_STRING, pointer));
             None
         }
     };
@@ -123,41 +82,31 @@ pub fn parse_body(body: &str) -> Result<ChangeBody, BodyError> {
     let new = take("newPassword", NEW_POINTER);
     match (current, new) {
         (Some(current), Some(new)) => Ok(ChangeBody { current, new }),
-        _ => Err(BodyError::Fields(errors)),
+        _ => Err(errors),
     }
 }
 
-/// The answers of one request: the request id and path of its error documents.
+/// The answers of one request: the request id and path of its documents.
 struct Answers<'a> {
-    request_id: String,
+    request_id: &'a RequestId,
     path: &'a str,
 }
 
 impl Answers<'_> {
-    fn errors(&self, status: StatusCode, errors: &[ApiError<'_>]) -> Response {
-        api_errors(status, &self.request_id, self.path, errors)
+    fn errors(&self, status: StatusCode, errors: &[ErrorObject]) -> Response {
+        api_errors(status, self.request_id, self.path, errors)
     }
 
-    fn one(&self, status: StatusCode, code: &str, title: &str, detail: &str, pointer: Option<&str>) -> Response {
-        self.errors(
-            status,
-            &[ApiError {
-                code,
-                title,
-                detail,
-                pointer,
-            }],
-        )
+    fn one(&self, error: ErrorObject) -> Response {
+        api_error(self.request_id, self.path, error)
     }
 
     fn unauthorized(&self) -> Response {
-        let mut response = self.one(
+        let mut response = self.one(ErrorObject::new(
             StatusCode::UNAUTHORIZED,
             "UNAUTHORIZED",
-            "Unauthorized",
             INVALID_TOKEN,
-            None,
-        );
+        ));
         response.headers_mut().insert(
             header::WWW_AUTHENTICATE,
             HeaderValue::from_static(r#"Bearer error="invalid_token""#),
@@ -166,13 +115,11 @@ impl Answers<'_> {
     }
 
     fn unavailable(&self, retry: bool) -> Response {
-        let mut response = self.one(
+        let mut response = self.one(ErrorObject::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "SERVICE_UNAVAILABLE",
-            "Service Unavailable",
             "The service is unavailable",
-            None,
-        );
+        ));
         if retry {
             response
                 .headers_mut()
@@ -181,37 +128,25 @@ impl Answers<'_> {
         response
     }
 
-    fn body(&self, error: &BodyError) -> Response {
-        match error {
-            BodyError::Payload(detail) => {
-                self.one(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", BAD_REQUEST, detail, None)
-            }
-            BodyError::Fields(fields) => {
-                let errors: Vec<ApiError<'_>> = fields
-                    .iter()
-                    .map(|f| ApiError {
-                        code: f.code,
-                        title: VALIDATION,
-                        detail: f.detail,
-                        pointer: Some(f.pointer),
-                    })
-                    .collect();
-                self.errors(StatusCode::BAD_REQUEST, &errors)
-            }
-        }
+    fn body(&self, errors: &[ErrorObject]) -> Response {
+        // One status for the document: a document refusal is alone; field errors are all `400`.
+        let status = errors.first().map_or(StatusCode::BAD_REQUEST, ErrorObject::status);
+        self.errors(status, errors)
     }
 
     fn validation(&self, details: &[String]) -> Response {
-        let errors: Vec<ApiError<'_>> = details
+        let errors: Vec<ErrorObject> = details
             .iter()
-            .map(|detail| ApiError {
-                code: "VALIDATION_FAILED",
-                title: VALIDATION,
-                detail,
-                pointer: Some(NEW_POINTER),
-            })
+            .map(|detail| field_error("VALIDATION_FAILED", detail.as_str(), NEW_POINTER))
             .collect();
         self.errors(StatusCode::BAD_REQUEST, &errors)
+    }
+
+    /// `201` with the `password-changes` resource (spec p2/40 A22): a new UUIDv7 and
+    /// `changedAt`; no `Location`, no `links` (no read URL).
+    fn changed(&self, at: jiff::Timestamp) -> Response {
+        let resource = Resource::new(TYPE, uuid::Uuid::now_v7().to_string()).attribute("changedAt", at.to_string());
+        api_created(self.request_id, self.path, resource)
     }
 }
 
@@ -289,6 +224,7 @@ pub async fn change(
     Path(slug): Path<String>,
     method: Method,
     uri: Uri,
+    request_id: RequestId,
     headers: HeaderMap,
     body: String,
 ) -> Response {
@@ -298,7 +234,7 @@ pub async fn change(
         Err(refusal) => return refusal.into_response(),
     };
     let answers = Answers {
-        request_id: request_id(&headers),
+        request_id: &request_id,
         path: uri.path(),
     };
     let mut response = run(&state, &ctx, &headers, body, &answers, started).await;
@@ -329,7 +265,7 @@ async fn run(
     drop(body);
     let ChangeBody { current, new } = match parsed {
         Ok(body) => body,
-        Err(error) => return answers.body(&error),
+        Err(errors) => return answers.body(&errors),
     };
     let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
         return answers.unavailable(false);
@@ -344,11 +280,13 @@ async fn run(
             refused(ctx, caller.user, "current-password");
             pad_failure(started, values.min_failure()).await;
             return answers.one(
-                StatusCode::BAD_REQUEST,
-                "CURRENT_PASSWORD_INVALID",
-                BAD_REQUEST,
-                CURRENT_PASSWORD_INCORRECT,
-                Some(CURRENT_POINTER),
+                ErrorObject::new(
+                    StatusCode::BAD_REQUEST,
+                    "CURRENT_PASSWORD_INVALID",
+                    CURRENT_PASSWORD_INCORRECT,
+                )
+                .with_title(BAD_REQUEST)
+                .with_source(Source::Pointer(CURRENT_POINTER.into())),
             );
         }
         CredentialCheck::Busy => return answers.unavailable(true),
@@ -421,13 +359,11 @@ async fn run(
         Err(Unchanged::Unauthorized) => return answers.unauthorized(),
         Err(Unchanged::Conflict) => {
             refused(ctx, caller.user, "conflict");
-            return answers.one(
+            return answers.one(ErrorObject::new(
                 StatusCode::CONFLICT,
                 "CONFLICT",
-                "Conflict",
                 PASSWORD_CHANGED_MEANWHILE,
-                None,
-            );
+            ));
         }
         Err(Unchanged::Unavailable) => return answers.unavailable(false),
     };
@@ -443,7 +379,7 @@ async fn run(
         sessions,
         "password changed"
     );
-    StatusCode::NO_CONTENT.into_response()
+    answers.changed(state.clock.now())
 }
 
 #[cfg(test)]
@@ -459,47 +395,63 @@ mod tests {
         json!({"data": {"type": TYPE, "attributes": {"currentPassword": current, "newPassword": new}}}).to_string()
     }
 
+    fn refusal(body: &str) -> Vec<(StatusCode, String, Option<Source>)> {
+        let Err(errors) = parse_body(body) else {
+            panic!("{body} was accepted");
+        };
+        errors
+            .iter()
+            .map(|e| (e.status(), e.code().to_owned(), e.source().cloned()))
+            .collect()
+    }
+
+    fn at(pointer: &str) -> Option<Source> {
+        Some(Source::Pointer(pointer.to_owned()))
+    }
+
+    /// Spec p2/40 rule 6: the document checks first (`400`, `409` `TYPE_CONFLICT`, `403`
+    /// `CLIENT_ID_UNSUPPORTED`), then one field error per bad attribute.
     #[test]
     fn body_parsing() {
         let parsed = parse_body(&body(json!("old one"), json!("new one"))).unwrap();
         assert_eq!(parsed.current.expose(), "old one");
         assert_eq!(parsed.new.expose(), "new one");
+        let payload = vec![(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD".to_owned(), None)];
         for bad in [
             "",
             "not json",
             "[]",
             r#"{"data": []}"#,
-            r#"{"data": {"type": "users"}}"#,
+            r#"{"data": {"type": "password-changes", "attributes": 1}}"#,
         ] {
-            assert!(matches!(parse_body(bad), Err(BodyError::Payload(_))), "{bad}");
+            assert_eq!(refusal(bad), payload, "{bad}");
         }
-        assert_eq!(parse_body("").unwrap_err(), BodyError::Payload(NOT_JSON));
         assert_eq!(
-            parse_body(r#"{"data": {"type": "password-changes", "attributes": 1}}"#).unwrap_err(),
-            BodyError::Payload(NOT_OBJECT)
+            refusal(r#"{"data": {"type": "users"}}"#),
+            vec![(StatusCode::CONFLICT, "TYPE_CONFLICT".to_owned(), at("/data/type"))]
         );
-        let BodyError::Fields(errors) = parse_body(&body(json!(""), json!(5))).unwrap_err() else {
-            panic!("field errors expected");
-        };
         assert_eq!(
-            errors,
+            refusal(r#"{"data": {"attributes": {}}}"#),
+            vec![(StatusCode::BAD_REQUEST, "required".to_owned(), at("/data/type"))]
+        );
+        let with_id =
+            json!({"data": {"type": TYPE, "id": "x", "attributes": {"currentPassword": "a", "newPassword": "b"}}});
+        assert_eq!(
+            refusal(&with_id.to_string()),
+            vec![(
+                StatusCode::FORBIDDEN,
+                "CLIENT_ID_UNSUPPORTED".to_owned(),
+                at("/data/id")
+            )]
+        );
+        assert_eq!(
+            refusal(&body(json!(""), json!(5))),
             vec![
-                FieldError {
-                    code: "required",
-                    detail: REQUIRED,
-                    pointer: CURRENT_POINTER
-                },
-                FieldError {
-                    code: "type",
-                    detail: NOT_STRING,
-                    pointer: NEW_POINTER
-                },
+                (StatusCode::BAD_REQUEST, "required".to_owned(), at(CURRENT_POINTER)),
+                (StatusCode::BAD_REQUEST, "type".to_owned(), at(NEW_POINTER)),
             ]
         );
-        let BodyError::Fields(errors) = parse_body(r#"{"data": {"type": "password-changes"}}"#).unwrap_err() else {
-            panic!("field errors expected");
-        };
-        assert_eq!(errors.len(), 2);
+        assert_eq!(refusal(r#"{"data": {"type": "password-changes"}}"#).len(), 2);
     }
 
     /// C15: the session cookie is not a credential. A request with only a session cookie (and
@@ -523,12 +475,12 @@ mod tests {
             header::CONTENT_TYPE,
             "application/x-www-form-urlencoded".parse().unwrap(),
         );
-        headers.insert("x-request-id", "req-7".parse().unwrap());
         let response = change(
             State(h.state.clone()),
             Path("acme".to_owned()),
             Method::POST,
             path.parse().unwrap(),
+            RequestId::parse("req-7").unwrap(),
             headers,
             "access_token=x".to_owned(),
         )
@@ -544,7 +496,7 @@ mod tests {
         let answer: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(
             answer,
-            json!({"errors": [{
+            json!({"jsonapi": {"version": "1.1"}, "errors": [{
                 "status": "401", "code": "UNAUTHORIZED", "title": "Unauthorized",
                 "detail": INVALID_TOKEN,
                 "meta": {"requestId": "req-7", "path": "/acme/auth/password/change"},

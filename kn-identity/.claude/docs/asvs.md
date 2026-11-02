@@ -26,8 +26,8 @@ chapter, so it is not used. The external ASVS L2 review stays the Phase 7 gate (
 - `requirements`: one entry per id, in the same order, saying what holds it:
   - `tests`: tests of this workspace, as `<package>::<module path>::<fn>` (nextest's binary id and
     test name), such as `kn-identity::it::code_reuse_revokes_the_grant`;
-  - `external`: tests or CI checks of another `kn-*` repo, as `<repo>: <name>` (`kn-core`, `kn-dev`,
-    whose acceptance tests are in `acceptance/<suite>/`; `kn-sdk-rust`);
+  - `external`: tests or CI checks of another `kn-*` repo, as `<repo>: <name>` (`kn-core`,
+    `kn-dev`, `kn-sdk-rust`; the black-box suites are kn-dev's `acceptance/`);
   - `files`: in-repo documents or configuration (the documentation requirements, the lint and
     ban lists);
   - `planned`: what is missing and who delivers it (a slice or phase), or `Unscheduled: …` when no

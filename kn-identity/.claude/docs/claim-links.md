@@ -10,7 +10,13 @@ A claim link lets a user without a credential set a first password.
   `ACTIVE`, not a `SERVICE` user, and without a credential. A grant holder's link may be minted
   only by a platform admin. A new mint revokes the user's open link (`superseded`); one open
   link per user (a partial unique index); a concurrent mint that loses twice answers `409`.
-  TTL `identity.claim-link.ttl-seconds`.
+  TTL `identity.claim-link.ttl-seconds`. A JSON:API route (spec p2/40 D1), as the password
+  change: kn-jsonapi's negotiation first (`406`, `415`, `400` for any query parameter), then the
+  body's document checks (`web::create_attributes`: `409` `TYPE_CONFLICT`, `403`
+  `CLIENT_ID_UNSUPPORTED`), then `userId` / `tenantId` field errors. The answer is `201` with the
+  `claim-links` resource (`tenantId`, `userId`, `url`, `expiresAt`), `no-store`, no `Location`
+  and no `links`: the link is shown once and has no read URL (A23). Errors go through
+  `web::api_errors` (`meta.requestId`, `meta.path`).
 - **Redeem** (`GET`/`POST I/claim`): the token comes from the page's script (fragment) into a
   hidden field, never the query. Checks: unexpired, unredeemed, unrevoked, the user unchanged
   since the mint (core's `statusChangedAt` and email), the new-password rules. One redeem wins

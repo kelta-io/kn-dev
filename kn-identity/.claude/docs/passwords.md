@@ -72,8 +72,11 @@ Spec p1/09b → Password change (self-service); kn-protocol `openapi/identity/ac
    lookup by its email the same user; the grant no older than the user's (principal and lookup)
    or the tenant's `statusChangedAt`. The session cookie, a query or form `access_token`, an ID
    token and another tenant's token are refused.
-2. **Body**: `INVALID_PAYLOAD` for a body that is not JSON or not a `password-changes`
-   document; `required` / `type` field errors for a missing, empty or non-string attribute.
+2. **Body** (`web::create_attributes`, spec p2/40 rule 6): `INVALID_PAYLOAD` for a body that is
+   not JSON or has no `data` object; `409` `TYPE_CONFLICT` for a `data.type` other than
+   `password-changes` (`required` when it is missing), `403` `CLIENT_ID_UNSUPPORTED` for any
+   `data.id` (pointers `/data/type`, `/data/id`); then `required` / `type` field errors for a
+   missing, empty or non-string attribute.
 3. **Current password** with the shared check; wrong, locked and missing answer the same `400`
    `CURRENT_PASSWORD_INVALID` after `identity.sign-in.min-failure-ms`.
 4. **New ≠ current** (`VALIDATION_FAILED` "Password was recently used"), then the rules (one
@@ -84,10 +87,19 @@ Spec p1/09b → Password change (self-service); kn-protocol `openapi/identity/ac
    on the hash read; zero rows is `409` `CONFLICT` "Your password changed meanwhile. Try
    again.", nothing counted), `password_set_at = now()`, count and lock reset, `force_change`
    cleared; every grant of the user except the caller's revoked (`password-change`); every
-   session key of the user purged, the caller's included. Then `204`.
+   session key of the user purged, the caller's included. Then `201` with the `password-changes`
+   resource (`id` a new UUIDv7, attribute `changedAt` RFC 3339; spec p2/40 A22): no `Location`
+   and no `links`, since a change has no read URL.
 
-Errors use `web::api_errors`: every error has `meta.requestId` (the edge's `X-Request-Id` when
-valid, else a UUIDv7, echoed as a header) and, without a `source`, `meta.path`. Answers carry
+A JSON:API route (spec p2/40 D1): `routes::table` adds it with `post_api` and kn-jsonapi's
+`Policy::NONE`, so before the handler resolves the tenant or reads the bearer, negotiation
+answers `406` (`Accept`), `415` (a `Content-Type` other than `application/vnd.api+json`, or with
+a parameter other than `ext`/`profile`) and `400` (any query parameter). Those answers come from
+kn-jsonapi's layer without the CORS and security headers below. Errors use `web::api_errors`
+(kn-jsonapi's renderer, `ErrorObject`): every document has `jsonapi.version` `1.1`, every error
+`meta.requestId` (kn-service's `RequestId`: the edge's `X-Request-Id` when valid, else a UUIDv7;
+kn-service's request-id layer echoes it as a header) and, without a `source`, `meta.path`.
+Every answer is `application/vnd.api+json`. Answers carry
 the page security headers (`no-store`) and userinfo's CORS (`identity.cors.allowed-origins`, no
 credentials). Its preflight is `OPTIONS I/auth/password/change` (`crate::preflight`): a listed
 origin gets the CORS headers, `Access-Control-Allow-Methods: POST` and

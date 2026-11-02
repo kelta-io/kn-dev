@@ -26,7 +26,7 @@ const CHAPTERS: [(&str, usize); 12] = [
 
 /// The repositories whose tests an entry may name as `external` (`<repo>: <test>`). This check
 /// cannot see them; their own CI runs them.
-const EXTERNAL_REPOS: [&str; 4] = ["kn-acceptance", "kn-core", "kn-dev", "kn-sdk-rust"];
+const EXTERNAL_REPOS: [&str; 3] = ["kn-core", "kn-dev", "kn-sdk-rust"];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

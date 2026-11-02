@@ -9,13 +9,24 @@
 //! the edge's `Kn-Assertion` and the slug first ([`crate::web::resolve`]). The public listener
 //! serves no `/internal/**` route ([`crate::internal`]). The `OPTIONS` routes answer the CORS
 //! preflights of the endpoints a browser calls from the app origin ([`crate::preflight`]).
+//!
+//! The two JSON:API routes ([`JSON_API_PATHS`], spec p2/40 D1) are added with `post_api` and a
+//! kn-jsonapi [`Policy`], so negotiation (`406`, `415`, the query check's `400`) answers before
+//! the handler resolves the tenant or reads the body (spec p2/40 D3).
 
+use kn_jsonapi::Policy;
 use kn_service::{RouteEntry, Routes};
 
 use crate::oidc::{authorize, logout, revocation, signin, token, userinfo};
 use crate::password::{change, forced};
 use crate::web::AppState;
 use crate::{claim, direct, oidc, preflight};
+
+/// kn-identity's JSON:API routes (spec p2/40 D1): rule 2 of the agent guide covers them.
+pub const JSON_API_PATHS: &[&str] = &["/{slug}/auth/password/change", "/{slug}/claim-links"];
+
+/// Neither JSON:API route takes a query parameter.
+static NO_QUERY: Policy = Policy::NONE;
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -38,11 +49,11 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/userinfo", userinfo::userinfo)
         .options("/{slug}/userinfo", preflight::userinfo)
         .post("/{slug}/auth/direct-login", direct::direct_login)
-        .post("/{slug}/auth/password/change", change::change)
+        .post_api("/{slug}/auth/password/change", &NO_QUERY, change::change)
         .options("/{slug}/auth/password/change", preflight::password_change)
         .get("/{slug}/claim", claim::page)
         .post("/{slug}/claim", claim::redeem)
-        .post("/{slug}/claim-links", claim::mint_route)
+        .post_api("/{slug}/claim-links", &NO_QUERY, claim::mint_route)
         .options("/{slug}/claim-links", preflight::claim_links)
 }
 
@@ -58,7 +69,7 @@ pub fn route_table() -> Vec<RouteEntry> {
 
 #[cfg(test)]
 mod tests {
-    use kn_service::{Process, check_no_wildcard_under_api};
+    use kn_service::{Process, Routes, check_api_routes_have_a_policy, check_no_wildcard_under_api};
 
     fn listener_table() -> Vec<kn_service::RouteEntry> {
         let mut table = Process::new(crate::BUILD).route_table();
@@ -77,6 +88,22 @@ mod tests {
         let allowed: &[&str] = &[];
         if let Err(offending) = check_no_wildcard_under_api(&listener_table(), allowed) {
             panic!("catch-all routes under /api shadow specific routes: {offending:?}");
+        }
+    }
+
+    /// Spec p2/40: both JSON:API routes (and any `/api` route, of which there is none) carry a
+    /// negotiation policy.
+    #[test]
+    fn api_routes_have_a_policy() {
+        if let Err(offending) = check_api_routes_have_a_policy(&super::table(Routes::new()), super::JSON_API_PATHS) {
+            panic!("JSON:API routes without a negotiation policy: {offending:?}");
+        }
+        let table = super::route_table();
+        for path in super::JSON_API_PATHS {
+            assert!(
+                table.iter().any(|e| e.method == "POST" && e.path == *path),
+                "{path} is not a route"
+            );
         }
     }
 

@@ -1486,6 +1486,11 @@ async fn claim_link_mint_redeem_once(pool: PgPoolOptions, connect: PgConnectOpti
     let minted = s.mint(caller.user_id, target.user_id).await;
     assert_eq!(minted.status, 201, "{}", minted.body);
     assert_eq!(minted.headers["content-type"], "application/vnd.api+json");
+    // Spec p2/40 A23: no `Location` and no `links` (the link is shown once, no read URL).
+    assert!(minted.headers.get("location").is_none());
+    assert_eq!(minted.headers["cache-control"], "no-store");
+    assert_eq!(minted.json()["jsonapi"], json!({"version": "1.1"}));
+    assert!(minted.json()["data"].get("links").is_none());
     let url = minted.json()["data"]["attributes"]["url"].as_str().unwrap().to_owned();
     assert!(url.starts_with(&format!("{ISSUER_BASE}/{SLUG}/claim#")), "{url}");
     let token = token_of(&minted);
