@@ -580,7 +580,7 @@
   {
     "id": "kn-dev:acceptance/platform/edge-lifecycle.sh",
     "file": "acceptance/platform/README.md",
-    "line": 109,
+    "line": 110,
     "suite": "acceptance/platform",
     "rows": [
       "edge.routing",
@@ -591,7 +591,7 @@
   {
     "id": "kn-dev:acceptance/platform/identity-bootstrap.sh",
     "file": "acceptance/platform/README.md",
-    "line": 106,
+    "line": 107,
     "suite": "acceptance/platform",
     "rows": [
       "identity.bootstrap-admin",
@@ -602,7 +602,7 @@
   {
     "id": "kn-dev:acceptance/platform/identity-sessions.sh",
     "file": "acceptance/platform/README.md",
-    "line": 108,
+    "line": 109,
     "suite": "acceptance/platform",
     "rows": [
       "identity.password-change"
@@ -612,7 +612,7 @@
   {
     "id": "kn-dev:acceptance/platform/identity-startup.sh",
     "file": "acceptance/platform/README.md",
-    "line": 107,
+    "line": 108,
     "suite": "acceptance/platform",
     "rows": [
       "identity.direct-login",
@@ -623,7 +623,7 @@
   {
     "id": "kn-dev:acceptance/platform/package-rows.sh",
     "file": "acceptance/platform/README.md",
-    "line": 102,
+    "line": 103,
     "suite": "acceptance/platform",
     "rows": [
       "core.metadata.field-types",
@@ -635,7 +635,7 @@
   {
     "id": "kn-dev:acceptance/platform/provisioning.sh",
     "file": "acceptance/platform/README.md",
-    "line": 103,
+    "line": 104,
     "suite": "acceptance/platform",
     "rows": [
       "core.tenancy.tenants"
@@ -645,7 +645,7 @@
   {
     "id": "kn-dev:acceptance/platform/reconcile.sh",
     "file": "acceptance/platform/README.md",
-    "line": 105,
+    "line": 106,
     "suite": "acceptance/platform",
     "rows": [
       "core.storage.migrate-job",
@@ -656,7 +656,7 @@
   {
     "id": "kn-dev:acceptance/platform/settings-propagation.sh",
     "file": "acceptance/platform/README.md",
-    "line": 101,
+    "line": 102,
     "suite": "acceptance/platform",
     "rows": [
       "core.events.config-broadcast",
@@ -681,6 +681,17 @@
     "suite": "acceptance/platform",
     "rows": [
       "core.events.config-broadcast"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/platform/tests/email.spec.ts",
+    "file": "acceptance/platform/README.md",
+    "line": 101,
+    "suite": "acceptance/platform",
+    "rows": [
+      "notify.email-send",
+      "notify.email-templates"
     ],
     "tags": []
   },
@@ -794,7 +805,7 @@
   {
     "id": "kn-dev:acceptance/platform/user-tables.sh",
     "file": "acceptance/platform/README.md",
-    "line": 104,
+    "line": 105,
     "suite": "acceptance/platform",
     "rows": [
       "core.metadata.field-types",

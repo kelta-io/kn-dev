@@ -1,0 +1,346 @@
+/**
+ * P2.07 — kn-notify: templated email over SMTP, the email log, message templates
+ * (spec: kn-dev/specs/p2/07-notify-minimal.md, §6).
+ *
+ * Kelta Next only. Black-box: kn-notify's `/api/notify/email-messages`, core's generic
+ * `/api/message-templates`, and the mail as the stack's Mailpit received it. Status (2026-11-02):
+ * written with the spec, not yet run; every case skips until slice p2/07 is built.
+ * Environment: support/email.ts.
+ *
+ * Each case uses its own recipient address and its own template keys, and deletes the templates
+ * it created. The one case that edits a package template (`user.password_changed`, `en`) reverts
+ * it to the package's version before it ends.
+ */
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+
+import {
+  MAILPIT_URL,
+  MESSAGES,
+  TEMPLATES,
+  WAITS,
+  createTemplate,
+  deleteTemplate,
+  expectNoMail,
+  freshKey,
+  freshRecipient,
+  send,
+  templateBody,
+  templateRow,
+  waitForMail,
+  waitForStatus,
+} from '../support/email';
+import { SETTLE_MS, admin, call, expectError, member, resourceOf, resourcesOf, tenantB } from '../support/settings';
+import { forSlice } from '../support/slices';
+
+/** A template with one required plain variable and one optional one. */
+function greeting(key: string) {
+  return {
+    key,
+    subject: 'Hello {{ firstName }} from {{ tenant.name }}',
+    html: '<p>Hi {{ firstName }}, your code is <b>{{ code }}</b>.</p>',
+    text: 'Hi {{ firstName }}, your code is {{ code }}.',
+    variables: {
+      type: 'object',
+      required: ['firstName', 'code'],
+      properties: { firstName: { type: 'string', maxLength: 100 }, code: { type: 'string', maxLength: 100 } },
+    },
+  };
+}
+
+test.describe('Email', forSlice('p2/07'), () => {
+  test.skip(MAILPIT_URL === null, WAITS.mailpit);
+
+  const created: string[] = [];
+  test.afterEach(async ({ request }) => {
+    for (const id of created.splice(0)) {
+      await deleteTemplate(request, admin, id);
+    }
+  });
+
+  test('a send renders the template and reaches the recipient', async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const to = freshRecipient();
+
+    const sent = await send(request, admin, { to, templateKey: key, variables: { firstName: 'Ada', code: 'A-17' } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+
+    const mail = await waitForMail(request, to);
+    expect(mail.to).toEqual([to]);
+    expect(mail.subject).toMatch(/^Hello Ada from .+/);
+    expect(mail.html).toContain('<b>A-17</b>');
+    expect(mail.text).toContain('Hi Ada, your code is A-17.');
+    expect(mail.from, 'the From address is notify.from.address').not.toBe('');
+    expect(mail.headers['auto-submitted']).toEqual(['auto-generated']);
+  });
+
+  test('variable values are escaped in the HTML part only', async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const to = freshRecipient();
+    const name = '<img src=x onerror=alert(1)> & "Ada"';
+
+    const sent = await send(request, admin, { to, templateKey: key, variables: { firstName: name, code: '1' } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+
+    const mail = await waitForMail(request, to);
+    expect(mail.html).not.toContain('<img src=x');
+    expect(mail.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(mail.text).toContain(name);
+    expect(mail.subject).toContain(name);
+  });
+
+  test('the message is created QUEUED and its log entry ends SENT', async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const to = freshRecipient();
+
+    const sent = await send(request, admin, { to, templateKey: key, variables: { firstName: 'Ada', code: '2' } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    const message = resourceOf(sent);
+    expect(message.type).toBe('email-messages');
+    expect(['QUEUED', 'SENDING', 'SENT']).toContain(message.attributes.status);
+    expect(message.attributes.to).toBe(to);
+    expect(message.attributes.templateKey).toBe(key);
+    expect(message.attributes.locale).toBe('en');
+    expect(message.attributes.source).toBe('api');
+    expect(sent.location, 'Location is the resource link').toMatch(new RegExp(`/api/notify/email-messages/${message.id}$`));
+
+    const done = await waitForStatus(request, admin, message.id, ['SENT', 'FAILED']);
+    expect(done.status, JSON.stringify(done)).toBe('SENT');
+    expect(typeof done.sentAt).toBe('string');
+    expect(done.attempts).toBe(1);
+    expect(done.subject).toMatch(/^Hello Ada from /);
+    for (const hidden of ['variables', 'html', 'text', 'bodyHtml', 'bodyText', 'idempotencyKey']) {
+      expect(done, `${hidden} is never served`).not.toHaveProperty(hidden);
+    }
+  });
+
+  test('an unknown template key is refused and nothing is sent', async ({ request }) => {
+    const to = freshRecipient();
+    const sent = await send(request, admin, { to, templateKey: freshKey(), variables: {} });
+    const error = expectError(sent, 400, 'UNKNOWN_TEMPLATE');
+    expect(error.source?.pointer).toBe('/data/attributes/templateKey');
+    await expectNoMail(request, to, SETTLE_MS);
+  });
+
+  test('a missing required variable is refused and nothing is sent', async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const to = freshRecipient();
+
+    const sent = await send(request, admin, { to, templateKey: key, variables: { firstName: 'Ada' } });
+    const error = expectError(sent, 400, 'VALIDATION_FAILED');
+    expect(JSON.stringify(sent.body)).toContain('/data/attributes/variables/code');
+    expect(error.status).toBe('400');
+    await expectNoMail(request, to, SETTLE_MS);
+  });
+
+  test('a .invalid recipient is never sent and is logged FAILED', async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const to = freshRecipient('nowhere.invalid');
+
+    const sent = await send(request, admin, { to, templateKey: key, variables: { firstName: 'Ada', code: '3' } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    const done = await waitForStatus(request, admin, resourceOf(sent).id, ['SENT', 'FAILED']);
+    expect(done.status).toBe('FAILED');
+    expect(String(done.lastError)).toMatch(/^RESERVED_RECIPIENT/);
+    expect(String(done.lastError)).not.toContain(to);
+    await expectNoMail(request, to, 0);
+  });
+
+  test("the log lists a record's mail, newest first", async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const record = { type: 'users', id: randomUUID() };
+    const ids: string[] = [];
+    for (const code of ['first', 'second']) {
+      const sent = await send(request, admin, {
+        to: freshRecipient(),
+        templateKey: key,
+        variables: { firstName: 'Ada', code },
+        record,
+      });
+      expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+      ids.push(resourceOf(sent).id);
+    }
+
+    const list = await call(request, admin, 'GET', `${MESSAGES}?filter[record]=${record.id}`);
+    expect(list.status, JSON.stringify(list.body)).toBe(200);
+    expect(resourcesOf(list).map((message) => message.id)).toEqual([ids[1], ids[0]]);
+    const first = (list.body.data as Record<string, unknown>[])[0];
+    expect(first.relationships).toMatchObject({ record: { data: record } });
+
+    const other = await call(request, admin, 'GET', `${MESSAGES}?filter[record]=${randomUUID()}`);
+    expect(other.status).toBe(200);
+    expect(resourcesOf(other)).toEqual([]);
+  });
+
+  test('a secret variable never reaches the log', async ({ request }) => {
+    const key = freshKey();
+    created.push(
+      await createTemplate(request, admin, {
+        key,
+        subject: 'Your link',
+        html: '<a href="{{ link }}">Open</a>',
+        text: 'Open {{ link }}',
+        variables: {
+          type: 'object',
+          required: ['link'],
+          properties: { link: { type: 'string', maxLength: 500, 'x-kn-secret': true } },
+        },
+      }),
+    );
+    const to = freshRecipient();
+    const secret = `https://example.com/claim/${randomUUID()}`;
+
+    const sent = await send(request, admin, { to, templateKey: key, variables: { link: secret } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    expect(JSON.stringify(sent.body)).not.toContain(secret);
+
+    const mail = await waitForMail(request, to);
+    expect(mail.text).toContain(secret);
+
+    const id = resourceOf(sent).id;
+    await waitForStatus(request, admin, id, ['SENT']);
+    const one = await call(request, admin, 'GET', `${MESSAGES}/${id}`);
+    const list = await call(request, admin, 'GET', `${MESSAGES}?filter[to]=${encodeURIComponent(to)}`);
+    expect(JSON.stringify(one.body)).not.toContain(secret);
+    expect(JSON.stringify(list.body)).not.toContain(secret);
+  });
+
+  test("another tenant's message is not found", async ({ request }) => {
+    test.skip(tenantB === null, WAITS.tenantB);
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const sent = await send(request, admin, { to: freshRecipient(), templateKey: key, variables: { firstName: 'Ada', code: '4' } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    const id = resourceOf(sent).id;
+
+    const other = tenantB!;
+    expectError(await call(request, other, 'GET', `${MESSAGES}/${id}`), 404, 'NOT_FOUND');
+    const list = await call(request, other, 'GET', `${MESSAGES}?filter[record]=${randomUUID()}`);
+    expect(resourcesOf(list).map((message) => message.id)).not.toContain(id);
+  });
+});
+
+test.describe('Email permissions', forSlice('p2/07'), () => {
+  test('a member cannot send', async ({ request }) => {
+    const to = freshRecipient();
+    const sent = await send(request, member, { to, templateKey: 'user.password_changed', variables: { changedAt: 'now' } });
+    expectError(sent, 403, 'FORBIDDEN');
+    if (MAILPIT_URL !== null) {
+      await expectNoMail(request, to, SETTLE_MS);
+    }
+  });
+
+  test('a member cannot read the log', async ({ request }) => {
+    expectError(await call(request, member, 'GET', MESSAGES), 403, 'FORBIDDEN');
+  });
+});
+
+test.describe('Email templates', forSlice('p2/07'), () => {
+  const created: string[] = [];
+  test.afterEach(async ({ request }) => {
+    for (const id of created.splice(0)) {
+      await deleteTemplate(request, admin, id);
+    }
+  });
+
+  test("the recipient's locale, then its language, then the default", async ({ request }) => {
+    test.skip(MAILPIT_URL === null, WAITS.mailpit);
+    const key = freshKey();
+    const variables = { type: 'object', properties: {} };
+    created.push(await createTemplate(request, admin, { key, locale: 'en', subject: 'English', html: '<p>en</p>', variables }));
+    created.push(await createTemplate(request, admin, { key, locale: 'de', subject: 'Deutsch', html: '<p>de</p>', variables }));
+
+    const cases: [string | undefined, string, string][] = [
+      ['de', 'de', 'Deutsch'],
+      ['de-CH', 'de', 'Deutsch'],
+      ['fr', 'en', 'English'],
+      [undefined, 'en', 'English'],
+    ];
+    for (const [locale, chosen, subject] of cases) {
+      const to = freshRecipient();
+      const sent = await send(request, admin, { to, templateKey: key, locale, variables: {} });
+      expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+      expect(resourceOf(sent).attributes.locale, `locale ${locale ?? '(none)'}`).toBe(chosen);
+      expect((await waitForMail(request, to)).subject).toBe(subject);
+    }
+  });
+
+  test('a tenant edit of a package template is used, and a revert restores it', async ({ request }) => {
+    test.skip(MAILPIT_URL === null, WAITS.mailpit);
+    const row = await templateRow(request, admin, 'user.password_changed', 'en');
+    const original = String(row.attributes.subject);
+    const edited = `Edited ${randomUUID().slice(0, 8)}`;
+    const variables = { firstName: 'Ada', changedAt: '2026-11-02T10:00:00Z' };
+
+    const patch = await call(request, admin, 'PATCH', `${TEMPLATES}/${row.id}`, {
+      data: { type: 'message-templates', id: row.id, attributes: { subject: edited } },
+    });
+    expect(patch.status, JSON.stringify(patch.body)).toBe(200);
+    try {
+      const to = freshRecipient();
+      expect((await send(request, admin, { to, templateKey: 'user.password_changed', variables })).status).toBe(201);
+      expect((await waitForMail(request, to)).subject).toBe(edited);
+    } finally {
+      const revert = await call(request, admin, 'POST', `${TEMPLATES}/${row.id}/_revert`, {
+        data: { type: 'metadata-reverts', attributes: { version: 1 } },
+      });
+      expect(revert.status, JSON.stringify(revert.body)).toBe(201);
+    }
+
+    const after = await templateRow(request, admin, 'user.password_changed', 'en');
+    expect(after.attributes.subject).toBe(original);
+    const to = freshRecipient();
+    expect((await send(request, admin, { to, templateKey: 'user.password_changed', variables })).status).toBe(201);
+    expect((await waitForMail(request, to)).subject).not.toBe(edited);
+  });
+
+  test('a template with a syntax error is refused on save', async ({ request }) => {
+    const result = await call(
+      request,
+      admin,
+      'POST',
+      TEMPLATES,
+      templateBody({ key: freshKey(), subject: 'Hi', html: '<p>{{ firstName </p>', variables: { type: 'object', properties: { firstName: { type: 'string' } } } }),
+    );
+    const error = expectError(result, 400, 'VALIDATION_FAILED');
+    expect(JSON.stringify(result.body)).toContain('templateSyntax');
+    expect(JSON.stringify(result.body)).toContain('/data/attributes/html');
+    expect(error.status).toBe('400');
+  });
+
+  test('a template that uses an undeclared variable is refused', async ({ request }) => {
+    const result = await call(
+      request,
+      admin,
+      'POST',
+      TEMPLATES,
+      templateBody({ key: freshKey(), subject: 'Hi', html: '<p>{{ nobody }}</p>', variables: { type: 'object', properties: {} } }),
+    );
+    expectError(result, 400, 'VALIDATION_FAILED');
+    expect(JSON.stringify(result.body)).toContain('undeclaredVariable');
+  });
+
+  test('a secret variable may not be in the subject', async ({ request }) => {
+    const result = await call(
+      request,
+      admin,
+      'POST',
+      TEMPLATES,
+      templateBody({
+        key: freshKey(),
+        subject: 'Your link {{ link }}',
+        html: '<p>{{ link }}</p>',
+        variables: { type: 'object', properties: { link: { type: 'string', 'x-kn-secret': true } } },
+      }),
+    );
+    expectError(result, 400, 'VALIDATION_FAILED');
+    expect(JSON.stringify(result.body)).toContain('secretVariable');
+    expect(JSON.stringify(result.body)).toContain('/data/attributes/subject');
+  });
+});

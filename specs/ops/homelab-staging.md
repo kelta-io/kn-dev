@@ -86,6 +86,7 @@ Verify):
 | V6 a JSON:API list with a token | a second tenant, bootstrapped for the check (its admin is not the platform admin): code flow with the CLI client, the forced password change, then a list call |
 | V7 not reachable from outside the LAN | a request from a non-LAN address gets `403` from the ingress |
 | V8 a record change reaches a subscribed socket through the ingress (spec p2/02) | with V6's token: open `wss://<app origin>/<slug>/ws/realtime` with the subprotocols `kn.realtime.v1` and `kn.bearer.<token>`, subscribe a collection, create a record, receive `record.changed`; the socket stays open for 90 s (pings cross the ingress) |
+| V9 an API send reaches staging's Mailpit (spec p2/07) | with V6's token: `POST /<slug>/api/notify/email-messages` of a package template to an `example.com` address; the message reaches `SENT` and staging's Mailpit holds the mail; nothing leaves the namespace |
 
 ## 7. Contracts touched
 
