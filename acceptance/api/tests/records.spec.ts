@@ -28,7 +28,6 @@ import {
   expectError,
   gateOnRecordSlices,
   idsOf,
-  KN_PHASE,
   memberA,
   MISSING_ID,
   ownUserId,
@@ -380,8 +379,9 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     expect(Object.keys(error.meta ?? {}).sort()).toEqual(['path', 'requestId']);
   });
 
-  test('a sub-resource path is 404 in Phase 1', async ({ request }) => {
-    test.skip(KN_PHASE >= 2, 'sub-resources are served from Phase 2 (core.query.sub-resources)');
+  test('a sub-resource path is 404', async ({ request }) => {
+    // C2, made permanent by spec p2/03 C13: no sub-resource routes; the parent's to-many
+    // relationship links the filtered child list instead (include.spec.ts).
     const f = fixture();
     const children = `/api/${f.accounts.name}/${seed.acme.id}/${f.contacts.name}`;
     errorAnswer(await call(request, tenantA, 'GET', children), 404, 'NOT_FOUND', `No handler for GET ${children}`);

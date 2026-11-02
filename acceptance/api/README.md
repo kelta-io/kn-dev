@@ -83,7 +83,8 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/record-crud.spec.ts` | `core.query.record-crud`, `core.query.optimistic-locking`, `core.query.error-envelope` |
 | `tests/record-crud.spec.ts` › P1.08 record CRUD › each basic type round-trips through a record | `core.query.record-crud`, `core.storage.physical-ddl` |
 | `tests/validation.spec.ts` | `core.query.error-envelope` |
-| `tests/include.spec.ts` | `core.query.includes` |
+| `tests/include.spec.ts` | `core.query.includes`, `core.query.sub-resources` |
+| `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types` |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
@@ -402,7 +403,7 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 | `› audit fields come from the credential` | R21, R23, Q20 |
 | `› the answer's media type follows Accept` | R35, C31 |
 | `› an unknown collection is kn-core's 404` | C1 |
-| `› a sub-resource path is 404 in Phase 1` | C2 |
+| `› a sub-resource path is 404` | C2 (permanent: spec p2/03 C13) |
 | `› the request id is in the header and the error` | C4 |
 | `› write answers carry the new ETag`, `› _revert answers the new ETag` | C7, C8 |
 | `› a new collection and field are served at once` | C21 |
@@ -455,7 +456,7 @@ above, plus:
 | `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` | a second tenant's base URL and admin token (optional) | `records.spec.ts › another tenant's record is 404` |
 | `GOLDEN_DIR` | the goldens folder (default `../router-goldens/` from `tests/`) | `router-golden.spec.ts` |
 
-- `› a sub-resource path is 404 in Phase 1` skips from `KN_PHASE` 2 on; `› include is 400 in
+- `› a sub-resource path is 404` runs at every phase (spec p2/03 C13 cut the sub-resource routes); `› include is 400 in
   Phase 1` skips once slice p2/03 is built (`sliceBuilt('p2/03')`), exactly when `include.spec.ts`
   runs. `› audit fields come from the credential` also needs 06 (`/api/me/identity`).
 - Every collection is a new user collection named `acc_p108…`, deleted with `?force=true` after
@@ -535,6 +536,37 @@ that does not name `p2/01`, every case skips with "runs when p2/01 lands". Not r
 - The tenant B case needs `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`.
 - Tokens are never printed; an assertion message shows a status and an error body only.
 
+## Query breadth (slice p2/03)
+
+Spec: [`kn-dev/specs/p2/03-query-breadth.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/03-query-breadth.md)
+(ready to build, 2026-11-02). `include` with relationship paths and inverse (to-many)
+relationships, child records through the related link (no sub-resource routes), the access stage
+for included resources, and `GET /api/{collection}/_aggregate`. Kelta Next only.
+
+**Status (2026-11-02): none of these has run.** Every describe takes `forSlice('p2/03')` (tag
+`@p2-03`): below `KN_PHASE=2`, or at `KN_PHASE=2` with a `KN_SLICES` that does not name `p2/03`,
+every case skips with "runs when p2/03 lands".
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/include.spec.ts` | Playwright `request` spec: `› P2.03 record include` (its own five-collection fixture), `› P2.03 inverse names` | R1–R10, C1–C11, C13, D4, D9, D11; Inverse name contract 2–5 |
+| `tests/aggregate.spec.ts` | Playwright `request` spec: `› P2.03 aggregates` (its own fixture) | R11–R13, C14–C22 |
+| `tests/records.spec.ts › … › a sub-resource path is 404` | Playwright `request` spec (Phase 1's case, now permanent) | C13 |
+
+Environment: `API_BASE_URL`, `API_TOKEN`, `KN_PHASE`, `KN_SLICES` and `READY_TIMEOUT_MS` as above;
+`MEMBER_TOKEN` (optional) for `› an include the caller may not read is left out` and `› a member
+reads as on the list`; `ALLOW_MUTATION=1` for `› past max-resources the include is refused` and
+`› past max-groups the aggregate is refused`, which set tenant A's `query.include.max-resources` or
+`query.aggregate.max-groups` and remove the value after. The depth and rounding cases need tenant A
+at the defaults of `query.include.max-depth` (3) and `query.aggregate.avg-scale` (6). Every
+collection is a new `acc_p203…` user collection, deleted after its describe.
+
+```bash
+export API_BASE_URL=http://<kn edge>/<tenant A slug> API_TOKEN=<tenant A admin token>
+export KN_PHASE=2 KN_SLICES=p2-03   # on a stack with the slice; KN_SLICES unset at the Phase 2 gate
+npx playwright test tests/include.spec.ts tests/aggregate.spec.ts
+```
+
 ## Cases ported from the retired `@contract` suites
 
 kn-acceptance's former `@contract` cases of `/api/me`, the record API, validation, `include`, the
@@ -550,7 +582,7 @@ variable). Source paths are kn-acceptance's.
 | `api/tests/records/record-crud.spec.ts` (13 of 24) | `record-crud.spec.ts › P1.08 record CRUD` (same titles). Not ported: PUT partial, get by id with an ETag, a missing id, every field served, a null relationship, PATCH partial, PATCH and DELETE of a missing id, the error envelope, JSON media types, a non-JSON content type |
 | `api/tests/user-collection-storage.spec.ts › each basic type round-trips through a record` | `record-crud.spec.ts › P1.08 record CRUD › each basic type round-trips through a record` |
 | `api/tests/records/list-query.spec.ts` (20 of 24) | `list-query.spec.ts › P1.08 list query (Kelta Next)` (same titles). Not ported: the default order, sort and filter on an unknown field, `isnull` with 0 and booleans |
-| `api/tests/records/include.spec.ts` (4) | `include.spec.ts › P2.03 record include` (`forSlice('p2/03')`) |
+| `api/tests/records/include.spec.ts` (4) | `include.spec.ts › P2.03 record include` (`forSlice('p2/03')`): the first four cases; has-many by the inverse name `contacts`, not the child collection's name (spec p2/03 C1, C2) |
 | `api/tests/extended-field-types.spec.ts` (10 of 11) | `field-type-records.spec.ts › P2.05 extended field types on a record`, `› P2.05 composite unique key on a record` (`forSlice('p2/05')`). Not ported: GEOLOCATION round-trip |
 | `platform/tests/tenant-isolation.spec.ts › a list holds only the tenant's own records` | `records.spec.ts › P1.08 record routes (Kelta Next) › a list holds only the tenant's own records` (`TENANT_B_*`) |
 
