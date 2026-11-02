@@ -1,9 +1,10 @@
 name: distribution
 
 # distribution.yaml, one releasable Kelta Next platform (spec p1/12): scripts/distribution.py's
-# tests, then `distribution.py check` against the repos, the registries and the stacks, on every
-# change that can break the file: the file itself, the kn build it pins (kn/Cargo.toml,
-# kn/Cargo.lock), the compose files, the tool and its schema.
+# tests and the gate runner's (scripts/gate_test.sh), then `distribution.py check` against the
+# repos, the registries and the stacks, on every change that can break the file: the file itself,
+# the kn build it pins (kn/Cargo.toml, kn/Cargo.lock), the compose files, the tools and the
+# schema.
 #
 # Secrets: KN_DEPLOY_KEYS (kn.yml's: kn-sdk-rust, kn-core, kn-identity, kn-edge) and
 # KN_GATE_DEPLOY_KEYS (kn-shell, kn-sdk-web, kn-acceptance), one read-only deploy key per private
@@ -21,6 +22,8 @@ on:
       - scripts/distribution.py
       - scripts/test_distribution.py
       - scripts/requirements-distribution.txt
+      - scripts/gate.sh
+      - scripts/gate_test.sh
       - .github/workflows/distribution.yml
   push:
     branches: [main]
@@ -34,6 +37,8 @@ on:
       - scripts/distribution.py
       - scripts/test_distribution.py
       - scripts/requirements-distribution.txt
+      - scripts/gate.sh
+      - scripts/gate_test.sh
       - .github/workflows/distribution.yml
 
 permissions:
@@ -97,6 +102,10 @@ jobs:
       - name: Tests
         timeout-minutes: 3
         run: python -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Gate runner tests
+        timeout-minutes: 3
+        # scripts/gate.sh against stubs of docker, timeout and curl (spec p1/12 → Test map).
+        run: KN_GATE_TEST_PYTHON=python scripts/gate_test.sh
       - name: Check distribution.yaml
         timeout-minutes: 12
         env:

@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2086 # the stubs' '$…' are theirs; STUB_ENV and EXTRA split on purpose
+# Tests of scripts/gate.sh (spec p1/12 → Test map: R3, R8, R9, R12, R21, R22, R23) against stubs
+# of docker, timeout, curl, npm and node on PATH; distribution.py runs for real (`check` stubbed),
+# so this needs the Python of scripts/requirements-distribution.txt (KN_GATE_TEST_PYTHON, else
+# python3). No Docker, no network.
+#
+#   scripts/gate_test.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GATE="$ROOT/scripts/gate.sh"
+REAL_PY="${KN_GATE_TEST_PYTHON:-python3}"
+T="$(mktemp -d)"
+trap '[[ -n "${KEEP:-}" ]] || rm -rf "$T"' EXIT
+[[ -z "${KEEP:-}" ]] || echo "T=$T"
+failures=0
+
+# --- the stubs ------------------------------------------------------------------------------------
+
+mkdir -p "$T/bin"
+# timeout: records its arguments and runs the command, marked as under a timeout.
+cat >"$T/bin/timeout" <<'EOF'
+#!/usr/bin/env bash
+printf 'timeout %s\n' "$*" >>"$STUB_LOG"
+args=("$@")
+i=0
+while [[ "${args[$i]}" == -* ]]; do
+  case "${args[$i]}" in -k | -s) i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac
+done
+i=$((i + 1))
+STUB_UNDER_TIMEOUT=1 exec "${args[@]:$i}"
+EOF
+# docker: records each call ("docker[timeout]" or "docker[bare]") and plays a stack of one
+# kn-core container whose image is KN_CORE_IMAGE's (STUB_BAD_DIGEST: another digest).
+cat >"$T/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker[%s] %s\n' "$([[ -n "${STUB_UNDER_TIMEOUT:-}" ]] && echo timeout || echo bare)" "$*" >>"$STUB_LOG"
+all=" $* "
+digest="${KN_CORE_IMAGE##*@}"
+case "$1" in
+  compose)
+    case "$all" in
+      *" config "*)
+        jq -n --arg image "$KN_CORE_IMAGE" '{services: {"kn-core": {image: $image}}, networks: {default: {name: "stub_default"}}}' ;;
+      *" ps "*) echo c1 ;;
+      *" up "*) exit "${STUB_UP:-0}" ;;
+    esac ;;
+  inspect)
+    jq -n --arg image "$KN_CORE_IMAGE" \
+      '[{Name: "/stub-kn-core-1", Config: {Image: $image, Labels: {"com.docker.compose.service": "kn-core"}}, Image: ("sha256:" + ("a" * 64))}]' ;;
+  image)
+    [[ -n "${STUB_BAD_DIGEST:-}" ]] && digest="sha256:$(printf 'b%.0s' {1..64})"
+    printf '["ghcr.io/kelta-io/kn-core@%s"]\n' "$digest" ;;
+  logs) echo "loopback: listening on 127.0.0.1:8080, forwarding to kn-edge:8080" ;;
+  run) echo runner-id ;;
+  exec)
+    case "$all" in
+      *"verdict.mjs plan "*) cat "$STUB_PLAN" ;;
+      *"verdict.mjs verdict "*) exit "${STUB_VERDICT:-0}" ;;
+      *"scan-secrets.sh "*)
+        if [[ -n "${STUB_SCAN_HIT:-}" ]]; then echo "secret-scan: a secret is in /out/kn-api/run.log"; exit 1; fi ;;
+    esac ;;
+esac
+exit 0
+EOF
+# curl: the check runs of the pinned kn-acceptance commit, conclusion STUB_CONTRACT.
+cat >"$T/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >>"$STUB_LOG"
+out=/dev/null
+while (($#)); do case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac; done
+cat >/dev/null
+jq -n --arg c "$STUB_CONTRACT" '{check_runs: [{id: 1, name: "contract", status: "completed", conclusion: "success"},
+  {id: 2, name: "contract", status: "completed", conclusion: $c}, {id: 3, name: "other", status: "completed", conclusion: "failure"}]}' >"$out"
+printf 200
+EOF
+for tool in npm node; do
+  printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"$STUB_LOG"\n' "$tool" >"$T/bin/$tool"
+done
+# Python: distribution.py for real, except `check` (registries and repos).
+cat >"$T/bin/python" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" check "* ]]; then echo "stub: distribution.py check" >>"\$STUB_LOG"; exit 0; fi
+exec "$REAL_PY" "\$@"
+EOF
+chmod +x "$T/bin/"*
+
+# A kn-acceptance checkout with a gate list's timeouts, and a distribution.yaml pinning it.
+mkdir -p "$T/acc/kn/gate"
+cat >"$T/acc/kn/gate/p1.yaml" <<'EOF'
+timeouts: { job: 25200, preflight: 300, pull: 900, build: 1200, leftover: 300, up: 600, digests: 120, fixtures: 600, probe: 600, verdict: 120, teardown: 300, report: 900 }
+EOF
+git -C "$T/acc" init -q
+git -C "$T/acc" add -A
+git -C "$T/acc" -c user.name=gate-test -c user.email=gate-test@example.test commit -q -m list
+commit="$(git -C "$T/acc" rev-parse HEAD)"
+sed "s/\(kn-acceptance: { repo: kelta-io\/kn-acceptance, commit: \)[0-9a-f]*/\1$commit/" \
+  "$ROOT/distribution.yaml" >"$T/distribution.yaml"
+grep -q "$commit" "$T/distribution.yaml"
+
+cat >"$T/plan.json" <<'EOF'
+[
+  {"id": "kn-api", "kind": "playwright", "dir": "kn/api", "env": {"KN_PHASE": "1"}, "args": ["--retries=0"], "cases": 2, "timeout": 1800},
+  {"id": "contract-api", "kind": "playwright", "dir": "api", "env": {"KN_PHASE": "1", "E2E_STACK": "kelta-next"}, "args": ["--retries=0", "--grep=@contract"], "cases": 1, "timeout": 900},
+  {"id": "kn-probes", "kind": "probes", "dir": "kn/platform", "env": {"KN_PHASE": "1"}, "scripts": [{"script": "reconcile.sh", "pass": 5, "timeout": 600}]}
+]
+EOF
+
+# gate <args…>: runs gate.sh with the stubs; sets CODE, and LOG to the calls.
+gate() {
+  : >"$T/log"
+  CODE=0
+  env -i PATH="$T/bin:$PATH" HOME="$HOME" STUB_LOG="$T/log" STUB_PLAN="$T/plan.json" \
+    STUB_CONTRACT="${STUB_CONTRACT:-success}" ${STUB_ENV:-} \
+    KN_GATE_PYTHON="$T/bin/python" KN_GATE_DISTRIBUTION="$T/distribution.yaml" \
+    KN_GATE_ACCEPTANCE_DIR="$T/acc" KN_GATE_OUT="$T/out" KN_GATE_GH_TOKEN=stub-token-value \
+    KN_GATE_RUNNER_IMAGE=kn-gate-runner:stub ${EXTRA:-} \
+    bash "$GATE" "$@" >"$T/stdout" 2>"$T/stderr" || CODE=$?
+  LOG="$(cat "$T/log")"
+}
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    printf 'ok   %s\n' "$name"
+  else
+    printf 'FAIL %s\n' "$name"
+    sed 's/^/     stderr: /' "$T/stderr" | tail -n 5
+    failures=$((failures + 1))
+  fi
+}
+
+has() { grep -qF -- "$1" <<<"$LOG"; }
+lacks() { ! grep -qF -- "$1" <<<"$LOG"; }
+code_is() { [[ "$CODE" == "$1" ]]; }
+# Every docker call ran under `timeout -k 30 <seconds>` (R21).
+all_timed() {
+  ! grep -q '^docker\[bare\]' <<<"$LOG" && ! grep '^timeout ' <<<"$LOG" | grep -vq '^timeout -k 30 [0-9]* '
+}
+# The last compose call is the teardown, and the first removes a leftover stack (R23).
+torn_down() {
+  local compose
+  compose="$(grep '^docker\[timeout\] compose ' <<<"$LOG")"
+  head -n 1 <<<"$compose" | grep -q 'down -v --remove-orphans' \
+    && tail -n 1 <<<"$compose" | grep -q 'down -v --remove-orphans'
+}
+
+# --- the tests ------------------------------------------------------------------------------------
+
+EXTRA="KN_SLICES=1" gate run split 1
+check "a set KN_SLICES refuses to run (R8)" code_is 2
+check "  and runs nothing" lacks "docker"
+check "  and says why" grep -q 'KN_SLICES is set' "$T/stderr"
+
+gate run split 1
+check "a passing run exits 0" code_is 0
+check "every docker call has a timeout -k 30 (R21)" all_timed
+check "a leftover stack is removed first and the stack torn down last (R23)" torn_down
+check "the stack comes up from images, never built (R12)" has "up --no-build --wait"
+check "the stack is the split gate stack (R11)" has "-f $ROOT/compose.split.yaml -f $ROOT/compose.split.test.yaml -f $ROOT/compose.split.gate.yaml up"
+check "every Playwright run has --retries=0 (R3)" bash -c '! grep "playwright test" <<<"$0" | grep -vq -- "--retries=0"' "$LOG"
+check "  listed first, then run, with the plan's arguments (R4)" has "npx playwright test --list --reporter=json --retries=0 --grep=@contract"
+own_timeout() { grep -F -- "/work/kn/gate/env.sh kn-api -- npx playwright test --reporter=json,line --retries=0" <<<"$LOG" | grep -q "^docker\[timeout\] exec .* timeout -k 30 1800 "; }
+check "  through env.sh, under the step's own timeout in the runner" own_timeout
+check "the probes run through env.sh" has "/work/kn/gate/env.sh kn-probes reconcile.sh -- ./reconcile.sh"
+check "nothing runs playwright install (R22)" lacks "playwright install"
+check "the runner container publishes no port (R13)" bash -c '! grep "docker\[timeout\] run " <<<"$0" | grep -Eq -- " (-p|--publish) "' "$LOG"
+check "  reaches the split origins and the daemon" has "--add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 --tmpfs /run/kn-gate:mode=0700 -v /var/run/docker.sock:/var/run/docker.sock"
+check "  forwards to kn-edge" has "node kn/gate/loopback.mjs --target kn-edge:8080"
+first_line() { grep -nF -- "$1" <<<"$LOG" | head -n 1 | cut -d: -f1; }
+fixtures_first() { (($(first_line kn/gate/fixtures.sh) < $(first_line "playwright test"))); }
+check "the fixtures run before the first suite" fixtures_first
+check "the verdict and the secret scan run" bash -c 'grep -q "verdict.mjs verdict --run-dir /out" <<<"$0" && grep -q "scan-secrets.sh /out" <<<"$0"' "$LOG"
+json_ok() { jq -e "$2" "$1" >/dev/null; }
+check "meta.json names the run" json_ok "$T/out/split/run-1/meta.json" '.topology == "split" and .run == 1 and (.workflow.runId | startswith("local-"))'
+pinned_core="$(sed -n 's/.*kn-core@\(sha256:[0-9a-f]*\).*/\1/p' "$ROOT/distribution.yaml")"
+check "images.json has the container's pinned digest" json_ok "$T/out/split/run-1/images.json" ".[0].digest == \"$pinned_core\""
+
+gate run all-in-one 2
+check "all-in-one: the all-in-one gate stack (R10), forwarding to kn" bash -c 'grep -q -- "-f $1/compose.yaml -f $1/compose.test.yaml -f $1/compose.gate.yaml" <<<"$0" && grep -q "loopback.mjs --target kn:8080" <<<"$0"' "$LOG" "$ROOT"
+
+STUB_ENV="STUB_BAD_DIGEST=1" gate run split 1
+check "a running digest other than the pin fails the run (R12)" code_is 1
+check "  before the fixtures" lacks "fixtures.sh"
+check "  and tears the stack down" torn_down
+
+STUB_ENV="STUB_UP=1" gate run split 1
+check "a failed up fails the run and tears down" bash -c '[[ $0 == 1 ]]' "$CODE"
+check "  torn down" torn_down
+
+STUB_ENV="STUB_VERDICT=1" gate run split 1
+check "a run the verdict fails exits 1" code_is 1
+check "  every suite still ran" has "./reconcile.sh"
+
+STUB_ENV="STUB_SCAN_HIT=1" gate run split 1
+check "a secret in the output fails the run (R24)" code_is 1
+check "  and the file holding it is dropped before the copy" has "rm -f -- /out/kn-api/run.log"
+
+gate preflight
+check "preflight passes on a green contract check" code_is 0
+check "  checks distribution.yaml" has "stub: distribution.py check"
+check "  the token never reaches curl's command line" lacks "stub-token-value"
+
+STUB_CONTRACT=failure gate preflight
+check "preflight refuses a commit whose newest contract check failed (R9)" code_is 1
+check "  and says so" grep -q "the contract check is 'completed failure'" "$T/stderr"
+
+gate run hybrid 1
+check "an unknown topology is a usage error" code_is 2
+
+if ((failures > 0)); then
+  printf '%s failed\n' "$failures"
+  exit 1
+fi
+echo "all passed"

@@ -24,6 +24,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`compose.split.yaml`](compose.split.yaml), [`compose.split.test.yaml`](compose.split.test.yaml) | The split stack, one service per binary from `distribution.yaml`'s images, and its test override (spec p1/12) |
 | [`compose.gate.yaml`](compose.gate.yaml), [`compose.split.gate.yaml`](compose.split.gate.yaml) | The gate overrides of both topologies: pinned images only, no published port (spec p1/12) |
 | [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
+| [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: kn-acceptance's gate list against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kn-runner`) (spec p1/12) |
 
 ## Status
 

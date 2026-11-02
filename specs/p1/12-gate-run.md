@@ -978,5 +978,95 @@ Findings for kn-acceptance (from the local run):
 - **`kn/identity` `direct-login.spec.ts › off answers 404` skips on every gate stack**: it runs
   only with direct login off, and the gate stacks have it on. A run-time skip of a gate case
   fails the verdict, and `p1.yaml` neither excludes it nor gives it a stack with direct login
-  off. The case needs its own arrangement (a serial test that turns the platform setting off and
-  back, or an exclusion with Craig's OK).
+  off. Fixed by kn-acceptance#39: the case is tagged `@direct-login-off`, `p1.yaml` runs it in a
+  suite entry of its own (`kn-identity-direct-login-off`, `grep`; `kn-identity` takes `grepInvert`,
+  111 cases), and `env.sh` turns the platform setting `identity.direct-login.enabled` off for that
+  pass and back on after it (on a signal too), waiting until `POST /auth/direct-login` answers 404
+  (then non-404) ten times in a row. Forced change needs no pass of its own: its accounts come
+  from `fixtures.sh`, and its cases passed in the run above.
+
+### kn-dev step 7: the gate runner (build 2026-11-02)
+
+- **Files**: `scripts/gate.sh`, its tests `scripts/gate_test.sh` (stub `docker`, `curl`, `npm`,
+  `node` and `timeout` on `PATH`; 36 checks of the commands gate.sh issues; run by
+  `distribution.yml`'s new step "Gate runner tests"), `.github/workflows/gate.yml`, `.gitignore`
+  (`out/`), `CLAUDE.md` → Gate runner.
+- **A run** (`gate.sh run <topology> <n>`): `distribution.py env` exports the pinned images;
+  `compose up --no-build --wait` of the topology's gate stack (project `kn-gate-<topology>`);
+  `docker inspect` of every container: its image must be the pinned `name@sha256:…` and that
+  digest one of its `RepoDigests` (R12), written to `images.json` beside `meta.json`; the runner
+  container (`kn-gate-runner:<kn-acceptance commit>`, built from kn-acceptance's
+  `kn/gate/Dockerfile` at the pinned commit) on the stack's network, with the Docker socket,
+  `--add-host` for `app.localhost` and `auth.app.localhost`, a `0700` tmpfs at `/run/kn-gate`, and
+  `loopback.mjs --target <edge>:8080` (gate.sh waits for its ready line); the stack files copied
+  in with `docker cp`; `fixtures.sh`; `verdict.mjs plan`; for each Playwright step `env.sh <suite>
+  -- npx playwright test --list`, then `resolve`, then the step; each probe's `.out`, `.err` and
+  `.rc`; `verdict`; the container logs; `scan-secrets.sh` over everything the run wrote; the run
+  directory copied out; `down -v`. A failed `up`, fixtures, verdict or scan fails the run; a scan
+  hit deletes the flagged files first. Every command runs under `timeout -k 30` (R21), each step
+  under the gate list's limit plus 60 s.
+- **`gate.yml`**: `workflow_dispatch`, and a push to `main` that changes `distribution.yaml`
+  (D10); concurrency group `kn-gate`, never cancelled. Job `topology`, a matrix of `all-in-one`
+  and `split` (`fail-fast: false`) on `kn-runner`, 420 min: checkout, the deploy keys, Python 3.12
+  (uv), GHCR login with the job token, preflight (5 min), prepare (40), run 1 (185), run 2 (185),
+  upload `p1-gate-<run id>-<attempt>-<topology>` (90 days), logout. Job `report` merges the
+  verdicts of every attempt of the workflow run (artifact pattern `p1-gate-<run id>-*`, D7) with
+  `verdict.mjs merge` and uploads `p1-gate-<run id>-<attempt>` (90 days); it fails unless the gate
+  passed.
+
+Differences from the spec:
+
+1. **Subcommands.** `gate.sh pair <topology>` is the one command (prepare, run 1, run 2; the pair
+   ends at the first failed run, R6). The workflow calls `preflight`, `prepare`, `run <t> 1` and
+   `run <t> 2` as steps, so each has its own timeout, and runs one job per topology: the two
+   topologies run in parallel, and "re-run failed jobs" reruns only the failed one (D7).
+2. **JSON and line reports, no HTML.** Playwright's HTML report and traces are compressed, so
+   `scan-secrets.sh` cannot see a token in them (R24). Each step writes `results.json` (the
+   verdict's input) and `run.log`.
+3. **R9 needs a token.** The job's `GITHUB_TOKEN` cannot read another repository's check runs.
+   The preflight reads kn-acceptance's `contract` check with the secret `KN_GATE_GH_TOKEN` (a
+   fine-grained token with Checks: read on kn-acceptance), handed to curl on stdin, never on the
+   command line. **Open for Craig: the secret does not exist yet; until it does, every gate
+   attempt stops at the preflight.**
+4. **Local runs.** `KN_GATE_LOCAL_IMAGES=1` keeps image variables already set (local tags) and
+   pulls nothing; the digest check then compares image ids. A local run's id is `local-<time>`,
+   which `merge` accepts.
+5. **Earlier attempts' artifacts** (D7): `download-artifact` with a `pattern` and no `run-id`
+   reads the current workflow run's artifacts. Whether a rerun lists the earlier attempts' is
+   not yet seen; if not, a rerun's report reads only the rerun's topology, and merge says the
+   other topology has no run.
+6. **Stub tests instead of `--dry-run`.** `gate_test.sh` runs gate.sh against stubs and checks
+   the commands it issues (timeouts, socket, hosts, order, digests, the verdict and scan exit
+   codes, the token never on argv).
+
+**Local attempt** (2026-11-02, all-in-one, `gate.sh pair all-in-one` with
+`KN_GATE_LOCAL_IMAGES=1`; images built locally from the pins of the time: `kn` at `bf9af96`
+(kn-core v0.19.3, kn-identity v0.4.2), kn-edge v0.1.5, kn-shell v0.1.0; kn-acceptance `540a273`).
+`up`, the digests, the runner, `fixtures.sh` and the lists worked (593 gate cases, 62 probe PASS
+lines, 31 excluded). Run 1 **failed**: 626 of 655 gate cases passed, no problem; it took 13 min,
+and the pair stopped (R6).
+
+| Suite | Gate | Passed | Not passed |
+|---|---:|---:|---|
+| kn-api | 158 | 151 | 6 `router-golden.spec.ts` list cases (list links), `tenants.spec.ts` (405 instead of 403): known, kn-core v0.19.4 |
+| kn-edge | 53 | 53 | |
+| kn-identity | 111 | 111 | |
+| kn-identity-direct-login-off | 1 | 1 | |
+| contract-api | 99 | 92 | `endpoints/apps-me.spec.ts`: 1 failed, 6 skipped (below) |
+| contract-identity | 8 | 8 | |
+| contract-platform | 4 | 4 | |
+| kn-platform | 51 | 50 | `tenant-settings.spec.ts › member cannot write tenant settings` (405 instead of 403): known, kn-core v0.19.4 |
+| kn-ui | 108 | 94 | 14, each a `500` from `POST /api/collections/_define` under parallel workers (DDL deadlocks), the two a11y cases included: known, kn-core v0.19.4 |
+| kn-probes | 59 | 59 | |
+| settings-propagation | 3 | 3 | |
+
+Findings:
+
+- **`api/tests/endpoints/apps-me.spec.ts` (`@contract`, `/api/me`) cannot arrange its member on
+  Kelta Next**: it invites one with `POST /api/admin/users/{id}/invite`, which Kelta Next does
+  not have (`404` "No handler"); the first case fails and the six after it skip (serial). It
+  passes on today's Kelta and had not run on Kelta Next before. Open, for kn-acceptance: the
+  member needs Kelta Next's way (spec p1/11 C19's one-time sign-in link) or a fixture account.
+- **The secret scan flagged five files** (`images.json`, `verdict.json`, three container logs):
+  it searched for `GATE_PG_PASSWORD`, the stack's public dev value `postgres`, which is also the
+  database service's, image's and containers' name. Fixed by kn-acceptance#40.
