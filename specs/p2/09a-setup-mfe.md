@@ -1,6 +1,6 @@
 # P2.09a — Setup MFE: first-party micro-frontend loading, setup UI out of the shell
 
-> **Status:** ⚪ Draft (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
+> **Status:** 🟡 Building (2026-11-02): kn-protocol, kn-edge `v0.1.6` and kn-shell `v0.2.0` done; kn-core's manifest route waits on the platform's kn-sdk-rust `v0.12.1` bump (§9). (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
 > **Repos:** kn-shell (the pnpm workspace, the `setup` bundle, `@kn/shell-api`, `@kn/mfe-vite`, the
 > loader, the import map, the build checks); kn-core (`GET /api/ui/manifest`, the setup hub's key);
 > kn-protocol (the two manifest schemas, the OpenAPI path, the `shell.setup` edge route, the
@@ -730,3 +730,48 @@ kn-core vendors the two `system-modules` files (`scripts/vendor-system-modules.s
 - **kn-dev `acceptance/`.** `acceptance/ui/README.md`'s file and inventory tables, and `acceptance/gate/p1.yaml`'s count
   and exclusions: in the tests' PR.
 - **Inventory.** No row turns green. `core.modules.ui-bundles` keeps its Phase 4 target.
+
+## 9. As built
+
+Implementer session: 2026-11-02 (started by the kn-dev orchestrator session).
+
+| Repo | Change |
+|---|---|
+| kn-protocol | [#27](https://github.com/kelta-io/kn-protocol/pull/27): `ui-manifest.v1`, `ui-bundle-manifest.v1`, `GET /api/ui/manifest`, the `shell.setup` route, `{scriptHashes}` in `edge.response-headers`, `shell.setup-hub` → `core.setup-hub` |
+| kn-edge | [#9](https://github.com/kelta-io/kn-edge/pull/9), `v0.1.6`: `{scriptHashes}` from `Kn-Script-Hashes`, every `Kn-*` response header stripped, the once-per-profile warning |
+| kn-shell | [#11](https://github.com/kelta-io/kn-shell/pull/11): the workspace (`mfe/setup`, `@kn/shell-api`, `@kn/mfe-vite`), the loader, the import map and its include, the checks, nginx and the image; tagged `v0.2.0` |
+| kn-core | the manifest route, the vendored route and setting, the seed's `core.setup-hub`, the C6 test |
+| kn-dev | `acceptance/ui`'s manifest case reads the JSON:API document; staging check V10 |
+
+Where the build differs from the text above, or settles what it left open:
+
+- **`@kn/shell-api` has two more members:** `useLocalStorage()` (the hub's pinned and recent
+  entries) and `useCollections(scope)` (the shell's collection lists, which the resource browser
+  and the wizard read). It also re-exports `mayOpen` and `byOrderThenName`, so a bundle sorts and
+  filters as the shell does.
+- **A record action carries its `messages`.** The router registers them when it loads the
+  action. Pages and the chrome call `useMessages(SETUP_MESSAGES)`. The shell's catalog only adds
+  keys and never overwrites one.
+- **B7's scope.** The rule covers bundle source only. A bundle's tests, its `src/testing.tsx`
+  and its `vite.config.ts` may import the shell's test harness (`src/testing/`), so setup pages
+  are tested in the real router. `src/**` never imports `mfe/**`, tests included.
+- **The manifest's handler.** core-authz serves it (`core_authz::api`, beside `/api/me/*`),
+  because it needs the caller, and core-authz depends on core-api, not the reverse.
+  `core_api::ui_manifest` builds the document with `kn-jsonapi`.
+  - Any query parameter answers `400 INVALID_QUERY` with `source.parameter`.
+  - `403` (`FORBIDDEN`) without `API_ACCESS` is checked in core too, after the edge.
+- **C6 is a core-model test, not a package check.** A package check cannot know a module's
+  keys. `ui_routes::tests::component_refs_are_known_keys` reads a copy of the bundle's keys
+  (`setup-bundle-keys.json`). It also checks each row's `params.actions`.
+- **Vendoring.** kn-core took only this slice's two changes from kn-protocol: the `shell.setup`
+  route, and `{scriptHashes}` in `edge.response-headers`' pattern and seeded CSP. kn-protocol's
+  `main` also holds later slices' changes (`{imageOrigins}`, the PAT policy, audit settings),
+  which those slices vendor themselves.
+- **An empty `{scriptHashes}`** drops the space before it, so a response without the header gets
+  `script-src 'self';`.
+- **`pnpm dev`** builds the bundle once before Vite starts. There is no watch mode: rerun it
+  after a bundle change.
+- **The bundle's version is kn-shell's.** The image check runs `nginx -t`, and it fails the
+  build without `index.html` or the bundle manifest.
+- **`forSlice('p2/09a')` stays on `setup-mfe.spec.ts`.** It tags the cases and keeps them out of
+  the Phase 1 gate. They run with `KN_SLICES=p2/09a` and in Phase 2's gate.
