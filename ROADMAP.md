@@ -85,11 +85,13 @@ from this.
 
 1. **Standards, not Java compatibility** (Craig, 2026-11-02: "drop java compat completely",
    "make sure we are still following JSON:API 100%"; spec ops/acceptance-in-kn-dev). Every HTTP
-   API under `/api/**` and `/{slug}/api/**` follows JSON:API 1.1 exactly: media type
+   API under `/api/**` and `/{slug}/api/**`, and kn-identity's JSON:API routes on the issuer base
+   (`claim-links`, `auth/password/change`), follows JSON:API 1.1 exactly: media type
    `application/vnd.api+json`, document structure, resource objects, relationships, `include`,
    sparse fieldsets, sorting, pagination links, error objects. A shape another standard mandates
    follows that standard instead: OIDC/OAuth 2.0 endpoints, JWKS, health probes, the realtime
-   socket (AsyncAPI). Kelta Next's contract is kn-protocol's OpenAPI/AsyncAPI/JSON Schema
+   socket (AsyncAPI); static UI files (the shell's HTML, scripts, styles and
+   `config.json`) are files, not an API. Kelta Next's contract is kn-protocol's OpenAPI/AsyncAPI/JSON Schema
    (Guiding rule 4); no path, shape, status code or name is kept because today's Kelta has it.
    Each tenant's client apps, pollers and webhook senders are ported to Kelta Next's API during
    that tenant's Phase 7 move. Data migration stays (`kn-migrate-from-kelta`: metadata, records,

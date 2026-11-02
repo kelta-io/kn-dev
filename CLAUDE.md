@@ -55,11 +55,13 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    *could two tenants want this different, or an operator want it changed without a deploy?*
    If yes, it is metadata, a catalog entry or a setting with a seeded default.
 2. **Standards, not Java compatibility** (ROADMAP → Guiding rule 1; Craig, 2026-11-02). Every
-   HTTP API under `/api/**` and `/{slug}/api/**` follows JSON:API 1.1 exactly: media type
+   HTTP API under `/api/**` and `/{slug}/api/**`, and kn-identity's JSON:API routes on the issuer base
+   (`claim-links`, `auth/password/change`), follows JSON:API 1.1 exactly: media type
    `application/vnd.api+json`, document structure, resource objects, relationships, `include`,
    sparse fieldsets, sorting, pagination links, error objects. A shape another standard mandates
    follows that standard instead: OIDC/OAuth 2.0 endpoints, JWKS, health probes, the realtime
-   socket (AsyncAPI). Kelta Next's contract is kn-protocol's OpenAPI/AsyncAPI/JSON Schema
+   socket (AsyncAPI); static UI files (the shell's HTML, scripts, styles and
+   `config.json`) are files, not an API. Kelta Next's contract is kn-protocol's OpenAPI/AsyncAPI/JSON Schema
    (rule 9); nothing is kept because today's Kelta has it. Each tenant's client apps, pollers
    and webhook senders are ported during that tenant's Phase 7 move; data migration
    (`kn-migrate-from-kelta`: metadata, records, users, password hashes, PATs) imports data and
