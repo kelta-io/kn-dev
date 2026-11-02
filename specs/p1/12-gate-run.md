@@ -739,3 +739,143 @@ Differences from the spec, and what later steps need to know:
    no REST endpoint for a package's Actions access. Every package stays private. Each package
    (`kn-core`, `kn-identity`, `kn-edge`, `kn-shell`) needs kn-dev added with the Read role
    under Manage Actions access. `kn` is kn-dev's own package.
+
+### kn-acceptance: the gate list, fixtures and verdict (build 2026-11-01)
+
+The kn-acceptance half of the slice ("Work by repo" step 6, P4, P5, P6), by an implementer
+subagent of the kn-dev orchestrator session. The kn-dev half (`gate.yml`, `scripts/gate.sh`, the
+split stack, `distribution.yaml`, the parity report) is not built yet.
+
+| PR | What |
+|---|---|
+| kelta-io/kn-acceptance#28 | P6: `settings-propagation.sh` without its split mode (X1); the probes' "not yet run" headers point at the gate |
+| kelta-io/kn-acceptance#29 | P5: `## Inventory rows` tables in `kn/api`, `kn/edge`, `kn/identity`; `kn/platform` and `kn/ui` complete |
+| kelta-io/kn-dev#89 | P5: the inventory regenerated from them (`extract_acceptance.py --sync-features`) |
+| kelta-io/kn-acceptance#30 | P4: `identity/` and `platform/` run their Phase 1 `@contract` cases on Kelta Next (`E2E_STACK=kelta-next`) and join `CONTRACT_SUITES` |
+| kelta-io/kn-acceptance#31 | step 6: `kn/gate/` list (`p1.yaml`), schemas, `verdict.mjs`, `loopback.mjs`, the runner image |
+| kelta-io/kn-acceptance#36 | step 6: `kn/gate/fixtures.sh`, `env.sh`, `scan-secrets.sh`; `kn/edge`'s revoked-token case joins the gate |
+
+**P4.** No `@contract` case lost its tag. The `contract` check passed on today's Kelta on the PR
+run and on main after the merge (`5982bc1`), and a `gh run rerun` of the PR run (run
+41365321993, attempt 5) passed too.
+
+#### The gate cases, counted
+
+Counted at kn-acceptance `4cb9ee1` (after #32–#35) with `KN_PHASE=1`, `KN_SLICES` unset and
+every fixture set (`playwright test --list` per suite; the probes' `PASS` lines from their
+`CASES`). `p1.yaml` records the listed counts, and `verdict.mjs resolve` refuses a run whose
+listing differs. #36 made `kn/edge`'s revoked case a gate case; no listed count changed.
+
+| Suite | Listed | Gate cases, all-in-one | Gate cases, split |
+|---|---:|---:|---:|
+| `kn-api` | 158 | 158 | 158 |
+| `kn-edge` | 53 | 53 | 53 |
+| `kn-identity` | 112 | 112 | 112 |
+| `contract-api` | 109 | 99 | 99 |
+| `contract-identity` | 14 | 8 | 8 |
+| `contract-platform` | 5 | 4 | 4 |
+| `kn-platform` | 63 | 51 | 51 |
+| `kn-ui` (2 setup tests included) | 110 | 108 | 109 |
+| `kn-probes` (`PASS` lines: package-rows 12, provisioning 7, reconcile 5, user-tables 10, identity-bootstrap 13, identity-startup 11, identity-sessions 1) | 59 | 59 | 59 |
+| `settings-propagation` | 3 | 3 | — |
+| `edge-lifecycle` (lifecycle group) | 3 | — | 3 |
+| In all | | **655** | **656** |
+
+`contract-api` is 68 records + 7 edge + 7 `/api/me` + 17 OIDC; `contract-identity` is the 7
+sign-in cases plus the suite's tenant setup test.
+
+**Proposed exclusions (Q1).** Counting found 12 more cases (6 entries) that skip at Phase 1 by
+design or cannot run yet. Each entry is in `p1.yaml` with `status: proposed`, and the gate
+cannot pass while a run's list holds one (`merge` says so). Craig accepts each (the entry loses
+`status: proposed`) or the case is fixed:
+
+| Case | Why |
+|---|---|
+| `kn/platform/tests/tier-precedence.spec.ts › *` (7) | governor limits and tiers are Phase 2: every case skips below `KN_PHASE=2` (spec p1/04) |
+| `kn/platform/tests/streams.spec.ts › the other kept streams keep their names, subjects and retention` | no stream besides `KELTA_RECORDS` and `KN_CONFIG` is kept by Phase 1 (spec p1/05 R14) |
+| `kn/platform/tests/settings-api.spec.ts › settings API › map settings are client settings` | `ui.map.*` is seeded from Phase 2 (spec p1/04 C18, R12) |
+| `› member edits own user value` | profile and user setting values are not in Phase 1 (spec p1/04 Q29) |
+| `› portal user cannot read admin settings` | needs a portal user's token; portal sign-in is Phase 5 |
+| `kn/platform/tests/lost-event.spec.ts › the search index sees every committed create` | search is Phase 2 (spec p1/05 Q18) |
+
+#### `verdict.mjs`
+
+`node kn/gate/verdict.mjs <command>` with `--list <file>` (default `p1.yaml`) and `--root <kn-acceptance checkout>`:
+
+| Command | Reads | Writes |
+|---|---|---|
+| `validate` | the list | — (prints the counts) |
+| `plan --topology <t>` | the list | the topology's steps as JSON on stdout: `id`, `kind`, `dir`, merged `env`; Playwright `args` (`--retries=0`, `--grep=…`), `cases`, `timeout`; probes `scripts` with `pass` and `timeout` |
+| `resolve --run-dir <d>` | `meta.json`, each `<suite>/list.json` | `cases.json` (every listed case, gate or excluded, and the problems found at list time) |
+| `verdict --run-dir <d>` | `meta.json`, `images.json`, `cases.json`, `<suite>/results.json`, `<suite>/<script>.out` and `.rc` | `verdict.json` (`gate-result.schema.json#/$defs/run`), `summary.md` |
+| `merge --out <gate.json> <file>…` | run verdicts and earlier `gate.json` files | `gate.json` |
+
+Exit codes: `0` valid or passed, `1` not passed, `2` an unusable input or bad usage, `3` an
+internal error. Case ids are `<dir>/<file> › <title path>` (` [<project>]` only on a collision);
+probe ids `<dir>/<script> › <case>`. An exclusion pattern matches the whole id; `*` is the only
+wildcard.
+
+#### Fixtures
+
+`fixtures.sh` makes the fixtures of §Fixtures in one step, and `env.sh <suite id> [<script>] --
+<command>` maps them to each suite's variables and mints the suite's access tokens when the step
+starts. Beyond §Fixtures' table, built because the suites need it:
+
+- **A token client.** The CLI client's access tokens last 15 minutes and a suite runs up to 55, so
+  the fixtures add `kn-gate-tokens` (the CLI client with 2 h tokens) to `identity.clients`, and
+  `env.sh` mints every suite token with it.
+- **Expired tokens.** Two, not one: `api/` reads the suite admin's (the platform admin's) and
+  `kn/edge` tenant A's. `env.sh` holds `contract-api` and `kn-edge` until both are two minutes
+  past their `exp`, so gate.sh needs no 180 s rule.
+- **More accounts.** Tenant A's admin gets the username `gate-a-admin` (`kn/identity`'s sign-in by
+  username), a second tenant A admin (`kn/platform`'s `SECOND_TOKEN`), and the forced-change
+  accounts (`identity-sessions.sh`); a confidential client `kn-gate-confidential`
+  (`identity-bootstrap.sh`'s client-secret cases); the edge CORS origin
+  `https://cors.example.test` (`kn/edge`). `kn/edge`'s revoked case gets `REVOCABLE_TOKEN` from
+  a sign-in of its own, since it ends that grant.
+- **The secret scan (R24).** The secrets live only in the runner container, so the scan is
+  kn-acceptance's `scan-secrets.sh <path>…`: the fixtures file's passwords and tokens and every
+  token `env.sh` minted, searched as fixed strings; it names a file, never a secret.
+
+#### Left for kn-dev (`gate.yml`, `scripts/gate.sh`)
+
+- Build the runner image from the pinned kn-acceptance commit (`docker build -f
+  kn/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<gate.playwright> .`).
+- Start one runner container per run on the stack's network with the Docker socket, `--add-host
+  app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1`, a tmpfs for the fixtures
+  file, the kn-dev checkout at the path the compose command names, and every `*_IMAGE` variable
+  of `distribution.py env` (Compose interpolates every file of the command, so `compose run` and
+  `compose cp` in the probes and fixtures need them). Start `node kn/gate/loopback.mjs --target
+  <kn|kn-edge>:8080` in it and wait for its `loopback: listening` line.
+- Write `meta.json` and, after the digest check, `images.json`; run `fixtures.sh` (inputs
+  `KN_GATE_TOPOLOGY`, `KN_GATE_COMPOSE`, `KN_GATE_SECRETS`, `KN_GATE_STACK_ORIGIN`,
+  `KN_GATE_PG_PASSWORD`).
+- Per step of `verdict.mjs plan`: export the step's `env`, then through `env.sh`: `playwright
+  test --list --reporter=json <args>` to `<suite>/list.json`; after every listing `verdict.mjs
+  resolve`; then each suite with `--reporter=json` (`PLAYWRIGHT_JSON_OUTPUT_NAME=<suite>/results.json`)
+  and its `args`, and each probe script's stdout and exit code to `<suite>/<script>.out` and
+  `.rc`, each under its `timeout`. Every suite runs even after a failure.
+- `verdict.mjs verdict`, then `scan-secrets.sh` over everything the run wrote, then upload; the
+  `report` job runs `verdict.mjs merge`.
+- The split stack files (`compose.split*.yaml`, `compose.gate.yaml`, `compose/infra.yaml`) do not
+  exist yet; `env.sh` assumes their service names (`kn-core`, `kn-identity`, `kn-edge`,
+  `kn-core-migrate`, `kn-bootstrap`, `nats`) and `http://kn-identity:8080/actuator/info`.
+
+#### Corrections to this spec
+
+- **Counts** (§The gate cases): `kn/edge` lists 53, not 50; `kn/platform` Playwright lists 63, of
+  which 12 are the proposed exclusions above (51 gate cases); `kn/ui` lists 110 with its 2 setup
+  tests; the probes print 59 `PASS` lines. Per run 655 (all-in-one) and 656 (split), not about
+  667.
+- **Not gate cases**: 12 more cases in 6 entries, all proposed (above).
+- **Timeouts**: the gate list's `timeouts:` are seconds (as §The gate list says); §Steps and
+  timeouts gives minutes. `p1.yaml` holds seconds.
+- **The runner image** also needs `htpasswd` (apache2-utils, installed) and `script`
+  (util-linux, in the base image) for `identity-bootstrap.sh`. The Playwright noble image's
+  `psql` is 16, not 15; the probes need 15 or later.
+- **Fixtures**: the token client and the second expired token (above). The fixtures run Compose
+  inside the runner container (`compose cp` for the claim link, `compose run` for bootstrap and
+  migrate), so the container needs the compose files and the image variables.
+- **`contract` scheduling**: kn-acceptance's `contract` workflow (`concurrency: kn-ref`) keeps one
+  pending run, and any newer request (a push to main included) cancels it. Q2's "one PR run plus
+  one `gh run rerun`" needs a quiet moment: other pushes cancelled the rerun several times.
