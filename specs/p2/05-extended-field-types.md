@@ -3,9 +3,9 @@
 > **Status:** Spec ✍️ — ready to build. Extracted 2026-11-02; not reviewed yet. §5's product
 > question Q1 is decided (Craig, 2026-11-02): `VECTOR` waits for semantic search.
 > **Repos:** kn-core; kn-sdk-rust `kn-db` (two DDL operations and the `numeric` column, D6); kn-protocol;
-> kn-sdk-web `@kn/blocks`; kn-edge (the `shell` header profile's default `img-src`, D11; a security
-> path) · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
-> **Implementer session:** —
+> kn-sdk-web `@kn/blocks`; kn-edge (the setting `edge.image-origins` and the `shell` profile's `{imageOrigins}` placeholder, D11;
+> a security path) · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
+> **Implementer session:** kn-dev session, 2026-11-02 (building; the map provider made data first, D11)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths are relative to that checkout. Abbreviations, as spec p1/07:
@@ -34,8 +34,8 @@ attribute of the collection, `uniqueConstraints`, reconciled by DDL; today's thr
 not ported. `@kn/blocks` gets a control and a display for each new type, and the `ui.map.*` client
 settings are seeded (spec 04 C18) for the geolocation display.
 
-It moves: `@contract` (the record cases of §6; **compat dropped (Craig 2026-11-02): revisit before build**), the Kelta Next suites `acceptance/api/` (field types,
-unique constraints), the lifted Phase 1 case `acceptance/platform/tests/settings-api.spec.ts › map
+It moves: the Kelta Next suites `acceptance/api/` (field types, unique constraints, and the record
+cases of `field-type-records.spec.ts`, kn-acceptance's former `@contract` cases), the lifted Phase 1 case `acceptance/platform/tests/settings-api.spec.ts › map
 settings are client settings`, and kn-sdk-web's unit suites.
 
 Production usage (read-only aggregates on 2026-11-02; active fields of tenant collections):
@@ -109,7 +109,9 @@ column sizes (`ST/CollectionTableDdl.java:438-448`). The Phase 1 entries gain `s
 
 ### Value contract (record API, the external contract)
 
-**compat dropped (Craig 2026-11-02): revisit before build**: this table keeps today's wire shapes and codes as external contract.
+Java compatibility is dropped (Craig, 2026-11-02): this table is Kelta Next's own record contract,
+kept close to today's shapes because they are sound; its error codes are spec p1/08's, and their
+envelope is spec p2/40's.
 
 How each new type's value is written, read and refused on `/api/<collection>` (spec 08). Pointers
 are `/data/attributes/<field>`; "type" means `400` `type`, title `Validation Error`, detail
@@ -281,10 +283,30 @@ The kernel `collections` gains one attribute:
   pickers are setup code: from slice 09a they live in the `setup` bundle (kn-shell
   `mfe/setup/`) with the wizard and the field dialog. The controls and renderers above stay in
   `@kn/blocks`, shared with end users.
-- **Map settings** (spec 04 C18, Q9): the core package defines `ui.map.style` (string, default
-  `mapbox/dark-v11`) and `ui.map.access-token` (string, no default), both category `ui.map`,
-  scopes `platform` and `tenant`, exposure `client`. The geolocation display reads them from
-  `/api/me/settings`; with no token it shows coordinates only.
+- **Map settings** (spec 04 C18, Q9; rule 1: the provider is data, D11): the core package
+  defines, all category `ui.map`, scopes `platform` and `tenant`, exposure `client`, **no
+  defaults** (no provider until an operator picks one):
+
+  | Key | Schema | Meaning |
+  |---|---|---|
+  | `ui.map.image-url` | string, `maxLength` 2048, an `https://` URL template | The static map image. Placeholders `{lat}`, `{lng}`, `{zoom}`, `{width}`, `{height}`, `{style}`, `{token}`, each filled URL-encoded; any other `{…}` is refused (`x-kn-check` `map-image-url`). |
+  | `ui.map.style` | string, `maxLength` 200 | The provider's style id, for `{style}`. |
+  | `ui.map.access-token` | string, `maxLength` 2048 | The provider's browser token, for `{token}` (a public token, spec 04 Q9; never a secret key). |
+  | `ui.map.zoom` | integer 0–22 | For `{zoom}`; absent → 14. |
+
+  The geolocation display reads them from `/api/me/settings` and shows the image only when
+  `ui.map.image-url` has a value and every placeholder it names has one (`{zoom}` aside); else
+  coordinates only, and also when the image fails to load (the CSP refused its origin). The
+  shell sizes it 600×300. A value is a provider's static-image URL with the placeholders in its
+  path and query (`https://<provider>/…/{style}/…/{lng},{lat},{zoom}/{width}x{height}?token={token}`).
+- **Image origins** (kn-edge, D11): the edge setting `edge.image-origins` (array of origins,
+  `scheme://host[:port]`, `https` only, `uniqueItems`, at most 50, default `[]`, scope
+  `platform`, exposure `platform`) lists the origins the shell may load images from. kn-edge
+  fills the third response-header placeholder `{imageOrigins}` with them, space-separated
+  (empty for `[]`), per settings snapshot like `{issuerOrigin}`. The seeded `shell` profile's CSP
+  becomes `img-src 'self' data: {imageOrigins}`. An operator who sets `ui.map.image-url` adds its
+  origin here; a tenant value on an unlisted origin is refused by the browser, and the display
+  falls back to coordinates.
 
 ## 2. Behavior to keep
 
@@ -328,7 +350,7 @@ The kernel `collections` gains one attribute:
 | C13 | **Index names and keys:** `uc_<t>_<h>` on `(tenant_id, …)`, created in the definition's transaction. Today `uniq_<t>_<c1>_<c2>` without `tenant_id`, outside any definition. | no | Spec 02 and spec 07's naming; the converter (Phase 7) maps today's indexes to items. |
 | C14 | **`search` on every entry** (D13). Today search reads only the per-field `searchable` flag (`W/service/CollectionLifecycleManager.java:1259-1275`), which stays. | no | Data for slice 32. |
 | C15 | **Displays:** the currency display shows the record's code in the locale's currency format when it has one (today the code is never shown); the rich-text display keeps today's plain text; the geolocation display shows a static map when a map token is set (spec 04 C18: today the map component `WEB/detail/AddressMap.tsx` is used by no page and the `map.*` values are never read). | yes (UI) | The code is part of the amount; spec 04 C18. |
-| C16 | **`ui.map.style` and `ui.map.access-token`** are seeded client settings (spec 04 C18, R12, Q9). | yes (settings API) | Lifted by the Phase 2 gate. |
+| C16 | **`ui.map.image-url`, `ui.map.style`, `ui.map.access-token` and `ui.map.zoom`** are seeded client settings without defaults (spec 04 C18, R12, Q9); the CSP's image origins are the edge setting `edge.image-origins` (D11). | yes (settings API) | Lifted by the Phase 2 gate; the provider is data (rule 1). |
 
 ## 4. Not ported
 
@@ -361,8 +383,7 @@ The kernel `collections` gains one attribute:
 ### Design calls (recommended; the slice is built with them)
 
 - **D1. Type rules, not defaults** (C1). An entry's rules hold for every value of the type; a field
-  adds rules. The failure keeps today's code `type` and detail, so clients see no difference from
-  today's hard-coded checks (**compat dropped (Craig 2026-11-02): revisit before build**). `ValidationRules::over` goes; `Field::rules` holds the field's rules and
+  adds rules. The failure answers spec p1/08's code `type`: the value is not of the type. `ValidationRules::over` goes; `Field::rules` holds the field's rules and
   `Field::type_rules` the entry's (and the companion's).
 - **D2. Companions are entry data** (C8). One generic mechanism replaces today's two `if`s and lets
   a tenant type store a unit or a code beside its value. A companion is a full attribute (C3, C5):
@@ -371,12 +392,12 @@ The kernel `collections` gains one attribute:
   wire shape is an object, which one `jsonb` value is; two columns would need code to fold them into
   the object. 0 production fields, so the conversion is free. A spatial index waits for a tenant who
   queries by distance.
-- **D4. `EXTERNAL_ID`'s uniqueness is the entry's `unique` index only.** Its duplicate keeps today's
-  `409` (R6; the record API's codes are contract; **compat dropped (Craig 2026-11-02): revisit before build**). A field of the type may also set
+- **D4. `EXTERNAL_ID`'s uniqueness is the entry's `unique` index only.** Its duplicate answers spec p1/08
+  R26's `409` (R6), the code every database-held key answers. A field of the type may also set
   `uniqueConstraint`, which adds the validator's `400` `unique` pre-check as for any field.
 - **D5. One-field items are allowed in `uniqueConstraints`** (R14). Mapping today's 22 one-column
-  constraints to the field's `uniqueConstraint` would turn their `409` into the validator's `400`
-  (spec 03 R15): a contract change for no gain (**compat dropped (Craig 2026-11-02): revisit before build**). The two remain distinct: `uniqueConstraint` is the
+  constraints to the field's `uniqueConstraint` is refusing an arbitrary length: an item is the general
+  database-held key, of any length. The two remain distinct: `uniqueConstraint` is the
   field's checked rule, an item is a key the database holds.
 - **D6. `uc_<t>_<h>` names.** A hash of the column list, because joined column names collide
   (`(a_b, c)` and `(a, b_c)`) and long lists overflow 63 bytes; reconcile and the 409 mapping
@@ -400,12 +421,16 @@ The kernel `collections` gains one attribute:
   strips the markup (R17), so no sanitizer is needed: the display extracts text with an inert parser
   under the shell's Trusted Types policy (spec p1/11), and the editor's HTML import goes through the
   same policy. A later surface that renders HTML (email templates, Phase 3) sanitizes there.
-- **D11. The map is a static image.** The geolocation display on a record's detail shows
-  `https://api.mapbox.com/styles/v1/<ui.map.style>/static/pin-s(<lng>,<lat>)/<lng>,<lat>,14/600x300@2x?access_token=<token>`
-  when the token is set. A Mapbox public token is meant for browsers (spec 04 Q9). The only
-  security change is the default of kn-edge's `shell` header profile: `img-src 'self' data:
-  https://api.mapbox.com` (a setting default an operator can narrow); no `script-src`,
-  `worker-src` or `connect-src` change, which the interactive map would need.
+- **D11. The map is a static image from a provider that is data.** The geolocation display on a
+  record's detail fills the URL template `ui.map.image-url` (UI contract → Map settings); no
+  provider, host or style is in code or seeded (rule 0 and 1: an operator picks the provider, a
+  tenant may pick its style and token). The CSP's image origins are the edge setting
+  `edge.image-origins`, filled into the `shell` profile as `{imageOrigins}`: one generic list,
+  not map-specific, so a later image source (avatars, logos) adds an origin, never a code
+  change. Its default `[]` keeps today's `img-src 'self' data:`. Deriving the origin from
+  `ui.map.image-url` was rejected: that value has a tenant scope, and a tenant must never widen
+  the platform's CSP. No `script-src`, `worker-src` or `connect-src` change, which the interactive
+  map would need.
 - **D12. Renderer keys are today's control keys** where one exists (`currency`, `percent`, `phone`,
   `email`, `url`, `rich_text`, `geolocation`); `EXTERNAL_ID` uses `text` and `ARRAY` `json`.
   `formatter` stays absent on core entries: `FieldValue` displays by `formatter ?? renderer`, so a
@@ -427,21 +452,21 @@ The kernel `collections` gains one attribute:
 
 ## 6. Test map
 
-`@contract` cases run on today's Kelta first and on Kelta Next from Phase 2 (**compat dropped (Craig 2026-11-02): revisit before build**); Kelta Next skips them
-below `KN_PHASE` 2 unless `KN_SLICES` lists `p2-05`. (2026-11-02) All 11 pass on today's Kelta,
-twice, on a reference stack at kelta `main-73425a2` (`make api-dev`); the kn-acceptance PR's
-`contract` check runs them on a fresh stack. Kelta Next suite cases skip until then the same way (`acceptance/api/support/field-types.ts`).
+Every case is a Kelta Next case in kn-dev `acceptance/` (no `@contract`: Java compatibility is
+dropped, Craig 2026-11-02). Each takes `forSlice('p2/05')` (`acceptance/api/support/slices.ts`)
+and skips until the stack has built the slice. The record cases were kn-acceptance's
+`extended-field-types.spec.ts` and are now `field-type-records.spec.ts`.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R2 | `extended-field-types.spec.ts › CURRENCY stores 2 decimals and serves its currency code beside the amount` | kn-acceptance `api/` `@contract` |
-| R3 | `extended-field-types.spec.ts › PERCENT stores 4 decimals` | kn-acceptance `api/` `@contract` |
-| R4, R5, R6 | `extended-field-types.spec.ts › PHONE, EMAIL, URL, RICH_TEXT and EXTERNAL_ID round-trip as strings` | kn-acceptance `api/` `@contract` |
-| R4 | `extended-field-types.spec.ts › empty PHONE, EMAIL and URL values are accepted`, `› an invalid PHONE, EMAIL or URL answers one 400 type entry per field` | kn-acceptance `api/` `@contract` |
-| R7 | `extended-field-types.spec.ts › ARRAY keeps any array and refuses an object` | kn-acceptance `api/` `@contract` |
-| R8 | `extended-field-types.spec.ts › GEOLOCATION round-trips its latitude and longitude`, `› a string for GEOLOCATION answers 400 type` | kn-acceptance `api/` `@contract` |
-| R6 | `extended-field-types.spec.ts › a duplicate EXTERNAL_ID answers 409 UNIQUE_VIOLATION at the field` | kn-acceptance `api/` `@contract` |
-| R10, R11 | `extended-field-types.spec.ts › a record repeating a composite unique key answers 409 with one entry per field`, `› nulls never conflict under a composite unique key` (fixture: today's endpoint on the reference, `uniqueConstraints` on Kelta Next) | kn-acceptance `api/` `@contract` |
+| R1, R2 | `field-type-records.spec.ts › CURRENCY stores 2 decimals and serves its currency code beside the amount` | `acceptance/api/` |
+| R3 | `field-type-records.spec.ts › PERCENT stores 4 decimals` | `acceptance/api/` |
+| R4, R5, R6 | `field-type-records.spec.ts › PHONE, EMAIL, URL, RICH_TEXT and EXTERNAL_ID round-trip as strings` | `acceptance/api/` |
+| R4 | `field-type-records.spec.ts › empty PHONE, EMAIL and URL values are accepted`, `› an invalid PHONE, EMAIL or URL answers one 400 type entry per field` | `acceptance/api/` |
+| R7 | `field-type-records.spec.ts › ARRAY keeps any array and refuses an object` | `acceptance/api/` |
+| R8 | `field-type-records.spec.ts › GEOLOCATION round-trips its latitude and longitude`, `› a string for GEOLOCATION answers 400 type` | `acceptance/api/` |
+| R6 | `field-type-records.spec.ts › a duplicate EXTERNAL_ID answers 409 UNIQUE_VIOLATION at the field` | `acceptance/api/` |
+| R10, R11 | `field-type-records.spec.ts › a record repeating a composite unique key answers 409 with one entry per field`, `› nulls never conflict under a composite unique key` | `acceptance/api/` |
 | §1 entries, Q1 | `field-types.spec.ts › the catalog serves the new entries with their storage, companions and type rules` (and no `ENCRYPTED` or `VECTOR`); `core_catalogs::field_types::tests::phase_2_entries_build_a_catalog` | `acceptance/api/`; kn-core unit |
 | R9 | `field-types.spec.ts › the lowercase names create fields of the new keys` | `acceptance/api/` |
 | R9 | `fields.spec.ts › a Phase 2 type is refused` (spec 07 R11): once p2/05 is built it refuses only `ENCRYPTED`, `encrypted` and an unknown key | `acceptance/api/` (Phase 1 case, narrowed) |
@@ -466,7 +491,7 @@ twice, on a reference stack at kelta `main-73425a2` (`make api-dev`); the kn-acc
 | C14, D13 | `core_catalogs::field_types::tests::every_entry_has_search` | kn-core unit |
 | C16 | `settings-api.spec.ts › map settings are client settings` (Phase 1 case, lifted at `KN_PHASE` 2) | `acceptance/platform/` |
 | D9 | `core_catalogs::storage::tests::decimals_round_half_away_from_zero_and_refuse_overflow` (`proptest` against PostgreSQL's `numeric` cast) | kn-core integration |
-| D11 | `kn_edge_core::headers::tests::shell_profile_allows_the_map_images` | kn-edge unit |
+| D11 | `kn_edge_core::headers::tests::image_origins_placeholder_is_filled_from_the_setting`, `kn_edge_core::settings::tests::seeded_shell_profile_takes_the_image_origins`; `FieldValue.test.tsx › geolocation fills the map template and falls back on error` | kn-edge unit; kn-sdk-web unit |
 | D16 | `core_catalogs::field_types::tests::schema_rules_use_the_settings_subset` | kn-core unit |
 
 ## 7. Contracts touched
@@ -482,9 +507,11 @@ kn-protocol (its own PR before kn-core: kelta-io/kn-protocol#23, merged):
 - `errors.yaml`: new code `IN_USE` (409); `type` also covers type rules and companions; `unique`
   also on `/data/attributes/uniqueConstraints/<i>`; `UNIQUE_VIOLATION` without `meta.fields` for a
   one-field key; meta key `fields` for `IN_USE`.
-- `packages/system-modules/kn-edge/platform/setting-definitions.json`: the `shell` profile's
-  default `img-src` adds `https://api.mapbox.com` (D11). Not in #23: it lands with the map, in its
-  own PR (a security change), so the policy never widens before the feature needs it.
+- `packages/system-modules/kn-edge/platform/setting-definitions.json`: the setting
+  `edge.image-origins` (default `[]`), `{imageOrigins}` in `edge.response-headers`' pattern and
+  description, and the seeded `shell` CSP `img-src 'self' data: {imageOrigins}` (D11). Not in
+  #23: it lands with the map, in its own PR (a security change). With the default `[]` the policy
+  is unchanged until an operator lists an origin.
 
 No change to the record API's shapes beyond the new attributes the catalog defines. No event
 schema changes: record events carry attributes generically.
@@ -500,5 +527,5 @@ schema changes: record events carry attributes generically.
   `core.metadata.unique-constraints` turned green when §6's cases pass; spec 04's C18 row points
   here.
 - kn-dev `acceptance/` (with the tests): `acceptance/api/README.md` (the two suites, `KN_SLICES=p2-05`),
-  `api/README.md` (the `@contract` table); `acceptance/api/tests/fields.spec.ts › a Phase 2 type is refused`
+  `acceptance/api/tests/fields.spec.ts › a Phase 2 type is refused`
   narrowed once p2/05 is built.
