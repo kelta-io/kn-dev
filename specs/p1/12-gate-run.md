@@ -1243,3 +1243,21 @@ PR as this record: `pair` gives both its runs one `KN_GATE_LOCAL_RUN_ID` (`gate_
 on both topologies (the Actions API with `KN_GATE_GH_TOKEN`), then `up` failed on both: the
 published `ghcr.io/kelta-io/kn-shell` v0.1.1 image exits with "/etc/kn-shell/version is missing"
 (the local build of the same tag works). Another builder fixes kn-shell (v0.1.2) and re-pins it.
+
+**kn-shell 0.1.2** (the cause of CI attempt 3's `up` failure): v0.1.1's `Dockerfile` wrote the
+version file with `COPY --chmod=0444 --from=build /src/version /etc/kn-shell/version`, which
+creates `/etc/kn-shell`. BuildKit v0.21.0, the builder in the runners' node Docker 28.1.1 (the
+Image job builds with `DOCKER_BUILDKIT=1 docker build` on the node's daemon), gives that new
+directory the file's mode, `dr--r--r--`: the runtime user (uid 101) cannot enter it, so the
+entrypoint's `[ -r /etc/kn-shell/version ]` fails with "missing". BuildKit v0.15.2 (Docker 27.2,
+where the local images were built) creates it `0755`. Reproduced with the same
+`docker/dockerfile:1` frontend on a `moby/buildkit:v0.21.0` builder, with a two-line Dockerfile
+and with v0.1.1's own (`/etc/kn-shell` at `0444`, the same exit). kelta-io/kn-shell#7 (v0.1.2):
+the build stage lays out `/out/etc/kn-shell` (`0755`) and `version` (`0444`), copied to `/etc/`
+with no `--chmod`; a last build step, run as the image's user and never as root, fails the build
+when a path the image adds cannot be read or a directory entered, or the entrypoint refuses the
+version file. With the old COPY on v0.21.0 that step fails ("uid 101 cannot read
+/etc/kn-shell"); the CI Image job now runs it on the runners' daemon for every PR and tag.
+`ghcr.io/kelta-io/kn-shell:0.1.2` is `sha256:1e9f738a…`. This PR moves the dev stack's
+`KN_DEV_SHELL_REF` default to `v0.1.2` and re-pins `distribution.yaml` with only kn-shell changed
+(`pin --set kn=7ed8eb7… --set kn-acceptance=80171bb…`); its merge starts CI attempt 4.
