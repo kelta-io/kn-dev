@@ -109,7 +109,7 @@ Test kinds linked from `tests`:
 |---|---:|---:|---:|---:|---|
 | 0 | 9 | 7 | 2 | 0 | kn-dev 9 |
 | 1 | 42 | 23 | 19 | 0 | kn-core 23, kn-identity 7, kn-shell 6, kn-edge 5, kn-sdk-web 1 |
-| 2 | 52 | 23 | 29 | 0 | kn-core 43, kn-edge 3, kn-notify 3, kn-shell 2, kn-sdk-web 1 |
+| 2 | 52 | 23 | 29 | 0 | kn-core 44, kn-notify 3, kn-edge 2, kn-shell 2, kn-sdk-web 1 |
 | 3 | 18 | 12 | 6 | 0 | kn-core 17, kn-notify 1 |
 | 4 | 11 | 3 | 8 | 0 | kn-core 7, kn-billing 3, kn-sdk-web 1 |
 | 5 | 47 | 37 | 10 | 0 | kn-identity 15, kn-cli 9, kn-mcp 9, kn-observability 8, kn-core 3, kn-notify 3 |

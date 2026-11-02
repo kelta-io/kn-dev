@@ -85,6 +85,7 @@ Verify):
 | V5 the shell loads | `GET /<slug>/` answers the shell's HTML |
 | V6 a JSON:API list with a token | a second tenant, bootstrapped for the check (its admin is not the platform admin): code flow with the CLI client, the forced password change, then a list call |
 | V7 not reachable from outside the LAN | a request from a non-LAN address gets `403` from the ingress |
+| V8 a record change reaches a subscribed socket through the ingress (spec p2/02) | with V6's token: open `wss://<app origin>/ws/realtime?token=…`, subscribe a collection, create a record, receive `record.changed`; the socket stays open for 90 s (pings cross the ingress) |
 
 ## 7. Contracts touched
 

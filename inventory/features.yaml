@@ -3638,7 +3638,7 @@
   decision: port
   decisionSource: reviewed
   why: ""
-  target: { repo: kn-edge, phase: 2 }
+  target: { repo: kn-core, phase: 2 }
   contract: true
   status: complete
   owns:
@@ -3656,7 +3656,9 @@
   notes: |
     planned: slice p2/02
     Invalidation-only: pushed data is never cached by the client. No per-subscriber FLS server-side.
-    planned: platform/ @contract — a record write reaches a subscribed WebSocket as a record-change event
+    Spec p2/02: kn-core serves the socket behind kn-edge (the first `ws` route, tenant from the verified token); events carry no data and are checked per subscriber against its read access to the record; limits are `realtime.*` settings; no replay, the client resyncs after a gap.
+    planned: platform/ @contract — subscribe, update and delete, only subscribed collections, unsubscribe, tenant isolation (kn-acceptance#43, green on today's Kelta); Kelta Next cases in kn/edge, kn/platform and kn/ui realtime.spec.ts.
+    cut: the config channel for slice 33 — `ui-routes` record events carry route changes. Not ported: presence (edge.presence, later), chat (telehealth module), `data` in events, PATs on the socket.
 
 - id: edge.presence
   name: "Presence (who is viewing)"
