@@ -475,16 +475,25 @@ Suspense; unknown `type` renders a visible placeholder, never a blank page.
   build (`@kn/mfe-vite`) that externalizes them and emits `ui-manifest.json` (exposed
   components + descriptors) + hashed chunks. Chosen over Module Federation: a web standard, no
   bundler runtime.
+- **First-party bundles first (Phase 2, spec p2/09a; Craig, 2026-11-02).** The setup UI is the
+  `setup` bundle, not shell code: the shell's entry holds no setup page, chrome or action, and a
+  user whose manifest holds no setup route never requests a setup file. The import map is static
+  per shell build, inline in `index.html`, and maps each shared specifier to a facade exporting
+  exactly what the bundles import; the edge adds its hash to `script-src` from the shell's
+  `Kn-Script-Hashes` response header (`{scriptHashes}`). The bundle, `@kn/shell-api` and
+  `@kn/mfe-vite` start in kn-shell's pnpm workspace; module UI (Phase 4) uses the same loader.
 - **Pinning:** at install/upgrade core fetches the build, checks each file's SHA-256 against
   `ui-manifest.json`, stores it in object storage, and serves it from the Kelta origin at
-  `/ui/modules/{moduleId}/{version}/…` with import-map `integrity`. Never proxied live. Strict
-  CSP (`script-src 'self'`).
+  `/ui/modules/{moduleId}/{version}/…`; the shell preloads each file with `integrity` from the
+  manifest (`modulepreload`; the import map is static, so it cannot list module files). Never
+  proxied live. Strict CSP (`script-src 'self'` plus the import map's hash).
 - **Trust:** declarative views run no module code, so any module may ship them. Custom
   components are first-party only until a sandboxed-iframe host with a postMessage bridge
   exists (later phase).
 - **Shared versions:** manifest peer ranges (`ui.shared.react: "^19.2"`,
   `ui.shared["@kn/blocks"]: "^1"`); install refuses what the running shell cannot satisfy.
-- Core dogfoods it: setup pages and the record core are catalog components + views.
+- Core dogfoods it: setup pages and the record core are catalog components + views; the setup
+  pages are the first bundle (spec p2/09a).
 
 `@kn/shell-api` (for custom components): `useApi()` (tenant-scoped `@kn/sdk`), `useAuth()`,
 `usePermissions()`, `useI18n()` (module namespace), `useTheme()`, `useRealtime()`,
@@ -530,10 +539,10 @@ verification, JIT provisioning, session revocation. They may use NATS; tenant mo
 |---|---|
 | `kn-protocol` | protocol v2 OpenAPI + manifest JSON Schema, internal contract, public API snapshot (captured `/api/docs`, endpoint index, error catalog), event schemas; generated `kn-protocol-types` crate + `@kn/protocol`; `kn-conformance` CLI that checks a running module |
 | `kn-sdk-rust` | `kn-module` (grown from 9f's `kelta-module`: assertion-verifying axum extractors, typed requests, manifest builder, platform client, `MockPlatform`); shared crates `kn-telemetry`, `kn-config`, `kn-jsonapi`, `kn-db` (`TenantTx`/`PlatformTx`), `kn-outbox` (transactional outbox + relay), `kn-nats` (streams, `PlatformEvent<T>`, consumers, the `ConfigChanged` registry types) |
-| `kn-sdk-web` | `@kn/ui` (primitives + tokens), `@kn/blocks` (data blocks), `@kn/view-runtime` (view renderer, data sources, actions, upgraders), `@kn/shell-api`, `@kn/sdk` (port of `@kelta/sdk`), `@kn/formula` (WASM), `@kn/mfe-vite`; component descriptors + generated catalog docs (Ladle) + visual tests per component |
-| `kn-core` | core workspace, core MFEs, migrations, `kn-migrate-from-kelta` |
+| `kn-sdk-web` | `@kn/ui` (primitives + tokens), `@kn/blocks` (data blocks), `@kn/view-runtime` (view renderer, data sources, actions, upgraders), `@kn/shell-api` and `@kn/mfe-vite` (from Phase 4; they start in kn-shell, spec p2/09a), `@kn/sdk` (port of `@kelta/sdk`), `@kn/formula` (WASM); component descriptors + generated catalog docs (Ladle) + visual tests per component |
+| `kn-core` | core workspace, migrations, `kn-migrate-from-kelta` |
 | modules | one repo each (table above) |
-| `kn-shell` | app shell |
+| `kn-shell` | app shell, and in its pnpm workspace the `setup` bundle (the setup UI), `@kn/shell-api` and `@kn/mfe-vite` (spec p2/09a) |
 | `kn-cli` | `kelta` CLI port (TS + Bun, as today) |
 | `kn-acceptance` | the `@contract` suite (runs on both stacks); reference suites describing today's Kelta; the per-tenant `migration/` gate; progress report |
 | `kn-dev` | Compose dev stack (Postgres+pgvector, NATS, Garage, Mailpit, Keycloak, stripe-mock; `kn-telehealth` brings its own LiveKit dev service) plus the all-in-one binary, `just` recipes, clone script, **`distribution.yaml`** (pinned versions = one releasable platform), org reusable CI workflows, Renovate config, shared agent docs, `ROADMAP.md` (this plan), `inventory/features.yaml`, slice specs |
@@ -861,7 +870,9 @@ audit log, record versions and the activity timeline, search, quotas and tiers a
 every edge/identity knob moved to settings. **Runtime UI:** catalog v1 with descriptors, view
 runtime, view builder (today's page builder generalized), record pages as views with slot
 assignments, Routes & Navigation with live route updates, menus by route id, list views (a saved
-view is a list view with an owner), themes, generated admin editors. **Tenant config as code**
+view is a list view with an owner), themes, generated admin editors, and the setup UI as a
+micro-frontend (first-party bundle loading: the import map, the loader, `@kn/shell-api`,
+`@kn/mfe-vite`; spec p2/09a, Craig 2026-11-02). **Tenant config as code**
 (Guiding rule 10): one JSON Schema per config type, one file format, export, one plan/apply
 engine (API and `kn config`), bundles (packages, samples, templates), and the git workflow in CI
 (plan on a pull request, apply on merge, drift as a non-empty plan). The first Phase 2 list also
@@ -893,8 +904,9 @@ first, plain git over HTTPS later (spec p2 → Decisions, Q4).
 
 **Phase 4 — Module host v2 + SDKs**: everything in protocol v2 incl. the **wasm runtime mode**
 (WIT world `kn:extension`, Rust + JS guest SDKs), edge module routing incl.
-streaming, custom-component loading (import map, pinning, `registerComponent`), module default
-routes/views/slots provisioned with provenance, `@kn/mfe-vite`, `kn-module`, `kn-conformance`,
+streaming, module UI on Phase 2's bundle loader (pinning in object storage, `registerComponent`),
+module default routes/views/slots provisioned with provenance, `@kn/shell-api` and `@kn/mfe-vite`
+published from kn-sdk-web for modules, `kn-module`, `kn-conformance`,
 Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarative views).
 - Gate: `kn-conformance` against billing and a stub; billing's slice tests (stripe-mock);
   `ui-runtime/` module rows; the `@contract` row for module routes.
