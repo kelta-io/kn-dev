@@ -4337,6 +4337,7 @@
     - "kn-acc:platform/tests/email.spec.ts › Email › refuses a send for a template that does not exist"
     - "kn-acc:platform/tests/email.spec.ts › Email › sends a template with its merge fields to the recipient"
     - "kn-acc:platform/tests/email.spec.ts › Email › the tenant's test mail reaches the address given"
+    - "kn-dev:acceptance/platform/tests/email.spec.ts"
   notes: |
     finding: zero e2e coverage of SMTP send (ROADMAP gap list); Mailpit is only exercised through forgot-password and portal login.
     planned: platform/ — email send API delivers to Mailpit and logs
@@ -4413,6 +4414,7 @@
     - "kn-acc:api/tests/endpoints/admin-email-templates.spec.ts › Endpoint index: email templates › POST /api/admin/email-templates/{templateKey}/override"
     - "kn-acc:platform/tests/email.spec.ts › Email › sends a template with its merge fields to the recipient"
     - "kn-acc:ui/tests/admin/automation/email-templates.spec.ts"
+    - "kn-dev:acceptance/platform/tests/email.spec.ts"
   notes: |
     planned: slice p2/07
 

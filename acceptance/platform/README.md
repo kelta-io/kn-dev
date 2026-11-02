@@ -98,6 +98,7 @@ no cases, so they have no row.
 | `tests/tenant-values.spec.ts` | `core.tenancy.governor-limits`, `core.settings.tenant-settings` |
 | `tests/quotas.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/realtime.spec.ts` | `edge.realtime`, `core.storage.rls` |
+| `tests/email.spec.ts` | `notify.email-send`, `notify.email-templates` |
 | `settings-propagation.sh` | `core.settings.tenant-settings`, `core.events.config-broadcast` |
 | `package-rows.sh` | `core.metadata.system-collections-package`, `core.metadata.field-types`, `core.storage.migrate-job` |
 | `provisioning.sh` | `core.tenancy.tenants` |
@@ -762,6 +763,32 @@ not name `p2/02`, skips with "runs when p2/02 lands". Beyond `API_BASE_URL` and 
 | a revoked token's socket is closed with 4001 | `SOCKET_REVOCABLE_TOKEN`: a tenant A access token from its own sign-in with a public client, used by nothing else |
 | a socket is closed with 4001 when its token expires | `SHORT_LIVED_TOKEN`: a tenant A access token that expires 30 s to 240 s after the case starts |
 | Realtime tenant isolation › a subscriber receives its own tenant's changes only | `TENANT_B_BASE_URL` and `TENANT_B_TOKEN` (a tenant B admin): a collection of the same name in each tenant |
+
+## Email (slice p2/07)
+
+Spec: [`kn-dev/specs/p2/07-notify-minimal.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/07-notify-minimal.md):
+kn-notify's send (`POST /api/notify/email-messages`) and log (`GET`), core's `message-templates`
+config type (locale variants, a tenant edit of a package template, the template validator), and
+the mail as the stack's Mailpit received it. Kelta Next only. Not run yet (2026-11-02).
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `support/email.ts` | the send, the log reads, template fixtures, a Mailpit API reader | — |
+| `tests/email.spec.ts` | Playwright `request` spec + Mailpit | R1–R4, R6–R9, R11, R12, R14; C1–C4, C6, C7, C9, C11, C12 |
+
+Every describe takes `forSlice('p2/07')`: the cases are tagged `@p2-07` (out of the Phase 1 gate by
+rule) and skip until the stack has built p2/07. Beyond `API_BASE_URL`, `ADMIN_TOKEN` (a System
+Administrator, who holds `SEND_EMAIL` and `VIEW_EMAIL_LOG`) and `MEMBER_TOKEN`:
+
+| Case | Also waits |
+|---|---|
+| every case that reads mail | `MAILPIT_URL`: the stack's Mailpit API (`http://localhost:8025` on a dev stack, `http://mailpit:8025` from the gate runner), with the stack's `notify.smtp.*` platform values pointing kn-notify at it |
+| Email › another tenant's message is not found | `TENANT_B_BASE_URL` and `TENANT_B_TOKEN` (a tenant B admin) |
+
+Each case mails a fresh `@example.com` address and creates its own template keys, and deletes the
+templates it made. `a tenant edit of a package template is used, and a revert restores it`
+edits tenant A's `user.password_changed` (`en`) row and reverts it to version 1 (the package's)
+before it ends.
 
 ## How the specs read events
 

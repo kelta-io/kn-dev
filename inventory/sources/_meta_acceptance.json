@@ -6,7 +6,7 @@
     "acceptance/edge": 12,
     "acceptance/identity": 9,
     "acceptance/metadata-contract": 7,
-    "acceptance/platform": 21,
+    "acceptance/platform": 22,
     "acceptance/ui": 25
   }
 }
