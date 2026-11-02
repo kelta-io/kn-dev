@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -11,7 +12,13 @@ permissions:
 jobs:
   ci:
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    # Image builds ./Dockerfile on every run and pushes ghcr.io/kelta-io/kn-core:<version> and
+    # :<commit> on a v* tag (kn-dev spec p1/12, D4).
+    permissions:
+      contents: read
+      packages: write
     with:
       # Schema, migrate and startup tests run on sqlx::test databases (spec p1/02 §6).
       postgres: true
+      image: true
     secrets: inherit
