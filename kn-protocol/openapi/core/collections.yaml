@@ -23,6 +23,36 @@ security:
   - bearer: []
 paths:
   /api/collection-definitions:
+    get:
+      operationId: listCollectionDefinitions
+      x-kn-caller: member
+      summary: Every active collection's definition, with its JSON Schema (spec p2/10 K5).
+      description: |
+        The active collections the caller may see (the same set as `GET /api/collections`),
+        sorted by `name` unless `sort` asks otherwise, paged (spec p2/40 rule 10). Each resource
+        carries `schema` and `schemaHash` (spec p2/10 K1): `@kn/sdk`'s generator reads this list
+        once, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`
+        (`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`
+        and `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.
+      parameters:
+        - { $ref: '#/components/parameters/filterName' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/sort' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageSize' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/fieldsByType' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/include' }
+      responses:
+        '200':
+          description: One page of `collection-definitions` resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createCollectionDefinition
       x-kn-caller: admin
@@ -86,6 +116,13 @@ paths:
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
+  parameters:
+    filterName:
+      name: filter[name]
+      in: query
+      required: false
+      description: The collection with this name (exact). `filter[name][eq]` is the same; `filter[name][in]` takes a comma-separated list.
+      schema: { type: string }
   securitySchemes:
     bearer:
       type: http

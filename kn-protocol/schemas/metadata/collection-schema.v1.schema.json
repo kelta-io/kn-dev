@@ -290,6 +290,24 @@
         }
       }
     },
+    "list": {
+      "description": "Spec p2/10 K5: `GET /api/collection-definitions`, one page of definitions, each with `schema` and `schemaHash`.",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        },
+        {
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/resource"
+              }
+            }
+          }
+        }
+      ]
+    },
     "document": {
       "description": "The answer. `included`, when present, holds the `collections` record and the `fields` records (each once), linked from `relationships`.",
       "allOf": [

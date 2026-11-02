@@ -864,6 +864,16 @@ export type CollectionSchemaResource = {
 };
 
 /**
+ * Spec p2/10 K5: `GET /api/collection-definitions`, one page of definitions, each with `schema` and `schemaHash`.
+ *
+ * Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/list`.
+ */
+export type CollectionSchemaList = JsonApiDocumentCollectionDocument & {
+  data?: CollectionSchemaResource[];
+  [key: string]: unknown;
+};
+
+/**
  * The answer. `included`, when present, holds the `collections` record and the `fields` records (each once), linked from `relationships`.
  *
  * Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/document`.

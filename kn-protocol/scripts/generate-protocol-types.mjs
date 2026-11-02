@@ -3,7 +3,11 @@
 // contracts (spec p1/11 §7; agent guide rule 9: TS types are generated from kn-protocol).
 //
 //   node scripts/generate-protocol-types.mjs           # writes the file
-//   node scripts/generate-protocol-types.mjs --check   # fails when the committed file is stale
+//   node scripts/generate-protocol-types.mjs --check   # fails when either file is stale
+//
+// It also writes generated/type-names.json: each listed schema file's `$id` → its exported type
+// name (kn-dev spec p2/10 G3). `@kn/sdk`'s generator types a collection schema's `$ref` to one of
+// these `$id`s by that name, and anything else as `JsonValue`.
 //
 // A small converter for the JSON Schema subset the contracts use: type (and type lists), const,
 // enum, properties/required, additionalProperties, items, oneOf/anyOf (a union), allOf (an
@@ -20,6 +24,7 @@ import YAML from 'yaml'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(root, 'packages/protocol/src/index.ts')
+const NAMES_OUT = join(root, 'generated/type-names.json')
 
 /** Exported types: name, source file, JSON pointer into it ('' = the whole file). */
 const TYPES = [
@@ -223,19 +228,42 @@ for (const { name, file, pointer } of emitted) {
   output += `export type ${name} = ${convert({ ...schema, $ref: undefined }, file, '')};\n`
 }
 
+// `$id` → type name, sorted by `$id` (code point), for @kn/sdk's generator (spec p2/10 G3).
+const typeNames = {}
+for (const [name, file, pointer] of [...TYPES].sort((a, b) => {
+  const ia = load(a[1]).$id ?? ''
+  const ib = load(b[1]).$id ?? ''
+  return ia < ib ? -1 : ia > ib ? 1 : 0
+})) {
+  const id = pointer === '' ? load(file).$id : undefined
+  if (typeof id === 'string') typeNames[id] = name
+}
+const namesOutput = `${JSON.stringify(typeNames, null, 2)}\n`
+
+const outputs = [
+  [OUT, output, `${emitted.length} types`],
+  [NAMES_OUT, namesOutput, `${Object.keys(typeNames).length} names`],
+]
 if (process.argv.includes('--check')) {
-  let current = ''
-  try {
-    current = readFileSync(OUT, 'utf8')
-  } catch {
-    current = ''
+  let stale = false
+  for (const [file, text, count] of outputs) {
+    let current = ''
+    try {
+      current = readFileSync(file, 'utf8')
+    } catch {
+      current = ''
+    }
+    if (current !== text) {
+      console.error(`FAIL ${relative(root, file)} is stale: run npm run generate`)
+      stale = true
+    } else {
+      console.log(`ok: ${relative(root, file)} is current (${count})`)
+    }
   }
-  if (current !== output) {
-    console.error(`FAIL ${relative(root, OUT)} is stale: run npm run generate`)
-    process.exit(1)
-  }
-  console.log(`ok: ${relative(root, OUT)} is current (${emitted.length} types)`)
+  if (stale) process.exit(1)
 } else {
-  writeFileSync(OUT, output)
-  console.log(`wrote ${relative(root, OUT)} (${emitted.length} types)`)
+  for (const [file, text, count] of outputs) {
+    writeFileSync(file, text)
+    console.log(`wrote ${relative(root, file)} (${count})`)
+  }
 }

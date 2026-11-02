@@ -578,6 +578,32 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/collection-definitions",
+      "operationId": "listCollectionDefinitions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "include",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[name]",
+        "include",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/collections.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/collection-definitions",
       "operationId": "createCollectionDefinition",
