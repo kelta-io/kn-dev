@@ -29,6 +29,7 @@ const TYPES = [
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
   ['UiManifest', 'schemas/ui/ui-manifest.v1.schema.json', ''],
   ['UiBundleManifest', 'schemas/ui/ui-bundle-manifest.v1.schema.json', ''],
+  ['ComponentDescriptor', 'schemas/ui/component.v1.schema.json', ''],
   ['CollectionSchema', 'schemas/metadata/collection-schema.v1.schema.json', ''],
   ['ErrorDocument', 'schemas/jsonapi/error-document.schema.json', ''],
   ['MeIdentity', 'schemas/core/me-identity.v1.schema.json', ''],

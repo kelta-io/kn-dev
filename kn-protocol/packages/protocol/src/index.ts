@@ -132,6 +132,39 @@ export type UiBundleManifest = {
 };
 
 /**
+ * Component v1 (a component descriptor)
+ *
+ * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names never collide with JSON:API members (`links`, `relationships`, `type`, `id`). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.
+ *
+ * Source: `schemas/ui/component.v1.schema.json`.
+ */
+export type ComponentDescriptor = {
+  /** The natural key, as a route's `target.ref`, a record action key and (slice 29) a view node's `type` name it. The first segment names who owns the component: `kn.` kn-sdk-web's catalog, `shell.` the shell, `core.` core's pages (whose code is the setup bundle's or the shell's), `<module id>.` a module (Phase 4). Immutable. */
+  key: string;
+  /** The catalog page's and the builder palette's label. */
+  displayName: string;
+  /** What the component is for, in one or two sentences. */
+  description?: string | null;
+  /** Groups the catalog page and the palette: `primitives`, `layout`, `data`, `pages`, `actions`, `providers` for core's entries; a module may add its own. */
+  category: string;
+  /** An icon name of `@kn/ui`'s set; an unknown name shows the default icon. */
+  icon?: string | null;
+  /** The component's contract version (semver). */
+  version: string;
+  /** Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata). Slice 29 adds `view`. */
+  placements: ComponentDescriptorPlacement[];
+  /** How code imports the component, or null for a page or action that only the shell or a bundle loads by key. */
+  codeExport?: (null | ComponentDescriptorCodeExport);
+  propsSchema: ComponentDescriptorPropsSchema;
+  /** What the component reports, each through the callback prop `on<Name>`; ordered by `name`. */
+  events: ComponentDescriptorEvent[];
+  /** Where the component renders other components; ordered by `name`. */
+  slots: ComponentDescriptorSlot[];
+  testIds: ComponentDescriptorTestIds;
+  a11y: ComponentDescriptorA11y;
+};
+
+/**
  * Collection schema v1 (GET /api/collections/{name}/schema)
  *
  * Today's plain-JSON shape (spec p1/07 → Schema endpoint contract, R23): the active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them. Spec p1/11 adds what the shell's catalog blocks need in the same call: the collection's `readOnly` and `displayField`, and per field its label (`displayName`), `immutable`, `unique` and the client-side checks of its `constraints` (`minLength`, `maxLength`, `pattern`, `minimum`, `maximum`), each present only when the field sets it.
@@ -548,6 +581,121 @@ export type UiManifestSetupCategory = {
 
 /** Source: `schemas/ui/ui-bundle-manifest.v1.schema.json#/$defs/path`. */
 export type UiBundleManifestPath = string;
+
+/**
+ * `route`: a `ui-routes` target of kind `component` (a page). `record-action`: a key in `kn.record-detail`'s `actions` prop (a record action).
+ *
+ * Source: `schemas/ui/component.v1.schema.json#/$defs/placement`.
+ */
+export type ComponentDescriptorPlacement = "route" | "record-action";
+
+/** Source: `schemas/ui/component.v1.schema.json#/$defs/codeExport`. */
+export type ComponentDescriptorCodeExport = {
+  /** The package specifier, one of the shell's shared specifiers. */
+  module: string;
+  /** The named export. */
+  name: string;
+};
+
+/**
+ * A prop name: camelCase, never a JSON:API member name (spec p2/40 rule 4, D7).
+ *
+ * Source: `schemas/ui/component.v1.schema.json#/$defs/propName`.
+ */
+export type ComponentDescriptorPropName = string;
+
+/** Source: `schemas/ui/component.v1.schema.json#/$defs/propMap`. */
+export type ComponentDescriptorPropMap = { [key: string]: ComponentDescriptorProp };
+
+/**
+ * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`) and `x-kn-bindable`. Every x-kn- keyword is an annotation: it never changes what validates.
+ *
+ * Source: `schemas/ui/component.v1.schema.json#/$defs/prop`.
+ */
+export type ComponentDescriptorProp = {
+  type?: ("string" | "integer" | "number" | "boolean" | "object" | "array" | "null" | ("string" | "integer" | "number" | "boolean" | "object" | "array" | "null")[]);
+  /** The inspector's label for the prop. */
+  title?: string;
+  description?: string;
+  default?: unknown;
+  examples?: unknown[];
+  enum?: unknown[];
+  const?: unknown;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  format?: "date" | "date-time" | "uri" | "email";
+  items?: ComponentDescriptorProp;
+  minItems?: number;
+  maxItems?: number;
+  uniqueItems?: boolean;
+  properties?: ComponentDescriptorPropMap;
+  required?: ComponentDescriptorPropName[];
+  additionalProperties?: (false | ComponentDescriptorProp);
+  anyOf?: ComponentDescriptorProp[];
+  "x-kn-ref"?: unknown;
+  /** The inspector control to edit the value with (spec p2/08's vocabulary, slice 19's form). */
+  "x-kn-widget"?: string;
+  /** The prop's position in the inspector, from 0. */
+  "x-kn-order"?: number;
+  /** A view or route may bind the value instead of giving it literally (spec p1/11's `{"$route": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only. */
+  "x-kn-bindable"?: true;
+};
+
+/**
+ * The serializable props as one object schema in the props dialect: what a route's `target.params` (and from slice 29 a view node's props) may hold.
+ *
+ * Source: `schemas/ui/component.v1.schema.json#/$defs/propsSchema`.
+ */
+export type ComponentDescriptorPropsSchema = {
+  type: "object";
+  properties: ComponentDescriptorPropMap;
+  required?: ComponentDescriptorPropName[];
+  additionalProperties: false;
+};
+
+/** Source: `schemas/ui/component.v1.schema.json#/$defs/event`. */
+export type ComponentDescriptorEvent = {
+  /** The event; its callback prop is `on` + the name with its first letter upper-cased. */
+  name: string;
+  description: string;
+  /** The callback's argument in the props dialect, or null when it has none. */
+  payloadSchema: (null | ComponentDescriptorProp);
+};
+
+/** Source: `schemas/ui/component.v1.schema.json#/$defs/slot`. */
+export type ComponentDescriptorSlot = {
+  /** `children`, or the node prop's name. */
+  name: string;
+  description: string;
+  /** Whether the slot holds a list of components or one. */
+  multiple: boolean;
+};
+
+/** Source: `schemas/ui/component.v1.schema.json#/$defs/testIds`. */
+export type ComponentDescriptorTestIds = {
+  /** The root element's `data-testid` when the `testId` prop is not given; null when the component sets none by default. */
+  root: string | null;
+  /** The test ids the component derives for its parts (spec p1/11 → Catalog v0: no per-instance overrides); ordered by `id`. */
+  parts: {
+    /** A part's test id, fixed or with one placeholder: `{index}` (0-based row), `{field}` (a field name), `{name}` (a prop's value). */
+    id: string;
+    description: string;
+  }[];
+};
+
+/** Source: `schemas/ui/component.v1.schema.json#/$defs/a11y`. */
+export type ComponentDescriptorA11y = {
+  /** The ARIA pattern or role (WAI-ARIA APG name, `button`, `grid`, `dialog`, `none` for a pure layout). */
+  pattern: string;
+  keyboard: {
+    keys: string;
+    action: string;
+  }[];
+  notes?: string | null;
+};
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/field`. */
 export type CollectionSchemaField = {
