@@ -30,7 +30,6 @@ import {
   uniqueName,
   type UserCollection,
 } from '../support/collections';
-import { sliceBuilt } from '../support/slices';
 
 test.describe('P1.07 collections', () => {
   gateOnCollectionSlices();
@@ -240,19 +239,11 @@ test.describe('P1.07 collections', () => {
 
     const refused = await call(request, tenantA, 'DELETE', `/api/collections/${target.id}?confirmDestructive=true`);
     expect(refused.status, show(refused)).toBe(409);
-    if (sliceBuilt('p2/08')) {
-      // kn-dev spec p2/08 G2, C5: the dependency graph's generic guard replaces COLLECTION_REFERENCED.
-      const error = errorWithCode(refused, 'IN_USE');
-      expect(error.meta?.dependants).toEqual([{ type: 'fields', key: `${source.name}.ref`, path: '/referenceCollectionId' }]);
-      expect(error.meta?.dependantCount).toBe(1);
-      expect(error.detail).toBe(`collections '${target.name}' is used by fields '${source.name}.ref'; change or delete them first`);
-      return;
-    }
-    const error = errorWithCode(refused, 'COLLECTION_REFERENCED');
-    expect(error.meta?.fields).toEqual([source.fieldIds.ref]);
-    expect(error.detail).toBe(
-      `Collection '${target.name}' is referenced by ${source.name}.ref; delete or change those fields first`,
-    );
+    // kn-dev spec p2/08 G2, C5: the dependency graph's generic guard replaces COLLECTION_REFERENCED.
+    const error = errorWithCode(refused, 'IN_USE');
+    expect(error.meta?.dependants).toEqual([{ type: 'fields', key: `${source.name}.ref`, path: '/referenceCollectionId' }]);
+    expect(error.meta?.dependantCount).toBe(1);
+    expect(error.detail).toBe(`collections '${target.name}' is used by fields '${source.name}.ref'; change or delete them first`);
   });
 
   test('an inactive collection is not served and keeps its records', async ({ request }) => {

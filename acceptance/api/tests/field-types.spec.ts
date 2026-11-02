@@ -31,7 +31,7 @@ import {
   postFieldType,
   readAttributes,
 } from '../support/field-types';
-import { forSlice, sliceBuilt } from '../support/slices';
+import { forSlice } from '../support/slices';
 
 /** The entries this slice adds (spec → Catalog entry contract). */
 const ENTRIES: ReadonlyArray<{ key: string; storageType: string; renderer: string; alias: string | null }> = [
@@ -411,19 +411,12 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     const refused = await deleteFieldType(request, tenantA, type.id);
     const [error] = errorsWith(refused, 409);
     expect(error.code, show(refused)).toBe('IN_USE');
-    if (sliceBuilt('p2/08')) {
-      // kn-dev spec p2/08 G2: the dependency graph is the one source of "in use" (spec 05 D8).
-      expect(error.detail, show(refused)).toBe(
-        `field-types '${String(type.attributes.key)}' is used by fields '${owner.name}.code'; change or delete them first`,
-      );
-      expect(error.meta?.dependants, show(refused)).toEqual([{ type: 'fields', key: `${owner.name}.code`, path: '/type' }]);
-      expect(error.meta?.dependantCount, show(refused)).toBe(1);
-      return;
-    }
+    // kn-dev spec p2/08 G2: the dependency graph is the one source of "in use" (spec 05 D8).
     expect(error.detail, show(refused)).toBe(
-      `Field type '${String(type.attributes.key)}' is used by ${owner.name}.code; change or delete those fields first`,
+      `field-types '${String(type.attributes.key)}' is used by fields '${owner.name}.code'; change or delete them first`,
     );
-    expect(error.meta?.fields, show(refused)).toEqual([owner.fieldIds.code]);
+    expect(error.meta?.dependants, show(refused)).toEqual([{ type: 'fields', key: `${owner.name}.code`, path: '/fieldType' }]);
+    expect(error.meta?.dependantCount, show(refused)).toBe(1);
   });
 
   test('an inactive field type takes no new field', async ({ request }) => {

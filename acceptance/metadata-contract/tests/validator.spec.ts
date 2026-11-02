@@ -2,7 +2,7 @@
 // agreement). For every writable config type, each constraint of each plain property is broken
 // alone and the record API must refuse it at that property's pointer. Kelta Next only.
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { call, expectErrorAt, resourceOf, show, type ApiResult } from '../support/api';
+import { call, errorsOf, expectErrorAt, resourceOf, show, type ApiResult } from '../support/api';
 import { builders, type Prepared } from '../support/builders';
 import { configTypes, items, typeSchema, writableProperties, type JsonObject } from '../support/config';
 import { forSlice } from '../support/slices';
@@ -56,8 +56,40 @@ function violations(schema: JsonObject): Violation[] {
   return out;
 }
 
-async function post(request: APIRequestContext, type: string, attributes: Record<string, unknown>): Promise<ApiResult> {
-  return call(request, 'POST', `/api/${type}`, { data: { type, attributes } });
+const schemas = new Map<string, JsonObject>();
+
+/** The type's schema, read once per run. */
+async function schemaOf(request: APIRequestContext, type: string): Promise<JsonObject> {
+  const known = schemas.get(type);
+  if (known !== undefined) return known;
+  const { schema } = await typeSchema(request, type);
+  schemas.set(type, schema);
+  return schema;
+}
+
+/** The by-id reference of `name` (`x-kn-ref` with `by: "id"`), or null: it is a relationship. */
+function byIdRef(schema: JsonObject, name: string): JsonObject | null {
+  const p = (schema.properties as JsonObject)[name] as JsonObject | undefined;
+  const ref = p?.['x-kn-ref'] as JsonObject | undefined;
+  return ref !== undefined && ref.by === 'id' ? ref : null;
+}
+
+/** The pointer the record API answers for `name`: a by-id reference is a relationship (spec p2/40 D6). */
+function pointerOf(schema: JsonObject, name: string): string {
+  return byIdRef(schema, name) === null ? `/data/attributes/${name}` : `/data/relationships/${name}`;
+}
+
+/** POST /api/<type> with a flat body: by-id references go as relationships. */
+async function post(request: APIRequestContext, type: string, body: Record<string, unknown>): Promise<ApiResult> {
+  const schema = await schemaOf(request, type);
+  const attributes: Record<string, unknown> = {};
+  const relationships: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(body)) {
+    const ref = byIdRef(schema, name);
+    if (ref === null) attributes[name] = value;
+    else relationships[name] = { data: value === null ? null : { type: ref.type, id: value } };
+  }
+  return call(request, 'POST', `/api/${type}`, { data: { type, attributes, relationships } });
 }
 
 /** Deletes what a create made (a refused create made nothing). */
@@ -74,14 +106,23 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
       const prepared: Prepared | null = await builder.prepare(request);
       if (prepared === null) continue;
       try {
-        const { schema } = await typeSchema(request, t.name);
+        const schema = await schemaOf(request, t.name);
         for (const v of violations(schema)) {
           const body = prepared.body();
           v.apply(body);
           const result = await post(request, t.name, body);
           await undo(request, t.name, result);
           await test.step(`${t.name}.${v.property}: ${v.what}`, async () => {
-            expectErrorAt(result, 400, `/data/attributes/${v.property}`);
+            const pointer = pointerOf(schema, v.property);
+            // A missing relationship is answered at its attribute's pointer today (a spec p2/40
+            // finding, recorded in spec p2/08 → Implementation calls): either pointer is taken.
+            if (v.what === 'missing required' && pointer.startsWith('/data/relationships/')) {
+              expect(result.status, show(result)).toBe(400);
+              const at = errorsOf(result).map((e) => e.source?.pointer);
+              expect(at, show(result)).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^/data/(relationships|attributes)/${v.property}$`))]));
+            } else {
+              expectErrorAt(result, 400, pointer);
+            }
           });
         }
       } finally {
@@ -111,7 +152,7 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
       const prepared = await builders[t.name]?.prepare(request);
       if (prepared === undefined || prepared === null) continue;
       try {
-        const { schema } = await typeSchema(request, t.name);
+        const schema = await schemaOf(request, t.name);
         for (const [name, raw] of Object.entries(schema.properties as JsonObject)) {
           const p = raw as JsonObject;
           if (p.readOnly !== true) continue;
@@ -129,15 +170,14 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
     }
   });
 
-  test('an unknown attribute is ignored (p1/03 R17)', async ({ request }) => {
+  test('an unknown attribute is refused (C16)', async ({ request }) => {
     for (const t of (await configTypes(request)).filter((c) => !c.readOnly)) {
       const prepared = await builders[t.name]?.prepare(request);
       if (prepared === undefined || prepared === null) continue;
       try {
         const result = await post(request, t.name, { ...prepared.body(), zzUnknownP208: 1 });
-        expect(result.status, `${t.name}: ${show(result)}`).toBe(201);
-        expect(resourceOf(result).attributes).not.toHaveProperty('zzUnknownP208');
         await undo(request, t.name, result);
+        expectErrorAt(result, 400, '/data/attributes/zzUnknownP208', 'unknownAttribute');
       } finally {
         await prepared.cleanup();
       }

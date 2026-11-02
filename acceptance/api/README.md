@@ -296,7 +296,7 @@ kelta-io/kn-core#10).
 | `› the display field must belong to the collection` | C22 |
 | `› an empty collection deletes without confirmation` | R20 |
 | `› a collection with records needs confirmation` | R21, C12 |
-| `› a referenced collection cannot be deleted` | C13 (once p2/08 is built: its G2, `IN_USE` with `meta.dependants`) |
+| `› a referenced collection cannot be deleted` | C13, replaced by spec p2/08 C5 (G2: `IN_USE` with `meta.dependants` and `meta.dependantCount`) |
 | `› an inactive collection is not served and keeps its records` | R22 |
 | `fields.spec.ts › name is required, reserved and patterned` | R8, R9, R10 |
 | `› links and relationships are reserved names` | spec p2/40 C17, D7 (`forSlice('p2/40')`) |
@@ -368,8 +368,8 @@ npx playwright test tests/collections.spec.ts tests/fields.spec.ts tests/collect
   error's field `displayFieldId` and leaves the pointer to 08's error envelope.
 - Every other expected code and detail matches the build's texts: the collection and field name
   rules, `RESERVED_COLLECTION_NAME`, `immutable` (rename, C9), `COLUMN_NAME_CONFLICT`, the C8
-  lengths, C15, C16, C17, C18, `CONFIRMATION_REQUIRED` (C11, C12; `meta.records`) and
-  `COLLECTION_REFERENCED` (C13; `meta.fields`).
+  lengths, C15, C16, C17, C18, `CONFIRMATION_REQUIRED` (C11, C12; `meta.records`). C13's
+  `COLLECTION_REFERENCED` is gone: spec p2/08 G2 answers `IN_USE` with `meta.dependants` (C5).
 
 ## Records (slice p1/08)
 

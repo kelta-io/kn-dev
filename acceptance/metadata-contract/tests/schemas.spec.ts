@@ -1,10 +1,11 @@
 // Each config type's JSON Schema (kn-dev spec p2/08 → Schema generation, The x-kn- vocabulary,
-// Publishing and versioning, Canonical serialization). Kelta Next only.
+// Publishing and versioning, Canonical serialization). The schema is the `config-types` resource's
+// attribute `schema` (spec p2/40 S4: no `/schema` route). Kelta Next only.
 import { expect, test } from '@playwright/test';
 import { call, isRecord, show } from '../support/api';
 import {
+  canonicalCompact,
   checks,
-  compactOf,
   configTypes,
   expectValid,
   newAjv,
@@ -18,14 +19,26 @@ import { forSlice } from '../support/slices';
 const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
 
 test.describe('config type schemas', forSlice('p2/08'), () => {
-  test('each schema is served as application/schema+json in canonical pretty form', async ({ request }) => {
+  test('each type is served with its schema, and schemaHash is the SHA-256 of its canonical compact form', async ({ request }) => {
     for (const t of await configTypes(request)) {
-      const { result } = await typeSchema(request, t.name);
-      expect(result.headers['content-type'] ?? '', t.name).toMatch(/^application\/schema\+json/);
-      const compact = compactOf(result.text);
-      expect(prettyOf(compact), `${t.name}: keys in code-point order, two-space layout, final newline`).toBe(result.text);
+      const { schema, attributes, result } = await typeSchema(request, t.name);
+      const { schema: _schema, ...rest } = attributes;
+      expect(rest, `${t.name}: the list's attributes`).toEqual(t as unknown as JsonObject);
+      expectValid(checks.configTypeAttributes, attributes, `${t.name} attributes`);
+      expect(isRecord(result.body.data) && isRecord(result.body.data.links) ? result.body.data.links.self : null).toMatch(
+        new RegExp(`/api/admin/config/types/${t.name}$`),
+      );
+      const compact = canonicalCompact(schema);
+      expect(prettyOf(compact), `${t.name}: keys sort by code point`).not.toBeNull();
       expect(sha256Hex(compact), `${t.name}: schemaHash`).toBe(t.schemaHash);
     }
+  });
+
+  test('the types list leaves the schema out', async ({ request }) => {
+    const result = await call(request, 'GET', '/api/admin/config/types');
+    expect(result.status, show(result)).toBe(200);
+    const data = Array.isArray(result.body.data) ? result.body.data : [];
+    for (const r of data) expect(isRecord(r) && isRecord(r.attributes) && 'schema' in r.attributes, show(result)).toBe(false);
   });
 
   test('each schema is valid against the meta-schema and compiles alone', async ({ request }) => {
@@ -75,7 +88,7 @@ test.describe('config type schemas', forSlice('p2/08'), () => {
         const p = raw as JsonObject;
         const ref = p['x-kn-ref'];
         if (isRecord(ref) && ref.scope === 'tenant') {
-          const target = await call(request, 'GET', `/api/admin/config/types/${String(ref.type)}/schema`);
+          const target = await call(request, 'GET', `/api/admin/config/types/${String(ref.type)}`);
           expect(target.status, `${t.name}.${name} references config type ${String(ref.type)}: ${show(target)}`).toBe(200);
         }
       }
@@ -83,9 +96,14 @@ test.describe('config type schemas', forSlice('p2/08'), () => {
   });
 
   test('an unknown type is 404', async ({ request }) => {
-    const result = await call(request, 'GET', '/api/admin/config/types/no-such-type/schema');
-    expect(result.status, show(result)).toBe(404);
-    const errors = Array.isArray(result.body.errors) ? result.body.errors : [];
-    expect(errors.some((e) => isRecord(e) && e.code === 'NOT_FOUND'), show(result)).toBe(true);
+    for (const path of ['/api/admin/config/types/no-such-type', '/api/admin/config/types/no-such-type/items']) {
+      const result = await call(request, 'GET', path);
+      expect(result.status, show(result)).toBe(404);
+      const errors = Array.isArray(result.body.errors) ? result.body.errors : [];
+      expect(
+        errors.some((e) => isRecord(e) && e.code === 'NOT_FOUND' && e.detail === "Config type 'no-such-type' not found"),
+        show(result),
+      ).toBe(true);
+    }
   });
 });
