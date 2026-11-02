@@ -5,15 +5,15 @@
 schema: 1
 name: phase-1
 services:                    # deployables: tag, commit, image by digest
-  kn:          { repo: kelta-io/kn-dev, commit: 7ed8eb7b863f775ddedd0abe3792cc4c2bd6512d, path: kn, image: ghcr.io/kelta-io/kn@sha256:7230b0e18360370b84c66493430ad3b0e319f16d07b4e7e852403c550ea781d0 }
-  kn-core:     { repo: kelta-io/kn-core, tag: v0.19.4, commit: a7c97f090381f8fd25bfbf76b34027347cae3ed3, image: ghcr.io/kelta-io/kn-core@sha256:2b5772a3c20960a8332b91bd66122614ae9c80317a349e3abc87b6b7e6444dea }
-  kn-edge:     { repo: kelta-io/kn-edge, tag: v0.1.5, commit: 6b8a6b7f0eb9d365ed58024a3cc15677acf433fb, image: ghcr.io/kelta-io/kn-edge@sha256:afbcab87c835d8979c0c02691fa37a1f28bdca0724b5c23ff1d83bb5bfa39df4 }
-  kn-identity: { repo: kelta-io/kn-identity, tag: v0.4.3, commit: d46c17d90df7b4ad6619ede52e2705fc56a09468, image: ghcr.io/kelta-io/kn-identity@sha256:2b2770e5ae7a1a014d49d5de18ddb99c6b66aadde6d6a03967d76e1ac6d65687 }
-  kn-shell:    { repo: kelta-io/kn-shell, tag: v0.1.3, commit: 786d37f15350e02bf16505a81750a431a723da6d, image: ghcr.io/kelta-io/kn-shell@sha256:45fdb8c62a4df0de6bff90df5e8e13a22e655232a484f5f8be5e7219cf3a441b }
+  kn:          { repo: kelta-io/kn-dev, commit: 80b4efc911d33ebd20f481c133c99aa7c43cad89, path: kn, image: ghcr.io/kelta-io/kn@sha256:9916f97c8a4c0db974f68ebb5751a6b7b2728c05f7ce904ff7b6c5164fc70c43 }
+  kn-core:     { repo: kelta-io/kn-core, tag: v0.24.0, commit: c7a17d8e0ceb4122d86768f9696f42c76160629d, image: ghcr.io/kelta-io/kn-core@sha256:8f59f435e6bd5fa3016f3b3b751b2a65ec15c98cfec1edf373d0b734845c9a71 }
+  kn-edge:     { repo: kelta-io/kn-edge, tag: v0.2.0, commit: 0f77010ef495800dc92749135f07ab24e8497e4e, image: ghcr.io/kelta-io/kn-edge@sha256:b53d06f05cf2477d6529b3c4e81e207f6abd1256c899e71af38c6f2f511749f1 }
+  kn-identity: { repo: kelta-io/kn-identity, tag: v0.5.2, commit: 1e1f357cea73a3a0b0aaf4ca59abcd921f4ebd30, image: ghcr.io/kelta-io/kn-identity@sha256:ecaae1286a8f60efa752e68e468fda55aae72bd037e8a53eb1161f27d0d85882 }
+  kn-shell:    { repo: kelta-io/kn-shell, tag: v0.4.0, commit: 2da96585f3307f3ca64f10d7639e2e6ac711aed2, image: ghcr.io/kelta-io/kn-shell@sha256:445bd3785394faf2cb9278073e1b17532444089bff3e891f30452d77f971c32a }
 libraries:                   # every kelta-io git dependency of a service, discovered by `pin`
-  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.11.5, commit: b5d4fb28d064d742d764355db542155d7fec85c5 }
-  kn-sdk-web:  { repo: kelta-io/kn-sdk-web, tag: v0.1.1, commit: 37ffe966b0656ed4d6869cb4c46648898e58b02c }
-  pingora:     { repo: kelta-io/pingora, tag: 0.9.0-kn.3, commit: 689f87cd8c06c7e68668d521f381f72b1a925e35 }
+  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.14.0, commit: 86e99970f0ece432d302ea4beba062ccc49905c5 }
+  kn-sdk-web:  { repo: kelta-io/kn-sdk-web, tag: v0.3.0, commit: 349d5bb02469145aa13fb2584cac85fd1405ce93 }
+  pingora:     { repo: kelta-io/pingora, tag: 0.9.0-kn.4, commit: 4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf }
 infrastructure:              # third-party images of the stacks
   nats:     nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
   postgres: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
