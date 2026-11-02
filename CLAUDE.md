@@ -542,13 +542,18 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
   `concurrency: kn-gate`. A matrix job per topology (420 min: preflight, prepare, run 1, run 2),
   each uploading `p1-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of
-  the workflow run, earlier attempts included (D7), and uploads `p1-gate-<run id>-<attempt>`
-  (90 days); it fails unless the gate passed. Secrets: `KN_DEPLOY_KEYS`, `KN_GATE_DEPLOY_KEYS`,
-  and `KN_GATE_GH_TOKEN` (reads kn-acceptance's check runs: the job token cannot).
+  the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
+  token, `actions: read`, lists every attempt's artifacts; without a token only the current
+  attempt's), and uploads `p1-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
+  Secrets: `KN_DEPLOY_KEYS`, `KN_GATE_DEPLOY_KEYS`, and `KN_GATE_GH_TOKEN` (a fine-grained token
+  with Actions: read on kn-acceptance: the preflight reads kn-acceptance's workflow runs, the
+  pinned commit's newest `contract.yml` run and its `contract` job; the job token cannot read
+  another repository, and fine-grained tokens have no Checks permission).
 - `scripts/gate_test.sh` runs gate.sh against stubs of `docker`, `timeout` and `curl` (the
-  `distribution` workflow runs it): `--retries=0`, `KN_SLICES` refused, every command timed, no
-  `playwright install`, leftover removal and teardown, the digest check, the secret scan, the
-  preflight's contract check.
+  `distribution` workflow runs it, also on a `gate.yml` change): `--retries=0`, `KN_SLICES`
+  refused, every command timed, no `playwright install`, leftover removal and teardown, the digest
+  check, the secret scan, the preflight's contract job (Actions API), and `gate.yml`'s report
+  reading every attempt's artifacts.
 - **The parity report** (`inventory/gen/parity.py`, `inventory/README.md` → Parity report): the
   Exit commits the merged `gate.json` as `reports/p1-gate.json` and the generated
   `reports/p1-parity.md` (one state per topology for each Phase 1 row; `deferred:` notes; the
