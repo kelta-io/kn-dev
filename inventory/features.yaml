@@ -716,6 +716,7 @@
     - "kn-dev:acceptance/ui/tests/end-user/record-crud.spec.ts"
     - "kn-dev:acceptance/api/tests/record-crud.spec.ts"
     - "kn-dev:acceptance/api/tests/record-crud.spec.ts › P1.08 record CRUD › each basic type round-trips through a record"
+    - "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts"
   notes: |
     Records resolve by id or display field (golden get_by_display_field). Never map `/**` under `/api`: the 4-segment catch-all shadows it (concerns.md).
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
@@ -763,6 +764,7 @@
     - "kn-dev:acceptance/api/tests/list-query.spec.ts"
     - "kn-dev:acceptance/api/tests/router-golden.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/record-list.spec.ts"
+    - "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts"
   notes: |
     HTTP page size clamps at 200 (MAX_HTTP_PAGE_SIZE), internal at 1000.
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0): `core_query::grammar` (filters with today's operators and aliases, the operator and storage-type matrix, sort with `id` last, sparse fieldsets, `include` refused with `400` in Phase 1), every value a bound parameter (sea-query; `Expr::cust*` disallowed), page clamps from `query.page-size.*` and `query.filter.in-max-values`, count and page in one snapshot, collation `C` (kn-sdk-rust v0.10.0 refuses another). kn-core `docs/query.md`. Open until the Kelta Next suites pass (slices 09a, 10).
@@ -1034,6 +1036,7 @@
     - "kn-dev:acceptance/edge/tests/limits.spec.ts"
     - "kn-dev:acceptance/api/tests/record-crud.spec.ts"
     - "kn-dev:acceptance/api/tests/validation.spec.ts"
+    - "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts"
   notes: |
     Codes are a black-box contract; wording moves to the `error-messages` catalog.
     finding: the error catalogue lives in kelta-marketing (`src/content/docs/api/errors.md`, 54 rows / 93 codes), not docs/authoring; 2 codes are deliberately undocumented (`MISSING_TENANT`, `invalid_input`).

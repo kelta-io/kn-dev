@@ -26,10 +26,10 @@ both topologies (kn-dev `gate.yml` run 41391314036, kn-acceptance `80171bb`);
 **Status (2026-11-01): none of these has run.** Every case needs slices 06 (the routes), 08 (JSON:API
 on generic CRUD: `users`, `profiles`, `tenants`), 09a (the callers' tokens, the claim link) and 10
 (the edge in front of core). Each file skips every case with "runs when 06 / 08 / 09a / 10 land"
-until `KN_SLICES` lists them, so in practice every kn/api case skips today. Meanwhile kn-core's
+until `KN_SLICES` lists them, so in practice every acceptance/api case skips today. Meanwhile kn-core's
 tests check the same rules in-process.
 
-**Run (2026-11-01, slice 10):** the whole `kn/api` suite (slices 06, 07 and 08) on kn-dev's test
+**Run (2026-11-01, slice 10):** the whole `acceptance/api` suite (slices 06, 07 and 08) on kn-dev's test
 stack behind the real edge (kelta-io/kn-dev#81: kn-core `v0.19.0`, kn-edge `v0.1.3`), real tokens
 from `../platform/identity-token.sh`, `READY_TIMEOUT_MS=5000`: 118 passed, 40 failed of 158. The
 failures are stack findings:
@@ -52,6 +52,7 @@ failures are stack findings:
 | `tests/system-collections.spec.ts` | Playwright `request` spec | X1, C10, C17, C25 |
 | `tests/caller-identity.spec.ts` | Playwright `request` spec, with forged headers | C22, internal API |
 | `tests/pats.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/01; see Personal access tokens below) | p2/01 R1–R8, R11–R13, C1–C4, C10, C12 |
+| `tests/jsonapi-conformance.spec.ts`, `support/jsonapi.ts`, `conformance/operations.json` | Playwright `request` spec over every OpenAPI operation, its checker and the vendored operations list (kn-dev spec p2/40; see JSON:API conformance below) | p2/40 R1–R15, C2–C4, C7, C8 |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
 slice 03's suite lands here.
@@ -87,6 +88,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
 | `tests/field-type-records.spec.ts` | `core.metadata.extended-field-types`, `core.metadata.unique-constraints` |
 | `tests/pats.spec.ts` | `core.identity-data.pats` |
+| `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
 
 ## Cases
 
@@ -555,3 +557,34 @@ Each ported case asserts what Kelta Next answered when the Phase 1 gate passed t
 (`E2E_STACK=kelta-next`), except where the date shape is now exact: a `DATE` is `YYYY-MM-DD` (spec
 p1/08 → Values), where the case used to compare its first ten characters.
 
+## JSON:API conformance (slice p2/40)
+
+`tests/jsonapi-conformance.spec.ts` (kn-dev spec p2/40 → Conformance suite) checks every API
+operation kn-protocol's OpenAPI lists against JSON:API 1.1, without a case per route. Every case is
+`forSlice('p2/40')`: it skips until the stack has built slice p2/40 and is a gate case at
+`KN_PHASE=2`.
+
+- **`support/jsonapi.ts`**: the checker. Pure functions over one answer (status, headers, body)
+  that list every violation with the rule it breaks (`media-type`, `top-level`, `resource`,
+  `fields-namespace`, `reserved-member`, `relationship`, `links`, `error-object`, `duplicate`,
+  `linkage`, `sparse`, `member-name`).
+- **`conformance/operations.json`**: the operations, vendored from kn-protocol. Today it is
+  generated from kn-protocol `openapi/` at the commit it names, before slice p2/40; the slice
+  replaces it with kn-protocol's `generated/jsonapi-operations.json` (`scripts/jsonapi-lint.mjs`).
+  Copy it again whenever kn-protocol's `/api` operations change.
+- **Cases**: `the checker` (no stack: conforming documents pass, each fault fails with its rule);
+  `every listed operation is probed` (each path parameter has a resolver, each implementation
+  parameter has a character outside `a-z`); one case per served operation running C1–C6 and
+  C9–C11 of the spec; C7 (`fields[TYPE]`), C8 (pagination links), C12 (`Location`, client ids),
+  C13 (`include`, from p2/03).
+- **Writes**: no probe writes. Every refusal the cases expect (`406`, `415`, `400` on a query
+  parameter, `409` on a type or id) comes before the handler writes (spec rule 6), and the probes
+  of a `DELETE` carry an unknown parameter, so they stop at the query check. The fixture (three
+  user collections, three accounts, one member token) is removed at the end.
+- **Environment**: as the rest of `acceptance/api` (`API_BASE_URL`, `API_TOKEN`, `MEMBER_TOKEN`,
+  `PLATFORM_TOKEN`; `OIDC_ISSUER_BASE` for kn-identity's two routes).
+
+```bash
+KN_PHASE=2 KN_SLICES=p2/40 npx playwright test tests/jsonapi-conformance.spec.ts --grep "the checker"   # no stack
+KN_PHASE=2 npx playwright test tests/jsonapi-conformance.spec.ts                                         # a stack with p2/40
+```

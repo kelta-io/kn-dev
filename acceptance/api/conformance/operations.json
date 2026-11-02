@@ -1,0 +1,475 @@
+{
+  "$comment": "Generated from kn-protocol openapi/ at the commit below, before slice p2/40 (kn-dev specs/p2/40-jsonapi-conformance.md). The slice replaces it with kn-protocol generated/jsonapi-operations.json (scripts/jsonapi-lint.mjs): copy that file here at each kn-protocol change. `caller` is derived from the path until the OpenAPI carries x-kn-caller.",
+  "source": {
+    "repo": "kelta-io/kn-protocol",
+    "commit": "5c12778"
+  },
+  "operations": [
+    {
+      "file": "openapi/core/collections.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/collections/_define",
+      "operationId": "defineCollection",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    },
+    {
+      "file": "openapi/core/collections.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/collections/{name}/schema",
+      "operationId": "getCollectionSchema",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/me.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/me/identity",
+      "operationId": "getMyIdentity",
+      "caller": "member",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/me.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/me/permissions",
+      "operationId": "getMyPermissions",
+      "caller": "member",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/admin/tenants",
+      "operationId": "listTenants",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [
+        "filter[slug][eq]",
+        "filter[status][eq]",
+        "page[number]",
+        "page[size]"
+      ],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/admin/tenants",
+      "operationId": "createTenant",
+      "caller": "platform",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/admin/tenants/{id}",
+      "operationId": "getTenant",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "PATCH",
+      "path": "/api/admin/tenants/{id}",
+      "operationId": "updateTenant",
+      "caller": "platform",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/admin/tenants/{id}",
+      "operationId": "deleteTenant",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [],
+      "success": null
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/admin/platform-admins",
+      "operationId": "listPlatformAdmins",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/admin/platform-admins",
+      "operationId": "grantPlatformAdmin",
+      "caller": "platform",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    },
+    {
+      "file": "openapi/core/platform-admin.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/admin/platform-admins/{id}",
+      "operationId": "revokePlatformAdmin",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/{collection}",
+      "operationId": "listRecords",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [
+        "fields",
+        "fields[{type}]",
+        "filter[{field}]",
+        "filter[{field}][{op}]",
+        "include",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/{collection}",
+      "operationId": "createRecord",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/{collection}/{id}",
+      "operationId": "getRecord",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [
+        "fields",
+        "fields[{type}]",
+        "include"
+      ],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "PUT",
+      "path": "/api/{collection}/{id}",
+      "operationId": "putRecord",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "PATCH",
+      "path": "/api/{collection}/{id}",
+      "operationId": "patchRecord",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/{collection}/{id}",
+      "operationId": "deleteRecord",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/{collection}/{id}/_history",
+      "operationId": "listRecordVersions",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/{collection}/{id}/_history/{version}",
+      "operationId": "getRecordVersion",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/{collection}/{id}/_diff",
+      "operationId": "diffRecordVersions",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [
+        "from",
+        "to"
+      ],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/records.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/{collection}/{id}/_revert",
+      "operationId": "revertRecord",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/me/settings",
+      "operationId": "listMySettings",
+      "caller": "member",
+      "body": false,
+      "queryParameters": [
+        "filter[key][in]"
+      ],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/me/settings/{key}",
+      "operationId": "getMySetting",
+      "caller": "member",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/admin/settings",
+      "operationId": "listAdminSettings",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [
+        "filter[category][eq]",
+        "filter[key][in]"
+      ],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/admin/settings/{key}",
+      "operationId": "getAdminSetting",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "PUT",
+      "path": "/api/admin/settings/{key}/tenant",
+      "operationId": "putTenantSetting",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/admin/settings/{key}/tenant",
+      "operationId": "deleteTenantSetting",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "PUT",
+      "path": "/api/admin/settings/{key}/tiers/{tier}",
+      "operationId": "putTierSetting",
+      "caller": "platform",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/admin/settings/{key}/tiers/{tier}",
+      "operationId": "deleteTierSetting",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "PUT",
+      "path": "/api/admin/settings/{key}/platform",
+      "operationId": "putPlatformSetting",
+      "caller": "platform",
+      "body": true,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/settings.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/admin/settings/{key}/platform",
+      "operationId": "deletePlatformSetting",
+      "caller": "platform",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/core/tokens.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/me/tokens",
+      "operationId": "listOwnTokens",
+      "caller": "member",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/tokens.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/me/tokens",
+      "operationId": "mintOwnToken",
+      "caller": "member",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    },
+    {
+      "file": "openapi/core/tokens.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/me/tokens/{id}",
+      "operationId": "revokeOwnToken",
+      "caller": "member",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/core/tokens.yaml",
+      "base": "api",
+      "method": "GET",
+      "path": "/api/admin/users/{userId}/tokens",
+      "operationId": "listUserTokens",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "200"
+    },
+    {
+      "file": "openapi/core/tokens.yaml",
+      "base": "api",
+      "method": "POST",
+      "path": "/api/admin/users/{userId}/tokens",
+      "operationId": "mintUserToken",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    },
+    {
+      "file": "openapi/core/tokens.yaml",
+      "base": "api",
+      "method": "DELETE",
+      "path": "/api/admin/users/{userId}/tokens/{id}",
+      "operationId": "revokeUserToken",
+      "caller": "admin",
+      "body": false,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/identity/account.yaml",
+      "base": "issuer",
+      "method": "POST",
+      "path": "/{slug}/auth/password/change",
+      "operationId": "changePassword",
+      "caller": "member",
+      "body": true,
+      "queryParameters": [],
+      "success": "204"
+    },
+    {
+      "file": "openapi/identity/admin.yaml",
+      "base": "issuer",
+      "method": "POST",
+      "path": "/{slug}/claim-links",
+      "operationId": "mintClaimLink",
+      "caller": "admin",
+      "body": true,
+      "queryParameters": [],
+      "success": "201"
+    }
+  ]
+}

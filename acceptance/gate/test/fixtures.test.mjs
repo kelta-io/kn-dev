@@ -1,5 +1,5 @@
 // fixtures.sh against a stand-in stack: a local HTTP server answers the settings, users, profiles,
-// claim-link and authorize calls, and test/fixtures/stub-platform/ stands in for the kn/platform
+// claim-link and authorize calls, and test/fixtures/stub-platform/ stands in for the acceptance/platform
 // scripts and kn-dev's stack-origin.sh. kn-dev spec p1/12 R24: the secrets go only to the 0600
 // env file, never to stdout or stderr; the file is written on a tmpfs or not at all.
 import assert from "node:assert/strict";

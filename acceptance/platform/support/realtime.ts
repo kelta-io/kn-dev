@@ -12,11 +12,11 @@
  * Environment (besides support/events.ts and support/settings.ts):
  *   SOCKET_REVOCABLE_TOKEN  optional. An access token of a tenant A user from a sign-in of its
  *                           own with a public client, used by nothing else: the revocation case
- *                           revokes its grant (as kn/edge's REVOCABLE_TOKEN).
+ *                           revokes its grant (as acceptance/edge's REVOCABLE_TOKEN).
  *   SHORT_LIVED_TOKEN       optional. An access token of a tenant A user that expires between
  *                           30 s and 240 s after the case starts: the expiry case waits for it.
  *   REVOCATION_BOUND_MS     optional. How long a revocation may take to reach a socket (default
- *                           1500: spec p1/09b's 1 s plus a margin, as in kn/edge).
+ *                           1500: spec p1/09b's 1 s plus a margin, as in acceptance/edge).
  */
 function optional(name: string): string | null {
   const value = process.env[name];

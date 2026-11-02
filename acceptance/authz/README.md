@@ -21,7 +21,7 @@ list.
 ## Run
 
 ```bash
-cd kn/authz && npm ci
+cd acceptance/authz && npm ci
 API_BASE_URL=http://localhost:8080/<slug> API_TOKEN=<tenant admin token> \
 OIDC_ISSUER_BASE=http://localhost:8080/auth KN_PHASE=2 KN_SLICES=p2/04 npx playwright test
 ```

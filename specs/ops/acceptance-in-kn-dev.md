@@ -170,8 +170,11 @@ docs; each repo updates its mentions in its next docs PR.
 - Cutover commit: kn-acceptance `main` at `fad5533c41dd3137b9aeffc349b56e112ae79c2e`
   (2026-11-02, after #48 and #49; the contract-parallel PR closed unmerged).
 - kn-acceptance PRs open at the cutover: #8 (`identity/` `@contract` cases on a Keycloak contract
-  stack): obsolete with compatibility, not ported; to be closed. Opened after the cutover: #50
-  (the JSON:API 1.1 conformance suite, spec p2/40), to be ported into `acceptance/api/`.
+  stack): obsolete with compatibility, not ported; closed. Merged after the cutover: #50
+  (the JSON:API 1.1 conformance suite, spec p2/40, kn-acceptance `2c8c343`), ported into
+  `acceptance/api/` (`conformance/operations.json`, `support/jsonapi.ts`,
+  `tests/jsonapi-conformance.spec.ts`; 67 cases, all `forSlice('p2/40')`). No other kn-acceptance
+  commit followed the cutover.
 - The 144 `@contract` cases at the cutover: 89 ported, 47 dropped (a Kelta Next case of the same
   job exists), 8 later (not ported; their rows carry `planned: slice …`).
 

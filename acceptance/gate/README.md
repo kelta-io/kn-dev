@@ -41,7 +41,7 @@ test of a gate suite fixes the list in the same commit:
   `status: proposed` waits for it, and the gate cannot pass while a run's list holds one.
 - **Passes of their own.** A case that needs the stack in another state runs in its own entry
   of the same folder: `grep` selects it there and `grepInvert` drops it from the main entry, so
-  each case is listed once. `kn-identity-direct-login-off` runs kn/identity's `@direct-login-off`
+  each case is listed once. `kn-identity-direct-login-off` runs acceptance/identity's `@direct-login-off`
   case (`off answers 404`) with direct login off: the gate stacks have it on, and `env.sh` turns
   the platform setting off around that pass and back on.
 - **`env`**: `KN_PHASE=1` for every suite; the schema refuses `KN_SLICES` anywhere (R8).
