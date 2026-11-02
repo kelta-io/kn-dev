@@ -492,7 +492,10 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
 
 ### Questions for Craig
 
-- **Q1. Is `/api/me/tokens` external contract?** ROADMAP Guiding rule 1 lists "PAT auth" and
+- **Q1. Is `/api/me/tokens` external contract?** *Answered by rule 2 (Craig, 2026-11-02):*
+  `/api/me/tokens` is not in rule 2's contract list, so it is not contract; since the same day
+  rule 2 keeps no compatibility with today's Kelta at all (spec ops/acceptance-in-kn-dev), so
+  C1 and C2 stand. The question as it was asked: ROADMAP Guiding rule 1 lists "PAT auth" and
   "`/api/me`". Spec p1/06 read `/api/me` as `GET /api/me/identity` and `GET /api/me/permissions`
   (§1 there). The token routes are called by today's UI and CLI, both rebuilt, and by 31 requests
   in 30 days; an integration holds a PAT, it does not mint one. *Recommendation:* the contract is
