@@ -1124,6 +1124,24 @@ Where the build differs from the text above:
     larger than <n> bytes`, `meta.requestId` and `meta.path`. A body is read before the request
     contract's steps, so the limit answers first, as the edge's step 9 does. Spec 10 §9 → Fixes
     after the build has the design (kelta-io/kn-sdk-rust#19, kelta-io/kn-core#31).
+20. (fix 2026-11-01) **List links without the slug** (R8). Core built a list's `links` from the
+    path it was routed on, `/{slug}/api/…`, while `meta.path` and these links are relative to
+    the tenant's API base, `/api/…` (Request contract step 2). kelta-io/kn-core#34: the list
+    handler builds them from the request context's path; six list goldens moved.
+21. (fix 2026-11-01) **Audit references in `relationships`** (R7). `createdBy` and `updatedBy`
+    are LOOKUPs to `users` (spec 07 C16), so each also has a `relationships` entry, `{"data":
+    {"type": "users", "id": …}}` or `{"data": null}`. Core was right; the kn/api router goldens
+    left them out (kelta-io/kn-acceptance#32).
+22. (fix 2026-11-01) **One pooled connection per record request** (step 4). The record gate read
+    the caller's platform-admin grant in its own `PlatformTx` after step 4 had opened the
+    request's transaction, so a signed-in request held two connections at once. As many
+    concurrent requests as the pool has connections each waited for a second one until the
+    acquire timeout, and all answered `503 DATABASE_BUSY` (kn/platform `lost-event`: 20
+    concurrent writes on a pool of 10). kelta-io/kn-core#35 (security path `core-authz`): the
+    gate reads the grant in step 2, before the transaction opens, and a C21 retry reuses it
+    (`authz_it::a_record_request_holds_one_connection`: four concurrent requests on a pool of
+    one). Spec 06's `grant-holders` stage still reads grants inside the write's transaction, for
+    an update of a grant holder's principal fields only.
 
 Not built, and why:
 

@@ -1638,4 +1638,11 @@ Open after this slice:
   with `KN_SHELL_URL`, and adds the setup step: `scripts/stack-origin.sh` (spec 10 §9). The
   `kn/ui` suite still needs a machine with Playwright's Chromium.
 - `distribution.yaml` does not exist yet; it will list the kn-shell image and kn-sdk-web's tag.
+- (first kn/ui run, 2026-11-01) **The user menu's name** failed axe's
+  `label-content-name-mismatch` (WCAG 2.5.3, serious) on every page: its `aria-label` left out
+  the avatar's visible initials. kelta-io/kn-shell#5 names the button by its text and hides the
+  avatar from assistive technology; the dev stack takes it with the next kn-shell tag
+  (`KN_DEV_SHELL_REF`). The run's test fixes are kelta-io/kn-acceptance#35: `_define` takes a
+  reference as `reference.collection`, a planted session names its `issuer` (Session storage),
+  and wizard steps are polled.
 - The gate's split topology (slice 12).

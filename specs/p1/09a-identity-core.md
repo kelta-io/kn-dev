@@ -2003,3 +2003,13 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
 - The OIDF job has not run since the claim decision merged (last run before kelta-io/kn-identity#8);
   the refresh-token test plan runs after 09b. `seed-clients` gives way to core's settings API
   once `kn-identity-conformance` uses it.
+
+**Fixes after the slice 10 run (2026-11-01).**
+
+- `kn identity-client-secret` runs in a one-off container of `kn-bootstrap` (the `kn`
+  container's edge variables make it exit `78`), but `kn-bootstrap` had no
+  `KN_IDENTITY_HASH_KEY`, so it exited `78` too. kelta-io/kn-dev#91: one compose anchor gives
+  `kn` and `kn-bootstrap` the same dev key (`kn/tests/compose.rs`).
+- kn/platform `identity-bootstrap.sh`'s bcrypt case replaced the bootstrap credential, which is
+  stored with `force_change` (spec 09b), so sign-in answered `403 credentials_expired`. The
+  imported credential now clears the flag (kelta-io/kn-acceptance#33).
