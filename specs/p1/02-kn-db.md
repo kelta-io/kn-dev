@@ -77,7 +77,9 @@ module tables (each module repo); the converter (Phase 7).
    exist (C10).
 2. **Tenant tables.** `tenant_id uuid NOT NULL REFERENCES tenant(id)` (`ON DELETE RESTRICT`:
    deleting a tenant is an explicit platform job, Q11). A tenant table that other tables
-   reference also has `UNIQUE (tenant_id, id)`.
+   reference also has `UNIQUE (tenant_id, id)`. A table in a tenant's data schema
+   (`t_<tenant id hex>`, a user table) has no foreign key to `tenant` and instead one `CHECK
+   (tenant_id = '<that tenant>'::uuid)` (spec p2/12); `check_catalog` holds both forms.
 3. **Children carry the tenant.** A table that belongs to a parent row is a tenant table too: it
    has its own `tenant_id`, and its foreign key to the parent is composite,
    `FOREIGN KEY (tenant_id, parent_id) REFERENCES parent (tenant_id, id)`. A child can never point
