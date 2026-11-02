@@ -180,6 +180,8 @@ const TENANT_LIST: Policy = Policy::new().filter().page();
 const TENANT_VIEW_LIST: Policy = Policy::new().page();
 /// `GET /api/collection-definitions/{name}`: `collection` and `fields` may be included.
 const DEFINITION: Policy = Policy::new().include();
+/// `GET /api/collection-definitions` (spec p2/10 K5): every family.
+const DEFINITIONS: Policy = Policy::new().include().fields().sort().page().filter();
 /// Every other route: no parameter.
 const NONE: Policy = Policy::NONE;
 
@@ -201,6 +203,11 @@ where
         .post_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(create_grant))
         .get_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(get_grant))
         .delete_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(revoke_grant))
+        .get_api(
+            "/{slug}/api/collection-definitions",
+            &DEFINITIONS,
+            enveloped(collections::definitions),
+        )
         .post_api(
             "/{slug}/api/collection-definitions",
             &NONE,

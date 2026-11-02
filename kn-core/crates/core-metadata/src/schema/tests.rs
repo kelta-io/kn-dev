@@ -334,3 +334,105 @@ async fn validator_agrees_with_schema() {
         &json!({"name": "data", "displayName": "Data", "group": "core"})
     ));
 }
+
+// ---- Spec p2/10: every collection's schema ------------------------------------------------
+
+/// kn-protocol's `collection-type-schema.v1`, vendored (`scripts/vendor-protocol-schemas.sh`).
+const COLLECTION_TYPE_SCHEMA: &str = include_str!("../../../../schemas/metadata/collection-type-schema.v1.schema.json");
+
+/// The schema `collection-definitions` serves for system collection `collection` (spec p2/10
+/// K1, K3): a config type's is its config type schema, any other system collection's has no
+/// `$id` and no package.
+fn served_schema(collection: &Collection) -> Value {
+    if is_config_type(collection) {
+        config_type_schema(collection, "core")
+    } else {
+        collection_schema(collection, None)
+    }
+}
+
+/// Spec p2/10 K4: every system collection's schema is a `collection-type-schema.v1`.
+#[test]
+fn every_collection_schema_is_a_collection_type_schema() {
+    let config_meta = core_model::protocol::schema(META_SCHEMA_ID).unwrap();
+    let meta: Value = serde_json::from_str(COLLECTION_TYPE_SCHEMA).unwrap();
+    let id = meta["$id"].as_str().unwrap().to_owned();
+    let resources = Resources::new([&config_meta.document, &meta]);
+    let registry = registry_of(&[], Vec::new());
+    let mut checked = 0;
+    for collection in registry.collections() {
+        if collection.origin == core_model::Origin::Platform {
+            continue;
+        }
+        let schema = served_schema(collection);
+        let failures = schema_validate(&resources, &id, &meta, &schema);
+        assert!(failures.is_empty(), "{}: {failures:?}", collection.name());
+        assert_eq!(schema["x-kn-type"], json!(collection.name()));
+        let properties = schema["properties"].as_object().unwrap();
+        for audit in core_model::spec::AUDIT_FIELDS {
+            assert!(!properties.contains_key(audit), "{}: {audit}", collection.name());
+        }
+        checked += 1;
+    }
+    assert!(checked > 8, "the config types and the other system collections");
+}
+
+/// Spec p2/10 K2: a tenant's own collection's schema has no `$id`, no package, no natural key
+/// and no audit property; a lookup is an `x-kn-ref` `by: "id"`; required fields are `required`.
+#[test]
+fn user_collection_schema() {
+    let registry = registry_of(&[], Vec::new());
+    let spec: core_model::CollectionSpec = serde_json::from_value(json!({
+        "name": "acc_invoices",
+        "displayName": "Invoices",
+        "table": "acc_invoices",
+        "kind": "data",
+        "fields": [
+            {"name": "title", "type": "STRING", "required": true},
+            {"name": "amount", "type": "DOUBLE"},
+            {"name": "account", "type": "LOOKUP", "required": true, "reference": {"collection": "acc_accounts"}}
+        ]
+    }))
+    .unwrap();
+    let collection = registry.resolve_user(&spec).unwrap();
+    let schema = collection_schema(&collection, None);
+    for absent in ["$id", "x-kn-package", "x-kn-natural-key", "x-kn-natural-key-separator"] {
+        assert!(schema.get(absent).is_none(), "{absent}: {schema}");
+    }
+    assert_eq!(schema["x-kn-type"], json!("acc_invoices"));
+    let properties = schema["properties"].as_object().unwrap();
+    let names: Vec<&str> = properties.keys().map(String::as_str).collect();
+    assert_eq!(
+        names.iter().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from(["account", "amount", "title"])
+    );
+    assert_eq!(
+        properties["account"]["x-kn-ref"],
+        json!({"type": "acc_accounts", "by": "id", "scope": "tenant", "onDelete": "restrict"})
+    );
+    assert_eq!(schema["required"], json!(["title", "account"]));
+    let meta: Value = serde_json::from_str(COLLECTION_TYPE_SCHEMA).unwrap();
+    let config_meta = core_model::protocol::schema(META_SCHEMA_ID).unwrap();
+    let resources = Resources::new([&config_meta.document, &meta]);
+    let failures = schema_validate(&resources, meta["$id"].as_str().unwrap(), &meta, &schema);
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// Spec p2/10 K6: `schemaHash` is the canonical SHA-256, the same for the same schema and
+/// different after a field is added.
+#[test]
+fn schema_hash_is_canonical_sha256() {
+    let registry = registry_of(&[], Vec::new());
+    let routes = registry.get("ui-routes").unwrap();
+    let schema = served_schema(routes);
+    let hash = schema_hash(&schema);
+    assert_eq!(hash.len(), 64);
+    assert!(hash.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+    assert_eq!(hash, schema_hash(&served_schema(routes)), "no change, same hash");
+    let canonical = core_model::canonical::to_canonical_string(&schema);
+    assert!(canonical.starts_with("{\"$defs\":{"), "compact, keys sorted");
+    assert_eq!(hash, core_model::canonical::sha256_hex(canonical.as_bytes()));
+    let mut changed = schema.clone();
+    changed["properties"]["extra"] = json!({"type": "string"});
+    assert_ne!(schema_hash(&changed), hash, "a field added");
+}

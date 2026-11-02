@@ -1364,6 +1364,153 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
     assert_eq!(detail(&body), "Collection not found: projects");
 }
 
+/// Spec p2/10 K1, K3, K5, K6 through the router: `GET /api/collection-definitions` lists every
+/// active collection once, sorted by name, each with `schema` (a config type's is its config
+/// type schema) and `schemaHash` (the SHA-256 of its canonical form); `filter[name]`, `sort`,
+/// paging, `fields[collection-definitions]`; the hash changes when a field is added.
+#[sqlx::test(migrations = false)]
+async fn definitions_list_serves_each_schema(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = definitions_path(&h.b, None);
+    let fields = json!([
+        {"name": "title", "type": "STRING", "required": true},
+        {"name": "owner", "type": "LOOKUP", "required": true, "reference": {"collection": "users"}}
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("projects", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let created = body["data"]["attributes"].clone();
+    assert_eq!(
+        created["schemaHash"],
+        json!(core_metadata::schema::schema_hash(&created["schema"])),
+        "the create answers the schema too"
+    );
+
+    let (status, body) = h.get(&format!("{path}?page[size]=1000"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = body["data"].as_array().unwrap();
+    let listed: Vec<&str> = data.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    let mut sorted = listed.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(listed, sorted, "sorted by name, each once");
+    assert!(
+        listed.contains(&"projects") && listed.contains(&"ui-routes"),
+        "{listed:?}"
+    );
+    for resource in data {
+        let attributes = &resource["attributes"];
+        assert_eq!(attributes["schema"]["x-kn-type"], resource["id"]);
+        assert_eq!(
+            attributes["schemaHash"],
+            json!(core_metadata::schema::schema_hash(&attributes["schema"]))
+        );
+    }
+    let projects = data.iter().find(|r| r["id"] == json!("projects")).unwrap();
+    let schema = &projects["attributes"]["schema"];
+    assert!(
+        schema.get("$id").is_none() && schema.get("x-kn-package").is_none(),
+        "{schema}"
+    );
+    assert_eq!(schema["properties"]["owner"]["x-kn-ref"]["by"], json!("id"));
+    assert_eq!(schema["required"], json!(["title", "owner"]));
+    assert_eq!(projects["attributes"], created, "the list and the create agree");
+    let routes = data.iter().find(|r| r["id"] == json!("ui-routes")).unwrap();
+    let (status, config) = h
+        .get(
+            &format!("/{}/api/admin/config/types/ui-routes", h.b.slug),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{config}");
+    assert_eq!(
+        routes["attributes"]["schema"], config["data"]["attributes"]["schema"],
+        "K3: one generator, one document"
+    );
+    assert_eq!(
+        routes["attributes"]["schemaHash"],
+        config["data"]["attributes"]["schemaHash"]
+    );
+
+    let (status, body) = h
+        .get(&format!("{path}?filter[name][eq]=projects"), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    let (_, body) = h
+        .get(
+            &format!("{path}?filter[name][in]=projects,ui-routes&sort=-name"),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    let ids: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["ui-routes", "projects"]);
+    let (_, body) = h.get(&format!("{path}?page[size]=1"), &h.b, h.b.admin).await;
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["meta"]["page"]["size"], json!(1));
+    assert_eq!(body["meta"]["page"]["total"], json!(listed.len()));
+    assert!(body["links"]["next"].is_string(), "{body}");
+    let (_, body) = h
+        .get(
+            &format!("{path}?filter[name]=projects&fields[collection-definitions]=name,schemaHash"),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    let attributes = body["data"][0]["attributes"].as_object().unwrap();
+    assert_eq!(attributes.keys().collect::<Vec<_>>(), ["name", "schemaHash"]);
+    assert!(body["data"][0].get("relationships").is_none());
+    for bad in [
+        "filter[kind]=config",
+        "sort=kind",
+        "fields[collection-definitions]=nope",
+    ] {
+        let (status, body) = h.get(&format!("{path}?{bad}"), &h.b, h.b.admin).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+            "{bad}: {body}"
+        );
+    }
+
+    let collection_id = projects["relationships"]["collection"]["data"]["id"].as_str().unwrap();
+    let field = json!({"data": {"type": "fields", "attributes": {"name": "code", "fieldType": "STRING"},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": collection_id}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &format!("/{}/api/fields", h.b.slug),
+            &h.b,
+            Some(h.b.admin),
+            Some(field),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, body) = h.get(&definitions_path(&h.b, Some("projects")), &h.b, h.b.admin).await;
+    let after = &body["data"]["attributes"];
+    assert_ne!(after["schemaHash"], created["schemaHash"], "K6: a field added");
+    assert!(after["schema"]["properties"]["code"].is_object());
+    let (_, again) = h.get(&definitions_path(&h.b, Some("projects")), &h.b, h.b.admin).await;
+    assert_eq!(
+        again["data"]["attributes"]["schemaHash"], after["schemaHash"],
+        "no change, same hash"
+    );
+}
+
 /// C20 through the router: every error at once, code = the constraint (spec p1/03 R10), on its
 /// pointer under `/data/attributes/`; nothing is written. A body that is not JSON is `400`
 /// `INVALID_PAYLOAD`.

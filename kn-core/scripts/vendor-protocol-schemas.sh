@@ -19,6 +19,7 @@ files=(
   ui/ui-route-target.v1.schema.json
   metadata/unique-constraints.v1.schema.json
   config/config-type-schema.v1.schema.json
+  metadata/collection-type-schema.v1.schema.json
   config/canonical-vectors.json
 )
 

@@ -27,6 +27,7 @@ GET /{slug}/api/admin/platform-admins
 POST /{slug}/api/admin/platform-admins
 GET /{slug}/api/admin/platform-admins/{id}
 DELETE /{slug}/api/admin/platform-admins/{id}
+GET /{slug}/api/collection-definitions
 POST /{slug}/api/collection-definitions
 GET /{slug}/api/collection-definitions/{name}
 GET /{slug}/api/admin/config/types

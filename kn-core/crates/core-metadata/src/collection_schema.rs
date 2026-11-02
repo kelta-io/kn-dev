@@ -6,13 +6,25 @@
 //! client-side checks of its `constraints`. Spec p2/08 C12 adds the collection's `kind` and
 //! `tenancy` (a user collection: `data`, `tenant`). Spec p2/05: `unique` includes the field type's own
 //! `unique`; companions are columns, not fields, so the list leaves them out.
+//!
+//! Spec p2/10 K1: `schema`, the collection's JSON Schema written by spec p2/08's generator
+//! ([`crate::schema::collection_schema`]; a config type's is its config type schema, K3), and
+//! `schemaHash`, the SHA-256 of its canonical compact form. [`all`] is every active collection's,
+//! sorted by name (K5).
 
-use core_model::SystemCollectionRegistry;
+use std::collections::BTreeMap;
+
+use core_catalogs::FieldTypeCatalog;
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_model::spec::{Kind, Tenancy};
+use core_model::{Collection, SystemCollectionRegistry};
+use core_storage::definition::{self, UserCollection};
 use serde_json::{Map, Value, json};
 
+use crate::config::CORE_PACKAGE;
+use crate::definitions::tenant_tx;
 use crate::error::WriteError;
+use crate::schema;
 use crate::store::{self, Record, Tx};
 
 /// `404` code of an unknown or inactive collection.
@@ -31,18 +43,35 @@ fn active(record: &Record) -> bool {
     record.get("active").and_then(Value::as_bool).unwrap_or(true)
 }
 
-/// The schema of collection `name`; `None` when no active collection has that name.
-pub async fn schema(
-    tx: &mut Tx<'_, '_>,
-    registry: &SystemCollectionRegistry,
-    name: &str,
-) -> Result<Option<Value>, WriteError> {
+/// The `collections` and `fields` collections of `registry`.
+fn kernel(registry: &SystemCollectionRegistry) -> Result<(&Collection, &Collection), WriteError> {
     let collections = registry
         .get(COLLECTIONS)
         .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;
     let fields = registry
         .get(FIELDS)
         .ok_or_else(|| WriteError::Internal("no fields collection".into()))?;
+    Ok((collections, fields))
+}
+
+/// The field-type catalog the transaction's tenant resolves against (spec p2/05).
+async fn catalog_of(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+) -> Result<Option<FieldTypeCatalog>, WriteError> {
+    match tx.tenant() {
+        Some(_) => Ok(Some(crate::fields::tenant_catalog(registry, tx).await?)),
+        None => Ok(None),
+    }
+}
+
+/// The attributes of collection `name`; `None` when no active collection has that name.
+pub async fn schema(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    name: &str,
+) -> Result<Option<Value>, WriteError> {
+    let (collections, fields) = kernel(registry)?;
     let Some(collection) = store::find_by(tx, collections, "name", &json!(name))
         .await?
         .into_iter()
@@ -50,16 +79,115 @@ pub async fn schema(
     else {
         return Ok(None);
     };
-    let system = collection
-        .get("systemCollection")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     let id = collection.get("id").cloned().unwrap_or(Value::Null);
-    let mut rows: Vec<Record> = store::find_by(tx, fields, "collectionId", &id)
+    let rows: Vec<Record> = store::find_by(tx, fields, "collectionId", &id).await?;
+    let tenant_catalog = catalog_of(tx, registry).await?;
+    let user = if is_system(&collection) {
+        None
+    } else {
+        definition::load_by_name(tenant_tx(tx)?, name, false).await?
+    };
+    build(registry, tenant_catalog.as_ref(), &collection, rows, user.as_ref()).map(|d| Some(d.attributes))
+}
+
+/// One collection's definition: its attributes, its `collections` row and its served `fields`
+/// rows in field order (the order of the attributes' `fields`).
+#[derive(Clone, Debug)]
+pub struct Definition {
+    /// The `collection-definitions` attributes (collection-schema.v1).
+    pub attributes: Value,
+    /// The `collections` row.
+    pub collection: Record,
+    /// The served `fields` rows, in field order.
+    pub fields: Vec<Record>,
+}
+
+impl Definition {
+    /// The collection's name.
+    pub fn name(&self) -> &str {
+        name_of(&self.collection)
+    }
+}
+
+/// The attributes of every active collection of the transaction's tenant, sorted by name (code
+/// point; spec p2/10 K5). Three reads: the collections, the fields and the user definitions.
+pub async fn all(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistry) -> Result<Vec<Definition>, WriteError> {
+    let (collections, fields) = kernel(registry)?;
+    let mut rows: Vec<Record> = store::list(tx, collections).await?.into_iter().filter(active).collect();
+    rows.sort_by(|a, b| name_of(a).cmp(name_of(b)));
+    let mut by_collection: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    for field in store::list(tx, fields).await? {
+        if let Some(id) = field.get("collectionId").and_then(Value::as_str) {
+            by_collection.entry(id.to_owned()).or_default().push(field);
+        }
+    }
+    let tenant_catalog = catalog_of(tx, registry).await?;
+    let users: BTreeMap<String, UserCollection> = definition::load_all(tenant_tx(tx)?)
         .await?
         .into_iter()
-        .filter(active)
+        .map(|c| (c.name.clone(), c))
         .collect();
+    rows.iter()
+        .map(|collection| {
+            let id = collection.get("id").and_then(Value::as_str).unwrap_or_default();
+            let fields = by_collection.remove(id).unwrap_or_default();
+            build(
+                registry,
+                tenant_catalog.as_ref(),
+                collection,
+                fields,
+                users.get(name_of(collection)),
+            )
+        })
+        .collect()
+}
+
+fn name_of(record: &Record) -> &str {
+    record.get("name").and_then(Value::as_str).unwrap_or_default()
+}
+
+fn is_system(record: &Record) -> bool {
+    record.get("systemCollection").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The JSON Schema of collection `name` (spec p2/10 K1–K3): a system collection's from its
+/// definition (a config type's is its config type schema), a user collection's from its
+/// resolved definition `user`.
+fn json_schema(
+    registry: &SystemCollectionRegistry,
+    name: &str,
+    system: bool,
+    user: Option<&UserCollection>,
+) -> Result<Value, WriteError> {
+    if system {
+        let collection = registry
+            .get(name)
+            .ok_or_else(|| WriteError::Internal(format!("system collection {name} is not in the registry")))?;
+        return Ok(if schema::is_config_type(collection) {
+            schema::config_type_schema(collection, CORE_PACKAGE)
+        } else {
+            schema::collection_schema(collection, None)
+        });
+    }
+    let user = user.ok_or_else(|| WriteError::Internal(format!("user collection {name} has no definition")))?;
+    let collection = user
+        .resolve(registry)
+        .map_err(|problems| WriteError::Internal(format!("{name}: {}", problems.join("; "))))?;
+    Ok(schema::collection_schema(&collection, None))
+}
+
+/// The attributes of the active collection row `collection`, from its field rows `rows` (any
+/// order, inactive ones included) and, for a user collection, its definition `user`.
+fn build(
+    registry: &SystemCollectionRegistry,
+    tenant_catalog: Option<&FieldTypeCatalog>,
+    collection: &Record,
+    rows: Vec<Record>,
+    user: Option<&UserCollection>,
+) -> Result<Definition, WriteError> {
+    let name = name_of(collection);
+    let system = is_system(collection);
+    let mut rows: Vec<Record> = rows.into_iter().filter(active).collect();
     // A system collection's flags come from its definition (the package writes no
     // `displayFieldId`); a user collection is never read-only, and its display field is the active
     // field its `displayFieldId` names.
@@ -97,12 +225,9 @@ pub async fn schema(
                 .is_some_and(|f| f.spec.server_only)
     };
     // Spec p2/05: an entry's `unique` (an `EXTERNAL_ID` field) is a unique index too.
-    let tenant_catalog = match tx.tenant() {
-        Some(_) => Some(crate::fields::tenant_catalog(registry, tx).await?),
-        None => None,
-    };
-    let catalog = tenant_catalog.as_ref().unwrap_or_else(|| registry.catalog());
+    let catalog = tenant_catalog.unwrap_or_else(|| registry.catalog());
     let mut out = Vec::new();
+    let mut served = Vec::new();
     for row in &rows {
         let field_name = row.get("name").and_then(Value::as_str).unwrap_or_default();
         if server_only(field_name) {
@@ -161,8 +286,11 @@ pub async fn schema(
             );
         }
         out.push(Value::Object(field));
+        served.push(row.clone());
     }
-    Ok(Some(json!({
+    let json_schema = json_schema(registry, name, system, user)?;
+    let schema_hash = schema::schema_hash(&json_schema);
+    let attributes = json!({
         "name": name,
         "displayName": collection.get("displayName").cloned().unwrap_or(Value::Null),
         "systemCollection": system,
@@ -171,5 +299,12 @@ pub async fn schema(
         "kind": kind,
         "tenancy": tenancy,
         "fields": out,
-    })))
+        "schema": json_schema,
+        "schemaHash": schema_hash,
+    });
+    Ok(Definition {
+        attributes,
+        collection: collection.clone(),
+        fields: served,
+    })
 }
