@@ -134,7 +134,7 @@ export type UiBundleManifest = {
 /**
  * Component v1 (a component descriptor)
  *
- * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names never collide with JSON:API members (`links`, `relationships`, `type`, `id`). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.
+ * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.
  *
  * Source: `schemas/ui/component.v1.schema.json`.
  */
@@ -702,7 +702,7 @@ export type ComponentDescriptorCodeExport = {
 };
 
 /**
- * A prop name: camelCase, never a JSON:API member name (spec p2/40 rule 4, D7).
+ * A prop name: camelCase, never `links` or `relationships`, the members JSON:API 1.1 forbids inside a complex attribute value (spec p2/40 rule 4, D7). `type` and `id` are forbidden only as top-level attribute names, and props always sit inside a complex value (a route's `params`, a view node), so `id` is a valid prop name (`kn.record-detail`'s record id).
  *
  * Source: `schemas/ui/component.v1.schema.json#/$defs/propName`.
  */
