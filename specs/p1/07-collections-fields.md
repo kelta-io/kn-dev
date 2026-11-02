@@ -678,3 +678,22 @@ Where the build differs from the text above:
     other. Its records answered `500` "a collection needs at least one field" until
     kelta-io/kn-core#30 (`v0.19.1`): that rule is spec 03's package-file check, and
     `resolve_user` no longer applies it (spec 08 §9 item 18).
+18. (fix 2026-11-01, gate triage) **A tenant's definition writes take their locks in one order:**
+    the `collections` row, then the tenant's DDL lock, then the rows they write. A create stored
+    its row first, which holds `ROW SHARE` on `public.tenant` (the row's foreign key) until
+    commit, then waited for the DDL lock. A collection delete holding that lock runs `DROP
+    TABLE`, which needs `ACCESS EXCLUSIVE` on `public.tenant` (the table's `fk_<t>_tenant`). The
+    two deadlocked, and kn-acceptance's kn/ui suite, run in parallel, got `500` from `_define`.
+    Since kelta-io/kn-core#36, a stage 1a hook (`ddl-lock-first`) on every `collections` and
+    `fields` create and update takes the DDL lock before anything is stored. A field create first
+    locks its parent `FOR KEY SHARE`, so it waits for a delete of that collection and then
+    answers `400` on `collectionId`. Deletes keep the lock in their effects, after their rows.
+    The deadlock that is left (a `_define` that references a collection being deleted) answers
+    `503 DATABASE_BUSY` with `Retry-After`, like every `40P01` (spec 08 C23); a `40P01` inside a
+    DDL session answers `503 SCHEMA_BUSY`. Tests: kn-core
+    `collections::it::a_create_never_deadlocks_with_a_drop` and
+    `a_field_add_never_deadlocks_with_its_collection_delete`.
+    Not changed: a user table's `DROP TABLE` still waits for every open write in any tenant
+    that holds `public.tenant`, and it stalls new writes while it waits. Removing the tenant key
+    from user tables (Storage contract) would end that wait. It is not a gate failure, so it is
+    left open.
