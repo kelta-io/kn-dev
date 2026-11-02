@@ -114,4 +114,4 @@ schema of each type; a config tree's manifest records the `$id` of each type it 
    the collection's `personalField`; environment-specific values are marked; computed values
    are `derived`.
 3. Publish the generated schema here under `types/`.
-4. A writable type adds its builder to kn-acceptance's `metadata-contract/`.
+4. A writable type adds its builder to kn-dev's `acceptance/metadata-contract/`.
