@@ -2,8 +2,8 @@
  * P2.05 — the extended field types and tenant field types (spec R9, C1–C9; the Catalog entry,
  * Value, Companion and Tenant field types contracts).
  *
- * Kelta Next suite. Status (2026-11-02): not yet run; every case
- * waits for p2/05 (`forSlice('p2/05')`, ../support/slices.ts). Environment: see ../support/collections.ts.
+ * Kelta Next suite. Status (2026-11-02): every case passed on a local p2/05 stack (../README.md →
+ * slice p2/05). Every case waits for p2/05 (`forSlice('p2/05')`, ../support/slices.ts). Environment: see ../support/collections.ts.
  */
 import { expect, test } from '@playwright/test';
 import {

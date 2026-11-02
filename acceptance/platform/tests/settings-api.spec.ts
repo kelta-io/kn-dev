@@ -4,7 +4,9 @@
  *
  * Kelta Next suite (spec Q15). Every case waits for slices 04, 06, 08,
  * 09a and 10 (support/settings.ts, `SETTINGS_SLICES`).
- * Black-box: HTTP only. Status: not yet run. Environment: see support/settings.ts.
+ * Black-box: HTTP only. Status (2026-11-02): `map settings are client settings` (p2/05) passed on a
+ * local p2/05 stack, with MEMBER_TOKEN set to the admin's token; the other cases have not run.
+ * Environment: see support/settings.ts.
  * Covers R1–R4, R6, R7, R9, R10, R12, R13 and C2–C6, C8, C13, C14, C18–C20.
  *
  * Most cases use the seeded core setting `query.page-size.default` (integer 1–1000, default 20,

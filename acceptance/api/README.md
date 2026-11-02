@@ -492,14 +492,28 @@ npx playwright test tests/records.spec.ts tests/list-query.spec.ts tests/router-
 ## Extended field types and unique constraints (slice p2/05)
 
 Spec: [`kn-dev/specs/p2/05-extended-field-types.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/05-extended-field-types.md)
-(ready to build, 2026-11-02). The `field-types` catalog's new entries (`CURRENCY`, `PERCENT`,
+(built 2026-11-02). The `field-types` catalog's new entries (`CURRENCY`, `PERCENT`,
 `PHONE`, `EMAIL`, `URL`, `RICH_TEXT`, `EXTERNAL_ID`, `ARRAY`, `GEOLOCATION`), their type rules and
 companions, tenant field types, and composite unique constraints as the collection attribute
 `uniqueConstraints`. Kelta Next only: the `field-types` and `collections` admin API may change. The
 record half, record CRUD with the new types and a composite key (R1–R8, R10, R11), is
 `tests/field-type-records.spec.ts` (kn-acceptance's former `@contract` cases, ported).
 
-**Status (2026-11-02): none of these has run.** Every case waits for slice p2/05: its describe
+**Run (2026-11-02, slice p2/05 built):** the whole `acceptance/api` suite with `KN_PHASE=2
+KN_SLICES=p2/05` on a local test stack (`compose.yaml` + `compose.test.yaml`). Its `kn` image was
+built from kn-core `v0.20.0` plus kelta-io/kn-core#45, kn-edge `v0.1.7` and kn-identity `v0.4.3`,
+all on kn-sdk-rust `v0.12.0`. API_TOKEN was a tenant admin, PLATFORM_TOKEN the stack admin, and
+there was no member user. Result: 213 passed, 1 failed, 187 skipped (later slices, and cases that
+need a token not set). The p2/05 files' 37 cases all passed except
+`unique-constraints.spec.ts › a member without CUSTOMIZE_APPLICATION cannot change constraints`,
+which skipped without MEMBER_TOKEN. The first run's findings are fixed:
+
+- `field-types.spec.ts › values that do not fit answer 400 type`: an 18-digit `CURRENCY` string was
+  refused, because a double lost its digits. Fixed by kelta-io/kn-core#45 (spec D9).
+- `collection-wizard.spec.ts › an invalid field creates nothing` used `EMAIL` as the invalid type.
+  Once p2/05 is built it uses `ENCRYPTED` (`sliceBuilt('p2/05')`).
+
+Every case waits for slice p2/05: its describe
 takes `forSlice('p2/05')` (`support/slices.ts`), which tags it `@p2-05` and skips it with "runs when
 p2/05 lands" until the stack has the slice: `KN_PHASE` 3 or later, `KN_PHASE` 2 with `KN_SLICES`
 unset (the Phase 2 gate), or `KN_SLICES` listing `p2/05`. The tag keeps the cases out of the Phase 1
