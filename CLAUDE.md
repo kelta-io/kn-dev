@@ -450,7 +450,41 @@ p1/10; the test edge of spec p1/09a §6 is retired).
   default stack behind the edge, and that the test stack's bootstrap writes a claim link with the
   password variable empty; `kn.yml` runs on changes to either compose file or `compose/kn/`.
 
+## `distribution.yaml`
+
+`distribution.yaml` is one releasable platform (spec p1/12, ROADMAP → Repos): every service by
+tag, commit and image digest (`kn` by commit: kn-dev's `kn/` at a `main` commit with a
+`ghcr.io/kelta-io/kn:<commit>` image), the kelta-io libraries they build with (discovered, never
+listed by hand), the stacks' third-party images, and the gate's inputs (the kn-acceptance commit,
+the Playwright image). Schema: `schemas/distribution.schema.json`. Only the tool writes it:
+
+- `python3 scripts/distribution.py pin` (Python 3.12, PyYAML, jsonschema). Service tags come from
+  `kn/Cargo.toml` at the `kn` commit, the shell's from `compose.yaml`'s build context;
+  `--set kn-core=v0.19.4`, `--set kn=<commit>` or `--set kn-acceptance=<commit>` override one. It
+  peels each tag (`<tag>^{}`: the repos mix annotated and lightweight tags), resolves each
+  `<image>:<commit>` on GHCR, takes `kn` as the newest `main` commit that has an image, and fails
+  when two manifests pin different tags of one library or a service links another tag of a
+  service (kn-identity links kn-core). A pin is a kn-dev PR.
+- `python3 scripts/distribution.py check` fails on any drift: schema, a tag's commit, an image's
+  digest, `kn/Cargo.toml` or `kn/Cargo.lock` at the `kn` commit, library tags, the compose files'
+  infrastructure images or image variables, the Playwright version kn-acceptance installs. The
+  `distribution` workflow runs the tool's tests and `check` on every PR that touches the file,
+  `kn/Cargo.*`, a compose file or the tool.
+- `eval "$(python3 scripts/distribution.py env)"` exports `KN_IMAGE`, `KN_CORE_IMAGE`,
+  `KN_IDENTITY_IMAGE`, `KN_EDGE_IMAGE`, `KN_SHELL_IMAGE` (`<NAME>_IMAGE`, one per service); the
+  split and gate stacks read platform images only from these. `distribution.py get <dotted.key>`
+  prints one value (`get gate.playwright`).
+- Registry access: `GHCR_TOKEN` or `GITHUB_TOKEN`, else `gh auth token`. The packages are
+  private; kn-dev's workflows have Read access to each (CI uses `packages: read`). A token without
+  `read:packages` gets a 403, and the tool then reads the digest from the log of the Image job
+  that pushed `:<commit>` (`gh api`) and says so.
+- CI's git access: `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity, kn-edge) plus
+  `KN_GATE_DEPLOY_KEYS` (kn-shell, kn-sdk-web, kn-acceptance), one read-only deploy key per repo.
+  A new private repo in the platform needs its key in one of them.
+- After a release: bump `kn/Cargo.toml` (pin-only PR), let `kn.yml` publish `kn:<commit>` from
+  `main`, then `pin` in a new PR.
+
 ## Cross-repo discipline
 
 Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The
-full-stack run always uses the pinned `distribution.yaml` in `kn-dev`.
+full-stack run always uses the pinned `distribution.yaml` in `kn-dev` (above).

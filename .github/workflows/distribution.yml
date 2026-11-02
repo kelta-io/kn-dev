@@ -1,0 +1,111 @@
+name: distribution
+
+# distribution.yaml, one releasable Kelta Next platform (spec p1/12): scripts/distribution.py's
+# tests, then `distribution.py check` against the repos, the registries and the stacks, on every
+# change that can break the file: the file itself, the kn build it pins (kn/Cargo.toml,
+# kn/Cargo.lock), the compose files, the tool and its schema.
+#
+# Secrets: KN_DEPLOY_KEYS (kn.yml's: kn-sdk-rust, kn-core, kn-identity, kn-edge) and
+# KN_GATE_DEPLOY_KEYS (kn-shell, kn-sdk-web, kn-acceptance), one read-only deploy key per private
+# repo, in the same format. The job's own token reads the GHCR packages (packages: read).
+
+on:
+  pull_request:
+    paths:
+      - distribution.yaml
+      - kn/Cargo.toml
+      - kn/Cargo.lock
+      - compose*.yaml
+      - compose/**
+      - schemas/distribution.schema.json
+      - scripts/distribution.py
+      - scripts/test_distribution.py
+      - scripts/requirements-distribution.txt
+      - .github/workflows/distribution.yml
+  push:
+    branches: [main]
+    paths:
+      - distribution.yaml
+      - kn/Cargo.toml
+      - kn/Cargo.lock
+      - compose*.yaml
+      - compose/**
+      - schemas/distribution.schema.json
+      - scripts/distribution.py
+      - scripts/test_distribution.py
+      - scripts/requirements-distribution.txt
+      - .github/workflows/distribution.yml
+
+permissions:
+  contents: read
+
+env:
+  # uv 0.13.1 (astral-sh/uv release asset), by checksum; it installs Python 3.12 and the hashed
+  # requirements.
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+
+jobs:
+  distribution:
+    name: distribution
+    runs-on: kn-runner
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # `pin` and `check` read kn's commit and origin/main's history from this checkout.
+          fetch-depth: 0
+      - name: Private repo access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          # One read-only key per repo; git reaches each repo through its own SSH host alias.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            [ -e "$key" ] || continue
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+            echo "Deploy key configured for kelta-io/${repo}"
+          done
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Tests
+        timeout-minutes: 3
+        run: python -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Check distribution.yaml
+        timeout-minutes: 12
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python scripts/distribution.py check
+          {
+            echo "### distribution.yaml"
+            echo
+            echo "sha256 \`$(sha256sum distribution.yaml | cut -d' ' -f1)\`, every pin checked."
+          } >> "$GITHUB_STEP_SUMMARY"

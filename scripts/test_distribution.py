@@ -1,0 +1,388 @@
+"""Tests of scripts/distribution.py (spec p1/12, R17–R19): one fixture per `check` failure, the
+pin rules (the latest kn commit with an image, peeled tags, discovered libraries) and `env`.
+
+    python3 -m unittest discover -s scripts -p 'test_*.py'
+
+No network: the repos, the tags and the registry are a fake (FakeSources).
+"""
+
+from __future__ import annotations
+
+import copy
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import distribution as d  # noqa: E402
+
+C = {name: (str(i) * 40)[:40] for i, name in enumerate("abcdefghij")}
+DIGEST = {name: "sha256:" + (str(i) * 64)[:64] for i, name in enumerate("abcdefghij")}
+PW = "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:" + "f" * 64
+
+
+def cargo(*deps: tuple[str, str, str], patch: tuple[str, str] | None = None) -> str:
+    lines = ["[package]", 'name = "x"', "", "[dependencies]"]
+    for crate, repo, tag in deps:
+        lines.append(f'{crate} = {{ git = "https://github.com/kelta-io/{repo}", tag = "{tag}" }}')
+    if patch:
+        lines += ["", "[patch.crates-io]", f'pingora-core = {{ git = "https://github.com/kelta-io/{patch[0]}", tag = "{patch[1]}" }}']
+    return "\n".join(lines) + "\n"
+
+
+def lock(*sources: tuple[str, str, str]) -> str:
+    out = ["version = 4", ""]
+    for i, (repo, tag, commit) in enumerate(sources):
+        out += ["[[package]]", f'name = "p{i}"', 'version = "0.1.0"', f'source = "git+https://github.com/kelta-io/{repo}?tag={tag}#{commit}"', ""]
+    return "\n".join(out)
+
+
+class FakeSources:
+    """Repos as `{(repo, commit): {path: text}}`, tags as `{(repo, tag): commit}`, images as
+    `{(name, ref): digest}`."""
+
+    def __init__(self) -> None:
+        self.trees: dict[tuple[str, str], dict[str, str]] = {}
+        self.tags: dict[tuple[str, str], str] = {}
+        self.images: dict[tuple[str, str], str] = {}
+        self.main: dict[str, list[str]] = {}
+
+    def peel(self, repo, tag):
+        return self.tags.get((repo, tag))
+
+    def branch(self, repo, branch):
+        return (self.main.get(repo) or [None])[0]
+
+    def files(self, repo, commit):
+        return sorted(self.trees.get((repo, commit), {}))
+
+    def read(self, repo, commit, path):
+        return self.trees.get((repo, commit), {}).get(path)
+
+    def history(self, repo, branch, limit):
+        return self.main.get(repo, [])[:limit]
+
+    def digest(self, name, ref, repo=None):
+        found = self.images.get((name, ref))
+        return (found, "registry") if found else (None, d.NO_IMAGE)
+
+
+def world() -> tuple[FakeSources, dict]:
+    """A consistent platform: kn (kn/ of kn-dev) links kn-core, kn-identity and kn-edge; kn-identity
+    links kn-core; all build with kn-sdk-rust v1; kn-edge patches pingora; the shell uses kn-sdk-web."""
+    s = FakeSources()
+    s.tags.update(
+        {
+            ("kelta-io/kn-core", "v1.0.0"): C["a"],
+            ("kelta-io/kn-identity", "v2.0.0"): C["b"],
+            ("kelta-io/kn-edge", "v3.0.0"): C["c"],
+            ("kelta-io/kn-shell", "v4.0.0"): C["d"],
+            ("kelta-io/kn-sdk-rust", "v1"): C["e"],
+            ("kelta-io/kn-sdk-web", "v1"): C["f"],
+            ("kelta-io/pingora", "0.9.0-kn.3"): C["g"],
+        }
+    )
+    sdk = ("kn-db", "kn-sdk-rust", "v1")
+    pingora = ("pingora", "0.9.0-kn.3")
+    s.trees[("kelta-io/kn-dev", C["h"])] = {
+        "kn/Cargo.toml": cargo(sdk, ("kn-core", "kn-core", "v1.0.0"), ("kn-identity", "kn-identity", "v2.0.0"), ("kn-edge", "kn-edge", "v3.0.0"), patch=pingora),
+        "kn/Cargo.lock": lock(("kn-sdk-rust", "v1", C["e"]), ("kn-core", "v1.0.0", C["a"]), ("pingora", "0.9.0-kn.3", C["g"])),
+        "spikes/x/Cargo.toml": cargo(("old", "kn-sdk-rust", "v0")),
+    }
+    s.trees[("kelta-io/kn-core", C["a"])] = {"Cargo.toml": cargo(sdk), "crates/a/Cargo.toml": cargo()}
+    s.trees[("kelta-io/kn-identity", C["b"])] = {"Cargo.toml": cargo(sdk, ("kn-core", "kn-core", "v1.0.0"))}
+    s.trees[("kelta-io/kn-edge", C["c"])] = {"Cargo.toml": cargo(sdk, patch=pingora)}
+    s.trees[("kelta-io/kn-shell", C["d"])] = {
+        "package.json": '{"dependencies": {"@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v1&path:/packages/sdk"}}'
+    }
+    s.trees[("kelta-io/kn-sdk-rust", C["e"])] = {"Cargo.toml": cargo()}
+    s.trees[("kelta-io/kn-sdk-web", C["f"])] = {"package.json": "{}"}
+    s.trees[("kelta-io/pingora", C["g"])] = {"Cargo.toml": cargo()}
+    s.trees[("kelta-io/kn-acceptance", C["i"])] = {
+        "api/package.json": '{"devDependencies": {"@playwright/test": "1.64.1"}}',
+        "ui/package.json": '{"devDependencies": {"@playwright/test": "^1.64.1"}}',
+        "ui/package-lock.json": '{"packages": {"node_modules/@playwright/test": {"version": "1.64.1"}}}',
+        "kn/gate/package.json": '{"devDependencies": {}}',
+    }
+    s.main["kelta-io/kn-acceptance"] = [C["i"]]
+    images = {
+        "kn": (C["h"], DIGEST["h"]),
+        "kn-core": (C["a"], DIGEST["a"]),
+        "kn-identity": (C["b"], DIGEST["b"]),
+        "kn-edge": (C["c"], DIGEST["c"]),
+        "kn-shell": (C["d"], DIGEST["d"]),
+    }
+    for name, (commit, digest) in images.items():
+        s.images[(f"ghcr.io/kelta-io/{name}", commit)] = digest
+    s.images[("mcr.microsoft.com/playwright", "v1.64.1-noble")] = PW.split("@")[1]
+    data = {
+        "schema": 1,
+        "name": "phase-1",
+        "services": {
+            "kn": {"repo": "kelta-io/kn-dev", "commit": C["h"], "path": "kn", "image": f"ghcr.io/kelta-io/kn@{DIGEST['h']}"},
+            "kn-core": {"repo": "kelta-io/kn-core", "tag": "v1.0.0", "commit": C["a"], "image": f"ghcr.io/kelta-io/kn-core@{DIGEST['a']}"},
+            "kn-identity": {"repo": "kelta-io/kn-identity", "tag": "v2.0.0", "commit": C["b"], "image": f"ghcr.io/kelta-io/kn-identity@{DIGEST['b']}"},
+            "kn-edge": {"repo": "kelta-io/kn-edge", "tag": "v3.0.0", "commit": C["c"], "image": f"ghcr.io/kelta-io/kn-edge@{DIGEST['c']}"},
+            "kn-shell": {"repo": "kelta-io/kn-shell", "tag": "v4.0.0", "commit": C["d"], "image": f"ghcr.io/kelta-io/kn-shell@{DIGEST['d']}"},
+        },
+        "libraries": {
+            "kn-sdk-rust": {"repo": "kelta-io/kn-sdk-rust", "tag": "v1", "commit": C["e"]},
+            "kn-sdk-web": {"repo": "kelta-io/kn-sdk-web", "tag": "v1", "commit": C["f"]},
+            "pingora": {"repo": "kelta-io/pingora", "tag": "0.9.0-kn.3", "commit": C["g"]},
+        },
+        "infrastructure": {"nats": "nats:2@sha256:" + "1" * 64, "postgres": "postgres:15@sha256:" + "2" * 64},
+        "gate": {"kn-acceptance": {"repo": "kelta-io/kn-acceptance", "commit": C["i"]}, "playwright": PW},
+    }
+    return s, data
+
+
+COMPOSE = """\
+include: [compose/infra.yaml]
+services:
+  kn:
+    image: ${KN_IMAGE:?run distribution.py env}
+  kn-shell:
+    image: kelta-next/kn-shell:dev
+    build:
+      context: https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v4.0.0}
+"""
+INFRA = f"""\
+services:
+  postgres:
+    image: postgres:15@sha256:{"2" * 64}
+    ports: !reset []
+  nats:
+    image: nats:2@sha256:{"1" * 64}
+"""
+
+
+class Repo:
+    """A kn-dev root in a temporary folder: compose files and kn/Cargo.toml."""
+
+    def __init__(self, compose: str = COMPOSE, infra: str = INFRA) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "compose").mkdir()
+        (self.root / "compose.yaml").write_text(compose)
+        (self.root / "compose" / "infra.yaml").write_text(infra)
+
+    def close(self) -> None:
+        self._tmp.cleanup()
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sources, self.data = world()
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+
+    def problems(self) -> list[str]:
+        return d.check(self.data, self.sources, self.repo.root, log=lambda _: None)
+
+    def assertProblem(self, fragment: str) -> None:
+        found = self.problems()
+        self.assertTrue(any(fragment in p for p in found), f"no problem with {fragment!r} in {found}")
+
+    def test_a_consistent_file_passes(self) -> None:
+        self.assertEqual(self.problems(), [])
+
+    def test_the_schema_refuses_a_digestless_image(self) -> None:
+        self.data["services"]["kn-core"]["image"] = "ghcr.io/kelta-io/kn-core:1.0.0"
+        self.assertProblem("schema: services.kn-core.image")
+
+    def test_the_schema_refuses_an_unknown_key(self) -> None:
+        self.data["gate"]["extra"] = 1
+        self.assertProblem("schema: gate")
+
+    def test_a_tag_that_peels_to_another_commit_fails(self) -> None:
+        self.sources.tags[("kelta-io/kn-edge", "v3.0.0")] = C["j"]
+        self.assertProblem(f"services.kn-edge: kelta-io/kn-edge v3.0.0 is {C['j']}")
+
+    def test_a_library_tag_that_moved_fails(self) -> None:
+        self.data["libraries"]["kn-sdk-web"]["commit"] = C["j"]
+        self.assertProblem("libraries.kn-sdk-web")
+
+    def test_an_image_whose_commit_tag_has_another_digest_fails(self) -> None:
+        self.sources.images[("ghcr.io/kelta-io/kn-identity", C["b"])] = DIGEST["j"]
+        self.assertProblem(f"services.kn-identity: ghcr.io/kelta-io/kn-identity:{C['b']} is {DIGEST['j']}")
+
+    def test_a_missing_image_fails(self) -> None:
+        del self.sources.images[("ghcr.io/kelta-io/kn", C["h"])]
+        self.assertProblem("is unresolved")
+
+    def test_kn_cargo_toml_naming_another_tag_fails(self) -> None:
+        tree = self.sources.trees[("kelta-io/kn-dev", C["h"])]
+        tree["kn/Cargo.toml"] = tree["kn/Cargo.toml"].replace('"kn-edge", tag = "v3.0.0"', '"kn-edge", tag = "v3.0.1"').replace(
+            'kn-edge", tag = "v3.0.0"', 'kn-edge", tag = "v3.0.1"'
+        )
+        self.sources.tags[("kelta-io/kn-edge", "v3.0.1")] = C["j"]
+        self.assertProblem("names kelta-io/kn-edge tag v3.0.1, the file v3.0.0")
+
+    def test_kn_cargo_lock_locking_another_commit_fails(self) -> None:
+        tree = self.sources.trees[("kelta-io/kn-dev", C["h"])]
+        tree["kn/Cargo.lock"] = lock(("kn-core", "v1.0.0", C["j"]))
+        self.assertProblem(f"kn/Cargo.lock locks kelta-io/kn-core tag v1.0.0 at {C['j']}")
+
+    def test_two_services_on_two_tags_of_one_library_fail(self) -> None:
+        self.sources.tags[("kelta-io/kn-sdk-rust", "v2")] = C["j"]
+        self.sources.trees[("kelta-io/kn-sdk-rust", C["j"])] = {"Cargo.toml": cargo()}
+        self.sources.trees[("kelta-io/kn-edge", C["c"])]["Cargo.toml"] = cargo(("kn-db", "kn-sdk-rust", "v2"), patch=("pingora", "0.9.0-kn.3"))
+        self.assertProblem("kelta-io/kn-sdk-rust is pinned at 2 tags: v1 by ")
+
+    def test_a_service_linking_another_tag_of_a_service_fails(self) -> None:
+        # P3 finding (c): the kn-core kn-identity links is the kn-core service.
+        self.sources.tags[("kelta-io/kn-core", "v0.9.0")] = C["j"]
+        self.sources.trees[("kelta-io/kn-core", C["j"])] = {"Cargo.toml": cargo()}
+        self.sources.trees[("kelta-io/kn-identity", C["b"])]["Cargo.toml"] = cargo(("kn-db", "kn-sdk-rust", "v1"), ("kn-core", "kn-core", "v0.9.0"))
+        self.assertProblem("names kelta-io/kn-core v0.9.0, but the service kn-core is v1.0.0")
+
+    def test_a_dependency_by_branch_fails(self) -> None:
+        self.sources.trees[("kelta-io/kn-shell", C["d"])]["package.json"] = (
+            '{"dependencies": {"@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git&path:/packages/sdk"}}'
+        )
+        self.assertProblem("names kelta-io/kn-sdk-web by none")
+
+    def test_a_library_the_services_no_longer_use_fails(self) -> None:
+        self.data["libraries"]["kn-protocol"] = {"repo": "kelta-io/kn-protocol", "tag": "v1", "commit": C["j"]}
+        self.sources.tags[("kelta-io/kn-protocol", "v1")] = C["j"]
+        self.assertProblem("run pin")
+
+    def test_infrastructure_drift_fails(self) -> None:
+        self.data["infrastructure"]["postgres"] = "postgres:16@sha256:" + "3" * 64
+        self.assertProblem("infrastructure.postgres: the compose files run postgres:15@")
+
+    def test_infrastructure_no_stack_runs_fails(self) -> None:
+        self.data["infrastructure"]["redis"] = "redis:7@sha256:" + "4" * 64
+        self.assertProblem("infrastructure.redis: no compose file runs it")
+
+    def test_an_image_variable_env_does_not_export_fails(self) -> None:
+        self.repo.close()
+        self.repo = Repo(compose=COMPOSE.replace("KN_IMAGE", "KN_CORE_IMAGES"))
+        self.assertProblem("reads KN_CORE_IMAGES, which `env` does not export")
+
+    def test_playwright_drift_fails(self) -> None:
+        self.sources.trees[("kelta-io/kn-acceptance", C["i"])]["ui/package-lock.json"] = (
+            '{"packages": {"node_modules/@playwright/test": {"version": "1.65.0"}}}'
+        )
+        self.assertProblem("kn-acceptance ui/package.json installs @playwright/test 1.65.0")
+
+
+class PinTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sources, self.data = world()
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+
+    def pin(self, current=None, **sets):
+        return d.pin(current, sets, self.sources, self.repo.root, log=lambda _: None)
+
+    def test_a_repin_of_a_consistent_platform_is_the_same_file(self) -> None:
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        self.assertEqual(self.pin(copy.deepcopy(self.data)), self.data)
+
+    def test_kn_is_the_newest_main_commit_with_an_image(self) -> None:
+        # P3 finding (a): kn.yml builds kn:<commit> only for commits that change kn's paths.
+        self.sources.main["kelta-io/kn-dev"] = [C["j"], C["h"], C["g"]]
+        pinned = self.pin(copy.deepcopy(self.data))
+        self.assertEqual(pinned["services"]["kn"]["commit"], C["h"])
+
+    def test_tags_follow_kn_cargo_toml(self) -> None:
+        self.sources.main["kelta-io/kn-dev"] = [C["j"]]
+        tree = dict(self.sources.trees[("kelta-io/kn-dev", C["h"])])
+        tree["kn/Cargo.toml"] = tree["kn/Cargo.toml"].replace('kn-edge", tag = "v3.0.0"', 'kn-edge", tag = "v3.1.0"')
+        self.sources.trees[("kelta-io/kn-dev", C["j"])] = tree
+        self.sources.images[("ghcr.io/kelta-io/kn", C["j"])] = DIGEST["j"]
+        self.sources.tags[("kelta-io/kn-edge", "v3.1.0")] = C["i"]
+        self.sources.trees[("kelta-io/kn-edge", C["i"])] = self.sources.trees[("kelta-io/kn-edge", C["c"])]
+        self.sources.images[("ghcr.io/kelta-io/kn-edge", C["i"])] = DIGEST["i"]
+        pinned = self.pin(copy.deepcopy(self.data))
+        self.assertEqual(pinned["services"]["kn-edge"], {
+            "repo": "kelta-io/kn-edge", "tag": "v3.1.0", "commit": C["i"], "image": f"ghcr.io/kelta-io/kn-edge@{DIGEST['i']}",
+        })
+
+    def test_the_shell_tag_follows_the_compose_build_context(self) -> None:
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        current = copy.deepcopy(self.data)
+        current["services"]["kn-shell"]["tag"] = "v3.9.9"
+        self.assertEqual(self.pin(current)["services"]["kn-shell"]["tag"], "v4.0.0")
+
+    def test_two_library_tags_refuse_a_pin(self) -> None:
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        self.sources.tags[("kelta-io/kn-sdk-rust", "v2")] = C["j"]
+        self.sources.trees[("kelta-io/kn-sdk-rust", C["j"])] = {"Cargo.toml": cargo()}
+        self.sources.trees[("kelta-io/kn-core", C["a"])]["Cargo.toml"] = cargo(("kn-db", "kn-sdk-rust", "v2"))
+        with self.assertRaisesRegex(d.Problem, "pinned at 2 tags"):
+            self.pin(copy.deepcopy(self.data))
+
+    def test_a_set_names_no_service(self) -> None:
+        with self.assertRaisesRegex(d.Problem, "--set names no service: kn-nope"):
+            self.pin(copy.deepcopy(self.data), **{"kn-nope": "v1"})
+
+    def test_the_gate_takes_kn_acceptance_main_and_its_playwright(self) -> None:
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        self.assertEqual(self.pin(copy.deepcopy(self.data))["gate"], self.data["gate"])
+
+    def test_dump_round_trips(self) -> None:
+        text = d.dump(self.data)
+        self.assertTrue(text.startswith("# kn-dev/distribution.yaml"))
+        self.assertEqual(d.yaml.safe_load(text), self.data)
+
+
+class PartsTest(unittest.TestCase):
+    def test_env_names_every_service_image(self) -> None:
+        _, data = world()
+        lines = d.env_lines(data)
+        self.assertEqual(
+            [line.split("=", 1)[0] for line in lines],
+            ["export KN_IMAGE", "export KN_CORE_IMAGE", "export KN_IDENTITY_IMAGE", "export KN_EDGE_IMAGE", "export KN_SHELL_IMAGE"],
+        )
+        self.assertIn(f"export KN_CORE_IMAGE=ghcr.io/kelta-io/kn-core@{DIGEST['a']}", lines)
+
+    def test_an_annotated_tag_peels_to_its_commit(self) -> None:
+        # P3 finding (b): the kn-* repos mix annotated and lightweight tags.
+        annotated = f"{C['a']}\trefs/tags/v1\n{C['b']}\trefs/tags/v1^{{}}\n"
+        self.assertEqual(d.parse_ls_remote(annotated, "v1"), C["b"])
+        self.assertEqual(d.parse_ls_remote(f"{C['c']}\trefs/tags/v1\n", "v1"), C["c"])
+        self.assertIsNone(d.parse_ls_remote("", "v1"))
+
+    def test_cargo_deps_read_patches_and_skip_other_owners(self) -> None:
+        text = cargo(("a", "kn-core", "v1"), patch=("pingora", "0.9.0-kn.3")) + textwrap.dedent(
+            """
+            [dev-dependencies]
+            other = { git = "https://github.com/someone/else", tag = "v1" }
+            byrev = { git = "https://github.com/kelta-io/kn-sdk-rust.git", rev = "abc" }
+            """
+        )
+        deps = [(dep.repo, dep.kind, dep.ref) for dep in d.cargo_deps(text, "x")]
+        self.assertEqual(
+            sorted(deps),
+            [("kelta-io/kn-core", "tag", "v1"), ("kelta-io/kn-sdk-rust", "rev", "abc"), ("kelta-io/pingora", "tag", "0.9.0-kn.3")],
+        )
+
+    def test_npm_deps_read_every_git_form(self) -> None:
+        text = """{"dependencies": {
+          "a": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v1&path:/packages/sdk",
+          "b": "github:kelta-io/kn-ui#v2",
+          "c": "git+https://github.com/kelta-io/kn-blocks.git#v3",
+          "d": "^1.0.0"}}"""
+        deps = [(dep.repo, dep.ref) for dep in d.npm_deps(text, "x")]
+        self.assertEqual(deps, [("kelta-io/kn-sdk-web", "v1"), ("kelta-io/kn-ui", "v2"), ("kelta-io/kn-blocks", "v3")])
+
+    def test_compose_tags_read_as_their_values(self) -> None:
+        repo = Repo()
+        self.addCleanup(repo.close)
+        infra, problems = d.compose_infrastructure(repo.root)
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(infra), ["nats", "postgres"])
+        self.assertEqual(d.compose_build_refs(repo.root), {"kelta-io/kn-shell": "v4.0.0"})
+
+    def test_the_checked_in_file_matches_its_schema(self) -> None:
+        if d.DEFAULT_FILE.exists():
+            self.assertEqual(d.schema_problems(d.load_file(d.DEFAULT_FILE)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

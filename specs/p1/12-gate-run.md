@@ -1,6 +1,6 @@
 # P1.12 — Gate run: the Phase 1 suites on both topologies, twice; parity report v1
 
-> **Status:** 🟡 Spec reviewed (2026-11-01). Q1–Q4 decided as recommended (§5) under Craig's
+> **Status:** 🔵 Building (2026-11-01; §9). Spec reviewed 2026-11-01. Q1–Q4 decided as recommended (§5) under Craig's
 > standing direction to make product calls and keep going; Craig may overturn any of them.
 > **Repos:** kn-dev (`distribution.yaml`, the split stack, the gate workflow, the parity report);
 > kn-acceptance (the gate list, the gate runner image, the fixtures, the verdict tool; Kelta Next
@@ -458,7 +458,7 @@ Prerequisites (this slice's work, or other slices' open work):
 |---|---|---|
 | P1 | The edge in `kn serve` and the test stack without `test-edge` | kn-dev#81 (open, needs a rebase) |
 | P2 | Slices 09a (kelta-io/kn-identity#11 follow-ups), 10 and 11 ✅ Built | their specs |
-| P3 | Images: a `Dockerfile` in kn-core, kn-identity and kn-edge (the shape of `kn/Dockerfile`: static musl on distroless, busybox `wget`); the Rust CI template's `image` input; the `kn` image from kn-dev; every package grants kn-dev's workflows read access | kn-dev, kn-core, kn-identity, kn-edge; built (§9 → P3), except kn-dev's read access (Craig, §9 → P3 item 6) |
+| P3 | Images: a `Dockerfile` in kn-core, kn-identity and kn-edge (the shape of `kn/Dockerfile`: static musl on distroless, busybox `wget`); the Rust CI template's `image` input; the `kn` image from kn-dev; every package grants kn-dev's workflows read access | kn-dev, kn-core, kn-identity, kn-edge; built (§9 → P3; the read access granted 2026-11-01, §9 → kn-dev step 4) |
 | P4 | `identity/` and `platform/` run their Phase 1 `@contract` cases on Kelta Next (`E2E_STACK=kelta-next`, as `api/` does) and join `CONTRACT_SUITES` after passing on today's Kelta twice (Q2, X4) | kn-acceptance |
 | P5 | `## Inventory rows` tables in `kn/api`, `kn/edge` and `kn/identity`, and complete ones in `kn/platform` and `kn/ui`; then `extract_acceptance.py --sync-features` | kn-acceptance, kn-dev |
 | P6 | `settings-propagation.sh` drops its split mode (X1); the stale "not yet run" headers of the `kn/platform` scripts | kn-acceptance |
@@ -879,3 +879,54 @@ starts. Beyond §Fixtures' table, built because the suites need it:
 - **`contract` scheduling**: kn-acceptance's `contract` workflow (`concurrency: kn-ref`) keeps one
   pending run, and any newer request (a push to main included) cancels it. Q2's "one PR run plus
   one `gh run rerun`" needs a quiet moment: other pushes cancelled the rerun several times.
+
+### kn-dev step 4: `distribution.yaml` (build 2026-11-01)
+
+- **The file, its schema and its tool**: `distribution.yaml`, `schemas/distribution.schema.json`,
+  `scripts/distribution.py` (`pin`, `check`, `env`, and `get <dotted.key>` for gate.sh) with
+  `scripts/test_distribution.py` (31 `unittest` cases on a fake of the repos and registries: one
+  per `check` failure, the pin rules, `env`, peeled tags).
+- **CI**: the workflow `distribution` (job `distribution`) on every PR and `main` push that
+  touches the file, `kn/Cargo.toml`, `kn/Cargo.lock`, a compose file or the tool: the tests, then
+  `check` with the job's token (`packages: read`). Python 3.12 comes from uv 0.13.1 (release asset
+  by sha256), the packages from `scripts/requirements-distribution.txt` (hashed): `kn-runner` has
+  Python 3.8 and no PyYAML.
+- **The first pin** (kn-dev `bf9af96`, the newest `main` commit with a `kn` image):
+
+  | Service | Tag | Commit | Digest |
+  |---|---|---|---|
+  | `kn` | — | `bf9af9693a43` | `sha256:0278b254bc18…` |
+  | `kn-core` | `v0.19.3` | `87e829a2bf90` | `sha256:c4b98c2b9ff7…` |
+  | `kn-edge` | `v0.1.5` | `6b8a6b7f0eb9` | `sha256:afbcab87c835…` |
+  | `kn-identity` | `v0.4.2` | `ce53ab95baf0` | `sha256:555a3b00429b…` |
+  | `kn-shell` | `v0.1.0` | `ad4b224d66af` | `sha256:27c1d0c644af…` |
+
+  Libraries: kn-sdk-rust `v0.11.5`, kn-sdk-web `v0.1.0`, pingora `0.9.0-kn.3`. The gate's
+  kn-acceptance commit is its `main` at the pin; the first gate attempt re-pins it to a commit
+  with `kn/gate/` and a green `contract` check.
+
+Differences from the spec:
+
+1. **`get`**, a fourth command: gate.sh reads `gate.playwright` and `gate.kn-acceptance.commit`
+   with it instead of parsing YAML.
+2. **`path`** on a service (`kn: { …, path: kn }`): the folder its build reads, so discovery and
+   the `kn/Cargo.toml` check read `kn/` and not kn-dev's spikes.
+3. **Which repos are services.** A first pin (no file yet) takes `kn`, every repo `kn/Cargo.toml`
+   pins that has an image `ghcr.io/kelta-io/<repo>:<commit>` at that tag (pingora has a
+   `Dockerfile` but no image, so it is a library), and every compose git build context
+   (kn-shell). Later pins keep the file's services.
+4. **`check` also reads `kn/Cargo.lock`** at the `kn` commit (each kelta-io source's tag and
+   commit), and refuses a compose image variable that `env` does not export.
+5. **Discovery recurses** into the libraries' manifests (none pin another kelta-io repo today).
+6. **Playwright**: `check` compares the version each kn-acceptance folder installs (its
+   `package-lock.json`, else its `package.json`): `ui/` names `^1.64.1`.
+7. **Digests without registry access.** No local token has `read:packages`; on a 403 the tool
+   reads the digest from the log of the Image job that pushed `<image>:<commit>` (`gh api`) and
+   says so. The first pin was made that way; every digest equals §P3's table.
+8. **Deploy keys**: the spec's "`KN_DEPLOY_KEYS` gains three keys" is a second secret,
+   `KN_GATE_DEPLOY_KEYS` (kn-shell, kn-sdk-web, kn-acceptance; read-only deploy keys titled
+   `kn-dev-ci-gate`), since a secret cannot be read back to append to it.
+
+**P3 item 6 done**: Craig gave kn-dev's workflows Read access to the GHCR packages `kn-core`,
+`kn-identity`, `kn-edge` and `kn-shell` (2026-11-01); they stay private. The `distribution` job
+resolves them with its own token (`packages: read`).
