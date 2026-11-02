@@ -262,6 +262,11 @@ components): `kn.record-list` takes `collection` (bindable, `x-kn-ref` → `coll
 
 ### Releases and skew
 
+During Phase 2, snapshots use exact source commits and tags/releases are held until phase
+completion (user instruction, 2026-11-02). The generated catalog source is kn-shell
+`d01982299e23de997bd005e179336066ac8827dd`; kn-protocol#49 contains the validated snapshot.
+The sequence below describes the final coordinated release, not a requirement to tag each slice.
+
 One catalog file travels kn-sdk-web → kn-shell → kn-protocol → kn-core. A component change:
 
 1. kn-sdk-web: change the component and its descriptor (K3, K8), release.
