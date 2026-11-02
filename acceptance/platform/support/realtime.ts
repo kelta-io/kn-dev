@@ -5,9 +5,9 @@
  * Status (2026-11-02): written with the spec; not yet run. Every case skips until slice p2/02
  * is built (`forSlice('p2/02')` on its describe, ./slices.ts).
  *
- * Kelta Next only. The socket is `<edge origin>/ws/realtime?token=<access token>` (spec R1):
- * the origin is API_BASE_URL's, without the slug. Messages are JSON text frames (kn-protocol
- * `asyncapi/realtime.v1.yaml`).
+ * Kelta Next only. The socket is `<tenant base>/ws/realtime` (`ws://<edge>/<slug>/ws/realtime`,
+ * spec E6), opened with the subprotocols `kn.realtime.v1` and `kn.bearer.<access token>` (spec E2).
+ * Messages are JSON text frames with a `type` member (kn-protocol `asyncapi/realtime.v1.yaml`).
  *
  * Environment (besides support/events.ts and support/settings.ts):
  *   SOCKET_REVOCABLE_TOKEN  optional. An access token of a tenant A user from a sign-in of its
@@ -38,10 +38,14 @@ export const WAITS = {
 
 export type Message = Record<string, unknown>;
 
-/** The socket URL on the edge origin of `apiBase` ("<edge>/<slug>"): ws:// or wss:// as its scheme. */
-export function socketUrl(apiBase: string, token: string): string {
-  const origin = new URL(apiBase).origin.replace(/^http/, 'ws');
-  return `${origin}/ws/realtime?token=${encodeURIComponent(token)}`;
+/** The socket URL of a tenant base `apiBase` ("<edge>/<slug>"): ws:// or wss:// as its scheme. */
+export function socketUrl(apiBase: string): string {
+  return `${apiBase.replace(/\/$/, '').replace(/^http/, 'ws')}/ws/realtime`;
+}
+
+/** The subprotocols a browser offers: the protocol, then the token's entry (spec E2, C20). */
+export function protocolsOf(token: string): string[] {
+  return ['kn.realtime.v1', `kn.bearer.${token}`];
 }
 
 export class Socket {
@@ -78,7 +82,7 @@ export class Socket {
 
   /** Opens a socket with `token`; rejects when the handshake is refused or it closes first. */
   static async open(apiBase: string, token: string): Promise<Socket> {
-    const socket = new WebSocket(socketUrl(apiBase, token));
+    const socket = new WebSocket(socketUrl(apiBase), protocolsOf(token));
     const client = new Socket(socket);
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener('open', () => resolve(), { once: true });
@@ -111,22 +115,22 @@ export class Socket {
 
   /** Subscribes to `collection` and waits for its `subscribed` reply. */
   async subscribe(collection: string): Promise<void> {
-    this.send({ action: 'subscribe', collection });
-    await this.next(`subscribed ${collection}`, (m) => m.action === 'subscribed' && m.collection === collection);
+    this.send({ type: 'subscribe', collection });
+    await this.next(`subscribed ${collection}`, (m) => m.type === 'subscribed' && m.collection === collection);
   }
 
   /** Unsubscribes from `collection` and waits for its `unsubscribed` reply. */
   async unsubscribe(collection: string): Promise<void> {
-    this.send({ action: 'unsubscribe', collection });
-    await this.next(`unsubscribed ${collection}`, (m) => m.action === 'unsubscribed' && m.collection === collection);
+    this.send({ type: 'unsubscribe', collection });
+    await this.next(`unsubscribed ${collection}`, (m) => m.type === 'unsubscribed' && m.collection === collection);
   }
 
   /** The first reply to a subscribe of `collection`: `subscribed` or an error naming it. */
   async subscribeReply(collection: string): Promise<Message> {
-    this.send({ action: 'subscribe', collection });
+    this.send({ type: 'subscribe', collection });
     return this.next(
       `reply to subscribe ${collection}`,
-      (m) => (m.action === 'subscribed' || m.action === 'error') && m.collection === collection,
+      (m) => (m.type === 'subscribed' || m.type === 'error') && m.collection === collection,
     );
   }
 
@@ -181,7 +185,7 @@ export class Socket {
 
 /** A `record.changed` event of `recordId`. */
 export function changeOf(recordId: string, changeType?: string): (m: Message) => boolean {
-  return (m) => m.event === 'record.changed' && m.recordId === recordId && (changeType === undefined || m.changeType === changeType);
+  return (m) => m.type === 'record.changed' && m.recordId === recordId && (changeType === undefined || m.changeType === changeType);
 }
 
 /** Decodes a JWT's claims without verifying it (the case only reads `exp` or `iss`). */

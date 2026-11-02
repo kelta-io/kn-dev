@@ -55,7 +55,7 @@ import { forSlice } from '../support/slices';
 const QUIET_MS = 1_500;
 
 /** The record-change event's fields: nothing else, so no record data (spec C2). */
-const EVENT_KEYS = ['changeType', 'collection', 'event', 'recordId', 'timestamp'];
+const EVENT_KEYS = ['changeType', 'collection', 'recordId', 'timestamp', 'type'];
 
 test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
   let fixture: Fixture;
@@ -124,14 +124,14 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
       const listed = await call(request, memberClient, 'GET', `/api/${collection}?page[size]=1`);
       const reply = await socket.subscribeReply(collection);
       if (listed.status === 200) {
-        expect(reply, collection).toEqual({ action: 'subscribed', collection });
+        expect(reply, collection).toEqual({ type: 'subscribed', collection });
         continue;
       }
       const code = { 403: 'FORBIDDEN', 404: 'NOT_FOUND' }[listed.status];
       expect(code, `${collection}: the list read answered ${listed.status}`).toBeDefined();
-      expect(reply, collection).toMatchObject({ action: 'error', code, collection });
+      expect(reply, collection).toMatchObject({ type: 'error', code, collection });
       const detail = (listed.body.errors as { detail?: string }[] | undefined)?.[0]?.detail;
-      expect(reply.message, `${collection}: the list path's detail`).toBe(detail);
+      expect(reply.detail, `${collection}: the list path's detail`).toBe(detail);
     }
   });
 
@@ -158,7 +158,7 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
     const here = await newRecord(request, fixture, 'subscribed');
     await socket.next("the subscribed collection's change", changeOf(here));
     await sleep(QUIET_MS);
-    expect(socket.received((m) => m.event === 'record.changed' && (m.recordId === elsewhere || m.collection === other.name))).toEqual([]);
+    expect(socket.received((m) => m.type === 'record.changed' && (m.recordId === elsewhere || m.collection === other.name))).toEqual([]);
   });
 
   test("an unsubscribed collection's changes no longer reach the socket", async ({ request }) => {
@@ -170,42 +170,44 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
     const id = await newRecord(request, fixture, 'after unsubscribe');
     await stayed.next('the change', changeOf(id));
     await sleep(QUIET_MS);
-    expect(left.received((m) => m.event === 'record.changed')).toEqual([]);
+    expect(left.received((m) => m.type === 'record.changed')).toEqual([]);
   });
 
   test('a malformed message is answered with an error and the socket stays open', async () => {
-    // spec R8, C6: today's texts, plus a code
+    // spec R8, C6: a code to branch on and a detail saying what is wrong
     const socket = await open();
     const cases: [string, string][] = [
-      ['not json', 'Invalid message format'],
-      ['[]', 'Invalid message format'],
-      ['{}', 'Missing action'],
-      ['{"action":"subscribe"}', 'Missing action or collection'],
-      ['{"action":"unsubscribe","collection":7}', 'Invalid message format'],
+      ['not json', 'Message must be a JSON object'],
+      ['[]', 'Message must be a JSON object'],
+      ['{}', 'Member type must be a string'],
+      ['{"type":7}', 'Member type must be a string'],
+      ['{"type":"subscribe"}', 'Member collection must be a non-empty string'],
+      ['{"type":"unsubscribe","collection":7}', 'Member collection must be a non-empty string'],
+      ['{"type":"subscribe","collection":""}', 'Member collection must be a non-empty string'],
     ];
-    for (const [frame, message] of cases) {
+    for (const [frame, detail] of cases) {
       socket.sendRaw(frame);
-      const error = await socket.next(`reply to ${frame}`, (m) => m.action === 'error');
-      expect(error, frame).toMatchObject({ code: 'INVALID_MESSAGE', message });
+      const error = await socket.next(`reply to ${frame}`, (m) => m.type === 'error');
+      expect(error, frame).toMatchObject({ code: 'INVALID_MESSAGE', detail });
     }
     await socket.subscribe(fixture.name);
   });
 
-  test('presence and chat actions are unknown', async () => {
+  test('presence and chat messages are unknown', async () => {
     // spec C16: presence is later, chat belongs to a Phase 4 module
     const socket = await open();
-    for (const action of ['presence.join', 'presence.leave', 'chat.join', 'no-such-action']) {
-      socket.send({ action, resource: 'record:x/1', conversationId: 'x' });
-      const error = await socket.next(`reply to ${action}`, (m) => m.action === 'error');
-      expect(error, action).toMatchObject({ code: 'UNKNOWN_ACTION', message: `Unknown action: ${action}` });
+    for (const type of ['presence.join', 'presence.leave', 'chat.join', 'no-such-type']) {
+      socket.send({ type, resource: 'record:x/1', conversationId: 'x' });
+      const error = await socket.next(`reply to ${type}`, (m) => m.type === 'error');
+      expect(error, type).toMatchObject({ code: 'UNKNOWN_TYPE', detail: `Unknown message type: ${type}` });
     }
   });
 
   test('an unsubscribe of a collection not subscribed is answered', async ({ request }) => {
     // spec R3: unsubscribe is always answered, and other subscriptions stay
     const socket = await open(tenantA.token, fixture.name);
-    socket.send({ action: 'unsubscribe', collection: other.name });
-    await socket.next('unsubscribed', (m) => m.action === 'unsubscribed' && m.collection === other.name);
+    socket.send({ type: 'unsubscribe', collection: other.name });
+    await socket.next('unsubscribed', (m) => m.type === 'unsubscribed' && m.collection === other.name);
     const id = await newRecord(request, fixture, 'still subscribed');
     await socket.next('the change', changeOf(id));
   });
@@ -220,7 +222,7 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
   test('a message over the size limit closes the socket with 1009', async () => {
     // spec C9; realtime.socket.max-message-bytes, default 4096
     const socket = await open();
-    socket.sendRaw(JSON.stringify({ action: 'subscribe', collection: 'x'.repeat(8192) }));
+    socket.sendRaw(JSON.stringify({ type: 'subscribe', collection: 'x'.repeat(8192) }));
     expect(await socket.closeCode('oversized message')).toBe(1009);
   });
 
@@ -238,16 +240,16 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
         const socket = await open(tenantA.token, fixture.name);
         const reply = await socket.subscribeReply(other.name);
         socket.close();
-        if (reply.action === 'error') {
+        if (reply.type === 'error') {
           refused = reply;
         } else {
           await sleep(500);
         }
       }
       expect(refused, 'a second subscription is refused once the value applies').toMatchObject({
-        action: 'error',
+        type: 'error',
         code: 'SUBSCRIPTION_LIMIT',
-        message: 'Subscription limit reached',
+        detail: 'Subscription limit reached',
         collection: other.name,
       });
     } finally {
