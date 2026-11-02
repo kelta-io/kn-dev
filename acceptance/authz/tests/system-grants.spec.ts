@@ -23,7 +23,7 @@ import {
   show,
   userOn,
 } from '../support/authz';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 
 const GRANTS = 'profile-system-permissions';
@@ -41,10 +41,13 @@ test.describe('system grants', forSlice('p2/04'), () => {
 
     expect((await remove(request, admin, GRANTS, grant.id)).status).toBe(204);
     expect(await list(request, admin, GRANTS, { profileId: profile })).toEqual([]);
-    expectError(
-      await post(request, admin, GRANTS, { profileId: profile, permissionName: 'API_ACCESS', granted: false }),
-      400,
-    );
+    if (sliceBuilt('p2/08')) {
+      // Spec p2/08 C16: an attribute the type does not define is refused, `granted` included.
+      expectError(
+        await post(request, admin, GRANTS, { profileId: profile, permissionName: 'API_ACCESS', granted: false }),
+        400,
+      );
+    }
     await remove(request, admin, 'profiles', profile);
   });
 
