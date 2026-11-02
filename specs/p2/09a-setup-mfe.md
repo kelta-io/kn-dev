@@ -124,7 +124,7 @@ case of `auth/unauthorized.spec.ts` (C3) and the `script-src` and inline-script 
 | boot, sign-in, session, refresh (`src/auth/**`, `src/boot/**`) | `src/core/**`: the collection wizard, the collection detail page and its field dialog, the resource browser, the sign-in-link record action `core.users.sign-in-link` |
 | the router, the route table, `mayOpen`, navigation by route name | `src/pages/SetupHub.tsx`: the setup hub, key renamed `shell.setup-hub` → `core.setup-hub` (D11) |
 | the `app` and `none` chromes; the chrome parts `Brand`, `Main`, `SkipLinks`, `UserMenu`, `WorkspaceSwitcher` | `src/chrome/SetupChrome.tsx`: the `setup` chrome (D6) |
-| end-user pages: `shell.app-home`, `shell.access-denied`, `shell.change-password`, the status pages | `src/setup/shortcuts.ts`: the hub's pinned and recent entries; the visit is recorded by the setup chrome, not by the router |
+| end-user pages: `shell.app-home`, `shell.access-denied`, `shell.change-password` and slice 01's `core.api-tokens` (`src/account/`), the status pages | `src/setup/shortcuts.ts`: the hub's pinned and recent entries; the visit is recorded by the setup chrome, not by the router |
 | `@kn/ui`, `@kn/blocks` (`kn.record-list`, `kn.record-detail`, `kn.record-form`), `@kn/sdk` | the setup messages (`shell.setup.*`, the wizard's, the field dialog's, the sign-in link's), registered through `@kn/shell-api` |
 | theme, i18n runtime, the realtime provider (slice 02), and later the view runtime (29) | every setup page and admin action a later slice adds |
 
@@ -488,12 +488,21 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
 
 ### What other slices get from this one
 
-- **Every setup page after this slice is bundle code.** Pages from slices 01 (admin token
-  pages), 04 (the profile editor, the wizard's authorization step), 09 (the component catalog
-  page), 17 (invite and reset actions), 19, 22 (the menu editor), 23 (the theme editor), 33,
-  35, 36 and 37 go under `mfe/setup/` and expose their keys.
-- **A slice whose setup page lands before this one** puts it in `src/core/`, which this slice
-  moves.
+- **Every setup page after this slice is bundle code.** These go under `mfe/setup/` and expose
+  their keys:
+  - slice 01: the user page's action `core.users.api-tokens`. Its self-service page
+    `core.api-tokens` (`/account/tokens`, `app` chrome) is end-user code and stays in the shell,
+    in `src/account/` next to the change-password page;
+  - slice 04: the profile editor `core.profile-editor`, its Copy dialog, and the wizard's
+    Authorization step (part of `core.collection-wizard`). The profile list and the new-profile
+    form are the shared `kn.record-*` blocks under the bundle's `setup` chrome;
+  - slice 05: the field-type pickers of the wizard and the field dialog. Its controls and
+    renderers are `@kn/blocks`, shared with end users;
+  - slices 09 (the component catalog page), 17 (invite and reset actions), 19, 22 (the menu
+    editor), 23 (the theme editor), 33, 35, 36 and 37.
+- **The UI parts of 01 and 04 depend on this slice** (README). A setup page of another slice
+  that lands before this one goes to `src/core/`, which this slice moves. `src/core/` holds only
+  setup code.
 - **The server halves** of those slices do not wait for this slice.
 - **Slice 09** adds the catalog part to `GET /api/ui/manifest`; 22, 23 and 33 add theirs.
 - **Phase 4** feeds module bundles (manifest URL plus pinned hash from the catalog) to the same
@@ -600,8 +609,11 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
   - Setup code never raises it: B1 fails first.
 - **D10. The same kn-shell image serves the bundle under `/ui/setup/`**, behind one new edge route,
   which parallels Phase 4's `/ui/modules/{moduleId}/{version}/`. Staging takes no new image.
-- **D11. `shell.setup-hub` becomes `core.setup-hub`.** A key's first segment says where the code
-  lives: `kn.` for the catalog, `shell.` for the shell, and `core.` for core's setup pages.
+- **D11. `shell.setup-hub` becomes `core.setup-hub`.** A `shell.` key is a page built into the
+  shell, and the hub no longer is one. A key's first segment names the package that owns the
+  page (`kn.` the catalog, `shell.` the shell, `core.` core); where its code lives is the bundle
+  map's business, so a `core.` page may be end-user code in the shell (slice 01's
+  `core.api-tokens`).
 - **D12. `GET /api/ui/manifest` is plain JSON and not paged**, read in one `TenantTx`. The
   generic reads of the two collections stay as Phase 1 defines them.
 
