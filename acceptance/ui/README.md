@@ -44,6 +44,7 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/shell/resource-browser.spec.ts` | inventory row suite | R27 |
 | `tests/shell/security.spec.ts` | Kelta Next suite | C2, C3, C16, C25; p2/09a C4 (`script-src` and the inline import map, once p2/09a is built) |
 | `tests/shell/setup-mfe.spec.ts` | Kelta Next suite (spec p2/09a; every case skips until p2/09a is built) | p2/09a C1–C5, C7, D4, D5, D7, D9, R1, R4, R6, R8, R9 |
+| `tests/admin/component-catalog.spec.ts` | Kelta Next suite (spec p2/09: the component catalog page, `setup` bundle code, so it also needs p2/09a; "lists what uses a component" needs p2/08). Tagged `@p2-09` (`forSlice('p2/09')`): skips until p2/09 is built, and the Phase 1 gate leaves it out by rule | p2/09 R3, R6–R8, C5–C7, D5, Q1 |
 | `tests/shell/errors.spec.ts` | Kelta Next suite | R29, C18 |
 | `tests/shell/a11y.spec.ts` | Kelta Next suite | R32 |
 
@@ -103,6 +104,7 @@ form, so it is an entry too.
 
 `tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
 half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).
+`tests/admin/component-catalog.spec.ts` has no row either: slice p2/09 has none (its spec §1).
 
 ## Projects
 
