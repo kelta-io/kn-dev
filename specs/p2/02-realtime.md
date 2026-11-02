@@ -1,6 +1,7 @@
 # P2.02 — Realtime (security): the first `ws` route, record-change events as invalidations, authorized per subscriber
 
 > **Reliability follow-up (2026-11-02):** kn-core#60 merged (`0a507f1`) after all five CI checks passed in run 41517932601: 605 tests passed, one existing test skipped, doc tests passed. This is workspace CI evidence, not the Phase 2 distribution gate.
+> Investigation of repeated NATS fixture timeouts found a connection-state lost wakeup, fixed in kn-sdk-rust#29 (`v0.15.2`) with deterministic regression coverage. Core consumes it in kn-core#62, which also bounds heavyweight fixture concurrency after a separate server-readiness timeout.
 >
 > **Status:** ✅ Built 2026-11-02 (kelta-io/kn-dev#139 and #155, kelta-io/kn-protocol#28,
 > kelta-io/kn-sdk-rust#21 `v0.14.0`, kelta-io/pingora#3 `0.9.0-kn.4`, kelta-io/kn-edge#11 `v0.2.0`,
