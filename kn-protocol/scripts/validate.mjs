@@ -14,7 +14,14 @@
 //      code once, a `notServed` code never also in `codes`;
 //   6. the system-module packages (below);
 //   7. public-api/api-prefixes.yaml validates against its schema, is sorted by segment, names each
-//      segment once, and holds no first segment of a kn-core static `/api/` route.
+//      segment once, and holds no first segment of a kn-core static `/api/` route;
+//   8. schemas/config/canonical-vectors.json: each vector's `pretty` is its `compact` re-indented,
+//      `compact` has no whitespace outside strings and sorts every object's keys by code point,
+//      and it parses to the same value as `input` (kn-dev spec p2/08 → Canonical serialization);
+//   9. config type schemas (spec p2/08): the meta-schema's examples and every
+//      schemas/config/types/*.schema.json validate against the meta-schema, compile (the x-kn-
+//      vocabulary is registered with ajv) and are written in canonical pretty form, their file
+//      name matching their $id.
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
@@ -43,6 +50,28 @@ function walk(dir, predicate, out = []) {
 
 const ajv = new Ajv2020({ allErrors: true, strict: true, strictTypes: false, strictRequired: false })
 addFormats(ajv)
+// The x-kn- annotation vocabulary of config type schemas (schemas/config/README.md). Annotations
+// only: registering them lets strict mode compile a schema that uses them.
+const KN_VOCABULARY = [
+  'x-kn-type',
+  'x-kn-package',
+  'x-kn-natural-key',
+  'x-kn-natural-key-separator',
+  'x-kn-display-field',
+  'x-kn-personal',
+  'x-kn-order',
+  'x-kn-field-type',
+  'x-kn-ref',
+  'x-kn-schema-from',
+  'x-kn-immutable',
+  'x-kn-unique',
+  'x-kn-derived',
+  'x-kn-env',
+  'x-kn-widget',
+  'x-kn-check',
+  'x-kn-placeholder',
+]
+ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')
 
 // 1 + 2.
@@ -243,10 +272,156 @@ if (existsSync(prefixesFile)) {
   fail('public-api/api-prefixes.yaml', 'missing')
 }
 
+// 8. Canonical serialization vectors. kn-core's unit test reproduces compact and pretty from input
+// (numbers need Java's Double.toString, which JSON.parse cannot see); this checks what JavaScript
+// can: the layout, the key order and the value.
+const codePointCompare = (a, b) => {
+  const x = Array.from(a)
+  const y = Array.from(b)
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0) - y[i].codePointAt(0)
+    if (d !== 0) return d
+  }
+  return x.length - y.length
+}
+// Re-indents compact canonical JSON; returns null when it finds whitespace outside a string or
+// an object whose keys are not in code-point order.
+const canonicalPretty = (text) => {
+  let out = ''
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let token = ''
+  const keys = []
+  const pad = () => '  '.repeat(depth)
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inString) {
+      out += c
+      if (escaped) escaped = false
+      else if (c === '\\') escaped = true
+      else if (c === '"') inString = false
+      else token += c
+      if (!inString) {
+        const frame = keys[keys.length - 1]
+        if (frame && frame.expectKey) {
+          const key = JSON.parse(`"${text.slice(frame.start, i)}"`)
+          if (frame.last !== null && codePointCompare(frame.last, key) >= 0) return null
+          frame.last = key
+          frame.expectKey = false
+        }
+      }
+      continue
+    }
+    if (/\s/.test(c)) return null
+    if (c === '"') {
+      inString = true
+      out += c
+      const frame = keys[keys.length - 1]
+      if (frame && frame.expectKey) frame.start = i + 1
+    } else if (c === '{' || c === '[') {
+      const close = c === '{' ? '}' : ']'
+      if (text[i + 1] === close) {
+        out += c + close
+        i++
+        continue
+      }
+      keys.push(c === '{' ? { expectKey: true, last: null, start: 0 } : { expectKey: false, array: true })
+      depth++
+      out += `${c}\n${pad()}`
+    } else if (c === '}' || c === ']') {
+      keys.pop()
+      depth--
+      out += `\n${pad()}${c}`
+    } else if (c === ',') {
+      const frame = keys[keys.length - 1]
+      if (frame && !frame.array) frame.expectKey = true
+      out += `,\n${pad()}`
+    } else if (c === ':') {
+      out += ': '
+    } else {
+      out += c
+    }
+  }
+  return `${out}\n`
+}
+const sortedValue = (v) =>
+  Array.isArray(v)
+    ? v.map(sortedValue)
+    : v !== null && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort(codePointCompare).map((k) => [k, sortedValue(v[k])]))
+      : v
+const vectorsFile = join(root, 'schemas/config/canonical-vectors.json')
+counts.canonicalVectors = 0
+if (existsSync(vectorsFile)) {
+  const doc = readData(vectorsFile)
+  for (const [i, v] of (doc.vectors ?? []).entries()) {
+    const where = `${rel(vectorsFile)} vectors[${i}] (${v.name})`
+    counts.canonicalVectors++
+    if (typeof v.input !== 'string' || typeof v.compact !== 'string' || typeof v.pretty !== 'string') {
+      fail(where, 'input, compact and pretty must be strings')
+      continue
+    }
+    const pretty = canonicalPretty(v.compact)
+    if (pretty === null) fail(where, 'compact has whitespace outside a string or keys out of code-point order')
+    else if (pretty !== v.pretty) fail(where, `pretty is not compact re-indented:\n${pretty}`)
+    let input
+    let compact
+    try {
+      input = JSON.parse(v.input)
+      compact = JSON.parse(v.compact)
+    } catch (e) {
+      fail(where, `does not parse: ${e.message}`)
+      continue
+    }
+    if (JSON.stringify(sortedValue(input)) !== JSON.stringify(sortedValue(compact))) fail(where, 'compact is not the same value as input')
+  }
+} else {
+  fail('schemas/config/canonical-vectors.json', 'missing')
+}
+
+// 9. Config type schemas: the meta-schema's examples and the published types/ files.
+const metaId = 'https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json'
+const checkConfigType = ajv.getSchema(metaId)
+counts.configTypes = 0
+const configTypeSchemas = [
+  ...(byFile.get(join(root, 'schemas/config/config-type-schema.v1.schema.json'))?.examples ?? []).map((schema, i) => [
+    `schemas/config/config-type-schema.v1.schema.json examples[${i}]`,
+    schema,
+    null,
+  ]),
+  ...walk(join(root, 'schemas/config/types'), (p) => p.endsWith('.schema.json')).map((file) => [rel(file), byFile.get(file), file]),
+]
+for (const [where, schema, file] of configTypeSchemas) {
+  if (!schema) continue
+  counts.configTypes++
+  // An example was validated against the meta-schema in step 2.
+  if (file !== null && !checkConfigType(schema)) fail(where, `not a config type schema: ${formatErrors(checkConfigType.errors)}`)
+  if (file === null) {
+    // An example is compiled alone: its $id is the one its types/ file will have.
+    try {
+      const alone = new Ajv2020({ strict: true, strictTypes: false, strictRequired: false })
+      addFormats(alone)
+      alone.addVocabulary(KN_VOCABULARY)
+      alone.compile(schema)
+    } catch (e) {
+      fail(where, `does not compile: ${e.message}`)
+    }
+  } else {
+    const text = readFileSync(file, 'utf8')
+    const pretty = canonicalPretty(JSON.stringify(sortedValue(schema)))
+    if (text !== pretty) fail(where, 'not in canonical pretty form (schemas/config/README.md → Canonical serialization)')
+    const name = `${schema['x-kn-type']}.v`
+    if (!file.endsWith(`/types/${schema.$id?.split('/').pop()}`) || !schema.$id?.split('/').pop()?.startsWith(name)) {
+      fail(where, `file name must be the $id's last segment, <x-kn-type>.v<N>.schema.json`)
+    }
+  }
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL ${f}`)
   process.exit(1)
 }
 console.log(
-  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes`,
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes, ${counts.canonicalVectors} canonical vectors, ${counts.configTypes} config type schemas`,
 )

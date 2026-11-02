@@ -55,6 +55,9 @@ Built so far:
 | `packages/system-modules/kn-identity/` | kn-identity's system-module package (spec p1/09a, spec p1/10): `package.json` (namespace `identity`), `platform/setting-definitions.json` (every `identity.*` setting, owner `module:kn-identity`; kn-identity compiles in the same file as its fallback, so change both together) and `routes.json` (the issuer-based `/{slug}/**` and the claim-link mint route) |
 | `schemas/ui/ui-route.v1.schema.json`, `ui-route-target.v1.schema.json` | A `ui-routes` record's attributes and its `target` (spec p1/11 → Router): `name`, `path` (the route grammar, reserved first segments refused), `area`, `chrome`, `target` (`component` or `redirect`, `params` with `{"$route": …}` bindings), `title`, `description`, `icon`, `permissions` (any of), `setupCategory`, `enabled`, `sortOrder`. Its `examples` are every row core's package seeds |
 | `schemas/ui/ui-setup-category.v1.schema.json` | A `ui-setup-categories` record's attributes (spec p1/11 → Setup hub); `examples` are the seeded categories |
+| `schemas/config/README.md`, `schemas/config/config-type-schema.v1.schema.json` | Config type schemas (kn-dev spec p2/08): the conventions (the item form, the `x-kn-` vocabulary, canonical serialization, versioning, adding a config type) and the meta-schema every generated config type schema validates against; its `examples` are the generated schemas of `profile-system-permissions` and `setting-values`. `schemas/config/types/` will hold core's generated schemas |
+| `schemas/config/config-graph.v1.schema.json` | The config read API's answers (spec p2/08 → API): the graph (nodes, edges, order, deferred edges, cycles; root), impact, the `config-types` and `config-items` attributes, provenance |
+| `schemas/config/canonical-vectors.json` | Canonical serialization vectors (compact and pretty) that kn-core's unit test and `validate.mjs` share |
 | `schemas/ui/shell-config.v1.schema.json` | The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): `issuerBase`, `clientId`, `version` |
 | `packages/system-modules/kn-shell/` | kn-shell's system-module package (spec p1/11 → Serving): `package.json` (no setting namespace) and `routes.json` (`shell.root` `/`, `shell.assets` `/ui/shell/**`, `shell.pages` `/{slug}/**`; `GET`/`HEAD`, public, target `kn-shell`, profile `shell`). kn-core vendors it |
 | `packages/protocol/` | `@kn/protocol`: TypeScript types generated from the contracts (`scripts/generate-protocol-types.mjs`, spec p1/11 §7): the UI schemas, the error document, `/api/me/identity`, `/api/me/permissions`, (spec p2/04) the permission catalog entry, the profile and its grants, the effective setting and `/api/me/settings` list, the record documents (resource, single, list, meta, links, filter operators), the claim-link answer and (spec p2/02) the realtime socket's messages. `src/index.ts` is committed; `npm run check` fails when it is stale. Not published yet (no package registry is set up): consumers vendor `src/index.ts` at a pinned commit |
@@ -71,8 +74,9 @@ Built so far:
 `npm ci && npm run check` validates every schema, its embedded examples, the event catalog and its
 golden files, the file and local `$ref`s of every AsyncAPI and OpenAPI document, the error
 catalog, the system-module packages (`routes.json` against `edge-route.v1`, setting definitions
-against `setting-definition.v1` and their namespaces), and the API prefix list (sorted, each segment
-once, none a kn-core static segment) (`scripts/validate.mjs`), and checks that `packages/protocol/src/index.ts`
+against `setting-definition.v1` and their namespaces), the API prefix list (sorted, each segment
+once, none a kn-core static segment), the canonical serialization vectors, and the config type
+schemas against their meta-schema (`scripts/validate.mjs`), and checks that `packages/protocol/src/index.ts`
 matches the contracts (`npm run generate` rewrites it); CI runs it on `kn-runner`.
 
 Planned:
