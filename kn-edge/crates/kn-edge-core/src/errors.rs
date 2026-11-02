@@ -1,21 +1,20 @@
-//! Edge errors (spec p1/10 → Responses → Edge errors): spec p1/08's envelope
-//! `{"errors": [{"status", "code", "title", "detail", "meta": {"requestId", "path"}}]}`, `title`
-//! the HTTP reason phrase, `Content-Type` `application/vnd.api+json` when `Accept` names it,
-//! else `application/json`.
+//! Edge errors (spec p1/10 → Responses → Edge errors; spec p2/40 A24): a JSON:API 1.1 error
+//! document `{"jsonapi": {"version": "1.1"}, "errors": [{"status", "code", "title", "detail",
+//! "meta": {"requestId", "path"}}]}`, `title` the HTTP reason phrase, rendered by kn-sdk-rust's
+//! `kn-jsonapi` (the one renderer of error documents, shared with kn-core and kn-identity).
 //!
-//! The shared renderer of spec p1/10 Q11 is not in kn-sdk-rust yet, so the edge renders the
-//! envelope here, with the same shape and media-type rule as kn-core.
-
-use bytes::Bytes;
+//! `Content-Type` is `application/vnd.api+json` on an API path (`/api/**`, `/{slug}/api/**`),
+//! on an answer whose path is unknown, and wherever `Accept` names it, whatever else `Accept`
+//! says; elsewhere (shell pages) it stays `application/json`.
 use http::header::{ACCEPT, ALLOW, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, WWW_AUTHENTICATE};
 use http::{HeaderMap, HeaderValue, StatusCode};
+use kn_jsonapi::{ErrorMeta, ErrorObject};
 use kn_routes::Method;
-use serde_json::json;
 
 use crate::pipeline::Reply;
 
 /// The JSON:API media type.
-pub const JSON_API: &str = "application/vnd.api+json";
+pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
 /// The plain JSON media type.
 pub const JSON: &str = "application/json";
 
@@ -197,24 +196,48 @@ pub fn wants_json_api(headers: &HeaderMap) -> bool {
     })
 }
 
-/// The envelope of `error`, before the response headers of step 14. `path` is `meta.path`.
+/// `true` when the request target's path is an API path: its first segment is `api` (the
+/// tenantless `/api/**`), or its second is (`/{slug}/api/**`). An absolute-form target is read
+/// by its path. The query is ignored.
+pub fn is_api_target(target: &[u8]) -> bool {
+    let target = target.split(|b| *b == b'?').next().unwrap_or_default();
+    let path = match target.windows(3).position(|w| w == b"://") {
+        Some(at) if target.first() != Some(&b'/') => {
+            let rest = &target[at + 3..];
+            match rest.iter().position(|b| *b == b'/') {
+                Some(slash) => &rest[slash..],
+                None => return false,
+            }
+        }
+        _ => target,
+    };
+    let mut segments = path.split(|b| *b == b'/').skip(1);
+    let first = segments.next();
+    let second = segments.next();
+    first == Some(b"api".as_slice()) || second == Some(b"api".as_slice())
+}
+
+/// `true` when the edge answers `application/vnd.api+json` (spec p2/40 A24): an API path or an
+/// unknown target (`None`, a head Pingora could not parse) always; any other path only when
+/// `Accept` names JSON:API.
+pub fn answers_json_api(target: Option<&[u8]>, headers: Option<&HeaderMap>) -> bool {
+    target.is_none_or(is_api_target) || headers.is_some_and(wants_json_api)
+}
+
+/// The error document of `error`, before the response headers of step 14. `path` is
+/// `meta.path`; `json_api` is [`answers_json_api`]'s answer (`false` answers `application/json`
+/// with the same document).
 pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -> Reply {
     let status = error.status();
-    let body = json!({
-        "errors": [{
-            "status": status.as_str(),
-            "code": error.code(),
-            "title": status.canonical_reason().unwrap_or("Error"),
-            "detail": error.detail(),
-            "meta": { "requestId": request_id, "path": path },
-        }]
-    });
-    let body = Bytes::from(serde_json::to_vec(&body).unwrap_or_default());
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        CONTENT_TYPE,
-        HeaderValue::from_static(if json_api { JSON_API } else { JSON }),
-    );
+    let object = ErrorObject::new(status, error.code(), error.detail());
+    let meta = ErrorMeta {
+        request_id: Some(request_id),
+        path: Some(path),
+    };
+    let (status, mut headers, body) = kn_jsonapi::errors(status, &[object], &meta).into_parts();
+    if !json_api {
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static(JSON));
+    }
     headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
     if status == StatusCode::UNAUTHORIZED {
         let value = if error.token_was_sent() {
@@ -250,6 +273,8 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use serde_json::json;
+
     use super::*;
 
     fn body(reply: &Reply) -> serde_json::Value {
@@ -258,11 +283,11 @@ mod tests {
 
     #[test]
     fn envelope_has_status_code_title_detail_and_meta() {
-        let reply = render(&EdgeError::MissingAuthorization, "rid", "/api/users", false);
+        let reply = render(&EdgeError::MissingAuthorization, "rid", "/api/users", true);
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
         assert_eq!(
             body(&reply),
-            json!({"errors": [{
+            json!({"jsonapi": {"version": "1.1"}, "errors": [{
                 "status": "401",
                 "code": "UNAUTHORIZED",
                 "title": "Unauthorized",
@@ -270,23 +295,115 @@ mod tests {
                 "meta": {"requestId": "rid", "path": "/api/users"},
             }]})
         );
-        assert_eq!(reply.headers[CONTENT_TYPE], JSON);
+        assert_eq!(reply.headers[CONTENT_TYPE], JSON_API);
+        assert_eq!(reply.headers[CONTENT_LENGTH], reply.body.len().to_string().as_str());
         assert_eq!(reply.headers[WWW_AUTHENTICATE], "Bearer");
         assert!(!reply.close);
     }
 
+    /// Off API paths (shell pages) the media type follows `Accept`; the document is the same.
     #[test]
-    fn json_api_when_accept_names_it() {
+    fn off_api_paths_json_api_only_when_accept_names_it() {
         let mut headers = HeaderMap::new();
         headers.insert(
             ACCEPT,
             HeaderValue::from_static("text/html, Application/Vnd.Api+Json; q=0.9"),
         );
         assert!(wants_json_api(&headers));
+        assert!(answers_json_api(Some(b"/acme/records"), Some(&headers)));
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         assert!(!wants_json_api(&headers));
-        let reply = render(&EdgeError::InvalidPath, "rid", "/x", true);
-        assert_eq!(reply.headers[CONTENT_TYPE], JSON_API);
+        assert!(!answers_json_api(Some(b"/acme/records"), Some(&headers)));
+        assert!(!answers_json_api(Some(b"/"), None));
+        let reply = render(&EdgeError::UpstreamUnavailable, "rid", "/acme/records", false);
+        assert_eq!(reply.headers[CONTENT_TYPE], JSON);
+        assert_eq!(body(&reply)["jsonapi"]["version"], "1.1");
+    }
+
+    #[test]
+    fn api_targets() {
+        for target in [
+            "/api",
+            "/api/users",
+            "/acme/api",
+            "/acme/api/users/1?include=x",
+            "http://other.example.test/acme/api/users?q=1",
+        ] {
+            assert!(is_api_target(target.as_bytes()), "{target}");
+        }
+        for target in [
+            "/",
+            "",
+            "/acme",
+            "/acme/records/api",
+            "/acme/apis",
+            "/apis/x",
+            "/ui/shell/app.js",
+            "/acme?x=/api",
+            "http://other.example.test",
+            "*",
+        ] {
+            assert!(!is_api_target(target.as_bytes()), "{target}");
+        }
+        // An unknown target (a head Pingora could not parse) answers JSON:API.
+        assert!(answers_json_api(None, None));
+    }
+
+    /// Spec p2/40 A24: every refusal on an API path, and the tenantless `/api/**` handler's
+    /// `404`, is a JSON:API 1.1 document with its media type, whatever `Accept` says.
+    #[test]
+    fn always_json_api() {
+        let refusals = [
+            EdgeError::InvalidPath,
+            EdgeError::BadRequest,
+            EdgeError::MissingAuthorization,
+            EdgeError::BadAuthorizationScheme,
+            EdgeError::InvalidJwt,
+            EdgeError::InvalidToken,
+            EdgeError::UserNotActive,
+            EdgeError::InsufficientPermissions("users:read".into()),
+            EdgeError::AccessDenied,
+            EdgeError::InvalidCors,
+            EdgeError::TenantNotFound("acme".into()),
+            EdgeError::NotFound {
+                method: "GET".into(),
+                path: "/api/users".into(),
+            },
+            EdgeError::MethodNotAllowed {
+                method: "PATCH".into(),
+                allow: vec![Method::Get],
+            },
+            EdgeError::PayloadTooLarge(10),
+            EdgeError::UriTooLong(4096),
+            EdgeError::HeadersTooLarge(16384),
+            EdgeError::UpstreamUnavailable,
+            EdgeError::UNAVAILABLE,
+            EdgeError::ServiceUnavailable { retry_after: Some(1) },
+            EdgeError::UpstreamTimeout,
+        ];
+        let accepts = [None, Some("application/json"), Some("*/*"), Some(JSON_API)];
+        for path in ["/acme/api/users", "/api/users"] {
+            for accept in accepts {
+                let mut headers = HeaderMap::new();
+                if let Some(accept) = accept {
+                    headers.insert(ACCEPT, HeaderValue::from_static(accept));
+                }
+                let json_api = answers_json_api(Some(path.as_bytes()), Some(&headers));
+                assert!(json_api, "{path} {accept:?}");
+                for error in &refusals {
+                    let reply = render(error, "rid", path, json_api);
+                    assert_eq!(reply.headers[CONTENT_TYPE], JSON_API, "{error:?} {accept:?}");
+                    let b = body(&reply);
+                    assert_eq!(b["jsonapi"], json!({"version": "1.1"}), "{error:?}");
+                    let object = &b["errors"][0];
+                    assert_eq!(object["status"], reply.status.as_str());
+                    assert_eq!(object["code"], error.code());
+                    assert_eq!(object["detail"], error.detail());
+                    assert_eq!(object["meta"], json!({"requestId": "rid", "path": path}));
+                    assert_eq!(b.as_object().unwrap().len(), 2, "only jsonapi and errors");
+                }
+            }
+        }
     }
 
     #[test]

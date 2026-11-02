@@ -23,7 +23,7 @@ minutes after creating it that auto-merge is still off.
 | `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
 | `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks, the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`) | Credentials |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error envelope | Forwarding; Responses; kn-dev p2/09a |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
 | `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
@@ -128,6 +128,13 @@ It decides nothing itself.
   ([`docs/pingora.md`](docs/pingora.md)). There is no tokio cap.
 - **Build Pingora's `ServerConf` in code.** Never load a Pingora YAML file:
   `deny.toml` ignores the `unsafe-libyaml` advisory on that ground.
+- **Edge errors are JSON:API documents, rendered by `kn-jsonapi`** (spec p2/40 A24):
+  `errors::render` builds `ErrorObject`s and calls `kn_jsonapi::errors`, never its own JSON.
+  Every refusal on an API path (`/api/**`, `/{slug}/api/**`, absolute-form targets by their
+  path) or with no parsed head answers `application/vnd.api+json`, whatever `Accept` says
+  (`errors::answers_json_api`); other paths (shell pages) answer the same document as
+  `application/json` unless `Accept` names JSON:API. `errors::tests::always_json_api` covers
+  each refusal.
 - **Registries change only in `ConfigChanged` handlers** (rule 3; `Edge::dispatcher`). The
   startup loads run once, after the subscriptions exist; afterwards only the handlers swap the
   tenant registry, the route table, the policies, the settings and the principal cache. A

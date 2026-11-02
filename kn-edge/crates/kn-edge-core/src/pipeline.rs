@@ -35,7 +35,7 @@ use crate::bootstrap::{EdgeConfig, IssuerBase, ProxyProtocol, PublicScheme, Upst
 use crate::client_ip::{self, Cidr};
 use crate::clients::{CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
-use crate::errors::{EdgeError, render, wants_json_api};
+use crate::errors::{EdgeError, answers_json_api, render};
 use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, Expected, Refusal};
@@ -742,7 +742,7 @@ impl Edge {
         let answer = Answer {
             request_id: RequestId::generate().as_str().to_owned(),
             meta_path: head.map(|head| audit::loggable_path(head.target)).unwrap_or_default(),
-            json_api: head.is_some_and(|head| wants_json_api(head.headers)),
+            json_api: answers_json_api(head.map(|head| head.target), head.map(|head| head.headers)),
             profile: DEFAULT_PROFILE.to_owned(),
             route_id: "-".to_owned(),
             cors: None,
@@ -758,7 +758,7 @@ impl Edge {
         let mut answer = Answer {
             request_id: RequestId::generate().as_str().to_owned(),
             meta_path: audit::loggable_path(&head.target),
-            json_api: wants_json_api(&head.headers),
+            json_api: answers_json_api(Some(&head.target), Some(&head.headers)),
             profile: DEFAULT_PROFILE.to_owned(),
             route_id: "-".to_owned(),
             cors: None,
@@ -1441,7 +1441,7 @@ mod tests {
                 400,
                 "BAD_REQUEST",
                 "/acme/api/users",
-                JSON,
+                JSON_API,
             ),
             (
                 EarlyRefusal::InvalidHead,
@@ -1449,16 +1449,26 @@ mod tests {
                 400,
                 "BAD_REQUEST",
                 "/acme/api/users",
+                JSON_API,
+            ),
+            // Off an API path the media type follows `Accept` (spec p2/40 A24).
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"/acme/records", &empty)),
+                400,
+                "BAD_REQUEST",
+                "/acme/records",
                 JSON,
             ),
-            (EarlyRefusal::InvalidHead, None, 400, "BAD_REQUEST", "", JSON),
+            // No parsed head: the path is unknown, so JSON:API.
+            (EarlyRefusal::InvalidHead, None, 400, "BAD_REQUEST", "", JSON_API),
             (
                 EarlyRefusal::HeadTooLarge,
                 None,
                 431,
                 "REQUEST_HEADERS_TOO_LARGE",
                 "",
-                JSON,
+                JSON_API,
             ),
             (
                 EarlyRefusal::Connect,

@@ -85,7 +85,8 @@ Every patch's test runs on every CI run (`crates/kn-edge/tests/`).
     `BAD_REQUEST`.
 
   Each answer carries the `api` profile, `X-Request-Id` and `Connection: close`, never `Server`,
-  and the connection closes. `Content-Type` follows the parsed head's `Accept`; `meta.path` is
+  and the connection closes. `Content-Type` is `application/vnd.api+json` on an API path or with no parsed
+  head, else it follows the parsed head's `Accept` (spec p2/40 A24); `meta.path` is
   its target without the query, or empty when no head was parsed. A malformed or oversized head
   is a `request.refused` security event.
 - Upstream: `HttpPeer` on a resolved address (async DNS, cached 10 s), the plan's timeouts,
