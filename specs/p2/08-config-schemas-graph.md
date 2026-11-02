@@ -2,7 +2,7 @@
 
 > **Status:** Spec ✍️ — ready to build
 > **Repos:** kn-core, kn-protocol, kn-dev (`acceptance/`) · **Extractor session:** 2026-11-02 (Phase 2
-> extraction) · **Implementer session:** —
+> extraction) · **Implementer session:** 2026-11-02 (in progress)
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at
 > that SHA over any doc.
 
@@ -28,7 +28,7 @@ It builds: the item form and its canonical serialization; the schema generator a
 vocabulary (with its meta-schema in kn-protocol); the definition keys the vocabulary comes from;
 the Phase 1 types' reference declarations; the generic reference guards (existence, delete,
 rename, required cycles, natural-key uniqueness); the read API (`/api/admin/config/…`: types,
-schemas, items with provenance, graph, impact); and kn-acceptance's top-level
+schemas, items with provenance, graph, impact); and kn-dev's top-level acceptance suite
 `metadata-contract/` suite, which iterates every config type. It moves the Phase 2 gate suite
 `metadata-contract/` (the round trip is slice 31's) and changes one `kn/api` case (C5).
 
@@ -173,10 +173,12 @@ attributes the schema knows, every schema violation at a property (type, length,
 `enum`, range, a missing required property on create) is refused `400` with an error at
 `/data/attributes/<property>`; a `readOnly` property is refused (p1/03 R6) and an
 `x-kn-derived` one unless it equals the computed value (p1/07 C17). Cross-item rules
-(references G1, uniqueness, hooks) refuse more than a schema can. One deliberate gap: an
-attribute the type does not have is ignored by the API (p1/03 R17, kept for clients; **compat dropped (Craig 2026-11-02): revisit before build**) while the
-schema refuses it; slice 31 validates tree files against the schemas before applying, so no file
-property is ever dropped silently.
+(references G1, uniqueness, hooks) refuse more than a schema can. No gap is left: an attribute
+the type does not have is refused `400` `unknownAttribute` at `/data/attributes/<name>` for an API
+caller (C16; p1/03 R17's "ignored" was kept for today's clients, and that compatibility is
+dropped), as the schema's `additionalProperties: false` refuses it. The four audit fields stay
+ignored on write (p1/03 R3: a client may send back what it read). Platform writers (`migrate`,
+package installs, slice 31's apply) write typed package content and are not screened.
 
 ### The `x-kn-` vocabulary
 
@@ -460,7 +462,7 @@ A slice that adds a config type, or a field to one, is done when:
 
 ### The `metadata-contract/` suite
 
-kn-acceptance's top-level `metadata-contract/` (the ROADMAP's location for the metadata contract
+kn-dev's `acceptance/metadata-contract/` (the ROADMAP's location for the metadata contract
 oracle; Kelta Next only, no `@contract` case). Every case iterates the types the stack serves;
 nothing lists a type by name except the Phase 1 floor (P1 below) and the builders. Gated with
 p2/01's rule: built when `KN_PHASE` > 2, or `KN_PHASE` = 2 and `KN_SLICES` is unset or lists
@@ -471,7 +473,7 @@ p2/01's rule: built when `KN_PHASE` > 2, or `KN_PHASE` = 2 and `KN_SLICES` is un
 | `tests/config-types.spec.ts` | the types list (shape, sorted, `403` without `VIEW_SETUP`); every system collection with `kind: "config"` and `tenancy: "tenant"` (its `/api/collection-definitions/{name}`) is a type and no other collection is; the eight Phase 1 types are present (P1); every writable type has a builder |
 | `tests/schemas.spec.ts` | each type's schema: the `schema` attribute of `GET /api/admin/config/types/{type}` (spec p2/40), its canonical pretty form equal to kn-protocol's vector, valid against the meta-schema, compiles with ajv 2020 (x-kn vocabulary registered), `$id` matches `schemaId`, `schemaHash` is its SHA-256, root annotations agree with the types list; `404` for an unknown type |
 | `tests/items.spec.ts` | every item of every type: `content` validates against the schema; has no `id`, audit field, `readOnly` or `x-kn-derived` property, no null attribute; its `key` is R30 over `content`; keys unique and sorted; item count equals the type's record count; provenance values; `inTree` rule; seeded `core` rows are `modified: false`; a user collection's rows are `tenant` and its audit field rows `platform`; system definition rows are `platform`; filters |
-| `tests/validator.spec.ts` | for each writable type, for each constraint of each plain property in its schema (type, `minLength`, `maxLength`, `pattern`, `enum`, `minimum`, `maximum`, required), a body that breaks only that constraint is refused `400` at that property's pointer; the builder's valid body is accepted; a `readOnly` property is refused; an unknown attribute is ignored (R17). References, `$ref` and `x-kn-schema-from` values are left to G1 and kn-core's unit test |
+| `tests/validator.spec.ts` | for each writable type, for each constraint of each plain property in its schema (type, `minLength`, `maxLength`, `pattern`, `enum`, `minimum`, `maximum`, required), a body that breaks only that constraint is refused `400` at that property's pointer; the builder's valid body is accepted; a `readOnly` property is refused; an unknown attribute is refused `unknownAttribute` (C16). References, `$ref` and `x-kn-schema-from` values are left to G1 and kn-core's unit test |
 | `tests/graph.spec.ts` | graph shape; every reference in every item's content (found by walking its schema, in the test) is an edge and every edge is such a reference; `order` puts each dependency before its dependants, ties by (type, key); `deferred` holds the `displayFieldId` edge of a collection whose display field is its own field; impact both directions, depth, `found: false`, bad parameters |
 | `tests/guards.spec.ts` | delete of a collection referenced by another collection's lookup: `409` `IN_USE`, `meta.dependants` names the field and path `/referenceCollectionId`, `force=true` does not help, nothing deleted; delete of a field that is its collection's display field: same, dependant `collections`, path `/displayFieldId`; delete of a collection cascades to its fields (graph); a setting value with an undefined key keeps `enum`; a field with an unknown type keeps `VALIDATION_FAILED` |
 
@@ -546,6 +548,7 @@ The validator cases send bodies through the record API (`/api/<type>`); `collect
 | C13 | **No `serverOnly` field on a config type** (P10). | no | Secrets are vault credentials (rule 5); files can never carry one |
 | C14 | **Cascade deletes of config items run through the pipeline** for every type (G3), history and events per item; p1/07's nested field deletes are its first case. | yes (history, events) | One rule for every part-of relation |
 | C15 | **The composed natural key is unique per type** (K1). | yes (no Phase 1 surface without slice 04's profile editing) | Items are addressed by key string |
+| C16 | **An unknown attribute is refused** on an API write (`400` `unknownAttribute` at `/data/attributes/<name>`), for every collection. Spec p1/03 R17 ignored it, kept for today's clients; that compatibility is dropped (Craig 2026-11-02). Audit fields stay ignored (R3). | yes | A dropped value is lost data, silently; the API and the schema (`additionalProperties: false`) agree |
 
 ## 4. Not ported
 
@@ -610,16 +613,17 @@ the item form.
 | G4, C6 | `core_metadata::guards::tests::rename_of_a_by_key_target_is_refused` (a fixture package with a writable by-key target) | kn-core integration |
 | G5, C7 | `core_metadata::guards::tests::required_cycle_is_refused`, `::self_reference_is_a_cycle`, `::optional_cycle_is_deferred` | kn-core integration |
 | API | `config-types.spec.ts`, `schemas.spec.ts`, `items.spec.ts`, `graph.spec.ts` (shapes, paging, `403`, `404`, `400`); core route-table snapshot | `metadata-contract/`; kn-core |
-| Validator agrees | `validator.spec.ts › each schema constraint is refused at its pointer` (generated from the schema, per writable type), `› the builder's body is accepted`, `› a readOnly property is refused`, `› an unknown attribute is ignored`; `acceptance/api/tests/fields.spec.ts` (p1/07 C17: a derived value that differs is refused); `core_metadata::schema::tests::validator_agrees_with_schema` (property test over generated bodies, every Phase 1 type) | `metadata-contract/`; kn-core unit |
+| Validator agrees | `validator.spec.ts › each schema constraint is refused at its pointer` (generated from the schema, per writable type), `› the builder's body is accepted`, `› a readOnly property is refused`, `› an unknown attribute is refused`; `acceptance/api/tests/fields.spec.ts` (p1/07 C17: a derived value that differs is refused); `core_metadata::schema::tests::validator_agrees_with_schema` (property test over generated bodies, every Phase 1 type) | `metadata-contract/`; kn-core unit |
 | C2, C4 | `graph.spec.ts › nodes are type and key`, route and member names in every graph case | `metadata-contract/` |
 | C9, C10, C11 | `schemas.spec.ts`, `items.spec.ts` | `metadata-contract/` |
 | C12 | `config-types.spec.ts › the collection schema endpoint reports kind and tenancy` | `metadata-contract/` |
 | C13 | `core_metadata::checks::tests::config_type_server_only_is_refused` | kn-core unit |
 | C15 | as K1 | kn-core |
+| C16 | `validator.spec.ts › an unknown attribute is refused`; `core_metadata::pipeline::tests::unknown_attribute_is_refused_for_api_callers` | `metadata-contract/`; kn-core unit |
 | Definition of done | `config-types.spec.ts › every writable config type has a builder` | `metadata-contract/` |
 
-No `@contract` test: no external-contract path changes (the record CRUD paths keep their
-envelope; the new routes and codes are admin and Kelta Next only; **compat dropped (Craig 2026-11-02): revisit before build**).
+No `@contract` test: Kelta Next keeps no compatibility suite with today's Kelta (Craig
+2026-11-02); every case above runs on Kelta Next only.
 
 ## 7. Contracts touched
 
