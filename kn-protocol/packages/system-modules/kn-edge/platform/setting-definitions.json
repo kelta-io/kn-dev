@@ -664,6 +664,70 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.coalesce-seconds",
+      "label": "Audit coalescing window",
+      "description": "How long the edge folds repeats of one access.denied event (same tenant, user or client address, route and permission) into the first one; the window's last event carries the count (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.flush-ms",
+      "label": "Audit report interval",
+      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 → Edge reports). A changed value applies at once.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 200,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.batch-max",
+      "label": "Audit report batch size",
+      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 → Edge reports).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.buffer-max",
+      "label": "Audit report buffer",
+      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 → Edge reports).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

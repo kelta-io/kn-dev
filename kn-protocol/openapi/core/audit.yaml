@@ -1,0 +1,73 @@
+# The platform audit log (spec p2/11 → Read API; R5, C9). Admin API: outside the external
+# contract (ROADMAP → Guiding rule 1). The tenant audit log is not here: it is the log collection
+# `audit-events` of core's package, served by the generic record API (`records.yaml`,
+# `/api/audit-events`, readPermission `MANAGE_USERS`, read-only). Errors use the JSON:API error
+# envelope of slice p1/08 (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next platform audit log API
+  version: 1.0.0
+  description: |
+    The audit events of scope `platform` (tenant created, tenant status changed, platform-admin
+    granted and revoked), stored by core's audit writer in `platform_audit_event`. Only a platform
+    admin may call these routes: anyone else gets `403` `FORBIDDEN`, detail `Platform admin
+    required`, checked as `platform-admin.yaml` does (a fresh read of the caller's grant, never a
+    cache). Reads run in a `PlatformTx` labelled `audit-read`.
+
+    The list admits exactly these parameters (spec p2/40 rule 2): `filter[eventType][eq]`,
+    `filter[targetId][eq]`, `filter[occurredAt][gte]`, `filter[occurredAt][lt]`, `sort`
+    (`occurredAt` or `-occurredAt`, default `-occurredAt`, ties broken by `id` descending),
+    `page[number]` and `page[size]` (spec p1/08's clamp, `meta.page.clamped`). Anything else
+    answers `400` `INVALID_QUERY`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/admin/audit-events:
+    get:
+      operationId: listPlatformAuditEvents
+      summary: The platform audit log, newest first by default.
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/audit-event.v1.schema.json#/$defs/platformList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/admin/audit-events/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: The event id (a UUID; anything else is `404`).
+    get:
+      operationId: getPlatformAuditEvent
+      summary: One platform audit event.
+      responses:
+        '200':
+          description: The event.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/audit-event.v1.schema.json#/$defs/platformDocument' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  responses:
+    Error:
+      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

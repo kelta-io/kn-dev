@@ -809,6 +809,22 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "identity.audit.coalesce-seconds",
+      "label": "Audit coalescing window",
+      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, login or link and client address) into the first one; the window's last event carries the count (spec p2/11 → Coalescing).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

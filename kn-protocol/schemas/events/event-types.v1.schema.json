@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/event-types.v1.schema.json",
   "title": "Event-types catalog v1",
-  "description": "The shape of event-types.v1.yaml.",
+  "description": "The shape of event-types.v1.yaml. kn-core generates its package's `event-types` records from it (spec p2/11 → The `event-types` catalog). An entry with `audit: true` is an audit event: payload `audit-event.v1`, stream `KN_AUDIT`, a `severity` and a `detailsSchema`.",
   "type": "object",
   "required": ["version", "eventTypes"],
   "additionalProperties": false,
@@ -13,17 +13,44 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["eventType", "payload", "subject", "stream", "scope", "since", "examples"],
+        "required": ["eventType", "displayName", "description", "category", "payload", "subject", "stream", "scope", "producers", "audit", "since", "examples"],
         "additionalProperties": false,
         "properties": {
-          "eventType": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+          "eventType": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "maxLength": 100 },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The label pages show." },
+          "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "category": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "maxLength": 50,
+            "description": "Groups entries: `record`, `config`, `cache`; for audit entries `sign-in`, `session`, `credential`, `api-token`, `user`, `access`, `platform` (spec p2/11)."
+          },
           "payload": { "type": "string", "pattern": "^[a-z0-9-]+\\.v[0-9]+\\.schema\\.json$" },
           "subject": { "type": "string", "minLength": 1 },
           "stream": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
           "scope": { "enum": ["tenant", "platform", "tenant-or-platform"] },
+          "producers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^kn-[a-z][a-z0-9-]*$" },
+            "description": "The services that emit it. kn-core's audit intake accepts an edge-reported event only when this lists `kn-edge` (spec p2/11 → Edge reports)."
+          },
+          "audit": { "type": "boolean", "description": "True: an audit event, stored in the audit log (spec p2/11)." },
+          "severity": { "enum": ["info", "warning"], "description": "Audit entries only." },
+          "detailsSchema": {
+            "type": "object",
+            "description": "Audit entries only: the JSON Schema of the payload's `details` object. Every example's `details` validates against it, and each producer's details type is checked against it."
+          },
           "since": { "type": "string", "pattern": "^p[0-9]+/[0-9]+[a-z]?$" },
           "examples": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^examples/.+\\.json$" } }
-        }
+        },
+        "if": { "properties": { "audit": { "const": true } }, "required": ["audit"] },
+        "then": {
+          "required": ["severity", "detailsSchema"],
+          "properties": { "payload": { "const": "audit-event.v1.schema.json" }, "stream": { "const": "KN_AUDIT" } }
+        },
+        "else": { "not": { "anyOf": [{ "required": ["severity"] }, { "required": ["detailsSchema"] }] } }
       }
     }
   }

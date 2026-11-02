@@ -6,7 +6,9 @@
 //   3. schemas/events/event-types.v1.yaml validates against its schema, names payload schemas
 //      that exist, and each example file it names validates against the envelope and its
 //      payload schema, with the envelope's keys in the contract's order and the eventType
-//      the catalog entry names;
+//      the catalog entry names; an `audit` entry's examples' `payload.details` validate against its
+//      `detailsSchema`, and its subject and scope agree (`kn.audit.<tenantId>.` for tenant,
+//      `kn.audit.platform.` for platform);
 //   4. every relative file $ref in asyncapi/*.yaml and openapi/**/*.yaml points at a file that
 //      exists, and a `#/…` fragment after it at a member of that file; every OpenAPI document
 //      is version 3.1 and every local `#/…` $ref in it resolves;
@@ -128,6 +130,17 @@ for (const entry of catalog.eventTypes ?? []) {
     continue
   }
   const validatePayload = ajv.getSchema(payloadSchema.$id)
+  let validateDetails = null
+  if (entry.audit) {
+    try {
+      validateDetails = ajv.compile(entry.detailsSchema)
+    } catch (e) {
+      fail(where, `detailsSchema: ${e.message}`)
+    }
+    const prefix = entry.scope === 'platform' ? 'kn.audit.platform.' : 'kn.audit.<tenantId>.'
+    if (entry.subject !== `${prefix}${entry.eventType}`) fail(where, `subject ${entry.subject}, expected ${prefix}${entry.eventType}`)
+    if (!(entry.examples ?? []).length) fail(where, 'an audit entry has at least one example')
+  }
   for (const name of entry.examples ?? []) {
     const file = join(eventsDir, name)
     if (!existsSync(file)) {
@@ -139,6 +152,11 @@ for (const entry of catalog.eventTypes ?? []) {
     counts.examples++
     if (!validateEnvelope(event)) fail(rel(file), `envelope: ${formatErrors(validateEnvelope.errors)}`)
     if (!validatePayload(event.payload)) fail(rel(file), `payload: ${formatErrors(validatePayload.errors)}`)
+    if (validateDetails && !validateDetails(event.payload?.details)) {
+      fail(rel(file), `details: ${formatErrors(validateDetails.errors)}`)
+    }
+    if (entry.audit && entry.scope === 'platform' && event.tenantId !== null) fail(rel(file), 'a platform audit event has tenantId null')
+    if (entry.audit && entry.scope === 'tenant' && event.tenantId === null) fail(rel(file), 'a tenant audit event has a tenantId')
     if (event.eventType !== entry.eventType) fail(rel(file), `eventType ${event.eventType}, catalog says ${entry.eventType}`)
     if (JSON.stringify(Object.keys(event)) !== JSON.stringify(envelopeKeys)) {
       fail(rel(file), `envelope keys out of order: ${Object.keys(event).join(', ')}`)

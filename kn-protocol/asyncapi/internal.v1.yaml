@@ -105,6 +105,32 @@ channels:
     messages:
       revocationMarker:
         $ref: '#/components/messages/revocationMarker'
+  auditEventTenant:
+    address: kn.audit.{tenantId}.{eventType}
+    description: |
+      One audit event of a tenant (spec p2/11 → The KN_AUDIT stream): an `audit: true` entry of
+      `schemas/events/event-types.v1.yaml` with scope `tenant`. Stream `KN_AUDIT` (subjects
+      `kn.audit.>`, max age `events.stream.kn-audit.max-age-ms`, default 7 days; duplicate
+      window 2 min). Read only by core's work consumer `kn-core-audit-writer`, which stores each
+      event once by `eventId`. Tenant events only.
+    parameters:
+      tenantId:
+        description: The writing transaction's tenant.
+      eventType:
+        description: The catalog entry's name, for example `sign-in.failed`.
+    messages:
+      auditEvent:
+        $ref: '#/components/messages/auditEvent'
+  auditEventPlatform:
+    address: kn.audit.platform.{eventType}
+    description: >-
+      One platform audit event (an `audit: true` entry with scope `platform`, for example `tenant.created`). Stream `KN_AUDIT`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`. The token `platform` is never a tenant id (tenant ids are UUIDs).
+    parameters:
+      eventType:
+        description: The catalog entry's name.
+    messages:
+      auditEvent:
+        $ref: '#/components/messages/auditEvent'
 operations:
   publishRecordChanged:
     action: send
@@ -141,6 +167,21 @@ operations:
       revoke, or a users write that moves the owner out of `ACTIVE`, enqueues one row per revoked
       token in its `TenantTx`, with `Nats-TTL` from the token's `expiresAt` + 120 s (at least 1 s,
       at most the bucket's `max_age`). Core's NATS user may publish `$KV.KN_REVOCATIONS.pat.>`.
+  publishAuditEventTenant:
+    action: send
+    channel:
+      $ref: '#/channels/auditEventTenant'
+    description: |
+      The outbox relay of the producer named in the entry's `producers`: kn-identity's own relay
+      (sign-in, session, password, claim-link events) and kn-core's (its own events and the
+      `access.denied` events kn-edge reports through `POST /internal/audit-events`). Producers
+      enqueue through kn-sdk-rust `kn-audit` in the transaction of the change, or alone in a
+      `TenantTx` for a failure that changes nothing.
+  publishAuditEventPlatform:
+    action: send
+    channel:
+      $ref: '#/channels/auditEventPlatform'
+    description: kn-core's outbox relay (`enqueue_platform`).
 components:
   messageTraits:
     outbox:
@@ -221,3 +262,14 @@ components:
                 description: The marker's own TTL, `<n>s` with n = max(1, ceil(exp + 120 s − now)) whole seconds, where `exp` is the access token's expiry and `now` the revoking transaction's database `now()`. Never `0s` or negative, which the server refuses.
       payload:
         $ref: '../schemas/internal/revocation-marker.v1.schema.json'
+    auditEvent:
+      name: auditEvent
+      title: kn.audit
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/audit-event.v1.schema.json'

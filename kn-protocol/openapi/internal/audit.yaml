@@ -1,0 +1,46 @@
+# The edge's audit report to core (spec p2/11 → Edge reports). Never routed by the edge (it
+# answers 404 for `/internal/**`). Caller: kn-edge only.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal audit intake API
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. kn-edge has no database, so it reports its `access.denied` events here and
+    core enqueues them through its outbox (rule 8).
+paths:
+  /internal/audit-events:
+    post:
+      operationId: reportAuditEvents
+      description: |
+        The edge's batched report: every `edge.audit.flush-ms`, or at once when
+        `edge.audit.batch-max` events wait, under `edge.internal-call.timeout-ms`. Core groups the
+        items by tenant and enqueues each valid item, with the edge's `eventId`, in one `TenantTx`
+        per tenant; the relay's `Nats-Msg-Id` and the writer's `eventId` key make a retried batch
+        store each event once. An item is skipped and counted (metric
+        `kn_audit_intake_rejected_total{reason}`) when its event type is not an `audit` entry of
+        scope `tenant` that lists `kn-edge` among its `producers`, its tenant does not exist, or its
+        payload fails audit-event.v1 or the entry's `detailsSchema`. The edge retries a failed call
+        with the same body until its buffer (`edge.audit.buffer-max`) is full, then drops the
+        oldest events and counts them (`kn_edge_audit_dropped_total`).
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/audit-intake.v1.schema.json' }
+      responses:
+        '204':
+          description: Every valid item is enqueued (committed).
+        '400':
+          description: A malformed body (not audit-intake.v1). No body; the edge drops the batch and counts it.
+        '401':
+          description: A missing or wrong internal token.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
