@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/setting-definition.v1.schema.json",
   "title": "Setting definition v1",
-  "description": "One setting definition (spec p1/04 → Definition contract): a record of a package's platform content `platform/setting-definitions.json` (resource `setting-definitions`, natural key `key`), and the definition the settings API and the internal layers endpoint serve. `migrate` applies a package's definitions once per deployment into the platform table `setting_definition`; no API writes them. `owner` is system-maintained: the loader sets it from the package (`core`, or `module:<id>`), so a package file never carries it. The definition checks refuse a key outside the owner package's `settingNamespaces`, a `schema` outside definition-schema.v1, a `default` that fails the schema, `secret` or `restartRequired` true, and a key another package owns. A duration or size key ends in its unit: `-ms`, `-seconds`, `-minutes`, `-hours`, `-days` or `-bytes`.",
+  "description": "One setting definition (spec p1/04 → Definition contract): a record of a package's platform content `platform/setting-definitions.json` (resource `setting-definitions`, natural key `key`), and the definition the settings API and the internal layers endpoint serve. `migrate` applies a package's definitions once per deployment into the platform table `setting_definition`; no API writes them. `owner` is system-maintained: the loader sets it from the package (`core`, or `module:<id>`), so a package file never carries it. The definition checks refuse a key outside the owner package's `settingNamespaces`, a `schema` outside definition-schema.v1, a `default` that fails the schema, `secret` or `restartRequired` true, and a key another package owns. A duration or size key ends in its unit: `-ms`, `-seconds`, `-minutes`, `-hours`, `-days` or `-bytes`. A definition with `quota` is a quota (kn-dev spec p2/06 → Quota definition contract, check 7): its `schema` is `{\"type\": [\"integer\", \"null\"], \"minimum\": 0}` (an optional `maximum`, `title` and `description` allowed; `null` is unlimited), `allowedScopes` a subset of `platform`, `tier`, `tenant`, `protected` true, `category` `quota` and `exposure` `admin` or `platform`; a `count` quota names a `tenant` collection of the owner's package, and its `where` and `per` fields exist.",
   "type": "object",
   "required": [
     "key",
@@ -77,6 +77,9 @@
       "default": false,
       "description": "When true, a tenant-scope write also needs the platform-admin grant."
     },
+    "quota": {
+      "$ref": "#/$defs/quota"
+    },
     "secret": {
       "const": false,
       "default": false,
@@ -101,6 +104,101 @@
         "tenant",
         "profile",
         "user"
+      ]
+    },
+    "quota": {
+      "type": "object",
+      "description": "Makes the setting a quota: the effective value is the limit, and this says how usage is counted (kn-dev spec p2/06). A `count` quota is enforced by core's write engine (stage 8b, `409` `QUOTA_EXCEEDED`); a `period` quota is consumed through core's `QuotaMeter` or reported to `POST /internal/quota-usage`.",
+      "required": [
+        "counter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "counter": {
+          "enum": [
+            "count",
+            "period"
+          ],
+          "description": "`count`: the rows of `collection` matching `where`, counted live. `period`: a counter per UTC `period`."
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "`count` only, required there: a collection of the owner's package with tenancy `tenant`."
+        },
+        "where": {
+          "type": "object",
+          "description": "`count` only: field name → the values a row's field must hold to count. Each field is a non-reference field of `collection`; each value a JSON scalar of its type.",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        },
+        "per": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "description": "`count` only: a `LOOKUP` or `MASTER_DETAIL` field of `collection`; the limit applies to each of its values separately."
+        },
+        "period": {
+          "enum": [
+            "day",
+            "month"
+          ],
+          "description": "`period` only, required there: UTC calendar periods."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "counter": {
+                "const": "count"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "collection"
+            ],
+            "not": {
+              "required": [
+                "period"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "counter": {
+                "const": "period"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "period"
+            ],
+            "properties": {
+              "collection": false,
+              "where": false,
+              "per": false
+            }
+          }
+        }
       ]
     }
   },
@@ -141,6 +239,61 @@
       "exposure": "admin",
       "protected": true,
       "owner": "core"
+    },
+    {
+      "key": "quota.max-fields-per-collection",
+      "label": "Fields per collection",
+      "description": "Active fields one collection may hold; empty for no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "fields",
+        "where": {
+          "active": [
+            true
+          ]
+        },
+        "per": "collectionId"
+      }
+    },
+    {
+      "key": "quota.api-calls-per-day",
+      "label": "API calls per day",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "period",
+        "period": "day"
+      }
     }
   ]
 }

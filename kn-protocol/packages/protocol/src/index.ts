@@ -322,7 +322,7 @@ export type ProfileFieldPermission = {
 /**
  * Effective setting v1
  *
- * One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, tenant, tier, platform), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. A `PUT` on a write path answers the same document as a `GET` of that setting. Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value.
+ * One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, tenant, tier, platform), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. A `PUT` on a write path answers the same document as a `GET` of that setting. Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`.
  *
  * Source: `schemas/settings/effective-setting.v1.schema.json`.
  */
@@ -337,6 +337,43 @@ export type EffectiveSetting = {
     chain?: EffectiveSettingChainEntry[];
     definition?: EffectiveSettingDefinition;
   };
+  meta?: {
+    usage?: QuotaUsage;
+  };
+};
+
+/**
+ * Quota usage v1
+ *
+ * The usage of one quota for one tenant (kn-dev spec p2/06 → Reads with usage): resource `meta.usage` of an `effective-settings` resource whose definition has `quota`, on the admin settings reads (`/api/admin/settings`, `/api/admin/settings/{key}`, `/api/admin/tenants/{tenantId}/settings[/{key}]`). Never on `/api/me/settings`. A `count` quota is counted live over its collection with its `where` filter in the tenant's transaction; a `period` quota reads the current UTC period's row (0 when none). With `per`, `used` is the count of the parent with the most rows, and `parentId` that parent (absent when no row counts).
+ *
+ * Source: `schemas/settings/quota-usage.v1.schema.json`.
+ */
+export type QuotaUsage = {
+  counter: "count" | "period";
+  used: number;
+  /** `period` only: the start of the current UTC day or month. */
+  periodStart?: string;
+  /** `period` only: the start of the next period (exclusive). */
+  periodEnd?: string;
+  /** A `per` quota only: the field the limit applies to separately (`collectionId`). */
+  per?: string;
+  /** A `per` quota only: the parent with the most rows; absent when no row counts. */
+  parentId?: string;
+};
+
+/**
+ * Tier v1
+ *
+ * One tier (a tenant's edition; spec p1/04 Q28; kn-dev spec p2/06 → Tier admin API): a row of the platform table `tier`. Core's `platform/tiers.json` (resource `tiers`, natural key `code`) is seed content (`"apply": "seed"`): `migrate` creates FREE, PROFESSIONAL, ENTERPRISE and UNLIMITED once and never changes them again, so the operator owns them. Platform admins list, create, rename and delete tiers through `/api/admin/tiers` (`openapi/core/tiers.yaml`): the resource `tiers` has `id` = the code, attributes `code` and `label`. A tenant's `edition` names a tier by `code`; tier values reference it by `id`. Codes are upper case: a code in a path or body is trimmed and upper-cased before the lookup, and never changes. `id` (the table's UUIDv7) is served only in the internal layers; a package file never carries it. `$defs/resource` is the API resource, `$defs/document` and `$defs/list` its answers, `$defs/create` and `$defs/update` the write bodies.
+ *
+ * Source: `schemas/settings/tier.v1.schema.json`.
+ */
+export type Tier = {
+  /** Served only; never in a package file. */
+  id?: string;
+  code: string;
+  label: string;
 };
 
 /** Source: `openapi/core/settings.yaml#/components/schemas/EffectiveSettingList`. */
@@ -809,6 +846,78 @@ export type EffectiveSettingDefinition = {
   userEditable: boolean;
   protected: boolean;
   owner: string;
+  quota?: unknown;
+};
+
+/** Source: `schemas/settings/tier.v1.schema.json#/$defs/resource`. */
+export type TierResource = {
+  type: "tiers";
+  /** The code. */
+  id: string;
+  attributes: {
+    code: string;
+    label: string;
+  };
+  /** `self`: `/{slug}/api/admin/tiers/{code}`. */
+  links?: {
+    self?: string;
+    [key: string]: unknown;
+  };
+};
+
+/** Source: `schemas/settings/tier.v1.schema.json#/$defs/document`. */
+export type TierDocument = {
+  data: TierResource;
+  meta?: Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+/**
+ * Every tier, ordered by code; not paged.
+ *
+ * Source: `schemas/settings/tier.v1.schema.json#/$defs/list`.
+ */
+export type TierList = {
+  data: TierResource[];
+  meta?: Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+/**
+ * `POST /api/admin/tiers`. `code` is trimmed and upper-cased, then must match the pattern (`400` `pattern`); an existing code is `409` `DUPLICATE`.
+ *
+ * Source: `schemas/settings/tier.v1.schema.json#/$defs/create`.
+ */
+export type TierCreate = {
+  data: {
+    type: "tiers";
+    attributes: {
+      code: string;
+      label: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/**
+ * `PATCH /api/admin/tiers/{code}`: `label` only; a different `code` is `400` `immutable`.
+ *
+ * Source: `schemas/settings/tier.v1.schema.json#/$defs/update`.
+ */
+export type TierUpdate = {
+  data: {
+    type: "tiers";
+    id: string;
+    attributes: {
+      code?: string;
+      label?: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
 };
 
 /**

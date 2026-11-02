@@ -333,8 +333,15 @@
     },
     "PlatformFile": {
       "additionalProperties": false,
-      "description": "`platform/<resource>.json`: rows of one platform resource, applied once per deployment.",
+      "description": "`platform/<resource>.json`: rows of one platform resource, applied once per deployment. Without `apply`, `migrate` keeps each row equal to the package (spec p1/03 → platform content). With `\"apply\": \"seed\"` the rows are seed content (kn-dev spec p2/06 → Seed content): a row is created when its natural key has no provenance row, recorded with state `SEEDED`, and never updated, re-created or orphaned afterwards.",
       "properties": {
+        "apply": {
+          "description": "`seed`: create once, then the operator owns the rows. Absent: the package owns them.",
+          "enum": [
+            "seed"
+          ],
+          "type": "string"
+        },
         "records": {
           "description": "The rows, each identified by the resource's natural key.",
           "items": {

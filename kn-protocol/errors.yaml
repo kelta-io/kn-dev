@@ -53,7 +53,7 @@ codes:
     title: Conflict
     detail: "The user already holds the platform-admin grant"
     since: p1/06
-    description: A platform-admin grant names a user that already holds a grant that is not revoked (spec p1/06 → Platform tenant API).
+    description: A platform-admin grant names a user that already holds a grant that is not revoked (spec p1/06 → Platform tenant API). (kn-dev spec p2/06) A tier create names an existing code, detail `Tier '<code>' already exists`, `meta.id` the code (`openapi/core/tiers.yaml`).
   - code: CONFIRMATION_REQUIRED
     status: 409
     title: Conflict
@@ -284,6 +284,24 @@ codes:
     detail: "A user can hold at most <n> active personal access tokens"
     since: p2/01
     description: "kn-core's token mint (`openapi/core/tokens.yaml`): the owner already holds `pat.max-live-per-user` live tokens (not revoked, not expired). Counted under a lock on the owner's row, so concurrent mints cannot pass the limit (spec p2/01 C4, R5). Revoke a token, or wait for one to expire."
+  - code: QUOTA_EXCEEDED
+    status: 409
+    title: Conflict
+    detail: "Quota '<label>' allows <limit>; <used> in use"
+    since: p2/06
+    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota."
+  - code: TIER_IN_USE
+    status: 409
+    title: Conflict
+    detail: "Tier '<code>' is in use"
+    since: p2/06
+    description: "`DELETE /api/admin/tiers/{code}` (`openapi/core/tiers.yaml`) while a tenant's `edition` names the tier, whatever its status, or the effective platform value of `tenancy.default-tier` names it. `meta.tenants` is the number of tenants, `meta.defaultTier` true when the setting names it (kn-dev spec p2/06 → Tier admin API). Move the tenants to another tier first."
+  - code: TENANT_CONCURRENCY_LIMIT
+    status: 503
+    title: Too many concurrent requests
+    detail: "This tenant has too many requests in progress; retry shortly"
+    since: p2/06
+    description: "Core already serves as many `/api/**` requests of the tenant as its setting `tenancy.request-concurrency` allows, on this process; the request was refused at once, never queued, with `Retry-After: 1` (kn-dev spec p2/06 → Request concurrency). Nothing was read or written."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -335,7 +353,7 @@ constraints:
     description: "A string that does not match the field's pattern: `Value does not match required pattern` (spec p1/03 R9)."
   - code: enum
     since: p1/03
-    description: "A value outside the field's allowed values: `Value must be one of: <a, b>` (spec p1/03 R9). Also a setting's `enum` or `const`, and a tier code that names no tier (spec p1/04)."
+    description: "A value outside the field's allowed values: `Value must be one of: <a, b>` (spec p1/03 R9). Also a setting's `enum` or `const`, and a tier code that names no tier (spec p1/04). Also a scope other than `tenant` on `/api/admin/tenants/{tenantId}/setting-values`, pointer `/data/attributes/scope` (kn-dev spec p2/06)."
   - code: picklist
     since: p1/03
     description: "A value that is not an option of the field's picklist: `Value '<v>' is not a valid picklist option` (spec p1/03 R9)."
@@ -344,7 +362,7 @@ constraints:
     description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract)."
   - code: immutable
     since: p1/03
-    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7)."
+    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06)."
   - code: systemMaintained
     since: p1/03
     description: "An API create with a non-null value, or an update with a different value, of a system-maintained field: `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."

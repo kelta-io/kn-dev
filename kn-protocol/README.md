@@ -25,14 +25,16 @@ Built so far:
 | `schemas/metadata/reconcile-report-line.v1.schema.json` | A report line of `migrate`'s `reconcile-collection-tables` step (spec p1/07): item lines and the summary, each with `step` |
 | `schemas/metadata/record-version.v1.schema.json` | The `record-versions` resource of the metadata history endpoints (`_history`, `_history/{version}`) |
 | `schemas/metadata/metadata-diff.v1.schema.json`, `metadata-revert.v1.schema.json` | The `metadata-diffs` resource (`_diff`) and the `metadata-reverts` request body (`_revert`). Their routes are in `openapi/core/records.yaml` |
-| `schemas/settings/setting-definition.v1.schema.json` | One setting definition (spec p1/04): a record of a package's `platform/setting-definitions.json` and the definition the settings API serves; `owner` is system-maintained |
+| `schemas/settings/setting-definition.v1.schema.json` | One setting definition (spec p1/04): a record of a package's `platform/setting-definitions.json` and the definition the settings API serves; `owner` is system-maintained; `quota` makes it a quota (kn-dev spec p2/06) |
 | `schemas/settings/definition-schema.v1.schema.json` | The JSON Schema subset a definition's `schema` may use, and the keyword → constraint code map |
 | `schemas/settings/setting-value.v1.schema.json` | The `setting-values` record (tenant values, Phase 1) and the settings write body |
-| `schemas/settings/effective-setting.v1.schema.json` | An item of the settings read API: value, source, chain, definition |
-| `schemas/settings/tier.v1.schema.json` | One tier: a record of core's `platform/tiers.json` |
+| `schemas/settings/effective-setting.v1.schema.json` | An item of the settings read API: value, source, chain, definition, and `meta.usage` on a quota |
+| `schemas/settings/quota-usage.v1.schema.json` | A quota's usage for one tenant (kn-dev spec p2/06): count or period, `used`, the period, the `per` parent |
+| `schemas/settings/tier.v1.schema.json` | One tier: a record of core's seed content `platform/tiers.json`, and the `tiers` resource of `openapi/core/tiers.yaml` (kn-dev spec p2/06) |
 | `schemas/settings/settings-layers.v1.schema.json` | The answer of `GET /internal/settings/layers`: definitions, tiers, platform and tier values, a tenant's layer |
 | `openapi/core/settings.yaml` | `/api/me/settings` and `/api/admin/settings` (spec p1/04): reads, the tenant, tier and platform write paths, their checks and errors |
 | `openapi/internal/settings.yaml` | `/internal/settings/layers`, authenticated with `KN_INTERNAL_TOKEN` |
+| `openapi/internal/quotas.yaml` | `POST /internal/quota-usage`: batched `period` quota usage (kn-dev spec p2/06; caller kn-edge, slice p2/18) |
 | `schemas/core/me-identity.v1.schema.json`, `me-permissions.v1.schema.json` | The answers of `GET /api/me/identity` and `GET /api/me/permissions` (spec p1/06). External contract: a change needs Craig |
 | `schemas/internal/tenancy-tenant.v1.schema.json` | A tenant as the internal tenancy API serves it (spec p1/06), and the `GET /internal/tenants` list |
 | `schemas/internal/principal.v1.schema.json` | The principal of `GET /internal/principals/{tenantId}/{userId}`; the platform-admin grant is `platformAdmin`, never a system permission |
@@ -42,6 +44,8 @@ Built so far:
 | `schemas/authz/permission.v1.schema.json` | One `permissions` record (spec p2/04 → The `permissions` catalog): a system permission's label, description, category, order, `platformOnly` and `dataActions` (what it grants on every data collection). Packages write it; `examples` are core's 16 entries |
 | `schemas/authz/profile.v1.schema.json`, `profile-system-permission.v1`, `profile-object-permission.v1`, `profile-field-permission.v1` | A profile and its three grants (spec p2/04 → Profiles, Grants): tenant config, each with its natural key (`<profile>`, `<profile>:<permission>`, `<profile>:<collection>`, `<profile>:<collection>.<field>`), references by natural key as a package or config tree writes them. `examples` are core's built-in profiles and a grant of each kind |
 | `openapi/core/platform-admin.yaml` | The platform tenant API (spec p1/06): `/api/admin/tenants` (list, provision, status and name changes) and `/api/admin/platform-admins` (grant, revoke) |
+| `openapi/core/tiers.yaml` | The tier admin API `/api/admin/tiers`, platform admins only (kn-dev spec p2/06) |
+| `openapi/core/tenant-settings.yaml` | A platform admin's reads and writes of another tenant's settings: `/api/admin/tenants/{tenantId}/settings` and `/setting-values` (kn-dev spec p2/06) |
 | `openapi/core/tokens.yaml`, `schemas/core/personal-access-token.v1.schema.json` | Personal access tokens (spec p2/01): `/api/me/tokens` (list, mint, revoke) and `/api/admin/users/{userId}/tokens`, the `personal-access-tokens` resource and the mint document. Not external contract (PAT authentication at the edge is) |
 | `schemas/core/record-aggregate.v1.schema.json` | The `record-aggregates` resource of `GET /api/{collection}/_aggregate` (kn-dev spec p2/03 → Aggregate contract): `groupBy`, `total`, `groups` with `key`, `count` and the requested `sum`, `avg`, `min`, `max`; `id` from the canonical request. The route is in `openapi/core/records.yaml` |
 | `openapi/core/collections.yaml` | `POST /api/collections/_define` and `GET /api/collections/{name}/schema` (spec p1/07): the one-call collection create and the schema read, their errors |

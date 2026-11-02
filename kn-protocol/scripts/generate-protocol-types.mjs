@@ -40,6 +40,8 @@ const TYPES = [
   ['ProfileObjectPermission', 'schemas/authz/profile-object-permission.v1.schema.json', ''],
   ['ProfileFieldPermission', 'schemas/authz/profile-field-permission.v1.schema.json', ''],
   ['EffectiveSetting', 'schemas/settings/effective-setting.v1.schema.json', ''],
+  ['QuotaUsage', 'schemas/settings/quota-usage.v1.schema.json', ''],
+  ['Tier', 'schemas/settings/tier.v1.schema.json', ''],
   ['EffectiveSettingList', 'openapi/core/settings.yaml', '/components/schemas/EffectiveSettingList'],
   ['RecordResource', 'openapi/core/records.yaml', '/components/schemas/resource'],
   ['RecordRelationship', 'openapi/core/records.yaml', '/components/schemas/relationship'],

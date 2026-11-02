@@ -1,0 +1,119 @@
+# Tier admin API (kn-dev spec p2/06 → Tier admin API). Admin API: outside the external contract
+# (ROADMAP → Guiding rule 1). JSON:API 1.1 (kn-dev spec p2/40); errors use the JSON:API error
+# envelope of slice p1/08 (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next tier admin API
+  version: 1.0.0
+  description: |
+    Platform admins only: the platform-admin grant is re-read in a `PlatformTx`, and a caller
+    without it answers `403` `FORBIDDEN`, detail `Platform admin required`, before the body is
+    read. A `{code}` in the path and a `code` in a body are trimmed and upper-cased before use.
+
+    Writes run in one `PlatformTx` labelled `tiers-write`, enqueue the platform `ConfigChanged`
+    `kn.config.tiers.changed` (a delete also `kn.config.setting-platform-values.changed`) and
+    write one `security` log line. A new tier has no tier values: its tenants resolve each
+    setting from the platform value or the default. Tier values are written through the
+    settings API at scope `tier`; a tenant's tier is its `edition`, changed through
+    `PATCH /api/admin/tenants/{id}` (`openapi/core/platform-admin.yaml`).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/admin/tiers:
+    get:
+      operationId: listTiers
+      summary: Every tier, ordered by code. Not paged; `sort`, `page[…]` and `include` answer `400`.
+      responses:
+        '200':
+          description: The tiers.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/list' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createTier
+      summary: Creates a tier.
+      description: '`code` required, then trimmed and upper-cased, then `^[A-Z][A-Z0-9_]{0,63}$` (`400` `pattern`); `label` required, 1–200 characters. An existing code answers `409` `DUPLICATE` with `meta.id`.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The new tier, with `Location`.
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/document' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/tiers/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        description: A tier code; trimmed and upper-cased. None → `404` `NOT_FOUND`.
+        schema: { type: string }
+    get:
+      operationId: getTier
+      responses:
+        '200':
+          description: The tier.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/document' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateTier
+      summary: Renames a tier; a different `code` answers `400` `immutable`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/update' }
+      responses:
+        '200':
+          description: The tier.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/tier.v1.schema.json#/$defs/document' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteTier
+      summary: Deletes a tier and its tier values in one transaction.
+      description: '`409` `TIER_IN_USE` (`meta.tenants`, `meta.defaultTier`) while a tenant''s `edition` names it, in any status, or the effective platform value of `tenancy.default-tier` names it.'
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  responses:
+    Error:
+      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
