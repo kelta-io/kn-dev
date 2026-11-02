@@ -197,6 +197,7 @@
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
+    Spec p2/05 (specs/p2/05-extended-field-types.md): `CURRENCY`, `PERCENT`, `PHONE`, `EMAIL`, `URL`, `RICH_TEXT`, `EXTERNAL_ID`, `ARRAY` and `GEOLOCATION` (one `json` value with a schema, spec p2/05 D3), entry companions, type rules and tenant field types. `PICKLIST` and `MULTI_PICKLIST` join with slice p2/15, `FORMULA` with p2/16, `ROLLUP_SUMMARY` and `AUTO_NUMBER` with p2/27; `ENCRYPTED` is cut (slice p2/21's field attribute); `VECTOR` waits for `ai.semantic-search` (spec p2/05 Q1).
 
 - id: core.metadata.relationships
   name: "Lookup and master-detail relationships"
@@ -324,6 +325,7 @@
   notes: |
     planned: slice p2/05
     Phase 2 plan (specs/p2/README.md → Cut or merged): composite unique constraints are an attribute of the collection, carried in its config file; no separate endpoints (slice p2/05).
+    Spec p2/05 → Unique constraints contract: `collections.uniqueConstraints` (`[{"fields": [...]}]`, one-field items kept: 22 of today's 35), `uc_<t>_<hash>` indexes built by DDL in the definition's transaction, `409 UNIQUE_VIOLATION` per field with `meta.fields` as today.
 
 - id: core.metadata.history
   name: "Metadata history, diff and revert (metadata contract item 5)"
