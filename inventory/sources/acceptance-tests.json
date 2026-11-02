@@ -1,5 +1,15 @@
 [
   {
+    "id": "kn-dev:acceptance/api/tests/aggregate.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 86,
+    "suite": "acceptance/api",
+    "rows": [
+      "core.query.aggregate"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/api/tests/caller-identity.spec.ts",
     "file": "acceptance/api/README.md",
     "line": 74,
@@ -44,7 +54,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/field-type-records.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 89,
+    "line": 90,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.extended-field-types",
@@ -55,7 +65,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/field-types.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 87,
+    "line": 88,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.extended-field-types"
@@ -81,14 +91,15 @@
     "line": 85,
     "suite": "acceptance/api",
     "rows": [
-      "core.query.includes"
+      "core.query.includes",
+      "core.query.sub-resources"
     ],
     "tags": []
   },
   {
     "id": "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 91,
+    "line": 92,
     "suite": "acceptance/api",
     "rows": [
       "core.query.error-envelope",
@@ -121,7 +132,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/pats.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 90,
+    "line": 91,
     "suite": "acceptance/api",
     "rows": [
       "core.identity-data.pats"
@@ -177,7 +188,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/router-golden.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 86,
+    "line": 87,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.relationships",
@@ -211,7 +222,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/unique-constraints.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 88,
+    "line": 89,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.unique-constraints"

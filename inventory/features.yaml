@@ -801,6 +801,7 @@
   notes: |
     planned: slice p2/03
     Spec p1/08 Q1 (review 2026-11-01, finding 3) drafts `api/tests/records/include.spec.ts` (`@contract`: by field name and has-many, on list and get; `type`/`id` linkage only). Kelta Next runs it from Phase 2; in Phase 1 it answers `include` with `400 INVALID_QUERY` (spec p1/08 C33).
+    Spec p2/03 → Include contract, Access contract: JSON:API compound documents with relationship paths (field names, `createdBy`/`updatedBy`, and to-many inverse names a reference field declares as `inverseName`); full linkage, each resource once, `400` for an unknown path; depth, path count and resource count are `query.include.*` settings (past the last, `400 INCLUDE_TOO_LARGE`, never truncation); every level carries the included collection's read scope in its SQL, a denied path is left out (no `403`). No cache: computed in the request's read snapshot.
 
 - id: core.query.sub-resources
   name: "Parent/child sub-resource routes"
@@ -866,9 +867,11 @@
     - "kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child} › child_put_no_relationship"
     - "kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child} › child_put_read_only"
     - "kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child} › child_put_wrong_parent_not_found"
+    - "kn-dev:acceptance/api/tests/include.spec.ts"
   notes: |
     planned: slice p2/03
     Phase 2 plan (specs/p2/README.md → Cut or merged): child records through a list filter on the reference field and a create with the reference set; no sub-resource routes (slice p2/03).
+    Spec p2/03 → Child records: the parent's to-many relationship (the child field's `inverseName`) links `/api/<child>?filter[<field>][eq]=<id>` as `links.related`; a three-segment path stays `404` (spec p1/08 C2, permanent). The reference's `child_*` goldens map to Kelta Next cases (spec p2/03 → Router goldens).
 
 - id: core.query.atomic-operations
   name: "Atomic operations (all-or-nothing batch)"
@@ -924,10 +927,12 @@
   tests:
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › GET /api/{collectionName}/aggregate"
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › GET /api/{collectionName}/latest"
+    - "kn-dev:acceptance/api/tests/aggregate.spec.ts"
   notes: |
     Both return field-scoped shapes that CerbosRecordAuthorizationAdvice never sees; they gate on canViewAll instead.
     planned: api/ — aggregate and latest-value queries status and shape
     planned: slice p2/03
+    Spec p2/03 → Aggregate contract: `GET /api/{collection}/_aggregate`, one JSON:API `record-aggregates` resource; `groupBy` (several fields), `sumOf`, `avgOf`, `minOf`, `maxOf`, the list's filters; SQL `GROUP BY` over every matching row, at most `query.aggregate.max-groups` groups; the list's read scope (Q1: no row-visibility bypass). `/latest` is cut: a list query with `sort=-createdAt&page[size]=1` does it.
 
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
