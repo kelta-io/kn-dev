@@ -93,7 +93,10 @@ no cases, so they have no row.
 | `tests/cascade-events.spec.ts` | `core.query.record-crud` |
 | `tests/settings-api.spec.ts` | `core.settings.tenant-settings`, `core.settings.platform-properties` |
 | `tests/tenant-settings.spec.ts` | `core.settings.tenant-settings`, `core.tenancy.tenants` |
-| `tests/tier-precedence.spec.ts` | `core.settings.platform-properties` |
+| `tests/tier-precedence.spec.ts` | `core.tenancy.governor-limits`, `core.settings.platform-properties` |
+| `tests/tiers.spec.ts` | `core.tenancy.governor-limits` |
+| `tests/tenant-values.spec.ts` | `core.tenancy.governor-limits`, `core.settings.tenant-settings` |
+| `tests/quotas.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/realtime.spec.ts` | `edge.realtime`, `core.storage.rls` |
 | `settings-propagation.sh` | `core.settings.tenant-settings`, `core.events.config-broadcast` |
 | `package-rows.sh` | `core.metadata.system-collections-package`, `core.metadata.field-types`, `core.storage.migrate-job` |
@@ -173,7 +176,11 @@ serve the routes with a test caller source).
 | `support/settings.ts` | callers, preconditions, the slice gate (`SETTINGS_SLICES`), helpers, the seeded definitions | — |
 | `tests/settings-api.spec.ts` | Playwright `request` spec | R1–R4, R6, R7, R9, R10, R12, R13, C2–C6, C8, C13, C14, C18–C20 |
 | `tests/tenant-settings.spec.ts` | Playwright `request` spec | R2, R3, R4, C7 |
-| `tests/tier-precedence.spec.ts` | Playwright `request` spec, from slice p2/06 | R2, R5, R6, R7, R9, R11 |
+| `support/quotas.ts` | the core quotas and their tier values, `meta.usage`, the platform admin's tenant routes, tiers (spec p2/06) | — |
+| `tests/tier-precedence.spec.ts` | Playwright `request` spec, slice p2/06 (spec p2/06 carries spec 04's R2, R5–R7, R9) | p2/06 R1–R3, R9–R11, R14, C2, C7, C14 |
+| `tests/tiers.spec.ts` | Playwright `request` spec, slice p2/06 | p2/06 R3, R9, C9 |
+| `tests/tenant-values.spec.ts` | Playwright `request` spec, slice p2/06 | p2/06 C8 |
+| `tests/quotas.spec.ts` | Playwright `request` spec, slice p2/06 | p2/06 R4, R5, R12, C1, C12 |
 | `settings-propagation.sh` | bash + curl + jq | R8, R9, C10, C16 |
 
 Every case also waits for slices 04, 06, 08, 09a and 10. "Also waits" names what else a case
@@ -218,13 +225,26 @@ when p2/05 lands" until the stack has the slice, and is out of the Phase 1 gate 
 | `› anonymous tenant view has only name and slug` | R3 | |
 | `› another tenant's row is 404` | R4 | the real-id part: `TENANT_B_*` |
 | `› tenants have no settings attribute` | C7 | |
-| `tier-precedence.spec.ts › governor limits report one of the four tiers` | R5 | slice p2/06 (`@p2-06`) |
-| `› member gets 403 before body validation` | R2, R6 | p2/06 |
-| `› missing tier is 400 MISSING_TIER` | R6 | p2/06, `PLATFORM_TOKEN` |
-| `› unknown tier is 400 INVALID_TIER` | R6 | p2/06, `PLATFORM_TOKEN` |
-| `› tier write is trimmed, case-insensitive and answers with the new state` | R6, R9 | p2/06, `PLATFORM_TOKEN` |
-| `› a tenant override wins over the tier default key by key` | R7, R9 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
-| `› aiEnabled follows the tier unless overridden` | R11 | p2/06 |
+| `tier-precedence.spec.ts › a tenant's quotas resolve from its tier` | p2/06 R1, R10 | slice p2/06 (`@p2-06`), `PLATFORM_TOKEN` |
+| `› a tenant value wins over the tier value key by key` | p2/06 R1, R11 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `› a tier change moves the tenant's limits` | p2/06 R2, R11, R14, C7 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `› UNLIMITED has no limits` | p2/06 C2 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `› an unknown edition is 400 enum` | p2/06 C7 | p2/06, `PLATFORM_TOKEN` |
+| `› a tenant admin cannot write its own quota` | p2/06 R3, R9, C14 | p2/06 |
+| `tiers.spec.ts › only a platform admin reaches tiers` | p2/06 R3, R9 | p2/06; the list half: `PLATFORM_TOKEN` |
+| `› a tier is created, renamed and deleted` | p2/06 C9 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `› a duplicate or malformed code is refused` | p2/06 C9 | p2/06, `PLATFORM_TOKEN` |
+| `› a tier in use cannot be deleted` | p2/06 C9, Q3 | p2/06, `PLATFORM_TOKEN` |
+| `› a new tier's values apply to its tenants` | p2/06 C9 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `tenant-values.spec.ts › only a platform admin reaches another tenant's settings` | p2/06 C8 | p2/06, `TENANT_B_*` |
+| `› a platform admin sets, changes and removes another tenant's protected value` | p2/06 C8 | p2/06, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `› the write lands in the target tenant only` | p2/06 C8 | p2/06, `PLATFORM_TOKEN`, `TENANT_B_*`, `ALLOW_MUTATION` |
+| `› the nested routes take scope tenant only` | p2/06 C8 | p2/06, `PLATFORM_TOKEN` |
+| `› an unknown tenant is 404` | p2/06 C8 | p2/06, `PLATFORM_TOKEN` |
+| `quotas.spec.ts › the core quotas are protected settings with a counter` | p2/06 C1 | p2/06 |
+| `› quota settings carry their usage` | p2/06 R5, D3 | p2/06 |
+| `› a member cannot read quotas` | p2/06 R4 | p2/06 |
+| `› request concurrency is a protected tenancy setting` | p2/06 R12, C12 | p2/06 |
 | `settings-propagation.sh › writes are visible on the writing replica at once` | R9 | |
 | `› every replica sees the write within the budget` | R8, C10, C16 | two replicas |
 | `› every replica sees the delete within the budget` | C10 | two replicas |
@@ -270,15 +290,17 @@ export API_BASE_URL=http://kn-edge:8080/<tenant A slug> ADMIN_TOKEN=<…> MEMBER
 export PLATFORM_TOKEN=<…> PORTAL_TOKEN=<…> TENANT_B_BASE_URL=<…> TENANT_B_TOKEN=<…>   # optional
 npx playwright test tests/settings-api.spec.ts tests/tenant-settings.spec.ts
 ALLOW_MUTATION=1 npx playwright test tests/settings-api.spec.ts                 # throwaway stack only
-KN_PHASE=2 KN_SLICES=p2/06 npx playwright test tests/tier-precedence.spec.ts    # once slice p2/06 is built
+KN_PHASE=2 KN_SLICES=p2/06 npx playwright test tests/tier-precedence.spec.ts tests/tiers.spec.ts tests/tenant-values.spec.ts tests/quotas.spec.ts   # once slice p2/06 is built
 POD_URLS=http://<kn replica 1>:8080/<slug>,http://<kn replica 2>:8080/<slug> API_TOKEN=<…> ./settings-propagation.sh   # all-in-one
 ```
 
 Limits: no case reads the database or NATS (C9 and C22 are kn-core's integration tests); no
 Phase 1 setting has an edge or identity effect a client can see, so C10/C21 propagation to those
 services is `kn_settings::client::*`; Phase 1 seeds no tenant-scope boolean, array or object
-setting, so R1's round trip covers numbers and strings; the governor-limits cases assume today's
-endpoint shapes until the Phase 2 governor-limits spec decides them.
+setting, so R1's round trip covers numbers and strings. The governor-limits endpoints are gone
+(spec p2/06 C7): the p2/06 cases read limits and usage through the settings API, change a
+tenant's edition through the platform tenant API, and write tenant A's quotas as the platform
+admin under `/api/admin/tenants/{id}/…`; spec 04 R11's `aiEnabled` case moved to kn-ai (Phase 5).
 
 ## Tenancy (slice p1/06)
 

@@ -54,6 +54,7 @@ failures are stack findings:
 | `tests/pats.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/01; see Personal access tokens below) | p2/01 R1–R8, R11–R13, C1–C4, C10, C12 |
 | `tests/jsonapi-conformance.spec.ts`, `support/jsonapi.ts`, `conformance/operations.json` | Playwright `request` spec over every OpenAPI operation, its checker and the vendored operations list (kn-dev spec p2/40; see JSON:API conformance below) | p2/40 R1–R15, C2–C4, C7, C8 |
 | `tests/components.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/09: the `components` catalog, read-only; every case `forSlice('p2/09')`; "the setup bundle exposes only catalogued keys" also needs p2/09a). No inventory row: slice p2/09 has none | p2/09 R1–R5, C1–C5 |
+| `tests/quota-enforcement.spec.ts` | Playwright `request` spec, slice p2/06 (`@p2-06`); every case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (the platform admin sets tenant A's limit to its usage, then puts it back) | p2/06 R6–R8, R15, C2–C4, C6, C10 |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
 slice 03's suite lands here.
@@ -91,6 +92,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/field-type-records.spec.ts` | `core.metadata.extended-field-types`, `core.metadata.unique-constraints` |
 | `tests/pats.spec.ts` | `core.identity-data.pats` |
 | `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
+| `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
 
 ## Cases
 
