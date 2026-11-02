@@ -129,7 +129,7 @@ codes:
     title: Forbidden
     detail: "Insufficient permissions: <permission> required"
     since: p1/10
-    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`."
+    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`. (spec p2/04) A built-in profile (`isSystem`) refuses a rename, a description change, a delete and any change to its system grants through the API: `Profile '<name>' is built in: its name, description and system permissions cannot be changed`, or `Profile '<name>' is built in and cannot be deleted`."
   - code: NOT_FOUND
     status: 404
     title: Not Found
@@ -190,7 +190,7 @@ codes:
     detail: "<the validator hook's message>"
     source: pointer
     since: p1/03
-    description: "A validator hook error with no code. Its pointer is `/data/attributes/<field>`, or `/data/attributes/_record` when it names no field (spec p1/03 R11). kn-identity's self-service password change answers it for a new password that equals the current one (`Password was recently used`) and once per failed password rule (the rule's message), pointer `/data/attributes/newPassword` (spec p1/09b)."
+    description: "A validator hook error with no code. Its pointer is `/data/attributes/<field>`, or `/data/attributes/_record` when it names no field (spec p1/03 R11). kn-identity's self-service password change answers it for a new password that equals the current one (`Password was recently used`) and once per failed password rule (the rule's message), pointer `/data/attributes/newPassword` (spec p1/09b). (spec p2/04) A system grant naming no catalog entry: `Unknown permission '<name>'`; naming a `platformOnly` entry: `Permission '<name>' is held only through the platform-admin grant`; pointer `/data/attributes/permissionName`."
   - code: INVALID_PAYLOAD
     status: 400
     title: Bad Request
@@ -222,7 +222,7 @@ codes:
     title: Conflict
     detail: "Record '<id>' in collection '<collection>' is still referenced by other records and cannot be deleted"
     since: p1/08
-    description: "A delete that a restricting reference still points at (`23503` on delete; spec p1/08 R27, C23). Nothing is deleted. `meta.path`."
+    description: "A delete that a restricting reference still points at (`23503` on delete; spec p1/08 R27, C23). Nothing is deleted. `meta.path`. (spec p2/04 R7) Also a profile that users still hold."
   - code: CASCADE_TOO_LARGE
     status: 409
     title: Conflict
@@ -410,7 +410,7 @@ constraints:
     description: "A value that is not an option of the field's picklist: `Value '<v>' is not a valid picklist option` (spec p1/03 R9)."
   - code: unique
     since: p1/03
-    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract)."
+    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field."
   - code: immutable
     since: p1/03
     description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06)."
