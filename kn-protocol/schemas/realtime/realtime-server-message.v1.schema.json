@@ -2,69 +2,124 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/realtime/realtime-server-message.v1.schema.json",
   "title": "Realtime server message v1",
-  "description": "A message the server sends on the realtime socket `/ws/realtime` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame. External contract (ROADMAP → Guiding rule 1): `subscribed`, `unsubscribed`, `error` with `message`, and `record.changed` with `event`, `collection`, `changeType`, `recordId` and `timestamp`. Kelta Next never sends record data: today's `data` and `payloadOmitted` are gone (spec p2/02 C2), so a client refetches what it shows (invalidation only). New members may be added; a client ignores members and `event` values it does not know.",
+  "description": "A message the server sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. Events carry no record data (spec p2/02 C2): a client refetches what it shows (invalidation only). New members and new `type` values may be added within v1; a client ignores members and `type` values it does not know.",
   "oneOf": [
-    { "$ref": "#/$defs/subscribed" },
-    { "$ref": "#/$defs/unsubscribed" },
-    { "$ref": "#/$defs/error" },
-    { "$ref": "#/$defs/recordChanged" },
-    { "$ref": "#/$defs/resync" }
+    {
+      "$ref": "#/$defs/subscribed"
+    },
+    {
+      "$ref": "#/$defs/unsubscribed"
+    },
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/recordChanged"
+    },
+    {
+      "$ref": "#/$defs/resync"
+    }
   ],
   "$defs": {
     "collection": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 128
+      "minLength": 1
     },
     "subscribed": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["action", "collection"],
+      "required": [
+        "type",
+        "collection"
+      ],
       "properties": {
-        "action": { "const": "subscribed" },
-        "collection": { "$ref": "#/$defs/collection" }
+        "type": {
+          "const": "subscribed"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        }
       },
       "description": "The subscription is registered: every change of the collection committed after this reply reaches the socket, if the caller may read the record (spec p2/02 C3). After a reconnect, a client refetches the collection when this reply arrives (resync, spec p2/02 C13)."
     },
     "unsubscribed": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["action", "collection"],
+      "required": [
+        "type",
+        "collection"
+      ],
       "properties": {
-        "action": { "const": "unsubscribed" },
-        "collection": { "$ref": "#/$defs/collection" }
+        "type": {
+          "const": "unsubscribed"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        }
       }
     },
     "error": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["action", "code", "message"],
+      "required": [
+        "type",
+        "code",
+        "detail"
+      ],
       "properties": {
-        "action": { "const": "error" },
-        "code": {
-          "enum": ["INVALID_MESSAGE", "UNKNOWN_ACTION", "NOT_FOUND", "FORBIDDEN", "SUBSCRIPTION_LIMIT"],
-          "description": "New in Kelta Next (spec p2/02 C6); `message` keeps today's text."
+        "type": {
+          "const": "error"
         },
-        "message": {
+        "code": {
+          "enum": [
+            "INVALID_MESSAGE",
+            "UNKNOWN_TYPE",
+            "NOT_FOUND",
+            "FORBIDDEN",
+            "SUBSCRIPTION_LIMIT"
+          ],
+          "description": "What a client branches on (spec p2/02 C6)."
+        },
+        "detail": {
           "type": "string",
           "minLength": 1,
-          "description": "Today's texts: `Invalid message format`, `Missing action`, `Missing action or collection`, `Unknown action: <action>`, `Subscription limit reached`; for `NOT_FOUND` and `FORBIDDEN` the record API's detail for a list read (`Collection '<name>' not found`, `Insufficient permissions for read on <name>`)."
+          "description": "For people, never parsed: `Message must be a JSON object`, `Member type must be a string`, `Member collection must be a non-empty string`, `Unknown message type: <type>`, `Subscription limit reached`; for `NOT_FOUND` and `FORBIDDEN` the record API's detail for a list read (`Collection '<name>' not found`, `Insufficient permissions for read on <name>`)."
         },
         "collection": {
           "$ref": "#/$defs/collection",
-          "description": "The collection the failed request named. A `FORBIDDEN` with `collection` and no request before it means the caller lost read access: the subscription is gone (spec p2/02 C15)."
+          "description": "The collection the failed request named. A `FORBIDDEN` or `NOT_FOUND` with `collection` and no request before it means the caller lost read access or the collection is gone: the subscription has ended (spec p2/02 C15)."
         }
       }
     },
     "recordChanged": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event", "collection", "changeType", "recordId", "timestamp"],
+      "required": [
+        "type",
+        "collection",
+        "changeType",
+        "recordId",
+        "timestamp"
+      ],
       "properties": {
-        "event": { "const": "record.changed" },
-        "collection": { "$ref": "#/$defs/collection" },
-        "changeType": { "enum": ["CREATED", "UPDATED", "DELETED"] },
-        "recordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": {
+          "const": "record.changed"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        },
+        "changeType": {
+          "enum": [
+            "CREATED",
+            "UPDATED",
+            "DELETED"
+          ]
+        },
+        "recordId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
         "timestamp": {
           "type": "string",
           "format": "date-time",
@@ -76,26 +131,52 @@
     "resync": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event"],
+      "required": [
+        "type"
+      ],
       "properties": {
-        "event": { "const": "resync" }
+        "type": {
+          "const": "resync"
+        }
       },
       "description": "New in Kelta Next (spec p2/02 C12): events for this socket may have been dropped (its send queue overflowed, or the server's event consumer restarted past a gap). The client refetches every collection it subscribes to; the subscriptions stay."
     }
   },
   "examples": [
-    { "action": "subscribed", "collection": "orders" },
-    { "action": "unsubscribed", "collection": "orders" },
-    { "action": "error", "code": "UNKNOWN_ACTION", "message": "Unknown action: presence.join" },
-    { "action": "error", "code": "FORBIDDEN", "message": "Insufficient permissions for read on users", "collection": "users" },
-    { "action": "error", "code": "SUBSCRIPTION_LIMIT", "message": "Subscription limit reached", "collection": "orders" },
     {
-      "event": "record.changed",
+      "type": "subscribed",
+      "collection": "orders"
+    },
+    {
+      "type": "unsubscribed",
+      "collection": "orders"
+    },
+    {
+      "type": "error",
+      "code": "UNKNOWN_TYPE",
+      "detail": "Unknown message type: presence.join"
+    },
+    {
+      "type": "error",
+      "code": "FORBIDDEN",
+      "detail": "Insufficient permissions for read on users",
+      "collection": "users"
+    },
+    {
+      "type": "error",
+      "code": "SUBSCRIPTION_LIMIT",
+      "detail": "Subscription limit reached",
+      "collection": "orders"
+    },
+    {
+      "type": "record.changed",
       "collection": "orders",
       "changeType": "UPDATED",
       "recordId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
       "timestamp": "2026-11-02T10:15:30.123Z"
     },
-    { "event": "resync" }
+    {
+      "type": "resync"
+    }
   ]
 }

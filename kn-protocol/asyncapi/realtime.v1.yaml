@@ -1,26 +1,27 @@
 # The realtime socket (spec p2/02): the WebSocket clients open to receive record-change events.
-# External contract (ROADMAP → Guiding rule 1, "realtime record-change events"): the URL, the
-# `token` query parameter, `subscribe` / `unsubscribe` and their replies, `error` with `message`,
-# and `record.changed` with `event`, `collection`, `changeType`, `recordId` and `timestamp`.
-# Everything marked "new in Kelta Next" may still change before the Phase 2 gate. The NATS
-# subjects the server reads the changes from are internal (asyncapi/internal.v1.yaml).
+# External contract (agent guide rule 2, "realtime record-change events"): the URL, the
+# subprotocols, the messages and the close codes. Kelta Next keeps no compatibility with today's
+# gateway socket (ROADMAP → Guiding rule 1). The NATS subjects the server reads the changes from
+# are internal (asyncapi/internal.v1.yaml).
 asyncapi: 3.0.0
 info:
   title: Kelta realtime socket
   version: 1.0.0
   description: |
-    One WebSocket per client (a browser tab), on the API origin's root: `wss://<api origin>/ws/realtime`.
+    One WebSocket per client (a browser tab), on the tenant's API path:
+    `wss://<api origin>/{slug}/ws/realtime`.
 
     **Handshake** (kn-edge, the route `realtime.socket`, spec p2/02 → Edge). A GET with
-    `Upgrade: websocket` and `Sec-WebSocket-Version: 13`. The credential is an OIDC access token
-    of the tenant, either in the query (`?token=<access token>`, for browsers, which cannot set
-    headers on a WebSocket) or in `Authorization: Bearer <access token>`, never both. The tenant
-    is the token's. The edge refuses the handshake before the upgrade with the JSON:API error
-    envelope: `401 UNAUTHORIZED` (no token, an invalid, expired or revoked one, a personal
-    access token, two credentials), `403 FORBIDDEN` (the user lacks `API_ACCESS`), `400
-    BAD_REQUEST` (not a valid upgrade), `405` (not GET). No extension (no `permessage-deflate`)
-    and no subprotocol is negotiated. The token never reaches kn-core and is redacted from the
-    edge's logs and traces.
+    `Upgrade: websocket` and `Sec-WebSocket-Version: 13`, offering the subprotocol
+    `kn.realtime.v1`. The credential is an OIDC access token of the URL's tenant, in exactly one
+    place: the subprotocol entry `kn.bearer.<access token>` (browsers, which can set no other
+    header on a WebSocket: `new WebSocket(url, ['kn.realtime.v1', 'kn.bearer.' + token])`), or
+    `Authorization: Bearer <access token>`. Never in the URL. The edge refuses the handshake
+    before the upgrade with the JSON:API error envelope: `401 UNAUTHORIZED` (no token, an invalid,
+    expired or revoked one, another tenant's, a personal access token, two credentials), `403
+    FORBIDDEN` (the user lacks `API_ACCESS`), `400 BAD_REQUEST` (not a valid upgrade; no
+    `kn.realtime.v1` offered), `405` (not GET). The server selects `kn.realtime.v1` in the `101`;
+    no extension (no `permessage-deflate`) is negotiated. The token never reaches kn-core.
 
     **Messages.** JSON objects in text frames: `realtime-client-message.v1` from the client,
     `realtime-server-message.v1` from the server. Events carry no record data: the client
@@ -53,8 +54,6 @@ info:
     | 1013 | a connection limit (`realtime.socket.max-per-tenant`, `max-per-user`, `max-per-process`) | reconnect after backoff |
     | 4001 | re-authenticate: the token expired or was revoked, the user is no longer active or lost `API_ACCESS`, or the tenant is no longer routable | get a fresh access token, then reconnect |
 
-    Today's gateway closes with 1008 for a bad token and the tenant limit, and with 4001
-    `Token expired`; Kelta Next refuses a bad token at the handshake (spec p2/02 C4, C9).
 defaultContentType: application/json
 servers:
   api:
@@ -66,8 +65,11 @@ servers:
         description: The API host, with its port when not the default.
 channels:
   realtime:
-    address: /ws/realtime
-    description: The socket. Tenantless in the URL; the tenant comes from the verified token.
+    address: /{slug}/ws/realtime
+    description: The socket of the tenant `slug`, speaking the subprotocol `kn.realtime.v1`.
+    parameters:
+      slug:
+        description: The tenant's slug, as in every tenant route (`/{slug}/api/…`).
     servers:
       - $ref: '#/servers/api'
     messages:
@@ -80,18 +82,17 @@ channels:
     bindings:
       ws:
         method: GET
-        query:
-          type: object
-          properties:
-            token:
-              type: string
-              description: An OIDC access token of the tenant (`typ` `at+jwt`). Read only on this route; never with an `Authorization` header; given once.
         headers:
           type: object
+          required:
+            - Sec-WebSocket-Protocol
           properties:
+            Sec-WebSocket-Protocol:
+              type: string
+              description: '`kn.realtime.v1`, and for browsers `kn.bearer.<access token>` (an OIDC access token of the tenant, `typ` `at+jwt`): one bearer entry at most, never with `Authorization`. The server answers `kn.realtime.v1`.'
             Authorization:
               type: string
-              description: '`Bearer <access token>`, for clients that can set headers. Never with `token`.'
+              description: '`Bearer <access token>`, for clients that can set headers. Never with a `kn.bearer.` entry.'
         bindingVersion: 0.1.0
 operations:
   sendSubscribe:

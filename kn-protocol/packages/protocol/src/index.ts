@@ -421,7 +421,7 @@ export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnul
 /**
  * Realtime client message v1
  *
- * A message a client sends on the realtime socket `/ws/realtime` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame. External contract (ROADMAP → Guiding rule 1: realtime record-change events): `subscribe` and `unsubscribe` with `collection` are today's messages and keep their shape. The server ignores members it does not know. A frame that is not a JSON object, or a member of the wrong type, is answered with an `error` of code `INVALID_MESSAGE` (`Invalid message format`); a missing `action` with `Missing action`; a `subscribe` or `unsubscribe` without `collection` with `Missing action or collection`; any other `action` with `UNKNOWN_ACTION` (`Unknown action: <action>`). Presence (`presence.*`) and chat (`chat.*`) actions of today's gateway are unknown here (spec p2/02 C16). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009.
+ * A message a client sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. The server ignores members it does not know. A frame that is not a JSON object is answered with an `error` of code `INVALID_MESSAGE` (`Message must be a JSON object`); a missing or non-string `type` with `Member type must be a string`; a `subscribe` or `unsubscribe` whose `collection` is missing, not a string or empty with `Member collection must be a non-empty string`; any other `type` with `UNKNOWN_TYPE` (`Unknown message type: <type>`). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009.
  *
  * Source: `schemas/realtime/realtime-client-message.v1.schema.json`.
  */
@@ -430,7 +430,7 @@ export type RealtimeClientMessage = (RealtimeClientMessageSubscribe | RealtimeCl
 /**
  * Realtime server message v1
  *
- * A message the server sends on the realtime socket `/ws/realtime` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame. External contract (ROADMAP → Guiding rule 1): `subscribed`, `unsubscribed`, `error` with `message`, and `record.changed` with `event`, `collection`, `changeType`, `recordId` and `timestamp`. Kelta Next never sends record data: today's `data` and `payloadOmitted` are gone (spec p2/02 C2), so a client refetches what it shows (invalidation only). New members may be added; a client ignores members and `event` values it does not know.
+ * A message the server sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. Events carry no record data (spec p2/02 C2): a client refetches what it shows (invalidation only). New members and new `type` values may be added within v1; a client ignores members and `type` values it does not know.
  *
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json`.
  */
@@ -661,12 +661,12 @@ export type EffectiveSettingDefinition = {
 export type RealtimeClientMessageCollection = string;
 
 /**
- * Start receiving `record.changed` for the collection. Answered with `subscribed` once the subscription is registered (no change committed after the reply is missed), or with an `error`: `NOT_FOUND` and `FORBIDDEN` exactly when a list read of the collection by the same caller answers 404 or 403, with the list path's detail as `message`; `SUBSCRIPTION_LIMIT` (`Subscription limit reached`) over `realtime.socket.max-subscriptions`. A second subscribe of the same collection is answered again and changes nothing.
+ * Start receiving `record.changed` for the collection. Answered with `subscribed` once the subscription is registered (no change committed after the reply is missed), or with an `error`: `NOT_FOUND` and `FORBIDDEN` exactly when a list read of the collection by the same caller answers 404 or 403, with the list path's detail as `detail`; `SUBSCRIPTION_LIMIT` (`Subscription limit reached`) over `realtime.socket.max-subscriptions`. A second subscribe of the same collection is answered again and changes nothing.
  *
  * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/subscribe`.
  */
 export type RealtimeClientMessageSubscribe = {
-  action: "subscribe";
+  type: "subscribe";
   collection: RealtimeClientMessageCollection;
   [key: string]: unknown;
 };
@@ -677,7 +677,7 @@ export type RealtimeClientMessageSubscribe = {
  * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/unsubscribe`.
  */
 export type RealtimeClientMessageUnsubscribe = {
-  action: "unsubscribe";
+  type: "unsubscribe";
   collection: RealtimeClientMessageCollection;
   [key: string]: unknown;
 };
@@ -691,24 +691,24 @@ export type RealtimeServerMessageCollection = string;
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/subscribed`.
  */
 export type RealtimeServerMessageSubscribed = {
-  action: "subscribed";
+  type: "subscribed";
   collection: RealtimeServerMessageCollection;
 };
 
 /** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/unsubscribed`. */
 export type RealtimeServerMessageUnsubscribed = {
-  action: "unsubscribed";
+  type: "unsubscribed";
   collection: RealtimeServerMessageCollection;
 };
 
 /** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/error`. */
 export type RealtimeServerMessageError = {
-  action: "error";
-  /** New in Kelta Next (spec p2/02 C6); `message` keeps today's text. */
-  code: "INVALID_MESSAGE" | "UNKNOWN_ACTION" | "NOT_FOUND" | "FORBIDDEN" | "SUBSCRIPTION_LIMIT";
-  /** Today's texts: `Invalid message format`, `Missing action`, `Missing action or collection`, `Unknown action: <action>`, `Subscription limit reached`; for `NOT_FOUND` and `FORBIDDEN` the record API's detail for a list read (`Collection '<name>' not found`, `Insufficient permissions for read on <name>`). */
-  message: string;
-  /** The collection the failed request named. A `FORBIDDEN` with `collection` and no request before it means the caller lost read access: the subscription is gone (spec p2/02 C15). */
+  type: "error";
+  /** What a client branches on (spec p2/02 C6). */
+  code: "INVALID_MESSAGE" | "UNKNOWN_TYPE" | "NOT_FOUND" | "FORBIDDEN" | "SUBSCRIPTION_LIMIT";
+  /** For people, never parsed: `Message must be a JSON object`, `Member type must be a string`, `Member collection must be a non-empty string`, `Unknown message type: <type>`, `Subscription limit reached`; for `NOT_FOUND` and `FORBIDDEN` the record API's detail for a list read (`Collection '<name>' not found`, `Insufficient permissions for read on <name>`). */
+  detail: string;
+  /** The collection the failed request named. A `FORBIDDEN` or `NOT_FOUND` with `collection` and no request before it means the caller lost read access or the collection is gone: the subscription has ended (spec p2/02 C15). */
   collection?: RealtimeServerMessageCollection;
 };
 
@@ -718,7 +718,7 @@ export type RealtimeServerMessageError = {
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/recordChanged`.
  */
 export type RealtimeServerMessageRecordChanged = {
-  event: "record.changed";
+  type: "record.changed";
   collection: RealtimeServerMessageCollection;
   changeType: "CREATED" | "UPDATED" | "DELETED";
   recordId: string;
@@ -732,7 +732,7 @@ export type RealtimeServerMessageRecordChanged = {
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/resync`.
  */
 export type RealtimeServerMessageResync = {
-  event: "resync";
+  type: "resync";
 };
 
 /**
