@@ -20,4 +20,4 @@ KELTA_AUTH_ISSUER_URI=http://localhost:8080/auth kn-shell-verify`, and check tha
 `/ui/shell/config.json` answers the config, a missing `/ui/shell/assets/x.js` is 404, and `/`
 answers `index.html` with `Cache-Control: no-cache`. CI (kn-dev `.github/workflows/ts-ci.yml`)
 runs the same steps plus `pnpm audit` and the route-literal check. The page-level browser
-checks live in kn-acceptance (`kn/ui/`).
+checks live in kn-dev (`acceptance/ui/`).
