@@ -95,13 +95,13 @@ channels:
       86400 s, plus a 120 s margin; fixed in code, not a setting), `max_bytes` and `max_msgs` -1,
       discard `new`, duplicate window 2 min. Each marker's `Nats-TTL` is its token's `exp` +
       120 s − now, in whole seconds and at least 1 (spec p1/09b finding 3). Written only by
-      outbox relays (kn-identity's own relay for `j.`, core's for `pat.` with the PAT slice); kn-edge
+      outbox relays (kn-identity's own relay for `j.`, core's for `pat.`, spec p2/01); kn-edge
       only watches it (`watch_with_history`). The `kv` family (spec p1/05 → Event families
       contract): the value is the marker itself, no envelope; partition key
       (`KN_REVOCATIONS`, key).
     parameters:
       key:
-        description: 'The key grammar of `schemas/internal/revocation-marker.v1.schema.json#/$defs/key`: `j.<jti>` (an access token, slice p1/09b; `<jti>` a UUID, lower-case hyphenated) or `pat.<sha256>` (a PAT, 64 lower-case hex digits, the PAT slice, Phase 2). Any other family is ignored by the edge.'
+        description: 'The key grammar of `schemas/internal/revocation-marker.v1.schema.json#/$defs/key`: `j.<jti>` (an access token, slice p1/09b; `<jti>` a UUID, lower-case hyphenated) or `pat.<sha256>` (a PAT, 64 lower-case hex digits, slice p2/01). Any other family is ignored by the edge.'
     messages:
       revocationMarker:
         $ref: '#/components/messages/revocationMarker'
@@ -137,7 +137,10 @@ operations:
       revoking `TenantTx` (a tenant event: `X-Tenant-Id` is the grant's tenant), so a rolled-back
       revocation publishes nothing. kn-identity's NATS permissions allow it to publish only
       `$KV.KN_REVOCATIONS.j.>` besides its own KV buckets: a missing bucket or permission stalls
-      only this relay, never core's. Core's relay publishes the `pat.` markers of Phase 2.
+      only this relay, never core's. (spec p2/01) Core's relay publishes the `pat.` markers: a token
+      revoke, or a users write that moves the owner out of `ACTIVE`, enqueues one row per revoked
+      token in its `TenantTx`, with `Nats-TTL` from the token's `expiresAt` + 120 s (at least 1 s,
+      at most the bucket's `max_age`). Core's NATS user may publish `$KV.KN_REVOCATIONS.pat.>`.
 components:
   messageTraits:
     outbox:

@@ -1,0 +1,160 @@
+# Personal access tokens: the self-service and admin token API (spec p2/01 → Self-service API,
+# Admin API, Lifecycle; C1, C3, C4, C10, C12). Not external contract (spec p2/01 Q1; ROADMAP →
+# Guiding rule 1): PAT authentication at the edge is, this API is not. Errors use the JSON:API
+# error envelope of slice p1/08 (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next personal access token API
+  version: 1.0.0
+  description: |
+    A personal access token (`klt_` plus 40 letters and digits) acts as its owner at the edge.
+    Core stores only its SHA-256; the token is in the mint answer only, which is
+    `Cache-Control: no-store`. PATs are per-user credentials: not a collection, not in the config
+    tree, not in the record API.
+
+    The routes are reached through `core.api` (`API_ACCESS`) and `core.api.admin` (tag `admin`).
+    The two mint routes also match `core.api.me.tokens.mint` and `core.api.admin.users.tokens.mint`,
+    tagged `credential-issuance`: the platform route policy `pat-no-credential-issuance` refuses
+    them to a caller signed in with a PAT (`403` `FORBIDDEN`, detail `Access denied`, at the
+    edge). A list or a revoke with a PAT works.
+
+    Mint, in this order: (1) a JSON:API document, else `400` `INVALID_PAYLOAD`; (2) self-service
+    only: `pat.self-service-enabled` false → `403` `FORBIDDEN` `Personal access tokens are turned
+    off`; (3) field rules, every failure in one answer: `name` trimmed, required (`nullable`), at
+    most 200 characters (`maxLength`), no control character (`pattern`); `expiresAt` required
+    (`nullable`), a date-time (`type`), after now (`minValue`, `Value must be in the future`), at
+    most `pat.max-lifetime-days` days from now (`maxValue`, `Value must be at most <n> days from
+    now`); (4) the owner `ACTIVE` (else `409` `CONFLICT` `The user is not active`) and not
+    `SERVICE` (`403` `FORBIDDEN`); (5) fewer than `pat.max-live-per-user` live tokens (not revoked,
+    not expired), else `409` `TOO_MANY_TOKENS`; (6) no live token of the owner with the same name,
+    else `400` `unique` at `name`; (7) `201`.
+
+    A revoke keeps the row (`revoked_at`, `revoked_by`) and enqueues the `pat.<sha256>` revocation
+    marker in its transaction (`asyncapi/internal.v1.yaml`, `revocationMarker`). A users write
+    that moves the owner out of `ACTIVE` revokes every token in the same transaction; reactivation
+    restores none.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/me/tokens:
+    get:
+      operationId: listOwnTokens
+      summary: The caller's tokens that are not revoked, expired ones included, newest first.
+      responses:
+        '200':
+          description: The list. No `token` attribute.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/list' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: mintOwnToken
+      summary: Mints a token for the caller (steps 1–7 above).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/create' }
+      responses:
+        '201': { $ref: '#/components/responses/Minted' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/me/tokens/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    delete:
+      operationId: revokeOwnToken
+      summary: Revokes one of the caller's tokens; any credential may, the token itself included.
+      description: A malformed id, an unknown id, another user's token or a revoked one answers `404` `NOT_FOUND`, detail `Personal access token '<id>' not found`. An expired token can be revoked.
+      responses:
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/users/{userId}/tokens:
+    parameters:
+      - $ref: '#/components/parameters/userId'
+    get:
+      operationId: listUserTokens
+      summary: A user's tokens, as the self-service list shows them.
+      description: '`MANAGE_USERS` (else `403` `FORBIDDEN`, detail `Insufficient permissions: MANAGE_USERS required`); `userId` a user of the URL''s tenant (else `404` `NOT_FOUND`, detail `User ''<userId>'' not found`).'
+      responses:
+        '200':
+          description: The list. No `token` attribute.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/list' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: mintUserToken
+      summary: Mints a token for a user of the tenant; `createdBy` is the admin.
+      description: |
+        `MANAGE_USERS`, then the user check as for the list, then: a user who holds the
+        platform-admin grant is managed only by a platform admin (`403` `FORBIDDEN`, detail
+        `Platform admins are managed by platform admins`). Then steps 1 and 3–7 above;
+        `pat.self-service-enabled` does not apply.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/create' }
+      responses:
+        '201': { $ref: '#/components/responses/Minted' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/users/{userId}/tokens/{id}:
+    parameters:
+      - $ref: '#/components/parameters/userId'
+      - $ref: '#/components/parameters/id'
+    delete:
+      operationId: revokeUserToken
+      summary: Revokes one of a user's tokens (the checks of the admin mint, then the self-service revoke).
+      responses:
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion` (`amr` `oidc` or `pat`).
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: The token's id (a UUID; anything else is `404`).
+    userId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string }
+      description: A user id of the URL's tenant (a UUID; anything else is `404`).
+  responses:
+    Minted:
+      description: The new token, with `attributes.token`. `Cache-Control` is `no-store`.
+      headers:
+        Cache-Control:
+          schema: { const: no-store }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/core/personal-access-token.v1.schema.json#/$defs/document' }
+    Error:
+      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

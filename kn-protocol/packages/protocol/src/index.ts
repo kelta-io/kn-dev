@@ -385,6 +385,29 @@ export type RealtimeClientMessage = (RealtimeClientMessageSubscribe | RealtimeCl
  */
 export type RealtimeServerMessage = (RealtimeServerMessageSubscribed | RealtimeServerMessageUnsubscribed | RealtimeServerMessageError | RealtimeServerMessageRecordChanged | RealtimeServerMessageResync);
 
+/**
+ * Personal access token v1 (the personal-access-tokens resource)
+ *
+ * One personal access token as `/api/me/tokens` and `/api/admin/users/{userId}/tokens` answer it (spec p2/01 → Self-service API, Admin API). Not external contract (spec p2/01 Q1). The token itself (`attributes.token`) is present only in the mint's `201` answer, which is `Cache-Control: no-store`; no other answer, log line or error carries it or its hash. `tokenPrefix` is the token's first 8 characters. `lastUsedAt` is null until the edge reports a use, at most one `edge.pat.last-used-window-seconds` late. `createdBy` is the caller who minted it: the owner, or an admin. Expired tokens are listed until revoked; revoked tokens are never listed. `$defs/create` is the mint request, `$defs/document` the mint answer and `$defs/list` the list answer.
+ *
+ * Source: `schemas/core/personal-access-token.v1.schema.json`.
+ */
+export type PersonalAccessToken = {
+  type: "personal-access-tokens";
+  id: string;
+  attributes: {
+    /** Trimmed; no control character; unique among the owner's tokens that are not revoked. */
+    name: string;
+    tokenPrefix: string;
+    expiresAt: string;
+    lastUsedAt: string | null;
+    createdAt: string;
+    createdBy: string | null;
+    /** Only in the mint answer. Shown once: core keeps only its SHA-256. */
+    token?: string;
+  };
+};
+
 /** Source: `openapi/identity/admin.yaml#/paths/~1{slug}~1claim-links/post/responses/201/content/application~1vnd.api+json/schema`. */
 export type ClaimLinkDocument = {
   data: {
@@ -603,4 +626,36 @@ export type RealtimeServerMessageRecordChanged = {
  */
 export type RealtimeServerMessageResync = {
   event: "resync";
+};
+
+/**
+ * The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). Other attributes are ignored; a missing `expiresAt` answers `400` `nullable` (today's `expiresInDays` is not read). `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now.
+ *
+ * Source: `schemas/core/personal-access-token.v1.schema.json#/$defs/create`.
+ */
+export type PersonalAccessTokenCreate = {
+  data: {
+    type: "personal-access-tokens";
+    attributes: {
+      name: string;
+      expiresAt: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/core/personal-access-token.v1.schema.json#/$defs/document`. */
+export type PersonalAccessTokenDocument = {
+  data: PersonalAccessToken;
+};
+
+/**
+ * Newest first (`created_at DESC, id DESC`). No pagination: live tokens are bounded by `pat.max-live-per-user`.
+ *
+ * Source: `schemas/core/personal-access-token.v1.schema.json#/$defs/list`.
+ */
+export type PersonalAccessTokenList = {
+  data: PersonalAccessToken[];
 };

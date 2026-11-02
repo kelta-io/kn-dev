@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/personal-access-token.v1.schema.json",
+  "title": "Personal access token v1 (the personal-access-tokens resource)",
+  "description": "One personal access token as `/api/me/tokens` and `/api/admin/users/{userId}/tokens` answer it (spec p2/01 → Self-service API, Admin API). Not external contract (spec p2/01 Q1). The token itself (`attributes.token`) is present only in the mint's `201` answer, which is `Cache-Control: no-store`; no other answer, log line or error carries it or its hash. `tokenPrefix` is the token's first 8 characters. `lastUsedAt` is null until the edge reports a use, at most one `edge.pat.last-used-window-seconds` late. `createdBy` is the caller who minted it: the owner, or an admin. Expired tokens are listed until revoked; revoked tokens are never listed. `$defs/create` is the mint request, `$defs/document` the mint answer and `$defs/list` the list answer.",
+  "type": "object",
+  "required": ["type", "id", "attributes"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "personal-access-tokens" },
+    "id": { "type": "string", "format": "uuid" },
+    "attributes": {
+      "type": "object",
+      "required": ["name", "tokenPrefix", "expiresAt", "lastUsedAt", "createdAt", "createdBy"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Trimmed; no control character; unique among the owner's tokens that are not revoked." },
+        "tokenPrefix": { "type": "string", "pattern": "^klt_[A-Za-z0-9]{4}$" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "lastUsedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": ["string", "null"], "format": "uuid" },
+        "token": { "type": "string", "pattern": "^klt_[A-Za-z0-9]{40}$", "description": "Only in the mint answer. Shown once: core keeps only its SHA-256." }
+      }
+    }
+  },
+  "$defs": {
+    "create": {
+      "description": "The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). Other attributes are ignored; a missing `expiresAt` answers `400` `nullable` (today's `expiresInDays` is not read). `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "attributes"],
+          "properties": {
+            "type": { "const": "personal-access-tokens" },
+            "attributes": {
+              "type": "object",
+              "required": ["name", "expiresAt"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "expiresAt": { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        { "data": { "type": "personal-access-tokens", "attributes": { "name": "nightly export", "expiresAt": "2027-02-01T00:00:00Z" } } }
+      ]
+    },
+    "document": {
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": { "$ref": "#" }
+      }
+    },
+    "list": {
+      "description": "Newest first (`created_at DESC, id DESC`). No pagination: live tokens are bounded by `pat.max-live-per-user`.",
+      "type": "object",
+      "required": ["data"],
+      "additionalProperties": false,
+      "properties": {
+        "data": { "type": "array", "items": { "$ref": "#" } }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "personal-access-tokens",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
+      "attributes": {
+        "name": "nightly export",
+        "tokenPrefix": "klt_Ab3x",
+        "expiresAt": "2027-02-01T00:00:00Z",
+        "lastUsedAt": null,
+        "createdAt": "2026-11-03T09:00:00Z",
+        "createdBy": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001"
+      }
+    },
+    {
+      "type": "personal-access-tokens",
+      "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902",
+      "attributes": {
+        "name": "ci deploy",
+        "tokenPrefix": "klt_Q9zP",
+        "expiresAt": "2027-02-01T00:00:00Z",
+        "lastUsedAt": null,
+        "createdAt": "2026-11-03T09:05:00Z",
+        "createdBy": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+        "token": "klt_Q9zPexampleexampleexampleexampleexample0"
+      }
+    }
+  ]
+}

@@ -389,7 +389,8 @@
           "detail": "core.users.detail"
         },
         "actions": [
-          "core.users.sign-in-link"
+          "core.users.sign-in-link",
+          "core.users.api-tokens"
         ]
       }
     }

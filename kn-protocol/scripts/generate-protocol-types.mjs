@@ -48,6 +48,7 @@ const TYPES = [
   ['FilterOperator', 'openapi/core/records.yaml', '/components/schemas/filter-operator'],
   ['RealtimeClientMessage', 'schemas/realtime/realtime-client-message.v1.schema.json', ''],
   ['RealtimeServerMessage', 'schemas/realtime/realtime-server-message.v1.schema.json', ''],
+  ['PersonalAccessToken', 'schemas/core/personal-access-token.v1.schema.json', ''],
   [
     'ClaimLinkDocument',
     'openapi/identity/admin.yaml',

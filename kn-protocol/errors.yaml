@@ -127,13 +127,13 @@ codes:
     title: Forbidden
     detail: "Insufficient permissions: <permission> required"
     since: p1/10
-    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34)."
+    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`."
   - code: NOT_FOUND
     status: 404
     title: Not Found
     detail: "No route for <METHOD> <path>"
     since: p1/10
-    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23). Core answers it on the record routes with `Collection '<name>' not found` (unknown or inactive collection), `Record '<id>' not found in collection '<name>'` (no such record, a malformed id or another tenant's record) and `No handler for <METHOD> <path>` (a path core's router does not serve, a sub-resource path included until Phase 2), with `meta.path` (spec p1/08 R2, R3, R5, C1, C2)."
+    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23). Core answers it on the record routes with `Collection '<name>' not found` (unknown or inactive collection), `Record '<id>' not found in collection '<name>'` (no such record, a malformed id or another tenant's record) and `No handler for <METHOD> <path>` (a path core's router does not serve, a sub-resource path included until Phase 2), with `meta.path` (spec p1/08 R2, R3, R5, C1, C2). (spec p2/01) kn-core's token routes: `Personal access token '<id>' not found` (a malformed or unknown id, another user's token or a revoked one) and `User '<userId>' not found` (the admin token routes)."
   - code: METHOD_NOT_ALLOWED
     status: 405
     title: Method Not Allowed
@@ -256,7 +256,7 @@ codes:
     title: Conflict
     detail: "<what changed meanwhile>"
     since: p1/09a
-    description: "kn-identity's JSON:API routes. The claim-link mint (`openapi/identity/admin.yaml`): a concurrent mint for the same user won twice, or the user has a credential (spec p1/09a → Claim links). (spec p1/09b, finding 14) The self-service password change (`openapi/identity/account.yaml`): the stored hash changed after it was read (a concurrent change, claim or rehash), detail `Your password changed meanwhile. Try again.`; nothing is changed or counted."
+    description: "kn-identity's JSON:API routes. The claim-link mint (`openapi/identity/admin.yaml`): a concurrent mint for the same user won twice, or the user has a credential (spec p1/09a → Claim links). (spec p1/09b, finding 14) The self-service password change (`openapi/identity/account.yaml`): the stored hash changed after it was read (a concurrent change, claim or rehash), detail `Your password changed meanwhile. Try again.`; nothing is changed or counted. (spec p2/01) kn-core's token mint (`openapi/core/tokens.yaml`): the token's owner is not `ACTIVE`, detail `The user is not active`."
   - code: CURRENT_PASSWORD_INVALID
     status: 400
     title: Bad Request
@@ -264,6 +264,12 @@ codes:
     source: pointer
     since: p1/09b
     description: "The self-service password change (`openapi/identity/account.yaml`): the current password is wrong, the account is locked, or the user has no credential, one answer for all three after the same work and time (spec p1/09b → Password change (self-service)). A wrong password counts toward lockout; a locked account is not counted. Pointer `/data/attributes/currentPassword`."
+  - code: TOO_MANY_TOKENS
+    status: 409
+    title: Conflict
+    detail: "A user can hold at most <n> active personal access tokens"
+    since: p2/01
+    description: "kn-core's token mint (`openapi/core/tokens.yaml`): the owner already holds `pat.max-live-per-user` live tokens (not revoked, not expired). Counted under a lock on the owner's row, so concurrent mints cannot pass the limit (spec p2/01 C4, R5). Revoke a token, or wait for one to expire."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -300,10 +306,10 @@ constraints:
     description: "A value that is not of the field's type after coercion: `Invalid type, expected <KEY>` (spec p1/03 R9, R12, R13). Also a value that fails its entry's type rules or `schema`, and a companion value (`Invalid type, expected <KEY>.<suffix>`, pointer `/data/attributes/<field>_<suffix>`) (spec p2/05 → Value contract). Also a setting value that fails the schema's `type` (spec p1/04)."
   - code: minValue
     since: p1/03
-    description: "A number below the field's minimum: `Value must be >= <n>` (spec p1/03 R9). Also a setting's `minimum` or `exclusiveMinimum` (spec p1/04)."
+    description: "A number below the field's minimum: `Value must be >= <n>` (spec p1/03 R9). Also a setting's `minimum` or `exclusiveMinimum` (spec p1/04). Also a date-time that must be in the future: `Value must be in the future` (a token's `expiresAt`, spec p2/01)."
   - code: maxValue
     since: p1/03
-    description: "A number above the field's maximum: `Value must be <= <n>` (spec p1/03 R9). Also a setting's `maximum` or `exclusiveMaximum` (spec p1/04)."
+    description: "A number above the field's maximum: `Value must be <= <n>` (spec p1/03 R9). Also a setting's `maximum` or `exclusiveMaximum` (spec p1/04). Also a date-time past a limit: `Value must be at most <n> days from now` (a token's `expiresAt` and `pat.max-lifetime-days`, spec p2/01)."
   - code: minLength
     since: p1/03
     description: "A string shorter than the field's minimum: `Length must be >= <n>` (spec p1/03 R9)."
