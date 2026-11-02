@@ -1,6 +1,8 @@
 # P2.06 — Quotas and tiers as settings
 
-> **Status:** Spec ✍️ — ready to build. Extracted 2026-11-02; not reviewed yet. §5 holds three
+> **Delivery update (2026-11-02):** Partially implemented. kn-core#61 is merged; request concurrency (R12/C12), release integration and full slice acceptance remain.
+>
+> **Status:** Partially implemented; request concurrency remains. Extracted 2026-11-02. §5 holds three
 > product questions with recommendations.
 > **Repos:** kn-core (settings, write pipeline, tenancy), kn-protocol; tests in kn-dev
 > `acceptance/` · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·

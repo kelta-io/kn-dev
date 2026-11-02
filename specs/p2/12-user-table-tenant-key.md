@@ -1,9 +1,10 @@
 # P2.12 — User tables without the tenant foreign key
 
+> **Delivery update (2026-11-02):** Implementation merged and included by later kn source pins (kn-dev#164/#170). The older distribution core pin and the unrun p2/12 stack acceptance case remain.
+>
 > **Status:** ✅ Built (2026-11-02), not yet through a gate. Merged: kelta-io/kn-sdk-rust#24 and
-> #26 (kn-db, tagged `v0.15.0`), kelta-io/kn-core#47 (first in tag `v0.24.1`). Not yet in
-> `kn`: the pin needs kn-identity and kn-edge on the same kn-sdk-rust and kn-core first (§9 →
-> Follow-ups 3).
+> #26 (kn-db, tagged `v0.15.0`), kelta-io/kn-core#47 (first in tag `v0.24.1`). Included by later
+> `kn` source pins; not yet in the older `distribution.yaml` core pin.
 > `acceptance/platform/user-tables.sh`'s p2/12 case needs a stack with this kn-core and has not
 > run yet (§9 → Follow-ups 1). §9 lists the implementer's calls.
 > Not a security slice (README → Security slices). It changes kn-db's user-table template and the

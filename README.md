@@ -32,8 +32,10 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 
 **Phase 1 — walking skeleton: gate passed 2026-11-02.** `@contract` and every Phase 1 Kelta
 Next suite green twice in a row on both topologies (all-in-one and split), on `distribution.yaml`
-`phase-1`; tag `phase-1`. Report: [`reports/p1-parity.md`](reports/p1-parity.md). Next: Phase 2
-(`ROADMAP.md` → Phases).
+`phase-1`; tag `phase-1`. Report: [`reports/p1-parity.md`](reports/p1-parity.md).
+
+**Phase 2 — core breadth: in progress.** See the [delivery status](specs/p2/README.md#delivery-status-2026-11-02)
+for merged work, missing implementation and release integration. The Phase 2 gate has not run.
 
 ## Repos (planned, all private under `kelta-io`)
 

@@ -1,6 +1,8 @@
 # P2.09a — Setup MFE: first-party micro-frontend loading, setup UI out of the shell
 
-> **Status:** 🟡 Building (2026-11-02): kn-protocol, kn-edge `v0.1.6` and kn-shell `v0.2.0` done; kn-core's manifest route waits on the platform's kn-sdk-rust `v0.12.1` bump (§9). (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
+> **Delivery update (2026-11-02):** Implementation merged, including kn-core#49 manifest route; the distribution includes the setup MFE stack. Full Phase 2 gate remains.
+>
+> **Status:** Implementation merged (2026-11-02); manifest route blocker resolved by kn-core#49. Full Phase 2 gate remains. (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
 > **Repos:** kn-shell (the pnpm workspace, the `setup` bundle, `@kn/shell-api`, `@kn/mfe-vite`, the
 > loader, the import map, the build checks); kn-core (`GET /api/ui/manifest`, the setup hub's key);
 > kn-protocol (the two manifest schemas, the OpenAPI path, the `shell.setup` edge route, the
