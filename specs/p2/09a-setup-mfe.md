@@ -1,6 +1,6 @@
 # P2.09a — Setup MFE: first-party micro-frontend loading, setup UI out of the shell
 
-> **Status:** ⚪ Draft (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
+> **Status:** 🟡 Building (2026-11-02): kn-protocol, kn-edge `v0.1.6` and kn-shell `v0.2.0` done; kn-core's manifest route waits on the platform's kn-sdk-rust `v0.12.1` bump (§9). (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
 > **Repos:** kn-shell (the pnpm workspace, the `setup` bundle, `@kn/shell-api`, `@kn/mfe-vite`, the
 > loader, the import map, the build checks); kn-core (`GET /api/ui/manifest`, the setup hub's key);
 > kn-protocol (the two manifest schemas, the OpenAPI path, the `shell.setup` edge route, the
@@ -739,7 +739,7 @@ Implementer session: 2026-11-02 (started by the kn-dev orchestrator session).
 |---|---|
 | kn-protocol | [#27](https://github.com/kelta-io/kn-protocol/pull/27): `ui-manifest.v1`, `ui-bundle-manifest.v1`, `GET /api/ui/manifest`, the `shell.setup` route, `{scriptHashes}` in `edge.response-headers`, `shell.setup-hub` → `core.setup-hub` |
 | kn-edge | [#9](https://github.com/kelta-io/kn-edge/pull/9), `v0.1.6`: `{scriptHashes}` from `Kn-Script-Hashes`, every `Kn-*` response header stripped, the once-per-profile warning |
-| kn-shell | [#11](https://github.com/kelta-io/kn-shell/pull/11): the workspace (`mfe/setup`, `@kn/shell-api`, `@kn/mfe-vite`), the loader, the import map and its include, the checks, nginx and the image; version 0.2.0 |
+| kn-shell | [#11](https://github.com/kelta-io/kn-shell/pull/11): the workspace (`mfe/setup`, `@kn/shell-api`, `@kn/mfe-vite`), the loader, the import map and its include, the checks, nginx and the image; tagged `v0.2.0` |
 | kn-core | the manifest route, the vendored route and setting, the seed's `core.setup-hub`, the C6 test |
 | kn-dev | `acceptance/ui`'s manifest case reads the JSON:API document; staging check V10 |
 
