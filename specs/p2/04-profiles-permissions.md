@@ -1,12 +1,12 @@
 # P2.04 — Profiles and the permissions catalog
 
-> **Status:** Spec ✍️ — ready to build
+> **Status:** 🔨 Building
 > Security slice (agent guide rule 10; spec p2 → Security slices). Its kn-core PR touches the
 > security path `crates/core-authz/`; nothing it changes in kn-shell is one. During Phase 2 its
 > PRs merge with squash auto-merge once every required check is green; each PR body names the
 > security paths it touches. The spec gets the reviewer bot.
 > **Repos:** kn-core, kn-protocol, kn-shell, kn-dev (`acceptance/`) · **Extractor session:** subagent of the
-> kn-dev orchestrator session, 2026-11-02 · **Implementer session:** —
+> kn-dev orchestrator session, 2026-11-02 · **Implementer session:** implementer subagent of the kn-dev orchestrator session, 2026-11-02
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at
 > that SHA over any doc.
 
@@ -43,7 +43,7 @@ delivers:
   every field (→ Access model). `/api/me/permissions` reports it. Slice 14 compiles it to Cedar and
   enforces it; slice 24 enforces the field visibilities.
 - **`/api/me/permissions` filled** (kn-core): `objectPermissions` and `fieldPermissions` are no
-  longer `{}` (spec p1/06 C17). The shape is the external contract's, unchanged (**compat dropped (Craig 2026-11-02): revisit before build**).
+  longer `{}` (spec p1/06 C17). The document is spec p2/40's `principal-permissions` resource.
 - **The profile editor and the wizard's authorization step** (kn-shell): profiles list, create,
   copy, rename, delete; system, object and field permissions; the collection wizard's
   Authorization step.
@@ -58,8 +58,7 @@ groups, shares, masking and delegated admin (`later`, spec p2 → Not in Phase 2
 permission simulator (Phase 8, spec p2 Q5).
 
 Gate suites moved: the new Kelta Next suite `acceptance/authz/` (this slice founds it; 14, 24 and 25 add
-their cases), one `@contract` case of `/api/me` in `api/tests/endpoints/apps-me.spec.ts` (**compat dropped (Craig 2026-11-02): revisit before build**), and
-`acceptance/ui/tests/admin/profiles.spec.ts`.
+their cases) and `acceptance/ui/tests/admin/profiles.spec.ts`.
 
 ### Terms
 
@@ -127,8 +126,8 @@ grant"). `sortOrder` is 10, 20, … in the table's order inside each category. k
 `schemas/authz/permission.v1.schema.json` has the 16 records as its `examples`.
 
 `MANAGE_GROUPS`, `MANAGE_SHARING` and `MANAGE_DELEGATED_ADMINS` gate features that are `later`
-(spec p2 → Not in Phase 2). They stay entries: profiles hold them today, `/api/me` reports them
-(external contract; **compat dropped (Craig 2026-11-02): revisit before build**), and the features land behind them without a catalog change.
+(spec p2 → Not in Phase 2). They stay entries: System Administrator holds them (spec p1/06 X1),
+and the features land behind them without a catalog change.
 
 - **What reads it.** Spec p1/08's package check 10 takes its known names from the `permissions`
   records of the package and of the packages it depends on, no longer from
@@ -443,8 +442,8 @@ wizard are pages.
 |---|---|---|---|
 | C1 | **The `permissions` catalog.** System permissions are records of a read-only config collection that packages install (name, label, description, category, order, `platformOnly`, `dataActions`), served at `/api/permissions`. Package check 10 and the grant validator read it. Today the list is `ALL_PERMISSIONS` in Java (`W/listener/TenantProvisioningHook.java:60-71`) and the labels are a table in the UI (`UI/components/SecurityEditor/SystemPermissionChecklist.tsx:28-185`). | yes: a new collection route | Rule 1: catalog entries instead of enums; a module adds its permissions with its package, and the editor needs no release for them |
 | C2 | **A system grant is its row.** `granted` is dropped; revoking deletes the row. Phase 1's `granted: false` rows are deleted. | yes: the admin API's attribute | One way to say "not held"; a config tree lists what a profile holds. `/api/me` is unchanged (C4) |
-| C3 | **`/api/me` reports the access model for every collection.** `objectPermissions` has an entry for every served collection; `fieldPermissions` lists the fields of readable collections whose visibility is not `VISIBLE`. Today they list the stored rows only (`W/controller/UserPermissionsController.java:114-148`), and the client reads a missing collection as all-allowed (spec p1/06 R27) while the server denies it (R9), so buttons show that then answer `403`. | yes: more entries; an entry for a granted collection or field is the same as today | What `/api/me` says matches what the request path enforces (inventory note of `core.identity-data.me`). External contract: Q1 (**compat dropped (Craig 2026-11-02): revisit before build**) |
-| C4 | **`systemPermissions` has one entry per grantable catalog entry** (true when held) plus `MANAGE_TENANTS`, instead of one per stored row. A built-in profile reports the same 16 entries as today; a custom profile reports every entry, not only its rows. | yes: more `false` entries for a custom profile | R12 ("a refused permission is present and false") for every profile. External contract: Q1 (**compat dropped (Craig 2026-11-02): revisit before build**) |
+| C3 | **`/api/me` reports the access model for every collection.** `objectPermissions` has an entry for every served collection; `fieldPermissions` lists the fields of readable collections whose visibility is not `VISIBLE`. Today they list the stored rows only (`W/controller/UserPermissionsController.java:114-148`), and the client reads a missing collection as all-allowed (spec p1/06 R27) while the server denies it (R9), so buttons show that then answer `403`. | yes: more entries; an entry for a granted collection or field is the same as today | What `/api/me` says matches what the request path enforces (inventory note of `core.identity-data.me`). Q1 |
+| C4 | **`systemPermissions` has one entry per grantable catalog entry** (true when held) plus `MANAGE_TENANTS`, instead of one per stored row. A built-in profile reports the same 16 entries as today; a custom profile reports every entry, not only its rows. | yes: more `false` entries for a custom profile | R12 ("a refused permission is present and false") for every profile. Q1 |
 | C5 | **Built-in profiles are the core package's, enforced by core.** An API write to a built-in profile's name or description, its delete, and any API write of its system grants answer `403 FORBIDDEN`. Its object and field grants stay editable. Today only the UI holds back (R13); the API accepts the write. | yes: `403` where today's API answers `200` | A tenant cannot strip System Administrator and lock itself out; package upgrades keep built-in profiles current (no `KEEP_MODIFIED`); module packages can grant their permissions to built-in profiles. Q2 |
 | C6 | **Copy is the editor's**: create the profile, then copy its grants as rows. Today's UI posts `/api/profiles/{id}/clone`, which no controller serves (`UI/pages/ProfilesPage/ProfilesPage.tsx:100-105`). | yes: copying works | Today's job (vary a built-in profile) with no new endpoint |
 | C7 | **What `VIEW_ALL_DATA` and `MODIFY_ALL_DATA` grant is data**: their catalog entries' `dataActions`, applied to data collections. System collections keep their `readPermission` / `writePermission` lists (spec p1/08 Q9), which already name the override permissions where today's gateway admits them. | no: the same decisions as today | Rule 1: no permission name in the access model's code; a module's permission can grant data actions the same way |
@@ -480,8 +479,7 @@ Product calls for Craig, each with a recommendation. The design calls are made a
 - **Q1. `/api/me/permissions` reports every collection and every grantable permission (C3,
   C4).** Its shape stays; its content grows: an entry for every served collection (today only
   those with a grant row) and every grantable permission (today only the profile's rows). An entry
-  today's Kelta reports keeps its value, which the `@contract` case checks on both stacks
-  (**compat dropped (Craig 2026-11-02): revisit before build**).
+  today's Kelta reports keeps its value.
   *Recommendation:* yes. Today a client reads a missing collection as all-allowed while the server
   denies it; with every collection present, the UI shows what the request path enforces, and no
   client needs today's permissive default.
@@ -497,12 +495,11 @@ Product calls for Craig, each with a recommendation. The design calls are made a
 
 Kelta Next suite `acceptance/authz/` is new (kn-dev; README there). Its cases skip with "runs
 when p2/04 lands" until the stack has the slice (→ kn/authz README: `KN_PHASE` 2, and `KN_SLICES`
-unset or listing `p2/04`). Every case, the kn/ui cases and the `@contract` case included, takes
+unset or listing `p2/04`). Every case, the kn/ui cases included, takes
 `forSlice('p2/04')` (tag `@p2-04`, kelta-io/kn-acceptance#49): defined at every phase, counted in
 the Phase 1 gate list and out of its gate by rule, with no exclusion (spec p1/12 §9 →
 Later-phase cases by rule). The Phase 1 wizard cases (`acceptance/ui/tests/admin/collection-wizard.spec.ts`) pass through
-the Authorization step when it is shown (`CollectionWizardPage.nextToReview`). The `@contract`
-case passed on today's Kelta (reference stack `main-73425a2`, 2026-11-02; **compat dropped (Craig 2026-11-02): revisit before build**).
+the Authorization step when it is shown (`CollectionWizardPage.nextToReview`). Compatibility with today's Kelta was dropped (Craig, 2026-11-02): no case is `@contract`.
 
 | Rule | Test | Where |
 |---|---|---|
@@ -516,8 +513,8 @@ case passed on today's Kelta (reference stack `main-73425a2`, 2026-11-02; **comp
 | R8 | `acceptance/authz/tests/profiles.spec.ts › a caller without MANAGE_USERS or MODIFY_ALL_DATA cannot write profiles`; `acceptance/authz/tests/me-permissions.spec.ts › an object grant on a system collection adds to its permission lists` | Kelta Next suite |
 | R9 | `acceptance/authz/tests/me-permissions.spec.ts › objectPermissions lists every collection with the profile's access`; `› VIEW_ALL_DATA reads and MODIFY_ALL_DATA writes every data collection`; `› a new collection is closed to a custom profile until it is granted`; the access model's unit tests (`core_authz::access` tests: every step, in order) | Kelta Next suite; kn-core unit |
 | R10 | `acceptance/authz/tests/me-permissions.spec.ts › fieldPermissions lists the restricted fields of readable collections`; enforcement: slice 24's `acceptance/authz/` cases | Kelta Next suite |
-| R11 | `api/tests/endpoints/apps-me.spec.ts › /api/me grants › a member's object and field grants are in /api/me` `@contract`; `acceptance/authz/tests/me-permissions.spec.ts › a grant change reaches /api/me` | `@contract` (both stacks); Kelta Next suite |
-| R12 | `acceptance/authz/tests/me-permissions.spec.ts › systemPermissions lists every grantable permission`; spec p1/06's `@contract` cases `› a member's permissions are its profile's`, `› a platform admin holds MANAGE_TENANTS` (unchanged) | Kelta Next suite; `@contract` |
+| R11 | `acceptance/authz/tests/me-permissions.spec.ts › objectPermissions lists every collection with the profile's access`; `› fieldPermissions lists the restricted fields of readable collections`; `› a grant change reaches /api/me` | Kelta Next suite |
+| R12 | `acceptance/authz/tests/me-permissions.spec.ts › systemPermissions lists every grantable permission`; spec p1/06's `acceptance/api/tests/me.spec.ts › a member's permissions are its profile's` (unchanged) | Kelta Next suite |
 | R13 | `acceptance/authz/tests/profiles.spec.ts › a built-in profile cannot be renamed, edited or deleted`; `acceptance/authz/tests/system-grants.spec.ts › a built-in profile's system grants are fixed`; `acceptance/ui/tests/admin/profiles.spec.ts › a built-in profile is read-only except its object and field permissions` | Kelta Next suite |
 | R14 | `acceptance/authz/tests/object-grants.spec.ts › a built-in profile takes object grants` | Kelta Next suite |
 | R15 | `acceptance/ui/tests/admin/profiles.spec.ts › the collection wizard grants the chosen profiles access`; kn-shell `src/core/wizard/steps.test.tsx` (the step's grants from its rows) | Kelta Next suite; kn-shell unit |
@@ -552,7 +549,7 @@ kn-protocol (its own PR, rule 9; kelta-io/kn-protocol#22, merged with this spec)
   record; the descriptions give the natural keys and the built-in rule. `examples` are core's
   built-in profiles and a grant of each kind.
 - `schemas/core/me-permissions.v1.schema.json` and `openapi/core/me.yaml`: the Phase 2 meaning of
-  the three maps (C3, C4); the shape and the external contract are unchanged (**compat dropped (Craig 2026-11-02): revisit before build**).
+  the three maps (C3, C4), as spec p2/40's `principal-permissions` resource.
 - `packages/protocol/src/index.ts`: `Permission`, `Profile`, `ProfileSystemPermission`,
   `ProfileObjectPermission`, `ProfileFieldPermission` for the shell.
 - `README.md` Contents.
@@ -572,5 +569,5 @@ code.
   notes. At build: this status line; the rows' `status` with slice 14, since they turn green when
   the grants are enforced; a line in spec p1/06 C17 and C25 and spec p1/08 Q9 pointing here.
 - kn-dev: `acceptance/authz/README.md` (new), `README.md` (the suite), `acceptance/api/README.md` (the
-  Phase 1 case now Phase 1 only), `api/README.md` (the new `@contract` case), `acceptance/ui/README.md`
+  Phase 1 case now Phase 1 only), `acceptance/ui/README.md`
   (the new file). Done with the tests.
