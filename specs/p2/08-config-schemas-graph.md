@@ -619,8 +619,9 @@ the external contract:
   `permissions` yet (Handoffs → Slice 04).
 - **Found for spec p2/40:** a missing required relationship (`fields` without `collectionId`) is
   answered `400 nullable` at `/data/attributes/collectionId`, a pointer to nothing in the
-  request; it belongs at `/data/relationships/collectionId`. The validator case takes either
-  pointer until kn-core fixes it.
+  request; it belongs at `/data/relationships/collectionId`. Fixed in kn-core v0.25.1
+  (kn-core#57): every error on a reference field points at its relationship; the validator case
+  takes only that pointer.
 
 ## 6. Test map
 
