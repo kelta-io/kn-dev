@@ -1,4 +1,4 @@
-// Shared fixtures for the kn/gate tests: a small gate list (fixtures/root/gate.yaml) and one
+// Shared fixtures for the acceptance/gate tests: a small gate list (fixtures/root/gate.yaml) and one
 // passing split run (fixtures/run-split-1/), copied to a temporary directory per test so a test
 // can craft a failure into it.
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

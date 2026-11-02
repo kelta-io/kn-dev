@@ -1,7 +1,7 @@
 /**
  * The slice a case needs: its tag for the phase gates, and its skip until the stack under test has
  * built the slice (acceptance/gate/README.md → Later-phase cases). Not a test file. Every acceptance/ suite has
- * this same file (kn/gate's test/slices.test.mjs checks the copies).
+ * this same file (acceptance/gate's test/slices.test.mjs checks the copies).
  *
  * `forSlice('p2/05')` is the details of a `test.describe` or a `test`:
  *

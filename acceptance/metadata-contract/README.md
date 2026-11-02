@@ -11,11 +11,11 @@ without editing a test. Nothing lists a type by name except the Phase 1 floor
 (`config-types.spec.ts`) and the builders (`support/builders.ts`).
 
 **Status (2026-11-02): none of these has run.** Every describe takes `forSlice('p2/08')`
-(`support/slices.ts`, kn/api's file: `../kn/gate/test/slices.test.mjs` checks the copy), which
+(`support/slices.ts`, acceptance/api's file: `../gate/test/slices.test.mjs` checks the copy), which
 tags its cases `@p2-08` and skips them with "runs when p2/08 lands" until the stack has the slice:
 `KN_PHASE` 3 or later, `KN_PHASE` 2 with `KN_SLICES` unset (the Phase 2 gate), or `KN_SLICES`
 listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
-(`../kn/gate/README.md` → Later-phase cases).
+(`../gate/README.md` → Later-phase cases).
 
 ## Files
 
@@ -28,7 +28,7 @@ listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
 | `tests/graph.spec.ts` | nodes are every item, sorted, with the items' tree attributes; every reference the test finds by walking each item with its schema is an edge and every edge is one (with `onDelete`, `scope`, `missing`); `order` is the smallest topological order, recomputed; a collection's own display field is a `deferred` edge; `filter[type]`; impact in both directions, `depth`, `found: false`, `404`, `400 INVALID_QUERY` | The walker, API, Graph shapes |
 | `tests/guards.spec.ts` | G2: a looked-up collection and a display field are `409 IN_USE` with `meta.dependants` and `meta.dependantCount`, `?force=true` included, nothing deleted; G3: a delete cascades to the collection's fields and frees what it referenced; G1 keeps the codes other validators report first (`enum` on an undefined setting key, `VALIDATION_FAILED` on an unknown field type) | G1, G2, G3, C5 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
-| `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: kn/api's file, unchanged | — |
+| `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: acceptance/api's file, unchanged | — |
 | `support/config.ts` | the read API, the vendored schemas compiled with ajv 2020 and the `x-kn-` vocabulary, the canonical layout check, R30, the walker | — |
 | `support/builders.ts` | one builder per writable config type, and the two-collection fixture of the graph and guard cases | — |
 | `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and `config-graph.v1.schema.json`, vendored at kn-protocol `69c0a35` | — |

@@ -20,7 +20,7 @@
 # kn-platform (§8 there). Gate cases per run, after the later-phase cases and the exclusions:
 #
 #   suite                 all-in-one  split
-#   kn-api                       212    212   (54 ported Phase 1 cases; 14 more are @p2-03/@p2-05)
+#   kn-api                       212    212   (54 ported Phase 1 cases; 14 more are @p2-03/@p2-05; 67 @p2-40)
 #   kn-edge                       53     53
 #   kn-identity                  121    121   (all but the direct-login-off case; 10 ported)
 #   kn-identity-direct-login-off   1      1   (its own pass: env.sh turns direct login off)
@@ -35,7 +35,7 @@ phase: 1
 topologies: [all-in-one, split]
 env: { KN_PHASE: "1" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 suites:                                # in run order (spec "Order")
-  - { id: kn-api,      dir: acceptance/api,      cases: 270, timeout: 1800 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 337, timeout: 1800 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 78,  timeout: 900 }
   - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 121, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
