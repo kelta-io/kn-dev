@@ -553,6 +553,7 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
     not have access to this page." It is true in both cases. A member's browser learns nothing
     about setup, and the table is one rule with no stub kind. `/unauthorized` stays for links
     that need it.
+  - **Decided (Craig, 2026-11-02): the not-found page**, with the description above.
   - *Alternative:* the manifest also returns a stub `{name, path, denied: true}`, with no target,
     chrome, title or category, for each route the caller may not open. The shell then renders
     access denied in place and loads nothing. That keeps R4 exactly, at the cost of every

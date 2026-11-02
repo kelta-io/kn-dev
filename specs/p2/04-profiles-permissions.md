@@ -481,11 +481,13 @@ Product calls for Craig, each with a recommendation. The design calls are made a
   *Recommendation:* yes. Today a client reads a missing collection as all-allowed while the server
   denies it; with every collection present, the UI shows what the request path enforces, and no
   client needs today's permissive default.
+  **Decided (Craig, 2026-11-02): yes.**
 - **Q2. Built-in profiles stay fixed (C5).** A tenant cannot rename, edit, delete or change the
   system permissions of the seven built-in profiles; it copies one and edits the copy. Object and
   field grants on built-in profiles stay editable (the wizard gives them). *Recommendation:* yes:
   it is today's UI rule, now enforced by the server, and it keeps every tenant's System
   Administrator able to administer the tenant.
+  **Decided (Craig, 2026-11-02): yes.**
 
 ## 6. Test map
 
