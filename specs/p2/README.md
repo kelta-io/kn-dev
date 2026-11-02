@@ -9,7 +9,7 @@ slice (its `planned: slice p2/<n>` note says which).
 the job, plus the foundations the later phases build on: the rest of the field types and the
 formula engine, Cedar authorization with field security and owner scope, PATs, realtime and rate
 limits at the edge, kn-notify for invites, audit and history, search, the runtime UI (catalog v1,
-views, routes, menus, record pages as views, themes) and **tenant config as code**: one file
+views, routes, menus, record pages as views, themes, the setup UI as a micro-frontend) and **tenant config as code**: one file
 format for a tenant's configuration, one plan/apply engine, bundles, and a git workflow (Guiding
 rule 10). Phase 2 builds fewer features than the ROADMAP's first list named: where a general
 mechanism already does a job, the special feature is not built (→ Cut or merged). Items the
@@ -23,15 +23,16 @@ volumes, on one pinned `distribution.yaml`. Slice 39 runs it (→ The gate). Not
 
 | # | Slice | Repo | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 01 | PATs (security): core's PAT store (`klt_` + 40, SHA-256 hashed, at most 10 live per user), self-service and admin mint, list and revoke, the internal validate and last-used routes, `pat.<sha256>` revocation markers through the outbox; the edge's PAT path as spec p1/10 specifies it, with its `edge.pat.*` settings; the API-tokens page | kn-core, kn-edge, kn-protocol, kn-shell | `core.identity-data.pats`, `edge.pat-auth` | — | [spec](01-pats.md) |
+| 01 | PATs (security): core's PAT store (`klt_` + 40, SHA-256 hashed, at most 10 live per user), self-service and admin mint, list and revoke, the internal validate and last-used routes, `pat.<sha256>` revocation markers through the outbox; the edge's PAT path as spec p1/10 specifies it, with its `edge.pat.*` settings; the API-tokens page | kn-core, kn-edge, kn-protocol, kn-shell | `core.identity-data.pats`, `edge.pat-auth` | 09a (the admin action) | [spec](01-pats.md) |
 | 02 | Realtime (security): the edge's `/ws/realtime` socket (the first `ws` route), subscriptions authorized by the caller's read permission, record-change events as invalidations (never data), checked per event against the subscriber's read access; route changes reach slice 33 as `ui-routes` record events (no separate config channel); the shell's realtime provider | kn-edge, kn-core, kn-protocol, kn-shell | `edge.realtime` | — | [spec](02-realtime.md) |
 | 03 | Query breadth (security: the access stage for included resources): `include` on list and get (multi-level, by field name and has-many), aggregate and latest-value queries; child records through a list filter on the reference field instead of sub-resource routes (Cut or merged); the router goldens Phase 1 left | kn-core, kn-protocol, kn-acceptance | `core.query.includes`, `core.query.sub-resources`, `core.query.aggregate` | — | not yet |
-| 04 | Profiles and the permissions catalog (security): the `permissions` catalog (core entries; modules add theirs in Phase 4), profiles with object, field and system grants as editable data (lifts Phase 1's `readOnly`), the profile editor, `/api/me/permissions` filled, the wizard's authorization step. The grants are enforced from slice 14: 04 and 14 reach `distribution.yaml` in the same pin | kn-core, kn-protocol, kn-shell | `core.authz.profiles`, `core.authz.permission-catalog` | — | [spec](04-profiles-permissions.md) |
+| 04 | Profiles and the permissions catalog (security): the `permissions` catalog (core entries; modules add theirs in Phase 4), profiles with object, field and system grants as editable data (lifts Phase 1's `readOnly`), the profile editor, `/api/me/permissions` filled, the wizard's authorization step. The grants are enforced from slice 14: 04 and 14 reach `distribution.yaml` in the same pin | kn-core, kn-protocol, kn-shell | `core.authz.profiles`, `core.authz.permission-catalog` | 09a (UI part) | [spec](04-profiles-permissions.md) |
 | 05 | Extended field types: the `field-types` catalog's remaining plain entries (currency, percent, phone, email, URL, rich text, geolocation, external id, array, vector, …) with companion columns, validation, formatter, masking default and search behavior; tenant-defined field types over a storage type; composite unique constraints as an attribute of the collection; field controls and renderers in `@kn/blocks`; the `ui.map.*` client settings. Picklist, formula, rollup and auto-number entries join the catalog with slices 15, 16 and 27 | kn-core, kn-protocol, kn-sdk-web | `core.metadata.extended-field-types`, `core.metadata.unique-constraints` | — | [spec](05-extended-field-types.md) |
 | 06 | Quotas and tiers as settings: each quota key is a setting definition `quota.<key>` with a usage counter, tier values are tier-scope setting values (Phase 1 precedence), enforcement where a quota is consumed (users, collections, fields per collection, API calls per day for slice 18), the tier admin API, a platform admin setting another tenant's protected values (spec p1/04 Q23), `tenancy.request-concurrency` | kn-core, kn-protocol | `core.tenancy.governor-limits` | — | not yet |
 | 07 | kn-notify minimal: the new `kn-notify` repo, wired like a system module until protocol v2 (Phase 4); SMTP send from `notify.smtp.*` settings, `message-templates` with locale variants and tenant overrides, the `notify.send` internal port, `POST /api/email/send` and the email log; in `kn` and the split stack; Mailpit in every stack and on staging | kn-notify (new), kn-core, kn-protocol, kn-dev | `notify.email-send`, `notify.internal-email`, `notify.email-templates` | — | not yet |
 | 08 | Config type schemas and the dependency graph: one JSON Schema per config type, generated from its collection definition and published in kn-protocol (the validator, editor, file-format, MCP and SDK descriptor in one); references by natural key as a graph, so a delete or rename of a referenced row is refused with its dependants listed; the graph read API; kn-acceptance's `metadata-contract/` suite iterating every system collection | kn-core, kn-protocol, kn-acceptance | `core.metadata.dependency-graph` | — | not yet |
 | 09 | Catalog v1: a descriptor for every `@kn/ui` and `@kn/blocks` component (props JSON Schema, slots, events, bindings, test-id rules), the `components` catalog fed by the shell's descriptors, the catalog part of `GET /api/ui/manifest`, the component catalog page, generated docs; a check that every exported component has a descriptor | kn-sdk-web, kn-core, kn-protocol, kn-shell | — | — | not yet |
+| 09a | Setup MFE (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, its manifests; kn-edge's response headers): first-party micro-frontend loading and the setup UI out of the shell (Craig, Q6): the setup pages, the setup chrome and the setup record action as the `setup` bundle in kn-shell's pnpm workspace (`@kn/shell-api`, `@kn/mfe-vite`), shared singletons through a static import map whose hash the edge adds to `script-src` (`{scriptHashes}`), the bundle loader (manifest pinned by hash, files by SRI, one reload then a notice), `GET /api/ui/manifest` with only the routes the caller may open, build checks and a JavaScript budget for the end-user walk | kn-shell, kn-core, kn-protocol, kn-edge, kn-acceptance | — | — | [`09a-setup-mfe.md`](09a-setup-mfe.md) |
 | 10 | `@kn/sdk` (security: `packages/sdk/src/http/**`): the TypeScript client generated from kn-protocol, typed JSON:API records with the whole query grammar and the error envelope, and types for a tenant's collections generated from their config schemas (slice 08) | kn-sdk-web, kn-protocol | `sdk.client` | — | not yet |
 | 11 | Security audit log (security: kn-identity and kn-edge write events): the `event-types` catalog with the audit types as its first entries (replacing `SecurityAuditLogger` enums and log literals; Phase 3 adds the other topics), audit rows written through the outbox by core, identity and the edge, login history as the log's sign-in events, their read APIs | kn-core, kn-identity, kn-edge, kn-protocol | `core.audit.security-audit-log`, `core.audit.login-history` | — | not yet |
 | 12 | User tables without the tenant FK (spec p1/07 §9 item 18): drop `fk_<t>_tenant` from user tables, which the tenant's data schema already isolates, in the storage contract and in reconcile for existing tables, so a collection's `DROP TABLE` no longer waits on every tenant's writes | kn-core | — | — | not yet |
@@ -41,11 +42,11 @@ volumes, on one pinned `distribution.yaml`. Slice 39 runs it (→ The gate). Not
 | 16 | Formula engine and formula fields: `core-formula` (language, type checking, evaluator) built to WASM as `@kn/formula` (spike d's vectors), the formula field type (computed, no storage; filter and sort on it refused until the Phase 8 pgrx extension), a check API for editors | kn-core, kn-sdk-web, kn-protocol | `core.formula.formula-fields` | 05 | not yet |
 | 17 | Invites and admin reset (security): an admin invites a user or resets a password; kn-identity issues the claim link (spec p1/09a) and kn-notify mails it; a reset ends the user's sessions (`admin-reset`, spec p1/09b); the first admin's invite at tenant creation; the password-changed and account-locked mails | kn-core, kn-identity, kn-notify, kn-shell | `core.identity-data.invites-resets` | 07 | not yet |
 | 18 | Rate limits (security): GCRA in the edge with NATS KV sync (spike h), tenant and user budgets, IP path budgets, exempt CIDRs, the daily API quota (`quota.api-calls-per-day`, slice 06), kn-identity's per-IP sign-in limit (`identity.rate-limit.login-page-per-minute`), all as settings | kn-edge, kn-core, kn-protocol | `edge.rate-limiting` | 06 | not yet |
-| 19 | Generated admin editors: the generic config editor (list and form from slice 08's schemas through `JsonSchemaForm`, provenance, history with diff and one-click revert), the setup audit trail as the metadata history across collections, the generic settings editor (the quota group shows usage; it replaces `/map-settings` and the governor page), a data dictionary page over the dependency graph, a seeded setup route and category per config type (a second setup group), the platform admin's tenants page | kn-sdk-web, kn-shell, kn-core | `core.audit.setup-audit-trail` | 08, 09 | not yet |
+| 19 | Generated admin editors: the generic config editor (list and form from slice 08's schemas through `JsonSchemaForm`, provenance, history with diff and one-click revert), the setup audit trail as the metadata history across collections, the generic settings editor (the quota group shows usage; it replaces `/map-settings` and the governor page), a data dictionary page over the dependency graph, a seeded setup route and category per config type (a second setup group), the platform admin's tenants page | kn-sdk-web, kn-shell, kn-core | `core.audit.setup-audit-trail` | 08, 09, 09a | not yet |
 | 20 | Config tree and export: the canonical file format of a tenant's configuration (Phase 1's package format generalized: one JSON file per config item under `<type>/`, natural keys only, canonical serialization, long text as sidecar files, vault credentials by name only, environment-specific settings in an overlay), the export API and `kn config export`, deterministic output | kn-core, kn-protocol, kn-dev | — | 08 | not yet |
 | 21 | Field protection (security): encryption as a field attribute over the field's own type (AES-256-GCM, today's ciphertexts readable, spike g), server-only fields as `Secret<T>` on every read path, event and history, data classification on fields (`pii`, `sensitive`, `secret`) with its first uses (server-only by default for `secret`, excluded from search in slice 32) | kn-core, kn-protocol | `core.authz.field-encryption`, `core.authz.server-only-fields` | 05 | not yet |
-| 22 | Menus by route id: `ui-menus` and `ui-menu-items.routeId` (replacing the `navTabs.ts` path grammar), nested menus and the menu tree API, a user's favorites as a personal menu, the end-user nav and the setup hub's menus and menu groups (spec p1/11 §4), the command palette over route rows | kn-core, kn-protocol, kn-shell, kn-sdk-web | `core.ui-meta.menus` | 09 | not yet |
-| 23 | Themes and user settings: `ui-themes` per tenant (tokens, logo, density, dark mode: the tenant branding spec p1/11 Q3 deferred), the theme editor, and the first profile and user setting values (spec p1/04 Q26, Q29): a user's theme choice and UI preferences | kn-core, kn-protocol, kn-shell, kn-sdk-web | — | 09 | not yet |
+| 22 | Menus by route id: `ui-menus` and `ui-menu-items.routeId` (replacing the `navTabs.ts` path grammar), nested menus and the menu tree API, a user's favorites as a personal menu, the end-user nav and the setup hub's menus and menu groups (spec p1/11 §4), the command palette over route rows | kn-core, kn-protocol, kn-shell, kn-sdk-web | `core.ui-meta.menus` | 09, 09a | not yet |
+| 23 | Themes and user settings: `ui-themes` per tenant (tokens, logo, density, dark mode: the tenant branding spec p1/11 Q3 deferred), the theme editor, and the first profile and user setting values (spec p1/04 Q26, Q29): a user's theme choice and UI preferences | kn-core, kn-protocol, kn-shell, kn-sdk-web | — | 09, 09a | not yet |
 | 24 | Field-level security (security): hidden and read-only fields as Cedar field checks on every read and write path built so far (records, include, aggregate, events, history), system-maintained fields (API read-only, written by the platform and later by flows); the visibility type leaves room for a masked value (Q1); `kn/authz/` FLS cases | kn-core, kn-acceptance | `core.authz.field-level-security`, `core.authz.system-maintained-fields` | 14 | not yet |
 | 25 | Owner scope, caller context, guest access (security): owner scope as a policy template compiled to row predicates, the caller types `INTERNAL`, `PORTAL` and `SERVICE` through the assertion (a PAT carries its owner's type), the guest profile for anonymous callers, admitted by the edge only where it grants; `kn/authz/` portal-versus-internal and guest cases | kn-core, kn-edge, kn-protocol, kn-acceptance | `core.authz.owner-scope`, `core.authz.caller-context`, `core.authz.guest-access` | 01, 14 | not yet |
 | 26 | Validation rules: formula-based rules per collection, `422 VALIDATION_RULE_FAILED` with the rule's message, evaluated in the write pipeline and in the browser through `@kn/formula` | kn-core, kn-sdk-web | `core.metadata.validation-rules` | 16 | not yet |
@@ -55,21 +56,32 @@ volumes, on one pinned `distribution.yaml`. Slice 39 runs it (→ The gate). Not
 | 30 | Record history (security: history is read through the record's authorization): `/api/record-versions` for user collections, the record page's history tab and the activity timeline, whose sources are data (record versions and emails now; approvals and flow runs join in Phase 3). The retention sweep waits for Phase 3's job types | kn-core, kn-sdk-web, kn-shell | `core.audit.record-versions`, `shell.activity-timeline` | 07, 14 | not yet |
 | 31 | Plan and apply: one engine that diffs a config tree against a tenant's live config and lists creates, updates and deletes in dependency order (destructive DDL flagged, applied only when allowed), then applies them idempotently through the same pipeline, validators and `ConfigChanged` broadcast as the UI, with an apply record in the metadata history; the plan and apply API and `kn config plan` and `kn config apply` (an API client with a PAT); the `metadata-contract/` round trip (export, apply to an empty tenant, export again: byte-identical) for every config type built so far | kn-core, kn-protocol, kn-dev, kn-acceptance | `core.storage.schema-migrations` | 01, 20 | not yet |
 | 32 | Search: the first work consumer (spec p1/05 Q11: `events.consumer.*` settings, the dead-letter table's tenancy), a `tsvector` index behind the search-backend trait (spike k), search behavior from the field-types catalog, `secret` and `sensitive` fields left out, `/api/_search` under row predicates and FLS, reindex and search settings, record results in the command palette | kn-core, kn-shell | `core.search.full-text`, `core.search.search-settings` | 14, 21, 22, 24 | not yet |
-| 33 | Routes & Navigation: `ui-routes` writable (lifts Phase 1's `readOnly`) with its validator (path grammar, reserved prefixes, collisions, target and permission exist, setup routes cannot be disabled), areas `portal` and `public`, targets `view` and `external`, the Routes & Navigation page (routes and menus), live updates pushed over the realtime socket and rebuilt in place, the manifest version stamp; `ui-runtime/` route cases | kn-core, kn-shell, kn-protocol, kn-acceptance | — | 02, 22, 29 | not yet |
+| 33 | Routes & Navigation: `ui-routes` writable (lifts Phase 1's `readOnly`) with its validator (path grammar, reserved prefixes, collisions, target and permission exist, setup routes cannot be disabled), areas `portal` and `public`, targets `view` and `external`, the Routes & Navigation page (routes and menus), live updates pushed over the realtime socket and rebuilt in place, the manifest version stamp; `ui-runtime/` route cases | kn-core, kn-shell, kn-protocol, kn-acceptance | — | 02, 09a, 22, 29 | not yet |
 | 34 | Record pages as views, and slots: a collection's record page is a view of `RecordDetail`, `Section`, `FieldValue` and `RelatedList` blocks (a default one generated when none is assigned), replacing page layouts and the layout tree API (applied by natural key like every config item); slot assignments per collection and profile on record-page slots (`detail.tab`, `detail.rail`, `detail.actions`, `list.toolbar`, `form.section`) and on shell slots (header items, overlays) | kn-core, kn-sdk-web, kn-shell, kn-protocol | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments` | 04, 29 | not yet |
-| 35 | View builder: today's page builder generalized to edit any view, record pages included: palette and inspector from the descriptors, validation on every edit with the server's validator, save with history; `ui-runtime/` builder cases | kn-sdk-web, kn-shell, kn-core | `core.ui-meta.page-builder` | 29 | not yet |
+| 35 | View builder: today's page builder generalized to edit any view, record pages included: palette and inspector from the descriptors, validation on every edit with the server's validator, save with history; `ui-runtime/` builder cases | kn-sdk-web, kn-shell, kn-core | `core.ui-meta.page-builder` | 09a, 29 | not yet |
 | 36 | Bundles: a config tree compressed (`tar.gz`) with a manifest (name, version, required platform version, dependencies) and optional seed records; import in the UI as a plan preview, then apply; rows a bundle installs carry provenance `bundle:<name>`, so a bundle upgrade keeps a tenant's edits; a new tenant can start from a bundle; samples, templates and installable packages are bundles; the packages page | kn-core, kn-protocol, kn-shell, kn-dev | `core.tenancy.packages`, `core.tenancy.tenant-templates` | 31 | not yet |
 | 37 | Git workflow: kn-dev's reusable workflow for a tenant's config repo (`kn config plan` on a pull request as a check with the plan as a comment; `kn config apply` on merge, per environment, with that environment's deploy PAT), drift as a non-empty plan against the repo's head (a scheduled CI run), "managed by git" per tenant (the UI makes config read-only or warns, per Q3), the export-to-a-checkout path for a developer; `kn/config/` end-to-end cases | kn-dev, kn-core, kn-shell, kn-acceptance | — | 01, 31 | not yet |
 | 38 | Moved to Phase 8 (Q5): permission simulator and preview-as, Cedar in the browser (`cedar-wasm`). Not built in Phase 2; no slice depends on it | — | — | — | moved to Phase 8 |
 | 39 | Gate run: Phase 2's gate list on both topologies, twice; the gate runner, workflow and parity report generalized by phase; parity report v2 | kn-dev, kn-acceptance | — | all | not yet |
 
-**Security slices** (01, 02, 03, 04, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30) touch the
+**Security slices** (01, 02, 03, 04, 09a, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30) touch the
 rule-10 paths of the agent guide. Any PR of any slice that touches a rule-10 path is a security
 PR, whatever this table says. During Phase 2 (agent guide rule 10, Craig, 2026-11-02) security
 code PRs merge with squash auto-merge once every required check is green, like any other `kn-*`
 PR; the PR body names the security paths it touches, and CODEOWNERS stays. Security slice specs
 still get the reviewer bot. When slice 39's gate passes, auto-merge goes off again on kn-identity
 and kn-edge, as at Phase 1's exit, and rule 10's review rule applies again.
+
+**Setup pages are bundle code from 09a on** (design call 10). Every setup or admin page a slice
+adds is code of the `setup` bundle (`mfe/setup/` in kn-shell), never of the shell's entry: 01's
+`core.users.api-tokens` action (its self-service API-tokens page is end-user code and stays in
+the shell), 04's profile editor and the wizard's authorization step, 05's field-type pickers,
+09's component catalog page, 17's invite and reset actions, and 19, 22's menu editor, 23's theme
+editor, 33, 35, 36 and 37. The UI parts of 01 and 04 depend on 09a; a setup page of another
+slice that lands before 09a goes to kn-shell's `src/core/`, which 09a moves; the server halves
+never wait for 09a. Specs 01, 04 and 05 carry the same pointer. Slice 09a has no inventory row: today's Kelta has no setup
+bundle (it lazy-loads admin pages inside one build), and `core.modules.ui-bundles` (Phase 4)
+keeps the module half, on 09a's loader.
 
 ## Order and waves
 
@@ -82,10 +94,10 @@ workflow (36, 37).
 
 | Wave | Slices | Can start when |
 |---|---|---|
-| 1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13 | now: each needs only Phase 1 |
-| 2 | 14 (03, 04), 15 (05), 16 (05), 17 (07), 18 (06), 19 (08, 09), 20 (08), 21 (05), 22 (09), 23 (09) | as soon as its slices in brackets are built |
+| 1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 09a, 10, 11, 12, 13 | now: each needs only Phase 1 |
+| 2 | 14 (03, 04), 15 (05), 16 (05), 17 (07), 18 (06), 19 (08, 09, 09a), 20 (08), 21 (05), 22 (09, 09a), 23 (09, 09a) | as soon as its slices in brackets are built |
 | 3 | 24 (14), 25 (01, 14), 26 (16), 27 (05, 16), 28 (09, 15, 23), 29 (09, 10, 16), 30 (07, 14), 31 (01, 20) | as above |
-| 4 | 32 (14, 21, 22, 24), 33 (02, 22, 29), 34 (04, 29), 35 (29), 36 (31), 37 (01, 31) | as above |
+| 4 | 32 (14, 21, 22, 24), 33 (02, 09a, 22, 29), 34 (04, 29), 35 (09a, 29), 36 (31), 37 (01, 31) | as above |
 | 5 | 39 | every other slice built (38 moved to Phase 8: Q5) |
 
 A slice may start before its wave when its spec can be written against the contracts of the
@@ -200,6 +212,11 @@ reason.
    (slices 01, 25): portal sign-in is Phase 5.
 9. **Translatable labels (contract item 9) wait for translations** (`later`, Q1): a label's key is
    derived from its natural key, so adding the overlay later needs no data migration.
+10. **The setup UI is a micro-frontend, and `GET /api/ui/manifest` grows by slice** (09a, Q6). The
+    shell's entry holds no setup code; the `setup` bundle loads only for a route of the caller's
+    table that needs it, and the manifest holds only the routes the caller may open. 09a creates
+    the manifest (routes and setup categories); 09 adds the catalog, 22 menus, 23 the theme, 33
+    the version stamp and live rebuild. Module bundles (Phase 4) use 09a's loader.
 
 ## Not in Phase 2
 
@@ -252,6 +269,7 @@ dependency graph, quick actions, field history) are in Cut or merged above.
 | Favorites on the home page (`shell.end-user-shell` deferred line) | 22 |
 | Tenant branding (`shell.end-user-shell` deferred line; spec p1/11 Q3) | 23 |
 | The realtime provider (spec p1/11 §4) | 02 |
+| `GET /api/ui/manifest` replacing the two generic reads (spec p1/11 Q8); `src/core/` out of the shell's entry (spec p1/11 Q9); import-map loading and its `script-src` hash (spec p1/11 Security headers: was Phase 4) | 09a |
 | History retention settings (spec p1/03 R32) | 30 (sweep: Phase 3) |
 
 Not scheduled in Phase 2: DPoP-bound access tokens (a candidate in spec p1/11, not a decision),
@@ -305,8 +323,9 @@ sync. A release is a pin; a pin goes to staging the same day.
 - **Before rate limits (18)**: `edge.trusted-proxies` lists the pod network (staging Q4), or
   every LAN client shares one budget.
 - **Checks per release**: V1–V7, plus each slice's own (definition of done): a PAT call (01), a
-  record change on a subscribed socket (02), an invite mail in staging's Mailpit (17), a search
-  hit (32), a sample bundle imported (36).
+  record change on a subscribed socket (02), a member's walk requesting nothing under
+  `/ui/setup/` while an admin opens setup (09a), an invite mail in staging's Mailpit (17), a
+  search hit (32), a sample bundle imported (36).
 - **Config as code on staging** (37): staging's sample tenant is applied by CI from a sample
   config tree in kn-dev, so each release also proves plan, apply and drift.
 - **Breaking schema changes** are free (ROADMAP → Context): a release whose migration cannot run
@@ -347,3 +366,9 @@ Product calls. Craig accepted every recommendation ("Accept all"); each is the d
   permission tester has 0 requests), and nothing needs retrofitting for it. *Decision:* move it
   to Phase 8; the plan of a profile change (31) shows the grants that change. Slice 38 stays in the
   table as moved, so the gate keeps its number 39.
+- **Q6. The setup UI as a micro-frontend** (Craig, 2026-11-02, a requirement added after Q1–Q5):
+  "we also need to ensure the setup UI is a micro frontend. most users will never have access to
+  it and there is no reason for their browsers to even load any of that code". *Decision:* slice
+  09a, a security slice in wave 1; first-party MFE loading moves from Phase 4 to Phase 2, module
+  and third-party UI stay in Phase 4 (ROADMAP UI §5). Its spec's Q1 (not-found or access denied
+  for a page the caller may not open) is open.

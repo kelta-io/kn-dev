@@ -335,6 +335,13 @@ kn-shell pages, through `@kn/sdk`'s record client and the generic blocks where t
 control that writes follows `/api/me` (`objectPermissions` of the collection it writes), so a
 caller who cannot write sees it read-only; the server decides either way.
 
+(spec p2/09a, 2026-11-02) The setup UI is a micro-frontend: these screens are setup code and land
+in the `setup` bundle (kn-shell `mfe/setup/`), never in the shell's entry, so this slice's UI part
+is built after 09a. The bundle exposes `core.profile-editor` (with its Copy dialog), and the
+Authorization step is part of its `core.collection-wizard`. The profile list and the new-profile
+form are the shared `kn.record-*` blocks under the bundle's `setup` chrome. A member, who may
+open none of these routes, loads none of this code.
+
 - **Routes** (core package `ui-routes`, area `setup`, like `core.users`): `core.profiles`
   `/profiles` (`kn.record-list` of `profiles`: name, description, `isSystem` shown as a "Built in"
   badge; setup category `administration`, `sortOrder` 20, title "Profiles", description "Decide
@@ -372,8 +379,8 @@ caller who cannot write sees it read-only; the server decides either way.
   not undo the collection: the wizard opens the new collection and lists the profiles whose grant
   failed, each linking to its editor. Review lists the chosen grants (test id
   `wizard-review-grants`).
-- **Messages** are in the shell's bundle (spec p1/11), keys under `core.profiles.*` and
-  `core.wizard.authorization.*`.
+- **Messages** are the setup bundle's, registered through `@kn/shell-api` (spec p2/09a), keys
+  under `core.profiles.*` and `core.wizard.authorization.*`.
 
 ### The seam for slice 14 (and 24, 25)
 

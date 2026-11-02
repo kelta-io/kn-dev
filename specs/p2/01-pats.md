@@ -371,6 +371,12 @@ spec p1/10's table, unchanged values), `allowedScopes` `["platform"]`, exposure 
 
 ### Shell (kn-shell `src/core/`)
 
+(spec p2/09a, 2026-11-02) The setup UI is a micro-frontend: the action `core.users.api-tokens`
+is setup code and lands in the `setup` bundle (kn-shell `mfe/setup/`, beside
+`core.users.sign-in-link`), so this slice's UI part is built after 09a. The page `core.api-tokens`
+and its user-menu item are end-user code: they stay in the shell, in `src/account/` next to the
+change-password page, not in `src/core/`, which 09a moves into the bundle.
+
 Core's package seeds one route and widens one (`metadata/system/records/ui-routes.json`; the
 examples of kn-protocol `schemas/ui/ui-route.v1.schema.json` follow):
 

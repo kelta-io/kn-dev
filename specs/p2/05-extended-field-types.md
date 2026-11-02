@@ -275,7 +275,10 @@ The kernel `collections` gains one attribute:
   companions' attribute names from the entry's `companions` (`<field>_<suffix>`), never from the
   type key.
 - **Pickers.** The field-type pickers (the wizard, the field editor) list the active catalog
-  entries, so a tenant field type shows without a shell change.
+  entries, so a tenant field type shows without a shell change. (spec p2/09a, 2026-11-02) The
+  pickers are setup code: from slice 09a they live in the `setup` bundle (kn-shell
+  `mfe/setup/`) with the wizard and the field dialog. The controls and renderers above stay in
+  `@kn/blocks`, shared with end users.
 - **Map settings** (spec 04 C18, Q9): the core package defines `ui.map.style` (string, default
   `mapbox/dark-v11`) and `ui.map.access-token` (string, no default), both category `ui.map`,
   scopes `platform` and `tenant`, exposure `client`. The geolocation display reads them from
