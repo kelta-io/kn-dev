@@ -11,11 +11,11 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use core_model::SystemCollectionRegistry;
-use kn_db::ddl::{CatalogOnDelete, CatalogTable, ConstraintKind, names};
+use kn_db::ddl::{CatalogOnDelete, CatalogTable, ConstraintKind, names, tenant_check_expression};
 use kn_db::migrate::Failures;
 use kn_db::{
-    ColumnType, DataCatalog, Db, DdlOp, OnDelete, ReferenceTarget, SchemaName, SystemColumn, TableKey, TenantScope,
-    TenantTx,
+    ColumnType, DataCatalog, Db, DdlOp, OnDelete, ReferenceTarget, SchemaName, SystemColumn, TableKey, TenantId,
+    TenantScope, TenantTx,
 };
 use serde::Serialize;
 use serde::ser::SerializeMap as _;
@@ -247,6 +247,8 @@ pub fn diff(
     desired: &[UserCollection],
     actual: &DataCatalog,
 ) -> Diff {
+    // `ck_<t>_tenant` pins the data schema's own tenant (spec p2/12).
+    let tenant_check = TenantId::from_uuid(tenant).ok().map(tenant_check_expression);
     let mut b = Builder {
         tenant,
         schema,
@@ -328,12 +330,10 @@ pub fn diff(
                                 TableKey::Tenant => {
                                     found.kind == ConstraintKind::Unique && found.columns == ["tenant_id", "id"]
                                 }
-                                TableKey::TenantForeign => {
-                                    found.kind == ConstraintKind::ForeignKey
-                                        && found.columns == ["tenant_id"]
-                                        && found.references == Some(("public".to_owned(), "tenant".to_owned()))
-                                        && found.referenced_columns == ["id"]
-                                        && found.on_delete == Some(CatalogOnDelete::Restrict)
+                                TableKey::TenantCheck => {
+                                    found.kind == ConstraintKind::Check
+                                        && tenant_check.is_some()
+                                        && found.expression == tenant_check
                                 }
                             };
                             if !expected {

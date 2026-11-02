@@ -164,11 +164,12 @@ mod tests {
             reference_field(&user, &names::reference("gadget", "owner")),
             Some("owner")
         );
-        // Unmapped: the primary key, the tenant key and its foreign key.
+        // Unmapped: the primary key, the tenant key and the tenant check (a `23514` on it is a
+        // defect, spec p2/12).
         for name in [
             names::primary_key("gadget"),
             names::tenant_key("gadget"),
-            names::tenant_foreign_key("gadget"),
+            names::tenant_check("gadget"),
         ] {
             assert_eq!(unique_field(&user, &name), None);
             assert_eq!(reference_field(&user, &name), None);

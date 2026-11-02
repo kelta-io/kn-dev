@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use core_model::SystemCollectionRegistry;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
-use kn_db::ddl::{CatalogColumn, CatalogIndex, CatalogTable, names};
+use kn_db::ddl::{CatalogColumn, CatalogConstraint, CatalogIndex, CatalogTable, ConstraintKind, names};
 use kn_db::{DataCatalog, DdlOp, SchemaName};
 use uuid::Uuid;
 
@@ -134,7 +134,7 @@ fn mismatches_fail_and_orphans_are_reported() {
             "policy tenant_isolation",
             "constraint pk_projects",
             "constraint tk_projects",
-            "constraint fk_projects_tenant",
+            "constraint ck_projects_tenant",
         ]
     );
 }
@@ -192,6 +192,122 @@ fn unique_keys_are_created_and_orphans_reported() {
             .iter()
             .any(|i| i.object == format!("index {stale}") && i.action == Action::Orphaned)
     );
+}
+
+/// Spec p2/12: `ck_<t>_tenant` must pin the data schema's own tenant. A missing one is a
+/// `CREATE` (`AddKey`), one naming another tenant or of another kind is `FAILED`, and the old
+/// tenant foreign key is not a template key (the migration drops it), so reconcile ignores it.
+#[test]
+fn the_tenant_check_pins_the_schemas_tenant() {
+    let tenant = Uuid::now_v7();
+    let check = |expression: String| CatalogConstraint {
+        name: "ck_projects_tenant".into(),
+        kind: ConstraintKind::Check,
+        columns: vec!["tenant_id".into()],
+        references: None,
+        referenced_columns: Vec::new(),
+        on_delete: None,
+        set_null_columns: Vec::new(),
+        expression: Some(expression),
+    };
+    let table = |constraints: Vec<CatalogConstraint>| {
+        let mut constraints = constraints;
+        for (name, kind, columns) in [
+            ("pk_projects", ConstraintKind::PrimaryKey, vec!["id"]),
+            ("tk_projects", ConstraintKind::Unique, vec!["tenant_id", "id"]),
+        ] {
+            constraints.push(CatalogConstraint {
+                name: name.into(),
+                kind,
+                columns: columns.into_iter().map(str::to_owned).collect(),
+                references: None,
+                referenced_columns: Vec::new(),
+                on_delete: None,
+                set_null_columns: Vec::new(),
+                expression: None,
+            });
+        }
+        // The old key: not a template key, never reported.
+        constraints.push(CatalogConstraint {
+            name: "fk_projects_tenant".into(),
+            kind: ConstraintKind::ForeignKey,
+            columns: vec!["tenant_id".into()],
+            references: Some(("public".into(), "tenant".into())),
+            referenced_columns: vec!["id".into()],
+            on_delete: Some(kn_db::ddl::CatalogOnDelete::Restrict),
+            set_null_columns: Vec::new(),
+            expression: None,
+        });
+        let columns: Vec<CatalogColumn> = kn_db::SystemColumn::ALL
+            .iter()
+            .map(|c| CatalogColumn {
+                name: c.name().into(),
+                data_type: c.column_type().sql().into(),
+                not_null: c.not_null(),
+                default: c.default().map(str::to_owned),
+            })
+            .chain([CatalogColumn {
+                name: "title".into(),
+                data_type: "text".into(),
+                not_null: false,
+                default: None,
+            }])
+            .collect();
+        let mut tables = BTreeMap::new();
+        tables.insert(
+            "projects".to_owned(),
+            CatalogTable {
+                owner: "kn_platform".into(),
+                rls_enabled: true,
+                rls_forced: true,
+                columns,
+                constraints,
+                policies: vec![kn_db::ddl::CatalogPolicy {
+                    name: "tenant_isolation".into(),
+                    contract_form: true,
+                }],
+                ..CatalogTable::default()
+            },
+        );
+        DataCatalog {
+            schema_exists: true,
+            tables,
+        }
+    };
+    let pinned = tenant_check_expression(TenantId::from_uuid(tenant).unwrap());
+
+    let current = diff(
+        tenant,
+        &schema(),
+        &registry(),
+        &[projects()],
+        &table(vec![check(pinned)]),
+    );
+    assert!(current.ops.is_empty() && current.others.is_empty(), "{current:?}");
+
+    let missing = diff(tenant, &schema(), &registry(), &[projects()], &table(Vec::new()));
+    assert!(missing.others.is_empty(), "{missing:?}");
+    assert_eq!(missing.ops.len(), 1, "{missing:?}");
+    assert_eq!(missing.ops[0].0.object, "constraint ck_projects_tenant");
+    assert_eq!(
+        missing.ops[0].1,
+        DdlOp::AddKey {
+            table: "projects".into(),
+            key: TableKey::TenantCheck
+        }
+    );
+
+    let other = tenant_check_expression(TenantId::generate());
+    let wrong = diff(
+        tenant,
+        &schema(),
+        &registry(),
+        &[projects()],
+        &table(vec![check(other)]),
+    );
+    assert!(wrong.failed(), "{wrong:?}");
+    assert_eq!(wrong.others[0].object, "constraint ck_projects_tenant");
+    assert_eq!(wrong.others[0].detail.as_deref(), Some("differs from the template"));
 }
 
 #[test]

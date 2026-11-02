@@ -324,12 +324,17 @@ impl Fixture {
 
     /// The definitions of `table`'s constraints, by name.
     async fn constraints(&self, table: &str) -> Vec<(String, String)> {
+        self.constraints_in(&self.scope, table).await
+    }
+
+    /// The definitions of the constraints of `scope`'s user table `table`, by name.
+    async fn constraints_in(&self, scope: &TenantScope, table: &str) -> Vec<(String, String)> {
         let mut admin = self.tdb.admin().await;
         sqlx::query_as(
             "SELECT conname::text, pg_get_constraintdef(oid) FROM pg_constraint \
              WHERE conrelid = to_regclass(format('%I.%I', $1::text, $2::text)) ORDER BY conname",
         )
-        .bind(self.schema())
+        .bind(scope.data_schema().as_str())
         .bind(table)
         .fetch_all(&mut admin)
         .await
@@ -1163,6 +1168,311 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
         panic!("a user table breaks the conventions:\n{violations}");
     }
     tx.rollback().await.unwrap();
+}
+
+// --- User tables without the tenant foreign key (spec p2/12) ---
+
+/// Opens a transaction on `conn` that holds what an open write of `scope`'s tenant holds:
+/// `FOR KEY SHARE` on its `tenant` row (every insert into a table with a tenant foreign key
+/// takes it) and a new row in its user table `table`.
+async fn open_write<'c>(
+    conn: &'c mut sqlx::PgConnection,
+    scope: &TenantScope,
+    table: &str,
+) -> sqlx::Transaction<'c, sqlx::Postgres> {
+    let mut tx = sqlx::Connection::begin(conn).await.unwrap();
+    sqlx::query("SELECT 1 FROM tenant WHERE id = $1 FOR KEY SHARE")
+        .bind(scope.id().as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+        "INSERT INTO \"{}\".\"{table}\" (id, tenant_id, updated_at) VALUES (",
+        scope.data_schema().as_str()
+    ))
+    .push_bind(Uuid::now_v7())
+    .push(", ")
+    .push_bind(scope.id().as_uuid())
+    .push(", now())")
+    .build()
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx
+}
+
+/// R2: `ck_<t>_tenant` pins the schema's tenant for every role. The superuser, which bypasses
+/// row-level security as `kn_platform` does (and every other check but a constraint), cannot
+/// store another tenant's id in a tenant's user table.
+#[sqlx::test(migrations = false)]
+async fn a_row_of_another_tenant_is_refused_by_the_check(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (other, _) = f.tenant("globex").await;
+    f.collection("projects").await;
+    let constraints = f.constraints("projects").await;
+    assert!(
+        constraints.contains(&(
+            "ck_projects_tenant".into(),
+            format!("CHECK ((tenant_id = '{}'::uuid))", f.scope.id())
+        )),
+        "{constraints:?}"
+    );
+    assert!(
+        constraints.iter().all(|(_, def)| !def.contains("REFERENCES tenant")),
+        "no tenant foreign key: {constraints:?}"
+    );
+    let mut admin = f.tdb.admin().await;
+    let insert = |tenant: Uuid| {
+        let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+            "INSERT INTO \"{}\".projects (id, tenant_id, updated_at) VALUES (",
+            f.schema()
+        ));
+        qb.push_bind(Uuid::now_v7())
+            .push(", ")
+            .push_bind(tenant)
+            .push(", now())");
+        qb
+    };
+    let error = insert(other.id().as_uuid())
+        .build()
+        .execute(&mut admin)
+        .await
+        .unwrap_err();
+    assert_eq!(crate::testing::sqlstate(&error), "23514", "{error}");
+    assert_eq!(
+        error.as_database_error().and_then(|e| e.constraint()),
+        Some("ck_projects_tenant")
+    );
+    insert(f.scope.id().as_uuid())
+        .build()
+        .execute(&mut admin)
+        .await
+        .unwrap();
+}
+
+/// R3, the reproduction: with tenant B's write open (its `tenant` row held `FOR KEY SHARE`, a
+/// row in its user table, a row in a `public` tenant table), tenant A deletes a field and a
+/// collection within a 200 ms DDL lock timeout. With `fk_<t>_tenant` the `DROP TABLE` needed
+/// `ACCESS EXCLUSIVE` on `public.tenant` and answered `SCHEMA_BUSY`.
+#[sqlx::test(migrations = false)]
+async fn a_drop_does_not_wait_for_another_tenants_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::with(pool, connect, Some(SHORT_LOCK_TIMEOUT)).await;
+    let (other, other_admin) = f.tenant("globex").await;
+    f.create_in(&other, other_admin, COLLECTIONS, json!({"name": "invoices"}))
+        .await
+        .unwrap();
+    let projects = f.collection("projects").await;
+    let title = id_of(&f.field(projects, "title", "STRING").await.unwrap());
+    let mut conn = f.tdb.admin().await;
+    let mut held = open_write(&mut conn, &other, "invoices").await;
+    // A row of B in a `public` tenant table too, whose foreign key to `tenant` stays.
+    sqlx::query("UPDATE platform_user SET updated_at = now() WHERE tenant_id = $1")
+        .bind(other.id().as_uuid())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    f.delete(FIELDS, title, false).await.unwrap();
+    f.delete(COLLECTIONS, projects, false).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(!f.table_exists("projects").await);
+    held.rollback().await.unwrap();
+}
+
+/// R3: an open write of the same tenant on another user table does not hold up the drop.
+#[sqlx::test(migrations = false)]
+async fn a_drop_does_not_wait_for_the_same_tenants_other_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::with(pool, connect, Some(SHORT_LOCK_TIMEOUT)).await;
+    f.collection("notes").await;
+    let projects = f.collection("projects").await;
+    let title = id_of(&f.field(projects, "title", "STRING").await.unwrap());
+    let mut conn = f.tdb.admin().await;
+    let held = open_write(&mut conn, &f.scope, "notes").await;
+
+    f.delete(FIELDS, title, false).await.unwrap();
+    f.delete(COLLECTIONS, projects, false).await.unwrap();
+    assert!(!f.table_exists("projects").await);
+    assert!(f.table_exists("notes").await);
+    held.rollback().await.unwrap();
+}
+
+/// R3, not changed (D2): a table with a reference to a system collection keeps its composite
+/// foreign key to that `public` table, so its drop waits for that table's writers, bounded by
+/// `metadata.ddl.lock-timeout-ms`: `503 SCHEMA_BUSY`, and the table stays.
+#[sqlx::test(migrations = false)]
+async fn a_drop_with_a_system_reference_is_bounded_by_the_lock_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::with(pool, connect, Some(SHORT_LOCK_TIMEOUT)).await;
+    let tasks = f.collection("tasks").await;
+    f.reference(tasks, "owner", "LOOKUP", "users").await.unwrap();
+    let mut holder = f.tdb.admin().await;
+    let mut lock = sqlx::Connection::begin(&mut holder).await.unwrap();
+    sqlx::query("LOCK TABLE platform_user IN ROW EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    match f.delete(COLLECTIONS, tasks, false).await.unwrap_err() {
+        WriteError::Unavailable { code, .. } => assert_eq!(code, SCHEMA_BUSY),
+        other => panic!("{other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    lock.rollback().await.unwrap();
+    assert!(f.table_exists("tasks").await);
+    f.delete(COLLECTIONS, tasks, false).await.unwrap();
+    assert!(!f.table_exists("tasks").await);
+}
+
+/// The SQL that turns `table` of `schema` back into the old template: no `ck_<t>_tenant`, and
+/// the tenant foreign key under the name the old template gave it (bounded when long).
+fn old_template(schema: &str, table: &str) -> String {
+    let check = kn_db::ddl::names::tenant_check(table);
+    let foreign = kn_db::ddl::names::bounded(&format!("fk_{table}_tenant"));
+    format!(
+        "ALTER TABLE \"{schema}\".\"{table}\" DROP CONSTRAINT \"{check}\"; \
+         ALTER TABLE \"{schema}\".\"{table}\" ADD CONSTRAINT \"{foreign}\" FOREIGN KEY (tenant_id) \
+         REFERENCES public.tenant (id) ON DELETE RESTRICT;"
+    )
+}
+
+/// Every foreign key to `public.tenant` in `schema`.
+async fn tenant_foreign_keys(f: &Fixture, schema: &str) -> Vec<String> {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_scalar(
+        "SELECT k.conname::text FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid \
+         JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND k.contype = 'f' AND k.confrelid = 'public.tenant'::regclass ORDER BY 1",
+    )
+    .bind(schema)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// Runs `migrate` (core's migrations, then the reconcile step) and returns the step's lines.
+async fn migrate_with_reconcile(f: &Fixture) -> Vec<Value> {
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = lines.clone();
+    let step = super::reconcile_step(Arc::new(move |line: &str| sink.lock().unwrap().push(line.to_owned())));
+    let sets = [crate::schema::migrations()];
+    kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &kn_db::DbOptions::default())
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.lines().join("\n")));
+    let lines = lines.lock().unwrap().clone();
+    lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+/// R5, C3: tables built by an earlier release (the tenant foreign key, one under a bounded
+/// name) in two tenants: `migrate`'s `0011` drops each key by definition, reconcile reports one
+/// `CREATE` of `ck_<t>_tenant` per table, and a second `migrate` changes nothing.
+#[sqlx::test(migrations = false)]
+async fn migrate_converts_old_user_tables(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (other, other_admin) = f.tenant("globex").await;
+    let long = format!("p{}", "a".repeat(59));
+    f.collection("projects").await;
+    f.collection(&long).await;
+    f.create_in(&other, other_admin, COLLECTIONS, json!({"name": "invoices"}))
+        .await
+        .unwrap();
+    let (schema, other_schema) = (f.schema(), other.data_schema().as_str().to_owned());
+    f.by_hand(&format!(
+        "{}{}{}",
+        old_template(&schema, "projects"),
+        old_template(&schema, &long),
+        old_template(&other_schema, "invoices")
+    ))
+    .await;
+    let bounded = kn_db::ddl::names::bounded(&format!("fk_{long}_tenant"));
+    assert_ne!(bounded, format!("fk_{long}_tenant"), "the long name is bounded");
+    assert_eq!(tenant_foreign_keys(&f, &schema).await.len(), 2);
+    // As an earlier release left it: 0011 not applied yet.
+    let mut admin = f.tdb.admin().await;
+    sqlx::query("DELETE FROM _kn_migrations_core WHERE version = 11")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+    let lines = migrate_with_reconcile(&f).await;
+    assert!(tenant_foreign_keys(&f, &schema).await.is_empty());
+    assert!(tenant_foreign_keys(&f, &other_schema).await.is_empty());
+    let mut created: Vec<(String, String)> = lines
+        .iter()
+        .filter(|l| l["kind"] == "item")
+        .map(|l| {
+            assert_eq!(l["action"], json!("CREATE"), "{l}");
+            (
+                l["tenant"].as_str().unwrap().to_owned(),
+                l["object"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    created.sort();
+    let mut expected = vec![
+        (f.scope.id().to_string(), "constraint ck_projects_tenant".to_owned()),
+        (
+            f.scope.id().to_string(),
+            format!("constraint {}", kn_db::ddl::names::tenant_check(&long)),
+        ),
+        (other.id().to_string(), "constraint ck_invoices_tenant".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(created, expected);
+    assert!(f.constraints("projects").await.contains(&(
+        "ck_projects_tenant".into(),
+        format!("CHECK ((tenant_id = '{}'::uuid))", f.scope.id())
+    )),);
+
+    let lines = migrate_with_reconcile(&f).await;
+    assert!(items(&lines).is_empty(), "{lines:#?}");
+    assert!(tenant_foreign_keys(&f, &schema).await.is_empty());
+}
+
+/// R5: a row that violates the new check fails that table's `ADD CONSTRAINT` (`23514`): its
+/// tenant is `FAILED` and left as found, the other tenant is reconciled, the step fails.
+#[sqlx::test(migrations = false)]
+async fn reconcile_fails_a_tenant_whose_rows_violate_the_check(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (other, other_admin) = f.tenant("globex").await;
+    f.collection("projects").await;
+    f.create_in(&other, other_admin, COLLECTIONS, json!({"name": "invoices"}))
+        .await
+        .unwrap();
+    f.insert("projects", &[]).await;
+    let (schema, other_schema) = (f.schema(), other.data_schema().as_str().to_owned());
+    // Both tables lack the check; one row of `projects` names the other tenant.
+    f.by_hand(&format!(
+        "ALTER TABLE \"{schema}\".projects DROP CONSTRAINT ck_projects_tenant; \
+         UPDATE \"{schema}\".projects SET tenant_id = '{}'; \
+         ALTER TABLE \"{other_schema}\".invoices DROP CONSTRAINT ck_invoices_tenant",
+        other.id()
+    ))
+    .await;
+
+    let (lines, failed) = f.reconcile(&[f.scope.clone(), other.clone()]).await;
+    assert!(failed, "{lines:#?}");
+    let failures: Vec<&Value> = lines.iter().filter(|l| l["action"] == "FAILED").collect();
+    assert_eq!(failures.len(), 1, "{lines:#?}");
+    assert_eq!(failures[0]["object"], json!("constraint ck_projects_tenant"));
+    assert_eq!(failures[0]["tenant"], json!(f.scope.id().to_string()));
+    assert!(
+        !f.constraints("projects")
+            .await
+            .iter()
+            .any(|(n, _)| n == "ck_projects_tenant"),
+        "the failed tenant is left as found"
+    );
+    assert!(
+        f.constraints_in(&other, "invoices")
+            .await
+            .iter()
+            .any(|(n, _)| n == "ck_invoices_tenant"),
+        "the other tenant was reconciled"
+    );
+    assert_eq!(
+        lines.last().unwrap()["tenants"],
+        json!({"reconciled": 1, "current": 0, "failed": 1})
+    );
 }
 
 // --- The registry (Q17, C2) ---

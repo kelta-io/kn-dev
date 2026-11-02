@@ -191,15 +191,29 @@ named by the collection name. The DDL engine (`core_storage`, through kn-db's DD
 write's own `TenantTx`) creates the schema on first use and every table, column, key and index;
 all are owned by `kn_platform`, and no migration creates them. A user table has the system
 columns `id`, `tenant_id`, `created_at`, `created_by`, `updated_at`, `updated_by`, the keys
-`pk_<t>` (`id`), `tk_<t>` (`UNIQUE (tenant_id, id)`) and `fk_<t>_tenant`, RLS enabled and forced
-with `tenant_isolation`, and one nullable column per field without a default (C5). A reference
+`pk_<t>` (`id`), `tk_<t>` (`UNIQUE (tenant_id, id)`) and `ck_<t>_tenant` (`CHECK (tenant_id =
+'<tenant id>'::uuid)`, the data schema's own tenant), RLS enabled and forced with
+`tenant_isolation`, and one nullable column per field without a default (C5). A reference
 field adds `fk_<t>_<column>` (`(tenant_id, column)` → the target's `(tenant_id, id)`; `LOOKUP`
 `ON DELETE SET NULL (column)`, `MASTER_DETAIL` `CASCADE`) and `ix_<t>_<column>`; a unique field
 adds `uq_<t>_<column>`. A target is another user table or a system collection's `public` table
 (Q8). Names over 63 bytes end in a hash (kn-db `names::bounded`). `0006` grants the app role
 `USAGE` on every schema `kn_platform` creates (`ALTER DEFAULT PRIVILEGES … ON SCHEMAS`); table DML
 comes from `0001`'s default privileges. `migrate`'s `reconcile-collection-tables` step brings
-the tables back to their definitions. `user_table_passes_check_catalog` runs `check_catalog` on
+the tables back to their definitions.
+
+A user table has **no foreign key to `public.tenant`** (spec p2/12). Every tenant write holds
+`ROW SHARE` on `tenant` (its outbox and history rows check their own tenant key), and dropping a
+table with such a key needs `ACCESS EXCLUSIVE` there, so a collection delete waited for every
+tenant's open writes and answered `503 SCHEMA_BUSY`. `ck_<t>_tenant` keeps a database-level
+guarantee without locking another table: no role, `kn_platform` included, stores another tenant's
+id in a data schema (a `23514` on it is a defect, `500`). A tenant with data still cannot be
+deleted by accident: its `public` rows keep their `RESTRICT` keys. `0011` drops the old
+`fk_<t>_tenant` from every data schema (found by definition in `pg_constraint`: one column
+`tenant_id`, referenced table `public.tenant`; never by name), and reconcile then adds each
+`ck_<t>_tenant` as a `CREATE` item. A reference to a system collection keeps its composite key to
+that `public` table, so its table's drop still waits for that table's writers, bounded by
+`metadata.ddl.lock-timeout-ms` (spec p2/12 D2). `user_table_passes_check_catalog` runs `check_catalog` on
 `public` and a data schema together; a hyphen in a collection name is that table's convention-7
 exception.
 
@@ -300,7 +314,8 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary, segments)`), in order
    - `reconcile-collection-tables` (spec p1/07 → Reconcile contract): for every tenant not
      `DECOMMISSIONED`, one `TenantTx` and one DDL session (lock timeout
      `metadata.ddl.lock-timeout-ms`), it creates what the definitions name and the database
-     lacks (schema, table, system column, key, RLS, policy, field column, reference, index), in
+     lacks (schema, table, system column, key (`ck_<t>_tenant` included, spec p2/12), RLS,
+     policy, field column, reference, index), in
      that order, and reports a table or column no definition names as `ORPHANED` without
      dropping it. An object that differs from its definition (owner, type, nullability, default,
      key, index, policy) is `FAILED`: that tenant rolls back alone and the step fails. Its report

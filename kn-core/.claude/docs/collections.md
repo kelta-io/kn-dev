@@ -36,10 +36,13 @@ definition guard (spec p1/03 C23: a system row is refused before these run):
 
 **Lock order** (spec p1/07 §9). A tenant's definition writes take, in this order: the
 `collections` row (a delete's or update's first stage, a field create's `lock_key`), the
-tenant's DDL lock, then the rows they write. A row written first would hold `ROW SHARE` on
-`public.tenant` (its foreign key) while it waits for the DDL lock, and a user table's
-`DROP TABLE` under that lock needs `ACCESS EXCLUSIVE` there: a deadlock. A delete's history and
-outbox rows hold `public.tenant` the same way. `a_create_never_deadlocks_with_a_drop`,
+tenant's DDL lock, then the rows they write. Before spec p2/12 a row written first held `ROW
+SHARE` on `public.tenant` (its foreign key) while it waited for the DDL lock, and a user table's
+`DROP TABLE` under that lock needed `ACCESS EXCLUSIVE` there: a deadlock. User tables no longer
+reference `public.tenant` (`ck_<t>_tenant` pins the tenant instead), so a drop locks only the
+tenant's own tables, plus a system table its reference points at (`users`, `profiles`: the drop
+waits for that table's writers, up to the lock timeout). The order stays: it is the one lock
+order of definition writes, and system-reference drops still lock a shared table. `a_create_never_deadlocks_with_a_drop`,
 `a_delete_never_deadlocks_with_a_drop` and
 `a_field_add_never_deadlocks_with_its_collection_delete` hold each order. The deadlocks that are
 left answer `503 DATABASE_BUSY` (`WriteError::is_busy`, spec p1/08 C23). They are a `_define`
@@ -96,5 +99,8 @@ runs DDL.
 reconcile_step`, after `load-core-metadata-package`). Per tenant, one `TenantTx` and one DDL
 session: `diff` compares the definitions with `DdlSession::catalog()` and plans the missing
 objects in dependency order; `FAILED` items (an object that differs) roll the tenant back alone
-and fail the step; `ORPHANED` items are reported and kept. `Report::lines` are the JSON lines,
+and fail the step; `ORPHANED` items are reported and kept. The template keys are `pk_<t>`,
+`tk_<t>` and `ck_<t>_tenant`; a check naming another tenant is `FAILED`, rows that violate a new
+check fail its `ADD CONSTRAINT` (`23514`) and that tenant. Migration `0011` dropped the old
+`fk_<t>_tenant` first (spec p2/12), so reconcile never sees it. `Report::lines` are the JSON lines,
 each with `"step"`, then a summary with the action and tenant counts.
