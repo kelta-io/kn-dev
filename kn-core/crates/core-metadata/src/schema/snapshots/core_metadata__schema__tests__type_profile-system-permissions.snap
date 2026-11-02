@@ -9,14 +9,20 @@ expression: to_canonical_pretty(schema)
   "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
   "properties": {
     "permissionName": {
-      "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS.",
+      "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
       "title": "permissionName",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 1
+      "x-kn-order": 1,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "permissions"
+      }
     },
     "profileId": {
       "description": "The profile that holds the permission.",

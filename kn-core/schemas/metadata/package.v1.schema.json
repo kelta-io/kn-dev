@@ -1271,8 +1271,11 @@
           "type": "MASTER_DETAIL"
         },
         {
-          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS.",
+          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted.",
           "name": "permissionName",
+          "reference": {
+            "collection": "permissions"
+          },
           "required": true,
           "type": "STRING",
           "validation": {
@@ -2341,6 +2344,87 @@
             "ref": "kn.record-detail"
           },
           "title": "User"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Decide what each profile may see and do",
+          "enabled": true,
+          "icon": "shield",
+          "name": "core.profiles",
+          "path": "/profiles",
+          "permissions": [
+            "MANAGE_USERS",
+            "VIEW_ALL_DATA",
+            "MODIFY_ALL_DATA"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 20,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "profiles",
+              "columns": [
+                "name",
+                "description",
+                "isSystem"
+              ],
+              "routes": {
+                "detail": "core.profiles.detail",
+                "list": "core.profiles",
+                "new": "core.profiles.new"
+              }
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Profiles"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.profiles.new",
+          "path": "/profiles/new",
+          "permissions": [
+            "MANAGE_USERS",
+            "MODIFY_ALL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "profiles",
+              "routes": {
+                "detail": "core.profiles.detail",
+                "list": "core.profiles"
+              }
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "New profile"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.profiles.detail",
+          "path": "/profiles/:id",
+          "permissions": [
+            "MANAGE_USERS",
+            "VIEW_ALL_DATA",
+            "MODIFY_ALL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "ref": "core.profile-editor"
+          },
+          "title": "Profile"
         }
       ]
     },

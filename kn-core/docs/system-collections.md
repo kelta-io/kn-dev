@@ -229,7 +229,7 @@ Immutable: `profileId`, `permissionName`.
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile that holds the permission. |
-| `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permissions entry that is not platformOnly, e.g. API_ACCESS. |
+| `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted. |
 
 ## `profile-object-permissions`
 

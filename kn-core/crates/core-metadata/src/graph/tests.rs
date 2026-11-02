@@ -74,8 +74,12 @@ fn phase1_rows() -> BTreeMap<String, Vec<Record>> {
     add("field-types", json!({"id": id(2), "key": "LOOKUP"}));
     add("profiles", json!({"id": P1, "name": "Standard User"}));
     add(
+        "permissions",
+        json!({"id": id(8), "name": "VIEW_SETUP", "displayName": "View Setup", "category": "Setup"}),
+    );
+    add(
         "profile-system-permissions",
-        json!({"id": id(3), "profileId": P1, "permissionName": "VIEW_SETUP", "granted": true}),
+        json!({"id": id(3), "profileId": P1, "permissionName": "VIEW_SETUP"}),
     );
     add(
         "setting-values",
@@ -130,6 +134,7 @@ fn edges_from_annotations() {
             "fields 'orders.account' /collectionId (required) -> collections 'orders' cascade by id",
             "fields 'orders.account' /fieldType (required) -> field-types 'LOOKUP' restrict by key",
             "fields 'orders.account' /referenceCollectionId -> collections 'accounts' restrict by id",
+            "profile-system-permissions 'Standard User:VIEW_SETUP' /permissionName (required) -> permissions 'VIEW_SETUP' restrict by key",
             "profile-system-permissions 'Standard User:VIEW_SETUP' /profileId (required) -> profiles 'Standard User' cascade by id",
             "setting-values 'tenant:ui.theme.default' /key (required) -> platform setting-definitions 'ui.theme.default' restrict by key",
             "ui-routes 'core.app.home' /setupCategory -> ui-setup-categories 'data' restrict by key",

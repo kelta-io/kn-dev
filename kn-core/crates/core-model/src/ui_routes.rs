@@ -25,8 +25,13 @@ pub const UI_SETUP_CATEGORIES: &str = "ui-setup-categories";
 pub const RESERVED_FIRST_SEGMENTS: [&str; 5] = ["api", "auth", "login", "ui", "ws"];
 
 /// Parameterless `setup` routes that are deliberately not setup hub entries: the hub itself and
-/// the two create pages, which their lists open.
-pub const NOT_HUB_ENTRIES: [&str; 3] = ["core.setup", "core.collections.new", "core.users.new"];
+/// the create pages, which their lists open.
+pub const NOT_HUB_ENTRIES: [&str; 4] = [
+    "core.setup",
+    "core.collections.new",
+    "core.users.new",
+    "core.profiles.new",
+];
 
 /// At most this many permissions on a route.
 pub const MAX_PERMISSIONS: usize = 10;

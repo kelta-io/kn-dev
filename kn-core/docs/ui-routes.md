@@ -50,6 +50,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.collections` (hub: `dataModel`), `.new`, `.detail`, `.edit` | `/collections[/new \| /:id[/edit]]` | `kn.record-list`, `core.collection-wizard`, `core.collection-detail`, `kn.record-form` (`CUSTOMIZE_APPLICATION`) |
 | `core.resources` (hub: `dataModel`), `.records`, `.record-new`, `.record`, `.record-edit` | `/resources[/:collection[/new \| /:id[/edit]]]` | `core.resource-browser`, then the record pages (`VIEW_SETUP`) |
 | `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
+| `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
 
 ## The manifest (`GET /{slug}/api/ui/manifest`)
 
@@ -94,7 +95,7 @@ refused (G1); a route a redirect names, or a category a route names, cannot be d
 `409 IN_USE`); a redirect cycle is refused (G5).
 | `permissions_are_known` | Every permission is a system permission of the package (`profile-system-permissions`). |
 | `setup_routes_carry_a_permission` | Every `area: setup` row has a non-empty `permissions`. |
-| `setup_routes_are_hub_entries_or_listed` | Every enabled `setup` route without a path parameter has a `setupCategory`, except `NOT_HUB_ENTRIES`: `core.setup` (the hub), `core.collections.new` and `core.users.new` (opened from their lists). |
+| `setup_routes_are_hub_entries_or_listed` | Every enabled `setup` route without a path parameter has a `setupCategory`, except `NOT_HUB_ENTRIES`: `core.setup` (the hub), `core.collections.new`, `core.users.new` and `core.profiles.new` (opened from their lists). |
 
 A component's key is checked against the shell too (spec p2/09a C6):
 `ui_routes::tests::component_refs_are_known_keys` requires every seeded `component` target, and
