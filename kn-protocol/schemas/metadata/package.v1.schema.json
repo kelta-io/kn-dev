@@ -1945,7 +1945,7 @@
           "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "core.api-tokens"
+            "ref": "shell.api-tokens"
           },
           "title": "API tokens"
         },

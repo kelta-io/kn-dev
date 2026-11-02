@@ -284,7 +284,7 @@
       "chrome": "app",
       "target": {
         "kind": "component",
-        "ref": "core.api-tokens"
+        "ref": "shell.api-tokens"
       },
       "title": "API tokens",
       "icon": "key",
