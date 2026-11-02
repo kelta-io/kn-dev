@@ -20,7 +20,8 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 5. **Update docs in the same PR**: the repo's `CLAUDE.md` / `.claude/docs/`, the spec's status
    line, the inventory rows the slice turns green.
 6. **Verify** with the repo's `/verify` until fully green.
-7. **Commit + PR** (conventional commits). Security repos: never auto-merge (rule 10).
+7. **Commit + PR** (conventional commits). Security repos: never auto-merge, except during
+   Phase 2 (rule 10).
 
 ## Spec workflow
 
@@ -99,9 +100,15 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     change needed to build on the new pin is not pin-only: it goes in its own reviewed PR.
     **The Phase 1 exception has ended.** It let security PRs merge by squash auto-merge without
     human review until slice p1/12's gate passed. The gate passed on 2026-11-02 (kn-dev
-    `gate.yml` run 41391314036; `reports/p1-parity.md`), so the exception lapsed: security PRs
-    need Craig's review again, and `allow_auto_merge` is off on kn-identity and kn-edge.
-    `kelta-io/pingora` has no required check: its PRs are merged by hand.
+    `gate.yml` run 41391314036; `reports/p1-parity.md`), so the exception lapsed.
+    **Exception (Craig, 2026-11-02): Phase 2.** Until Phase 2's gate run passes
+    (`specs/p2/README.md`), security PRs need no human review: they merge with squash
+    auto-merge once every required check is green, like any other `kn-*` PR. The PR body still
+    says which security paths it touches, CODEOWNERS stays, and security slice specs still get
+    the reviewer bot. kn-identity and kn-edge have `allow_auto_merge` on for this phase;
+    `kelta-io/pingora` has no required check, so its PRs are merged by hand once their checks
+    pass. When the Phase 2 gate passes, turn `allow_auto_merge` off on kn-identity and kn-edge,
+    and the rule above applies again.
 
 ## Pitfalls carried over from the reference
 
