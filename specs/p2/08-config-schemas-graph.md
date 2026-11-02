@@ -78,8 +78,8 @@ from other attributes).
 **Not declared in Phase 1, on purpose** (each is declared by the slice that adds its target):
 `profile-system-permissions.permissionName` and `ui-routes.permissions[]` → the `permissions`
 catalog (slice 04); the `component` branch of `ui-routes.target` → the `components` catalog
-(slice 09; route params, 29); `collections.ownerField` (a field of the same collection; slice 25
-owner scope decides whether it becomes a reference with a `within` rule).
+(slice 09; route params, 29); `collections.ownerField` (a field of the same collection by name: slice 25 declares it
+with `within: "self"` when owner scope lands).
 
 ### The item form
 
@@ -166,6 +166,18 @@ A field type outside this table (slice 05's catalog entries) maps through its **
 (`field-types.storageType`) and adds its catalog `validation` (05 owns that mapping; the
 generator reads it from the catalog, not from a `match` on names).
 
+**Validator agreement.** The generic validator (p1/03 stage 7) and the schema come from one
+definition, and a JSON field with a `schema` or `schemaFrom` is validated against that schema
+by kn-core's settings JSON Schema checker (spec p1/04's subset; p2/05 D16). For a body whose
+attributes the schema knows, every schema violation at a property (type, length, pattern,
+`enum`, range, a missing required property on create) is refused `400` with an error at
+`/data/attributes/<property>`; a `readOnly` property is refused (p1/03 R6) and an
+`x-kn-derived` one unless it equals the computed value (p1/07 C17). Cross-item rules
+(references G1, uniqueness, hooks) refuse more than a schema can. One deliberate gap: an
+attribute the type does not have is ignored by the API (p1/03 R17, kept for clients) while the
+schema refuses it; slice 31 validates tree files against the schemas before applying, so no file
+property is ever dropped silently.
+
 ### The `x-kn-` vocabulary
 
 Every keyword is an annotation (it never changes what validates), may appear at any depth of a
@@ -182,7 +194,7 @@ kn-protocol's `schemas/config/README.md` with the meta-schema
 | `x-kn-personal` | root | field name | an item with a non-null value in this field belongs to one user: never in the tree | 20, 31 |
 | `x-kn-order` | property | integer ≥ 0 | the definition's field order | 19, 20 |
 | `x-kn-field-type` | property | field-type key | the catalog entry (renderer, formatter) | 19, 10 |
-| `x-kn-ref` | any string property, or array items | `{"type", "by": "id"\|"key", "scope": "tenant"\|"platform", "onDelete": "restrict"\|"cascade"}`, all four always written (`scope: "platform"` only with `by: "key"` and `onDelete: "restrict"`) | the value is the natural key of an item of `type` (stored as its UUID when `by` is `id`) | guards, graph, 19, 20, 31 |
+| `x-kn-ref` | any string property, or array items | `{"type", "by": "id"\|"key", "scope": "tenant"\|"platform", "onDelete": "restrict"\|"cascade"}`, all four always written (`scope: "platform"` only with `by: "key"` and `onDelete: "restrict"`), plus `"within": "self"` when present | the value is the natural key of an item of `type` (stored as its UUID when `by` is `id`). With `within: "self"` (only `by: "key"`, `scope: "tenant"`) the value is the **last part** of the target's key and the referencing item is the rest: the target type's natural key has two parts, the first a reference to the referencing type, so the target's key is `<this item's key><separator><value>` (a collection naming its own field: `uniqueConstraints[].fields[]`) | guards, graph, 19, 20, 31 |
 | `x-kn-schema-from` | property | `{"ref": "<sibling reference property>", "pointer": "<JSON pointer>"}` | the value validates against the schema found at `pointer` in the item (or platform row) the sibling reference names; that schema's annotations apply to the value too | guards, 19, 20 |
 | `x-kn-immutable` | property | `true` | a change after create is refused (p1/03 R7) | 19, 31 |
 | `x-kn-unique` | property | `true` | unique within the type | 19 |
@@ -220,6 +232,7 @@ refuses an unknown key, as today):
 | Key | On | Value | Becomes |
 |---|---|---|---|
 | `reference` on `STRING` | field | `{"collection": <type>}` or `{"resource": <platform resource>}`, plus `onDelete` | `x-kn-ref` `by: "key"` (`scope: "platform"` for `resource`) |
+| `reference.within` | `STRING` field, or `x-kn-ref` in a field's `schema` | `"self"` | `x-kn-ref.within` (P11: the target's natural key has two parts, the first a reference to this collection) |
 | `reference.onDelete` | `LOOKUP`, `MASTER_DETAIL`, `STRING` field | `restrict` or `cascade` (default: `cascade` for `MASTER_DETAIL`, else `restrict`) | `x-kn-ref.onDelete` |
 | `schema` | `JSON` field | a kn-protocol schema `$id` | property `$ref` (kn-core embeds the kn-protocol schemas it names; a test checks they are current) |
 | `schemaFrom` | `JSON` field | `{"field", "pointer"}` (`field` a reference field of the same collection) | `x-kn-schema-from` |
@@ -319,13 +332,15 @@ walker.
   `meta.dependants` = the first 50 `{type, key, path}` sorted by (type, key, path) (`path`: the
   JSON pointer of the reference in the dependant), `meta.dependantCount` = all of them.
   `?force=true` does not override it. It replaces p1/07 C13's own guard and its code
-  `COLLECTION_REFERENCED` (C5), and is p2/05's field-type delete (step 6: `fields.type` →
-  `field-types`, restrict) in general form: whichever of 05 and 08 is built second answers that
-  case with G2's detail and `meta.dependants` instead of `meta.fields`. p2/05's other `IN_USE`
-  case (a field that a collection's `uniqueConstraints` names) stays its own guard, same code:
-  that reference is a field name within the collection, which the vocabulary does not declare
-  (→ Handoffs, 25). A `platform`-provenance dependant counts like any other. Records keep
-  p1/08's `REFERENCED_RECORD`.
+  `COLLECTION_REFERENCED` (C5). **The graph is the one source of "in use" for every config
+  type, field types included:** no type keeps a delete guard of its own for a reference. Both of
+  p2/05's `IN_USE` cases are G2: a tenant field type that fields have (05 step 6: `fields.type` →
+  `field-types` by key, restrict) and a field a collection's `uniqueConstraints` names (05 →
+  Unique constraints contract: the `uniqueConstraints` schema declares `fields[]` as `x-kn-ref`
+  to `fields` by key, `within: "self"`, restrict). Whichever of 05 and 08 is built second makes
+  both answer G2's detail and `meta.dependants` / `meta.dependantCount` (instead of 05's
+  type-specific details and `meta.fields`) and removes 05's own checks. A `platform`-provenance
+  dependant counts like any other. Records keep p1/08's `REFERENCED_RECORD`.
 - **G3. Cascade.** A delete that G2 allows deletes the cascade set's other items through the
   delete pipeline (history and events for each), dependants first; p1/07's nested field deletes
   (as built point 5: no column drops, no C11 confirmation) are this rule's `collections` case and
@@ -350,7 +365,10 @@ Every route is core's, through the edge's route table (rule 7: added to core's `
 the route-table snapshot changes). Reads need `VIEW_SETUP` (as spec p1/04's settings reads);
 `403` `FORBIDDEN` otherwise. Errors use the JSON:API envelope. An unknown type answers `404`
 `NOT_FOUND`, detail `Config type '<type>' not found`; a bad query parameter `400` `INVALID_QUERY`
-with `source.parameter`.
+with `source.parameter`. The items, graph and impact answers hold the rows the caller reads
+through the record API (`GET /api/<type>`), under the same read filters (p1/04: values of
+`platform`-exposure settings only for a platform admin), so a type's item count is its record
+count; the guards (G1–G5) see every row.
 
 | Route | Answer |
 |---|---|
@@ -453,7 +471,7 @@ p2/01's rule: built when `KN_PHASE` > 2, or `KN_PHASE` = 2 and `KN_SLICES` is un
 | `tests/config-types.spec.ts` | the types list (shape, sorted, `403` without `VIEW_SETUP`); every system collection with `kind: "config"` and `tenancy: "tenant"` (its `/api/collections/{name}/schema`) is a type and no other collection is; the eight Phase 1 types are present (P1); every writable type has a builder |
 | `tests/schemas.spec.ts` | each type's schema: served as `application/schema+json`, canonical pretty bytes, valid against the meta-schema, compiles with ajv 2020 (x-kn vocabulary registered), `$id` matches `schemaId`, `schemaHash` is its SHA-256, root annotations agree with the types list; `404` for an unknown type |
 | `tests/items.spec.ts` | every item of every type: `content` validates against the schema; has no `id`, audit field, `readOnly` or `x-kn-derived` property, no null attribute; its `key` is R30 over `content`; keys unique and sorted; item count equals the type's record count; provenance values; `inTree` rule; seeded `core` rows are `modified: false`; a user collection's rows are `tenant` and its audit field rows `platform`; system definition rows are `platform`; filters |
-| `tests/validator.spec.ts` | for each writable type, for each property constraint in its schema (type, `maxLength`, `pattern`, `enum`, `minimum`/`maximum`, required, `additionalProperties`), a body that breaks only that constraint is refused `400` at that property's pointer; the builder's valid body is accepted; a body sending a `readOnly` property is refused; a `derived` property with another value is refused |
+| `tests/validator.spec.ts` | for each writable type, for each constraint of each plain property in its schema (type, `minLength`, `maxLength`, `pattern`, `enum`, `minimum`, `maximum`, required), a body that breaks only that constraint is refused `400` at that property's pointer; the builder's valid body is accepted; a `readOnly` property is refused; an unknown attribute is ignored (R17). References, `$ref` and `x-kn-schema-from` values are left to G1 and kn-core's unit test |
 | `tests/graph.spec.ts` | graph shape; every reference in every item's content (found by walking its schema, in the test) is an edge and every edge is such a reference; `order` puts each dependency before its dependants, ties by (type, key); `deferred` holds the `displayFieldId` edge of a collection whose display field is its own field; impact both directions, depth, `found: false`, bad parameters |
 | `tests/guards.spec.ts` | delete of a collection referenced by another collection's lookup: `409` `IN_USE`, `meta.dependants` names the field and path `/referenceCollectionId`, `force=true` does not help, nothing deleted; delete of a field that is its collection's display field: same, dependant `collections`, path `/displayFieldId`; delete of a collection cascades to its fields (graph); a setting value with an undefined key keeps `enum`; a field with an unknown type keeps `VALIDATION_FAILED` |
 
@@ -466,10 +484,15 @@ The validator cases send bodies through the record API (`/api/<type>`); `collect
   `ui-routes.permissions[]` as references to `permissions`; profile delete cascades to its grants
   by G3 (no code); the profile editor reads the generated schema. Its hand-written record schemas
   (`kn-protocol/schemas/authz/*.v1`) are record API shapes, like `ui-route.v1` (→ Publishing):
-  its types also get generated schemas under `schemas/config/types/`.
+  its types also get generated schemas under `schemas/config/types/`. The types it makes
+  writable (`profiles`, `profile-system-permissions`, `profile-object-permissions`,
+  `profile-field-permissions`) get builders in `metadata-contract/support/builders.ts`, whichever of 04 and 08 is
+  built second (→ Adding a config type, step 4).
 - **Slice 05 (field types):** each catalog entry's JSON Schema mapping by storage type and
   validation (→ Schema generation); a tenant-defined field type is a config type item; its
-  delete guard (05 step 6) is G2 (`IN_USE`, D8), whichever is built second.
+  delete guards (05 step 6 and the `uniqueConstraints` field delete) are G2 (`IN_USE`, D8),
+  whichever is built second; the `uniqueConstraints` JSON schema (kn-protocol) carries the
+  `within: "self"` reference.
 - **Slice 09 (catalog):** declares the `component` branch of `ui-routes.target` → `components`.
 - **Slice 10 (`@kn/sdk`):** generates types from `schemas/config/types/`, and record types from
   the same generator; removes the three hand-written record schemas.
@@ -488,9 +511,9 @@ The validator cases send bodies through the record API (`/api/<type>`); `collect
 - **Slice 36 (bundles):** `bundle:<name>` package keys in `package_resource`; the item form is
   the bundle's content format.
 - **Slice 37 (git workflow):** "managed by git" governs writes to the listed config types.
-- **Slice 25 (owner scope):** decides whether `collections.ownerField` becomes a reference; a
-  reference to a field *of the same collection* by name (also p2/05's `uniqueConstraints`) would
-  need a `within` member on `x-kn-ref`, added then with its first user.
+- **Slice 25 (owner scope):** declares `collections.ownerField` as an `x-kn-ref` to `fields`,
+  `by: "key"`, `within: "self"` (a field of the same collection, by name), so the owner field
+  cannot be deleted while it is one.
 - **Phase 3 (vault):** the `credentials` config type; secret references are `x-kn-ref` to it.
 
 ## 2. Behavior to keep
@@ -575,15 +598,16 @@ file format. Until 20 lands nothing changes: the loader keeps reading Phase 1's 
 | Vocabulary | kn-protocol `validate.mjs` steps 8–9 (meta-schema examples; vocabulary registered); `schemas.spec.ts › root annotations agree with the types list` | kn-protocol CI; `metadata-contract/` |
 | Definition keys, P10–P15 | `core_metadata::checks::tests::config_type_server_only_is_refused`, `::unknown_reference_target_is_refused`, `::schema_from_needs_a_reference_field`, `::personal_field_is_a_user_lookup`, `::published_meta_schema_accepts_every_type`, `::all_required_type_cycle_is_refused` | kn-core unit |
 | Tree membership | `items.spec.ts › provenance of seeded, tenant and platform rows`, `› inTree follows provenance and modified`, `› filters by key, provenance and inTree`; `core_metadata::provenance::tests::modified_when_hash_differs_or_is_null`, `::personal_items_are_never_in_tree` | `metadata-contract/`; kn-core |
-| `x-kn-env` | `core_metadata::schema::tests::env_annotation_reaches_setting_values_through_schema_from`; `items.spec.ts › a value at an x-kn-env location is reported` (when the stack has `edge.cors.allowed-origin-patterns` set; skips otherwise) | kn-core unit; `metadata-contract/` |
+| `x-kn-env` | `core_metadata::schema::tests::env_annotation_reaches_setting_values_through_schema_from` (the overlay itself is slice 20's, tested there) | kn-core unit |
 | Walker | `core_metadata::schema::tests::walker_follows_only_matching_branches` (`ui-routes.target` `component` vs `redirect`), `::walker_resolves_schema_from` | kn-core unit |
 | G1, C8 | `guards.spec.ts › an undefined setting key keeps the enum error`, `› an unknown field type keeps VALIDATION_FAILED`; `core_metadata::guards::tests::missing_by_key_target_is_refused_at_its_pointer`, `::already_reported_pointer_is_skipped` | `metadata-contract/`; kn-core |
 | G2, C5 | `guards.spec.ts › a referenced collection cannot be deleted`, `› force does not override`, `› a display field cannot be deleted`; `kn/api/tests/collections.spec.ts › C13` (expects `IN_USE` with p2/08 built) | `metadata-contract/`; kn-acceptance `kn/api/` |
 | G3, C14 | `guards.spec.ts › a collection delete takes its fields out of the graph`; `core_metadata::guards::tests::cascade_deletes_write_history_per_item` | `metadata-contract/`; kn-core integration |
+| `within` | `core_metadata::graph::tests::within_self_target_key_is_the_referencing_key_plus_the_value` (a fixture collection with a `within: "self"` reference); `core_metadata::checks::tests::within_self_needs_a_two_part_key_led_by_this_type`; kn-protocol meta-schema example | kn-core unit; kn-protocol CI |
 | G4, C6 | `core_metadata::guards::tests::rename_of_a_by_key_target_is_refused` (a fixture package with a writable by-key target) | kn-core integration |
 | G5, C7 | `core_metadata::guards::tests::required_cycle_is_refused`, `::self_reference_is_a_cycle`, `::optional_cycle_is_deferred` | kn-core integration |
 | API | `config-types.spec.ts`, `schemas.spec.ts`, `items.spec.ts`, `graph.spec.ts` (shapes, paging, `403`, `404`, `400`); core route-table snapshot | `metadata-contract/`; kn-core |
-| Validator agrees | `validator.spec.ts › each schema constraint is refused at its pointer` (generated from the schema, per writable type), `› the builder's body is accepted`, `› a readOnly property is refused`, `› a derived property must equal the computed value`; `core_metadata::schema::tests::validator_agrees_with_schema` (property test over generated bodies, every Phase 1 type) | `metadata-contract/`; kn-core unit |
+| Validator agrees | `validator.spec.ts › each schema constraint is refused at its pointer` (generated from the schema, per writable type), `› the builder's body is accepted`, `› a readOnly property is refused`, `› an unknown attribute is ignored`; `kn/api/tests/fields.spec.ts` (p1/07 C17: a derived value that differs is refused); `core_metadata::schema::tests::validator_agrees_with_schema` (property test over generated bodies, every Phase 1 type) | `metadata-contract/`; kn-core unit |
 | C2, C4 | `graph.spec.ts › nodes are type and key`, route and member names in every graph case | `metadata-contract/` |
 | C9, C10, C11 | `schemas.spec.ts`, `items.spec.ts` | `metadata-contract/` |
 | C12 | `config-types.spec.ts › the collection schema endpoint reports kind and tenancy` | `metadata-contract/` |
@@ -598,18 +622,20 @@ envelope; the new routes and codes are admin and Kelta Next only).
 
 kn-protocol:
 
-- **This spec's PR** (contracts first): `schemas/config/README.md` (the conventions above:
-  item form, vocabulary, canonical layouts, versioning, definition of done);
+- **This spec's PRs** (contracts first; kelta-io/kn-protocol#24 and #25, merged):
+  `schemas/config/README.md` (the conventions above: item form, vocabulary, canonical layouts,
+  versioning, definition of done);
   `schemas/config/config-type-schema.v1.schema.json` (the meta-schema, with example schemas for
   `profile-system-permissions` and `setting-values`); `schemas/config/config-graph.v1.schema.json`
   (node, edge, graph and impact answers, provenance values); `schemas/config/canonical-vectors.json`;
   `scripts/validate.mjs` steps 8–9 (the `x-kn-` vocabulary registered with ajv; every
   `schemas/config/types/*.schema.json` valid against the meta-schema; the vectors' layout and
-  order rules); README contents rows.
+  order rules); `within: "self"` on `x-kn-ref` (#25); README contents rows.
 - **The build's PR:** `schemas/config/types/<type>.v1.schema.json` for the eight Phase 1 types
   (generated); `openapi/core/config.yaml` (the five routes); `package.v1.schema.json` (the
   definition keys); `metadata/collection-schema.v1.schema.json` (`kind`, `tenancy`);
-  `ui/ui-route-target.v1.schema.json` (`x-kn-ref` in the `redirect` branch); kn-edge's
+  `ui/ui-route-target.v1.schema.json` (`x-kn-ref` in the `redirect` branch); the schema of
+  p2/05's `uniqueConstraints` (`fields[]` as `x-kn-ref` `within: "self"`) when 05 is built; kn-edge's
   `edge.cors.allowed-origin-patterns` definition schema (`x-kn-env`; the package copy in
   `packages/system-modules/kn-edge/`); `errors.yaml`: `IN_USE` description and detail (any config
   item; `meta.dependants`, `meta.dependantCount`), `COLLECTION_REFERENCED` moved to `notServed`
