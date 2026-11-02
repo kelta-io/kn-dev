@@ -637,6 +637,7 @@
         "pat",
         "platform",
         "query",
+        "quota",
         "scripts",
         "security",
         "service",
@@ -2364,6 +2365,7 @@
       ]
     },
     {
+      "apply": "seed",
       "records": [
         {
           "code": "FREE",
