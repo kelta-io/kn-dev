@@ -1,6 +1,6 @@
 # P2.10 — `@kn/sdk`
 
-> **Delivery update (2026-11-02):** Partially implemented. kn-protocol#43 and kn-core#58 supply contracts and collection schemas/definitions. The generator/core record foundation (kn-sdk-web#15) and typed query builder (#16) are merged after green CI. Document helpers (#17) are merged. HTTP/PAT refinements (#18) are merged after green CI. Schema sources and the checked Node CLI (#19) are merged after green CI. Typed record helpers (#20) are merged after green CI. React entry-point split, consumer integration, retirement of the old protocol record aliases and acceptance remain. No new tags/releases until Phase 2 completion.
+> **Delivery update (2026-11-02):** Partially implemented. kn-protocol#43 and kn-core#58 supply contracts and collection schemas/definitions. The generator/core record foundation (kn-sdk-web#15) and typed query builder (#16) are merged after green CI. Document helpers (#17) are merged. HTTP/PAT refinements (#18) are merged after green CI. Schema sources and the checked Node CLI (#19) are merged after green CI. Typed record helpers (#20) are merged after green CI. Typed React bindings/entry-point split, blocks/shell shared-facade migration, retirement of the old protocol record aliases and Node/browser acceptance remain. No new tags/releases until Phase 2 completion.
 >
 > **Status:** Partially implemented (security: kn-sdk-web `packages/sdk/src/http/**`; the generator writes
 > code into a developer's build, → G9)
