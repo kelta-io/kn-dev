@@ -1589,6 +1589,9 @@
   notes: |
     `klt_` + 40 chars, SHA-256 hashed, ≤10 live per user; PATs must survive the Phase 7 migration.
     planned: slice p2/01
+    Spec p2/01: a tenant table `personal_access_token` (bytea hash, `revoked_at`/`revoked_by`, names unique among live tokens), not a collection and not in the config tree (per-user credentials); `/api/me/tokens` and `/api/admin/users/{userId}/tokens` as JSON:API (not contract); the cap, the lifetime and a self-service switch are `pat.*` settings; a PAT never mints credentials (route policy `pat-no-credential-issuance`); deactivation revokes in the users write; the page moves to `/{slug}/account/tokens`.
+    Kelta Next tests (kn-acceptance#45): kn/api pats.spec.ts, kn/ui end-user/api-tokens.spec.ts and admin/user-api-tokens.spec.ts.
+    cut: `scopes` and `requestCount` (stored, never enforced or shown), the CLI's login-mints-a-PAT flow, the MCP PatSessionStore and the Claude Code MCP panel (spec p2/01 §4).
 
 - id: core.identity-data.me
   name: "Current-user identity and effective permissions"
@@ -3496,8 +3499,8 @@
   notes: |
     planned: slice p2/01
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
-    planned: api/ @contract — a PAT authenticates; a revoked PAT answers 401
-    Spec p1/10 specifies the PAT path; it is built in Phase 2 (spec 10 Q1). kn-acceptance `api/tests/edge/pat.spec.ts` (@contract) skips on Kelta Next below `KN_PHASE` 2.
+    planned: api/ @contract — a PAT authenticates as its owner; unknown, revoked, other-tenant and deactivated users' PATs answer 401 (kn-acceptance#45, green on today's Kelta)
+    Spec p1/10 specifies the PAT path; spec p2/01 amends it: the edge looks a token up in the URL's tenant (`GET /internal/pats/{tenantId}/{sha256}`, so another tenant's token is "Invalid or expired token"), revocation markers come through core's outbox, last-used stamps are batched, and the public validate route is gone (internal only). kn-acceptance `api/tests/edge/pat.spec.ts` (@contract) skips on Kelta Next until p2/01 is built (`KN_SLICES`); Kelta Next cases in kn/edge pat.spec.ts.
 
 - id: edge.routing
   name: "Request routing to services"
