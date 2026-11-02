@@ -29,6 +29,7 @@
 //  10. collection type schemas (spec p2/10): every config type schema of step 9 is also a
 //      collection type schema, and the collection meta-schema's examples compile alone.
 
+import { catalogProblems } from './component-catalog.mjs'
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -479,6 +480,19 @@ for (const [i, schema] of (byFile.get(join(root, 'schemas/metadata/collection-ty
     alone.compile(schema)
   } catch (e) {
     fail(`schemas/metadata/collection-type-schema.v1.schema.json examples[${i}]`, `does not compile: ${e.message}`)
+  }
+}
+
+// P2.09: the exact generated shell catalog, validated as descriptors and canonical data.
+{
+  const file = join(packagesDir, 'kn-shell/components.json')
+  if (!existsSync(file)) fail(rel(file), 'missing component catalog')
+  else {
+    const doc = readData(file)
+    const validate = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json')
+    for (const problem of catalogProblems(doc, validate)) fail(rel(file), problem)
+    if (readFileSync(file, 'utf8') !== canonicalPretty(JSON.stringify(sortedValue(doc)))) fail(rel(file), 'not in canonical pretty form')
+    counts.packageFiles++
   }
 }
 
