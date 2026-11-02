@@ -50,7 +50,7 @@ build on its crate. Every later slice's routes are conformant by the definition 
 
 **Scope of "API route".** `/api/**` and `/{slug}/api/**` on every service, and kn-identity's
 `POST {issuer}/{slug}/claim-links` and `POST {issuer}/{slug}/auth/password/change`, which are
-JSON:API documents today on the issuer base (design call D1). Not in scope: `/internal/**` (never
+JSON:API documents today on the issuer base (design call D1; rule 2 names them, Q2 decided). Not in scope: `/internal/**` (never
 reaches a client; plain JSON, kn-protocol `openapi/internal/`), the OIDC and OAuth routes,
 `/auth/direct-login` (test only, OAuth-style), `/claim` (an HTML form), `/actuator/**`, `/ws/**`,
 `/robots.txt`, `/ui/**`.
@@ -209,7 +209,8 @@ Every API route, every answer:
 - **D1. kn-identity's two JSON:API routes are in scope.** `claim-links` and
   `auth/password/change` already send JSON:API documents on the issuer base; they follow the rule
   in full rather than half. They stay on the issuer base (CORS and the issuer's cookie scope
-  need them there); the rule's scope sentence covers them by name (§1). The OAuth-style
+  need them there); rule 2's scope sentence names them (Q2, decided by Craig 2026-11-02; the
+  agent guide's wording is updated with the kn-acceptance move, spec ops/acceptance-in-kn-dev). The OAuth-style
   `auth/direct-login` is test only and keeps the OAuth error shape.
 - **D2. One request media type.** `application/json` and other `+json` types are `415` on
   writes. Accepting them is not forbidden by the spec, but it kept a second body form alive (the
@@ -299,7 +300,7 @@ is a resource reached by a fixed URL; its `id` is stable for what it describes.
   `include=permissions` returns both in one answer (the shell's boot: one call, spec p1/11 boot
   step 6). `GET /api/me/permissions` answers the `principal-permissions` resource: `id` = user id,
   attributes `systemPermissions`, `objectPermissions`, `fieldPermissions` (the maps of spec
-  p1/06 R23 and p2/04, unchanged in content). `/api/me/identity` goes (Q1). The rules of spec
+  p1/06 R23 and p2/04, unchanged in content). `/api/me/identity` goes: it answers `404` (Q1, decided). The rules of spec
   p1/06 R22–R28 hold for the content; `403` without `API_ACCESS` and no `401` loop in boot stay.
 - **`collection-definitions`** (A16, A17, S7). One resource type for the wizard's write and the
   schema read: `id` = the collection's `name`. `POST /api/collection-definitions` (was
@@ -478,7 +479,7 @@ client; the callers in kn-sdk-web, kn-shell and kn-acceptance change in this sli
 | C9 | `PUT` on records and tenants `405` | yes | R11 |
 | C10 | `_diff`'s `from`/`to` become `fromVersion`/`toVersion` | yes | R4 |
 | C11 | `_revert` answers `201` `metadata-reverts` with the record included | yes | R10 |
-| C12 | `/api/me` and `/api/me/permissions` as resources; `/api/me/identity` gone (Q1) | yes | R5, R6 |
+| C12 | `/api/me` and `/api/me/permissions` as resources; `/api/me/identity` gone (Q1, decided) | yes | R5, R6 |
 | C13 | `collection-definitions` replaces `_define` and `/schema` | yes | R10, R5 |
 | C14 | Settings writes through `/api/admin/setting-values` | yes | R10–R12 |
 | C15 | Query errors carry `source.parameter` only (p1/08 C14's pointer gone); the field is `meta.field` | yes | R13 |
@@ -497,15 +498,18 @@ client; the callers in kn-sdk-web, kn-shell and kn-acceptance change in this sli
 
 ## 5. Open questions
 
-Product calls for Craig, each with a recommendation. The design calls are made above.
+Product calls for Craig. Both are decided (Craig, 2026-11-02); the design calls are made above.
 
 - **Q1. `/api/me` paths.** `GET /api/me` (the caller as a `principals` resource, `include=permissions`)
   and `GET /api/me/permissions` (its permissions resource); `/api/me/identity` goes.
   *Recommendation:* yes. With compatibility dropped nothing needs the old path, and one resource
   with its related permissions is the JSON:API shape of "who am I and what may I do".
+  **Decided (Craig, 2026-11-02): yes, as recommended.**
 - **Q2. Rule 2's scope sentence names kn-identity's two JSON:API routes** (D1), which are on the
   issuer base, not under `/api`. *Recommendation:* yes: they are JSON APIs no other standard
   defines, and leaving them half-conformant would need a second rule.
+  **Decided (Craig, 2026-11-02): yes, as recommended.** The agent guide's rule 2 wording comes
+  with the kn-acceptance move (spec ops/acceptance-in-kn-dev).
 
 ## 6. Test map
 
@@ -530,8 +534,9 @@ Product calls for Craig, each with a recommendation. The design calls are made a
 | R7, C6 | `records.spec.ts › a reference field is a relationship only` (changed case) |
 | R12 | `records.spec.ts`'s delete cases (kept) |
 | C11 | `records.spec.ts › _revert answers a metadata-reverts resource with the record` (replaces `› _revert answers the new ETag`) |
-| C12 | `me.spec.ts › /api/me is the caller and includes its permissions` |
+| C12 | `me.spec.ts › /api/me is the caller and includes its permissions`, `› /api/me/permissions is the principal-permissions resource`, `› /api/me/identity is gone` |
 | C13 | `collection-wizard.spec.ts`, `collection-schema.spec.ts` (paths and shapes) |
+| C12 (callers) | Every case that reads the caller through `GET /api/me/identity` moves to `GET /api/me` (`data.id`, `data.attributes.email`) in the build PR, not before: until then they test the built Phase 1 route. Today: kn/api `me.spec.ts` (the `403` loop), `caller-identity.spec.ts`, `tenants.spec.ts`, `support/records.ts`; kn/identity `support/identity.ts › identityOf`, `oidc.spec.ts`; kn/edge `pat.spec.ts`, `headers.spec.ts`, `route-check.spec.ts`; kn/gate `fixtures.sh` and its stub test; `conformance/operations.json` (regenerated from kn-protocol) |
 | C14 | kn/platform `settings` cases (paths and shapes) |
 | C15 | `list-query.spec.ts › a query error names its parameter` |
 | C16 | kn/identity `password-change` cases (`201`) |
