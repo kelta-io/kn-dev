@@ -21,8 +21,10 @@ changes with the tests, and the gate runs the suites of the same kn-dev commit (
 | `lib/`, `test/` | the verdict's modules and the `node --test` tests, with fixture result files in `test/fixtures/` and stand-ins for the stack's scripts (`stub-platform/`, `stub-bin/`) |
 
 Nothing here needs a stack. `npm ci && npm test` runs the tests; `node verdict.mjs validate`
-checks `p1.yaml`. kn-dev's `acceptance` workflow runs both on every pull request that changes
-`acceptance/`, and `scripts/gate.sh preflight` runs them before a gate.
+checks `p1.yaml`; `node verdict.mjs counts` checks its case counts against the suites (→ The gate
+list). kn-dev's `acceptance` workflow runs all three on every pull request that changes
+`acceptance/`, under the required check `acceptance / Quality Gate`, and `scripts/gate.sh
+preflight` runs the first two before a gate.
 
 ## The gate list
 
@@ -47,8 +49,29 @@ test of a gate suite fixes the list in the same commit:
 - **`env`**: `KN_PHASE=1` for every suite; the schema refuses `KN_SLICES` anywhere (R8).
 - **Timeouts** in seconds, per step; a Playwright suite's own is on its entry.
 
-The header of `p1.yaml` records the gate case count per suite and topology, and the commit it was
-counted at.
+### The case counts
+
+`cases` is kept in the list, not taken from the run: it is what freezes a suite's case set
+against the commit. A run's `--list` alone cannot tell a suite that lost cases (a describe
+wrapped in a condition, a file that stopped matching, a grep that drifted) from one that never
+had them; the committed count can, at both of a pair's runs.
+
+So the count is checked twice. On every pull request, `node verdict.mjs counts` runs
+`npx playwright test --list --reporter=json` in each Playwright entry's folder with the gate's
+environment (the list's `env` and the entry's, `KN_SLICES` and `PLAYWRIGHT_JSON_OUTPUT_NAME`
+unset) and the entry's `--grep` or `--grep-invert`, and exits `1` unless every listed count
+equals `cases`. It prints a table (listed, the list's count, later-phase cases, gate cases per
+topology) and, for each entry that differs, `` counts: set `cases: <n>` on <id> in <list> ``. It needs
+each suite installed (`npm ci` in its folder); a suite whose files do not load is an input error
+(`2`). At run time, `resolve` compares the run's own `list.json` with `cases` again.
+
+```bash
+(cd acceptance/gate && npm ci) && for s in api edge identity platform ui; do (cd acceptance/$s && npm ci); done
+node acceptance/gate/verdict.mjs counts
+```
+
+Two PRs that add cases to one suite both change its `cases` line, so the second conflicts and
+recounts after its rebase. Probe counts (`PASS` lines) need a stack and are not checked here.
 
 ## Later-phase cases
 
@@ -79,7 +102,8 @@ test('map settings are client settings', forSlice('p2/05'), async ({ request }) 
   slice id, so a case cannot be gated one way and tagged another.
 - **Always defined.** Define the cases at every phase and let `forSlice` skip them; never wrap a
   describe in `if (KN_PHASE >= 2)`, which hides the cases from an earlier gate's count and tag.
-  Add the new cases to the suite's `cases:` count in the gate list; they need no exclusion.
+  Add the new cases to the suite's `cases:` count in the gate list (`verdict.mjs counts` prints
+  it); they need no exclusion.
 - **No other check.** Nothing else reads `KN_SLICES` for a slice of Phase 2 or later or compares
   such an id; a helper that needs the answer calls `sliceBuilt('p2/05')` from the same file. A case that also needs an optional
   fixture keeps that skip apart (a runtime `test.skip` with the variable's name).
@@ -135,6 +159,7 @@ merges every attempt's verdicts into `gate.json` and uploads `p1-gate-<run id>-<
 
 ```bash
 node acceptance/gate/verdict.mjs validate [--list <file>]
+node acceptance/gate/verdict.mjs counts [--list <file>]
 node acceptance/gate/verdict.mjs plan --topology <all-in-one|split> [--list <file>]
 node acceptance/gate/verdict.mjs resolve --run-dir <dir> [--list <file>]
 node acceptance/gate/verdict.mjs verdict --run-dir <dir> [--list <file>]
@@ -142,7 +167,7 @@ node acceptance/gate/verdict.mjs merge --out <gate.json> [--list <file>] <verdic
 ```
 
 `--list` defaults to `p1.yaml`; `--root` names the kn-dev checkout (default: this folder's
-`../..`); case ids are relative to it (`acceptance/<suite>/…`). Exit codes: `0` valid or passed; `1` the run or the gate did not pass; `2` an unusable
+`../..`); case ids are relative to it (`acceptance/<suite>/…`). Exit codes: `0` valid or passed; `1` the run or the gate did not pass, or a count differs; `2` an unusable
 input (a bad list, a missing or malformed file) or bad usage; `3` an internal error. Every output
 file is written before the exit.
 

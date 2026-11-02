@@ -60,9 +60,10 @@ acceptance/
 - **No top-level `kn/` prefix.** It only existed to tell Kelta Next suites from reference
   suites; there are no reference suites in kn-dev. (`kn/` in kn-dev is the all-in-one binary.)
 - **CI:** `.github/workflows/acceptance.yml` on every change under `acceptance/`: the gate
-  tooling's tests (`npm test`), `verdict.mjs validate`, and `tsc --noEmit` in every suite. It
-  needs no stack. Like `distribution` and `parity`, it is not a required check; kn-dev's one
-  required check stays `ci / Quality Gate`.
+  tooling's tests (`npm test`), `verdict.mjs validate`, `verdict.mjs counts` (the gate list's
+  `cases` against `playwright test --list`), and `tsc --noEmit` in every suite. It needs no
+  stack. Its skip-passes job `acceptance / Quality Gate` is a required check beside
+  `ci / Quality Gate` (D10, revised 2026-11-02).
 - New tests go to kn-dev from the cutover on. A kn-acceptance PR open at the cutover is ported
   into kn-dev and closed (§8).
 
@@ -103,7 +104,7 @@ other case.
 | D7 | Phase 1's parity inputs are frozen as history: the row mapping moves to `reports/p1-acceptance-tests.json` and `reports/p1-acceptance-meta.json`, beside `reports/p1-gate.json` | the mapping must match the commit the gate ran (`80171bb`); `inventory/sources/acceptance-tests.json` is regenerated from kn-dev's suites from now on |
 | D8 | Test ids: `kn-dev:acceptance/<suite>/<test>` for kn-dev's suites; today's `kn-acc:<suite>/<test>` ids of the Java suites stay, resolved from a frozen `inventory/sources/reference-tests.json` | the prefix names the repository, as `kn-acc:` did; the Java ids are pointers to today's behavior, like `e2e:` and `harness:` ids, and have no Kelta Next counterpart |
 | D9 | CLAUDE.md rule 2 and ROADMAP Guiding rule 1 are replaced, not deleted | the other rule numbers are cited across every `kn-*` repo |
-| D10 | `acceptance.yml` is not a required check | as `distribution` and `parity`; making it required needs a skip-passes gate job like `ci / Quality Gate`, which can follow |
+| D10 | `acceptance.yml` reports the required check `acceptance / Quality Gate`, a skip-passes job like `ci / Quality Gate` (revised 2026-11-02; first: not required) | three spec PRs added cases without the gate list's counts and merged green; `verdict.mjs counts` now fails such a PR, and only a required check stops it merging |
 | D11 | Phase 2 specs already written keep their designs; each place a shape was kept only because it was external contract is marked "compat dropped (Craig 2026-11-02): revisit before build" | the review pass redesigns; this change only records where |
 
 ## 6. Gate, distribution and parity
@@ -212,5 +213,5 @@ Kelta Next suites.
 | The preflight runs the tooling tests and validates the list | `scripts/gate_test.sh` | kn-dev `distribution` workflow |
 | `distribution.yaml` has no kn-acceptance pin; `check` reads the Playwright version from `acceptance/` | `scripts/test_distribution.py` | kn-dev `distribution` workflow |
 | Phase 1's report is unchanged but for its mapping's path | `parity.py --check --exit`, `inventory/gen/test_parity.py` | kn-dev `parity` workflow |
-| The gate tooling, the list and the suites' types | `npm test`, `verdict.mjs validate`, `tsc --noEmit` | kn-dev `acceptance` workflow |
+| The gate tooling, the list, its counts and the suites' types | `npm test`, `verdict.mjs validate`, `verdict.mjs counts`, `tsc --noEmit` | kn-dev `acceptance` workflow |
 | The moved and ported cases pass on both topologies | `scripts/gate.sh pair` (local images), the `gate.yml` run | kn-dev |
