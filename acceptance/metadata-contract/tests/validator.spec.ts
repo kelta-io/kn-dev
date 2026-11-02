@@ -63,7 +63,7 @@ async function post(request: APIRequestContext, type: string, attributes: Record
 /** Deletes what a create made (a refused create made nothing). */
 async function undo(request: APIRequestContext, type: string, result: ApiResult): Promise<void> {
   if (result.status !== 201) return;
-  await call(request, 'DELETE', `/api/${type}/${resourceOf(result).id}?force=true`);
+  await call(request, 'DELETE', `/api/${type}/${resourceOf(result).id}?confirmDestructive=true`);
 }
 
 test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {

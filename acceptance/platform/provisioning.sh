@@ -253,18 +253,37 @@ case_name="tenancy.admin-profile refuses a name that is not a core profile"
 if [[ "${ALLOW_MUTATION:-}" != 1 ]]; then
   skip "$case_name" "writes a platform setting if the stack wrongly accepts it; set ALLOW_MUTATION=1 on a throwaway stack"
 else
-  restore_setting() {
-    api DELETE /api/admin/settings/tenancy.admin-profile/platform >/dev/null || true
-  }
+  # The platform value is a `setting-values` resource (spec p2/40 → Settings): PATCH the stored
+  # one, or POST one; a write the stack wrongly accepts is undone (the old value back, or the new
+  # one removed).
+  values="$(api GET '/api/admin/setting-values?filter%5Bkey%5D=tenancy.admin-profile&filter%5Bscope%5D=platform')"
+  stored="$(jq -c '[.data[]? | select(.attributes.key == "tenancy.admin-profile" and .attributes.scope == "platform")][0] // empty' \
+    <<<"${values#*$'\n'}" 2>/dev/null || true)"
+  stored_id="$(jq -r '.id // empty' <<<"${stored:-null}" 2>/dev/null || true)"
   missing="acc-p106 missing profile $(rand_hex 4)"
-  put="$(api PUT /api/admin/settings/tenancy.admin-profile/platform \
-    "$(jq -cn --arg v "$missing" '{data: {type: "setting-values", attributes: {value: $v}}}')")"
+  if [[ -n "$stored_id" ]]; then
+    put="$(api PATCH "/api/admin/setting-values/$stored_id" \
+      "$(jq -cn --arg id "$stored_id" --arg v "$missing" '{data: {type: "setting-values", id: $id, attributes: {value: $v}}}')")"
+  else
+    put="$(api POST /api/admin/setting-values \
+      "$(jq -cn --arg v "$missing" '{data: {type: "setting-values", attributes: {key: "tenancy.admin-profile", scope: "platform", value: $v}}}')")"
+  fi
+  restore_setting() {
+    if [[ -n "$stored_id" ]]; then
+      api PATCH "/api/admin/setting-values/$stored_id" \
+        "$(jq -c --arg id "$stored_id" '{data: {type: "setting-values", id: $id, attributes: {value: .attributes.value}}}' <<<"$stored")" \
+        >/dev/null || true
+    else
+      created_id="$(jq -r '.data.id // empty' <<<"${put#*$'\n'}" 2>/dev/null || true)"
+      [[ -n "$created_id" ]] && { api DELETE "/api/admin/setting-values/$created_id" >/dev/null || true; }
+    fi
+  }
   put_status="${put%%$'\n'*}"
   if [[ "$put_status" == 400 ]]; then
     pass "$case_name"
   else
     restore_setting
-    fail "$case_name" "PUT answered $put_status (want 400): ${put#*$'\n'}"
+    fail "$case_name" "the write answered $put_status (want 400): ${put#*$'\n'}"
   fi
 fi
 

@@ -26,7 +26,7 @@ import {
   needPlatform,
   until,
   valueBody,
-  scopePath,
+  writeValue,
 } from '../support/settings';
 import {
   QUOTA_KEYS,
@@ -161,11 +161,11 @@ test.describe('P2.06 tier precedence', forSlice('p2/06'), () => {
 
   test('a tenant admin cannot write its own quota', async ({ request }) => {
     // spec R3, R9, C14: quotas are protected; the permission check comes before the body
-    const tenantAdmin = await call(request, admin, 'PUT', scopePath('quota.max-users', 'tenant'), valueBody(1000000));
+    const tenantAdmin = await writeValue(request, admin, 'quota.max-users', 'tenant', valueBody(1000000));
     expect(tenantAdmin.status, JSON.stringify(tenantAdmin.body)).toBe(403);
-    const invalid = await call(request, admin, 'PUT', scopePath('quota.max-users', 'tenant'), valueBody('lots'));
+    const invalid = await writeValue(request, admin, 'quota.max-users', 'tenant', valueBody('lots'));
     expect(invalid.status, 'the grant check runs before the schema').toBe(403);
-    const asMember = await call(request, member, 'PUT', scopePath('quota.max-users', 'tenant'), {});
+    const asMember = await writeValue(request, member, 'quota.max-users', 'tenant', {});
     expect(asMember.status).toBe(403);
     const tenantId = await tenantAId(request, admin);
     const nested = await call(request, admin, 'GET', `/api/admin/tenants/${tenantId}/settings/quota.max-users`);

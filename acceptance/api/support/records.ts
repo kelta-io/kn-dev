@@ -17,8 +17,9 @@
  * and `uniqueName` are ./collections.ts's. The HTTP client here also sends PUT, raw bodies with
  * any Content-Type, an Accept and extra headers, and keeps the body as received.
  *
- * Collections and fields are written with POST /api/collections and POST /api/fields with
- * `collectionId` (spec 07 Q13), a reference target as the `referenceCollectionId` relationship.
+ * Collections and fields are written with POST /api/collections and POST /api/fields with the
+ * `collectionId` relationship (spec 07 Q13), a reference target as the `referenceCollectionId`
+ * relationship and the field type as `fieldType` (spec p2/40 D6: references are relationships only).
  * Only Phase 1 field types are used.
  *
  * Environment (on top of ./tenancy.ts's API_BASE_URL, API_TOKEN, MEMBER_TOKEN,
@@ -104,10 +105,10 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface CallOptions {
   /** A JSON body, sent as `application/vnd.api+json` unless `contentType` says otherwise. */
   readonly body?: unknown;
-  /** A body sent as is (with `contentType`, default `application/json`). */
+  /** A body sent as is (with `contentType`, default `application/vnd.api+json`). */
   readonly raw?: string;
   readonly contentType?: string;
-  /** Default `application/vnd.api+json, application/json`. */
+  /** Default `application/vnd.api+json`. */
   readonly accept?: string;
   readonly headers?: Record<string, string>;
 }
@@ -128,16 +129,16 @@ export async function call(
   options: CallOptions = {},
 ): Promise<ApiResult> {
   const headers: Record<string, string> = {
-    Accept: options.accept ?? 'application/vnd.api+json, application/json',
+    Accept: options.accept ?? 'application/vnd.api+json',
     ...(options.headers ?? {}),
     ...authorization(client),
   };
   let data: string | Buffer | undefined;
   if (options.raw !== undefined) {
     // As bytes: Playwright re-encodes a string that is not valid JSON as a JSON string when the
-    // Content-Type is application/json, so a malformed body would arrive as `"{\"data\":"`.
+    // Content-Type is a JSON type, so a malformed body would arrive as `"{\"data\":"`.
     data = Buffer.from(options.raw, 'utf8');
-    headers['Content-Type'] = options.contentType ?? 'application/json';
+    headers['Content-Type'] = options.contentType ?? 'application/vnd.api+json';
   } else if (options.body !== undefined) {
     data = JSON.stringify(options.body);
     headers['Content-Type'] = options.contentType ?? 'application/vnd.api+json';
@@ -169,7 +170,7 @@ export async function callWithoutContentType(
   body: string,
 ): Promise<ApiResult> {
   const headers: Record<string, string> = {
-    Accept: 'application/vnd.api+json, application/json',
+    Accept: 'application/vnd.api+json',
     ...authorization(client),
   };
   const response = await fetch(`${client.base}${path}`, {
@@ -354,6 +355,23 @@ export function metaOf(result: ApiResult): Record<string, unknown> {
   return meta as Record<string, unknown>;
 }
 
+/**
+ * A list answer's paging metadata, `meta.page` (spec p2/40 D5: `number`, `size`, `total`,
+ * `totalPages`, and `requestedSize`/`clamped` when the size was clamped).
+ */
+export function pageOf(result: ApiResult): Record<string, unknown> {
+  const page = metaOf(result).page;
+  expect(isRecord(page), `meta.page in ${show(result)}`).toBe(true);
+  return page as Record<string, unknown>;
+}
+
+/** The id a to-one relationship of a resource links (`null` for `data: null`, undefined when absent). */
+export function relatedIdOf(resource: Resource, field: string): string | null | undefined {
+  const data = relationshipData(resource, field);
+  if (data === null) return null;
+  return isRecord(data) && typeof data.id === 'string' ? data.id : undefined;
+}
+
 /** A list answer's `links` object. */
 export function linksOf(result: ApiResult): Record<string, unknown> {
   const links = result.body.links;
@@ -373,7 +391,7 @@ export const MISSING_ID = '00000000-0000-4000-8000-000000000999';
 // Collections and fields
 // ---------------------------------------------------------------------------------------------
 
-/** A field to create: POST /api/fields attributes, plus JSON:API relationships if any. */
+/** A field to create: POST /api/fields attributes (`type` is sent as `fieldType`), plus JSON:API relationships if any. */
 export interface FieldInput {
   readonly name: string;
   readonly type: string;
@@ -396,10 +414,11 @@ export function targetOf(collectionId: string): Record<string, unknown> {
 /** A field value constraint that refuses exactly "INVALID" (the router goldens' fake rule). */
 export const NOT_INVALID = { pattern: '^(?!INVALID$).*$' };
 
-/** The schema endpoint's field names (empty when it is not served). */
+/** The collection definition's field names (empty when it is not served; spec p2/40 → `collection-definitions`). */
 async function schemaFieldNames(request: APIRequestContext, client: Client, collection: string): Promise<string[]> {
-  const schema = await call(request, client, 'GET', `/api/collections/${collection}/schema`);
-  const fields = schema.body.fields;
+  const schema = await call(request, client, 'GET', `/api/collection-definitions/${collection}`);
+  const data = schema.body.data;
+  const fields = isRecord(data) && isRecord(data.attributes) ? data.attributes.fields : undefined;
   return schema.status === 200 && Array.isArray(fields) ? fields.filter(isRecord).map((field) => String(field.name)) : [];
 }
 
@@ -428,14 +447,12 @@ export function postField(
   collectionId: string,
   field: FieldInput,
 ): Promise<ApiResult> {
-  const { relationships, ...attributes } = field;
+  const { relationships, type, ...attributes } = field;
   const data: Record<string, unknown> = {
     type: 'fields',
-    attributes: { collectionId, displayName: attributes.name, ...attributes },
+    attributes: { displayName: attributes.name, fieldType: type, ...attributes },
+    relationships: { collectionId: { data: { type: 'collections', id: collectionId } }, ...(relationships ?? {}) },
   };
-  if (relationships !== undefined) {
-    data.relationships = relationships;
-  }
   return call(request, client, 'POST', '/api/fields', { body: { data } });
 }
 
@@ -491,9 +508,9 @@ export async function setDisplayField(
   expect(reply.status, `display field of ${collection.name}: ${show(reply)}`).toBe(200);
 }
 
-/** Deletes a collection with `?force=true`; any status is accepted (cleanup). */
+/** Deletes a collection with `?confirmDestructive=true`; any status is accepted (cleanup). */
 export function deleteCollection(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
-  return call(request, client, 'DELETE', `/api/collections/${id}?force=true`);
+  return call(request, client, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -636,11 +653,9 @@ export function labelsOf(result: ApiResult, seed: Seed): string[] {
   return idsOf(result).map((id) => byId.get(id) ?? id);
 }
 
-/** The caller's user id (`GET /api/me/identity`, spec 06). */
+/** The caller's user id (`GET /api/me`'s `principals` resource, spec p2/40). */
 export async function ownUserId(request: APIRequestContext, client: Client): Promise<string> {
-  const reply = await call(request, client, 'GET', '/api/me/identity');
+  const reply = await call(request, client, 'GET', '/api/me');
   expect(reply.status, show(reply)).toBe(200);
-  const userId = reply.body.userId;
-  expect(typeof userId, show(reply)).toBe('string');
-  return String(userId);
+  return resourceOf(reply).id;
 }

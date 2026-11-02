@@ -161,6 +161,14 @@ export interface Resource {
   readonly id: string;
   readonly type: string;
   readonly attributes: Record<string, unknown>;
+  readonly relationships: Record<string, unknown>;
+}
+
+/** The id a to-one relationship links (`relationships.<name>.data.id`), or null. */
+export function relatedId(resource: Resource, name: string): string | null {
+  const relationship = resource.relationships[name];
+  const data = isRecord(relationship) ? relationship.data : undefined;
+  return isRecord(data) && typeof data.id === 'string' ? data.id : null;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -184,7 +192,7 @@ export async function call(
     throw new Error(`${client.label}: API_BASE_URL and API_TOKEN are required (see README.md)`);
   }
   const headers: Record<string, string> = {
-    Accept: 'application/vnd.api+json, application/json',
+    Accept: 'application/vnd.api+json',
     Authorization: `Bearer ${client.token}`,
   };
   if (body !== undefined) {
@@ -218,7 +226,12 @@ export function resourceOf(result: ApiResult): Resource {
   if (!isRecord(data) || typeof data.id !== 'string') {
     throw new Error(`expected one resource, got ${result.status}: ${JSON.stringify(result.body).slice(0, 2000)}`);
   }
-  return { id: data.id, type: String(data.type), attributes: isRecord(data.attributes) ? data.attributes : {} };
+  return {
+    id: data.id,
+    type: String(data.type),
+    attributes: isRecord(data.attributes) ? data.attributes : {},
+    relationships: isRecord(data.relationships) ? data.relationships : {},
+  };
 }
 
 export function resourcesOf(result: ApiResult): Resource[] {
@@ -230,6 +243,7 @@ export function resourcesOf(result: ApiResult): Resource[] {
     id: String(item.id),
     type: String(item.type),
     attributes: isRecord(item.attributes) ? item.attributes : {},
+    relationships: isRecord(item.relationships) ? item.relationships : {},
   }));
 }
 
@@ -298,16 +312,16 @@ export async function createFixture(request: APIRequestContext, client: Client, 
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const id = resourceOf(created).id;
   const fields = [
-    { name: 'name', displayName: 'Name', type: 'string' },
-    { name: 'note', displayName: 'Note', type: 'string' },
-    { name: 'code', displayName: 'Code', type: 'string', required: true },
-    { name: 'body', displayName: 'Body', type: 'text' },
+    { name: 'name', displayName: 'Name', fieldType: 'string' },
+    { name: 'note', displayName: 'Note', fieldType: 'string' },
+    { name: 'code', displayName: 'Code', fieldType: 'string', required: true },
+    { name: 'body', displayName: 'Body', fieldType: 'text' },
   ];
   for (const field of fields) {
-    // Spec p1/07 Q13: fields are written at /api/fields with collectionId; the child route
-    // /api/collections/{id}/fields is Phase 2 (core.query.sub-resources).
+    // Spec p1/07 Q13: fields are written at /api/fields with collectionId, a relationship (spec
+    // p2/40 D6); the child route /api/collections/{id}/fields is Phase 2 (core.query.sub-resources).
     const added = await call(request, client, 'POST', '/api/fields', {
-      data: { type: 'fields', attributes: { ...field, collectionId: id } },
+      data: { type: 'fields', attributes: field, relationships: { collectionId: { data: { type: 'collections', id } } } },
     });
     expect(added.status, `${field.name}: ${JSON.stringify(added.body)}`).toBe(201);
   }

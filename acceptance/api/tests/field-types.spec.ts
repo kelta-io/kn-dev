@@ -11,7 +11,7 @@ import {
   createUserCollection,
   deleteCollection,
   errorAt,
-  errorAtPointer,
+  errorsOf,
   patch,
   postField,
   postRecord,
@@ -116,10 +116,10 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
       n += 1;
       const added = await postField(request, tenantA, owner.id, { name: `f${n}`, type: entry.alias });
       expect(added.status, `${entry.alias}: ${show(added)}`).toBe(201);
-      expect(resourceOf(added).attributes.type, entry.alias).toBe(entry.key);
+      expect(resourceOf(added).attributes.fieldType, entry.alias).toBe(entry.key);
     }
     const array = await postField(request, tenantA, owner.id, { name: 'list', type: 'array' });
-    expect(resourceOf(array).attributes.type, 'lowercase array stays JSON (spec 03 R24)').toBe('JSON');
+    expect(resourceOf(array).attributes.fieldType, 'lowercase array stays JSON (spec 03 R24)').toBe('JSON');
   });
 
   test("type rules apply under the field's own rules", async ({ request }) => {
@@ -265,9 +265,11 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     expect(resourcesOf(contains).map((r) => r.attributes.tags)).toEqual([['one', 'two']]);
     const ordered = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[tags][gt]=a`);
     expect(ordered.status, show(ordered)).toBe(400);
-    expect(errorAtPointer(ordered, '/data/attributes/tags', 'INVALID_QUERY').detail).toBe(
-      "operator 'gt' does not apply to field 'tags' of type ARRAY",
-    );
+    // Spec p2/40 C15: a query error names its parameter; the field is meta.field.
+    const invalid = errorsOf(ordered).find((error) => error.code === 'INVALID_QUERY');
+    expect(invalid?.source, show(ordered)).toEqual({ parameter: 'filter[tags][gt]' });
+    expect(invalid?.meta?.field, show(ordered)).toBe('tags');
+    expect(invalid?.detail).toBe("operator 'gt' does not apply to field 'tags' of type ARRAY");
   });
 
   test('a column that clashes with a companion column is refused', async ({ request }) => {
@@ -435,7 +437,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     expect(off.status, show(off)).toBe(200);
     const refused = await postField(request, tenantA, owner.id, { name: 'after', type: key });
     expect(refused.status, show(refused)).toBe(400);
-    expect(errorAt(refused, 'type', 'VALIDATION_FAILED').detail).toBe(`Field type '${key}' is inactive`);
+    expect(errorAt(refused, 'fieldType', 'VALIDATION_FAILED').detail).toBe(`Field type '${key}' is inactive`);
     await record(request, owner, { before: 'still works' });
   });
 });

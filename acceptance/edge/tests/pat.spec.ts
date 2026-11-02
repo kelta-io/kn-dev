@@ -29,14 +29,18 @@ import {
   expectEdgeError,
   gateOnEdgeSlices,
   isRecord,
+  meId,
+  meProfileId,
   need,
   optional,
   platform,
+  restoreSettingValue,
   send,
   show,
   sleep,
   tenantB,
   withToken,
+  writeSettingValue,
   type Client,
   type Reply,
 } from '../support/edge';
@@ -136,7 +140,7 @@ test.describe('personal access tokens at the edge', forSlice('p2/01'), () => {
       ['a PAT with a dash', `klt_${body.slice(1)}-`],
       ['a PAT with an underscore', `klt_${body.slice(1)}_`],
     ]) {
-      expectRefused(await send(request, withToken(admin, token, label), 'GET', '/api/me/identity'), REFUSED);
+      expectRefused(await send(request, withToken(admin, token, label), 'GET', '/api/me'), REFUSED);
     }
   });
 
@@ -144,7 +148,7 @@ test.describe('personal access tokens at the edge', forSlice('p2/01'), () => {
     // spec Edge step 3, R15: a lookup that finds nothing; the negative cache answers the same
     const token = guess();
     for (let i = 0; i < 2; i += 1) {
-      expectRefused(await send(request, withToken(admin, token, 'an unknown PAT'), 'GET', '/api/me/identity'), REFUSED);
+      expectRefused(await send(request, withToken(admin, token, 'an unknown PAT'), 'GET', '/api/me'), REFUSED);
     }
     expectRefused(await send(request, withToken(admin, guess(), 'an unknown PAT'), 'GET', '/api/collections'), REFUSED);
   });
@@ -152,69 +156,64 @@ test.describe('personal access tokens at the edge', forSlice('p2/01'), () => {
   test('a PAT reaches core as its owner', async ({ request }) => {
     // spec Edge step 6, R13: the assertion's sub is the owner (amr pat); the same identity as
     // the owner's access token
-    const own = await send(request, admin, 'GET', '/api/me/identity');
+    const own = await send(request, admin, 'GET', '/api/me');
     expect(own.status, show(own)).toBe(200);
     const pat = await mint(request, admin);
-    const viaPat = await send(request, asPat(admin, pat), 'GET', '/api/me/identity');
+    const viaPat = await send(request, asPat(admin, pat), 'GET', '/api/me');
     expect(viaPat.status, show(viaPat)).toBe(200);
-    expect(viaPat.body.userId).toBe(own.body.userId);
-    expect(viaPat.body.profileId).toBe(own.body.profileId);
+    expect(meId(viaPat)).toBe(meId(own));
+    expect(meProfileId(viaPat)).toBe(meProfileId(own));
     // A forged assertion header is stripped as for any caller (spec p1/10).
-    const forged = await send(request, asPat(admin, pat), 'GET', '/api/me/identity', {
+    const forged = await send(request, asPat(admin, pat), 'GET', '/api/me', {
       headers: { 'Kn-Assertion': 'forged' },
     });
     expect(forged.status, show(forged)).toBe(200);
-    expect(forged.body.userId).toBe(own.body.userId);
+    expect(meId(forged)).toBe(meId(own));
   });
 
   test('a revoked PAT is 401 Token has been revoked', async ({ request }) => {
     // spec Edge steps 2 and 9, R9, C6: the marker is checked first and evicts the cached entry
     const pat = await mint(request, admin);
-    const before = await send(request, asPat(admin, pat), 'GET', '/api/me/identity');
+    const before = await send(request, asPat(admin, pat), 'GET', '/api/me');
     expect(before.status, show(before)).toBe(200);
     await revoke(request, pat);
     await within(REVOCATION_BOUND_MS + SETTLE_MS, 'the revoked PAT is refused', async () => {
-      return (await send(request, asPat(admin, pat), 'GET', '/api/me/identity')).status === 401;
+      return (await send(request, asPat(admin, pat), 'GET', '/api/me')).status === 401;
     });
-    expectRefused(await send(request, asPat(admin, pat), 'GET', '/api/me/identity'), 'Token has been revoked');
+    expectRefused(await send(request, asPat(admin, pat), 'GET', '/api/me'), 'Token has been revoked');
   });
 
   test('an expired PAT is 401 Token has expired', async ({ request }) => {
     // spec Edge step 4, R15: checked on every request against the cached expiresAt
     const pat = await mint(request, admin, 4);
-    const before = await send(request, asPat(admin, pat), 'GET', '/api/me/identity');
+    const before = await send(request, asPat(admin, pat), 'GET', '/api/me');
     expect(before.status, show(before)).toBe(200);
     await sleep(5_000);
-    expectRefused(await send(request, asPat(admin, pat), 'GET', '/api/me/identity'), 'Token has expired');
+    expectRefused(await send(request, asPat(admin, pat), 'GET', '/api/me'), 'Token has expired');
   });
 
   test("another tenant's PAT is 401 Invalid or expired token", async ({ request }) => {
     // spec Edge step 5, C5: looked up in the URL's tenant only, so it is not found there
     const otherTenant = need(tenantB, WAITS.tenantB);
     const pat = await mint(request, otherTenant);
-    const home = await send(request, asPat(otherTenant, pat), 'GET', '/api/me/identity');
+    const home = await send(request, asPat(otherTenant, pat), 'GET', '/api/me');
     expect(home.status, show(home)).toBe(200);
-    expectRefused(await send(request, asPat(admin, pat), 'GET', '/api/me/identity'), REFUSED);
+    expectRefused(await send(request, asPat(admin, pat), 'GET', '/api/me'), REFUSED);
     // Still good at home: the refusal elsewhere cached nothing for tenant B.
-    const again = await send(request, asPat(otherTenant, pat), 'GET', '/api/me/identity');
+    const again = await send(request, asPat(otherTenant, pat), 'GET', '/api/me');
     expect(again.status, show(again)).toBe(200);
   });
 
   test('the last use is stamped', async ({ request }) => {
     // spec Edge step 8, R14, C11: one batch per edge.pat.last-used-window-seconds
     const platformAdmin = need(ALLOW_MUTATION ? platform : null, 'sets a platform value; needs PLATFORM_BASE_URL, PLATFORM_TOKEN and ALLOW_MUTATION=1');
-    const setting = '/api/admin/settings/edge.pat.last-used-window-seconds/platform';
-    const put = await send(request, platformAdmin, 'PUT', setting, {
-      body: { data: { type: 'setting-values', attributes: { value: 10 } } },
-      contentType: 'application/vnd.api+json',
-    });
-    expect(put.status, show(put)).toBe(200);
+    const written = await writeSettingValue(request, platformAdmin, 'edge.pat.last-used-window-seconds', 'platform', 10);
     try {
       await sleep(SETTLE_MS);
       const pat = await mint(request, admin);
       const unused = await lastUsedAt(request, pat);
       expect(unused, 'a new token was never used').toBeNull();
-      const used = await send(request, asPat(admin, pat), 'GET', '/api/me/identity');
+      const used = await send(request, asPat(admin, pat), 'GET', '/api/me');
       expect(used.status, show(used)).toBe(200);
       const usedAt = Date.now();
       await within(10_000 * 2 + SETTLE_MS, 'lastUsedAt is stamped', async () => (await lastUsedAt(request, pat)) !== null);
@@ -222,8 +221,7 @@ test.describe('personal access tokens at the edge', forSlice('p2/01'), () => {
       expect(stamped).toBeGreaterThanOrEqual(usedAt - 5_000);
       expect(stamped).toBeLessThanOrEqual(Date.now() + 5_000);
     } finally {
-      const removed = await send(request, platformAdmin, 'DELETE', setting);
-      expect(removed.status, show(removed)).toBe(204);
+      await restoreSettingValue(request, platformAdmin, written);
     }
   });
 
@@ -238,9 +236,9 @@ test.describe('personal access tokens at the edge', forSlice('p2/01'), () => {
       'FORBIDDEN',
       'Access denied',
     );
-    const self = await send(request, admin, 'GET', '/api/me/identity');
+    const self = await send(request, admin, 'GET', '/api/me');
     expectEdgeError(
-      await send(request, caller, 'POST', `/api/admin/users/${String(self.body.userId)}/tokens`, {
+      await send(request, caller, 'POST', `/api/admin/users/${meId(self)}/tokens`, {
         body,
         contentType: 'application/vnd.api+json',
       }),
@@ -258,7 +256,7 @@ test.describe('personal access tokens at the edge', forSlice('p2/01'), () => {
       const atIssuer = withToken({ label: 'tenant A issuer', base: issuer.replace(/\/+$/, ''), token: null }, pat.token, 'a PAT at the issuer');
       expectEdgeError(
         await send(request, atIssuer, 'POST', '/claim-links', {
-          body: { data: { type: 'claim-links', attributes: { userId: String(self.body.userId) } } },
+          body: { data: { type: 'claim-links', attributes: { userId: meId(self) } } },
           contentType: 'application/vnd.api+json',
         }),
         403,

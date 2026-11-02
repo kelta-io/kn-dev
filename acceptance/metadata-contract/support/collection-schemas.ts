@@ -251,7 +251,7 @@ export async function createField(request: APIRequestContext, collectionId: stri
   const created = await call(request, 'POST', '/api/fields', {
     data: {
       type: 'fields',
-      attributes: { name: field.name, displayName: field.name, type: field.type, required: field.required ?? false },
+      attributes: { name: field.name, displayName: field.name, fieldType: field.type, required: field.required ?? false },
       relationships,
     },
   });

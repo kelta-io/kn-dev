@@ -46,6 +46,8 @@ import {
   revokePlatformAdmin,
   tenantB,
   uniqueEmail,
+  removeSettingValue,
+  writeSettingValue,
   type ApiResult,
   type Client,
   type Resource,
@@ -140,9 +142,9 @@ function bearer(token: string, label = 'a PAT'): Client {
   return { label, base: admin.base, token };
 }
 
-/** The status a PAT gets on `/api/me/identity`. */
+/** The status a PAT gets on `/api/me`. */
 async function statusWith(request: APIRequestContext, token: string): Promise<number> {
-  return (await call(request, bearer(token), 'GET', '/api/me/identity')).status;
+  return (await call(request, bearer(token), 'GET', '/api/me')).status;
 }
 
 /** A tenant A user made by the admin (Standard User unless `attributes` says otherwise). */
@@ -176,15 +178,14 @@ async function signedInUser(
   return { id, client: { label: 'a new user', base: admin.base, token: String(tokens.access_token) } };
 }
 
+/** Stores tenant A's value of `key` through setting-values (spec p2/40 → Settings). */
 async function setTenantValue(request: APIRequestContext, key: string, value: unknown): Promise<void> {
-  const result = await call(request, admin, 'PUT', `/api/admin/settings/${key}/tenant`, {
-    data: { type: 'setting-values', attributes: { value } },
-  });
+  const result = await writeSettingValue(request, admin, key, value, 'tenant');
   expect([200, 201], JSON.stringify(result.body)).toContain(result.status);
 }
 
 async function clearTenantValue(request: APIRequestContext, key: string): Promise<void> {
-  await call(request, admin, 'DELETE', `/api/admin/settings/${key}/tenant`);
+  await removeSettingValue(request, admin, key, 'tenant');
 }
 
 function patch(id: string, attributes: Record<string, unknown>): Record<string, unknown> {

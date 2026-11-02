@@ -201,7 +201,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * One call. A JSON:API body is sent as `application/vnd.api+json`; a string body is sent as is
- * (malformed-body cases). `/api/me/**` answers plain JSON, which is parsed the same way.
+ * (malformed-body cases). Every API answer is `application/vnd.api+json` (spec p2/40 rule 1).
  * `extraHeaders` are sent as given (the forged-identity cases, spec C22); they never replace
  * Authorization.
  */
@@ -218,7 +218,7 @@ export async function call(
   }
   const headers: Record<string, string> = {
     ...extraHeaders,
-    Accept: 'application/vnd.api+json, application/json',
+    Accept: 'application/vnd.api+json',
   };
   if (client.token !== null) {
     headers.Authorization = `Bearer ${client.token}`;
@@ -327,21 +327,42 @@ export async function eventually(what: string, check: () => Promise<boolean>): P
 // Fixtures
 // ---------------------------------------------------------------------------------------------
 
-/** `/api/me/identity` of a client. */
-export async function identityOf(
-  request: APIRequestContext,
-  client: Client,
-): Promise<{ userId: string; email: string; profileId: string | null }> {
-  const result = await call(request, client, 'GET', '/api/me/identity');
-  expect(result.status, `${client.label}: ${JSON.stringify(result.body)}`).toBe(200);
-  return result.body as { userId: string; email: string; profileId: string | null };
+/** The caller as `GET /api/me`'s `principals` resource (spec p2/40 → `/api/me`). */
+export interface Principal {
+  readonly userId: string;
+  readonly email: string;
+  readonly profileId: string | null;
+  readonly tenantId: string | null;
+  readonly attributes: Record<string, unknown>;
 }
 
-/** `/api/me/permissions` systemPermissions of a client. */
+/** The id of the to-one relationship `name` of a resource, or null (no linkage, or `data: null`). */
+export function relatedId(resource: Resource, name: string): string | null {
+  const relationship = resource.relationships[name];
+  if (!isRecord(relationship) || !isRecord(relationship.data)) return null;
+  return typeof relationship.data.id === 'string' ? relationship.data.id : null;
+}
+
+/** `GET /api/me` of a client: the `principals` resource. */
+export async function identityOf(request: APIRequestContext, client: Client): Promise<Principal> {
+  const result = await call(request, client, 'GET', '/api/me');
+  expect(result.status, `${client.label}: ${JSON.stringify(result.body)}`).toBe(200);
+  const me = resourceOf(result);
+  expect(me.type, JSON.stringify(result.body)).toBe('principals');
+  return {
+    userId: me.id,
+    email: String(me.attributes.email),
+    profileId: relatedId(me, 'profile'),
+    tenantId: relatedId(me, 'tenant'),
+    attributes: me.attributes,
+  };
+}
+
+/** `/api/me/permissions` systemPermissions of a client (the `principal-permissions` resource). */
 export async function systemPermissionsOf(request: APIRequestContext, client: Client): Promise<Record<string, unknown>> {
   const result = await call(request, client, 'GET', '/api/me/permissions');
   expect(result.status, `${client.label}: ${JSON.stringify(result.body)}`).toBe(200);
-  const system = result.body.systemPermissions;
+  const system = resourceOf(result).attributes.systemPermissions;
   expect(isRecord(system), JSON.stringify(result.body)).toBe(true);
   return system as Record<string, unknown>;
 }
@@ -364,12 +385,21 @@ export async function ownTenantId(request: APIRequestContext, client: Client): P
   return rows[0].id;
 }
 
-/** Creates a tenant A user through the users API as the admin; returns its id. */
+/**
+ * Creates a tenant A user through the users API as the admin; returns its id. A `profileId` given
+ * with the attributes is sent as the `profileId` relationship (spec p2/40 D6: references are
+ * relationships only).
+ */
 export async function createUser(
   request: APIRequestContext,
   attributes: Record<string, unknown>,
 ): Promise<string> {
-  const result = await call(request, admin, 'POST', '/api/users', { data: { type: 'users', attributes } });
+  const { profileId: profile, ...rest } = attributes;
+  const data: Record<string, unknown> = { type: 'users', attributes: rest };
+  if (profile !== undefined) {
+    data.relationships = { profileId: { data: profile === null ? null : { type: 'profiles', id: String(profile) } } };
+  }
+  const result = await call(request, admin, 'POST', '/api/users', { data });
   expect(result.status, JSON.stringify(result.body)).toBe(201);
   return resourceOf(result).id;
 }
@@ -557,4 +587,54 @@ export async function revokePlatformAdmin(request: APIRequestContext, client: Cl
 export function expectDetail(result: ApiResult, detail: string): void {
   const match = errorsOf(result).find((error) => error.detail === detail);
   expect(match, `detail "${detail}" in ${JSON.stringify(result.body)}`).toBeDefined();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stored setting values (spec p2/40 → Settings: `/api/admin/setting-values`)
+// ---------------------------------------------------------------------------------------------
+
+export type SettingScope = 'tenant' | 'tier' | 'platform';
+
+/** The value of `key` stored at `scope` for the client's tenant: its id and value, or null. */
+export async function findSettingValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: SettingScope = 'tenant',
+): Promise<{ id: string; value: unknown } | null> {
+  const result = await call(request, client, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  const row = resourcesOf(result).find((item) => item.attributes.key === key && item.attributes.scope === scope);
+  return row === undefined ? null : { id: row.id, value: row.attributes.value };
+}
+
+/** Stores `value` for `key` at `scope`: PATCH of the stored value by id (200), else POST (201). */
+export async function writeSettingValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  value: unknown,
+  scope: SettingScope = 'tenant',
+): Promise<ApiResult> {
+  const current = await findSettingValue(request, client, key, scope);
+  if (current !== null) {
+    return call(request, client, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(current.id)}`, {
+      data: { type: 'setting-values', id: current.id, attributes: { value } },
+    });
+  }
+  return call(request, client, 'POST', '/api/admin/setting-values', {
+    data: { type: 'setting-values', attributes: { key, scope, value } },
+  });
+}
+
+/** Removes the value of `key` stored at `scope` (DELETE by id, 204); null when none is stored. */
+export async function removeSettingValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: SettingScope = 'tenant',
+): Promise<ApiResult | null> {
+  const current = await findSettingValue(request, client, key, scope);
+  if (current === null) return null;
+  return call(request, client, 'DELETE', `/api/admin/setting-values/${encodeURIComponent(current.id)}`);
 }

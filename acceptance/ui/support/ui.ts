@@ -450,21 +450,21 @@ export class DataFactory {
   constructor(private readonly request: APIRequestContext) {}
 
   /**
-   * One `_define` call (spec 07 C20). (review 2026-11-01, finding 13) An active collection: waits
+   * One `POST /api/collection-definitions` call (spec 07 C20, spec p2/40 → Non-resource endpoints). (review 2026-11-01, finding 13) An active collection: waits
    * until its record route answers. An inactive one answers 404 on every record route (spec 07
    * R22, spec 08 R2): waits until the collection itself reads back inactive.
    */
   async defineCollection(input: DefineInput = {}): Promise<Collection> {
     const name = input.name ?? uniqueName('c');
     const displayName = input.displayName ?? `Acc ${name}`;
-    // `_define` names a reference target as `reference: {collection}` (spec 07 → `_define`);
+    // A definition names a reference target as `reference: {collection}` (spec 07 → `_define`);
     // `referenceTarget` is the `/api/fields` attribute (R18), refused here as a tenant key.
     const fields = (input.fields ?? []).map(({ referenceTarget, ...field }) => ({
       displayName: field.name,
       ...field,
       ...(referenceTarget === undefined ? {} : { reference: { collection: referenceTarget } }),
     }));
-    const reply = await api(this.request, 'POST', '/api/collections/_define', {
+    const reply = await api(this.request, 'POST', '/api/collection-definitions', {
       data: {
         type: 'collection-definitions',
         attributes: {
@@ -477,7 +477,10 @@ export class DataFactory {
       },
     });
     expect(reply.status, `define ${name}: ${reply.text.slice(0, 300)}`).toBe(201);
-    const id = String(dataOf(reply).id);
+    // The definition's id is the name; the collection's id is its `collection` relationship.
+    const relationships = dataOf(reply).relationships;
+    const collection = isRecord(relationships) && isRecord(relationships.collection) ? relationships.collection.data : undefined;
+    const id = String(isRecord(collection) ? collection.id : '');
     this.collections.push(id);
     if (input.active === false) {
       await eventually(`inactive collection ${name}`, async () => {
@@ -518,8 +521,14 @@ export class DataFactory {
   }
 
   async addField(collection: Collection, field: FieldInput): Promise<string> {
+    const { type, ...rest } = field;
     const reply = await api(this.request, 'POST', '/api/fields', {
-      data: { type: 'fields', attributes: { collectionId: collection.id, displayName: field.name, ...field } },
+      // `type` is the attribute `fieldType` and `collectionId` a relationship (spec p2/40 D6, A4).
+      data: {
+        type: 'fields',
+        attributes: { displayName: field.name, ...rest, fieldType: type },
+        relationships: { collectionId: { data: { type: 'collections', id: collection.id } } },
+      },
     });
     expect(reply.status, `field ${field.name}: ${reply.text.slice(0, 300)}`).toBe(201);
     return String(dataOf(reply).id);
@@ -549,7 +558,7 @@ export class DataFactory {
   /** Force-deletes every collection this test made (any status: cleanup); deactivates its users. */
   async cleanUp(): Promise<void> {
     for (const id of this.collections.splice(0).reverse()) {
-      await api(this.request, 'DELETE', `/api/collections/${id}?force=true`);
+      await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
     }
     for (const email of this.userEmails.splice(0)) {
       const found = await api(this.request, 'GET', `/api/users?filter[email][eq]=${encodeURIComponent(email)}`);

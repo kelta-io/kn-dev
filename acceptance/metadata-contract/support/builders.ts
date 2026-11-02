@@ -37,11 +37,13 @@ export async function createField(
   attributes: Record<string, unknown>,
   relationships?: Record<string, unknown>,
 ): Promise<string> {
+  // `type` is the attribute `fieldType` and `collectionId` a relationship (spec p2/40 D6, A4).
+  const { type: fieldType, ...rest } = attributes;
   const data: Record<string, unknown> = {
     type: 'fields',
-    attributes: { collectionId, displayName: String(attributes.name), ...attributes },
+    attributes: { displayName: String(attributes.name), ...rest, ...(fieldType === undefined ? {} : { fieldType }) },
+    relationships: { collectionId: { data: { type: 'collections', id: collectionId } }, ...relationships },
   };
-  if (relationships !== undefined) data.relationships = relationships;
   const created = await call(request, 'POST', '/api/fields', { data });
   expect(created.status, `create field ${String(attributes.name)}: ${show(created)}`).toBe(201);
   return resourceOf(created).id;
@@ -49,7 +51,7 @@ export async function createField(
 
 /** Deletes a collection, confirmed; any status is accepted (cleanup). */
 export async function dropCollection(request: APIRequestContext, id: string): Promise<void> {
-  await call(request, 'DELETE', `/api/collections/${id}?force=true`);
+  await call(request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
 }
 
 /**

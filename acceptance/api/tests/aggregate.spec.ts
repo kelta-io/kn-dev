@@ -42,7 +42,7 @@ import {
   type UserCollection,
 } from '../support/records';
 import { forSlice } from '../support/slices';
-import { ALLOW_MUTATION, WAITS } from '../support/tenancy';
+import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
 
 interface Group {
   readonly key: Record<string, unknown>;
@@ -77,11 +77,11 @@ function countsOf(result: ApiResult): Array<[string, number]> {
   return groupsOf(result).map((group) => [Object.values(group.key).map((value) => String(value)).join('|'), group.count]);
 }
 
-/** A list's total: spec p2/40's `meta.page.total`, or spec p1/08's `meta.totalCount` before 40 lands. */
+/** A list's total: `meta.page.total` (spec p2/40 D5). */
 function listTotal(result: ApiResult): number {
   const meta = isRecord(result.body.meta) ? result.body.meta : {};
   const page = isRecord(meta.page) ? meta.page : {};
-  return Number(page.total ?? meta.totalCount);
+  return Number(page.total);
 }
 
 test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
@@ -270,10 +270,8 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
   test('past max-groups the aggregate is refused', async ({ request }) => {
     test.skip(!ALLOW_MUTATION, WAITS.mutation);
     const setting = 'query.aggregate.max-groups';
-    const set = await call(request, tenantA, 'PUT', `/api/admin/settings/${setting}/tenant`, {
-      body: { data: { type: 'setting-values', attributes: { value: 2 } } },
-    });
-    expect([200, 201], show(set)).toContain(set.status);
+    const set = await writeSettingValue(request, tenantA, setting, 2);
+    expect([200, 201], JSON.stringify(set.body)).toContain(set.status);
     try {
       const path = `/api/${name()}/_aggregate?groupBy=status`;
       await eventually(`${setting} = 2 is served`, async () => (await call(request, tenantA, 'GET', path)).status === 400);
@@ -283,7 +281,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
       expect(countsOf(await aggregate(request, 'groupBy=priority'))).toEqual([['high', 3], ['low', 2]]);
       expect(countsOf(await aggregate(request, ''))).toEqual([['', 5]]);
     } finally {
-      await call(request, tenantA, 'DELETE', `/api/admin/settings/${setting}/tenant`);
+      await removeSettingValue(request, tenantA, setting);
     }
   });
 

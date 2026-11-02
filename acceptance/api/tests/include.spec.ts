@@ -52,7 +52,7 @@ import {
   type UserCollection,
 } from '../support/records';
 import { forSlice } from '../support/slices';
-import { ALLOW_MUTATION, WAITS } from '../support/tenancy';
+import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
 
 // ==================== Fixture ====================
 
@@ -523,10 +523,8 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
     test.skip(!ALLOW_MUTATION, WAITS.mutation);
     const f = fixture();
     const setting = 'query.include.max-resources';
-    const set = await call(request, tenantA, 'PUT', `/api/admin/settings/${setting}/tenant`, {
-      body: { data: { type: 'setting-values', attributes: { value: 2 } } },
-    });
-    expect([200, 201], show(set)).toContain(set.status);
+    const set = await writeSettingValue(request, tenantA, setting, 2);
+    expect([200, 201], JSON.stringify(set.body)).toContain(set.status);
     try {
       // Three contacts are more than 2: refused whole, never truncated.
       await eventually(`${setting} = 2 is served`, async () => {
@@ -537,7 +535,7 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
       // Two regions fit.
       expect(includedKeys(await get(request, `/api/${f.accounts.name}?include=region`)).length).toBe(2);
     } finally {
-      await call(request, tenantA, 'DELETE', `/api/admin/settings/${setting}/tenant`);
+      await removeSettingValue(request, tenantA, setting);
     }
   });
 });

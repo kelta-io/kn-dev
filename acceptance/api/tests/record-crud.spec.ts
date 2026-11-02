@@ -34,6 +34,7 @@ import {
   postRecord,
   relationshipData,
   resourceOf,
+  resourcesOf,
   seedRecordFixture,
   show,
   tenantA,
@@ -126,7 +127,6 @@ test.describe('P1.08 record CRUD', () => {
       await call(request, tenantA, 'GET', `/api/${nope}`),
       await call(request, tenantA, 'POST', `/api/${nope}`, { body }),
       await call(request, tenantA, 'GET', `/api/${nope}/${MISSING_ID}`),
-      await call(request, tenantA, 'PUT', `/api/${nope}/${MISSING_ID}`, { body }),
       await call(request, tenantA, 'PATCH', `/api/${nope}/${MISSING_ID}`, { body }),
       await call(request, tenantA, 'DELETE', `/api/${nope}/${MISSING_ID}`),
     ];
@@ -140,41 +140,77 @@ test.describe('P1.08 record CRUD', () => {
     const slug = uniqueName('s');
     const sent = { name: 'Made', slug, score: 3, active: false, opened: '2026-04-30' };
 
-    // R19: a client id is replaced.
-    const created = await call(request, tenantA, 'POST', `/api/${accounts}`, {
+    // R19; spec p2/40 A8: a client id is 403 CLIENT_ID_UNSUPPORTED and nothing is written.
+    const withId = await call(request, tenantA, 'POST', `/api/${accounts}`, {
       body: { data: { type: accounts, id: MISSING_ID, attributes: sent } },
+    });
+    expectError(withId, 403, 'CLIENT_ID_UNSUPPORTED');
+    expect((await getRecord(request, accounts, MISSING_ID)).status).toBe(404);
+
+    const created = await call(request, tenantA, 'POST', `/api/${accounts}`, {
+      body: { data: { type: accounts, attributes: sent } },
     });
     expect(created.status, show(created)).toBe(201);
     const resource = resourceOf(created);
-    expect(resource.id).not.toBe(MISSING_ID);
     expect(resource.type).toBe(accounts);
+    // spec p2/40 A11: Location is the resource's links.self.
+    const self = (created.body.data as { links?: { self?: unknown } }).links?.self;
+    expect(created.headers.location, show(created)).toBe(self);
     // A DATE is served as `YYYY-MM-DD` (spec p1/08 → Values).
     expect(resource.attributes).toMatchObject({ name: 'Made', slug, score: 3, active: false, opened: '2026-04-30' });
     expect(resource.attributes.createdAt).toBe(resource.attributes.updatedAt);
-    expect(resource.attributes.createdBy).toBe(resource.attributes.updatedBy);
+    // References are relationships only (spec p2/40 D6).
+    expect(relationshipData(resource, 'createdBy')).toEqual(relationshipData(resource, 'updatedBy'));
+    expect(relationshipData(resource, 'region')).toBeNull();
 
     // The answer is what a read gives: the same values, a time as the same instant (spec C32).
     const read = resourceOf(await getRecord(request, accounts, resource.id));
-    for (const name of ['name', 'slug', 'score', 'active', 'opened', 'region', 'createdBy', 'updatedBy']) {
+    for (const name of ['name', 'slug', 'score', 'active', 'opened']) {
       expect(read.attributes[name], `attribute ${name}`).toEqual(resource.attributes[name]);
+    }
+    for (const name of ['region', 'createdBy', 'updatedBy']) {
+      expect(read.attributes, `${name} is a relationship only`).not.toHaveProperty(name);
+      expect(relationshipData(read, name), `relationship ${name}`).toEqual(relationshipData(resource, name));
     }
     for (const time of ['createdAt', 'updatedAt']) {
       expectSameInstant(read.attributes[time], resource.attributes[time], `attribute ${time}`);
     }
   });
 
-  test('data.type is not checked', async ({ request }) => {
-    // R19 (review 2026-11-01, finding 30): the path names the collection, not `data.type`.
+  test('a data.type other than the collection is 409', async ({ request }) => {
+    // spec p2/40 A8, A9, R10, R11: `data.type` must be the collection's (409 TYPE_CONFLICT); a
+    // PATCH's `data.id` must be the URL's (409 ID_CONFLICT) and is required (400). Nothing is written.
     const accounts = fixture().accounts.name;
+    const slug = uniqueName('s');
     const created = await call(request, tenantA, 'POST', `/api/${accounts}`, {
-      body: { data: { type: 'not-this-collection', attributes: { name: 'Typed', slug: uniqueName('s') } } },
+      body: { data: { type: 'not-this-collection', attributes: { name: 'Typed', slug } } },
     });
-    expect(created.status, show(created)).toBe(201);
-    expect(resourceOf(created).type).toBe(accounts);
+    expectError(created, 409, 'TYPE_CONFLICT');
+    expect(resourcesOf(await call(request, tenantA, 'GET', `/api/${accounts}?filter[slug][eq]=${slug}`))).toEqual([]);
+
+    const path = `/api/${accounts}/${seed.acme.id}`;
+    const patch = (data: Record<string, unknown>) => call(request, tenantA, 'PATCH', path, { body: { data } });
+    expectError(await patch({ type: 'not-this-collection', id: seed.acme.id, attributes: { score: 99 } }), 409, 'TYPE_CONFLICT');
+    expectError(await patch({ type: accounts, id: MISSING_ID, attributes: { score: 99 } }), 409, 'ID_CONFLICT');
+    expect((await patch({ type: accounts, attributes: { score: 99 } })).status).toBe(400);
+    expect(resourceOf(await getRecord(request, accounts, seed.acme.id)).attributes.score).not.toBe(99);
+  });
+
+  test('a reference sent as an attribute is 400', async ({ request }) => {
+    // spec p2/40 D6, A10: a reference field is a relationship only; linkage needs `type` and `id`.
+    const f = fixture();
+    const asAttribute = await postRecord(request, tenantA, f.accounts.name, { name: 'Attr', slug: uniqueName('s'), region: seed['reg-1'].id });
+    expect(asAttribute.status, show(asAttribute)).toBe(400);
+    expect(errorsOf(asAttribute).map((e) => e.source), show(asAttribute)).toContainEqual({ pointer: '/data/attributes/region' });
+    const noType = await postRecord(request, tenantA, f.accounts.name, { name: 'NoType', slug: uniqueName('s') }, {
+      region: { data: { id: seed['reg-1'].id } },
+    });
+    expect(noType.status, show(noType)).toBe(400);
+    expect(errorsOf(noType).map((e) => e.source?.pointer), show(noType)).toContain('/data/relationships/region/data');
   });
 
   test('relationships set and clear a reference', async ({ request }) => {
-    // R20: a reference is served as its id in attributes and as relationships.<field>.data.
+    // R20; spec p2/40 D6: a reference is served as relationships.<field>.data only.
     const f = fixture();
     const region = (id: string) => ({ region: { data: { type: f.regions.name, id } } });
 
@@ -182,18 +218,17 @@ test.describe('P1.08 record CRUD', () => {
     expect(created.status, show(created)).toBe(201);
     const id = resourceOf(created).id;
     let read = resourceOf(await getRecord(request, f.accounts.name, id));
-    expect(read.attributes.region).toBe(seed['reg-2'].id);
+    expect(read.attributes).not.toHaveProperty('region');
     expect(relationshipData(read, 'region')).toEqual({ type: f.regions.name, id: seed['reg-2'].id });
 
     const moved = await patchRecord(request, tenantA, f.accounts.name, id, {}, { relationships: region(seed['reg-1'].id) });
     expect(moved.status, show(moved)).toBe(200);
     read = resourceOf(await getRecord(request, f.accounts.name, id));
-    expect(read.attributes.region).toBe(seed['reg-1'].id);
+    expect(relationshipData(read, 'region')).toEqual({ type: f.regions.name, id: seed['reg-1'].id });
 
     const cleared = await patchRecord(request, tenantA, f.accounts.name, id, {}, { relationships: { region: { data: null } } });
     expect(cleared.status, show(cleared)).toBe(200);
     read = resourceOf(await getRecord(request, f.accounts.name, id));
-    expect(read.attributes.region).toBeNull();
     expect(relationshipData(read, 'region')).toBeNull();
   });
 
@@ -270,9 +305,6 @@ test.describe('P1.08 record CRUD', () => {
     expect(star.status, show(star)).toBe(200);
     const blank = await patchRecord(request, tenantA, accounts, account.id, { score: 3 }, { headers: { 'If-Match': '' } });
     expect(blank.status, show(blank)).toBe(200);
-
-    const put = await patchRecord(request, tenantA, accounts, account.id, { score: 98 }, { method: 'PUT', headers: { 'If-Match': first } });
-    expectError(put, 409, 'STALE_WRITE');
     expect(resourceOf(await getRecord(request, accounts, account.id)).attributes.score).toBe(3);
   });
 
@@ -324,7 +356,7 @@ test.describe('P1.08 record CRUD', () => {
     expectError(reply, 400, 'INVALID_PAYLOAD');
     const patched = await call(request, tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, {
       raw: 'not json',
-      contentType: 'application/json',
+      contentType: 'application/vnd.api+json',
     });
     expectError(patched, 400, 'INVALID_PAYLOAD');
   });

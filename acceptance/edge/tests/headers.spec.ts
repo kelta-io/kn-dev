@@ -47,7 +47,7 @@ function expectApiProfile(reply: Reply, label: string): void {
 test.describe('response headers', () => {
   test('API responses carry the baseline security headers', async ({ request }) => {
     // spec R12 (moved from api/, untagged: Q2, finding 22): a proxied core `200`
-    const reply = await send(request, admin, 'GET', '/api/me/identity');
+    const reply = await send(request, admin, 'GET', '/api/me');
     expect(reply.status, show(reply)).toBe(200);
     const headers = reply.headers;
     expect(headers['x-content-type-options'], JSON.stringify(headers)).toBe('nosniff');

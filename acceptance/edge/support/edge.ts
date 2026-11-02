@@ -217,12 +217,12 @@ export async function send(
   if (client.base === '') {
     throw new Error('API_BASE_URL is required (see ../README.md)');
   }
-  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
+  const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
   if (client.token !== null) {
     headers.Authorization = `Bearer ${client.token}`;
   }
   if (options.body !== undefined) {
-    headers['Content-Type'] = options.contentType ?? 'application/json';
+    headers['Content-Type'] = options.contentType ?? 'application/vnd.api+json';
   }
   Object.assign(headers, options.headers ?? {});
   const response = await request.fetch(`${client.base}${path}`, {
@@ -260,6 +260,7 @@ function replyOf(status: number, headers: Record<string, string> | IncomingHttpH
 }
 
 export interface RawOptions {
+  /** Sent as given; a header given as '' is not sent at all (a request without `Accept`). */
   readonly headers?: Record<string, string>;
   /**
    * (review 2026-11-01, finding 3) The whole request target, sent as given instead of the base's
@@ -291,7 +292,7 @@ export async function sendRaw(client: Client, method: Method, path: string, opti
   }
   const base = new URL(client.base);
   const target = options.rawTarget ?? `${base.pathname.replace(/\/+$/, '')}${path}`;
-  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
+  const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
   if (client.token !== null) {
     headers.Authorization = `Bearer ${client.token}`;
   }
@@ -303,6 +304,11 @@ export async function sendRaw(client: Client, method: Method, path: string, opti
     headers.Expect = '100-continue';
   }
   Object.assign(headers, options.headers ?? {});
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === '') {
+      delete headers[name];
+    }
+  }
   const open = base.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise<Reply>((resolve, reject) => {
     let answered = false;
@@ -459,6 +465,92 @@ export function expectEdgeError(reply: Reply, status: number, code: string, deta
   expect(typeof error.meta?.path, show(reply)).toBe('string');
   expect(reply.headers['content-type'] ?? '', show(reply)).toMatch(/^application\/(vnd\.api\+)?json/);
   return error;
+}
+
+/** The caller's user id in a `GET /api/me` answer (the `principals` resource, spec p2/40). */
+export function meId(reply: Reply): string {
+  const data = isRecord(reply.body.data) ? reply.body.data : {};
+  return typeof data.id === 'string' ? data.id : '';
+}
+
+/** The caller's profile id in a `GET /api/me` answer (relationship `profile`; '' without one). */
+export function meProfileId(reply: Reply): string {
+  const data = isRecord(reply.body.data) ? reply.body.data : {};
+  const relationships = isRecord(data.relationships) ? data.relationships : {};
+  const profile = isRecord(relationships.profile) ? relationships.profile : {};
+  const linkage = isRecord(profile.data) ? profile.data : {};
+  return typeof linkage.id === 'string' ? linkage.id : '';
+}
+
+/** A stored setting value: one `setting-values` resource (spec p2/40 → Settings). */
+export interface StoredSettingValue {
+  readonly id: string;
+  readonly value: unknown;
+}
+
+/** What `writeSettingValue` changed, for `restoreSettingValue`. */
+export interface WrittenSettingValue {
+  readonly id: string;
+  /** The value stored before the write; null when there was none (the write created it). */
+  readonly previous: StoredSettingValue | null;
+}
+
+/** The value of `key` stored at `scope` (`tenant` or `platform`), from `GET /api/admin/setting-values?filter[key]=…`. */
+export async function findSettingValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: 'tenant' | 'platform',
+): Promise<StoredSettingValue | null> {
+  const reply = await send(request, client, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(reply.status, show(reply)).toBe(200);
+  const rows = Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
+  for (const row of rows) {
+    const attributes = isRecord(row.attributes) ? row.attributes : {};
+    if (attributes.key === key && attributes.scope === scope && typeof row.id === 'string') {
+      return { id: row.id, value: attributes.value };
+    }
+  }
+  return null;
+}
+
+/** Stores `value` for `key` at `scope`: a `PATCH` of the stored value, else a `POST` (201). */
+export async function writeSettingValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: 'tenant' | 'platform',
+  value: unknown,
+): Promise<WrittenSettingValue> {
+  const previous = await findSettingValue(request, client, key, scope);
+  if (previous !== null) {
+    const patched = await send(request, client, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(previous.id)}`, {
+      body: { data: { type: 'setting-values', id: previous.id, attributes: { value } } },
+    });
+    expect(patched.status, show(patched)).toBe(200);
+    return { id: previous.id, previous };
+  }
+  const created = await send(request, client, 'POST', '/api/admin/setting-values', {
+    body: { data: { type: 'setting-values', attributes: { key, scope, value } } },
+  });
+  expect(created.status, show(created)).toBe(201);
+  const data = isRecord(created.body.data) ? created.body.data : {};
+  expect(typeof data.id, show(created)).toBe('string');
+  return { id: String(data.id), previous: null };
+}
+
+/** Puts back what `writeSettingValue` found: the previous value, or no stored value (`DELETE`, 204). */
+export async function restoreSettingValue(request: APIRequestContext, client: Client, written: WrittenSettingValue): Promise<void> {
+  const path = `/api/admin/setting-values/${encodeURIComponent(written.id)}`;
+  if (written.previous !== null) {
+    const patched = await send(request, client, 'PATCH', path, {
+      body: { data: { type: 'setting-values', id: written.id, attributes: { value: written.previous.value } } },
+    });
+    expect(patched.status, show(patched)).toBe(200);
+    return;
+  }
+  const removed = await send(request, client, 'DELETE', path);
+  expect(removed.status, show(removed)).toBe(204);
 }
 
 export const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

@@ -3,7 +3,7 @@
  * of kn-acceptance `ui/tests/admin/collections/collection-wizard.spec.ts` with the same titles.
  * Differences (spec C9): three steps (Basics, Fields, Review; no Authorization step until kn-dev
  * spec p2/04 adds it between Fields and Review, which `nextToReview` passes through), the
- * current step is read from `aria-current="step"`, and Create sends one `_define` call, with
+ * current step is read from `aria-current="step"`, and Create sends one `POST /api/collection-definitions` call, with
  * (review 2026-11-01, finding 20) the display field chosen on Review.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
@@ -93,7 +93,7 @@ test.describe('Collection Wizard', () => {
     await expect(wizard.reviewName).toHaveText(name);
 
     const defined = page.waitForResponse(
-      (response) => response.request().method() === 'POST' && response.url().endsWith('/api/collections/_define'),
+      (response) => response.request().method() === 'POST' && response.url().endsWith('/api/collection-definitions'),
     );
     await wizard.createButton.click();
     expect((await defined).status()).toBe(201);
@@ -107,7 +107,7 @@ test.describe('Collection Wizard', () => {
     const wizard = new CollectionWizardPage(page);
     await wizard.goto();
     // The server's answer is faked: one error on the name, one on field 0 (spec 07 pointers).
-    await page.route('**/api/collections/_define', (route) =>
+    await page.route('**/api/collection-definitions', (route) =>
       route.fulfill({
         status: 400,
         contentType: 'application/vnd.api+json',
@@ -139,7 +139,7 @@ test.describe('Collection Wizard', () => {
     await expect(page.getByTestId('wizard-field-row-0')).toContainText('Field name is reserved');
   });
 
-  test('the display field is sent in _define', async ({ page, data }) => {
+  test('the display field is sent in the definition', async ({ page, data }) => {
     // (review 2026-11-01, finding 20) Review offers the text fields; the first one is the default.
     const wizard = new CollectionWizardPage(page);
     await wizard.goto();
@@ -159,7 +159,7 @@ test.describe('Collection Wizard', () => {
     await wizard.displayFieldSelect.selectOption('title');
 
     const defined = page.waitForRequest(
-      (req) => req.method() === 'POST' && req.url().endsWith('/api/collections/_define'),
+      (req) => req.method() === 'POST' && req.url().endsWith('/api/collection-definitions'),
     );
     await wizard.createButton.click();
     const body = (await defined).postDataJSON() as { data: { attributes: { displayField?: unknown } } };

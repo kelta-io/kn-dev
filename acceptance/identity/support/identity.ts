@@ -862,7 +862,7 @@ export async function call(
   path: string,
   body?: unknown,
 ): Promise<ApiResult> {
-  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
+  const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
   if (api.token !== null) {
     headers.Authorization = `Bearer ${api.token}`;
   }
@@ -884,15 +884,40 @@ export function errorCodes(result: ApiResult): string[] {
   return Array.isArray(errors) ? errors.filter(isRecord).map((e) => String(e.code)) : [];
 }
 
-/** `/api/me/identity` of a bearer token on API_BASE_URL. */
-export async function identityOf(request: APIRequestContext, accessToken: string): Promise<Record<string, unknown>> {
+/** The caller as `GET /api/me` answers it: the `principals` resource (spec p2/40 → `/api/me`). */
+export interface Principal {
+  /** The user id. */
+  readonly id: string;
+  readonly attributes: Record<string, unknown>;
+  /** `relationships.profile.data.id`; null without a profile. */
+  readonly profileId: string | null;
+  /** `relationships.tenant.data.id`. */
+  readonly tenantId: string | null;
+}
+
+function linkedId(relationships: Record<string, unknown>, name: string): string | null {
+  const relationship = relationships[name];
+  const data = isRecord(relationship) ? relationship.data : null;
+  return isRecord(data) && typeof data.id === 'string' ? data.id : null;
+}
+
+/** `GET /api/me` of a bearer token on API_BASE_URL. */
+export async function identityOf(request: APIRequestContext, accessToken: string): Promise<Principal> {
   const base = env.apiBase;
   if (base === null) {
     throw new Error('API_BASE_URL is required for /api/me');
   }
-  const result = await call(request, { label: 'token', base, token: accessToken }, 'GET', '/api/me/identity');
+  const result = await call(request, { label: 'token', base, token: accessToken }, 'GET', '/api/me');
   expect(result.status, JSON.stringify(result.body)).toBe(200);
-  return result.body;
+  const data = isRecord(result.body.data) ? result.body.data : {};
+  expect(data.type, JSON.stringify(result.body)).toBe('principals');
+  const relationships = isRecord(data.relationships) ? data.relationships : {};
+  return {
+    id: typeof data.id === 'string' ? data.id : '',
+    attributes: isRecord(data.attributes) ? data.attributes : {},
+    profileId: linkedId(relationships, 'profile'),
+    tenantId: linkedId(relationships, 'tenant'),
+  };
 }
 
 /** Creates a user of the admin's tenant with the profile named `profile`; returns id and email. */
@@ -908,7 +933,12 @@ export async function createUser(
   const profileId = String((rows as Record<string, unknown>[])[0].id);
   const email = uniqueEmail();
   const created = await call(request, api, 'POST', '/api/users', {
-    data: { type: 'users', attributes: { email, firstName: 'Acceptance', lastName: 'User', profileId } },
+    // spec p2/40 D6: a reference field is a relationship only
+    data: {
+      type: 'users',
+      attributes: { email, firstName: 'Acceptance', lastName: 'User' },
+      relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
+    },
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const data = created.body.data;
@@ -1018,7 +1048,24 @@ export async function claimUser(
   return password;
 }
 
-/** `PUT /api/admin/settings/{key}/{scope}` (spec 04 write body). */
+/** The id of the value of `key` stored at `scope`, from `GET /api/admin/setting-values?filter[key]=…` (spec p2/40 → Settings). */
+export async function settingValueId(
+  request: APIRequestContext,
+  api: ApiClient,
+  key: string,
+  scope: 'platform' | 'tenant',
+): Promise<string | null> {
+  const result = await call(request, api, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  const rows = Array.isArray(result.body.data) ? result.body.data.filter(isRecord) : [];
+  const row = rows.find((r) => isRecord(r.attributes) && r.attributes.key === key && r.attributes.scope === scope);
+  return row !== undefined && typeof row.id === 'string' ? row.id : null;
+}
+
+/**
+ * Stores `value` for `key` at `scope`: `PATCH /api/admin/setting-values/{id}` of the stored value
+ * (`200`), else `POST /api/admin/setting-values` (`201`). A refused value answers the write's error.
+ */
 export async function putSetting(
   request: APIRequestContext,
   api: ApiClient,
@@ -1026,18 +1073,31 @@ export async function putSetting(
   scope: 'platform' | 'tenant',
   value: unknown,
 ): Promise<ApiResult> {
-  return call(request, api, 'PUT', `/api/admin/settings/${key}/${scope}`, {
-    data: { type: 'setting-values', attributes: { value } },
+  const id = await settingValueId(request, api, key, scope);
+  if (id !== null) {
+    return call(request, api, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(id)}`, {
+      data: { type: 'setting-values', id, attributes: { value } },
+    });
+  }
+  return call(request, api, 'POST', '/api/admin/setting-values', {
+    data: { type: 'setting-values', attributes: { key, scope, value } },
   });
 }
 
+/** True for `putSetting`'s two successes: `200` (updated) and `201` (created). */
+export function stored(result: ApiResult): boolean {
+  return result.status === 200 || result.status === 201;
+}
+
+/** Removes the value of `key` stored at `scope` (`DELETE …/setting-values/{id}`, `204`); null when none was stored. */
 export async function deleteSetting(
   request: APIRequestContext,
   api: ApiClient,
   key: string,
   scope: 'platform' | 'tenant',
-): Promise<ApiResult> {
-  return call(request, api, 'DELETE', `/api/admin/settings/${key}/${scope}`);
+): Promise<ApiResult | null> {
+  const id = await settingValueId(request, api, key, scope);
+  return id === null ? null : call(request, api, 'DELETE', `/api/admin/setting-values/${encodeURIComponent(id)}`);
 }
 
 /**

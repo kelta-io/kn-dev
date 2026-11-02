@@ -16,7 +16,7 @@ const DENIED = 'Insufficient permissions: API_ACCESS required';
 test.describe('route check', () => {
   test('a user without API_ACCESS gets 403 on every core route', async ({ request }) => {
     const client = need(noApiAccess, WAITS.noApiAccess);
-    for (const path of ['/api/collections', '/api/users', '/api/me/identity', '/api/admin/tenants', '/api/tenants']) {
+    for (const path of ['/api/collections', '/api/users', '/api/me', '/api/admin/tenants', '/api/tenants']) {
       const reply = await send(request, client, 'GET', path);
       expectEdgeError(reply, 403, 'FORBIDDEN', DENIED);
     }

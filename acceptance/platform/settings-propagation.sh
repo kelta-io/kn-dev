@@ -61,7 +61,9 @@ finish() { exit $((FAILURES == 0 ? 0 : 1)); }
 
 KEY="query.page-size.default"
 VALUE_PATH="/api/admin/settings/$KEY"
-TENANT_PATH="$VALUE_PATH/tenant"
+# The stored tenant value is a `setting-values` resource (spec p2/40 → Settings).
+VALUES_PATH="/api/admin/setting-values"
+VALUES_QUERY="filter%5Bkey%5D=$KEY&filter%5Bscope%5D=tenant"
 CASE_LOCAL="writes are visible on the writing replica at once"
 CASE_WRITE="every replica sees the write within the budget"
 CASE_DELETE="every replica sees the delete within the budget"
@@ -107,7 +109,7 @@ now_ms() { date +%s%3N; }
 api() {
   local base="$1" method="$2" path="$3" body="${4:-}" out
   local args=(-sS -m "$CURL_TIMEOUT" -X "$method" -w '\n%{http_code}' "${HEADER_ARGS[@]}"
-    -H "Accept: application/vnd.api+json, application/json")
+    -H "Accept: application/vnd.api+json")
   if [[ -n "$body" ]]; then args+=(-H "Content-Type: application/vnd.api+json" --data "$body"); fi
   out="$(curl "${args[@]}" "$base$path" 2>/dev/null)" || out=$'\n000'
   printf '%s\n%s' "${out##*$'\n'}" "${out%$'\n'*}"
@@ -145,7 +147,32 @@ wait_others() {
   printf '%s' "$(($(now_ms) - start))"
 }
 
-cleanup() { api "$WRITER" DELETE "$TENANT_PATH" >/dev/null 2>&1 || true; }
+# value_id: the id of the writer's stored tenant value of KEY, or nothing.
+value_id() {
+  body_of "$(api "$WRITER" GET "$VALUES_PATH?$VALUES_QUERY")" \
+    | jq -r --arg k "$KEY" '[.data[]? | select(.attributes.key == $k and .attributes.scope == "tenant")][0].id // empty' 2>/dev/null
+}
+
+# write_value <JSON>: PATCHes the stored tenant value, or POSTs one; prints api's answer.
+write_value() {
+  local id
+  id="$(value_id)"
+  if [[ -n "$id" ]]; then
+    api "$WRITER" PATCH "$VALUES_PATH/$id" "{\"data\":{\"type\":\"setting-values\",\"id\":\"$id\",\"attributes\":{\"value\":$1}}}"
+  else
+    api "$WRITER" POST "$VALUES_PATH" \
+      "{\"data\":{\"type\":\"setting-values\",\"attributes\":{\"key\":\"$KEY\",\"scope\":\"tenant\",\"value\":$1}}}"
+  fi
+}
+
+# delete_value: DELETEs the stored tenant value; prints api's answer (status 204 when none is stored).
+delete_value() {
+  local id
+  id="$(value_id)"
+  if [[ -n "$id" ]]; then api "$WRITER" DELETE "$VALUES_PATH/$id"; else printf '204\n'; fi
+}
+
+cleanup() { delete_value >/dev/null 2>&1 || true; }
 # shellcheck disable=SC2317  # runs from the EXIT trap below
 on_exit() {
   local rc=$?
@@ -199,9 +226,9 @@ for ((round = 1; round <= ROUNDS; round++)); do
   previous="$value"
 
   # Write on the writer. The answer, and an immediate read on the same replica, show the value (R9).
-  w="$(api "$WRITER" PUT "$TENANT_PATH" "{\"data\":{\"type\":\"setting-values\",\"attributes\":{\"value\":$value}}}")"
-  if [[ "$(status_of "$w")" != 200 ]]; then
-    fail "setup" "round $round: PUT $TENANT_PATH answered $(status_of "$w"): $(body_of "$w" | head -c 300)"
+  w="$(write_value "$value")"
+  if [[ "$(status_of "$w")" != 200 && "$(status_of "$w")" != 201 ]]; then
+    fail "setup" "round $round: the write to $VALUES_PATH answered $(status_of "$w"): $(body_of "$w" | head -c 300)"
     finish
   fi
   if ! body_of "$w" | jq -e --argjson v "$value" '.data.attributes.value == $v' >/dev/null 2>&1; then
@@ -224,7 +251,7 @@ for ((round = 1; round <= ROUNDS; round++)); do
     break
   fi
 
-  d="$(api "$WRITER" DELETE "$TENANT_PATH")"
+  d="$(delete_value)"
   if [[ "$(status_of "$d")" != 204 ]]; then
     delete_failed="round $round: DELETE answered $(status_of "$d")"
     break

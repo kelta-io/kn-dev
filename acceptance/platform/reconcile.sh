@@ -9,7 +9,7 @@
 # README.md in this folder has its status. kn-core's reconcile tests check the same
 # rules in-process.
 #
-# It defines one user collection through `POST /api/collections/_define` (curl + jq), damages
+# It defines one user collection through `POST /api/collection-definitions` (curl + jq), damages
 # its table as a superuser (like the other probes here, it sources lib.sh), runs migrate and
 # reads the step's report lines. It repairs what it damaged and deletes the collection on exit.
 # Run it only against a stack of its own: it makes migrate fail on purpose once.
@@ -132,14 +132,14 @@ ORPHAN="acc_p107_$(rand_hex 4)_orphan"
 COLLECTION_ID=""
 cleanup() {
   admin_sql "DROP TABLE IF EXISTS \"$SCHEMA\".\"$ORPHAN\"" >/dev/null 2>&1 || true
-  [[ -n "$COLLECTION_ID" ]] && api DELETE "/api/collections/$COLLECTION_ID?force=true" >/dev/null
+  [[ -n "$COLLECTION_ID" ]] && api DELETE "/api/collections/$COLLECTION_ID?confirmDestructive=true" >/dev/null
 }
 on_exit cleanup
 
-status="$(api POST /api/collections/_define "$(jq -n -c --arg name "$NAME" '{data: {type: "collection-definitions",
+status="$(api POST /api/collection-definitions "$(jq -n -c --arg name "$NAME" '{data: {type: "collection-definitions",
   attributes: {name: $name, displayName: "Reconcile", fields: [{name: "x", type: "STRING"}, {name: "n", type: "INTEGER"}]}}}')")"
-[[ "$status" == 201 ]] || { fail "fixture" "_define answered $status: $(one_line "$(cat "$WORK/reply.json")")"; finish; }
-COLLECTION_ID="$(jq -r '.data.id' "$WORK/reply.json")"
+[[ "$status" == 201 ]] || { fail "fixture" "POST /api/collection-definitions answered $status: $(one_line "$(cat "$WORK/reply.json")")"; finish; }
+COLLECTION_ID="$(jq -r '.data.relationships.collection.data.id' "$WORK/reply.json")"
 TABLE="\"$SCHEMA\".\"$NAME\""
 
 column_type() {

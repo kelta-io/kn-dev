@@ -149,12 +149,24 @@ api() {
   fi
 }
 
-# put_setting <key> <json value>: the platform value, as the platform admin.
+# put_setting <key> <json value>: the platform value, as the platform admin: a `setting-values`
+# resource (kn-dev spec p2/40 → Settings), PATCHed when one is stored, else POSTed.
 put_setting() {
-  local status
-  status="$(api platform "$WORK/setting" PUT "$PLATFORM_BASE" "/api/admin/settings/$1/platform" \
-    "$(jq -cn --argjson v "$2" '{data: {type: "setting-values", attributes: {value: $v}}}')")"
-  [[ "$status" == 200 ]] || die "PUT the platform value of $1 answered $status $(errors_of "$WORK/setting")"
+  local status id
+  status="$(api platform "$WORK/values" GET "$PLATFORM_BASE" \
+    "/api/admin/setting-values?filter%5Bkey%5D=$1&filter%5Bscope%5D=platform")"
+  [[ "$status" == 200 ]] || die "GET the platform value of $1 answered $status $(errors_of "$WORK/values")"
+  id="$(jq -r --arg k "$1" '[.data[]? | select(.attributes.key == $k and .attributes.scope == "platform")][0].id // empty' \
+    "$WORK/values")"
+  if [[ -n "$id" ]]; then
+    status="$(api platform "$WORK/setting" PATCH "$PLATFORM_BASE" "/api/admin/setting-values/$id" \
+      "$(jq -cn --arg id "$id" --argjson v "$2" '{data: {type: "setting-values", id: $id, attributes: {value: $v}}}')")"
+    [[ "$status" == 200 ]] || die "PATCH the platform value of $1 answered $status $(errors_of "$WORK/setting")"
+  else
+    status="$(api platform "$WORK/setting" POST "$PLATFORM_BASE" /api/admin/setting-values \
+      "$(jq -cn --arg k "$1" --argjson v "$2" '{data: {type: "setting-values", attributes: {key: $k, scope: "platform", value: $v}}}')")"
+    [[ "$status" == 201 ]] || die "POST the platform value of $1 answered $status $(errors_of "$WORK/setting")"
+  fi
 }
 
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
@@ -236,7 +248,8 @@ tenant_user() {
   profile_id="$(jq -r '.data[0].id // empty' "$WORK/profiles")"
   [[ -n "$profile_id" ]] || die "tenant $TENANT_A has no profile $profile"
   status="$(api a "$WORK/user" POST "$A_BASE" /api/users "$(jq -cn --arg e "$email" --arg p "$profile_id" \
-    '{data: {type: "users", attributes: {email: $e, firstName: "Gate", lastName: "Fixture", profileId: $p}}}')")"
+    '{data: {type: "users", attributes: {email: $e, firstName: "Gate", lastName: "Fixture"},
+      relationships: {profileId: {data: {type: "profiles", id: $p}}}}}')")"
   [[ "$status" == 201 ]] || die "creating $email answered $status $(errors_of "$WORK/user")"
   user_id="$(jq -r '.data.id' "$WORK/user")"
   printf -v "${prefix}_USERNAME" '%s' "$email"
@@ -316,10 +329,10 @@ REFRESH_REDIRECT_URI="$(sed -n 's/^OIDC_REFRESH_REDIRECT_URI=//p' <<<"$out")"
 
 step "tenant $TENANT_A: the admin's username, a member, a user without API_ACCESS, a second admin"
 token a "$A_ISSUER" "$A_USERNAME" A_PASSWORD "$TOKEN_CLIENT"
-status="$(api a "$WORK/me" GET "$A_BASE" /api/me/identity)"
-[[ "$status" == 200 ]] || die "GET /api/me/identity as tenant $TENANT_A's admin answered $status"
-a_user_id="$(jq -r '.userId // empty' "$WORK/me")"
-[[ -n "$a_user_id" ]] || die "/api/me/identity holds no userId"
+status="$(api a "$WORK/me" GET "$A_BASE" /api/me)"
+[[ "$status" == 200 ]] || die "GET /api/me as tenant $TENANT_A's admin answered $status"
+a_user_id="$(jq -r '.data.id // empty' "$WORK/me")"
+[[ -n "$a_user_id" ]] || die "/api/me holds no principal id"
 status="$(api a "$WORK/username" PATCH "$A_BASE" "/api/users/$a_user_id" \
   "$(jq -cn --arg id "$a_user_id" --arg u "$A_LOGIN_NAME" '{data: {type: "users", id: $id, attributes: {username: $u}}}')")"
 [[ "$status" == 200 ]] || die "setting the admin's username answered $status $(errors_of "$WORK/username")"

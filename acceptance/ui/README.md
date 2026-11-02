@@ -178,7 +178,7 @@ the same password as `UI_PASSWORD`; its `OIDC_ISSUER`'s last segment is `UI_TENA
   `MANAGE_USERS`, `VIEW_ALL_DATA` or `MODIFY_ALL_DATA`.
 - **No-API user.** `UI_NO_API_USERNAME` / `UI_NO_API_PASSWORD` (optional): a user of the same
   workspace without `API_ACCESS` (spec 06's Minimum Access profile).
-- **Data.** Collections are made through `POST /api/collections/_define` with names
+- **Data.** Collections are made through `POST /api/collection-definitions` with names
   `acc_p111_<prefix>_<hex>` and force-deleted after each test (`DataFactory.cleanUp` in `support/ui.ts`). An
   inactive collection is ready when it reads back inactive: it has no record route. Collections
   the wizard creates are tracked by name. Records live in those collections. Users the users
@@ -246,7 +246,7 @@ the cases tagged for a Phase 2 slice are out by rule.
 | 16 | waits for cross-pod propagation, reloads, filters again | the list refetches itself; no reload | spec C8 |
 | 18 | four steps (step 3 Authorization) | three steps (step 3 Review); current step from `aria-current="step"`, not a CSS class | spec C9 |
 | 21 | opens the field editor only | adds a field through the dialog and checks the row | spec field dialog |
-| 22 | three Next clicks, no fields | two Next clicks, one field; checks the single `_define` call and the detail page | spec C9, C20 of spec 07 |
+| 22 | three Next clicks, no fields | two Next clicks, one field; checks the single `POST /api/collection-definitions` call and the detail page | spec C9, C20 of spec 07 |
 | 23, 24 | field name in cell 1 (after a drag handle); types `string`, `number`, `boolean` | field name in cell 0; types `STRING`, `DOUBLE`, `BOOLEAN`; each row shows its type's `displayName` (`field-types` by `key`) | spec 03 type names |
 | 26 | any URL under `/app/o/<c>` | the new record's detail page | spec Record form |
 | 28 | any URL under `/app/o/<c>` | the record's detail page, with the new value | spec Record form |

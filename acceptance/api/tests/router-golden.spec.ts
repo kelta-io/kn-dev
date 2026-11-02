@@ -15,6 +15,12 @@
  * Normalization, as kn-acceptance's `api/support/router-golden-fixture.ts` does it: live ids and
  * names map back to golden ones, the unique name prefix is stripped, timestamps read "<ts>",
  * user ids "<user>", request ids "<requestId>", and object keys are sorted.
+ *
+ * Phase 1 only: the goldens are today's Kelta's shapes (application/json answers, flat bodies,
+ * `PUT`, `metadata`, references as attributes), which slice p2/40 (JSON:API 1.1 conformance)
+ * drops on purpose (spec p2/40 §3, C1–C19). Once p2/40 is built every case skips; the jobs they
+ * pinned are record-crud.spec.ts, list-query.spec.ts, records.spec.ts and the generic
+ * jsonapi-conformance.spec.ts.
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext } from '@playwright/test';
@@ -34,6 +40,7 @@ import {
   type Method,
   type UserCollection,
 } from '../support/records';
+import { sliceBuilt } from '../support/slices';
 
 // ==================== Goldens ====================
 
@@ -468,6 +475,7 @@ const PATTERN_DETAIL = { detail: 'Value does not match required pattern' };
 
 test.describe('P1.08 router goldens (Kelta Next)', () => {
   gateOnRecordSlices();
+  test.skip(sliceBuilt('p2/40'), 'the goldens are Phase 1 shapes; slice p2/40 (JSON:API 1.1) replaces them');
 
   let fx: Fixture | null = null;
 

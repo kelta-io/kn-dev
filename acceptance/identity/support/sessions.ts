@@ -456,13 +456,13 @@ export function edgeBaseFor(slug: string): string {
   return base.replace(/\/[^/]+$/, `/${slug}`);
 }
 
-/** The status of `GET /api/me/identity` with a bearer token on API_BASE_URL, or on `base`. */
+/** The status of `GET /api/me` with a bearer token on API_BASE_URL, or on `base`. */
 export async function edgeStatus(request: APIRequestContext, accessToken: string, base = env.apiBase): Promise<number> {
   if (base === null) {
     throw new Error('API_BASE_URL is required for edge checks');
   }
-  const response = await request.get(`${base}/api/me/identity`, {
-    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+  const response = await request.get(`${base}/api/me`, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/vnd.api+json' },
     failOnStatusCode: false,
     maxRedirects: 0,
   });
@@ -535,6 +535,21 @@ export async function changePassword(
   });
   const answer = await toFetched(response);
   return { status: answer.status, headers: answer.headers, body: answer.json };
+}
+
+/**
+ * A successful password change (spec p2/40 A22, C16): `201` with the `password-changes` resource
+ * (`id`, attribute `changedAt`), no `Location` (it has no read URL) and `Cache-Control: no-store`.
+ */
+export function expectPasswordChanged(answer: ApiResult): void {
+  const shown = JSON.stringify(answer.body);
+  expect(answer.status, shown).toBe(201);
+  const data = isRecord(answer.body.data) ? answer.body.data : {};
+  expect(data.type, shown).toBe('password-changes');
+  expect(typeof data.id, shown).toBe('string');
+  expect(typeof (isRecord(data.attributes) ? data.attributes.changedAt : undefined), shown).toBe('string');
+  expect(answer.headers.location, shown).toBeUndefined();
+  expect(answer.headers['cache-control'] ?? '', shown).toContain('no-store');
 }
 
 /** The `source.pointer` of each error in a JSON:API error document. */

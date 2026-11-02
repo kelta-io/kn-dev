@@ -197,9 +197,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
- * One HTTP call. `media` picks the request body type: JSON:API for collection and settings
- * endpoints; plain JSON for the governor-limits endpoint, as today (its Phase 2 spec may change
- * that).
+ * One HTTP call. Every request and answer is JSON:API (spec p2/40 D2: `application/json` writes
+ * are 415).
  */
 export async function call(
   request: APIRequestContext,
@@ -207,13 +206,12 @@ export async function call(
   method: Method,
   path: string,
   body?: unknown,
-  media: 'jsonapi' | 'json' = 'jsonapi',
 ): Promise<ApiResult> {
   if (client.base === '' || client.token === '') {
     throw new Error(`${client.label}: API_BASE_URL, ADMIN_TOKEN and MEMBER_TOKEN are required (see README.md)`);
   }
-  const type = media === 'jsonapi' ? 'application/vnd.api+json' : 'application/json';
-  const headers: Record<string, string> = { Accept: `${type}, application/json` };
+  const type = 'application/vnd.api+json';
+  const headers: Record<string, string> = { Accept: type };
   if (client.token !== null) {
     headers.Authorization = `Bearer ${client.token}`;
   }
@@ -345,24 +343,112 @@ export function valueBody(value: unknown): unknown {
   return { data: { type: 'setting-values', attributes: { value } } };
 }
 
-/** Path of one scope's value under `/api/admin/settings/{key}`. */
-export function scopePath(key: string, scope: Scope, scopeId?: string): string {
-  const base = `/api/admin/settings/${encodeURIComponent(key)}`;
-  switch (scope) {
-    case 'platform':
-      return `${base}/platform`;
-    case 'tenant':
-      return `${base}/tenant`;
-    case 'tier':
-      return `${base}/tiers/${encodeURIComponent(scopeId ?? '')}`;
-    case 'profile':
-      return `${base}/profiles/${encodeURIComponent(scopeId ?? '')}`;
-    case 'user':
-      return `${base}/users/${encodeURIComponent(scopeId ?? '')}`;
-  }
+/**
+ * The stored values (spec p2/40 → Settings): one `setting-values` resource per key and scope,
+ * under `/api/admin/setting-values`. A write finds the stored value of its key and scope, then
+ * PATCHes it, or POSTs a new one; a delete finds it, then DELETEs it by id.
+ */
+export const VALUES_PATH = '/api/admin/setting-values';
+
+/** The stored value's attributes (`setting-value.v1`). */
+export interface StoredValue {
+  readonly key: string;
+  readonly scope: Scope;
+  readonly tier?: string;
+  readonly value: unknown;
 }
 
-/** Writes one scope's value and expects 200 with the effective setting (spec R9). */
+/**
+ * The attributes that name a scope's value: `key`, `scope` and, for `tier`, the tier code.
+ * `profile` and `user` values are not in Phase 2 (spec p1/04 Q29); their id goes in an attribute
+ * of the scope's name until their contract lands.
+ */
+function scopeAttributes(key: string, scope: Scope, scopeId?: string): Record<string, unknown> {
+  return scope === 'tenant' || scope === 'platform' ? { key, scope } : { key, scope, [scope]: scopeId ?? '' };
+}
+
+/**
+ * The id of `key`'s stored value at `scope`, as `lookup` lists it, or null when none is stored.
+ * A refused list (a member: 403) is null too, so the write that follows shows the refusal.
+ */
+export async function findValue(
+  request: APIRequestContext,
+  lookup: Client,
+  key: string,
+  scope: Scope,
+  scopeId?: string,
+): Promise<string | null> {
+  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=${encodeURIComponent(scope)}`;
+  const result = await call(request, lookup, 'GET', `${VALUES_PATH}${query}`);
+  if (result.status !== 200 || !Array.isArray(result.body.data)) {
+    return null;
+  }
+  const tier = scope === 'tier' ? (scopeId ?? '').trim().toUpperCase() : undefined;
+  const match = resourcesOf(result).find(
+    (row) =>
+      row.attributes.key === key &&
+      row.attributes.scope === scope &&
+      (tier === undefined || String(row.attributes.tier ?? '').toUpperCase() === tier),
+  );
+  return match?.id ?? null;
+}
+
+function conflictId(result: ApiResult): string | null {
+  if (result.status !== 409) return null;
+  for (const error of errorsOf(result)) {
+    if (error.code === 'CONFLICT' && isRecord(error.meta) && typeof error.meta.id === 'string') return error.meta.id;
+  }
+  const meta = result.body.meta;
+  return isRecord(meta) && typeof meta.id === 'string' ? meta.id : null;
+}
+
+/**
+ * Writes one scope's value from `body` (a `valueBody` document, or any body a refusal case
+ * sends): PATCH of the stored value when `client` can find one, else POST with the scope's
+ * attributes added (a `409` `CONFLICT` falls back to PATCH of its `meta.id`). A body without a
+ * `data` object is sent as it is. Returns the last answer, asserting nothing.
+ */
+export async function writeValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: Scope,
+  body: unknown,
+  scopeId?: string,
+): Promise<ApiResult> {
+  const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+  const patch = (id: string) => {
+    const attributes = data !== null && isRecord(data.attributes) ? { value: data.attributes.value } : undefined;
+    const doc = data === null ? body : { data: { ...data, id, ...(attributes === undefined ? {} : { attributes }) } };
+    return call(request, client, 'PATCH', `${VALUES_PATH}/${encodeURIComponent(id)}`, doc);
+  };
+  const id = await findValue(request, client, key, scope, scopeId);
+  if (id !== null) {
+    return patch(id);
+  }
+  const attributes = { ...scopeAttributes(key, scope, scopeId), ...(data !== null && isRecord(data.attributes) ? data.attributes : {}) };
+  const created = await call(request, client, 'POST', VALUES_PATH, data === null ? body : { data: { ...data, attributes } });
+  const existing = conflictId(created);
+  return existing === null ? created : patch(existing);
+}
+
+/**
+ * Removes one scope's value by id, found as `lookup` lists it (default `client`). Null when none
+ * is stored: there is nothing to delete.
+ */
+export async function removeValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  scope: Scope,
+  scopeId?: string,
+  lookup: Client = client,
+): Promise<ApiResult | null> {
+  const id = await findValue(request, lookup, key, scope, scopeId);
+  return id === null ? null : call(request, client, 'DELETE', `${VALUES_PATH}/${encodeURIComponent(id)}`);
+}
+
+/** Writes one scope's value and expects `201` (created) or `200` (changed) with the stored value. */
 export async function putValue(
   request: APIRequestContext,
   client: Client,
@@ -370,13 +456,15 @@ export async function putValue(
   scope: Scope,
   value: unknown,
   scopeId?: string,
-): Promise<EffectiveSetting> {
-  const result = await call(request, client, 'PUT', scopePath(key, scope, scopeId), valueBody(value));
-  expect(result.status, `${client.label} PUT ${scope} ${key}: ${JSON.stringify(result.body)}`).toBe(200);
-  return effectiveOf(result);
+): Promise<StoredValue> {
+  const result = await writeValue(request, client, key, scope, valueBody(value), scopeId);
+  expect([200, 201], `${client.label} write ${scope} ${key}: ${JSON.stringify(result.body)}`).toContain(result.status);
+  const resource = resourceOf(result);
+  expect(resource.type).toBe('setting-values');
+  return resource.attributes as unknown as StoredValue;
 }
 
-/** Removes one scope's value; 204 whether or not one was stored (spec C13). */
+/** Removes one scope's value, if one is stored; a delete answers 204 (spec C13). */
 export async function deleteValue(
   request: APIRequestContext,
   client: Client,
@@ -384,8 +472,10 @@ export async function deleteValue(
   scope: Scope,
   scopeId?: string,
 ): Promise<void> {
-  const result = await call(request, client, 'DELETE', scopePath(key, scope, scopeId));
-  expect(result.status, `${client.label} DELETE ${scope} ${key}: ${JSON.stringify(result.body)}`).toBe(204);
+  const result = await removeValue(request, client, key, scope, scopeId);
+  if (result !== null) {
+    expect(result.status, `${client.label} DELETE ${scope} ${key}: ${JSON.stringify(result.body)}`).toBe(204);
+  }
 }
 
 /** The effective value an admin sees at tenant level, with its chain and definition. */

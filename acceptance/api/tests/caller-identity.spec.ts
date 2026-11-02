@@ -20,6 +20,7 @@ import {
   member,
   need,
   ownTenantId,
+  resourceOf,
   runsWhen,
   slicesBuilt,
   uniqueEmail,
@@ -58,7 +59,7 @@ test.describe('caller identity', () => {
     };
 
     // No token: the forged headers do not make the caller anyone.
-    for (const path of ['/api/me/identity', '/api/users']) {
+    for (const path of ['/api/me', '/api/users']) {
       const result = await call(request, anonymous, 'GET', path, undefined, forged);
       expect(result.status, `${path}: ${JSON.stringify(result.body)}`).toBe(401);
     }
@@ -66,9 +67,9 @@ test.describe('caller identity', () => {
     // A member's token plus the admin's headers is still the member.
     const memberClient = need(member, WAITS.member);
     const own = await identityOf(request, memberClient);
-    const asMember = await call(request, memberClient, 'GET', '/api/me/identity', undefined, forged);
+    const asMember = await call(request, memberClient, 'GET', '/api/me', undefined, forged);
     expect(asMember.status, JSON.stringify(asMember.body)).toBe(200);
-    expect(asMember.body.userId).toBe(own.userId);
+    expect(resourceOf(asMember).id).toBe(own.userId);
     const write = await call(
       request,
       memberClient,

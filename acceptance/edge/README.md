@@ -43,7 +43,7 @@ placeholder then; it is written now (spec 09b → Revocation endpoint) and passe
 | `tests/jwt.spec.ts` | Playwright `request` spec | R5, C8, C9, C18, C29 |
 | `tests/route-check.spec.ts` | Playwright `request` spec | R8 |
 | `tests/routing.spec.ts` | Playwright `request` spec, plus `sendRaw` and `sendBytes` | R15, R18, R21, C4, C5, C21, C23 |
-| `tests/errors.spec.ts` | Playwright `request` spec, plus `sendRaw` | R3, R10, C5, C6, C12 |
+| `tests/errors.spec.ts` | Playwright `request` spec, plus `sendRaw` | R3, R10, C5, C6, C12; from Phase 2, p2/40 A24 |
 | `tests/headers.spec.ts` | Playwright `request` spec | R12, C13 |
 | `tests/cors.spec.ts` | Playwright `request` spec | R13, R14, C14, C26 |
 | `tests/limits.spec.ts` | Playwright `request` spec, plus `sendRaw` and `sendBytes` | R16, C15 |
@@ -131,6 +131,7 @@ needs; without it the case skips with that reason.
 | `› 401 carries WWW-Authenticate` | |
 | `› X-Request-Id is a UUIDv7 and replaces the client's` | |
 | `› meta.requestId equals the header` | |
+| `› P2.40 edge refusals › an edge refusal is a JSON:API document whatever Accept says` | slice p2/40 (`@p2-40`) |
 | `headers.spec.ts › API responses carry the baseline security headers` | |
 | `› edge errors carry the api profile` | |
 | `› the api CSP is the API policy` | |
@@ -160,6 +161,17 @@ it `@p2-02` (out of the Phase 1 gate by rule, `../gate/README.md` → Later-phas
 `EXPIRED_TOKEN`, the API_ACCESS case for `NO_API_ACCESS_TOKEN`, the tenant B case for
 `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`, and the PAT case for `PAT_TOKEN` (a personal access
 token of a tenant A user, slice p2/01). Not run yet (2026-11-02).
+
+### JSON:API refusals (slice p2/40)
+
+`errors.spec.ts › P2.40 edge refusals` (kn-dev spec p2/40, A24) takes `forSlice('p2/40')` (tag
+`@p2-40`): every edge refusal on an API path (`401` without or with a bad credential, `404` for an
+unknown tenant and for the tenantless `/api/**` handler, `405` for `TRACE`) answers
+`Content-Type: application/vnd.api+json` and a JSON:API error document with `jsonapi.version`
+`1.1`, whether the client sends `Accept: application/json`, `Accept: */*` or no `Accept`. It
+sends with `sendRaw`, which drops a header given as `''`, so "no `Accept`" is really none. The
+other cases' envelope check (`expectEdgeError`) still admits `application/json` until p2/40 is
+pinned. Not run yet (2026-11-02).
 
 ### Personal access tokens (slice p2/01)
 

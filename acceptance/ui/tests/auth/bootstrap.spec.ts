@@ -67,6 +67,14 @@ const UNAUTHORIZED = {
   body: JSON.stringify({ errors: [{ status: '401', code: 'UNAUTHORIZED', title: 'Unauthorized' }] }),
 };
 
+/**
+ * The boot's caller reads: `GET /api/me` (with `include=permissions`, spec p2/40 → `/api/me`) or
+ * `GET /api/me/permissions`, whichever the shell sends.
+ */
+function isMeCall(url: URL): boolean {
+  return url.pathname === `/${SLUG}/api/me` || url.pathname.startsWith(`/${SLUG}/api/me/`);
+}
+
 test.describe('Shell boot (signed out)', () => {
   requireSlices();
   test.use({ storageState: SIGNED_OUT });
@@ -206,7 +214,7 @@ test.describe('Shell boot (own sign-in)', () => {
     test.setTimeout(120_000);
     const { authorize } = await issuerOf(request);
     await signInThroughForm(page, ADMIN);
-    await page.route(`**/${SLUG}/api/me/**`, (route) => route.fulfill(UNAUTHORIZED));
+    await page.route(isMeCall, (route) => route.fulfill(UNAUTHORIZED));
     const trips = countAuthorizeTrips(page, authorize);
 
     await page.goto(tenantPath('/app/home'));
@@ -245,7 +253,7 @@ test.describe('Shell boot (own sign-in)', () => {
     test.setTimeout(120_000);
     const { authorize } = await issuerOf(request);
     await signInThroughForm(page, ADMIN);
-    await page.route(`**/${SLUG}/api/me/permissions`, (route) =>
+    await page.route(isMeCall, (route) =>
       route.fulfill({
         status: 503,
         headers: { 'Retry-After': '1' },
@@ -262,7 +270,7 @@ test.describe('Shell boot (own sign-in)', () => {
     await expect(page).not.toHaveURL(/\/login/);
     expect(trips()).toBe(0);
 
-    await page.unroute(`**/${SLUG}/api/me/permissions`);
+    await page.unroute(isMeCall);
     await bootError.getByRole('button', { name: /retry|try again/i }).click();
     await expect(page.getByTestId('user-menu-button')).toBeVisible();
   });

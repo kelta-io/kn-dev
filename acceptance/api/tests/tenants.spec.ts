@@ -26,6 +26,7 @@ import {
   errorsOf,
   eventually,
   expectError,
+  findSettingValue,
   grantPlatformAdmin,
   identityOf,
   issuerPathSegment,
@@ -36,6 +37,7 @@ import {
   ownTenantId,
   platform,
   resourceOf,
+  removeSettingValue,
   resourcesOf,
   revokePlatformAdmin,
   runsWhen,
@@ -43,6 +45,7 @@ import {
   slicesBuilt,
   uniqueEmail,
   uniqueSlug,
+  writeSettingValue,
   type Client,
   type CreatedTenant,
 } from '../support/tenancy';
@@ -218,17 +221,21 @@ test.describe('the platform tenant API', () => {
       }
     }
     const word = uniqueSlug();
-    const setting = '/api/admin/settings/tenancy.reserved-slugs/platform';
-    const put = await call(request, client, 'PUT', setting, {
-      data: { type: 'setting-values', attributes: { value: [word] } },
-    });
-    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    // The platform value of tenancy.reserved-slugs, through setting-values (spec p2/40 → Settings).
+    const before = await findSettingValue(request, client, 'tenancy.reserved-slugs', 'platform');
+    const put = await writeSettingValue(request, client, 'tenancy.reserved-slugs', [word], 'platform');
+    expect([200, 201], JSON.stringify(put.body)).toContain(put.status);
     try {
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
       expectError(await createWithSlug(request, client, word), 400, 'reserved', 'slug');
     } finally {
-      const removed = await call(request, client, 'DELETE', setting);
-      expect(removed.status, JSON.stringify(removed.body)).toBe(204);
+      if (before === null) {
+        const removed = await removeSettingValue(request, client, 'tenancy.reserved-slugs', 'platform');
+        expect(removed?.status, JSON.stringify(removed?.body)).toBe(204);
+      } else {
+        const restored = await writeSettingValue(request, client, 'tenancy.reserved-slugs', before.value, 'platform');
+        expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+      }
     }
   });
 
@@ -341,7 +348,7 @@ test.describe('platform-admin grants', () => {
       expectError(await call(request, client, 'GET', '/api/admin/platform-admins'), 403, 'FORBIDDEN');
     }
     const permissions = await call(request, admin, 'GET', '/api/me/permissions');
-    expect((permissions.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
+    expect((resourceOf(permissions).attributes.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
   });
 
   test('platform admins are granted and revoked', async ({ request }) => {
@@ -354,13 +361,13 @@ test.describe('platform-admin grants', () => {
     const grantId = resourceOf(granted).id;
     try {
       const permissions = await call(request, admin, 'GET', '/api/me/permissions');
-      expect((permissions.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(true);
+      expect((resourceOf(permissions).attributes.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(true);
       expectError(await grantPlatformAdmin(request, client, tenantId, adminIdentity.userId), 409, 'DUPLICATE');
     } finally {
       expect((await revokePlatformAdmin(request, client, grantId)).status).toBe(204);
     }
     const after = await call(request, admin, 'GET', '/api/me/permissions');
-    expect((after.body.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
+    expect((resourceOf(after).attributes.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
     // spec C26: a revoked grant keeps its row, is no longer listed, and cannot be revoked twice
     const listed = resourcesOf(await call(request, client, 'GET', '/api/admin/platform-admins')).map((row) => row.id);
     expect(listed).not.toContain(grantId);

@@ -54,8 +54,13 @@ async function readUser(request: APIRequestContext, id: string): Promise<Record<
   return resourceOf(result).attributes;
 }
 
+/** A users PATCH body; a `profileId` goes in as the relationship (spec p2/40 D6). */
 function patch(id: string, attributes: Record<string, unknown>) {
-  return { data: { type: 'users', id, attributes } };
+  const { profileId: profile, ...rest } = attributes;
+  if (profile === undefined) {
+    return { data: { type: 'users', id, attributes: rest } };
+  }
+  return { data: { type: 'users', id, attributes: rest, relationships: { profileId: { data: { type: 'profiles', id: String(profile) } } } } };
 }
 
 test.afterAll(async ({ request }) => {
@@ -260,7 +265,7 @@ test.describe('users', () => {
       const off = await call(request, admin, 'PATCH', `/api/users/${self.userId}`, patch(self.userId, { status: 'INACTIVE' }));
       expect(off.status, JSON.stringify(off.body)).toBe(200);
       await eventually('the deactivated member is refused', async () => {
-        return (await call(request, memberClient, 'GET', '/api/me/identity')).status === 401;
+        return (await call(request, memberClient, 'GET', '/api/me')).status === 401;
       });
     } finally {
       // Whether a token issued before the deactivation works again after this is slice 09b's

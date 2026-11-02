@@ -26,7 +26,7 @@ test.describe('reference guards', forSlice('p2/08'), () => {
   test('a collection another collection looks up is in use, with or without force (G2)', async ({ request }) => {
     if (pair === null) throw new Error('no pair');
     const { a, b } = pair;
-    for (const query of ['', '?force=true']) {
+    for (const query of ['', '?confirmDestructive=true']) {
       const refused = await call(request, 'DELETE', `/api/collections/${a.id}${query}`);
       const error = errorWithCode(refused, 409, 'IN_USE');
       expect(error.detail, show(refused)).toBe(`collections '${a.name}' is used by fields '${b.name}.ref'; change or delete them first`);
@@ -41,7 +41,7 @@ test.describe('reference guards', forSlice('p2/08'), () => {
   test("a collection's display field is in use (G2)", async ({ request }) => {
     if (pair === null) throw new Error('no pair');
     const { a } = pair;
-    const refused = await call(request, 'DELETE', `/api/fields/${a.titleId}?force=true`);
+    const refused = await call(request, 'DELETE', `/api/fields/${a.titleId}?confirmDestructive=true`);
     const error = errorWithCode(refused, 409, 'IN_USE');
     expect(error.meta?.dependants as Dependant[]).toEqual([{ type: 'collections', key: a.name, path: '/displayFieldId' }]);
     expect(error.meta?.dependantCount).toBe(1);
@@ -59,16 +59,20 @@ test.describe('reference guards', forSlice('p2/08'), () => {
   test('a field with an unknown type keeps VALIDATION_FAILED (G1 skips a reported pointer)', async ({ request }) => {
     if (pair === null) throw new Error('no pair');
     const refused = await call(request, 'POST', '/api/fields', {
-      data: { type: 'fields', attributes: { collectionId: pair.a.id, name: 'odd', displayName: 'Odd', type: 'ACC_P208_NOPE' } },
+      data: {
+        type: 'fields',
+        attributes: { name: 'odd', displayName: 'Odd', fieldType: 'ACC_P208_NOPE' },
+        relationships: { collectionId: { data: { type: 'collections', id: pair.a.id } } },
+      },
     });
-    expectErrorAt(refused, 400, '/data/attributes/type', 'VALIDATION_FAILED');
+    expectErrorAt(refused, 400, '/data/attributes/fieldType', 'VALIDATION_FAILED');
   });
 
   // Last: it deletes the pair.
   test('a delete cascades through the graph (G3)', async ({ request }) => {
     if (pair === null) throw new Error('no pair');
     const { a, b } = pair;
-    const dropB = await call(request, 'DELETE', `/api/collections/${b.id}?force=true`);
+    const dropB = await call(request, 'DELETE', `/api/collections/${b.id}?confirmDestructive=true`);
     expect(dropB.status, show(dropB)).toBe(204);
     const g = await graph(request, ['collections', 'fields']);
     const ids = new Set(g.nodes.map(nodeId));
@@ -76,7 +80,7 @@ test.describe('reference guards', forSlice('p2/08'), () => {
     expect([...ids].filter((id) => id.startsWith(`fields/${b.name}.`))).toEqual([]);
     expect(g.edges.filter((e) => e.from.key.startsWith(`${b.name}.`) || e.to.key === b.name)).toEqual([]);
 
-    const dropA = await call(request, 'DELETE', `/api/collections/${a.id}?force=true`);
+    const dropA = await call(request, 'DELETE', `/api/collections/${a.id}?confirmDestructive=true`);
     expect(dropA.status, `${a.name} is no longer in use: ${show(dropA)}`).toBe(204);
     expect((await items(request, 'fields')).filter((it) => it.key.startsWith(`${a.name}.`))).toEqual([]);
     pair = null;

@@ -72,15 +72,35 @@ function stack(log) {
         return send(201, { data: { type: "claim-links", attributes: { url: `${origin}/auth/${m[1]}/claim#tok-${userId}` } } });
       }
       if (req.method === "GET" && p === "/dev/api/admin/settings/identity.clients") {
-        return send(200, { data: { type: "settings", attributes: { value: SEEDED_CLIENTS } } });
+        return send(200, { data: { type: "effective-settings", id: "identity.clients", attributes: { value: SEEDED_CLIENTS } } });
       }
-      if (req.method === "PUT" && (m = /^\/dev\/api\/admin\/settings\/([a-z.-]+)\/platform$/.exec(p))) {
-        const value = JSON.parse(body).data.attributes.value;
-        state.settings[m[1]] = value;
-        if (m[1] === "identity.clients") for (const client of value) state.clients.add(client.clientId);
-        return send(200, { data: { type: "setting-values", attributes: { value } } });
+      // The platform values are `setting-values` resources (spec p2/40 → Settings): ids `value-<key>`.
+      const stored = (key) => ({ type: "setting-values", id: `value-${key}`, attributes: { key, scope: "platform", value: state.settings[key] } });
+      const store = (key, value) => {
+        state.settings[key] = value;
+        if (key === "identity.clients") for (const client of value) state.clients.add(client.clientId);
+      };
+      if (req.method === "GET" && p === "/dev/api/admin/setting-values") {
+        const key = url.searchParams.get("filter[key]");
+        const scope = url.searchParams.get("filter[scope]");
+        return send(200, { data: key in state.settings && scope === "platform" ? [stored(key)] : [] });
       }
-      if (req.method === "GET" && p === "/gate-a/api/me/identity") return send(200, { userId: "user-admin", email: "gate-a@example.test" }, "application/json");
+      if (req.method === "POST" && p === "/dev/api/admin/setting-values") {
+        const { key, scope, value } = JSON.parse(body).data.attributes;
+        if (scope !== "platform") return send(400, { errors: [{ code: "SCOPE_NOT_ALLOWED" }] });
+        if (key in state.settings) return send(409, { errors: [{ code: "CONFLICT", meta: { id: `value-${key}` } }] });
+        store(key, value);
+        return send(201, { data: stored(key) });
+      }
+      if (req.method === "PATCH" && (m = /^\/dev\/api\/admin\/setting-values\/value-([a-z.-]+)$/.exec(p))) {
+        const { data } = JSON.parse(body);
+        if (!(m[1] in state.settings) || data.id !== `value-${m[1]}`) return send(404, { errors: [{ code: "NOT_FOUND" }] });
+        store(m[1], data.attributes.value);
+        return send(200, { data: stored(m[1]) });
+      }
+      if (req.method === "GET" && p === "/gate-a/api/me") {
+        return send(200, { data: { type: "principals", id: "user-admin", attributes: { email: "gate-a@example.test" } } });
+      }
       if (req.method === "PATCH" && (m = /^\/gate-a\/api\/users\/([a-z0-9-]+)$/.exec(p))) {
         state.usernames[m[1]] = JSON.parse(body).data.attributes.username;
         return send(200, { data: { type: "users", id: m[1] } });
@@ -89,9 +109,10 @@ function stack(log) {
         return send(200, { data: [{ type: "profiles", id: `profile:${url.searchParams.get("filter[name][eq]")}` }] });
       }
       if (req.method === "POST" && p === "/gate-a/api/users") {
-        const attributes = JSON.parse(body).data.attributes;
+        const { attributes, relationships } = JSON.parse(body).data;
         const id = `user-${++next}`;
-        state.users[id] = { email: attributes.email, profileId: attributes.profileId, firstName: attributes.firstName, lastName: attributes.lastName };
+        const profileId = relationships?.profileId?.data?.id;
+        state.users[id] = { email: attributes.email, profileId, firstName: attributes.firstName, lastName: attributes.lastName };
         return send(201, { data: { type: "users", id, attributes } });
       }
       return send(404, { errors: [{ code: "NOT_FOUND", detail: `${req.method} ${p}` }] });

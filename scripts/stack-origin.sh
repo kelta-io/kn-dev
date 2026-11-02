@@ -168,12 +168,22 @@ read_setting() {
   [[ "$status" == 200 ]] \
     || die "GET $1 answered $status ($(jq -c '.errors // empty' "$2" 2>/dev/null)): is $ADMIN_EMAIL a platform admin?"
 }
-# write_setting <key> <value file>: the platform value.
+# write_setting <key> <value file>: the platform value, a `setting-values` resource (kn-dev spec
+# p2/40 → Settings): PATCH the stored one, or POST one when none is stored.
 write_setting() {
-  status="$(jq -c '{data: {type: "setting-values", attributes: {value: .}}}' "$2" \
-    | http "$WORK/written" PUT "$api_base/api/admin/settings/$1/platform" "${api[@]}" \
-        -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
-  [[ "$status" == 200 ]] || die "PUT $1/platform answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+  local values="$api_base/api/admin/setting-values" id
+  status="$(http "$WORK/values" GET "$values?filter%5Bkey%5D=$1&filter%5Bscope%5D=platform" "${api[@]}")"
+  [[ "$status" == 200 ]] || die "GET $values for $1 answered $status ($(jq -c '.errors // empty' "$WORK/values" 2>/dev/null))"
+  id="$(jq -r --arg k "$1" '[.data[]? | select(.attributes.key == $k and .attributes.scope == "platform")][0].id // empty' "$WORK/values")"
+  if [[ -n "$id" ]]; then
+    status="$(jq -c --arg id "$id" '{data: {type: "setting-values", id: $id, attributes: {value: .}}}' "$2" \
+      | http "$WORK/written" PATCH "$values/$id" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
+    [[ "$status" == 200 ]] || die "PATCH $1's platform value answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+  else
+    status="$(jq -c --arg k "$1" '{data: {type: "setting-values", attributes: {key: $k, scope: "platform", value: .}}}' "$2" \
+      | http "$WORK/written" POST "$values" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
+    [[ "$status" == 201 ]] || die "POST $1's platform value answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+  fi
 }
 
 # 2. The SPA client's redirect URIs.
