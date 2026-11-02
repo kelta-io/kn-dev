@@ -2,7 +2,7 @@
 // agreement). For every writable config type, each constraint of each plain property is broken
 // alone and the record API must refuse it at that property's pointer. Kelta Next only.
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { call, errorsOf, expectErrorAt, resourceOf, show, type ApiResult } from '../support/api';
+import { call, expectErrorAt, resourceOf, show, type ApiResult } from '../support/api';
 import { builders, type Prepared } from '../support/builders';
 import { configTypes, items, typeSchema, writableProperties, type JsonObject } from '../support/config';
 import { forSlice } from '../support/slices';
@@ -113,16 +113,7 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
           const result = await post(request, t.name, body);
           await undo(request, t.name, result);
           await test.step(`${t.name}.${v.property}: ${v.what}`, async () => {
-            const pointer = pointerOf(schema, v.property);
-            // A missing relationship is answered at its attribute's pointer today (a spec p2/40
-            // finding, recorded in spec p2/08 → Implementation calls): either pointer is taken.
-            if (v.what === 'missing required' && pointer.startsWith('/data/relationships/')) {
-              expect(result.status, show(result)).toBe(400);
-              const at = errorsOf(result).map((e) => e.source?.pointer);
-              expect(at, show(result)).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^/data/(relationships|attributes)/${v.property}$`))]));
-            } else {
-              expectErrorAt(result, 400, pointer);
-            }
+            expectErrorAt(result, 400, pointerOf(schema, v.property));
           });
         }
       } finally {
