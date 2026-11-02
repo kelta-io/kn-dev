@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""The Phase 1 parity report: `reports/p1-parity.md`, generated, never hand-kept (spec p1/12).
+
+Usage (from the kn-dev root):
+
+    python3 inventory/gen/parity.py                  # write reports/p1-parity.md
+    python3 inventory/gen/parity.py --check          # exit 1 when the committed report differs
+    python3 inventory/gen/parity.py --check --exit   # also exit 1 unless Phase 1's Exit holds (R27)
+
+Inputs: `inventory/features.yaml` (the Phase 1 rows: `target.phase: 1`),
+`inventory/sources/acceptance-tests.json` and `_meta_acceptance.json` (`extract_acceptance.py` at the
+pinned kn-acceptance commit: which test covers which row), `reports/p1-gate.json` (kn-acceptance's
+`verdict.mjs merge` of the gate runs) and the §3 tables of `specs/p1/*.md`.
+
+Sections: 1. the run (distribution, commits, workflow runs, dates, the run verdicts, every image
+digest); 2. the cases per suite, topology and run, and the exclusions; 3. the Phase 1 rows, one
+state per topology; 4. the deliberate changes a client sees (§3 rows whose "Visible…" cell starts
+with "yes").
+
+A gate case maps to a row when an `## Inventory rows` entry of its suite README names the row and
+the case's file (every case of it) or its file and title path (that title path and below). A row is
+
+- green: at least one gate case maps to it, and every mapped gate case passed in each run;
+- red: a mapped gate case did not pass in a run (or is missing from one);
+- untestable: no gate case maps to it, and a notes line `untestable: <why>` says why;
+- untested: no gate case maps to it, and it has no `untestable:` note.
+
+Notes lines `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)` are listed under their row
+(`check.py` checks their form). `--exit` fails when the gate did not pass, when the acceptance
+mapping is not the gate's kn-acceptance commit, or when a Phase 1 row is red or untested.
+
+Python 3.12 + PyYAML. Exit status: 0 done, 1 `--check` or `--exit` failed, 2 bad input.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+PHASE = 1
+OUT = Path("reports/p1-parity.md")
+GATE = Path("reports/p1-gate.json")
+FEATURES = Path("inventory/features.yaml")
+ACCEPTANCE = Path("inventory/sources/acceptance-tests.json")
+ACCEPTANCE_META = Path("inventory/sources/_meta_acceptance.json")
+SPECS = Path("specs/p1")
+
+SEP = " › "
+ID_PREFIX = "kn-acc:"
+STATES = ["green", "red", "untested", "untestable"]
+DEFERRED_RE = re.compile(r"^deferred:\s*(?P<what>.+?)\s+—\s+(?P<when>Phase \d+|slice p\d+/\w+)\s+\((?P<ref>[^()]+)\)\s*$")
+SECTION3_RE = re.compile(r"^##\s+3\.")
+HEADING_RE = re.compile(r"^#{1,2}\s")
+
+
+class InputError(Exception):
+    """A missing or malformed input: exit 2."""
+
+
+# --- inputs
+
+
+def read_json(path: Path, what: str):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise InputError(f"cannot read {what} {path}: {error.strerror}") from error
+    except json.JSONDecodeError as error:
+        raise InputError(f"{what} {path} is not JSON: {error}") from error
+
+
+def notes_lines(notes) -> list[str]:
+    return [line.strip() for line in str(notes or "").splitlines() if line.strip()]
+
+
+@dataclass
+class Row:
+    id: str
+    name: str
+    decision: str
+    untestable: str | None = None
+    deferred: list[str] = field(default_factory=list)
+
+
+def phase_rows(features_path: Path) -> list[Row]:
+    try:
+        raw = yaml.safe_load(features_path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise InputError(f"cannot read {features_path}: {error.strerror}") from error
+    if not isinstance(raw, list):
+        raise InputError(f"{features_path} is not a list of rows")
+    rows = []
+    for item in raw:
+        if not isinstance(item, dict) or (item.get("target") or {}).get("phase") != PHASE:
+            continue
+        row = Row(id=str(item["id"]), name=str(item.get("name") or ""), decision=str(item.get("decision") or ""))
+        for line in notes_lines(item.get("notes")):
+            low = line.lower()
+            if low.startswith("untestable:"):
+                row.untestable = line.split(":", 1)[1].strip()
+            elif low.startswith("deferred:"):
+                m = DEFERRED_RE.match(line)
+                if not m:
+                    raise InputError(f"row {row.id}: `{line}` is not `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)`")
+                row.deferred.append(f"{m['what']} — {m['when']} ({m['ref']})")
+        rows.append(row)
+    if not rows:
+        raise InputError(f"{features_path} has no Phase {PHASE} row")
+    return rows
+
+
+@dataclass(frozen=True)
+class Mapping:
+    file: str
+    titles: tuple[str, ...]
+    rows: tuple[str, ...]
+
+    def covers(self, case: dict) -> bool:
+        if case.get("file") != self.file:
+            return False
+        return tuple(str(case.get("title") or "").split(SEP)[: len(self.titles)]) == self.titles
+
+
+def mappings(acceptance_path: Path) -> list[Mapping]:
+    items = read_json(acceptance_path, "the acceptance mapping")
+    if not isinstance(items, list):
+        raise InputError(f"{acceptance_path} is not a list of tests")
+    out = []
+    for item in items:
+        test_id = str(item.get("id") or "")
+        if not test_id.startswith(ID_PREFIX):
+            raise InputError(f"{acceptance_path}: test id `{test_id}` does not start with `{ID_PREFIX}`")
+        file, *titles = test_id[len(ID_PREFIX):].split(SEP)
+        out.append(Mapping(file=file, titles=tuple(titles), rows=tuple(item.get("rows") or [])))
+    return out
+
+
+@dataclass(frozen=True)
+class Change:
+    number: str
+    change: str
+    visible: str
+    why: str
+
+
+def split_cells(line: str) -> list[str]:
+    """A Markdown table line's cells: `|` inside a code span or escaped as `\\|` does not split."""
+    cells, cell, code, i = [], [], False, 0
+    text = line.strip()
+    text = text[1:] if text.startswith("|") else text
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] == "|":
+            cell.append("\\|")
+            i += 2
+            continue
+        if ch == "`":
+            code = not code
+        if ch == "|" and not code:
+            cells.append("".join(cell).strip())
+            cell = []
+        else:
+            cell.append(ch)
+        i += 1
+    if "".join(cell).strip():
+        cells.append("".join(cell).strip())
+    return cells
+
+
+def visible_changes(spec: Path) -> list[Change]:
+    """§3 rows of one spec whose "Visible…" cell starts with "yes"."""
+    lines = spec.read_text(encoding="utf-8").split("\n")
+    start = next((i for i, line in enumerate(lines) if SECTION3_RE.match(line)), None)
+    if start is None:
+        return []
+    header = None
+    out = []
+    for number, line in enumerate(lines[start + 1:], start=start + 2):
+        if HEADING_RE.match(line):
+            break
+        if not line.startswith("|"):
+            if header is not None:
+                break
+            continue
+        cells = split_cells(line)
+        if header is None:
+            header = [c.lower() for c in cells]
+            try:
+                visible = next(i for i, c in enumerate(header) if c.startswith("visible"))
+            except StopIteration as error:
+                raise InputError(f"{spec}:{number}: the §3 table has no \"Visible…\" column") from error
+            continue
+        if all(set(c) <= set("-: ") for c in cells):
+            continue
+        if len(cells) != len(header):
+            raise InputError(f"{spec}:{number}: a §3 row has {len(cells)} cells, the header {len(header)}")
+        if cells[visible].strip("* ").lower().startswith("yes"):
+            out.append(Change(number=cells[0], change=cells[1], visible=cells[visible], why=cells[-1]))
+    return out
+
+
+def spec_title(spec: Path) -> str:
+    first = spec.read_text(encoding="utf-8").split("\n", 1)[0]
+    return first.lstrip("# ").strip()
+
+
+# --- the gate
+
+
+def run_key(topology: str, ref: dict) -> tuple[str, str, int, int]:
+    return (topology, str(ref["runId"]), int(ref["attempt"]), int(ref["run"]))
+
+
+def gate_runs(gate: dict) -> dict[str, list[dict]]:
+    """Each topology's run verdicts the gate result rests on, by run number."""
+    if gate.get("kind") != "gate":
+        raise InputError("the gate result's kind is not `gate`")
+    index = {}
+    for run in gate.get("runs") or []:
+        workflow = run.get("workflow") or {}
+        index[(run["topology"], str(workflow.get("runId")), int(workflow.get("attempt", 0)), int(run["run"]))] = run
+    out = {}
+    for topology, result in sorted((gate.get("topologies") or {}).items()):
+        runs = []
+        for ref in result.get("runs") or []:
+            key = run_key(topology, ref)
+            if key not in index:
+                raise InputError(f"the gate result names run {key} of {topology}, but has no verdict for it")
+            runs.append(index[key])
+        out[topology] = sorted(runs, key=lambda r: (r["run"], r["workflow"]["runId"], r["workflow"]["attempt"]))
+    if not out:
+        raise InputError("the gate result has no topology")
+    return out
+
+
+@dataclass
+class RowState:
+    state: str
+    gate_cases: int = 0
+    not_passed: list[str] = field(default_factory=list)
+
+
+def row_states(rows: list[Row], maps: list[Mapping], runs_by_topology: dict[str, list[dict]]) -> dict[str, dict[str, RowState]]:
+    by_row: dict[str, list[Mapping]] = {}
+    for m in maps:
+        for rid in m.rows:
+            by_row.setdefault(rid, []).append(m)
+    out: dict[str, dict[str, RowState]] = {}
+    for row in rows:
+        out[row.id] = {}
+        mine = by_row.get(row.id, [])
+        for topology, runs in runs_by_topology.items():
+            # Every mapped gate case of each run, by case id.
+            per_run = [{c["id"]: c for c in run.get("cases") or [] if c.get("gate") and any(m.covers(c) for m in mine)}
+                       for run in runs]
+            ids = sorted(set().union(*per_run)) if per_run else []
+            if not ids:
+                out[row.id][topology] = RowState("untestable" if row.untestable else "untested")
+                continue
+            failing = []
+            for case_id in ids:
+                outcomes = [cases[case_id]["outcome"] if case_id in cases else "missing" for cases in per_run]
+                if any(o != "passed" for o in outcomes):
+                    failing.append(f"{case_id} ({', '.join(f'run {r['run']}: {o}' for r, o in zip(runs, outcomes))})")
+            out[row.id][topology] = RowState("red" if failing else "green", gate_cases=len(ids), not_passed=failing)
+    return out
+
+
+# --- the report
+
+
+def cell(text: str) -> str:
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def short(sha: str | None, n: int = 12) -> str:
+    return (sha or "?")[:n]
+
+
+def render(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate: dict,
+           specs: list[tuple[str, str, list[Change]]]) -> str:
+    runs_by_topology = gate_runs(gate)
+    topologies = list(runs_by_topology)
+    states = row_states(rows, maps, runs_by_topology)
+    all_runs = [run for runs in runs_by_topology.values() for run in runs]
+    gate_commits = gate.get("commits") or (all_runs[0]["commits"] if all_runs else {})
+    lines: list[str] = []
+    add = lines.append
+
+    add("# Phase 1 parity report")
+    add("")
+    add("Generated by `inventory/gen/parity.py` from `inventory/features.yaml`, "
+        f"`inventory/sources/acceptance-tests.json` (kn-acceptance `{short(mapping_ref)}`), `reports/p1-gate.json` "
+        "and the §3 tables of `specs/p1/`. Do not edit it: CI regenerates it and fails on a difference (spec p1/12).")
+    add("")
+    add(f"**Gate: {'passed' if gate.get('passed') else 'not passed'}.**")
+    for reason in gate.get("reasons") or []:
+        add(f"- {reason}")
+    if mapping_ref != gate_commits.get("knAcceptance"):
+        add(f"- The row mapping is from kn-acceptance `{short(mapping_ref)}`, the gate ran "
+            f"`{short(gate_commits.get('knAcceptance'))}`: rerun `extract_acceptance.py` at the gate's commit.")
+    add("")
+    add("| State | " + " | ".join(topologies) + " |")
+    add("|---|" + "---:|" * len(topologies))
+    for state in STATES:
+        add(f"| {state} | " + " | ".join(str(sum(1 for r in rows if states[r.id][t].state == state)) for t in topologies) + " |")
+    add("")
+
+    # 1. The run
+    dist = gate.get("distribution") or (all_runs[0]["distribution"] if all_runs else {})
+    add("## 1. The run")
+    add("")
+    add(f"- Distribution: `{dist.get('name', '?')}`, `distribution.yaml` sha256 `{dist.get('sha256', '?')}`")
+    add(f"- Commits: kn-dev `{gate_commits.get('knDev', '?')}`, kn-acceptance `{gate_commits.get('knAcceptance', '?')}`")
+    add(f"- Merged: {gate.get('generatedAt', '?')}")
+    add("")
+    add("| Topology | Run | Workflow run | Started | Finished | Verdict | Gate cases passed |")
+    add("|---|---:|---|---|---|---|---:|")
+    for run in all_runs:
+        wf = run["workflow"]
+        ref = f"[{wf['runId']}/{wf['attempt']}]({wf['url']})" if wf.get("url") else f"{wf['runId']}/{wf['attempt']}"
+        counts = run.get("counts") or {}
+        add(f"| {run['topology']} | {run['run']} | {ref} | {run.get('startedAt', '?')} | {run.get('finishedAt', '?')} | "
+            f"{'passed' if run.get('passed') else 'failed'} | {counts.get('passed', 0)} of {counts.get('gate', 0)} |")
+    add("")
+    add("### Images")
+    add("")
+    images: dict[tuple[str, str, str], list[str]] = {}
+    for run in all_runs:
+        for image in run.get("images") or []:
+            key = (image["service"], image["image"].split("@", 1)[0], image["digest"])
+            images.setdefault(key, []).append(f"{run['topology']} {run['run']}")
+    add("| Service | Image | Digest | Runs |")
+    add("|---|---|---|---|")
+    for (service, image, digest), where in sorted(images.items()):
+        add(f"| {service} | `{image}` | `{digest}` | {', '.join(sorted(set(where)))} |")
+    add("")
+
+    # 2. The cases
+    add("## 2. The cases")
+    add("")
+    add("Gate cases passed of gate cases, per suite, topology and run.")
+    add("")
+    columns = [(run["topology"], run["run"]) for run in all_runs]
+    suites: dict[str, str] = {}
+    for run in all_runs:
+        for suite in run.get("suites") or []:
+            suites.setdefault(suite["id"], suite["dir"])
+    add("| Suite | Directory | " + " | ".join(f"{t} {n}" for t, n in columns) + " |")
+    add("|---|---|" + "---:|" * len(columns))
+    for suite_id, directory in suites.items():
+        cells = []
+        for run in all_runs:
+            found = next((s for s in run.get("suites") or [] if s["id"] == suite_id), None)
+            cells.append(f"{found['passed']} of {found['gate']}" if found else "—")
+        add(f"| {suite_id} | `{directory}` | " + " | ".join(cells) + " |")
+    add("")
+    add("### Exclusions")
+    add("")
+    exclusions: dict[str, dict] = {}
+    for run in all_runs:
+        for use in run.get("exclusions") or []:
+            entry = exclusions.setdefault(use["case"], {"use": use, "matched": {}})
+            entry["matched"][f"{run['topology']} {run['run']}"] = use.get("matched", 0)
+    if exclusions:
+        add("| Case | Why | Topologies | Status | Cases matched |")
+        add("|---|---|---|---|---|")
+        for case, entry in exclusions.items():
+            use = entry["use"]
+            matched = ", ".join(f"{k}: {v}" for k, v in entry["matched"].items())
+            add(f"| `{cell(case)}` | {cell(use.get('why', ''))} | {', '.join(use.get('topologies') or ['all'])} | "
+                f"{use.get('status', '?')} | {matched} |")
+    else:
+        add("None.")
+    add("")
+
+    # 3. The Phase 1 rows
+    add("## 3. The Phase 1 rows")
+    add("")
+    add("A row is green when gate cases map to it and every one passed in each run, red when one did not, "
+        "untestable when none maps to it and an `untestable:` note says why, untested otherwise. "
+        "The count is the mapped gate cases.")
+    add("")
+    add("| Row | Name | Decision | " + " | ".join(topologies) + " |")
+    add("|---|---|---|" + "---|" * len(topologies))
+    for row in rows:
+        cells = []
+        for t in topologies:
+            s = states[row.id][t]
+            cells.append(f"{s.state} ({s.gate_cases})" if s.gate_cases else s.state)
+        add(f"| `{row.id}` | {cell(row.name)} | {row.decision} | " + " | ".join(cells) + " |")
+    add("")
+    red = [(row, t, states[row.id][t]) for row in rows for t in topologies if states[row.id][t].state == "red"]
+    if red:
+        add("### Red rows")
+        add("")
+        for row, t, s in red:
+            add(f"- `{row.id}` on {t}:")
+            for case in s.not_passed:
+                add(f"  - {case}")
+        add("")
+    untestable = [row for row in rows if any(states[row.id][t].state == "untestable" for t in topologies)]
+    if untestable:
+        add("### Untestable rows")
+        add("")
+        for row in untestable:
+            add(f"- `{row.id}`: {row.untestable}")
+        add("")
+    deferred = [row for row in rows if row.deferred]
+    add("### Deferred parts")
+    add("")
+    if deferred:
+        for row in deferred:
+            add(f"- `{row.id}`:")
+            for line in row.deferred:
+                add(f"  - {line}")
+    else:
+        add("None.")
+    add("")
+
+    # 4. Deliberate changes a client sees
+    add("## 4. Deliberate changes a client sees")
+    add("")
+    add("Every §3 row of a Phase 1 spec whose \"Visible to a client?\" cell starts with \"yes\".")
+    add("")
+    for path, title, changes in specs:
+        if not changes:
+            continue
+        add(f"### {title} (`{path}`)")
+        add("")
+        add("| # | Change | Visible to a client? | Why |")
+        add("|---|---|---|---|")
+        for c in changes:
+            add(f"| {c.number} | {c.change} | {c.visible} | {c.why} |")
+        add("")
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def exit_problems(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate: dict) -> list[str]:
+    """Why Phase 1's Exit does not hold (spec p1/12 → Exit 1 and 2, R27); empty when it does."""
+    problems = []
+    if not gate.get("passed"):
+        problems.append("the gate did not pass")
+    runs_by_topology = gate_runs(gate)
+    commits = gate.get("commits") or {}
+    if mapping_ref != commits.get("knAcceptance"):
+        problems.append(f"the row mapping is from kn-acceptance {short(mapping_ref)}, the gate ran {short(commits.get('knAcceptance'))}")
+    states = row_states(rows, maps, runs_by_topology)
+    for row in rows:
+        for topology, s in states[row.id].items():
+            if s.state in ("red", "untested"):
+                problems.append(f"{row.id} is {s.state} on {topology}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--root", type=Path, default=ROOT, help="the kn-dev checkout (default: this one)")
+    parser.add_argument("--check", action="store_true", help="compare with the committed report instead of writing it")
+    parser.add_argument("--exit", action="store_true", help="fail unless the gate passed and no Phase 1 row is red or untested")
+    args = parser.parse_args(argv)
+    root = args.root
+    try:
+        rows = phase_rows(root / FEATURES)
+        maps = mappings(root / ACCEPTANCE)
+        mapping_ref = read_json(root / ACCEPTANCE_META, "the acceptance mapping's meta").get("refSha")
+        gate = read_json(root / GATE, "the gate result")
+        specs = [(spec.relative_to(root).as_posix(), spec_title(spec), visible_changes(spec))
+                 for spec in sorted((root / SPECS).glob("[0-9]*.md"))]
+        text = render(rows, maps, mapping_ref, gate, specs)
+        problems = exit_problems(rows, maps, mapping_ref, gate) if args.exit else []
+    except (InputError, KeyError, TypeError, ValueError) as error:
+        print(f"parity: {error}", file=sys.stderr)
+        return 2
+    rc = 0
+    out = root / OUT
+    if args.check:
+        current = out.read_text(encoding="utf-8") if out.exists() else None
+        if current != text:
+            print(f"parity: {OUT} {'is missing' if current is None else 'differs from what parity.py generates'}: "
+                  "run `python3 inventory/gen/parity.py` and commit the result", file=sys.stderr)
+            rc = 1
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        print(f"parity: wrote {OUT}")
+    for problem in problems:
+        print(f"parity: exit: {problem}", file=sys.stderr)
+    return 1 if problems else rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

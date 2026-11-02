@@ -700,6 +700,7 @@
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
     planned: api/ @contract — create, read, update and delete a tenant-collection record over JSON:API
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0, #19; the gate in #21, merged after Craig's review, v0.14.1): one route shape `/{slug}/api/{collection}[/{id}]` for every system and user collection (no per-collection route, no catch-all), resolved per request; reads are sea-query `SELECT`s of the served columns in a `REPEATABLE READ READ ONLY` `TenantTx`, writes go through spec 03's pipeline; the delete cascade (`MASTER_DETAIL` children, `LOOKUP` clears, `query.cascade.max-records`, `409 CASCADE_TOO_LARGE`); spec 03's `_history`, `_diff` and `_revert` mount on the same routes; who may call is each collection's `readPermission` / `writePermission` (data). kn-core `records_it` and its 40 router goldens cover spec p1/08 §6's internal rules; the `@contract` cases passed on today's Kelta (kn-acceptance #15); the Kelta Next suites run when slices 09a and 10 land, so the row stays open until they pass.
+    deferred: `include` on a get by id (answers `400` `INVALID_QUERY` until then) — Phase 2 (spec p1/08 C33)
 
 - id: core.query.list-query
   name: "List queries: filter, sort, paginate, sparse fieldsets"
@@ -747,6 +748,7 @@
     HTTP page size clamps at 200 (MAX_HTTP_PAGE_SIZE), internal at 1000.
     planned: api/ @contract — filter operators, sort, page clamps and sparse fieldsets on a tenant collection
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0): `core_query::grammar` (filters with today's operators and aliases, the operator and storage-type matrix, sort with `id` last, sparse fieldsets, `include` refused with `400` in Phase 1), every value a bound parameter (sea-query; `Expr::cust*` disallowed), page clamps from `query.page-size.*` and `query.filter.in-max-values`, count and page in one snapshot, collation `C` (kn-sdk-rust v0.10.0 refuses another). kn-core `docs/query.md`. Open until the Kelta Next suites pass (slices 09a, 10).
+    deferred: `include` on a list (answers `400` `INVALID_QUERY` until then) — Phase 2 (spec p1/08 C33)
 
 - id: core.query.includes
   name: "Included resources (multi-level includes)"
@@ -3449,6 +3451,7 @@
   notes: |
     finding: the public-path list (`kelta.gateway.security.unauthenticated-paths`) hardcodes `/api/telehealth/visits` and `/api/telehealth/webhooks`; in Kelta Next a module declares its public routes in its manifest and the edge hardcodes none.
     Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): access-token checks against kn-identity's JWKS (`/internal/jwks`), the `KN_REVOCATIONS` view, the principal cache, the signed `Kn-Assertion` (ES256) on tenant routes; public routes are route data (`auth: public`), no hand-kept list. Black-box: kn-acceptance `api/tests/edge/jwt.spec.ts` (@contract) and `kn/edge/tests/jwt.spec.ts`, `caller-identity.spec.ts`.
+    deferred: personal access tokens (this slice specifies the edge's PAT path; core's store, minting and internal routes come with the PAT slice) — Phase 2 (spec p1/10 Q1)
 
 - id: edge.pat-auth
   name: "PAT authentication and revocation"
@@ -6549,6 +6552,8 @@
   notes: |
     finding: 8 setup routes have no hub entry (ai-settings, dashboards, email-settings, map-settings, reports, system-health, tenant-dashboard, setup itself).
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the setup hub generated from route rows with a `setupCategory` (no hand-kept list; the package check refuses an unlisted setup route without a hub entry). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
+    deferred: menus and menu groups — Phase 2 (spec p1/11 §4)
+    deferred: the filter tab's case (it needs a second setup group; Phase 1 seeds only `core`) — Phase 2 (spec p1/12 Q1)
 
 - id: shell.end-user-shell
   name: "End-user app shell: home, nav, header, overlays"
@@ -6574,6 +6579,8 @@
     - "kn-acc:kn/ui/tests/end-user/home-nav.spec.ts"
   notes: |
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the app chrome (Object navigation from active non-system collections, user menu, workspace switcher, theme), app home (Quick Actions, Recent Items). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
+    deferred: favorites on the home page (they need a per-user collection) — Phase 2 (spec p1/11 §4)
+    deferred: tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
 
 - id: shell.record-pages
   name: "End-user record pages (list, detail, form)"

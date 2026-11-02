@@ -549,6 +549,11 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   `distribution` workflow runs it): `--retries=0`, `KN_SLICES` refused, every command timed, no
   `playwright install`, leftover removal and teardown, the digest check, the secret scan, the
   preflight's contract check.
+- **The parity report** (`inventory/gen/parity.py`, `inventory/README.md` → Parity report): the
+  Exit commits the merged `gate.json` as `reports/p1-gate.json` and the generated
+  `reports/p1-parity.md` (one state per topology for each Phase 1 row; `deferred:` notes; the
+  client-visible §3 changes). The `parity` workflow regenerates it and fails on a hand edit, on
+  a gate that did not pass, or on a red or untested row.
 
 ## `distribution.yaml`
 
