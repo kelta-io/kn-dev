@@ -1,0 +1,70 @@
+name: parity
+
+# The parity report (spec p1/12 → Parity report v1, R25–R27): inventory/gen/parity.py's tests, then,
+# once reports/p1-gate.json is committed, `parity.py --check --exit`: reports/p1-parity.md must be
+# exactly what parity.py generates from the inventory, the gate result and the Phase 1 specs (no hand
+# edit), the gate must have passed on the row mapping's kn-acceptance commit, and no Phase 1 row may
+# be red or untested. Without a gate result there must be no report.
+
+on:
+  pull_request:
+    paths:
+      - inventory/**
+      - reports/**
+      - specs/p1/**
+      - scripts/requirements-distribution.txt
+      - .github/workflows/parity.yml
+  push:
+    branches: [main]
+    paths:
+      - inventory/**
+      - reports/**
+      - specs/p1/**
+      - scripts/requirements-distribution.txt
+      - .github/workflows/parity.yml
+
+permissions:
+  contents: read
+
+env:
+  # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and PyYAML from the hashed
+  # requirements of scripts/distribution.py, as in distribution.yml.
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+
+jobs:
+  parity:
+    name: parity
+    runs-on: kn-runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Tests
+        timeout-minutes: 3
+        run: python -m unittest discover -s inventory/gen -p 'test_*.py' -v
+      - name: Parity report
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          if [[ -f reports/p1-gate.json ]]; then
+            python inventory/gen/parity.py --check --exit
+            echo "reports/p1-parity.md matches the gate result, and Phase 1's Exit holds." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -e reports/p1-parity.md ]]; then
+            echo "::error::reports/p1-parity.md without reports/p1-gate.json: the report is generated from a gate result"
+            exit 1
+          else
+            echo "No gate result yet (reports/p1-gate.json): no report to check." >> "$GITHUB_STEP_SUMMARY"
+          fi

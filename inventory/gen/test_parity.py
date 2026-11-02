@@ -1,0 +1,265 @@
+"""Tests of parity.py (spec p1/12 R25–R27): `python3 -m unittest discover -s inventory/gen -p 'test_*.py'`."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import parity  # noqa: E402
+
+ACC = "a" * 40
+DEV = "d" * 40
+
+ROWS = [
+    {"id": "core.green", "name": "Green row", "decision": "port", "target": {"phase": 1}},
+    {"id": "core.red", "name": "Red row", "decision": "change", "target": {"phase": 1}},
+    {"id": "core.untested", "name": "Untested row", "decision": "port", "target": {"phase": 1}},
+    {"id": "core.untestable", "name": "Untestable row", "decision": "change", "target": {"phase": 1},
+     "notes": "untestable: internal plumbing; covered by kn-core's unit tests.\n"},
+    {"id": "core.titled", "name": "Title-path row", "decision": "port", "target": {"phase": 1},
+     "notes": "deferred: `include` on list — Phase 2 (spec p1/08 C33)\n"
+              "deferred: the filter tab — slice p2/03 (spec p1/12 Q1)\n"},
+    {"id": "core.later", "name": "Phase 2 row", "decision": "port", "target": {"phase": 2}},
+]
+
+TESTS = [
+    {"id": "kn-acc:kn/api/tests/green.spec.ts", "suite": "kn/api", "rows": ["core.green"], "tags": []},
+    {"id": "kn-acc:kn/api/tests/red.spec.ts", "suite": "kn/api", "rows": ["core.red"], "tags": []},
+    {"id": "kn-acc:kn/api/tests/mixed.spec.ts › records › revert", "suite": "kn/api", "rows": ["core.titled"], "tags": []},
+    {"id": "kn-acc:kn/platform/probe.sh", "suite": "kn/platform", "rows": ["core.green"], "tags": []},
+    {"id": "kn-acc:kn/api/tests/excluded.spec.ts", "suite": "kn/api", "rows": ["core.untested"], "tags": []},
+]
+
+SPEC = """# P1.01 — A slice
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **Seen.** `a|b` stays one cell | yes: a new code | Because |
+| C2 | Not seen | no | Internal |
+| C3 | Operators only | Operators: yes | Ops |
+| C4 | Bold yes, escaped \\| pipe | **Yes** (rare) | Why not |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| yes | yes | yes |
+"""
+
+
+def case(file: str, title: str, outcome: str = "passed", gate: bool = True, suite: str = "kn-api") -> dict:
+    return {"suite": suite, "id": f"{file} › {title}", "file": file, "title": title, "gate": gate, "outcome": outcome}
+
+
+def run(topology: str, number: int, cases: list[dict]) -> dict:
+    passed = all(c["outcome"] == "passed" for c in cases if c["gate"])
+    gate_cases = [c for c in cases if c["gate"]]
+    return {
+        "topology": topology, "run": number, "passed": passed, "problems": [], "phase": 1,
+        "distribution": {"name": "kelta-next-p1", "sha256": "f" * 64},
+        "commits": {"knDev": DEV, "knAcceptance": ACC},
+        "workflow": {"runId": "100", "attempt": 1, "url": "https://example.invalid/runs/100"},
+        "startedAt": f"2026-11-02T0{number}:00:00Z", "finishedAt": f"2026-11-02T0{number}:30:00Z",
+        "images": [{"container": f"kn-gate-{topology}-kn-1", "service": "kn",
+                    "image": "ghcr.io/kelta-io/kn@sha256:" + "1" * 64, "digest": "sha256:" + "1" * 64}],
+        "list": {"path": "kn/gate/p1.yaml", "sha256": "e" * 64},
+        "counts": {"gate": len(gate_cases), "passed": sum(c["outcome"] == "passed" for c in gate_cases),
+                   "failed": sum(c["outcome"] != "passed" for c in gate_cases), "excluded": len(cases) - len(gate_cases)},
+        "suites": [{"id": "kn-api", "dir": "kn/api", "kind": "playwright", "gate": len(gate_cases),
+                    "passed": sum(c["outcome"] == "passed" for c in gate_cases), "excluded": len(cases) - len(gate_cases)}],
+        "exclusions": [{"case": "kn/api/tests/excluded.spec.ts › *", "why": "needs two setup groups",
+                        "status": "accepted", "matched": 1}],
+        "cases": cases,
+    }
+
+
+def good_cases(red_outcome: str = "passed") -> list[dict]:
+    return [
+        case("kn/api/tests/green.spec.ts", "lists › first"),
+        case("kn/api/tests/green.spec.ts", "lists › second"),
+        case("kn/platform/probe.sh", "PASS reconcile", suite="kn-probes"),
+        case("kn/api/tests/red.spec.ts", "one", outcome=red_outcome),
+        case("kn/api/tests/mixed.spec.ts", "records › revert › answers the ETag"),
+        case("kn/api/tests/mixed.spec.ts", "records › create"),  # not under the mapped title path
+        case("kn/api/tests/excluded.spec.ts", "filter", outcome="skipped", gate=False),
+    ]
+
+
+def gate_result(runs: list[dict], passed: bool = True) -> dict:
+    topologies = {}
+    for r in runs:
+        topologies.setdefault(r["topology"], {"passed": passed, "runs": []})["runs"].append(
+            {"runId": r["workflow"]["runId"], "attempt": r["workflow"]["attempt"], "run": r["run"], "passed": r["passed"]})
+    return {"schema": 1, "kind": "gate", "phase": 1, "passed": passed, "reasons": [] if passed else ["split: run 2 failed"],
+            "generatedAt": "2026-11-02T05:00:00Z", "distribution": runs[0]["distribution"], "commits": runs[0]["commits"],
+            "topologies": topologies, "runs": runs}
+
+
+class Fixture:
+    def __init__(self, gate: dict, rows: list[dict] = ROWS, mapping_ref: str = ACC) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "inventory/sources").mkdir(parents=True)
+        (self.root / "reports").mkdir()
+        (self.root / "specs/p1").mkdir(parents=True)
+        (self.root / "inventory/features.yaml").write_text(yaml.safe_dump(rows, sort_keys=False, allow_unicode=True))
+        (self.root / "inventory/sources/acceptance-tests.json").write_text(json.dumps(TESTS))
+        (self.root / "inventory/sources/_meta_acceptance.json").write_text(json.dumps({"refSha": mapping_ref}))
+        (self.root / "reports/p1-gate.json").write_text(json.dumps(gate))
+        (self.root / "specs/p1/01-a-slice.md").write_text(SPEC)
+
+    def run(self, *args: str) -> tuple[int, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = parity.main(["--root", str(self.root), *args])
+        return rc, err.getvalue()
+
+    def report(self) -> str:
+        return (self.root / "reports/p1-parity.md").read_text()
+
+    def close(self) -> None:
+        self.tmp.cleanup()
+
+
+def row_line(report: str, row_id: str) -> str:
+    return next(line for line in report.splitlines() if line.startswith(f"| `{row_id}` |"))
+
+
+class ParityTest(unittest.TestCase):
+    def fixture(self, gate: dict, **kwargs) -> Fixture:
+        f = Fixture(gate, **kwargs)
+        self.addCleanup(f.close)
+        return f
+
+    def both(self, red_outcome: str = "passed") -> dict:
+        return gate_result([run(t, n, good_cases(red_outcome if (t, n) == ("split", 2) else "passed"))
+                            for t in ("all-in-one", "split") for n in (1, 2)], passed=red_outcome == "passed")
+
+    def test_green_red_untested_untestable(self) -> None:
+        f = self.fixture(self.both(red_outcome="failed"))
+        self.assertEqual(f.run()[0], 0)
+        report = f.report()
+        self.assertEqual(row_line(report, "core.green"), "| `core.green` | Green row | port | green (3) | green (3) |")
+        self.assertEqual(row_line(report, "core.red"), "| `core.red` | Red row | change | green (1) | red (1) |")
+        self.assertEqual(row_line(report, "core.untested"), "| `core.untested` | Untested row | port | untested | untested |")
+        self.assertEqual(row_line(report, "core.untestable"),
+                         "| `core.untestable` | Untestable row | change | untestable | untestable |")
+        # Only the case under the mapped title path counts.
+        self.assertEqual(row_line(report, "core.titled"), "| `core.titled` | Title-path row | port | green (1) | green (1) |")
+        self.assertNotIn("core.later", report)
+        self.assertIn("- `core.untestable`: internal plumbing; covered by kn-core's unit tests.", report)
+        self.assertIn("kn/api/tests/red.spec.ts › one (run 1: passed, run 2: failed)", report)
+
+    def test_case_missing_from_a_run_is_red(self) -> None:
+        runs = [run(t, n, good_cases()) for t in ("all-in-one", "split") for n in (1, 2)]
+        runs[1]["cases"] = [c for c in runs[1]["cases"] if c["file"] != "kn/api/tests/red.spec.ts"]
+        f = self.fixture(gate_result(runs))
+        self.assertEqual(f.run()[0], 0)
+        self.assertEqual(row_line(f.report(), "core.red"), "| `core.red` | Red row | change | red (1) | green (1) |")
+        self.assertIn("(run 1: passed, run 2: missing)", f.report())
+
+    def test_deferred_lines_listed(self) -> None:
+        f = self.fixture(self.both())
+        self.assertEqual(f.run()[0], 0)
+        self.assertIn("- `core.titled`:\n  - `include` on list — Phase 2 (spec p1/08 C33)\n"
+                      "  - the filter tab — slice p2/03 (spec p1/12 Q1)\n", f.report())
+
+    def test_malformed_deferred_line_is_bad_input(self) -> None:
+        rows = [dict(r) for r in ROWS]
+        rows[0]["notes"] = "deferred: PATs in Phase 2\n"
+        f = self.fixture(self.both(), rows=rows)
+        rc, err = f.run()
+        self.assertEqual(rc, 2)
+        self.assertIn("core.green", err)
+
+    def test_visible_changes_collected_from_section_3(self) -> None:
+        f = self.fixture(self.both())
+        self.assertEqual(f.run()[0], 0)
+        report = f.report()
+        self.assertIn("### P1.01 — A slice (`specs/p1/01-a-slice.md`)", report)
+        self.assertIn("| C1 | **Seen.** `a|b` stays one cell | yes: a new code | Because |", report)
+        self.assertIn("| C4 | Bold yes, escaped \\| pipe | **Yes** (rare) | Why not |", report)
+        self.assertNotIn("| C2 |", report)
+        self.assertNotIn("| C3 |", report)  # operators are not clients
+        self.assertNotIn("| yes | yes |", report)  # §4 is not §3
+
+    def test_the_run_and_the_cases(self) -> None:
+        f = self.fixture(self.both())
+        self.assertEqual(f.run()[0], 0)
+        report = f.report()
+        self.assertIn("**Gate: passed.**", report)
+        self.assertIn(f"- Commits: kn-dev `{DEV}`, kn-acceptance `{ACC}`", report)
+        self.assertIn("| split | 2 | [100/1](https://example.invalid/runs/100) | 2026-11-02T02:00:00Z | "
+                      "2026-11-02T02:30:00Z | passed | 6 of 6 |", report)
+        self.assertIn(f"| kn | `ghcr.io/kelta-io/kn` | `sha256:{'1' * 64}` | all-in-one 1, all-in-one 2, split 1, split 2 |", report)
+        self.assertIn("| kn-api | `kn/api` | 6 of 6 | 6 of 6 | 6 of 6 | 6 of 6 |", report)
+        self.assertIn("| `kn/api/tests/excluded.spec.ts › *` | needs two setup groups | all | accepted | "
+                      "all-in-one 1: 1, all-in-one 2: 1, split 1: 1, split 2: 1 |", report)
+
+    def test_check_fails_on_a_hand_edit(self) -> None:
+        f = self.fixture(self.both())
+        self.assertEqual(f.run()[0], 0)
+        self.assertEqual(f.run("--check")[0], 0)
+        path = f.root / "reports/p1-parity.md"
+        path.write_text(path.read_text().replace("untested |", "green |"))
+        rc, err = f.run("--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("differs", err)
+
+    def test_check_fails_without_a_report(self) -> None:
+        f = self.fixture(self.both())
+        rc, err = f.run("--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("missing", err)
+
+    def test_exit_fails_with_a_red_or_untested_row(self) -> None:
+        f = self.fixture(self.both(red_outcome="failed"))
+        rc, err = f.run("--exit")
+        self.assertEqual(rc, 1)
+        self.assertIn("the gate did not pass", err)
+        self.assertIn("core.red is red on split", err)
+        self.assertIn("core.untested is untested on all-in-one", err)
+        self.assertNotIn("core.untestable", err)
+        self.assertNotIn("core.green", err)
+
+    def test_exit_passes_when_every_row_is_green_or_untestable(self) -> None:
+        rows = [r for r in ROWS if r["id"] != "core.untested"]
+        f = self.fixture(self.both(), rows=rows)
+        self.assertEqual(f.run("--exit"), (0, ""))
+        self.assertEqual(f.run("--check", "--exit"), (0, ""))
+
+    def test_exit_needs_the_mapping_of_the_gate_commit(self) -> None:
+        rows = [r for r in ROWS if r["id"] != "core.untested"]
+        f = self.fixture(self.both(), rows=rows, mapping_ref="b" * 40)
+        rc, err = f.run("--exit")
+        self.assertEqual(rc, 1)
+        self.assertIn("the row mapping is from kn-acceptance bbbbbbbbbbbb, the gate ran aaaaaaaaaaaa", err)
+        self.assertIn("rerun `extract_acceptance.py` at the gate's commit", f.report())
+
+    def test_a_run_the_gate_names_must_be_present(self) -> None:
+        gate = self.both()
+        gate["runs"] = gate["runs"][:3]
+        rc, err = self.fixture(gate).run()
+        self.assertEqual(rc, 2)
+        self.assertIn("no verdict", err)
+
+    def test_the_real_specs_parse(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        for spec in sorted((root / "specs/p1").glob("[0-9]*.md")):
+            with self.subTest(spec=spec.name):
+                parity.visible_changes(spec)
+
+
+if __name__ == "__main__":
+    unittest.main()

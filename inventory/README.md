@@ -16,6 +16,8 @@ parity report counts green inventory rows, not only passing tests. Background:
 | `gen/usage.py` | fills `usage.requests30d` from production request counts (Mimir, aggregate per endpoint template) and writes `usage/` | generated |
 | `gen/rowcounts.py` | fills `usage.rowCount` and `usage.tenantsUsing` from production table counts (aggregate per table) and writes `usage/rowcounts.json` | generated |
 | `gen/extract_acceptance.py` | reads each kn-acceptance suite README's `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-acc:<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
+| `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, `sources/acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--check` compares instead of writing | generated, never hand-edited output |
+| `gen/test_parity.py` | `parity.py`'s tests (`python3 -m unittest discover -s inventory/gen -p 'test_*.py'`) | — |
 | `gen/bootstrap_features.py` | one-time script that drafted the first `features.yaml`; kept for provenance, never re-run | — |
 
 ## Row schema (`features.yaml`)
@@ -44,7 +46,13 @@ parity report counts green inventory rows, not only passing tests. Background:
     planned: api/ @contract — what the contract test will check (contract rows, until the Phase 0 gate)
     planned: slice p2/04 — the slice whose spec brings this row's tests (other rows)
     planned: ui/ — a reference test of today's Kelta (informational)
+    deferred: `include` on a list — Phase 2 (spec p1/08 C33)
 ```
+
+**Notes lines.** `finding:` (collected into REPORT.md), `untestable: <why>`, `planned: …` (rule
+3, below) and `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)`: a part of the row that a
+later phase or slice builds, from the spec that defers it. `deferred:` lines are report-only: the
+parity report lists them under their row, and `check.py` warns on another form.
 
 **Contract rows.** A row is `contract: true` when code outside Kelta depends on it and Kelta Next
 keeps it unchanged (decided 2026-10-31): JSON:API record CRUD and its query grammar on tenant
@@ -126,3 +134,30 @@ python3 inventory/gen/rowcounts.py --counts-json counts.json
 ```
 
 The reference SHA each run used is recorded in `sources/_meta_*.json`.
+
+## Parity report
+
+A phase ends with a parity report (spec p1/12 → Parity report v1), committed with the gate result
+it reads: `reports/p1-gate.json` (kn-acceptance's `verdict.mjs merge` of the gate runs, from the
+gate workflow's `p1-gate-<run id>-<attempt>` artifact) and `reports/p1-parity.md`, generated:
+
+```bash
+python3 inventory/gen/extract_acceptance.py --ref <kn-acceptance at the gate's commit> --out inventory/sources/
+python3 inventory/gen/parity.py                 # writes reports/p1-parity.md
+python3 inventory/gen/parity.py --check --exit  # what CI runs
+```
+
+It holds the run (distribution, commits, workflow runs, run verdicts, image digests), the cases
+per suite, topology and run with the exclusions, one state per topology for each Phase 1 row, the
+`deferred:` lines, and every §3 row of a Phase 1 spec whose "Visible to a client?" cell starts
+with "yes". A gate case maps to a row when the `## Inventory rows` table of its suite README names
+the row and the case's file (every case of it) or its file and title path. A row is **green** when
+gate cases map to it and every one passed in each run, **red** when one did not (or is missing
+from a run), **untestable** when none maps to it and an `untestable:` note says why, and
+**untested** otherwise.
+
+CI (`.github/workflows/parity.yml`, job `parity`) runs `parity.py`'s tests and, once
+`reports/p1-gate.json` exists, `parity.py --check --exit`: it fails when the report differs from
+what `parity.py` generates (a hand edit), when the gate did not pass, when the row mapping is not
+from the gate's kn-acceptance commit, or when a Phase 1 row is red or untested. Without a gate
+result, `reports/p1-parity.md` must not exist.

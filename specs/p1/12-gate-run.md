@@ -1076,3 +1076,51 @@ Findings:
 - **The secret scan flagged five files** (`images.json`, `verdict.json`, three container logs):
   it searched for `GATE_PG_PASSWORD`, the stack's public dev value `postgres`, which is also the
   database service's, image's and containers' name. Fixed by kn-acceptance#40.
+
+### kn-dev step 8: the parity report tool (build 2026-11-02)
+
+- **Files**: `inventory/gen/parity.py`, its tests `inventory/gen/test_parity.py` (13), the CI
+  workflow `.github/workflows/parity.yml` (job `parity`), `check.py`'s `deferred:` notes,
+  `inventory/README.md` → Notes lines, Parity report. No report yet: `reports/p1-gate.json` and
+  `reports/p1-parity.md` come with the report PR after the gate passes (Exit 2).
+- **`parity.py`** reads `features.yaml` (the 42 rows with `target.phase: 1`),
+  `sources/acceptance-tests.json` and its `_meta_acceptance.json`, `reports/p1-gate.json` and
+  the §3 tables of `specs/p1/*.md`, and writes the four sections of → Parity report v1. For each
+  topology it reads the runs `gate.json` rests on (`topologies.<t>.runs`). `--check` compares
+  with the committed file instead of writing; `--exit` fails unless the gate passed, the row
+  mapping is from the gate's kn-acceptance commit, and no row is red or untested. Exit `0`, `1`
+  (check or exit failed), `2` (bad input, a malformed `deferred:` line or §3 row included).
+- **CI** (`parity`, on `kn-runner`, Python 3.12 by uv as in `distribution.yml`): the tests, then
+  `parity.py --check --exit` once `reports/p1-gate.json` exists; without it, a
+  `reports/p1-parity.md` fails the job.
+- **`deferred:` notes**, seeded on 5 rows (7 lines): `edge.jwt-auth` PATs (Phase 2, p1/10 Q1);
+  `core.query.record-crud` and `core.query.list-query` `include` (Phase 2, p1/08 C33);
+  `shell.setup-hub` menus and menu groups (Phase 2, p1/11 §4) and the filter tab's case (Phase
+  2, p1/12 Q1); `shell.end-user-shell` favorites on the home page (Phase 2, p1/11 §4) and
+  tenant branding (Phase 2, p1/11 Q3). `check.py` warns on another form; `parity.py` refuses it.
+- **A dry run** on the local attempt's run 1 (merged alone; not committed): all 42 rows map to
+  gate cases on all-in-one (27 green, 15 red on the v0.19.3 failures), split has no run (38
+  untested, 4 untestable); §4 lists 175 rows from 12 specs.
+
+Differences from the spec:
+
+1. **Gate cases outrank an `untestable:` note.** A row with mapped gate cases is green or red
+   even when it has such a note: `core.events.config-broadcast`, `core.events.subscription-infra`,
+   `sdk.components` and `platform-ops.health-shutdown` have one, and kn-acceptance's tables map
+   gate cases to all four. Untestable is only for a row no gate case maps to.
+2. **Red includes a mapped case missing from a run**, not only a failed one; any outcome but
+   `passed` is red.
+3. **`--exit` also checks the mapping's commit.** `acceptance-tests.json` must be extracted at
+   the gate's kn-acceptance commit, so the mapping describes the cases that ran; otherwise the
+   report says to rerun `extract_acceptance.py` and `--exit` fails.
+4. **§3 rows**: the "Visible…" column is found by its header (spec p1/10's is "Visible?"); cells
+   split outside code spans and `\|`. "Operators: yes" does not start with "yes", so operator-only
+   changes are not listed.
+5. **Favorites are deferred on `shell.end-user-shell`**, where spec p1/11 §4 puts them (the home
+   page), not on `shell.setup-hub`; the setup hub's deferred parts are menus and menu groups and
+   the filter tab's case.
+6. **"Today 17 of the 42 rows map to no gate case"** no longer holds: kn-acceptance's P5 tables
+   (`kn/api`, `kn/edge`, `kn/identity`) are in `acceptance-tests.json`, and every Phase 1 row maps
+   to a gate case.
+7. **Q2's moved cases are not a section.** No `@contract` case lost its tag (P4), and no input
+   records a move; if one moves, the report needs that input.

@@ -49,7 +49,9 @@ Kelta" section of the report; a line starting with `untestable:` satisfies rule 
 `planned: <suite>/ @contract — <what>` plans a contract test (rule 3 for a contract row until the
 Phase 0 gate); `planned: slice <phase>[/<n>]` plans a slice (rule 3 for any other row); a line
 `planned: <suite>/ — <what>` without `@contract` plans a reference test of today's Kelta (reported,
-no rule).
+no rule); a line `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)` names a part of the row
+a later phase or slice builds (report-only: `parity.py` lists it under the row; another form is a
+warning).
 
 Python 3.12 + PyYAML. Exit status 1 when there is at least one error, else 0.
 """
@@ -91,6 +93,8 @@ SUITES = ["api", "authz", "identity", "platform", "modules", "ui", "scripts", "m
 KN_SUITE_PREFIX = "kn-acc:kn/"  # tests of a Kelta Next suite (`kn/<suite>/`): Kelta Next only, not reference coverage
 PLANNED_RE = re.compile(r"^planned:\s*([a-z-]+)/(\s+@contract)?(?:\s|$)")
 PLANNED_SLICE_RE = re.compile(r"^planned:\s*slice\s+(p\d+)(?:/(\w+))?\s*$")
+# `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)`; parity.py reads the same form.
+DEFERRED_RE = re.compile(r"^deferred:\s*(.+?)\s+—\s+(Phase \d+|slice p\d+/\w+)\s+\(([^()]+)\)\s*$")
 CONTRACT_TAG = "@contract"
 
 AREAS = [
@@ -242,6 +246,7 @@ class Row:
     planned: list[str] = field(default_factory=list)  # reference suites named by `planned: <suite>/`
     planned_contract: list[str] = field(default_factory=list)  # `planned: <suite>/ @contract`
     planned_slices: list[str] = field(default_factory=list)    # `planned: slice <id>`
+    deferred: list[str] = field(default_factory=list)          # `deferred:` lines (report-only)
     slices: list[str] = field(default_factory=list)            # slices that name this row
     contract_tests: list[str] = field(default_factory=list)    # kn-acc tests tagged @contract
 
@@ -471,6 +476,12 @@ def check(rows_raw, src: Sources, strict: bool, text: str, reviewed: bool = Fals
                 row.findings.append(line.split(":", 1)[1].strip())
             elif low.startswith("untestable:"):
                 row.untestable = line.split(":", 1)[1].strip()
+            elif low.startswith("deferred:"):
+                if DEFERRED_RE.match(line):
+                    row.deferred.append(line.split(":", 1)[1].strip())
+                else:
+                    res.warnings.append(f"{where}: `{line}` must be `deferred: <what> — <Phase n | slice pn/m> "
+                                        "(<spec ref>)`")
             elif low.startswith("planned:"):
                 ms = PLANNED_SLICE_RE.match(low)
                 m = PLANNED_RE.match(low)
