@@ -1,6 +1,6 @@
 # P2.06 — Quotas and tiers as settings
 
-> **Delivery update (2026-11-02):** Partially implemented. kn-core#61 is merged; request concurrency (R12/C12), release integration and full slice acceptance remain.
+> **Delivery update (2026-11-02):** Partially implemented. kn-core#61 and the kn-sdk-rust#27 router middleware prerequisite are merged; request concurrency (R12/C12), release integration and full slice acceptance remain.
 >
 > **Status:** Partially implemented; request concurrency remains. Extracted 2026-11-02. §5 holds three
 > product questions with recommendations.

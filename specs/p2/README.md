@@ -29,7 +29,7 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 
 | Slices | Merged implementation | Remaining before completion |
 |---|---|---|
-| 01 PATs, 02 realtime, 05 field types, 08 config schemas | Implementations merged; see each spec for releases and local acceptance results. | Complete missing-token/admin cases and validate the final pinned distribution on both topologies. Realtime reliability follow-up: [kn-core #60](https://github.com/kelta-io/kn-core/pull/60). |
+| 01 PATs, 02 realtime, 05 field types, 08 config schemas | Implementations merged; see each spec for releases and local acceptance results. | Complete missing-token/admin cases and validate the final pinned distribution on both topologies. Realtime reliability follow-up [kn-core #60](https://github.com/kelta-io/kn-core/pull/60) merged after green CI. |
 | 03 query breadth | [kn-core #59](https://github.com/kelta-io/kn-core/pull/59) merged. | Release integration, distribution pin and acceptance on that pin. |
 | 04 profiles and permissions | Profile/catalog APIs and editor merged, including [kn-core #51](https://github.com/kelta-io/kn-core/pull/51). | Slice 14 enforces object grants; slice 24 enforces field grants. Ship 04 and 14 in the same distribution update. |
 | 06 quotas and tiers | [kn-core #61](https://github.com/kelta-io/kn-core/pull/61) merged: quota settings/counters, seats, tier administration, cross-tenant settings and seeded-value provenance. | Request concurrency (R12/C12), release integration and complete slice acceptance. This slice is partially implemented. |
@@ -45,12 +45,23 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 | 39 gate | Not run. | All Phase 1 and Phase 2 suites twice on each topology, fresh volumes, one pinned distribution; commit gate/parity reports and tag `phase-2`. |
 | 40 JSON:API conformance | Implementation/releases merged; see the slice spec. | Update distribution pins and validate the complete integrated stack. |
 
+Realtime follow-up validation: [CI run 41517932601](https://github.com/kelta-io/kn-core/actions/runs/41517932601)
+passed all five checks on PR #60 head `269f720`; 605 nextest tests passed (one existing test
+skipped), doc tests passed, formatting/clippy/dependency checks and image build passed. Merged
+as `0a507f1` on 2026-11-02. The original CI failure was a NATS fixture connection timeout before
+the test assertion; the branch was updated with current main and validated again. This CI run
+is not the integrated Phase 2 gate.
+
 The enterprise UI foundation is also merged: [kn-sdk-web #14](https://github.com/kelta-io/kn-sdk-web/pull/14),
 [kn-shell #22](https://github.com/kelta-io/kn-shell/pull/22) and
 [kn-dev #175](https://github.com/kelta-io/kn-dev/pull/175). It supplies dense shared controls,
 tables and shell styling; it does not complete the tenant theme editor or saved-view features.
 Validation for that change: 675 unit tests, 18 browser checks, 17 shell bundle/catalog tests,
 and lint, type and build checks. Package releases and distribution rollout remain.
+
+Next implementation: finish slice 06 request concurrency. The router middleware prerequisite
+[kn-sdk-rust #27](https://github.com/kelta-io/kn-sdk-rust/pull/27) is merged after green CI
+(run 41518621234). Release that SDK change, then add core enforcement and the R12/C12 tests.
 
 ### Release and validation order
 
