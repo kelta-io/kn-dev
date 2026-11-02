@@ -165,3 +165,27 @@ kn-edge's integration tests (`crates/kn-edge/tests/`, harness in `tests/common/m
 cargo nextest run -p kn-edge --test proxy_it          # the adapter, in process
 cargo nextest run -p kn-edge --test smoke --test shutdown_it   # the binary (Docker for NATS)
 ```
+
+## Image and releases
+
+`Dockerfile` builds the `kn-edge` image (kn-dev spec p1/12, D4): the split binary `kn-edge` (`serve`
+by default) as a static musl binary on distroless, plus busybox's `wget` for a compose healthcheck;
+it exposes 8080. A split install and kn-dev's split and gate stacks run it; `distribution.yaml` pins
+it by digest.
+
+- **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
+  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-edge:<version>` and
+  `:<commit sha>`; the job summary prints the digest.
+- **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
+  merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
+  reuse a tag (`git ls-remote --tags origin` first).
+- **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
+  that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`; the Pingora fork is
+  public); CI forwards each deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git
+  dependency adds its mount line in the same PR as its deploy key.
+- **Locally**, with your own GitHub key in the agent or a token:
+
+```bash
+docker build --ssh default -t kn-edge .
+GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-edge .
+```

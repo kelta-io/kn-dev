@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -11,10 +12,16 @@ permissions:
 jobs:
   ci:
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    # Image builds ./Dockerfile on every run and pushes ghcr.io/kelta-io/kn-edge:<version> and
+    # :<commit> on a v* tag (kn-dev spec p1/12, D4).
+    permissions:
+      contents: read
+      packages: write
     with:
       # The revocation view, the config subscription and the startup tests run on NATS 2.11 with
       # JetStream (kn_nats::testing::NatsServer). No database: the edge has none.
       nats: true
+      image: true
     secrets: inherit
 
   # Spec p1/10 → Pingora (M1, M10): every Pingora crate comes from the fork, and the core has no
