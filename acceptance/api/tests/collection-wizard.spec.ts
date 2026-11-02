@@ -28,6 +28,7 @@ import {
   uniqueName,
   type UserCollection,
 } from '../support/collections';
+import { sliceBuilt } from '../support/slices';
 
 function define(attributes: Record<string, unknown>): Record<string, unknown> {
   return { data: { type: 'collection-definitions', attributes } };
@@ -106,18 +107,20 @@ test.describe('P1.07 collection wizard API', () => {
 
   test('an invalid field creates nothing', async ({ request }) => {
     const name = uniqueName();
+    // Once slice p2/05 adds EMAIL, a key no slice adds is the invalid one (spec p2/05 §4).
+    const invalid = sliceBuilt('p2/05') ? 'ENCRYPTED' : 'EMAIL';
     const refused = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       name,
       displayName: 'Broken',
       fields: [
         { name: 'one', type: 'STRING' },
         { name: 'two', type: 'TEXT' },
-        { name: 'three', type: 'EMAIL' },
+        { name: 'three', type: invalid },
       ],
     }));
     expect(refused.status, show(refused)).toBe(400);
     expect(errorAtPointer(refused, '/data/attributes/fields/2/type', 'VALIDATION_FAILED').detail).toBe(
-      "Invalid field type: 'EMAIL'",
+      `Invalid field type: '${invalid}'`,
     );
     await noCollectionNamed(request, name);
     const route = await call(request, tenantA, 'GET', `/api/${name}`);

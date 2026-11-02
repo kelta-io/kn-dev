@@ -3,7 +3,8 @@
  * C10–C12, D5; the Unique constraints contract).
  *
  * Kelta Next suite (spec §6): the record answers to a duplicate key are
- * field-type-records.spec.ts's. Status (2026-11-02): not yet run; every case
+ * field-type-records.spec.ts's. Status (2026-11-02): run on a local p2/05 stack, every case passed
+ * except the member case, which skipped (no MEMBER_TOKEN; ../README.md → slice p2/05). Every case
  * waits for p2/05 (`forSlice('p2/05')`, ../support/slices.ts). Environment: see ../support/collections.ts; MEMBER_TOKEN for the
  * permission case.
  */

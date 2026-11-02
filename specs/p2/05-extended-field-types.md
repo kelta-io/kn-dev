@@ -1,11 +1,15 @@
 # P2.05 — Extended field types and unique constraints
 
-> **Status:** Spec ✍️ — ready to build. Extracted 2026-11-02; not reviewed yet. §5's product
-> question Q1 is decided (Craig, 2026-11-02): `VECTOR` waits for semantic search.
+> **Status:** ✅ Built 2026-11-02 (kelta-io/kn-dev#137, kelta-io/kn-sdk-rust `v0.12.0`,
+> kelta-io/kn-protocol#30 and #38, kelta-io/kn-core#40 `v0.20.0` and #45 (D9's exact decimals),
+> kelta-io/kn-edge#10 `v0.1.7`, kelta-io/kn-sdk-web#6 and #8 `v0.2.0`, kelta-io/kn-shell#15). The
+> `acceptance/api` p2/05 cases passed on a local stack (`acceptance/api/README.md` → slice p2/05);
+> the member case waits for a member token. §5's product question Q1 is decided (Craig,
+> 2026-11-02): `VECTOR` waits for semantic search.
 > **Repos:** kn-core; kn-sdk-rust `kn-db` (two DDL operations and the `numeric` column, D6); kn-protocol;
 > kn-sdk-web `@kn/blocks`; kn-edge (the setting `edge.image-origins` and the `shell` profile's `{imageOrigins}` placeholder, D11;
 > a security path) · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
-> **Implementer session:** kn-dev session, 2026-11-02 (building; the map provider made data first, D11)
+> **Implementer session:** kn-dev session, 2026-11-02 (the map provider made data first, D11)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
 Reference paths are relative to that checkout. Abbreviations, as spec p1/07:
@@ -119,7 +123,7 @@ are `/data/attributes/<field>`; "type" means `400` `type`, title `Validation Err
 
 | Type | Accepted | Coerced | Stored and served | Refused (type) |
 |---|---|---|---|---|
-| `CURRENCY` | a number, or a numeric string | numeric string → number | `numeric(18,2)`: rounded to 2 decimals, half away from zero (PostgreSQL's rule); served as a JSON number (`1234.567` → `1234.57`, `"99.999"` → `100`) | a non-numeric string, a boolean, an object; a value of 17 or more integer digits (C2) |
+| `CURRENCY` | a number, or a numeric string | numeric string → number | `numeric(18,2)`: rounded to 2 decimals, half away from zero (PostgreSQL's rule); served as a JSON number (`1234.567` → `1234.57`, `"99.999"` → `100`); a value a double cannot hold exactly (more than 15 significant digits) is served as its exact decimal string (`"9999999999999999.99"`, D9) | a non-numeric string, a boolean, an object; a value of 17 or more integer digits (C2) |
 | `PERCENT` | same | same | `numeric(8,4)`: 4 decimals (`12.34567` → `12.3457`) | same; 5 or more integer digits (C2) |
 | `PHONE`, `EMAIL`, `URL` | a string matching the entry's pattern, or `""` | — | as sent | a non-matching string, a non-string; longer than 40, 320 or 2048 characters (C2) |
 | `RICH_TEXT` | any string (HTML) | — | as sent, never sanitized on write (D10) | a non-string |
@@ -416,7 +420,10 @@ The kernel `collections` gains one attribute:
   so the stored value equals what the database would have made), refuse more than `precision −
   scale` integer digits, bind as `numeric`, serve as a JSON number. Today the value passes through a
   `double` first (`TypeCoercionService.java:95`): equal for every value of up to 15 significant
-  digits, exact beyond.
+  digits, exact beyond. A value a double cannot hold exactly stays its exact decimal text from
+  coercion to the column and back (records read a `decimal` column as text): it is accepted and
+  served as that string, since a JSON number would reach most clients as a double and lose digits
+  (found by `field-types.spec.ts › values that do not fit answer 400 type`, built 2026-11-02).
 - **D10. Rich text is stored as sent and never rendered as HTML by the shell.** Today's display
   strips the markup (R17), so no sanitizer is needed: the display extracts text with an inert parser
   under the shell's Trusted Types policy (spec p1/11), and the editor's HTML import goes through the
@@ -474,7 +481,7 @@ and skips until the stack has built the slice. The record cases were kn-acceptan
 | R13, C11 | `unique-constraints.spec.ts › an unknown field, a repeated field or a repeated set is refused with every pointer` | `acceptance/api/` |
 | R14, D5 | `unique-constraints.spec.ts › a one-field constraint answers 409 without meta.fields` | `acceptance/api/` |
 | R15 | `unique-constraints.spec.ts › a member without CUSTOMIZE_APPLICATION cannot change constraints` (skips without `MEMBER_TOKEN`) | `acceptance/api/` |
-| R16, C10 | `unique-constraints.spec.ts › uniqueConstraints is an attribute of the collection, [] by default`, `› adding and removing a constraint changes what a record write accepts`; `core_metadata::it::unique_constraints_are_versioned_and_broadcast` | `acceptance/api/`; kn-core integration |
+| R16, C10 | `unique-constraints.spec.ts › uniqueConstraints is an attribute of the collection, [] by default`, `› adding and removing a constraint changes what a record write accepts`; `kn_core::collections::it::p2_05::unique_constraints_are_versioned_and_broadcast` | `acceptance/api/`; kn-core integration |
 | R17, C15 | `FieldControl.test.tsx › currency edits amount and code`, `› geolocation checks the ranges`, `› rich_text edits HTML`; `FieldValue.test.tsx › currency shows the code`, `› percent`, `› phone, email and url are links`, `› rich_text shows text, never HTML`, `› geolocation shows a map only with a token` | kn-sdk-web unit |
 | R18 | covered by spec 07 C9's `fields.spec.ts › name, type and reference target cannot change` | `acceptance/api/` (Phase 1) |
 | C1, D1 | `field-types.spec.ts › type rules apply under the field's own rules`; `core_catalogs::field_types::tests::type_rules_are_not_overridden` | `acceptance/api/`; kn-core unit |
@@ -484,13 +491,13 @@ and skips until the stack has built the slice. The record cases were kn-acceptan
 | C5 | `field-types.spec.ts › the currency code filters, sorts and travels with its field in sparse fieldsets` | `acceptance/api/` |
 | C6 | `field-types.spec.ts › GEOLOCATION checks its range and members`, `› a GEOLOCATION record serves no longitude attribute` | `acceptance/api/` |
 | C7 | `field-types.spec.ts › ARRAY filters use the JSON operators` | `acceptance/api/` |
-| C8 | `field-types.spec.ts › a column that clashes with a companion column is refused`; `core_storage::it::companion_columns_follow_their_field` (add, drop, `force` count, reconcile `CREATE` and `FAILED`) | `acceptance/api/`; kn-core integration |
-| C9 | `field-types.spec.ts › core entries are read-only`, `› a tenant field type works end to end`, `› a tenant key starts with CUSTOM_ and is not taken`, `› a tenant entry refuses aliases, relationships and server-only storage`, `› storage attributes of a tenant entry cannot change`, `› a field type in use cannot be deleted`, `› an inactive field type takes no new field`; `core_model::it::field_types_change_rebuilds_dependent_collections` (two registries, rule 3) | `acceptance/api/`; kn-core integration |
+| C8 | `field-types.spec.ts › a column that clashes with a companion column is refused`; `kn_core::collections::it::p2_05::companion_columns_follow_their_field` (add, drop, `force` count, reconcile `CREATE` and `FAILED`) | `acceptance/api/`; kn-core integration |
+| C9 | `field-types.spec.ts › core entries are read-only`, `› a tenant field type works end to end`, `› a tenant key starts with CUSTOM_ and is not taken`, `› a tenant entry refuses aliases, relationships and server-only storage`, `› storage attributes of a tenant entry cannot change`, `› a field type in use cannot be deleted`, `› an inactive field type takes no new field`; `kn_core::collections::it::p2_05::field_types_change_rebuilds_dependent_collections` (two registries, rule 3) | `acceptance/api/`; kn-core integration |
 | C10, C12 | `unique-constraints.spec.ts › a field a constraint names cannot be deleted`, `› _define takes uniqueConstraints`, `› a system collection takes no unique constraint` | `acceptance/api/` |
-| C13, D6 | `kn_db::ddl::tests::unique_key_names_hash_the_columns`; `core_storage::it::unique_constraints_reconcile` (create missing, report orphaned) ; `core_query::it::unique_key_violation_maps_to_its_item` | kn-sdk-rust unit; kn-core integration |
+| C13, D6 | `kn_db::ddl::tests::unique_key_names_hash_the_columns`; `kn_core::collections::it::p2_05::unique_constraints_reconcile`, `core_storage::reconcile::tests::unique_keys_are_created_and_orphans_reported` (create missing, report orphaned); `kn_core::records_it::unique_key_violation_maps_to_its_item` | kn-sdk-rust unit; kn-core integration |
 | C14, D13 | `core_catalogs::field_types::tests::every_entry_has_search` | kn-core unit |
 | C16 | `settings-api.spec.ts › map settings are client settings` (Phase 1 case, lifted at `KN_PHASE` 2) | `acceptance/platform/` |
-| D9 | `core_catalogs::storage::tests::decimals_round_half_away_from_zero_and_refuse_overflow` (`proptest` against PostgreSQL's `numeric` cast) | kn-core integration |
+| D9 | `core_catalogs::storage::tests::decimals_round_half_away_from_zero_and_refuse_overflow`, `core_catalogs::storage::tests::decimal_coercion_is_rounding` (`proptest`: rounding to the scale half away from zero, PostgreSQL's `numeric` rule, idempotent) | kn-core unit |
 | D11 | `kn_edge_core::headers::tests::image_origins_placeholder_is_filled_from_the_setting`, `kn_edge_core::settings::tests::seeded_shell_profile_takes_the_image_origins`; `FieldValue.test.tsx › geolocation fills the map template and falls back on error` | kn-edge unit; kn-sdk-web unit |
 | D16 | `core_catalogs::field_types::tests::schema_rules_use_the_settings_subset` | kn-core unit |
 
