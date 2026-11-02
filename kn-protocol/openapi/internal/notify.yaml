@@ -1,0 +1,86 @@
+# kn-notify's internal port and core's template read (kn-dev spec p2/07 → The notify.send port,
+# Core's template read). Never routed by the edge (it answers 404 for `/internal/**`). Plain JSON,
+# like every internal route; errors use the JSON:API error envelope of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal notify
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Per-caller credentials replace it in Phase 4 (spec p1/06 X3).
+
+    `POST /internal/notify/send` is served by kn-notify on its internal listener
+    (`KN_NOTIFY_INTERNAL_PORT` in a split install; the loopback listener in `kn serve`). Callers:
+    kn-identity (slice p2/17: invites, admin resets, password-changed and account-locked mail);
+    core and Phase 3's flow step later.
+
+    `GET /internal/message-templates/{tenantId}/{key}` is served by kn-core. Caller: kn-notify,
+    on every send (no cache).
+paths:
+  /internal/notify/send:
+    post:
+      operationId: notifySend
+      summary: Queues one templated mail in a tenant (kn-notify).
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/notify-send.v1.schema.json' }
+      responses:
+        '201':
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/notify-send.v1.schema.json#/$defs/answer' }
+        '200':
+          description: An idempotent replay; nothing queued.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/notify-send.v1.schema.json#/$defs/answer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token.
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /internal/message-templates/{tenantId}/{key}:
+    get:
+      operationId: getMessageTemplateVariants
+      summary: Every locale variant of one template key in a tenant (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: key
+          in: path
+          required: true
+          schema: { $ref: '../../schemas/notify/message-template.v1.schema.json#/$defs/key' }
+      responses:
+        '200':
+          description: The variants.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/message-template-variants.v1.schema.json' }
+        '400':
+          description: A malformed tenant id or key.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No row with the key in the tenant, or no such tenant.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

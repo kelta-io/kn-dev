@@ -302,6 +302,26 @@ codes:
     detail: "This tenant has too many requests in progress; retry shortly"
     since: p2/06
     description: "Core already serves as many `/api/**` requests of the tenant as its setting `tenancy.request-concurrency` allows, on this process; the request was refused at once, never queued, with `Retry-After: 1` (kn-dev spec p2/06 → Request concurrency). Nothing was read or written."
+  - code: UNKNOWN_TEMPLATE
+    status: 400
+    title: Bad Request
+    detail: "No template '<key>' for locale '<locale>' or its fallbacks"
+    source: pointer
+    since: p2/07
+    description: "kn-notify's send (`openapi/notify/email-messages.yaml`, `openapi/internal/notify.yaml`): the tenant has no `message-templates` row with the key in the chosen locale, its language or `notify.templates.default-locale` (kn-dev spec p2/07 → Locale choice). Pointer `/data/attributes/templateKey` (the public send). Nothing is queued."
+  - code: TEMPLATE_RENDER_FAILED
+    status: 400
+    title: Bad Request
+    detail: "Template '<key>' (<locale>) could not be rendered: <reason>"
+    source: pointer
+    since: p2/07
+    description: "kn-notify's send: the chosen variant failed to render with the given variables (a filter error, a subject with a line break, the render fuel or `notify.message.max-bytes` exceeded). `meta.part` is `subject`, `html` or `text`; the reason never carries a variable's value. Pointer `/data/attributes/templateKey`. Nothing is queued."
+  - code: SEND_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "This tenant has sent <n> mails through the API in the last hour"
+    since: p2/07
+    description: "kn-notify's public send: the tenant's API sends in the rolling hour reached `notify.api.max-sends-per-hour` (kn-dev spec p2/07 C14). `Retry-After` is the seconds until the oldest counted send leaves the hour. Mail sent through `notify.send` is never counted or refused."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -369,6 +389,15 @@ constraints:
   - code: reference
     since: p1/03
     description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23)."
+  - code: templateSyntax
+    since: p2/07
+    description: "A `message-templates` part (`subject`, `html`, `text`) that `kn-template` cannot parse: `Template syntax error at line <n>: <message>` (kn-dev spec p2/07 → Templates, validator rule 1)."
+  - code: undeclaredVariable
+    since: p2/07
+    description: "A `message-templates` part that names a variable its `variables` schema does not declare and that is not `tenant` or `recipient`: `Variable '<name>' is not declared` (validator rule 3)."
+  - code: secretVariable
+    since: p2/07
+    description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4)."
 meta:
   - key: records
     since: p1/07
@@ -394,6 +423,9 @@ meta:
   - key: counts
     since: p1/08
     description: Per collection name, the records a refused cascade collected (`CASCADE_TOO_LARGE`, spec p1/08 C22).
+  - key: part
+    since: p2/07
+    description: The template part that failed to render, `subject`, `html` or `text` (`TEMPLATE_RENDER_FAILED`, kn-dev spec p2/07).
 notServed:
   - code: STORAGE_ERROR
     status: 500

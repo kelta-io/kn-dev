@@ -129,6 +129,7 @@
                   "enum": [
                     "kn-core",
                     "kn-identity",
+                    "kn-notify",
                     "kn-shell"
                   ],
                   "description": "An upstream name. Its address is a deployment fact, never route data."
@@ -336,6 +337,7 @@
                   "enum": [
                     "kn-core",
                     "kn-identity",
+                    "kn-notify",
                     "kn-shell"
                   ],
                   "description": "An upstream name. Its address is a deployment fact, never route data."

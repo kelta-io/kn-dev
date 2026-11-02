@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/notify-send.v1.schema.json",
+  "title": "notify.send v1 (POST /internal/notify/send)",
+  "description": "The request of kn-notify's internal port `notify.send` (kn-dev spec p2/07 → The notify.send port): one templated mail in a tenant, sent by a service. Plain JSON, `KN_INTERNAL_TOKEN`. The checks are the public send's without the permission and without the hourly cap: an `ACTIVE` tenant (`404` `TENANT_NOT_FOUND`), a variant of `templateKey` (`400` `UNKNOWN_TEMPLATE`), `variables` valid against its schema (`400` `VALIDATION_FAILED`), a render (`400` `TEMPLATE_RENDER_FAILED`). `source` names the calling service and is the message's `source`. With `idempotencyKey`, a second call with the same (`tenantId`, `source`, `idempotencyKey`) answers `200` with the first message (`replayed` true) and queues nothing. `$defs/answer` is the `201` / `200` body.",
+  "type": "object",
+  "required": ["tenantId", "to", "templateKey", "source"],
+  "additionalProperties": false,
+  "properties": {
+    "tenantId": { "type": "string", "format": "uuid" },
+    "to": { "type": "string", "minLength": 3, "maxLength": 254 },
+    "templateKey": { "$ref": "../notify/message-template.v1.schema.json#/$defs/key" },
+    "locale": { "type": "string", "maxLength": 35, "description": "A BCP 47 tag; `_` is read as `-` (`en_US`)." },
+    "variables": { "type": "object" },
+    "source": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$", "not": { "const": "api" } },
+    "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "record": { "$ref": "../notify/email-message.v1.schema.json#/$defs/recordIdentifier" }
+  },
+  "$defs": {
+    "answer": {
+      "type": "object",
+      "required": ["id", "status", "locale", "replayed"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "status": { "enum": ["QUEUED", "SENDING", "SENT", "FAILED"] },
+        "locale": { "type": "string" },
+        "replayed": { "type": "boolean" }
+      },
+      "examples": [{ "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02", "status": "QUEUED", "locale": "en", "replayed": false }]
+    }
+  },
+  "examples": [
+    {
+      "tenantId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+      "to": "ada@example.com",
+      "templateKey": "user.invite",
+      "locale": "en_US",
+      "variables": { "firstName": "Ada", "actionUrl": "https://app.example.com/claim#token", "expiresAt": "2026-11-04T09:00:00Z" },
+      "source": "kn-identity",
+      "idempotencyKey": "claim-link:019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0c01",
+      "record": { "type": "users", "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0801" }
+    }
+  ]
+}
