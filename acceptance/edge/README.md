@@ -113,6 +113,7 @@ needs; without it the case skips with that reason.
 | `route-check.spec.ts › a user without API_ACCESS gets 403 on every core route` | `NO_API_ACCESS_TOKEN` |
 | `› the anonymous tenant view has no route check` | |
 | `routing.spec.ts › robots.txt answers as today` | |
+| `› P2.13 robots.txt › robots.txt answers edge.robots-txt` | slice p2/13 (`@p2-13`); `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
 | `› / is the shell, or 503 without one` | |
 | `› only health and info are public under /actuator` | |
 | `› a service's actuator is not reachable under the slug` | |
@@ -145,6 +146,7 @@ needs; without it the case skips with that reason.
 | `› a chunked body over the limit is 413` | |
 | `› headers over the limit are 431` | |
 | `› a head over 64 KiB is 431 before the edge reads the rest` | |
+| `› P2.13 identity body limit › a body over the limit to the token endpoint is 413 as a JSON:API error` | slice p2/13 (`@p2-13`); `OIDC_ISSUER` |
 | `caller-identity.spec.ts › a token's user is the caller core sees` | |
 | `› forged identity headers do not change the caller` | the API_ACCESS half: `NO_API_ACCESS_TOKEN` |
 

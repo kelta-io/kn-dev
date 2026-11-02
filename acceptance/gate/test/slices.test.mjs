@@ -10,7 +10,7 @@ import { REPO_ROOT, SLICE_TAG } from "../lib/list.mjs";
 
 const KN_COPY = path.join(REPO_ROOT, "acceptance/api/support/slices.ts");
 /** The suites that tag cases for a slice; each has acceptance/api's file. */
-const KN_SUITES = ["acceptance/api", "acceptance/authz", "acceptance/edge", "acceptance/metadata-contract", "acceptance/platform", "acceptance/ui"];
+const KN_SUITES = ["acceptance/api", "acceptance/authz", "acceptance/edge", "acceptance/identity", "acceptance/metadata-contract", "acceptance/platform", "acceptance/ui"];
 
 /** forSlice(slice) and sliceBuilt(slice) of acceptance/api's copy, in a Node process with `env` only. */
 function call(slice, env) {
@@ -58,7 +58,7 @@ describe("support/slices.ts", () => {
   test("a spec declares a later slice only through forSlice", () => {
     // The one way (README → Later-phase cases): no spec reads KN_SLICES or compares a p<n>/ id itself.
     const offenders = [];
-    for (const suite of [...KN_SUITES, "acceptance/identity"]) {
+    for (const suite of KN_SUITES) {
       for (const name of sourceFiles(path.join(REPO_ROOT, suite), ["support", "tests"])) {
         if (name.endsWith("support/slices.ts")) continue;
         const text = readFileSync(path.join(REPO_ROOT, suite, name), "utf-8");

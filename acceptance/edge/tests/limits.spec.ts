@@ -12,16 +12,20 @@
 import { expect, test } from '@playwright/test';
 import {
   MAX_BODY_BYTES,
+  WAITS,
   admin,
   expectEdgeError,
   gateOnEdgeSlices,
   hostOf,
+  need,
+  optional,
   pathOf,
   send,
   sendBytes,
   sendRaw,
   show,
 } from '../support/edge';
+import { forSlice } from '../support/slices';
 
 gateOnEdgeSlices();
 
@@ -68,5 +72,24 @@ test.describe('limits', () => {
     const reply = await sendBytes(admin, head);
     expectEdgeError(reply, 431, 'REQUEST_HEADERS_TOO_LARGE');
     expect(reply.headers.connection, show(reply)).toBe('close');
+  });
+});
+
+/**
+ * P2.13 — kn-identity's body limit and its `413` (spec: kn-dev/specs/p2/13-edge-identity-knobs.md,
+ * R13). The edge enforces the same limit first, so through the edge a client sees the edge's
+ * answer; either way it is the JSON:API error document. kn-identity's own answer, without the
+ * edge, is kn-identity's integration test. Needs OIDC_ISSUER.
+ */
+test.describe('P2.13 identity body limit', forSlice('p2/13'), () => {
+  test('a body over the limit to the token endpoint is 413 as a JSON:API error', async () => {
+    const issuer = need(optional('OIDC_ISSUER'), WAITS.issuer);
+    const client = { label: 'token endpoint', base: issuer.replace(/\/+$/, ''), token: null };
+    const reply = await sendRaw(client, 'POST', '/oauth2/token', {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: Buffer.alloc(MAX_BODY_BYTES + 1, 0x61),
+    });
+    expectEdgeError(reply, 413, 'PAYLOAD_TOO_LARGE', TOO_LARGE);
+    expect(reply.headers['content-type'] ?? '', show(reply)).toMatch(/^application\/vnd\.api\+json/);
   });
 });

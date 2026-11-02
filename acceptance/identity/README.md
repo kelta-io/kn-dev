@@ -45,6 +45,7 @@ are stack findings, not test bugs (First-run notes). Every skip names what it wa
 | `tests/sign-in.spec.ts` | Playwright `request` spec, plus Chromium | R8–R12, R20, C5, C7, C8, C25, C27, C30, Q18 |
 | `tests/direct-login.spec.ts` | Playwright `request` spec | R21, R22, C17, C28 |
 | `tests/claim-links.spec.ts` | Playwright `request` spec, plus Chromium | C19, C32, the claim-link rules, grant holders |
+| `support/slices.ts` | a later phase's slice gating for any spec: `forSlice('p2/13')` (the tag and the skip), `sliceBuilt` (../gate/README.md → Later-phase cases); the same file as every other suite's | — |
 | `support/sessions.ts` | slice p1/09b: re-exports `identity.ts`; refresh, end-session, revocation, refresh-cookie, edge and password-change helpers | — |
 | `tests/refresh.spec.ts` | Playwright `request` spec (09b) | 09b R1–R3, R5–R7, R12, R15, C1, C4, C10, C12, C13, X9, tenant isolation |
 | `tests/sign-out.spec.ts` | Playwright `request` spec (09b) | 09b R8–R12, C5–C8, C12, C20 (P4), the user lock at code redemption |
@@ -120,6 +121,7 @@ the case skips with that reason. "Test stack" is the 2026-11-01 run.
 | `sign-in.spec.ts › the form keeps today's ids and texts` | | pass |
 | `› pages send the security headers` | | pass |
 | `› a real browser signs in under the CSP` | Playwright's Chromium; no `AUTH_BASE_URL` | pass |
+| `› P2.13 product name › the sign-in page title ends with platform.product-name` | slice p2/13 (`forSlice('p2/13')`, `@p2-13`); `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION` | not run |
 | `› login_hint is pre-filled and escaped` | | pass |
 | `› a sign-in page without a request is an error page` | | pass |
 | `› a user signs in with email or username` | `OIDC_LOGIN_NAME` | skip: no username on the bootstrap admin |
