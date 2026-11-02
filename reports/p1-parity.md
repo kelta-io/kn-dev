@@ -134,10 +134,6 @@ A row is green when gate cases map to it and every one passed in each run, red w
 
 ### Deferred parts
 
-- `core.query.record-crud`:
-  - `include` on a get by id (answers `400` `INVALID_QUERY` until then) — Phase 2 (spec p1/08 C33)
-- `core.query.list-query`:
-  - `include` on a list (answers `400` `INVALID_QUERY` until then) — Phase 2 (spec p1/08 C33)
 - `edge.jwt-auth`:
   - personal access tokens (this slice specifies the edge's PAT path; core's store, minting and internal routes come with the PAT slice) — Phase 2 (spec p1/10 Q1)
 - `shell.setup-hub`:
