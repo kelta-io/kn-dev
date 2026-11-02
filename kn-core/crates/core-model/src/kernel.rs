@@ -263,7 +263,8 @@ fn users() -> CollectionSpec {
 /// them; Phase 2 adds the editor.
 fn profiles() -> CollectionSpec {
     CollectionSpec {
-        read_only: true,
+        // Spec p2/04 lifts Phase 1's `readOnly` (spec p1/06 C25): built-in profiles are guarded
+        // by core-authz's `profiles` hooks instead (C5).
         display_field: Some("name".into()),
         write_permission: names(&USERS_WRITE),
         ..collection(
@@ -275,10 +276,12 @@ fn profiles() -> CollectionSpec {
                 field("name", "STRING")
                     .required()
                     .max(255)
+                    .unique()
                     .describe("Human-readable name."),
                 field("description", "STRING").describe(DESCRIPTION),
                 field("isSystem", "BOOLEAN")
                     .default_value(json!(false))
+                    .system_maintained()
                     .describe("Whether the row ships with the platform and cannot be deleted."),
             ],
         )

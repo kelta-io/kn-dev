@@ -1,6 +1,5 @@
 ---
 source: crates/kn-core/src/schema.rs
-assertion_line: 50
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
@@ -17,11 +16,14 @@ package_install
 package_platform_resource
 package_resource
 package_state
+permission
 platform_admin
 platform_outbox
 platform_outbox_dead
 platform_user
 profile
+profile_field_permission
+profile_object_permission
 profile_system_permission
 record_version
 setting_definition

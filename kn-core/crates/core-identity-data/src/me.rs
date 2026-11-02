@@ -34,7 +34,8 @@ pub struct Principal {
     pub profile_name: Option<String>,
     /// First and last name, or the email when both are blank ([`display_name`]).
     pub display_name: String,
-    /// The profile's system permissions, granted or not; never [`MANAGE_TENANTS`].
+    /// The profile's system permissions (each held: a grant is its row, spec p2/04 C2); never
+    /// [`MANAGE_TENANTS`].
     pub system_permissions: BTreeMap<String, bool>,
     /// Whether the user holds an effective platform-admin grant.
     pub platform_admin: bool,
@@ -79,23 +80,37 @@ pub fn identity(principal: &Principal) -> Value {
     })
 }
 
-/// `GET /api/me/permissions` (R23–R25, R28): every row of the profile, `true` or `false`, and
-/// `MANAGE_TENANTS` from the grant; with no profile, only `MANAGE_TENANTS` and only when held.
-/// Phase 1 has no object or field grants, so those maps are empty (C17).
-pub fn permissions(principal: &Principal) -> Value {
-    let mut system: Map<String, Value> = principal
-        .system_permissions
-        .iter()
-        .filter(|(name, _)| name.as_str() != MANAGE_TENANTS)
-        .map(|(name, granted)| (name.clone(), Value::Bool(*granted)))
-        .collect();
-    if principal.profile_id.is_some() || principal.platform_admin {
-        system.insert(MANAGE_TENANTS.to_owned(), Value::Bool(principal.platform_admin));
+/// `GET /api/me/permissions`' three maps (spec p1/06 R23–R25, R28; spec p2/04 C3, C4):
+/// `systemPermissions` has every `grantable` catalog entry, `true` when the profile holds it,
+/// and `MANAGE_TENANTS` from the grant; `objects` and `fields` are the access model's report
+/// (core-authz `access`). With no profile: only `MANAGE_TENANTS`, and only when held.
+pub fn permissions(
+    principal: &Principal,
+    grantable: &[&str],
+    objects: Map<String, Value>,
+    fields: Map<String, Value>,
+) -> Value {
+    if principal.profile_id.is_none() {
+        let mut system = Map::new();
+        if principal.platform_admin {
+            system.insert(MANAGE_TENANTS.to_owned(), Value::Bool(true));
+        }
+        return json!({
+            "systemPermissions": system,
+            "objectPermissions": {},
+            "fieldPermissions": {},
+        });
     }
+    let mut system: Map<String, Value> = grantable
+        .iter()
+        .filter(|name| **name != MANAGE_TENANTS)
+        .map(|name| ((*name).to_owned(), Value::Bool(principal.has(name))))
+        .collect();
+    system.insert(MANAGE_TENANTS.to_owned(), Value::Bool(principal.platform_admin));
     json!({
         "systemPermissions": system,
-        "objectPermissions": {},
-        "fieldPermissions": {},
+        "objectPermissions": objects,
+        "fieldPermissions": fields,
     })
 }
 
@@ -124,31 +139,41 @@ mod tests {
     /// R24: no profile gives empty maps; the grant still shows.
     #[test]
     fn no_profile_gives_empty_maps() {
-        let p = permissions(&principal(false, &[], false));
+        let objects: Map<String, Value> = [("users".to_owned(), json!({}))].into_iter().collect();
+        let p = permissions(
+            &principal(false, &[], false),
+            &["API_ACCESS"],
+            objects.clone(),
+            Map::new(),
+        );
         assert_eq!(
             p,
             json!({"systemPermissions": {}, "objectPermissions": {}, "fieldPermissions": {}})
         );
-        let p = permissions(&principal(false, &[], true));
+        let p = permissions(&principal(false, &[], true), &["API_ACCESS"], objects, Map::new());
         assert_eq!(p["systemPermissions"], json!({"MANAGE_TENANTS": true}));
     }
 
-    /// R25, R28, C10: every row, false ones included; MANAGE_TENANTS only from the grant.
+    /// Spec p2/04 C4, R12; spec p1/06 C10: every grantable entry, held or not; MANAGE_TENANTS
+    /// only from the grant; a held name outside the catalog is not reported.
     #[test]
-    fn rows_and_the_grant() {
+    fn every_grantable_entry_and_the_grant() {
         let member = principal(
             true,
-            &[("API_ACCESS", true), ("MANAGE_USERS", false), ("MANAGE_TENANTS", true)],
+            &[("API_ACCESS", true), ("RETIRED", true), ("MANAGE_TENANTS", true)],
             false,
         );
+        let grantable = ["API_ACCESS", "MANAGE_USERS"];
         assert_eq!(
-            permissions(&member)["systemPermissions"],
+            permissions(&member, &grantable, Map::new(), Map::new())["systemPermissions"],
             json!({"API_ACCESS": true, "MANAGE_USERS": false, "MANAGE_TENANTS": false})
         );
         assert!(!member.has(MANAGE_TENANTS), "a profile row never confers the grant");
-        assert_eq!(member.granted().collect::<Vec<_>>(), ["API_ACCESS"]);
         let admin = principal(true, &[("API_ACCESS", true)], true);
-        assert_eq!(permissions(&admin)["systemPermissions"]["MANAGE_TENANTS"], json!(true));
+        assert_eq!(
+            permissions(&admin, &grantable, Map::new(), Map::new())["systemPermissions"]["MANAGE_TENANTS"],
+            json!(true)
+        );
         assert!(admin.has(MANAGE_TENANTS));
     }
 

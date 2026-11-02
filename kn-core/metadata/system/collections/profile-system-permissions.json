@@ -1,9 +1,8 @@
 {
   "name": "profile-system-permissions",
   "displayName": "Profile system permissions",
-  "description": "Whether a profile holds one system permission (spec p1/06 X1). Read-only in Phase 1: the core package installs each profile's grants; Phase 2 adds the editor.",
+  "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
   "table": "profile_system_permission",
-  "readOnly": true,
   "naturalKey": [
     "profileId",
     "permissionName"
@@ -11,6 +10,15 @@
   "immutableFields": [
     "profileId",
     "permissionName"
+  ],
+  "readPermission": [
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA",
+    "MANAGE_USERS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS",
+    "MODIFY_ALL_DATA"
   ],
   "fields": [
     {
@@ -21,7 +29,7 @@
         "collection": "profiles",
         "relationshipName": "System Permissions"
       },
-      "description": "The profile that holds or lacks the permission."
+      "description": "The profile that holds the permission."
     },
     {
       "name": "permissionName",
@@ -31,13 +39,7 @@
         "maxLength": 100,
         "pattern": "^[A-Z][A-Z0-9_]*$"
       },
-      "description": "The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it."
-    },
-    {
-      "name": "granted",
-      "type": "BOOLEAN",
-      "required": true,
-      "description": "Whether the profile holds the permission."
+      "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS."
     }
   ]
 }

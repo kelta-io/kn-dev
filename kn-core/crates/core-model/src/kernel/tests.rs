@@ -89,9 +89,12 @@ fn kernel_matches_reference() {
                     field_mut(&mut expected, f).insert("systemMaintained".into(), json!(true));
                 }
             }
-            // Spec p1/06 X2: read-only in Phase 1 (C25).
+            // Spec p2/04: editable (it lifts spec p1/06 C25's read-only), names unique in a
+            // tenant (R1), `isSystem` set only by packages (C15).
             "profiles" => {
-                expected["readOnly"] = json!(true);
+                expected["readOnly"] = json!(false);
+                field_mut(&mut expected, "name").insert("unique".into(), json!(true));
+                field_mut(&mut expected, "isSystem").insert("systemMaintained".into(), json!(true));
             }
             // C23: system-maintained here. Spec p1/08 (spec p1/07 C19): `path` and
             // `currentVersion` are platform-set, so a revert leaves them out.

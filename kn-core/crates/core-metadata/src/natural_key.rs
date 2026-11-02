@@ -6,7 +6,60 @@
 //! constraint `<collection>:<sorted fields>`, anything else its name.
 
 use core_model::Collection;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::error::{FieldError, WriteError};
+use crate::hooks::{HookContext, ValidatorHook};
+use crate::messages::render;
+use crate::store::{self, Record, Tx};
+
+/// The hook name of [`NaturalKeyUnique`] in the binding snapshot.
+pub const UNIQUE_NATURAL_KEY: &str = "unique-natural-key";
+
+/// A validator for a collection whose natural key has several fields: a record whose key another
+/// record holds answers `400` `unique` on the key's last field (spec p2/04: one grant per
+/// profile and target). A one-field key is the field's own `unique`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NaturalKeyUnique;
+
+impl ValidatorHook for NaturalKeyUnique {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let collection = context.collection;
+            let names = collection.natural_key();
+            let mut key = Vec::with_capacity(names.len());
+            for name in &names {
+                let (Some(field), Some(value)) = (collection.field(name), after.get(name).filter(|v| !v.is_null()))
+                else {
+                    return Ok(Vec::new());
+                };
+                key.push((field, value));
+            }
+            let Some(last) = names.last() else {
+                return Ok(Vec::new());
+            };
+            let except = before
+                .or(Some(after))
+                .and_then(|r| r.get("id"))
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            if store::key_taken(tx, collection, &key, except).await? {
+                return Ok(vec![FieldError::new(last, "unique", render("unique", &[]))]);
+            }
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+}
 
 /// The natural key of `record`. `target_key(collection, value)` gives the natural key of the
 /// record a reference value names. `None` when a part is missing or unresolvable.

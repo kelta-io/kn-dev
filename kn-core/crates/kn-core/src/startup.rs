@@ -108,12 +108,12 @@ mod tests {
         let error = check(&tdb.db(), MIGRATE_COMMAND).await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "schema behind: run `kn-core migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009)"
+            "schema behind: run `kn-core migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010)"
         );
         let error = check(&tdb.db(), "kn migrate").await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009)"
+            "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010)"
         );
 
         let (_server, nats) = nats().await;

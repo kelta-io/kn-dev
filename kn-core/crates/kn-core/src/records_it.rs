@@ -1186,16 +1186,14 @@ async fn request_deadline_is_503_query_timeout(pool: PgPoolOptions, connect: PgC
 #[sqlx::test(migrations = false)]
 async fn read_only_before_access(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    h.deny("profile-system-permissions");
-    let (status, body) = h
-        .call(Method::POST, "profile-system-permissions", Some(document(json!({}))))
-        .await;
+    h.deny("permissions");
+    let (status, body) = h.call(Method::POST, "permissions", Some(document(json!({})))).await;
     assert_eq!(code(&body), "READ_ONLY_COLLECTION", "{status} {body}");
     assert_eq!(h.steps(), ["caller"]);
     let (_, body) = read(
         h.send(
             Method::POST,
-            "profile-system-permissions",
+            "permissions",
             Some("x"),
             &[("content-type", "text/plain")],
         )

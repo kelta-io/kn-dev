@@ -464,6 +464,31 @@ pub async fn unique_taken(
     Ok(on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?)
 }
 
+/// Whether a record of `collection` other than `except` holds every `(field, value)` pair: a
+/// composite natural key taken (spec p2/04: one grant per profile and target).
+pub async fn key_taken(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    key: &[(&Field, &Value)],
+    except: Option<Uuid>,
+) -> Result<bool, WriteError> {
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT EXISTS (SELECT 1 FROM {} AS t",
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    for (field, value) in key {
+        qb.push(format!(" AND t.{} = ", quote(&field.column)));
+        push_value(&mut qb, field, value)?;
+    }
+    if let Some(except) = except {
+        qb.push(" AND t.\"id\" <> ");
+        qb.push_bind(except);
+    }
+    qb.push(")");
+    Ok(on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?)
+}
+
 /// Whether `collection` has a record `id` in the transaction's tenant.
 pub async fn exists(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(

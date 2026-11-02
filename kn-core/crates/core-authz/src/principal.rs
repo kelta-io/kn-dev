@@ -18,9 +18,9 @@ const USER: &str = "SELECT u.email, u.user_type, u.status, \
      FROM platform_user u LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
      WHERE u.tenant_id = $1 AND u.id = $2";
 
-/// Every system permission row of a profile.
+/// Every system permission a profile holds: each row is a grant (spec p2/04 C2).
 const PERMISSIONS: &str =
-    "SELECT permission_name, granted FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2";
+    "SELECT permission_name, true FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2";
 
 /// Whether a grant that is not revoked names the user.
 const GRANT_HELD: &str = "SELECT EXISTS (SELECT 1 FROM platform_admin \

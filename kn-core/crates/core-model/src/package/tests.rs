@@ -397,7 +397,7 @@ fn from_document(spec: &CollectionSpec) -> Value {
 }
 
 /// Spec p1/08 Q9 (check 10): each `readPermission` and `writePermission` name is a system
-/// permission the package knows (its `profile-system-permissions` records); an empty list, a
+/// permission the package knows (its `permissions` records, spec p2/04 C1); an empty list, a
 /// repeated name and a malformed name are refused too.
 #[test]
 fn unknown_permission_name_is_refused() {
@@ -422,7 +422,58 @@ fn unknown_permission_name_is_refused() {
         ]
     );
     let known = crate::registry::known_permissions(&crate::package::core().unwrap());
-    assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && !known.contains("MANAGE_TENANTS"));
+    assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
+    assert_eq!(
+        known.len(),
+        16,
+        "core's catalog: 15 grantable entries and MANAGE_TENANTS"
+    );
+}
+
+/// Spec p2/04 C1, C14: a system grant names a catalog entry that is not platform-only, and an
+/// entry's `dataActions` are distinct record actions.
+#[test]
+fn grant_records_name_grantable_catalog_entries() {
+    let core_catalog = CORE_FILES
+        .iter()
+        .find(|(p, _)| *p == "records/permissions.json")
+        .unwrap()
+        .1;
+    let mut catalog: serde_json::Value = serde_json::from_str(core_catalog).unwrap();
+    let records = catalog["records"].as_array_mut().unwrap();
+    records.push(
+        serde_json::json!({"name": "MANAGE_GADGETS", "displayName": "Manage Gadgets", "category": "Gadgets",
+        "dataActions": ["read", "read"]}),
+    );
+    records.push(
+        serde_json::json!({"name": "RUN_GADGETS", "displayName": "Run Gadgets", "category": "Gadgets",
+        "dataActions": ["fly"]}),
+    );
+    let catalog = catalog.to_string();
+    let catalog = catalog.as_str();
+    let grants = r#"{"collection": "profile-system-permissions", "records": [
+        {"profileId": "Standard User", "permissionName": "MANAGE_TENANTS"},
+        {"profileId": "Standard User", "permissionName": "NO_SUCH_PERMISSION"}]}"#;
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/"))
+        .map(|&(path, content)| match path {
+            "records/permissions.json" => (path, catalog),
+            "records/profile-system-permissions.json" => (path, grants),
+            _ => (path, content),
+        })
+        .collect();
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    for expected in [
+        "records/permissions.json: MANAGE_GADGETS: dataActions must be distinct values of read, create, edit, delete",
+        "records/permissions.json: RUN_GADGETS: dataActions must be distinct values of read, create, edit, delete",
+        "records/profile-system-permissions.json: MANAGE_TENANTS is held only through the platform-admin grant",
+        "records/profile-system-permissions.json: NO_SUCH_PERMISSION is not a known system permission",
+    ] {
+        assert!(problems.iter().any(|p| p == expected), "{expected} not in {problems:?}");
+    }
 }
 
 /// Spec p1/11 X6: every Phase 1 field type names the shell control that renders it (spec p1/11

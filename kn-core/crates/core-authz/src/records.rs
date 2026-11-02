@@ -43,7 +43,7 @@ const ACTIVE: &str = "ACTIVE";
 /// Whether the caller's `ACTIVE` row has a profile granting one of `$3`, in the write's tenant.
 const HOLDS_ANY: &str = "SELECT EXISTS (SELECT 1 FROM platform_user u \
      JOIN profile_system_permission p ON p.tenant_id = u.tenant_id AND p.profile_id = u.profile_id \
-     WHERE u.tenant_id = $1 AND u.id = $2 AND u.status = 'ACTIVE' AND p.granted AND p.permission_name = ANY($3))";
+     WHERE u.tenant_id = $1 AND u.id = $2 AND u.status = 'ACTIVE' AND p.permission_name = ANY($3))";
 
 /// The detail of a refused operation (today's gateway text).
 pub fn forbidden_detail(action: &str, collection: &str) -> String {

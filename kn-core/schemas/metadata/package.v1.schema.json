@@ -860,6 +860,231 @@
       ]
     },
     {
+      "description": "The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
+      "displayField": "displayName",
+      "displayName": "Permissions",
+      "fields": [
+        {
+          "description": "The permission's name, as profiles, routes and collections' permission lists name it.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
+          "description": "The editor's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The editor's help text.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The editor groups permissions by it.",
+          "name": "category",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Order inside the category; null sorts last, then by name.",
+          "name": "sortOrder",
+          "type": "INTEGER"
+        },
+        {
+          "default": false,
+          "description": "True: no profile may hold it; only the platform-admin grant carries it.",
+          "name": "platformOnly",
+          "type": "BOOLEAN"
+        },
+        {
+          "default": [],
+          "description": "The record actions (read, create, edit, delete) holding the permission grants on every data collection.",
+          "name": "dataActions",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "permissions",
+      "naturalKey": [
+        "name"
+      ],
+      "readOnly": true,
+      "table": "permission"
+    },
+    {
+      "collection": "permissions",
+      "records": [
+        {
+          "category": "Application Setup",
+          "dataActions": [],
+          "description": "View the setup and configuration area",
+          "displayName": "View Setup",
+          "name": "VIEW_SETUP",
+          "platformOnly": false,
+          "sortOrder": 10
+        },
+        {
+          "category": "Application Setup",
+          "dataActions": [],
+          "description": "Modify application metadata, collections, and fields",
+          "displayName": "Customize Application",
+          "name": "CUSTOMIZE_APPLICATION",
+          "platformOnly": false,
+          "sortOrder": 20
+        },
+        {
+          "category": "User & Group Management",
+          "dataActions": [],
+          "description": "Create, edit, and deactivate user accounts",
+          "displayName": "Manage Users",
+          "name": "MANAGE_USERS",
+          "platformOnly": false,
+          "sortOrder": 10
+        },
+        {
+          "category": "User & Group Management",
+          "dataActions": [],
+          "description": "Create and manage public and private groups",
+          "displayName": "Manage Groups",
+          "name": "MANAGE_GROUPS",
+          "platformOnly": false,
+          "sortOrder": 20
+        },
+        {
+          "category": "User & Group Management",
+          "dataActions": [],
+          "description": "Configure organization-wide sharing defaults",
+          "displayName": "Manage Sharing",
+          "name": "MANAGE_SHARING",
+          "platformOnly": false,
+          "sortOrder": 30
+        },
+        {
+          "category": "User & Group Management",
+          "dataActions": [],
+          "description": "Define delegated-admin scopes for scoped user management",
+          "displayName": "Manage Delegated Admins",
+          "name": "MANAGE_DELEGATED_ADMINS",
+          "platformOnly": false,
+          "sortOrder": 40
+        },
+        {
+          "category": "Automation & Workflows",
+          "dataActions": [],
+          "description": "Create and modify workflow rules and automations",
+          "displayName": "Manage Workflows",
+          "name": "MANAGE_WORKFLOWS",
+          "platformOnly": false,
+          "sortOrder": 10
+        },
+        {
+          "category": "Automation & Workflows",
+          "dataActions": [],
+          "description": "Configure approval processes and chains",
+          "displayName": "Manage Approvals",
+          "name": "MANAGE_APPROVALS",
+          "platformOnly": false,
+          "sortOrder": 20
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "description": "Create and manage public list views",
+          "displayName": "Manage List Views",
+          "name": "MANAGE_LISTVIEWS",
+          "platformOnly": false,
+          "sortOrder": 10
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [
+            "read"
+          ],
+          "description": "View all records regardless of sharing rules",
+          "displayName": "View All Data",
+          "name": "VIEW_ALL_DATA",
+          "platformOnly": false,
+          "sortOrder": 20
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [
+            "create",
+            "edit",
+            "delete"
+          ],
+          "description": "Create, edit, and delete all records regardless of sharing rules",
+          "displayName": "Modify All Data",
+          "name": "MODIFY_ALL_DATA",
+          "platformOnly": false,
+          "sortOrder": 30
+        },
+        {
+          "category": "Integration & API",
+          "dataActions": [],
+          "description": "Configure OAuth and third-party integrations",
+          "displayName": "Manage Connected Apps",
+          "name": "MANAGE_CONNECTED_APPS",
+          "platformOnly": false,
+          "sortOrder": 10
+        },
+        {
+          "category": "Integration & API",
+          "dataActions": [],
+          "description": "Access the platform through its API",
+          "displayName": "API Access",
+          "name": "API_ACCESS",
+          "platformOnly": false,
+          "sortOrder": 20
+        },
+        {
+          "category": "Integration & API",
+          "dataActions": [],
+          "description": "Create, rotate and delete stored credentials",
+          "displayName": "Manage Credentials",
+          "name": "MANAGE_CREDENTIALS",
+          "platformOnly": false,
+          "sortOrder": 30
+        },
+        {
+          "category": "Integration & API",
+          "dataActions": [],
+          "description": "See stored credentials' names and metadata, never their secrets",
+          "displayName": "View Credentials",
+          "name": "VIEW_CREDENTIALS",
+          "platformOnly": false,
+          "sortOrder": 40
+        },
+        {
+          "category": "Platform",
+          "dataActions": [],
+          "description": "Provision tenants and run the platform. Held only through the platform-admin grant",
+          "displayName": "Manage Tenants",
+          "name": "MANAGE_TENANTS",
+          "platformOnly": true,
+          "sortOrder": 10
+        }
+      ]
+    },
+    {
       "collection": "profiles",
       "records": [
         {
@@ -900,11 +1125,11 @@
       ]
     },
     {
-      "description": "Whether a profile holds one system permission (spec p1/06 X1). Read-only in Phase 1: the core package installs each profile's grants; Phase 2 adds the editor.",
+      "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
       "displayName": "Profile system permissions",
       "fields": [
         {
-          "description": "The profile that holds or lacks the permission.",
+          "description": "The profile that holds the permission.",
           "name": "profileId",
           "reference": {
             "collection": "profiles",
@@ -914,7 +1139,7 @@
           "type": "MASTER_DETAIL"
         },
         {
-          "description": "The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it.",
+          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS.",
           "name": "permissionName",
           "required": true,
           "type": "STRING",
@@ -922,12 +1147,6 @@
             "maxLength": 100,
             "pattern": "^[A-Z][A-Z0-9_]*$"
           }
-        },
-        {
-          "description": "Whether the profile holds the permission.",
-          "name": "granted",
-          "required": true,
-          "type": "BOOLEAN"
         }
       ],
       "immutableFields": [
@@ -939,537 +1158,266 @@
         "profileId",
         "permissionName"
       ],
-      "readOnly": true,
-      "table": "profile_system_permission"
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "table": "profile_system_permission",
+      "writePermission": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
+      ]
     },
     {
       "collection": "profile-system-permissions",
       "records": [
         {
-          "granted": true,
           "permissionName": "API_ACCESS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "CUSTOMIZE_APPLICATION",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_APPROVALS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_CONNECTED_APPS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_CREDENTIALS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_DELEGATED_ADMINS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_GROUPS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_LISTVIEWS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_SHARING",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_USERS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MANAGE_WORKFLOWS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "MODIFY_ALL_DATA",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "VIEW_ALL_DATA",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "VIEW_CREDENTIALS",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "VIEW_SETUP",
           "profileId": "System Administrator"
         },
         {
-          "granted": true,
           "permissionName": "API_ACCESS",
           "profileId": "Standard User"
         },
         {
-          "granted": false,
-          "permissionName": "CUSTOMIZE_APPLICATION",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_APPROVALS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CONNECTED_APPS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CREDENTIALS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_DELEGATED_ADMINS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_GROUPS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": true,
           "permissionName": "MANAGE_LISTVIEWS",
           "profileId": "Standard User"
         },
         {
-          "granted": false,
-          "permissionName": "MANAGE_SHARING",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_USERS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_WORKFLOWS",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MODIFY_ALL_DATA",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_ALL_DATA",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": true,
           "permissionName": "VIEW_CREDENTIALS",
           "profileId": "Standard User"
         },
         {
-          "granted": false,
-          "permissionName": "VIEW_SETUP",
-          "profileId": "Standard User"
-        },
-        {
-          "granted": false,
-          "permissionName": "API_ACCESS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "CUSTOMIZE_APPLICATION",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_APPROVALS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CONNECTED_APPS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CREDENTIALS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_DELEGATED_ADMINS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_GROUPS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_LISTVIEWS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_SHARING",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_USERS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_WORKFLOWS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "MODIFY_ALL_DATA",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": true,
           "permissionName": "VIEW_ALL_DATA",
           "profileId": "Read Only"
         },
         {
-          "granted": false,
-          "permissionName": "VIEW_CREDENTIALS",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_SETUP",
-          "profileId": "Read Only"
-        },
-        {
-          "granted": true,
           "permissionName": "API_ACCESS",
           "profileId": "Marketing User"
         },
         {
-          "granted": false,
-          "permissionName": "CUSTOMIZE_APPLICATION",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_APPROVALS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CONNECTED_APPS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CREDENTIALS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_DELEGATED_ADMINS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_GROUPS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": true,
           "permissionName": "MANAGE_LISTVIEWS",
           "profileId": "Marketing User"
         },
         {
-          "granted": false,
-          "permissionName": "MANAGE_SHARING",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_USERS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_WORKFLOWS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "MODIFY_ALL_DATA",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_ALL_DATA",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_CREDENTIALS",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_SETUP",
-          "profileId": "Marketing User"
-        },
-        {
-          "granted": true,
           "permissionName": "API_ACCESS",
           "profileId": "Contract Manager"
         },
         {
-          "granted": false,
-          "permissionName": "CUSTOMIZE_APPLICATION",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": true,
           "permissionName": "MANAGE_APPROVALS",
           "profileId": "Contract Manager"
         },
         {
-          "granted": false,
-          "permissionName": "MANAGE_CONNECTED_APPS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CREDENTIALS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_DELEGATED_ADMINS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_GROUPS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": true,
           "permissionName": "MANAGE_LISTVIEWS",
           "profileId": "Contract Manager"
         },
         {
-          "granted": false,
-          "permissionName": "MANAGE_SHARING",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_USERS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_WORKFLOWS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MODIFY_ALL_DATA",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_ALL_DATA",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_CREDENTIALS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_SETUP",
-          "profileId": "Contract Manager"
-        },
-        {
-          "granted": true,
           "permissionName": "API_ACCESS",
           "profileId": "Solution Manager"
         },
         {
-          "granted": true,
           "permissionName": "CUSTOMIZE_APPLICATION",
           "profileId": "Solution Manager"
         },
         {
-          "granted": false,
-          "permissionName": "MANAGE_APPROVALS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CONNECTED_APPS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CREDENTIALS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_DELEGATED_ADMINS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_GROUPS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": true,
           "permissionName": "MANAGE_LISTVIEWS",
           "profileId": "Solution Manager"
         },
         {
-          "granted": false,
-          "permissionName": "MANAGE_SHARING",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_USERS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": true,
           "permissionName": "MANAGE_WORKFLOWS",
           "profileId": "Solution Manager"
         },
         {
-          "granted": false,
-          "permissionName": "MODIFY_ALL_DATA",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_ALL_DATA",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_CREDENTIALS",
-          "profileId": "Solution Manager"
-        },
-        {
-          "granted": true,
           "permissionName": "VIEW_SETUP",
           "profileId": "Solution Manager"
-        },
-        {
-          "granted": false,
-          "permissionName": "API_ACCESS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "CUSTOMIZE_APPLICATION",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_APPROVALS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CONNECTED_APPS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_CREDENTIALS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_DELEGATED_ADMINS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_GROUPS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_LISTVIEWS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_SHARING",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_USERS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MANAGE_WORKFLOWS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "MODIFY_ALL_DATA",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_ALL_DATA",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_CREDENTIALS",
-          "profileId": "Minimum Access"
-        },
-        {
-          "granted": false,
-          "permissionName": "VIEW_SETUP",
-          "profileId": "Minimum Access"
         }
+      ]
+    },
+    {
+      "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
+      "displayName": "Profile object permissions",
+      "fields": [
+        {
+          "description": "The profile.",
+          "name": "profileId",
+          "reference": {
+            "collection": "profiles",
+            "relationshipName": "Object Permissions"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The collection.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "relationshipName": "Profile Permissions"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "default": false,
+          "description": "Create records.",
+          "name": "canCreate",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "Read records.",
+          "name": "canRead",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "Edit records.",
+          "name": "canEdit",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "Delete records.",
+          "name": "canDelete",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "profileId",
+        "collectionId"
+      ],
+      "name": "profile-object-permissions",
+      "naturalKey": [
+        "profileId",
+        "collectionId"
+      ],
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "table": "profile_object_permission",
+      "writePermission": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "description": "One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
+      "displayName": "Profile field permissions",
+      "fields": [
+        {
+          "description": "The profile.",
+          "name": "profileId",
+          "reference": {
+            "collection": "profiles",
+            "relationshipName": "Field Permissions"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The field.",
+          "name": "fieldId",
+          "reference": {
+            "collection": "fields",
+            "relationshipName": "Profile Permissions"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "default": "VISIBLE",
+          "description": "VISIBLE: read and write; READ_ONLY: read only; HIDDEN: neither.",
+          "enum": [
+            "VISIBLE",
+            "READ_ONLY",
+            "HIDDEN"
+          ],
+          "name": "visibility",
+          "required": true,
+          "type": "STRING"
+        }
+      ],
+      "immutableFields": [
+        "profileId",
+        "fieldId"
+      ],
+      "name": "profile-field-permissions",
+      "naturalKey": [
+        "profileId",
+        "fieldId"
+      ],
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "table": "profile_field_permission",
+      "writePermission": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
       ]
     },
     {

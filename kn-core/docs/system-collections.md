@@ -16,7 +16,10 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`fields`](#fields) | `field` | kernel | `config` |
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
+| [`permissions`](#permissions) | `permission` | core package | `config` |
 | [`profile-system-permissions`](#profile-system-permissions) | `profile_system_permission` | core package | `config` |
+| [`profile-object-permissions`](#profile-object-permissions) | `profile_object_permission` | core package | `config` |
+| [`profile-field-permissions`](#profile-field-permissions) | `profile_field_permission` | core package | `config` |
 | [`ui-setup-categories`](#ui-setup-categories) | `ui_setup_category` | core package | `config` |
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 
@@ -67,7 +70,7 @@ Immutable: `tenantId`, `userType`.
 
 ## `profiles`
 
-Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · read-only · natural key `name`
+Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · natural key `name`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -75,9 +78,9 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · re
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 255 chars | Human-readable name. |
+| `name` | `STRING` | `name` | required, unique, ≤ 255 chars | Human-readable name. |
 | `description` | `STRING` | `description` |  | Free-text description of what this record is for. |
-| `isSystem` | `BOOLEAN` | `is_system` | default `false` | Whether the row ships with the platform and cannot be deleted. |
+| `isSystem` | `BOOLEAN` | `is_system` | system-maintained, default `false` | Whether the row ships with the platform and cannot be deleted. |
 
 ## `collections`
 
@@ -189,11 +192,33 @@ Immutable: `scope`, `key`.
 | `key` | `STRING` | `key` | required, ≤ 128 chars | The setting key: a defined key whose allowedScopes holds scope. |
 | `value` | `JSON` | `value` | required | The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON. |
 
+## `permissions`
+
+The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.
+
+Permissions · table `permission` · core package · kind `config` · tenancy `tenant` · read-only · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The permission's name, as profiles, routes and collections' permission lists name it. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The editor's label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | The editor's help text. |
+| `category` | `STRING` | `category` | required, ≤ 100 chars | The editor groups permissions by it. |
+| `sortOrder` | `INTEGER` | `sort_order` |  | Order inside the category; null sorts last, then by name. |
+| `platformOnly` | `BOOLEAN` | `platform_only` | default `false` | True: no profile may hold it; only the platform-admin grant carries it. |
+| `dataActions` | `JSON` | `data_actions` | default `[]` | The record actions (read, create, edit, delete) holding the permission grants on every data collection. |
+
 ## `profile-system-permissions`
 
-Whether a profile holds one system permission (spec p1/06 X1). Read-only in Phase 1: the core package installs each profile's grants; Phase 2 adds the editor.
+A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.
 
-Profile system permissions · table `profile_system_permission` · core package · kind `config` · tenancy `tenant` · read-only · natural key `profileId`, `permissionName`
+Profile system permissions · table `profile_system_permission` · core package · kind `config` · tenancy `tenant` · natural key `profileId`, `permissionName`
 
 Immutable: `profileId`, `permissionName`.
 
@@ -203,9 +228,47 @@ Immutable: `profileId`, `permissionName`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile that holds or lacks the permission. |
-| `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it. |
-| `granted` | `BOOLEAN` | `granted` | required | Whether the profile holds the permission. |
+| `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile that holds the permission. |
+| `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permissions entry that is not platformOnly, e.g. API_ACCESS. |
+
+## `profile-object-permissions`
+
+The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.
+
+Profile object permissions · table `profile_object_permission` · core package · kind `config` · tenancy `tenant` · natural key `profileId`, `collectionId`
+
+Immutable: `profileId`, `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The collection. |
+| `canCreate` | `BOOLEAN` | `can_create` | required, default `false` | Create records. |
+| `canRead` | `BOOLEAN` | `can_read` | required, default `false` | Read records. |
+| `canEdit` | `BOOLEAN` | `can_edit` | required, default `false` | Edit records. |
+| `canDelete` | `BOOLEAN` | `can_delete` | required, default `false` | Delete records. |
+
+## `profile-field-permissions`
+
+One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.
+
+Profile field permissions · table `profile_field_permission` · core package · kind `config` · tenancy `tenant` · natural key `profileId`, `fieldId`
+
+Immutable: `profileId`, `fieldId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile. |
+| `fieldId` | `MASTER_DETAIL` → `fields` | `field_id` | required | The field. |
+| `visibility` | `STRING` | `visibility` | required, default `"VISIBLE"`, one of VISIBLE, READ_ONLY, HIDDEN | VISIBLE: read and write; READ_ONLY: read only; HIDDEN: neither. |
 
 ## `ui-setup-categories`
 

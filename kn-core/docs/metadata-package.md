@@ -47,8 +47,9 @@ resources (`core_metadata::checks::platform_package_problems`) and applies it wi
 - `kind` decides what a write produces: `config` writes a version and a `ConfigChanged`;
   `data` and `log` write neither. Every kind emits the record event.
 - A record file's records are identified by the collection's natural key (plain field values;
-  the key's parts join with `naturalKeySeparator`). Phase 1 files: `field-types`, `profiles`,
-  `profile-system-permissions`.
+  the key's parts join with `naturalKeySeparator`). Core's files: `field-types`, `permissions`,
+  `profiles`, `profile-system-permissions` (the held rows only, spec p2/04 C2),
+  `ui-setup-categories`, `ui-routes`.
 - A record never holds an id. A reference field's value is the target record's natural key (the
   value of a one-field key, or the joined key), and the target must have a record file in the
   same package. The loader resolves it to the target's id in each tenant, and installs record
@@ -80,12 +81,18 @@ refuses the package and lists every problem. The build test is
    column type (`core_metadata::checks::schema_problems`).
 9. `settingNamespaces` are distinct `^[a-z][a-z0-9-]*$` names; every platform file names a
    declared resource, its records are unique by natural key and pass the resource's own check.
+10. (spec p1/08 Q9, spec p2/04 C1) Every `readPermission`, `writePermission` and ui-route
+    `permissions` name is a distinct `^[A-Z][A-Z0-9_]*$` name of the package's `permissions`
+    records (`core_model::registry::known_permissions`). Each `permissions` record's
+    `dataActions` is distinct values of `read`, `create`, `edit`, `delete`; each
+    `profile-system-permissions` record names a catalog entry that is not `platformOnly`
+    (C14).
 
 ## Loader (`migrate` step `load-core-metadata-package`)
 
 `core_metadata::loader::step` runs after the schema migrations and `provision-streams`:
 
-1. Checks 1–9 (one problem per line; any problem fails the step before a write).
+1. Checks 1–10 (one problem per line; any problem fails the step before a write).
 2. Platform content, one `PlatformTx` per resource, by the platform apply rule below. A
    `FAILED` line fails the step before any tenant is touched.
 3. Every tenant not `DECOMMISSIONED` whose `package_install` hash for `core` differs from the

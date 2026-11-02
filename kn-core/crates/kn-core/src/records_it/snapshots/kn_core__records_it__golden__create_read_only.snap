@@ -7,9 +7,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
     "errors": [
       {
         "code": "READ_ONLY_COLLECTION",
-        "detail": "Collection 'profile-system-permissions' is read-only",
+        "detail": "Collection 'permissions' is read-only",
         "meta": {
-          "path": "/api/profile-system-permissions",
+          "path": "/api/permissions",
           "requestId": "<request-id>"
         },
         "status": "403",
@@ -23,6 +23,6 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
   "headers": {
     "content-type": "application/vnd.api+json"
   },
-  "request": "POST profile-system-permissions",
+  "request": "POST permissions",
   "status": 403
 }

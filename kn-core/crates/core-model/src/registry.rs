@@ -399,6 +399,7 @@ impl SystemCollectionRegistry {
         // Check 9 and the record files.
         check_namespaces(&package, &mut problems);
         check_permissions(&specs, &package, &mut problems);
+        check_catalog(&package, &mut problems);
         let file_keys: BTreeMap<&str, BTreeSet<String>> = package
             .records
             .iter()
@@ -895,19 +896,78 @@ fn check_platform_files(package: &Package, platform: &[(PlatformResource, Collec
     }
 }
 
-/// The collection whose records name the system permissions a package declares (spec p1/06 X1).
+/// The permissions catalog (spec p2/04 → The `permissions` catalog): its records declare the
+/// system permissions a package knows.
+pub const PERMISSIONS: &str = "permissions";
+
+/// The collection of the system grants: one record per permission a profile holds.
 pub const SYSTEM_PERMISSIONS: &str = "profile-system-permissions";
 
-/// The system permissions `package` knows: every `permissionName` of its
-/// `profile-system-permissions` records (spec p1/06 X1). Data, never a list in code.
+/// The record actions a catalog entry's `dataActions` may list (spec p2/04 → Access model).
+pub const RECORD_ACTIONS: [&str; 4] = ["read", "create", "edit", "delete"];
+
+/// The system permissions `package` knows: the `name` of every `permissions` record it ships
+/// (spec p2/04 C1). Data, never a list in code.
 pub fn known_permissions(package: &Package) -> BTreeSet<String> {
+    catalog_entries(package).map(|(name, _)| name.to_owned()).collect()
+}
+
+/// The `permissions` records of `package`: each name with whether it is `platformOnly`.
+fn catalog_entries(package: &Package) -> impl Iterator<Item = (&str, bool)> {
     package
-        .records_of(SYSTEM_PERMISSIONS)
+        .records_of(PERMISSIONS)
         .into_iter()
         .flat_map(|file| file.records.iter())
-        .filter_map(|record| record.get("permissionName").and_then(Value::as_str))
-        .map(str::to_owned)
-        .collect()
+        .filter_map(|record| {
+            let name = record.get("name").and_then(Value::as_str)?;
+            let platform_only = record.get("platformOnly").and_then(Value::as_bool).unwrap_or(false);
+            Some((name, platform_only))
+        })
+}
+
+/// Spec p2/04 C1, C14: each catalog entry's `dataActions` is an array of distinct record
+/// actions; each `profile-system-permissions` record names a catalog entry that is not
+/// `platformOnly`.
+fn check_catalog(package: &Package, problems: &mut Vec<String>) {
+    for record in package
+        .records_of(PERMISSIONS)
+        .into_iter()
+        .flat_map(|f| f.records.iter())
+    {
+        let name = record.get("name").and_then(Value::as_str).unwrap_or_default();
+        let Some(actions) = record.get("dataActions").filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let mut seen = BTreeSet::new();
+        let valid = actions.as_array().is_some_and(|items| {
+            items.iter().all(|a| {
+                a.as_str()
+                    .is_some_and(|a| RECORD_ACTIONS.contains(&a) && seen.insert(a))
+            })
+        });
+        if !valid {
+            problems.push(format!(
+                "records/{PERMISSIONS}.json: {name}: dataActions must be distinct values of read, create, edit, delete"
+            ));
+        }
+    }
+    let catalog: BTreeMap<&str, bool> = catalog_entries(package).collect();
+    for record in package
+        .records_of(SYSTEM_PERMISSIONS)
+        .into_iter()
+        .flat_map(|f| f.records.iter())
+    {
+        let name = record.get("permissionName").and_then(Value::as_str).unwrap_or_default();
+        match catalog.get(name) {
+            None => problems.push(format!(
+                "records/{SYSTEM_PERMISSIONS}.json: {name} is not a known system permission"
+            )),
+            Some(true) => problems.push(format!(
+                "records/{SYSTEM_PERMISSIONS}.json: {name} is held only through the platform-admin grant"
+            )),
+            Some(false) => {}
+        }
+    }
 }
 
 fn is_permission_name(s: &str) -> bool {

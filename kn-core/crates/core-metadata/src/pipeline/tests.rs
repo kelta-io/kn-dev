@@ -215,7 +215,10 @@ async fn foreign_tenant_id_refused(pool: PgPoolOptions, connect: PgConnectOption
 #[sqlx::test(migrations = false)]
 async fn read_only_refuses_api_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let refused = f.create(&f.user(), "profiles", json!({"name": "X"})).await.unwrap_err();
+    let refused = f
+        .create(&f.user(), "permissions", json!({"name": "X"}))
+        .await
+        .unwrap_err();
     assert_eq!(codes(&refused), ["403:READ_ONLY_COLLECTION"]);
 }
 

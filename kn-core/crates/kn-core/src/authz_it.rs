@@ -433,8 +433,16 @@ async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
         body["data"]["attributes"]["systemPermissions"]["MANAGE_USERS"],
         json!(true)
     );
-    assert_eq!(body["data"]["attributes"]["objectPermissions"], json!({}));
-    assert_eq!(body["data"]["attributes"]["fieldPermissions"], json!({}));
+    // Spec p2/04 R11: every collection the caller can see, with its effective access.
+    assert_eq!(
+        body["data"]["attributes"]["objectPermissions"]["permissions"],
+        json!({"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false})
+    );
+    assert_eq!(
+        body["data"]["attributes"]["objectPermissions"]["profiles"],
+        json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true})
+    );
+    assert!(body["data"]["attributes"]["fieldPermissions"].is_object());
     let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, h.b.admin).await;
     assert_eq!(
         body["data"]["attributes"]["systemPermissions"]["MANAGE_TENANTS"],
@@ -477,8 +485,8 @@ async fn profile_rows_never_confer_the_grant(pool: PgPoolOptions, connect: PgCon
     let h = Harness::new(pool, connect).await;
     let profile = h.profile(&h.b, "System Administrator").await;
     h.execute(
-        "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, granted, updated_at) \
-         VALUES (gen_random_uuid(), $1, $2, 'MANAGE_TENANTS', true, now())",
+        "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, updated_at) \
+         VALUES (gen_random_uuid(), $1, $2, 'MANAGE_TENANTS', now())",
         h.b.uuid(),
         profile,
     )
@@ -1389,8 +1397,8 @@ async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, conn
 
     let profile = h.profile(&h.b, "Standard User").await;
     h.execute(
-        "UPDATE profile_system_permission SET granted = true \
-         WHERE profile_id = $1 AND tenant_id = $2 AND permission_name = 'MODIFY_ALL_DATA'",
+        "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, updated_at) \
+         VALUES (gen_random_uuid(), $2, $1, 'MODIFY_ALL_DATA', now())",
         profile,
         h.b.uuid(),
     )
@@ -1668,5 +1676,394 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
             Ok(_) if !refused => {}
             other => panic!("{actor:?}: {other:?}"),
         }
+    }
+}
+
+// --- Profiles and the permissions catalog (spec p2/04) ---
+
+fn attributes(body: &Value) -> &Value {
+    &body["data"]["attributes"]
+}
+
+fn resource_id(body: &Value) -> String {
+    body["data"]["id"].as_str().unwrap_or_default().to_owned()
+}
+
+/// A create document; the grant references (`profileId`, `collectionId`, `fieldId`) go in
+/// `relationships` (spec p2/40 D6).
+fn create_body(collection: &str, attributes: Value) -> Value {
+    let Value::Object(mut attributes) = attributes else {
+        panic!("attributes must be an object");
+    };
+    let mut relationships = serde_json::Map::new();
+    for (field, kind) in [
+        ("profileId", "profiles"),
+        ("collectionId", "collections"),
+        ("fieldId", "fields"),
+    ] {
+        if let Some(id) = attributes.remove(field) {
+            relationships.insert(field.to_owned(), json!({"data": {"type": kind, "id": id}}));
+        }
+    }
+    json!({"data": {"type": collection, "attributes": attributes, "relationships": relationships}})
+}
+
+impl Harness {
+    async fn post(&self, tenant: &T, user: Uuid, collection: &str, attributes: Value) -> (StatusCode, Value) {
+        let body = create_body(collection, attributes);
+        self.call(
+            Method::POST,
+            &api_path(tenant, collection),
+            tenant,
+            Some(user),
+            Some(body),
+        )
+        .await
+    }
+
+    async fn patch(
+        &self,
+        tenant: &T,
+        user: Uuid,
+        collection: &str,
+        id: &str,
+        attributes: Value,
+    ) -> (StatusCode, Value) {
+        let body = json!({"data": {"type": collection, "id": id, "attributes": attributes}});
+        let path = api_path(tenant, &format!("{collection}/{id}"));
+        self.call(Method::PATCH, &path, tenant, Some(user), Some(body)).await
+    }
+
+    async fn delete(&self, tenant: &T, user: Uuid, collection: &str, id: &str) -> (StatusCode, Value) {
+        let path = api_path(tenant, &format!("{collection}/{id}"));
+        self.call(Method::DELETE, &path, tenant, Some(user), None).await
+    }
+
+    async fn count(&self, sql: &'static str, tenant: &T) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(sql)
+            .bind(tenant.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+}
+
+/// C1, R17: the catalog holds core's 16 entries, `MANAGE_TENANTS` the only platform-only one,
+/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (29).
+#[sqlx::test(migrations = false)]
+async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .get(&api_path(&h.b, "permissions?page[size]=100"), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let entries = body["data"].as_array().unwrap();
+    assert_eq!(entries.len(), 16);
+    let platform_only: Vec<&str> = entries
+        .iter()
+        .filter(|e| e["attributes"]["platformOnly"] == json!(true))
+        .map(|e| e["attributes"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(platform_only, ["MANAGE_TENANTS"]);
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "permissions",
+            json!({"name": "CUSTOM", "displayName": "C", "category": "C"}),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "READ_ONLY_COLLECTION"));
+    assert_eq!(
+        h.count(
+            "SELECT count(*) FROM profile_system_permission WHERE tenant_id = $1",
+            &h.b
+        )
+        .await,
+        29
+    );
+}
+
+/// R1, R6, R7, C5, C15: a custom profile is created, renamed and deleted with its grants; names
+/// are unique; a built-in profile is fixed; `isSystem` is the packages'; a held profile stays.
+#[sqlx::test(migrations = false)]
+async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let (status, body) = h.post(&h.b, admin, "profiles", json!({"name": "Auditors"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(attributes(&body)["isSystem"], json!(false));
+    let profile = resource_id(&body);
+    let (status, body) = h.post(&h.b, admin, "profiles", json!({"name": "Auditors"})).await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "unique"), "{body}");
+    let (status, body) = h
+        .post(&h.b, admin, "profiles", json!({"name": "X", "isSystem": true}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "systemMaintained"),
+        "{body}"
+    );
+    let (status, body) = h
+        .patch(&h.b, admin, "profiles", &profile, json!({"name": "Auditors 2"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let builtin = h.profile(&h.b, "Marketing User").await.to_string();
+    let (status, body) = h
+        .patch(&h.b, admin, "profiles", &builtin, json!({"description": "x"}))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(
+        detail(&body),
+        "Profile 'Marketing User' is built in: its name, description and system permissions cannot be changed"
+    );
+    let (status, body) = h.delete(&h.b, admin, "profiles", &builtin).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(
+        detail(&body),
+        "Profile 'Marketing User' is built in and cannot be deleted"
+    );
+
+    // A built-in profile's system grants are fixed; its object grants are not (R14).
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-system-permissions",
+            json!({"profileId": builtin, "permissionName": "VIEW_SETUP"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let users_collection = h.collection_id(&h.b, "users").await;
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-object-permissions",
+            json!({"profileId": builtin, "collectionId": users_collection, "canRead": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // Grants: one per pair, a catalog name, never MANAGE_TENANTS.
+    let grant = |name: &str| json!({"profileId": profile, "permissionName": name});
+    let (status, body) = h
+        .post(&h.b, admin, "profile-system-permissions", grant("API_ACCESS"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .post(&h.b, admin, "profile-system-permissions", grant("API_ACCESS"))
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "unique"), "{body}");
+    let (status, body) = h
+        .post(&h.b, admin, "profile-system-permissions", grant("NO_SUCH"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(detail(&body), "Unknown permission 'NO_SUCH'");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/permissionName")
+    );
+    let (status, body) = h
+        .post(&h.b, admin, "profile-system-permissions", grant("MANAGE_TENANTS"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        detail(&body),
+        "Permission 'MANAGE_TENANTS' is held only through the platform-admin grant"
+    );
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-object-permissions",
+            json!({"profileId": profile, "collectionId": users_collection, "canRead": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // R7: a held profile is not deleted, and keeps its grants.
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let mut db = h.tdb.admin().await;
+    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+        .bind(Uuid::parse_str(&profile).unwrap())
+        .bind(member)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let (status, body) = h.delete(&h.b, admin, "profiles", &profile).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "REFERENCED_RECORD"),
+        "{body}"
+    );
+    assert_eq!(
+        detail(&body),
+        format!(
+            "Record '{profile}' in collection 'profiles' is still referenced by other records and cannot be deleted"
+        )
+    );
+    let standard = h.profile(&h.b, "Standard User").await;
+    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+        .bind(standard)
+        .bind(member)
+        .execute(&mut db)
+        .await
+        .unwrap();
+
+    // R6, C12: its grants go with it, each a config delete with its version (the pipeline
+    // enqueues its ConfigChanged with it).
+    let before = h
+        .count(
+            "SELECT count(*) FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+             WHERE v.tenant_id = $1 AND v.change_type = 'DELETED' AND c.name LIKE 'profile-%-permissions'",
+            &h.b,
+        )
+        .await;
+    let (status, body) = h.delete(&h.b, admin, "profiles", &profile).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let grants_left = h
+        .count(
+            "SELECT (SELECT count(*) FROM profile_system_permission WHERE tenant_id = $1 AND profile_id NOT IN \
+             (SELECT id FROM profile)) + (SELECT count(*) FROM profile_object_permission WHERE tenant_id = $1 \
+             AND profile_id NOT IN (SELECT id FROM profile))",
+            &h.b,
+        )
+        .await;
+    assert_eq!(grants_left, 0);
+    let after = h
+        .count(
+            "SELECT count(*) FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+             WHERE v.tenant_id = $1 AND v.change_type = 'DELETED' AND c.name LIKE 'profile-%-permissions'",
+            &h.b,
+        )
+        .await;
+    assert_eq!(after - before, 2, "one version per deleted grant (C12)");
+}
+
+/// C3, C4, C7, R9–R12: `/api/me/permissions` reports every grantable permission and the access
+/// model for every served collection, and the restricted fields of readable collections.
+#[sqlx::test(migrations = false)]
+async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let (status, body) = h.post(&h.b, admin, "profiles", json!({"name": "Readers"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    for name in ["API_ACCESS", "VIEW_ALL_DATA"] {
+        let grant = json!({"profileId": profile, "permissionName": name});
+        assert_eq!(
+            h.post(&h.b, admin, "profile-system-permissions", grant).await.0,
+            StatusCode::CREATED
+        );
+    }
+    let define = definition(
+        "accounts",
+        json!([{"name": "title", "type": "STRING"}, {"name": "secret", "type": "STRING"}, {"name": "fixed", "type": "STRING"}]),
+    );
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(admin),
+            Some(define),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .get(&api_path(&h.b, "fields?filter[name][eq]=secret"), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let secret = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let grant = json!({"profileId": profile, "fieldId": secret, "visibility": "HIDDEN"});
+    let (status, body) = h.post(&h.b, admin, "profile-field-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-field-permissions",
+            json!({"profileId": profile, "fieldId": secret, "visibility": "MASKED"}),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "enum"), "{body}");
+
+    let member = h.user(&h.b, "reader@tenant-b.example.com", "Standard User").await;
+    let mut db = h.tdb.admin().await;
+    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+        .bind(Uuid::parse_str(&profile).unwrap())
+        .bind(member)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let (status, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
+    assert_eq!(system.len(), 16, "15 grantable entries and MANAGE_TENANTS: {system:?}");
+    assert_eq!(system["VIEW_ALL_DATA"], json!(true));
+    assert_eq!(system["MANAGE_USERS"], json!(false));
+    let read = json!({"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false});
+    let objects = &body["data"]["attributes"]["objectPermissions"];
+    assert_eq!(objects["accounts"], read, "VIEW_ALL_DATA reads a data collection");
+    assert_eq!(objects["users"], read, "users' readPermission lists VIEW_ALL_DATA");
+    assert_eq!(objects["permissions"], read);
+    assert_eq!(objects["profiles"], read);
+    assert_eq!(
+        body["data"]["attributes"]["fieldPermissions"],
+        json!({"accounts": {"secret": "HIDDEN"}})
+    );
+
+    // The admin: every action on a data collection, read only on the catalog, no field grant.
+    let (_, body) = h.get(&me(&h.b, "permissions"), &h.b, admin).await;
+    assert_eq!(
+        body["data"]["attributes"]["objectPermissions"]["accounts"],
+        json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true})
+    );
+    assert_eq!(body["data"]["attributes"]["objectPermissions"]["permissions"], read);
+    assert_eq!(body["data"]["attributes"]["fieldPermissions"], json!({}));
+
+    // C10: a collection's delete deletes its object grants and its fields' field grants.
+    let accounts = h.collection_id(&h.b, "accounts").await;
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-object-permissions",
+            json!({"profileId": profile, "collectionId": accounts, "canEdit": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.delete(&h.b, admin, "collections", &accounts.to_string()).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        h.count(
+            "SELECT count(*) FROM profile_object_permission WHERE tenant_id = $1",
+            &h.b
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        h.count(
+            "SELECT count(*) FROM profile_field_permission WHERE tenant_id = $1",
+            &h.b
+        )
+        .await,
+        0
+    );
+}
+
+impl Harness {
+    async fn collection_id(&self, tenant: &T, name: &str) -> Uuid {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = $2")
+            .bind(tenant.uuid())
+            .bind(name)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
     }
 }

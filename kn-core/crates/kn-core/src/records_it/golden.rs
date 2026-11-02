@@ -134,7 +134,7 @@ fn goldens() -> Vec<Golden> {
         golden(
             "create_read_only",
             Method::POST,
-            "profile-system-permissions",
+            "permissions",
             Some(r#"{"data":{"attributes":{"name":"x"}}}"#),
         ),
         golden("create_unknown_collection", Method::POST, "nope", Some("{}")),

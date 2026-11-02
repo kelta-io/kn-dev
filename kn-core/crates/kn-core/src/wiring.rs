@@ -69,7 +69,8 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
 /// Every hook binding of the core, in registration order: slice p1/08's permission hook of
 /// every collection (`readPermission` / `writePermission`, C34), slice p1/03's guards, then
 /// slice p1/04's settings defaults and validators (C32), which read `settings`, then slice
-/// p1/06's `users` grant-holder stage (it reads `grants`) and `users` rules, then slice p1/07's
+/// p1/06's `users` grant-holder stage (it reads `grants`) and `users` rules, then slice p2/04's
+/// profile and grant hooks, then slice p1/07's
 /// collection and field rules (they read `metadata.ddl.lock-timeout-ms` and the route
 /// segments).
 pub fn bind(builder: HooksBuilder, settings: &Settings, grants: &Grants) -> HooksBuilder {
@@ -80,6 +81,7 @@ pub fn bind(builder: HooksBuilder, settings: &Settings, grants: &Grants) -> Hook
     let builder = core_settings::hooks::bind(SystemDefinitionGuard::bind(builder), settings);
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
+    let builder = core_authz::profiles::bind(builder);
     core_metadata::definitions::bind(
         builder,
         core_metadata::definitions::Config {

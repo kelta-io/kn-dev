@@ -25,7 +25,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use core_api::body::{Target, resource_object};
 use core_events::ConfigDispatcher;
-use core_identity_data::me;
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, Pipeline, Request};
 use core_settings::TenantScopes;
@@ -277,9 +276,20 @@ fn actor(caller: &Caller) -> Actor {
 }
 
 /// The caller's `principal-permissions` resource (spec p2/40 → `/api/me`): `id` the user id,
-/// the three maps of R23–R25 as attributes.
-fn permissions_resource(caller: &Caller, links: &LinkBuilder) -> Result<Value, ApiError> {
-    let Value::Object(maps) = me::permissions(&caller.principal) else {
+/// the three maps of R23–R25 as attributes. The access model's inputs are read per request in
+/// the caller's `TenantTx` (spec p2/04 → `/api/me/permissions`).
+async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkBuilder) -> Result<Value, ApiError> {
+    let registry = state.pipeline.registry();
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope())
+        .await
+        .map_err(|e| ApiError::busy(&e.to_string()))?;
+    let inputs = crate::access::load(&mut tx, registry, &caller.principal)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    let Value::Object(maps) = crate::access::permissions(&caller.principal, &inputs, registry) else {
         return Err(ApiError::internal(&"the permissions document is not an object"));
     };
     Resource::new("principal-permissions", caller.principal.user_id.to_string())
@@ -340,7 +350,7 @@ async fn me(
         .map_err(|e| ApiError::internal(&e))?;
     let mut document_ = Document::resource(data);
     if !include.is_empty() {
-        document_ = document_.include([permissions_resource(&caller, &links)?]);
+        document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
     }
     Ok(document(StatusCode::OK, document_.to_value()))
 }
@@ -352,7 +362,7 @@ async fn me_permissions(
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
-    let data = permissions_resource(&caller, &LinkBuilder::new(&slug))?;
+    let data = permissions_resource(&state, &caller, &LinkBuilder::new(&slug)).await?;
     Ok(document(StatusCode::OK, json!({ "data": data })))
 }
 

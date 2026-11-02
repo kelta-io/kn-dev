@@ -1,5 +1,11 @@
 //! Who calls core and what they may do (spec p1/06; a security path, rule 10: human review).
 //!
+//! - [`access`]: the access model (spec p2/04): who may do which record action on which
+//!   collection, and each field's visibility, from the profile's grants and the catalog; what
+//!   `/api/me/permissions` reports.
+//! - [`profiles`]: the `profiles` and grant hooks (spec p2/04): built-in profiles are fixed, a
+//!   grant names a grantable catalog entry once, a profile its users hold is not deleted, grants
+//!   go with their profile, collection or field.
 //! - [`caller`]: the `Kn-Assertion` check, the URL's tenant and the principal of a request
 //!   (Caller identity contract, C22, C24), and core's `PrincipalSource` for the settings API.
 //! - [`principal`]: the principal read by user id in the user's `TenantTx`, and the grant read.
@@ -13,6 +19,7 @@
 //!   for `_define`, the `collections` collection's `writePermission`.
 //! - [`internal`]: `/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`.
 
+pub mod access;
 pub mod api;
 pub mod caller;
 pub mod collections;
@@ -20,6 +27,7 @@ pub mod error;
 pub mod grant;
 pub mod internal;
 pub mod principal;
+pub mod profiles;
 pub mod records;
 pub mod users;
 

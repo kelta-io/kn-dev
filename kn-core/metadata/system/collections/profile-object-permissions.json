@@ -1,0 +1,73 @@
+{
+  "name": "profile-object-permissions",
+  "displayName": "Profile object permissions",
+  "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
+  "table": "profile_object_permission",
+  "naturalKey": [
+    "profileId",
+    "collectionId"
+  ],
+  "immutableFields": [
+    "profileId",
+    "collectionId"
+  ],
+  "readPermission": [
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA",
+    "MANAGE_USERS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "profileId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "profiles",
+        "relationshipName": "Object Permissions"
+      },
+      "description": "The profile."
+    },
+    {
+      "name": "collectionId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "collections",
+        "relationshipName": "Profile Permissions"
+      },
+      "description": "The collection."
+    },
+    {
+      "name": "canCreate",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Create records."
+    },
+    {
+      "name": "canRead",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Read records."
+    },
+    {
+      "name": "canEdit",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Edit records."
+    },
+    {
+      "name": "canDelete",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Delete records."
+    }
+  ]
+}

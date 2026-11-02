@@ -225,6 +225,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/records/field-types.json"),
     ),
     (
+        "collections/permissions.json",
+        include_str!("../../../metadata/system/collections/permissions.json"),
+    ),
+    (
+        "records/permissions.json",
+        include_str!("../../../metadata/system/records/permissions.json"),
+    ),
+    (
         "records/profiles.json",
         include_str!("../../../metadata/system/records/profiles.json"),
     ),
@@ -235,6 +243,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "records/profile-system-permissions.json",
         include_str!("../../../metadata/system/records/profile-system-permissions.json"),
+    ),
+    (
+        "collections/profile-object-permissions.json",
+        include_str!("../../../metadata/system/collections/profile-object-permissions.json"),
+    ),
+    (
+        "collections/profile-field-permissions.json",
+        include_str!("../../../metadata/system/collections/profile-field-permissions.json"),
     ),
     (
         "collections/ui-setup-categories.json",

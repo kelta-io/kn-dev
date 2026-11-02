@@ -319,7 +319,7 @@ async fn apply_never_deletes(pool: PgPoolOptions, connect: PgConnectOptions) {
         ]
     );
     // The dropped profile's grants are orphaned with it (spec p1/06 X1).
-    assert_eq!(grants.len(), 15);
+    assert_eq!(grants.len(), 3, "its held rows (spec p2/04 R3)");
     assert!(
         grants
             .iter()

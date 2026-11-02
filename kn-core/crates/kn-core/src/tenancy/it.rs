@@ -283,28 +283,25 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
         )]
     );
 
-    let grants: Vec<(String, String, bool)> = sqlx::query_as(
-        "SELECT p.name, g.permission_name, g.granted FROM profile_system_permission g \
+    let grants: Vec<(String, String)> = sqlx::query_as(
+        "SELECT p.name, g.permission_name FROM profile_system_permission g \
          JOIN profile p ON p.tenant_id = g.tenant_id AND p.id = g.profile_id WHERE g.tenant_id = $1",
     )
     .bind(id.as_uuid())
     .fetch_all(&mut conn)
     .await
     .unwrap();
-    let profiles: BTreeSet<&str> = grants.iter().map(|(p, ..)| p.as_str()).collect();
-    assert_eq!(profiles.len(), 7, "{profiles:?}");
+    let profiles: BTreeSet<&str> = grants.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(
-        grants.len(),
-        7 * 15,
-        "every core permission of every profile, granted or not"
+        profiles.len(),
+        6,
+        "every built-in profile but Minimum Access holds one: {profiles:?}"
     );
-    let admin_grants = grants
-        .iter()
-        .filter(|(p, _, granted)| p == "System Administrator" && *granted)
-        .count();
+    assert_eq!(grants.len(), 29, "the row is the grant (spec p2/04 R3): only held rows");
+    let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
     assert_eq!(admin_grants, 15);
     assert!(
-        grants.iter().all(|(_, name, _)| name != "MANAGE_TENANTS"),
+        grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"
     );
 

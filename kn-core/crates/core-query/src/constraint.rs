@@ -56,6 +56,24 @@ pub fn unique_field<'c>(collection: &'c Collection, constraint: &str) -> Option<
         .filter(|f| f.has_unique_index())
         .find(|f| unique_names(collection, &f.column).iter().any(|n| n == constraint))
         .map(|f| f.name())
+        .or_else(|| natural_key_field(collection, constraint))
+}
+
+/// The last field of a system collection's composite natural key, when `constraint` is the name
+/// PostgreSQL gives its `UNIQUE (tenant_id, <key columns>)` (spec p2/04: one grant per profile
+/// and target).
+fn natural_key_field<'c>(collection: &'c Collection, constraint: &str) -> Option<&'c str> {
+    if collection.origin == Origin::User {
+        return None;
+    }
+    let key = collection.natural_key();
+    if key.len() < 2 {
+        return None;
+    }
+    let fields: Vec<&core_model::Field> = key.iter().map(|name| collection.field(name)).collect::<Option<_>>()?;
+    let columns: Vec<&str> = fields.iter().map(|f| f.column.as_str()).collect();
+    let name = postgres_default(collection.table(), &format!("tenant_id_{}", columns.join("_")), "key");
+    (name == constraint).then(|| fields.last().map(|f| f.name())).flatten()
 }
 
 /// The fields, in key order, of the unique key whose index is named `constraint` (spec p2/05 →
@@ -154,6 +172,47 @@ mod tests {
         ] {
             assert_eq!(unique_field(&user, &name), None);
             assert_eq!(reference_field(&user, &name), None);
+        }
+    }
+
+    /// Spec p2/04 R3–R5: a race on a grant's composite natural key maps to its last field, so it
+    /// answers `409 UNIQUE_VIOLATION` like a one-field key.
+    #[test]
+    fn composite_natural_key_maps_to_its_last_field() {
+        // Core's package without its platform files, which need kn-core's declared resources.
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(p, _)| !p.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(&files, &core_model::kernel::collections(), "0.0.0").unwrap();
+        let registry = core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        for (collection, constraint, field) in [
+            (
+                "profile-system-permissions",
+                // PostgreSQL cuts the longer part of a name over 63 characters.
+                "profile_system_permission_tenant_id_profile_id_permission_n_key",
+                "permissionName",
+            ),
+            (
+                "profile-object-permissions",
+                "profile_object_permission_tenant_id_profile_id_collection_i_key",
+                "collectionId",
+            ),
+            (
+                "profile-field-permissions",
+                "profile_field_permission_tenant_id_profile_id_field_id_key",
+                "fieldId",
+            ),
+            ("profiles", "profile_tenant_id_name_key", "name"),
+        ] {
+            assert_eq!(unique_field(registry.get(collection).unwrap(), constraint), Some(field));
         }
     }
 
