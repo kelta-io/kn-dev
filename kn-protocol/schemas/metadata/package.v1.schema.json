@@ -504,6 +504,7 @@
         "jobs",
         "metadata",
         "modules",
+        "pat",
         "platform",
         "query",
         "scripts",
@@ -1801,6 +1802,20 @@
           "title": "Change password"
         },
         {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.account.tokens",
+          "path": "/account/tokens",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "core.api-tokens"
+          },
+          "title": "API tokens"
+        },
+        {
           "area": "setup",
           "chrome": "setup",
           "enabled": true,
@@ -2183,7 +2198,8 @@
             "kind": "component",
             "params": {
               "actions": [
-                "core.users.sign-in-link"
+                "core.users.sign-in-link",
+                "core.users.api-tokens"
               ],
               "collection": "users",
               "id": {
@@ -3087,6 +3103,59 @@
               "sibling": "max-age-ms"
             }
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "security",
+          "default": 10,
+          "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
+          "exposure": "client",
+          "key": "pat.max-live-per-user",
+          "label": "Personal access tokens per user",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "MANAGE_USERS"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "security",
+          "default": 365,
+          "description": "The longest a personal access token may live, in days: a mint's expiresAt is at most this many days from now (spec p2/01).",
+          "exposure": "client",
+          "key": "pat.max-lifetime-days",
+          "label": "Personal access token lifetime",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "MANAGE_USERS"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant",
+            "profile"
+          ],
+          "category": "security",
+          "default": true,
+          "description": "Whether users may mint their own personal access tokens. Off, only an admin with MANAGE_USERS mints them; listing and revoking always work (spec p2/01 D5).",
+          "exposure": "client",
+          "key": "pat.self-service-enabled",
+          "label": "Self-service personal access tokens",
+          "schema": {
+            "type": "boolean"
+          },
+          "writePermission": "MANAGE_USERS"
         }
       ],
       "resource": "setting-definitions"
