@@ -1,14 +1,16 @@
-//! The stacks' compose files (spec p1/09a Q8 and §6, spec p1/10): only the test override
-//! `compose.test.yaml` allows direct login; `kn` signs `Kn-Assertion` with the dev stack's edge
-//! key, a file, and trusts nothing else in either stack; the issuer base sits under a path on the
-//! one published port. The test stack's admin gets first access by claim link, the dev stack's
-//! by its dev password (spec p1/09b Q9, X10). No database needed.
+//! The stacks' compose files (spec p1/09a Q8 and §6, spec p1/10, spec p1/12): only the test
+//! overrides (`compose.test.yaml`, `compose.split.test.yaml`) allow direct login; the edge signs
+//! `Kn-Assertion` with the dev stack's edge key, a file, and core and identity trust nothing else
+//! in any stack; the issuer base sits under a path on the one published port (all-in-one) or on
+//! its own `*.localhost` origin (split). The test stacks' admin gets first access by claim link,
+//! the dev stacks' by its dev password (spec p1/09b Q9, X10). The gate overrides run only
+//! `distribution.yaml`'s images and publish no port. No database needed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 use std::path::{Path, PathBuf};
 
-use p256::pkcs8::DecodePrivateKey as _;
+use p256::pkcs8::{DecodePrivateKey as _, DecodePublicKey as _};
 use serde_json::Value;
 
 const DIRECT_LOGIN: &str = "KN_IDENTITY_DIRECT_LOGIN_ALLOWED";
@@ -19,6 +21,21 @@ const SIGNING_KEY: &str = "KN_EDGE_ASSERTION_SIGNING_KEY";
 const PUBLIC_KEYS: &str = "KN_ASSERTION_PUBLIC_KEYS";
 const ISSUER: &str = "KELTA_AUTH_ISSUER_URI";
 const HASH_KEY: &str = "KN_IDENTITY_HASH_KEY";
+const INTERNAL_TOKEN: &str = "KN_INTERNAL_TOKEN";
+const JWK_SET: &str = "JWK_SET";
+const ENCRYPTION_KEY: &str = "KELTA_ENCRYPTION_KEY";
+
+/// Every compose file of the stacks: the all-in-one stack, its test and gate overrides, the
+/// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
+const FILES: [&str; 7] = [
+    "compose.yaml",
+    "compose.test.yaml",
+    "compose.gate.yaml",
+    "compose/infra.yaml",
+    "compose.split.yaml",
+    "compose.split.test.yaml",
+    "compose.split.gate.yaml",
+];
 
 /// The repo root, where the compose files are.
 fn root() -> PathBuf {
@@ -87,19 +104,23 @@ fn env<'a>(file: &'a Value, service: &str, name: &str) -> &'a str {
 }
 
 #[test]
-fn only_the_test_override_allows_direct_login() {
-    let dev = settings_of(&load("compose.yaml"), DIRECT_LOGIN);
-    assert!(
-        dev.is_empty(),
-        "compose.yaml, which small installs copy, sets {DIRECT_LOGIN}: {dev:?}"
-    );
-
-    let test = settings_of(&load("compose.test.yaml"), DIRECT_LOGIN);
-    assert_eq!(
-        test,
-        vec![(format!("services.kn.environment.{DIRECT_LOGIN}"), "true".to_owned())],
-        "compose.test.yaml sets {DIRECT_LOGIN} to \"true\" on kn and nowhere else"
-    );
+fn only_the_test_overrides_allow_direct_login() {
+    for name in FILES {
+        let set = settings_of(&load(name), DIRECT_LOGIN);
+        let expected = match name {
+            "compose.test.yaml" => vec![(format!("services.kn.environment.{DIRECT_LOGIN}"), "true".to_owned())],
+            "compose.split.test.yaml" => vec![(
+                format!("services.kn-identity.environment.{DIRECT_LOGIN}"),
+                "true".to_owned(),
+            )],
+            // compose.yaml and compose.split.yaml: small installs copy them.
+            _ => Vec::new(),
+        };
+        assert_eq!(
+            set, expected,
+            "{name}: only the test overrides set {DIRECT_LOGIN}, to \"true\", on the service that runs identity"
+        );
+    }
 }
 
 /// Spec p1/10 → Assertion: the dev stack's edge signs with a key from a file (a compose secret),
@@ -200,40 +221,381 @@ fn command(file: &Value, service: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Exactly one first credential per stack (spec p1/09b Q9, X10): the test override runs
+/// Exactly one first credential per stack (spec p1/09b Q9, X10): each test override runs
 /// `kn bootstrap --claim-link-out <path>` with the password variable empty (unset: with a
 /// password, bootstrap stores it and writes no link), so the setup step can redeem the link with
-/// the suites' password; the dev stack keeps its dev password, changed at the first sign-in, and
-/// mints no link.
+/// the suites' password; the dev stacks keep their dev password, changed at the first sign-in,
+/// and mint no link.
 #[test]
-fn the_test_stack_gives_first_access_by_claim_link() {
-    let test = load("compose.test.yaml");
-    let args = command(&test, "kn-bootstrap");
-    assert_eq!(args.first().map(String::as_str), Some("bootstrap"), "{args:?}");
-    let flag = args.iter().position(|a| a == CLAIM_LINK_OUT);
-    let path = flag.and_then(|i| args.get(i + 1));
-    assert!(
-        path.is_some_and(|p| p.starts_with('/')),
-        "compose.test.yaml's kn-bootstrap runs `bootstrap {CLAIM_LINK_OUT} <absolute path>`: {args:?}"
-    );
-    assert_eq!(
-        env(&test, "kn-bootstrap", BOOTSTRAP_PASSWORD),
-        "",
-        "compose.test.yaml's kn-bootstrap must unset {BOOTSTRAP_PASSWORD}, or no link is written"
-    );
-    let elsewhere: Vec<_> = settings_of(&test, BOOTSTRAP_PASSWORD)
+fn the_test_stacks_give_first_access_by_claim_link() {
+    for (dev_name, test_name) in [
+        ("compose.yaml", "compose.test.yaml"),
+        ("compose.split.yaml", "compose.split.test.yaml"),
+    ] {
+        let test = load(test_name);
+        let args = command(&test, "kn-bootstrap");
+        assert_eq!(
+            args.first().map(String::as_str),
+            Some("bootstrap"),
+            "{test_name}: {args:?}"
+        );
+        let flag = args.iter().position(|a| a == CLAIM_LINK_OUT);
+        let path = flag.and_then(|i| args.get(i + 1));
+        assert!(
+            path.is_some_and(|p| p.starts_with('/')),
+            "{test_name}'s kn-bootstrap runs `bootstrap {CLAIM_LINK_OUT} <absolute path>`: {args:?}"
+        );
+        assert_eq!(
+            env(&test, "kn-bootstrap", BOOTSTRAP_PASSWORD),
+            "",
+            "{test_name}'s kn-bootstrap must unset {BOOTSTRAP_PASSWORD}, or no link is written"
+        );
+        let elsewhere: Vec<_> = settings_of(&test, BOOTSTRAP_PASSWORD)
+            .into_iter()
+            .filter(|(path, _)| path != &format!("services.kn-bootstrap.environment.{BOOTSTRAP_PASSWORD}"))
+            .collect();
+        assert!(
+            elsewhere.is_empty(),
+            "{test_name} sets {BOOTSTRAP_PASSWORD} elsewhere: {elsewhere:?}"
+        );
+
+        let dev = load(dev_name);
+        assert_eq!(
+            command(&dev, "kn-bootstrap"),
+            vec!["bootstrap".to_owned()],
+            "{dev_name}"
+        );
+        assert!(
+            !env(&dev, "kn-bootstrap", BOOTSTRAP_PASSWORD).is_empty(),
+            "{dev_name}: the dev stack's admin signs in with its dev password"
+        );
+    }
+}
+
+/// The names of a file's services.
+fn services(file: &Value) -> Vec<String> {
+    let mut names: Vec<String> = file["services"]
+        .as_object()
+        .map(|services| services.keys().cloned().collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// The settings of `name` under `services.`, without the anchors' own `x-…` definitions.
+fn service_settings(file: &Value, name: &str) -> Vec<(String, String)> {
+    settings_of(file, name)
         .into_iter()
-        .filter(|(path, _)| path != &format!("services.kn-bootstrap.environment.{BOOTSTRAP_PASSWORD}"))
+        .filter(|(path, _)| path.starts_with("services."))
+        .collect()
+}
+
+/// The service names a setting is set on, in order.
+fn set_on(found: &[(String, String)]) -> Vec<String> {
+    let mut names: Vec<String> = found
+        .iter()
+        .map(|(path, _)| path.split('.').nth(1).unwrap().to_owned())
         .collect();
+    names.sort();
+    names
+}
+
+/// Spec p1/12 → The split topology: postgres, nats and their volumes are compose/infra.yaml's,
+/// which both topologies include, so the gate runs both on one database and NATS definition.
+#[test]
+fn both_topologies_include_one_infrastructure() {
+    let infra = load("compose/infra.yaml");
+    assert_eq!(services(&infra), ["nats", "postgres"]);
+    for name in ["compose.yaml", "compose.split.yaml"] {
+        let file = load(name);
+        assert_eq!(
+            file["include"]
+                .as_array()
+                .map(|i| i.iter().filter_map(Value::as_str).collect::<Vec<_>>()),
+            Some(vec!["compose/infra.yaml"]),
+            "{name} includes compose/infra.yaml"
+        );
+        for own in ["postgres", "nats"] {
+            assert!(file["services"].get(own).is_none(), "{name} defines {own} itself");
+        }
+        assert!(file.get("volumes").is_none(), "{name} defines volumes itself");
+    }
+    for (_, image) in infra["services"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(n, s)| (n, &s["image"]))
+    {
+        let image = image.as_str().unwrap();
+        assert!(image.contains("@sha256:"), "{image}: infrastructure runs by digest");
+    }
+    let script = infra["configs"]["kn-postgres-init"]["file"].as_str().unwrap();
     assert!(
-        elsewhere.is_empty(),
-        "compose.test.yaml sets {BOOTSTRAP_PASSWORD} elsewhere: {elsewhere:?}"
+        root().join("compose").join(script).is_file(),
+        "{script}: the role init script"
     );
+}
+
+/// Spec p1/12 → Keys: in the split stack the edge signs with the dev stack's key file, and core
+/// and identity trust its public half, written out (no `kn serve` derives it there), and nothing
+/// else. The overrides change no key.
+#[test]
+fn the_split_stack_trusts_the_dev_edge_key_alone() {
+    let dev = load("compose.yaml");
+    let split = load("compose.split.yaml");
+    let path = env(&split, "kn-edge", SIGNING_KEY_FILE);
+    let secret = path
+        .strip_prefix("/run/secrets/")
+        .unwrap_or_else(|| panic!("{SIGNING_KEY_FILE} is not a compose secret: {path}"));
+    assert!(
+        split["services"]["kn-edge"]["secrets"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|v| v.as_str() == Some(secret))),
+        "kn-edge does not mount the secret {secret}"
+    );
+    let file = split["secrets"][secret]["file"].as_str().unwrap();
+    assert_eq!(
+        Some(file),
+        dev["secrets"]["kn_edge_assertion_signing_key"]["file"].as_str(),
+        "the split edge signs with the dev stack's key file"
+    );
+    let pem = std::fs::read_to_string(root().join(file)).unwrap();
+    let public = p256::SecretKey::from_pkcs8_pem(&pem).unwrap().public_key();
+
+    let trusted = service_settings(&split, PUBLIC_KEYS);
+    assert_eq!(set_on(&trusted), ["kn-core", "kn-identity"], "{trusted:?}");
+    for (path, text) in &trusted {
+        let key = p256::PublicKey::from_public_key_pem(text.trim())
+            .unwrap_or_else(|e| panic!("{path}: one PEM public key: {e}"));
+        assert_eq!(key, public, "{path} is not the public half of {file}");
+    }
+    assert_eq!(set_on(&service_settings(&split, SIGNING_KEY_FILE)), ["kn-edge"]);
+    assert!(service_settings(&split, SIGNING_KEY).is_empty());
+    for name in [
+        "compose.split.test.yaml",
+        "compose.split.gate.yaml",
+        "compose.gate.yaml",
+    ] {
+        for variable in [PUBLIC_KEYS, SIGNING_KEY, SIGNING_KEY_FILE] {
+            let set = settings_of(&load(name), variable);
+            assert!(set.is_empty(), "{name} sets {variable}: {set:?}");
+        }
+    }
+}
+
+/// Spec p1/12 → Values: the edge, core and identity share the dev stack's internal token, and
+/// identity's signing key, hash key and the encryption key are the dev stack's values.
+#[test]
+fn the_split_stack_runs_the_dev_stacks_values() {
+    let dev = load("compose.yaml");
+    let split = load("compose.split.yaml");
+    for (name, on) in [
+        (INTERNAL_TOKEN, &["kn-core", "kn-edge", "kn-identity"][..]),
+        (JWK_SET, &["kn-identity"][..]),
+        (HASH_KEY, &["kn-bootstrap", "kn-identity"][..]),
+        (ENCRYPTION_KEY, &["kn-core", "kn-identity"][..]),
+    ] {
+        let expected = env(&dev, "kn", name);
+        let found = service_settings(&split, name);
+        assert_eq!(set_on(&found), on, "{name}: {found:?}");
+        for (path, value) in found {
+            assert_eq!(value, expected, "{path} is not compose.yaml's value");
+        }
+    }
+    for name in ["compose.split.test.yaml", "compose.split.gate.yaml"] {
+        for variable in [INTERNAL_TOKEN, JWK_SET, HASH_KEY, ENCRYPTION_KEY, ISSUER] {
+            let set = settings_of(&load(name), variable);
+            assert!(set.is_empty(), "{name} sets {variable}: {set:?}");
+        }
+    }
+}
+
+/// Spec p1/12 D2: the split stack serves the app on `app.localhost` and the issuer base on its
+/// own origin, `auth.app.localhost`, both on the edge's one published port; every service that
+/// names the issuer names this one. The test override adds no service.
+#[test]
+fn the_split_stack_has_two_loopback_origins_on_one_port() {
+    let split = load("compose.split.yaml");
+    let issuers = service_settings(&split, ISSUER);
+    assert_eq!(
+        set_on(&issuers),
+        [
+            "kn-bootstrap",
+            "kn-core",
+            "kn-core-migrate",
+            "kn-edge",
+            "kn-identity",
+            "kn-shell"
+        ]
+    );
+    for (path, issuer) in issuers {
+        assert_eq!(issuer, "http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}", "{path}");
+    }
+    let published: Vec<String> = services(&split)
+        .into_iter()
+        .filter(|s| split["services"][s].get("ports").is_some())
+        .collect();
+    assert_eq!(published, ["kn-edge"], "only the edge is published");
+    assert_eq!(
+        split["services"]["kn-edge"]["ports"][0].as_str(),
+        Some("127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080")
+    );
+    assert_eq!(env(&split, "kn-edge", "KN_SHELL_URL"), "http://kn-shell:8080");
+
+    let test = load("compose.split.test.yaml");
+    assert_eq!(
+        services(&test),
+        ["kn-bootstrap", "kn-identity"],
+        "the test override adds a service"
+    );
+}
+
+/// The image variables `scripts/distribution.py env` exports: one per `distribution.yaml` service.
+fn pinned_image_variables() -> Vec<String> {
+    let distribution = load("distribution.yaml");
+    distribution["services"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|name| {
+            let upper: String = name
+                .to_uppercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            format!("{upper}_IMAGE")
+        })
+        .collect()
+}
+
+/// The variable a `${NAME:?…}` image names, if that is all the image is.
+fn image_variable(image: &str) -> Option<&str> {
+    let inner = image.strip_prefix("${")?.strip_suffix('}')?;
+    let (name, rest) = inner.split_once(":?")?;
+    (!rest.is_empty()).then_some(name)
+}
+
+/// Spec p1/12 R12: the gate builds nothing. The split stack names only `distribution.yaml`'s
+/// image variables (required: an unset one refuses to start), and the all-in-one gate override
+/// replaces every build of compose.yaml with one; the infrastructure runs by digest (above).
+#[test]
+fn the_gate_stacks_run_only_pinned_images() {
+    let pinned = pinned_image_variables();
+    let check = |file: &str, service: &str, image: &Value| {
+        let image = image
+            .as_str()
+            .unwrap_or_else(|| panic!("{file}: {service} names no image"));
+        let variable = image_variable(image)
+            .unwrap_or_else(|| panic!("{file}: {service}'s image {image} is not a required variable"));
+        assert!(
+            pinned.iter().any(|p| p == variable),
+            "{file}: {service}'s {variable} is not one of distribution.yaml's {pinned:?}"
+        );
+    };
+
+    let split = load("compose.split.yaml");
+    for service in services(&split) {
+        let definition = &split["services"][&service];
+        assert!(definition.get("build").is_none(), "compose.split.yaml builds {service}");
+        check("compose.split.yaml", &service, &definition["image"]);
+    }
 
     let dev = load("compose.yaml");
-    assert_eq!(command(&dev, "kn-bootstrap"), vec!["bootstrap".to_owned()]);
-    assert!(
-        !env(&dev, "kn-bootstrap", BOOTSTRAP_PASSWORD).is_empty(),
-        "the dev stack's admin signs in with its dev password"
+    let gate = load("compose.gate.yaml");
+    for service in services(&dev) {
+        if dev["services"][&service].get("build").is_none() {
+            continue;
+        }
+        let definition = &gate["services"][&service];
+        assert_eq!(
+            definition.get("build"),
+            Some(&Value::Null),
+            "compose.gate.yaml does not reset {service}'s build"
+        );
+        check("compose.gate.yaml", &service, &definition["image"]);
+    }
+    for secret in ["github_token", "GIT_AUTH_TOKEN"] {
+        assert_eq!(
+            gate["secrets"].get(secret),
+            Some(&Value::Null),
+            "the build secret {secret}"
+        );
+    }
+    let split_gate = load("compose.split.gate.yaml");
+    for service in services(&split_gate) {
+        let definition = &split_gate["services"][&service];
+        assert!(
+            definition.get("image").is_none() && definition.get("build").is_none(),
+            "{service}"
+        );
+    }
+}
+
+/// Spec p1/12 R13: a gate stack publishes no host port, so gate stacks and developers' stacks on
+/// one Docker daemon never collide (the runner reaches the edge on the stack's network), and it
+/// hands the role init script and the edge's key over by content: a CI runner's daemon cannot
+/// see the checkout a bind mount or a file source would name.
+#[test]
+fn the_gate_stacks_publish_no_port_and_mount_no_file() {
+    let infra = load("compose/infra.yaml");
+    for (base_name, gate_name) in [
+        ("compose.yaml", "compose.gate.yaml"),
+        ("compose.split.yaml", "compose.split.gate.yaml"),
+    ] {
+        let base = load(base_name);
+        let gate = load(gate_name);
+        for file in [&infra, &base] {
+            for service in services(file) {
+                if file["services"][&service].get("ports").is_none() {
+                    continue;
+                }
+                assert_eq!(
+                    gate["services"][&service]["ports"],
+                    Value::Array(Vec::new()),
+                    "{gate_name} does not reset {service}'s ports"
+                );
+            }
+        }
+        for service in services(&base).iter().chain(services(&infra).iter()) {
+            for definition in [&base["services"][service], &infra["services"][service]] {
+                let mounts = definition["volumes"].as_array().cloned().unwrap_or_default();
+                let binds: Vec<_> = mounts
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|m| m.starts_with('.') || m.starts_with('/'))
+                    .collect();
+                assert!(binds.is_empty(), "{base_name}: {service} bind-mounts {binds:?}");
+            }
+        }
+        assert_eq!(
+            gate["configs"]["kn-postgres-init"],
+            serde_json::json!({ "environment": "KN_GATE_POSTGRES_INIT" }),
+            "{gate_name}"
+        );
+        assert_eq!(
+            gate["secrets"]["kn_edge_assertion_signing_key"],
+            serde_json::json!({ "environment": "KN_GATE_EDGE_SIGNING_KEY" }),
+            "{gate_name}"
+        );
+    }
+}
+
+/// Spec p1/12 D3: every case runs against more than one process holding the registries: `kn`
+/// twice in the all-in-one gate stack, `kn-core` twice in the split stack.
+#[test]
+fn the_registries_run_twice() {
+    assert_eq!(load("compose.gate.yaml")["services"]["kn"]["deploy"]["replicas"], 2);
+    assert_eq!(
+        load("compose.split.yaml")["services"]["kn-core"]["deploy"]["replicas"],
+        2
     );
+    for name in FILES {
+        let file = load(name);
+        for service in services(&file) {
+            assert!(
+                file["services"][&service].get("container_name").is_none(),
+                "{name}: {service} has a container_name, which replicas and parallel stacks refuse"
+            );
+        }
+    }
 }

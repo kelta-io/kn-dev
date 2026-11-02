@@ -1,0 +1,59 @@
+# Kelta Next's infrastructure, shared by both topologies (spec p1/12 → The split topology):
+# compose.yaml (all-in-one) and compose.split.yaml (split) both `include` this file, so the two
+# run the same database and NATS. Their images are distribution.yaml's `infrastructure`
+# (`scripts/distribution.py check` compares them).
+#
+# Postgres starts with the role contract (postgres/10-kelta-next.sh, the config
+# kn-postgres-init): `kn_platform`, the app role `kn_app` and the new database `kelta_next`. NATS
+# runs JetStream on a volume. Ports bind to 127.0.0.1 and move with KN_DEV_POSTGRES_PORT and
+# KN_DEV_NATS_PORT; the gate overrides publish none.
+#
+# Dev values only: the superuser's and the app role's passwords are well-known.
+
+services:
+  postgres:
+    # The image CI's `postgres: true` runs (.github/workflows/rust-ci.yml, POSTGRES_IMAGE).
+    image: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+    environment:
+      POSTGRES_PASSWORD: postgres
+      APP_ROLE: kn_app
+      APP_PASSWORD: kn-dev
+      APP_DATABASE: kelta_next
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # A config, not a bind mount, so the gate overrides can hand it over by content: a CI
+    # runner's Docker daemon cannot see the runner's checkout.
+    configs:
+      - source: kn-postgres-init
+        target: /docker-entrypoint-initdb.d/10-kelta-next.sh
+        mode: 0555
+    ports:
+      - 127.0.0.1:${KN_DEV_POSTGRES_PORT:-5432}:5432
+    healthcheck:
+      # TCP, not the socket: the init scripts run on a socket-only server first.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, kelta_next]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  nats:
+    image: nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+    # JetStream on a volume, so the streams and the events in them survive a restart.
+    command: [--jetstream, --store_dir, /data, --http_port, "8222"]
+    volumes:
+      - nats-data:/data
+    ports:
+      - 127.0.0.1:${KN_DEV_NATS_PORT:-4222}:4222
+    healthcheck:
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+configs:
+  kn-postgres-init:
+    file: ./postgres/10-kelta-next.sh
+
+volumes:
+  postgres-data:
+  nats-data:

@@ -1,0 +1,51 @@
+# The all-in-one gate stack (spec p1/12, R10, R13): compose.yaml + compose.test.yaml + this file,
+# run by scripts/gate.sh from distribution.yaml's images.
+#
+#   eval "$(python3 scripts/distribution.py env)"
+#   docker compose -p kn-gate-all-in-one -f compose.yaml -f compose.test.yaml \
+#     -f compose.gate.yaml up --no-build --wait
+#
+# `kn`, `kn-migrate` and `kn-bootstrap` run the pinned `kn` image and `kn-shell` the pinned shell
+# image, by digest: the gate builds nothing (R12). `kn` runs twice (spec p1/12 D3), each replica
+# with its own edge, core and identity, so every case runs against more than one process holding
+# the registries.
+#
+# No gate stack publishes a host port: the runner container joins the stack's network and
+# forwards its own 127.0.0.1:8080 to kn:8080 (kn-acceptance kn/gate/loopback.mjs), so the
+# browser sees http://localhost:8080 unchanged.
+#
+# The role init script and the edge's TEST ONLY signing key reach their containers by content,
+# from KN_GATE_POSTGRES_INIT and KN_GATE_EDGE_SIGNING_KEY (gate.sh reads both from their files):
+# a CI runner's Docker daemon cannot see the runner's checkout.
+
+services:
+  postgres:
+    ports: !reset []
+  nats:
+    ports: !reset []
+  kn-migrate:
+    image: ${KN_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+  kn-bootstrap:
+    image: ${KN_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+  kn:
+    image: ${KN_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    deploy:
+      replicas: 2
+    ports: !reset []
+  kn-shell:
+    image: ${KN_SHELL_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+
+configs:
+  kn-postgres-init: !override
+    environment: KN_GATE_POSTGRES_INIT
+
+secrets:
+  kn_edge_assertion_signing_key: !override
+    environment: KN_GATE_EDGE_SIGNING_KEY
+  # The dev stack's build secrets: nothing builds here.
+  github_token: !reset null
+  GIT_AUTH_TOKEN: !reset null

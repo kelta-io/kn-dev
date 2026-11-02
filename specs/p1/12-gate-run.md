@@ -929,4 +929,54 @@ Differences from the spec:
 
 **P3 item 6 done**: Craig gave kn-dev's workflows Read access to the GHCR packages `kn-core`,
 `kn-identity`, `kn-edge` and `kn-shell` (2026-11-01); they stay private. The `distribution` job
-resolves them with its own token (`packages: read`).
+resolves them with its own token (`packages: read`). Confirmed by the first run that pulled
+(kn-dev#97, workflow run 41373452190): `check` resolved all five digests on ghcr.io with the job's
+`GITHUB_TOKEN`, none from a CI log. **P3: GHCR access done.**
+
+### kn-dev step 5: the split and gate stacks (build 2026-11-01)
+
+- **Files**: `compose/infra.yaml` (postgres, nats, volumes; `include`d by `compose.yaml` and
+  `compose.split.yaml`), `compose.split.yaml`, `compose.split.test.yaml`,
+  `compose.split.gate.yaml`, `compose.gate.yaml`, as in → The split topology. `compose.yaml`
+  works as before (`up --build --wait`).
+- **`kn/tests/compose.rs`** gains: only the two test overrides allow direct login (all seven
+  files); the split public half equals the test-only PEM's, and only core and identity trust it;
+  one internal token and `compose.yaml`'s `JWK_SET`, hash key and encryption key; the split
+  issuer on `auth.app.localhost` for every service that names it, only `kn-edge` published; the
+  split and gate stacks name only `distribution.yaml`'s image variables and build nothing; the
+  gate overrides publish no port, bind-mount nothing and source the init script and the key by
+  content; `kn` ×2 and `kn-core` ×2; no `container_name`. `kn.yml` now runs on every compose file
+  and `compose/`.
+- **Local run** (2026-11-01; project `kngate`, `compose.split.yaml` + `compose.split.test.yaml`
+  with `kn-edge` on a free host port; images built locally from the pinned tags, since no local
+  token reads GHCR): `up --wait` healthy, `kn-core` ×2. In a runner container built from
+  kn-acceptance `abf92e8` (`kn/gate/Dockerfile`), on the stack's network with
+  `kn/gate/loopback.mjs --target kn-edge:8080`: `fixtures.sh` (first access, the stack origin,
+  tenants, clients, the refresh client, users) done in 11 s; `kn/edge` 53 listed, **53 passed**;
+  `kn/identity` 112 listed, **111 passed, 1 skipped**. Then `down -v`.
+
+Differences from the spec:
+
+1. **No bind mount or file source in a gate stack.** On `kn-runner` the Docker daemon is the
+   node's; the runner's checkout is an `emptyDir` it cannot see, so a bind mount from it is an
+   empty directory. `compose/infra.yaml` mounts the role init script as the config
+   `kn-postgres-init` (a file) and both gate overrides re-source it and the edge's secret from
+   the variables `KN_GATE_POSTGRES_INIT` and `KN_GATE_EDGE_SIGNING_KEY` (Compose copies such
+   content into the container). gate.sh copies the compose files into the runner container
+   (`docker cp`), not by mount.
+2. **The issuer base follows `KN_DEV_HTTP_PORT`** (`http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}`),
+   as `compose.yaml`'s does; the gate never sets it, so the gate sees `:8080`.
+3. **`kn-core-migrate` gets the issuer base** (the reserved slug, as `kn-migrate`), and
+   `compose.gate.yaml` also drops the build secrets, so the gate needs no `GH_TOKEN`.
+
+Findings for kn-acceptance (from the local run):
+
+- **Fixture passwords** (fixed, kn-acceptance#38): `fixtures.sh` prefixed every password with
+  `Gate-`, which holds `gate`, a segment of every tenant account's email; kn-identity's
+  personal-data rule refused each claim (`400 "Password must not contain your name or email"`),
+  so no gate run got past tenant A's first access. Now `Pw-` and hex, with a test.
+- **`kn/identity` `direct-login.spec.ts › off answers 404` skips on every gate stack**: it runs
+  only with direct login off, and the gate stacks have it on. A run-time skip of a gate case
+  fails the verdict, and `p1.yaml` neither excludes it nor gives it a stack with direct login
+  off. The case needs its own arrangement (a serial test that turns the platform setting off and
+  back, or an exclusion with Craig's OK).

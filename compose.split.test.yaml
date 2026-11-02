@@ -1,0 +1,29 @@
+# Kelta Next split test stack: the split stack (compose.split.yaml) as kn-acceptance's suites need
+# it, the split counterpart of compose.test.yaml (spec p1/12).
+#
+#   eval "$(python3 scripts/distribution.py env)"
+#   docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait
+#
+# This file changes two things, as compose.test.yaml does for the all-in-one stack: direct login
+# may be enabled on kn-identity, and the admin's first access is by claim link.
+#
+# TEST ONLY. Only this file and compose.test.yaml set KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec
+# p1/09a Q8; kn/tests/compose.rs): never use it outside a test stack.
+#
+# First access (spec p1/09b Q9, X10): `kn-bootstrap` writes the admin's claim link to
+# /tmp/kn-claim-link in its own container, never to its output; kn-acceptance's
+# kn/platform/identity-first-access.sh copies it out of the exited container and redeems it. An
+# `up` before the link is redeemed finds the file and fails: `down`, then `up` again.
+
+services:
+  kn-bootstrap:
+    command: [bootstrap, --claim-link-out, /tmp/kn-claim-link]
+    environment:
+      # Empty is unset: with a password, bootstrap would store it (flagged) and write no link.
+      KELTA_BOOTSTRAP_ADMIN_PASSWORD: ""
+
+  kn-identity:
+    environment:
+      # Direct login's deployment key (spec p1/09a Q8): the suites sign in with it once the
+      # platform setting identity.direct-login.enabled is true too.
+      KN_IDENTITY_DIRECT_LOGIN_ALLOWED: "true"

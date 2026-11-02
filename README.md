@@ -19,8 +19,11 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`gate0/`](gate0/) | Phase 0 gate reviews, starting with the 9f review (step 1) |
 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) | Org CI template every `kn-*` Rust repo calls (one required check, `Quality Gate`) |
 | [`kn/`](kn/) | The all-in-one `kn` binary: every service in one process (dev, CI, small installs), the edge in front |
-| [`compose.yaml`](compose.yaml) | The dev stack: `kn` on Postgres and NATS, with the role init script and the edge's dev signing key in [`compose/`](compose/), and the `kn-migrate` and `kn-bootstrap` one-shot services |
+| [`compose.yaml`](compose.yaml) | The dev stack: `kn` on Postgres and NATS ([`compose/infra.yaml`](compose/infra.yaml)), with the role init script and the edge's dev signing key in [`compose/`](compose/), and the `kn-migrate` and `kn-bootstrap` one-shot services |
 | [`compose.test.yaml`](compose.test.yaml) | The test stack override: the dev stack with direct login allowed and first access by claim link (spec p1/09a §6, p1/09b) |
+| [`compose.split.yaml`](compose.split.yaml), [`compose.split.test.yaml`](compose.split.test.yaml) | The split stack, one service per binary from `distribution.yaml`'s images, and its test override (spec p1/12) |
+| [`compose.gate.yaml`](compose.gate.yaml), [`compose.split.gate.yaml`](compose.split.gate.yaml) | The gate overrides of both topologies: pinned images only, no published port (spec p1/12) |
+| [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
 
 ## Status
 
