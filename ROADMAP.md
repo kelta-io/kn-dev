@@ -151,6 +151,15 @@ from this.
     other environments, and environment drift is a non-empty plan. Secrets never enter the tree,
     only references to vault credentials. Where a general mechanism like this one does a job, a
     special feature for it is not built (spec p2 → Cut or merged).
+    - **What is in the tree** (Craig, 2026-11-02; spec p2 → Decisions, Q2): every
+      tenant-provenance row of every config type, tenant and profile setting values, and vault
+      credentials by name. Never secrets, users, records (seed records only in a bundle,
+      explicitly), history, logs, per-user items, or core, module and bundle rows the tenant did
+      not edit. Environment-specific settings sit in a per-environment overlay.
+    - **"Managed by git"** (Craig, 2026-11-02; spec p2 → Decisions, Q3): a tenant setting with
+      `off` (default), `warn` and `block`. `block` makes the config UI read-only and refuses
+      config writes that do not come through apply; `warn` keeps editing with a banner and shows
+      the drift. `block` for production-like environments, `warn` for development.
 
 ## Data-driven platform
 
@@ -275,7 +284,7 @@ most become cheap once the foundation exists.
 | Event catalog with schemas | flow designer, outbound webhooks, module subscriptions and docs all list the same typed events | foundational (P3) |
 | Generated MCP tools + CLI commands | every collection, exposed flow, module action and config type is agent-operable the day it exists | foundational (P2, `kn-mcp` P5) |
 | Tenant-defined flow tools (subflow, API operation, script) | reusable automation building blocks without a module | P3 |
-| Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | P2 or P8 (spec p2 Q5) |
+| Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | Phase 8 (spec p2 → Decisions, Q5) |
 | Access-change analysis | the profile/sharing edit screen shows what the change grants or revokes before save | P2, as the plan of the profile change; no SMT solver (spec p2 → Cut or merged) |
 | Document templates | Typst templates as metadata, `GENERATE_DOCUMENT` flow tool, "Generate PDF" record action (invoices, letters, visit summaries) | P6 (`kn-documents`) |
 | Excel import/export | `.xlsx` beside CSV in list export, bulk import and reports | P6 |
@@ -574,7 +583,7 @@ ruleset: changes land through a PR, and force-pushes and deletion are blocked.
 | PostgreSQL (CNPG) + pgvector + `tsvector` | **keep** | RLS, transactions and the data model are the platform. Search stays in Postgres so RLS and FLS cover it. Spike k evaluated **ParadeDB `pg_search`** (BM25 on pgrx): better relevance, but the Community edition refuses queries on hot standbys and an index build crashed a standby (HA is Enterprise-only), so `core-search` ships `tsvector` behind a search-backend trait with tuned semantics (OR ranked by score, `ts_rank` normalization 1, per-collection text-search config). `pg_search` returns only with a WAL-safe replica story ([spike k](spikes/k-pg-search/RESULT.md)) |
 | NATS JetStream | **keep, use more of it** | already the event backbone; official Rust client; its **KV** (per-key TTL, watch) takes over Redis's session and revocation jobs |
 | Redis | **drop** | sessions → NATS KV; PAT revocation → NATS KV *watch* (pushed to every edge instantly, no polling); caches → in-process `moka` with NATS invalidation (the pattern core already uses); rate limits → in-process GCRA (`governor`) with replica-aware budgets plus a 1 s usage sync through NATS KV; quota counters (AI tokens, video minutes) → Postgres, batched. Fallback if the Phase 0 spike fails: **Valkey** (BSD), not Redis (license changed twice since 2024) |
-| Cerbos PDP (Go, gRPC, 320 MiB, ~27 ms checks, fail-closed breaker, 50-resource batches) | **replace with embedded Cedar** (`cedar-policy`, Rust, Apache-2.0) | in-process evaluation in microseconds, no sidecar, no breaker, no batch limit. Typed policies validated against a schema generated from metadata. **Partial evaluation** turns a list query's policy into a SQL predicate, so row filtering happens in the database instead of after the fetch. **Policy analysis** shows, on the profile-change screen, whether an edit widens access. Compiles to WASM, which powers the permission simulator in the browser |
+| Cerbos PDP (Go, gRPC, 320 MiB, ~27 ms checks, fail-closed breaker, 50-resource batches) | **replace with embedded Cedar** (`cedar-policy`, Rust, Apache-2.0) | in-process evaluation in microseconds, no sidecar, no breaker, no batch limit. Typed policies validated against a schema generated from metadata. **Partial evaluation** turns a list query's policy into a SQL predicate, so row filtering happens in the database instead of after the fetch. **Policy analysis** shows, on the profile-change screen, whether an edit widens access. Compiles to WASM, which powers the permission simulator in the browser (Phase 8) |
 | Svix (self-hosted, own Postgres + Redis, SSRF allow-list pain) | **replace with a native delivery engine** in `kn-webhooks` | same engine as module event delivery (JetStream redelivery, backoff, dead letter), signed per the **Standard Webhooks** spec; consumer portal is a set of views |
 | Superset (Python) | **optional integration module only** | native reports and dashboards cover the product; Superset stays for tenants that want BI. Phase 8: an **Apache DataFusion** semantic layer whose table scans go through `core-query`, so tenant SQL can never bypass authz |
 | MinIO in dev / Garage in homelab | **Garage everywhere** (Rust, S3 API) | one object store in dev, CI and prod; the code uses the `object_store` crate, so S3, GCS and Azure stay possible |
@@ -621,8 +630,8 @@ LiveKit runs only where `kn-telehealth` is installed; Superset is optional.
   queue family, transactional with the business write. No separate workflow server (Temporal,
   Restate) — Restate's license is not OSS, and both add a stateful service.
 - **Shared Rust in the browser (WASM):** formula engine, metadata validators (views, routes,
-  flows, settings JSON Schemas), Cedar permission simulator. The builders validate on every
-  keystroke with the server's own code.
+  flows, settings JSON Schemas), and from Phase 8 the Cedar permission simulator. The builders
+  validate on every keystroke with the server's own code.
 - **Optional pgrx extension** (Phase 8): the formula engine in Postgres, so formula fields
   can be filtered, sorted and indexed in SQL.
 - **Authorization model:** one Cedar policy set per tenant, compiled from profiles, groups,
@@ -861,13 +870,14 @@ history, config health, the migration planner, IP allowlist, presence, custom do
 atomic ops, `/api/docs`, in-app notifications, packages and tenant templates as features of their
 own: the slice plan maps each one to its `later` row or to the general mechanism that does its
 job.
-- Slices: [`specs/p2/README.md`](specs/p2/README.md): 39 slices in five waves, with its "Cut or
-  merged" and "Not in Phase 2" tables.
+- Slices: [`specs/p2/README.md`](specs/p2/README.md): slices 01–39 in five waves (slice 38, the
+  permission simulator, moved to Phase 8: Q5), with its "Cut or merged" and "Not in Phase 2"
+  tables and Craig's decisions (2026-11-02).
 - Gate: `@contract` green, including `include`, realtime and the PAT rows (spec p1/10 Q1,
   2026-11-01); every Phase 1 suite again; the Phase 2 slice tests; authz rules from the slice
   specs as Kelta Next tests (`kn/authz/`: profile denies, FLS, owner scope, portal vs internal,
   guest); `kn/config/`; `ui-runtime/`; `metadata-contract/` for every config type, the round
-  trip included. Masking is out while its row is `later` (spec p2 Q1).
+  trip included. Masking is not in the gate: its row stays `later` (spec p2 → Decisions, Q1).
 
 **Phase 3 — Automation**: flow engine + core handlers, scripts, scheduled jobs, inbound
 webhooks, NATS triggers, Wait/resume, approvals + inbox + locking, record scripts.
@@ -876,7 +886,7 @@ and script tools), `trigger-types`, `event-types` with schemas, `job-types` (eve
 retention loop is a visible `scheduled-jobs` row), retention + erasure policies. **Tenant
 config as code:** the per-tenant git connector with the credentials vault: a repo, branch and path
 setting, "save to git" opening a pull request, scheduled drift detection shown in the UI; GitHub
-first (spec p2 Q4).
+first, plain git over HTTPS later (spec p2 → Decisions, Q4).
 - Gate: the Phase 3 slice tests: flow runs end to end, Wait/resume, scheduled jobs, inbound
   webhooks, approvals + inbox, email send. After this gate, a tenant that uses only core
   features can start its migration.
@@ -930,7 +940,8 @@ exist, from the end of Phase 3 at the earliest)
 
 **Phase 8 — Enhancements** (in parallel with Phase 7 if Craig wants): record lifecycles,
 criteria sharing, custom API endpoints, metadata change requests, tenant alert rules,
-multi-currency, tenant test cases, marketplace. Each ships with its `metadata-contract/` row and
+multi-currency, tenant test cases, marketplace, the permission simulator and preview-as (Cedar
+WASM in the browser; spec p2 → Decisions, Q5). Each ships with its `metadata-contract/` row and
 UI, and with its slice tests.
 
 ## Risks
