@@ -458,7 +458,7 @@ Prerequisites (this slice's work, or other slices' open work):
 |---|---|---|
 | P1 | The edge in `kn serve` and the test stack without `test-edge` | kn-dev#81 (open, needs a rebase) |
 | P2 | Slices 09a (kelta-io/kn-identity#11 follow-ups), 10 and 11 ✅ Built | their specs |
-| P3 | Images: a `Dockerfile` in kn-core, kn-identity and kn-edge (the shape of `kn/Dockerfile`: static musl on distroless, busybox `wget`); the Rust CI template's `image` input; the `kn` image from kn-dev; every package grants kn-dev's workflows read access | kn-dev, kn-core, kn-identity, kn-edge |
+| P3 | Images: a `Dockerfile` in kn-core, kn-identity and kn-edge (the shape of `kn/Dockerfile`: static musl on distroless, busybox `wget`); the Rust CI template's `image` input; the `kn` image from kn-dev; every package grants kn-dev's workflows read access | kn-dev, kn-core, kn-identity, kn-edge; built (§9 → P3), except kn-dev's read access (Craig, §9 → P3 item 6) |
 | P4 | `identity/` and `platform/` run their Phase 1 `@contract` cases on Kelta Next (`E2E_STACK=kelta-next`, as `api/` does) and join `CONTRACT_SUITES` after passing on today's Kelta twice (Q2, X4) | kn-acceptance |
 | P5 | `## Inventory rows` tables in `kn/api`, `kn/edge` and `kn/identity`, and complete ones in `kn/platform` and `kn/ui`; then `extract_acceptance.py --sync-features` | kn-acceptance, kn-dev |
 | P6 | `settings-propagation.sh` drops its split mode (X1); the stale "not yet run" headers of the `kn/platform` scripts | kn-acceptance |
@@ -663,3 +663,79 @@ JSON Schema next to its writer:
 - kn-core, kn-identity, kn-edge `CLAUDE.md`: the image and how it is released.
 - Inventory: no row turns green in `features.yaml` itself (it has no Kelta Next status field);
   the parity report is where rows turn green.
+
+## 9. As built
+
+### P3: published service images (build 2026-11-01)
+
+What was built (design call D4; Work by repo steps 2–3):
+
+- **kn-dev#86, the Rust CI template's image inputs.** `rust-ci.yml` gains `image`, `image-name`
+  (default: the repo's name) and `image-push`:
+  - `tags`, the default as in ts-ci: on a `v*` tag push, `:<version>` and `:<commit sha>`.
+  - `main`: on a push to `main`, `:<commit sha>`.
+  - The `Image` job builds the `Dockerfile` in `working-directory` on every run that changes the
+    Rust paths. It adds the `org.opencontainers.image.source` and `.revision` labels and writes
+    the pushed digest to the job summary.
+  - The template dropped its top-level `permissions`. Every other job sets `contents: read`, and
+    `Image` inherits the caller's grant, so a caller grants `packages: write` on its `uses` job.
+  - `ci-template-selftest.yml` gained the job `Image job` (`selftest-image.sh`): 12 cases for the
+    tags each event pushes, and 5 BuildKit cases for how the deploy keys reach a `Dockerfile`.
+- **kn-core#32** (tag `v0.19.3`, the coordinator's), **kn-identity#15** (`v0.4.2`) and
+  **kn-edge#7** (`v0.1.5`): a `Dockerfile` and a `.dockerignore` in each, in `kn/Dockerfile`'s
+  shape:
+  - The split binary as static musl on `distroless/static:nonroot` (uid 65532), plus busybox's
+    `wget`. The base images are pinned by the same digests as `kn/Dockerfile`'s.
+  - `ENTRYPOINT` is the binary and `CMD serve`. Exposed ports: kn-core 8080, kn-identity 8080
+    and 8081, kn-edge 8080.
+  - `ci.yml` sets `image: true`, grants `packages: write`, and adds `tags: ["v*"]` to the push
+    trigger.
+  - Each repo's `CLAUDE.md` gained "Image and releases".
+  - kn-identity moved its kn-core pins to `v0.19.3`, so the kn-core image and the kn-core
+    library kn-identity links are one release (D5's check).
+  - Locally, each image built and ran: `--help`, and `serve` without config exits `78`.
+- **kn-dev#88, the `kn` image.** `kn.yml` sets `image: true`, `image-name: kn` and
+  `image-push: main`. `kn/Dockerfile` takes the same three credential paths as the services; the
+  `github_token` secret is now optional, so compose keeps building with it.
+
+Published (from each Image job's log):
+
+| Image | Tags | Digest |
+|---|---|---|
+| `ghcr.io/kelta-io/kn-core` | `0.19.3`, `87e829a2bf900325a1acd0395edc96bdc8b2c5d9` | `sha256:c4b98c2b9ff78b5c5f0fb73cf2e77762be666955c7d1a2942d5aa06534431036` |
+| `ghcr.io/kelta-io/kn-identity` | `0.4.2`, `ce53ab95baf0ec3e796098c453a8d94c75649a0a` | `sha256:555a3b00429bce3a04e149feeed78c70cd067f411afc94faac7d384b8eef8dd3` |
+| `ghcr.io/kelta-io/kn-edge` | `0.1.5`, `6b8a6b7f0eb9d365ed58024a3cc15677acf433fb` | `sha256:afbcab87c835d8979c0c02691fa37a1f28bdca0724b5c23ff1d83bb5bfa39df4` |
+| `ghcr.io/kelta-io/kn` | `403570862bddfed85d57965dad8396d99be3f23a` (kn-dev#88) | `sha256:e1014867963e826c1ae7e99819fb92dd80c51f434f10e4b5544b5264abf31cd3` |
+
+Differences from the spec, and what later steps need to know:
+
+1. **One SSH id per private repo.** A deploy key reads one repo, and GitHub takes the first key
+   an agent offers. So `--ssh default` alone cannot serve a build that reads two private repos.
+   - The Image job forwards each key of `KN_DEPLOY_KEYS` alone under its repo's name
+     (`--ssh <repo>=<key>`), plus all of them as `default`.
+   - Each `Dockerfile` mounts `type=ssh,id=<repo>,target=/run/kn-ssh/<repo>` for each private
+     repo it builds with, and routes `https://github.com/kelta-io/<repo>` through that socket.
+   - Without per-repo sockets, it falls back to the default agent, then to the BuildKit secret
+     `github_token`. The git and SSH settings live on a tmpfs, and GitHub's host key is pinned.
+   - The mount lines are a short list next to `Cargo.toml`'s git dependencies. A missing one
+     fails the PR's Image job, so a new private dependency cannot drift unnoticed.
+2. **The `kn` image exists only for some commits.** `kn.yml` builds it only on `main` commits
+   that change `kn`'s paths (its `paths` input). So `distribution.py pin` takes the latest such
+   commit, not `main`'s head; `check` resolves `kn:<commit>` as before.
+3. **Tag and commit forms.** The tag images are `:<version>` without the `v`, and
+   `:<full commit sha>` (`github.sha`). The `kn-*` repos mix lightweight and annotated tags
+   (kn-identity `v0.4.0` and kn-edge `v0.1.5` are annotated). `distribution.py` must peel a tag
+   (`<tag>^{}` in `git ls-remote`) before it compares the commit.
+4. **A service is also a library.** kn-identity, kn-dev's `kn` and the split stack all link or
+   run kn-core. D5's "two services' manifests name different tags of one library" check must
+   also compare kn-identity's kn-core pin with the kn-core service tag.
+5. **Build cost and cache.** Every PR that changes the Rust paths now also runs a release build,
+   in parallel with the Rust job: 4–5 min per service on the runner pool. The cargo registry,
+   git and per-repo target caches are BuildKit cache mounts on the node's shared Docker daemon,
+   so a tag build reuses `main`'s layers: kn-core `v0.19.3` pushed within seconds. A PR build
+   writes the same target cache a release build reads. Since only trusted branches build there,
+   this is accepted for Phase 1.
+6. **GHCR read access for kn-dev** (P3's last item) needs the package settings page: there is
+   no REST endpoint for a package's Actions access. Every package stays private. Each package
+   (`kn-core`, `kn-identity`, `kn-edge`, `kn-shell`) needs kn-dev added with the Read role
+   under Manage Actions access. `kn` is kn-dev's own package.
