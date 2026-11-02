@@ -784,10 +784,10 @@ listing differs. #36 made `kn/edge`'s revoked case a gate case; no listed count 
 `contract-api` is 68 records + 7 edge + 7 `/api/me` + 17 OIDC; `contract-identity` is the 7
 sign-in cases plus the suite's tenant setup test.
 
-**Proposed exclusions (Q1).** Counting found 12 more cases (6 entries) that skip at Phase 1 by
-design or cannot run yet. Each entry is in `p1.yaml` with `status: proposed`, and the gate
-cannot pass while a run's list holds one (`merge` says so). Craig accepts each (the entry loses
-`status: proposed`) or the case is fixed:
+**Later-phase exclusions (Q1).** Counting found 12 more cases (6 entries) that skip at Phase 1
+by design or cannot run yet. They were proposed (`status: proposed`, which the gate cannot pass
+with), and Craig accepted all six on 2026-11-01 (kelta-io/kn-acceptance#37): each tests a feature
+of a later phase, and the entries no longer carry `status: proposed`:
 
 | Case | Why |
 |---|---|
@@ -864,10 +864,10 @@ starts. Beyond §Fixtures' table, built because the suites need it:
 #### Corrections to this spec
 
 - **Counts** (§The gate cases): `kn/edge` lists 53, not 50; `kn/platform` Playwright lists 63, of
-  which 12 are the proposed exclusions above (51 gate cases); `kn/ui` lists 110 with its 2 setup
+  which 12 are the later-phase exclusions above (51 gate cases); `kn/ui` lists 110 with its 2 setup
   tests; the probes print 59 `PASS` lines. Per run 655 (all-in-one) and 656 (split), not about
   667.
-- **Not gate cases**: 12 more cases in 6 entries, all proposed (above).
+- **Not gate cases**: 12 more cases in 6 entries, accepted by Craig (above).
 - **Timeouts**: the gate list's `timeouts:` are seconds (as §The gate list says); §Steps and
   timeouts gives minutes. `p1.yaml` holds seconds.
 - **The runner image** also needs `htpasswd` (apache2-utils, installed) and `script`
