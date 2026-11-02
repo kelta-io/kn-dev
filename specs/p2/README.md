@@ -63,8 +63,9 @@ volumes, on one pinned `distribution.yaml`. Slice 39 runs it (→ The gate). Not
 | 37 | Git workflow: kn-dev's reusable workflow for a tenant's config repo (`kn config plan` on a pull request as a check with the plan as a comment; `kn config apply` on merge, per environment, with that environment's deploy PAT), drift as a non-empty plan against the repo's head (a scheduled CI run), "managed by git" per tenant (the UI makes config read-only or warns, per Q3), the export-to-a-checkout path for a developer; `kn/config/` end-to-end cases | kn-dev, kn-core, kn-shell, kn-acceptance | — | 01, 31 | not yet |
 | 38 | Moved to Phase 8 (Q5): permission simulator and preview-as, Cedar in the browser (`cedar-wasm`). Not built in Phase 2; no slice depends on it | — | — | — | moved to Phase 8 |
 | 39 | Gate run: Phase 2's gate list on both topologies, twice; the gate runner, workflow and parity report generalized by phase; parity report v2 | kn-dev, kn-acceptance | — | all | not yet |
+| 40 | JSON:API 1.1 conformance (security: kn-core authz paths, kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`): rule 2's checks; `kn-jsonapi` in kn-sdk-rust (negotiation with `406`/`415`, query admission, one document and error renderer, links); every built API route fixed (audit: all 37 of kn-core's, the edge's refusals, kn-identity's two JSON:API routes); `/api/me`, `collection-definitions`, settings writes, `_revert` as resources; the kn-protocol lint; the generic conformance suite over every OpenAPI operation | kn-sdk-rust, kn-core, kn-identity, kn-edge, kn-protocol, kn-sdk-web, kn-shell, kn-acceptance | — | — | [`40-jsonapi-conformance.md`](40-jsonapi-conformance.md) |
 
-**Security slices** (01, 02, 03, 04, 09a, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30) touch the
+**Security slices** (01, 02, 03, 04, 09a, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30, 40) touch the
 rule-10 paths of the agent guide. Any PR of any slice that touches a rule-10 path is a security
 PR, whatever this table says. During Phase 2 (agent guide rule 10, Craig, 2026-11-02) security
 code PRs merge with squash auto-merge once every required check is green, like any other `kn-*`
@@ -90,11 +91,12 @@ The order follows the dependencies: the rows the gate needs first (PATs, realtim
 security, owner scope and guest access (24, 25); field types (05) before picklists, formula,
 rollup and validation (15, 16, 26, 27); the config type schemas (08) before the editors and the
 config tree generated from them (19, 20), then plan and apply (31), then bundles and the git
-workflow (36, 37).
+workflow (36, 37). JSON:API conformance (40) lands early: 01, 04, 08 and 09a build their routes
+on its crate and its resource designs.
 
 | Wave | Slices | Can start when |
 |---|---|---|
-| 1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 09a, 10, 11, 12, 13 | now: each needs only Phase 1 |
+| 1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 09a, 10, 11, 12, 13, 40 | now: each needs only Phase 1 |
 | 2 | 14 (03, 04), 15 (05), 16 (05), 17 (07), 18 (06), 19 (08, 09, 09a), 20 (08), 21 (05), 22 (09, 09a), 23 (09, 09a) | as soon as its slices in brackets are built |
 | 3 | 24 (14), 25 (01, 14), 26 (16), 27 (05, 16), 28 (09, 15, 23), 29 (09, 10, 16), 30 (07, 14), 31 (01, 20) | as above |
 | 4 | 32 (14, 21, 22, 24), 33 (02, 09a, 22, 29), 34 (04, 29), 35 (09a, 29), 36 (31), 37 (01, 31) | as above |
@@ -111,6 +113,11 @@ The agent guide's operating procedure, plus, in Phase 2:
 - **Round trip.** A slice that adds a config type adds its JSON Schema (slice 08's generator) to
   kn-protocol, and the type exports, plans and applies byte-identically in `metadata-contract/`.
   Types built before slice 31 are checked when 31 lands; from then on each slice proves its own.
+- **JSON:API.** Every API route a slice adds or changes follows rule 2 through `kn-jsonapi`
+  (slice 40 → Design), is in kn-protocol's OpenAPI with `x-kn-caller` (the lint passes), and passes
+  the conformance suite's generic checks; a route with a new path parameter adds its resolver.
+  Slices that start before 40 lands write their routes to 40's design and adopt the crate when it
+  lands.
 - **Every read path.** An authorization rule (14, 21, 24, 25) covers every read path built
   before it; a read path built after one (29, 30, 32) applies every rule built before it. Each
   spec lists the paths it covers.

@@ -457,6 +457,7 @@ Every port/change row gets its tests with the slice spec that builds it (`ROADMA
 | `p2/34` | 3 | listed |
 | `p2/35` | 1 | listed |
 | `p2/36` | 2 | listed |
+| `p2/40` | 1 | written |
 | `p3` | 18 | planned (phase) |
 | `p4` | 10 | planned (phase) |
 | `p5` | 45 | planned (phase) |

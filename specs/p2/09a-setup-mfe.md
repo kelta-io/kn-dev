@@ -374,21 +374,39 @@ allows the same-origin preloads and imports, so the loader needs no new policy.
 
 ### `GET /api/ui/manifest` (kn-core)
 
-`GET /{slug}/api/ui/manifest` returns plain JSON, like `/api/me/permissions` (spec p1/06), with
-`Cache-Control: no-store`. Schema: `ui-manifest.v1`. OpenAPI: kn-protocol's core paths.
+`GET /{slug}/api/ui/manifest` answers a JSON:API document (spec p2/40: rule 2), with
+`Cache-Control: no-store`: the `ui-manifests` singleton (`id` = the caller's user id) whose
+to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are
+included by default. Each included resource is the row as its collection serves it, minus `id`
+and `enabled` in `attributes` (its `id` is the resource id), with `links.self` its record URL.
+Schema: `ui-manifest.v1` (the document). OpenAPI: kn-protocol's core paths.
 
 ```json
 {
-  "routes": [
-    { "name": "core.app.home", "path": "/app/home", "area": "app", "chrome": "app",
-      "target": { "kind": "component", "ref": "shell.app-home" }, "title": "Home",
-      "description": null, "icon": "home", "permissions": [], "setupCategory": null, "sortOrder": 0 }
-  ],
-  "setupCategories": [
-    { "name": "dataModel", "displayName": "Data model", "description": null, "icon": "database", "group": "core", "sortOrder": 0 }
+  "jsonapi": { "version": "1.1" },
+  "data": {
+    "type": "ui-manifests", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+    "relationships": {
+      "routes": { "data": [ { "type": "ui-routes", "id": "019a…01" } ] },
+      "setupCategories": { "data": [ { "type": "ui-setup-categories", "id": "019a…02" } ] }
+    },
+    "links": { "self": "/acme/api/ui/manifest" }
+  },
+  "included": [
+    { "type": "ui-routes", "id": "019a…01",
+      "attributes": { "name": "core.app.home", "path": "/app/home", "area": "app", "chrome": "app",
+        "target": { "kind": "component", "ref": "shell.app-home" }, "title": "Home",
+        "description": null, "icon": "home", "permissions": [], "setupCategory": null, "sortOrder": 0 },
+      "links": { "self": "/acme/api/ui-routes/019a…01" } },
+    { "type": "ui-setup-categories", "id": "019a…02",
+      "attributes": { "name": "dataModel", "displayName": "Data model", "description": null,
+        "icon": "database", "group": "core", "sortOrder": 0 },
+      "links": { "self": "/acme/api/ui-setup-categories/019a…02" } }
   ]
 }
 ```
+
+The order below is the order of each relationship's `data`; `included` follows it.
 
 - **`routes`** holds the tenant's enabled `ui-routes` rows that the caller may open, ordered by
   `sortOrder`, then `name`. A row is openable when its `permissions` is empty or the caller's
@@ -615,8 +633,10 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
   page (`kn.` the catalog, `shell.` the shell, `core.` core); where its code lives is the bundle
   map's business, so a `core.` page may be end-user code in the shell (slice 01's
   `core.api-tokens`).
-- **D12. `GET /api/ui/manifest` is plain JSON and not paged**, read in one `TenantTx`. The
-  generic reads of the two collections stay as Phase 1 defines them.
+- **D12. `GET /api/ui/manifest` is a JSON:API singleton and not paged** (spec p2/40 → Non-resource
+  endpoints; plain JSON before rule 2 changed, 2026-11-02), read in one `TenantTx`. It admits no
+  query parameter (no `include`: both relationships are always included). The generic reads of
+  the two collections stay as Phase 1 defines them.
 
 ### Contradictions with other specs
 
