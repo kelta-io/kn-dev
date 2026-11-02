@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-identity"
@@ -22,7 +22,7 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-# kn-sdk-rust v0.11.5: the release kn-core v0.19.3 builds on, so kn-core and kn-identity link
+# kn-sdk-rust v0.11.5: the release kn-core v0.19.4 builds on, so kn-core and kn-identity link
 # one kn_service and one kn_db.
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.5" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.5" }
@@ -32,18 +32,18 @@ kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.5" }
 kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.5" }
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.11.5" }
-# kn-core v0.19.3, the release of the kn-core image (core-authz: grant_platform_admin and the
+# kn-core v0.19.4, the release of the kn-core image (core-authz: grant_platform_admin and the
 # internal tenancy API; the lookup answer's firstName, lastName and updatedAt, which userinfo
 # serves). kn-identity-admin links it, and kn-identity's tests (core's schema); kn-identity itself
 # links only core-settings, whose job reader gives `provision-identity-buckets` the platform
 # values (spec p1/09a §9 item 2).
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.3" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.19.4" }
 
 kn-identity = { path = "crates/kn-identity" }
 
