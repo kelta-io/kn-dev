@@ -13,7 +13,8 @@
 //   5. errors.yaml validates against schemas/errors/error-catalog.v1.schema.json and lists each
 //      code once, a `notServed` code never also in `codes`;
 //   6. the system-module packages (below), and the seeded `edge.response-headers` values against
-//      their pattern, with the seeded `shell` CSP's `script-src 'self' {scriptHashes}` (spec p2/09a);
+//      their pattern, with the seeded `shell` CSP's `script-src 'self' {scriptHashes}` (spec p2/09a)
+//      and `img-src 'self' data: {imageOrigins}` (spec p2/05 D11);
 //   7. public-api/api-prefixes.yaml validates against its schema, is sorted by segment, names each
 //      segment once, and holds no first segment of a kn-core static `/api/` route;
 //   8. schemas/config/canonical-vectors.json: each vector's `pretty` is its `compact` re-indented,
@@ -255,6 +256,9 @@ for (const file of walk(packagesDir, (p) => p.endsWith('/platform/setting-defini
   const record = (readData(file).records ?? []).find((r) => r.key === 'edge.response-headers')
   const csp = record?.default?.shell?.['Content-Security-Policy'] ?? ''
   if (!/(?:^|;\s*)script-src 'self' \{scriptHashes\};/.test(csp)) fail(rel(file), "the seeded shell CSP's script-src is not 'self' {scriptHashes}")
+  // The images the shell may load come from edge.image-origins (spec p2/05 D11); its default []
+  // keeps img-src 'self' data:.
+  if (!/(?:^|;\s*)img-src 'self' data: \{imageOrigins\};/.test(csp)) fail(rel(file), "the seeded shell CSP's img-src is not 'self' data: {imageOrigins}")
   const pattern = new RegExp(record?.schema?.additionalProperties?.additionalProperties?.pattern ?? '^$')
   for (const [profile, headers] of Object.entries(record?.default ?? {})) {
     for (const [name, value] of Object.entries(headers)) {
