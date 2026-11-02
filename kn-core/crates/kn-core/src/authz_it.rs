@@ -1484,6 +1484,48 @@ async fn public_route_takes_a_tid_only_assertion(pool: PgPoolOptions, connect: P
     assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
 }
 
+/// Spec p1/06 C2 and X5: `tenants` is read-only through the generic API. Every write to
+/// `/api/tenants` or `/api/tenants/{id}` answers `403 READ_ONLY_COLLECTION`, to a tenant admin
+/// and to a platform admin alike, before the body is read (a body that is not a document gets the
+/// same answer), and changes nothing; a caller without `sub` is `401`.
+#[sqlx::test(migrations = false)]
+async fn tenants_writes_are_read_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let rename = json!({"data": {"type": "tenants", "attributes": {"name": "Renamed"}}});
+    for (tenant, user) in [(&h.b, h.b.admin), (&h.a, h.a.admin)] {
+        let one = format!("tenants/{}", tenant.uuid());
+        for (method, rest) in [
+            (Method::POST, "tenants".to_owned()),
+            (Method::PUT, one.clone()),
+            (Method::PATCH, one.clone()),
+            (Method::DELETE, one),
+        ] {
+            for body in [Some(rename.clone()), Some(json!("not a document")), None] {
+                let (status, response) = h
+                    .call(method.clone(), &api_path(tenant, &rest), tenant, Some(user), body)
+                    .await;
+                assert_eq!(
+                    (status, code(&response)),
+                    (StatusCode::FORBIDDEN, "READ_ONLY_COLLECTION"),
+                    "{method} {rest}: {response}"
+                );
+                assert_eq!(detail(&response), "Collection 'tenants' is read-only");
+            }
+        }
+    }
+    let (status, _) = h
+        .call(Method::POST, &api_path(&h.b, "tenants"), &h.b, None, Some(rename))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "no sub");
+    let one = api_path(&h.b, &format!("tenants/{}", h.b.uuid()));
+    let (status, body) = h.call(Method::GET, &one, &h.b, None, None).await;
+    assert_eq!(
+        (status, body["data"]["attributes"]["name"].as_str()),
+        (StatusCode::OK, Some("Tenant tenant-b")),
+        "nothing changed"
+    );
+}
+
 /// C34 (spec p1/06's `atomic_operations_check_the_permission`; atomic operations are a later
 /// row): the permission hook runs in the pipeline's stage 1a for every write path, not only the
 /// record routes. A member's direct pipeline write to `collections` is refused; a trusted

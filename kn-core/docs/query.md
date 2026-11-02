@@ -32,7 +32,10 @@ on an existing one. A path no route serves is `404 NOT_FOUND` (`No handler for <
 `GET /{slug}/api/tenants` and `GET /{slug}/api/tenants/{id}` are not record routes: core-authz
 serves a static view of the URL's tenant (`name`, `slug`) to any caller the edge vouches for,
 signed in or not (a `tid`-only assertion is enough; no assertion is `401`), so a login page can
-show it. Another id is `404`; query parameters are ignored.
+show it. Another id is `404`; query parameters are ignored. `tenants` is read-only through
+this API (spec p1/06 C2, X5): `POST /{slug}/api/tenants` and `PUT`, `PATCH` or `DELETE
+/{slug}/api/tenants/{id}` answer `403 READ_ONLY_COLLECTION` to every signed-in caller, platform
+admins included, before the body is read. Tenants change through `/{slug}/api/admin/tenants`.
 
 ## Who may call
 

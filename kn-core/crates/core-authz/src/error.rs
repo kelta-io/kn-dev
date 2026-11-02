@@ -94,6 +94,15 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", detail)
     }
 
+    /// `403 READ_ONLY_COLLECTION` (spec p1/08 R25; core-api's wording).
+    pub fn read_only(collection: &str) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "READ_ONLY_COLLECTION",
+            format!("Collection '{collection}' is read-only"),
+        )
+    }
+
     /// `404 NOT_FOUND`.
     pub fn not_found(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", detail)

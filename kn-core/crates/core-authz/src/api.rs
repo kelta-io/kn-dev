@@ -8,7 +8,8 @@
 //! - spec p1/07's collection definitions ([`crate::collections`]; `openapi/core/collections.yaml`):
 //!   `POST /api/collections/_define` and `GET /api/collections/{name}/schema`;
 //! - the tenant view (spec p1/06 R8, spec p1/08 Q9): `GET /api/tenants` and
-//!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only.
+//!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only; a write to either
+//!   path is `403 READ_ONLY_COLLECTION` for every signed-in caller (spec p1/06 C2, X5).
 //!
 //! Every route verifies the caller first ([`Authenticator::signed_in`]: `401`, `404`
 //! `TENANT_NOT_FOUND`), except the tenant view, which takes any assertion for the URL's tenant,
@@ -176,7 +177,11 @@ where
         .post("/{slug}/api/collections/_define", enveloped(collections::define))
         .get("/{slug}/api/collections/{name}/schema", enveloped(collections::schema))
         .get("/{slug}/api/tenants", enveloped(tenant_list))
+        .post("/{slug}/api/tenants", enveloped(tenant_write))
         .get("/{slug}/api/tenants/{id}", enveloped(tenant_one))
+        .put("/{slug}/api/tenants/{id}", enveloped(tenant_write))
+        .patch("/{slug}/api/tenants/{id}", enveloped(tenant_write))
+        .delete("/{slug}/api/tenants/{id}", enveloped(tenant_write))
 }
 
 /// The tenant view of `tenant` (spec p1/06 R8): `name` and `slug`, never its settings, limits,
@@ -213,6 +218,15 @@ async fn tenant_one(
         )));
     }
     Ok(document(StatusCode::OK, json!({ "data": tenant_view(&tenant) })))
+}
+
+/// A write to `/{slug}/api/tenants` or `/{slug}/api/tenants/{id}` (spec p1/06 C2, X5): the
+/// `tenants` collection is read-only through the generic API, so every signed-in caller, a
+/// platform admin included, gets `403 READ_ONLY_COLLECTION` (spec p1/08 R25), before the body is
+/// read. Tenants change through the platform tenant API (`/api/admin/tenants`).
+async fn tenant_write(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+    state.auth.signed_in(&head).await?;
+    Err(ApiError::read_only(TENANTS))
 }
 
 /// The actor of a platform tenant API write (spec p1/03 Actor): stamps `NULL` in the target
