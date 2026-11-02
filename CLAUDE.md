@@ -460,8 +460,11 @@ docker compose -f compose.split.yaml up --wait                            # dev
 docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait # for the suites
 ```
 
-One service per binary, the shape a split install runs (spec p1/12 → The split topology; the
-homelab `kelta-next/` app mirrors it in Kubernetes). It builds nothing: every platform image is
+One service per binary, the shape a split install runs (spec p1/12 → The split topology). The
+homelab staging app (homelab-argo `kelta-next-staging/`, spec `specs/ops/homelab-staging.md`) runs
+the same shape in Kubernetes, with fresh sealed secrets, TLS and its own CNPG cluster and NATS;
+the images reach it through `staging-mirror.yml`, which copies `distribution.yaml`'s images by
+digest into the homelab registry (secrets `KN_STAGING_REGISTRY*`). It builds nothing: every platform image is
 `distribution.yaml`'s, by digest, through the `*_IMAGE` variables (`up` refuses an unset one).
 Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
 
