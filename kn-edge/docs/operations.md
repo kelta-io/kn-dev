@@ -81,10 +81,16 @@ appended form.
 ## Response headers
 
 The setting `edge.response-headers` maps a profile name to the headers the edge sets on every
-response of a route with that profile, replacing the upstream's. A value may hold two
+response of a route with that profile, replacing the upstream's. A value may hold three
 placeholders and no other brace:
 
 - `{issuerOrigin}`: the issuer base's origin, filled when the settings load.
+- `{imageOrigins}` (kn-dev spec p2/05 D11): the origins of the setting `edge.image-origins`
+  (`https://host[:port]`, at most 50, default `[]`), space-separated, filled when the settings
+  load. With none, the placeholder and the space before it go: the seeded `shell` CSP's
+  `img-src 'self' data: {imageOrigins};` becomes `img-src 'self' data:;`. An entry outside the
+  setting's schema is left out and logged. An operator who sets `ui.map.image-url` adds its
+  origin here; a tenant can never widen the CSP.
 - `{scriptHashes}` (kn-dev spec p2/09a → The CSP hash): filled per response from the upstream's
   `Kn-Script-Hashes` header, when it holds 1 to 8 tokens `'sha256-<43 base64 characters>='`
   separated by single spaces. An absent or broken header (a 9th token, another algorithm, a

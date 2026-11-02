@@ -6,12 +6,16 @@
 //! The setting's schema (core's `x-kn-check` `response-header-profiles`) refuses a name that is
 //! not a token, a value that is not a field value, the names `Set-Cookie`, `Content-Type`,
 //! `Content-Length`, `Transfer-Encoding`, `Location`, `Kn-*` and `Access-Control-*`, and any `{`
-//! or `}` outside the two placeholders `{issuerOrigin}` and `{scriptHashes}`. The edge checks the
-//! same rules again ([`check`]) and keeps the compiled default when a stored value breaks one.
+//! or `}` outside the [`PLACEHOLDERS`]. The edge checks the same rules again ([`check`]) and
+//! keeps the compiled default when a stored value breaks one.
 //!
-//! The placeholders (spec p2/09a → The CSP hash, X5):
+//! The placeholders (spec p2/09a → The CSP hash, X5; spec p2/05 D11):
 //!
 //! - `{issuerOrigin}` is filled once per settings snapshot with the issuer base's origin.
+//! - `{imageOrigins}` is filled once per settings snapshot with the origins of the setting
+//!   `edge.image-origins`, space-separated ([`Fills`]). An empty list fills it with nothing, as
+//!   for `{scriptHashes}` below (`img-src 'self' data: {imageOrigins};` becomes
+//!   `img-src 'self' data:;`).
 //! - `{scriptHashes}` is filled per response from the upstream's `Kn-Script-Hashes` header
 //!   ([`script_hashes`]): 1 to 8 tokens `'sha256-<43 base64 characters>='`, separated by single
 //!   spaces. An absent or broken header fills it with nothing, and the space before it goes too
@@ -33,6 +37,10 @@ pub const DEFAULT_PROFILE: &str = "api";
 pub const ISSUER_ORIGIN: &str = "{issuerOrigin}";
 /// The placeholder filled per response from the upstream's [`KN_SCRIPT_HASHES`].
 pub const SCRIPT_HASHES: &str = "{scriptHashes}";
+/// The placeholder filled with the setting `edge.image-origins` (spec p2/05 D11).
+pub const IMAGE_ORIGINS: &str = "{imageOrigins}";
+/// Every placeholder a value may hold; any other `{` or `}` is refused.
+pub const PLACEHOLDERS: [&str; 3] = [ISSUER_ORIGIN, SCRIPT_HASHES, IMAGE_ORIGINS];
 /// The upstream response header that fills [`SCRIPT_HASHES`] (lowercase).
 pub const KN_SCRIPT_HASHES: &str = "kn-script-hashes";
 /// The most tokens [`KN_SCRIPT_HASHES`] may hold.
@@ -46,6 +54,23 @@ const FORBIDDEN: [&str; 5] = [
     "location",
 ];
 const FORBIDDEN_PREFIXES: [&str; 2] = ["kn-", "access-control-"];
+
+/// The values of the placeholders filled once per settings snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fills {
+    /// `{issuerOrigin}`: the issuer base's origin.
+    pub issuer_origin: String,
+    /// `{imageOrigins}`: the origins of `edge.image-origins`, space-separated; empty for none.
+    pub image_origins: String,
+}
+
+impl Fills {
+    /// `text` with `{issuerOrigin}` and `{imageOrigins}` filled; `{scriptHashes}` is kept.
+    fn fill(&self, text: &str) -> String {
+        let text = fill(text, ISSUER_ORIGIN, &self.issuer_origin);
+        fill(&text, IMAGE_ORIGINS, &self.image_origins)
+    }
+}
 
 /// The parsed profiles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,14 +102,11 @@ pub fn check(value: &Value) -> Vec<String> {
             match value.as_str() {
                 None => problems.push(format!("{profile}.{name}: must be a string")),
                 Some(text) => {
-                    if text
-                        .replace(ISSUER_ORIGIN, "")
-                        .replace(SCRIPT_HASHES, "")
-                        .contains(['{', '}'])
-                    {
-                        problems.push(format!(
-                            "{profile}.{name}: braces only in {ISSUER_ORIGIN} and {SCRIPT_HASHES}"
-                        ));
+                    // Each placeholder becomes a non-brace, so removing one never joins another.
+                    let bare = PLACEHOLDERS.iter().fold(text.to_owned(), |t, p| t.replace(p, "_"));
+                    if bare.contains(['{', '}']) {
+                        let placeholders = PLACEHOLDERS.join(", ");
+                        problems.push(format!("{profile}.{name}: braces only in {placeholders}"));
                     }
                     if HeaderValue::from_str(text).is_err() {
                         problems.push(format!("{profile}.{name}: not a field value"));
@@ -97,9 +119,9 @@ pub fn check(value: &Value) -> Vec<String> {
 }
 
 impl Profiles {
-    /// Parses the setting, filling `{issuerOrigin}` with `issuer_origin`. A value holding
-    /// `{scriptHashes}` is also kept as a template for [`Profiles::script_hash_templates`].
-    pub fn parse(value: &Value, issuer_origin: &str) -> Result<Self, Vec<String>> {
+    /// Parses the setting, filling `{issuerOrigin}` and `{imageOrigins}` from `fills`. A value
+    /// holding `{scriptHashes}` is also kept as a template for [`Profiles::script_hash_templates`].
+    pub fn parse(value: &Value, fills: &Fills) -> Result<Self, Vec<String>> {
         let problems = check(value);
         if !problems.is_empty() {
             return Err(problems);
@@ -109,7 +131,7 @@ impl Profiles {
             let mut list = Vec::new();
             let mut templates = Vec::new();
             for (name, value) in headers.as_object().into_iter().flatten() {
-                let text = value.as_str().unwrap_or_default().replace(ISSUER_ORIGIN, issuer_origin);
+                let text = fills.fill(value.as_str().unwrap_or_default());
                 let header_name = HeaderName::from_bytes(name.as_bytes());
                 match (&header_name, HeaderValue::from_str(&fill_script_hashes(&text, ""))) {
                     (Ok(header_name), Ok(value)) => {
@@ -218,14 +240,19 @@ pub fn warn_unused_script_hashes(profile: &str, upstream: &HeaderMap) {
     }
 }
 
-/// Fills every `{scriptHashes}` of `template` with `hashes`. With no hashes, the spaces before
+/// Fills every `{scriptHashes}` of `template` with `hashes`, as [`fill`] does.
+pub fn fill_script_hashes(template: &str, hashes: &str) -> String {
+    fill(template, SCRIPT_HASHES, hashes)
+}
+
+/// Fills every `placeholder` of `template` with `value`. With an empty value, the spaces before
 /// the placeholder go when a `;` or the end follows it, so `script-src 'self' {scriptHashes};`
 /// becomes `script-src 'self';`; elsewhere the placeholder and the spaces after it go.
-pub fn fill_script_hashes(template: &str, hashes: &str) -> String {
-    if !hashes.is_empty() {
-        return template.replace(SCRIPT_HASHES, hashes);
+fn fill(template: &str, placeholder: &str, value: &str) -> String {
+    if !value.is_empty() {
+        return template.replace(placeholder, value);
     }
-    let mut parts = template.split(SCRIPT_HASHES);
+    let mut parts = template.split(placeholder);
     let mut out = String::from(parts.next().unwrap_or_default());
     for part in parts {
         let rest = part.trim_start_matches([' ', '\t']);
@@ -263,6 +290,13 @@ mod tests {
     use super::*;
     use crate::{settings, testing};
 
+    fn issuer_only() -> Fills {
+        Fills {
+            issuer_origin: "https://auth.example.test".into(),
+            image_origins: String::new(),
+        }
+    }
+
     fn seeded() -> Value {
         settings::definitions()
             .into_iter()
@@ -274,7 +308,7 @@ mod tests {
     #[test]
     fn seeded_profiles_pass_the_check() {
         assert!(check(&seeded()).is_empty());
-        let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         let api: Vec<&str> = profiles.headers("api").iter().map(|(n, _)| n.as_str()).collect();
         assert!(api.contains(&"content-security-policy") && api.contains(&"cache-control"));
         let identity: Vec<&str> = profiles.headers("identity").iter().map(|(n, _)| n.as_str()).collect();
@@ -283,7 +317,7 @@ mod tests {
 
     #[test]
     fn profile_replaces_upstream_value() {
-        let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         let mut headers = HeaderMap::new();
         headers.insert("cache-control", HeaderValue::from_static("public, max-age=600"));
         headers.append("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
@@ -295,7 +329,7 @@ mod tests {
 
     #[test]
     fn unlisted_header_passes_through() {
-        let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         let mut headers = HeaderMap::new();
         headers.insert("etag", HeaderValue::from_static("\"v1\""));
         headers.insert("cache-control", HeaderValue::from_static("private"));
@@ -330,7 +364,7 @@ mod tests {
             "Content-Security-Policy": "connect-src 'self' {issuerOrigin}; form-action 'self' {issuerOrigin}"
         }});
         assert!(check(&value).is_empty());
-        let profiles = Profiles::parse(&value, "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&value, &issuer_only()).unwrap();
         assert_eq!(
             profiles.headers("shell")[0].1,
             "connect-src 'self' https://auth.example.test; form-action 'self' https://auth.example.test"
@@ -349,6 +383,11 @@ mod tests {
             "{scriptHashes",
             "{{scriptHashes}}",
             "{scriptHashes} {nonce}",
+            "{imageorigins}",
+            "{imageOrigins",
+            "{{imageOrigins}}",
+            "{imageOr{scriptHashes}igins}",
+            "{imageOrigins} {nonce}",
         ] {
             let value = json!({ "api": { "Content-Security-Policy": text } });
             assert!(!check(&value).is_empty(), "{text}");
@@ -368,6 +407,45 @@ mod tests {
         assert!(re.is_match("script-src 'self' {scriptHashes}; connect-src {issuerOrigin}"));
         assert!(!re.is_match("{other}"));
         assert!(!re.is_match("{scripthashes}"));
+        assert!(re.is_match("img-src 'self' data: {imageOrigins}; connect-src {issuerOrigin}"));
+        assert!(!re.is_match("{imageorigins}"));
+        assert!(!re.is_match("{imageOr{scriptHashes}igins}"));
+    }
+
+    /// Spec p2/05 D11.
+    #[test]
+    fn image_origins_placeholder_is_filled_from_the_setting() {
+        let value = json!({ "shell": {
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data: {imageOrigins}; connect-src 'self' {issuerOrigin}",
+            "X-End": "img-src 'self' {imageOrigins}"
+        }});
+        assert!(check(&value).is_empty());
+        let header = |profiles: &Profiles, name: &str| {
+            let (_, value) = profiles.headers("shell").iter().find(|(n, _)| n == name).unwrap();
+            value.to_str().unwrap().to_owned()
+        };
+        let fills = Fills {
+            issuer_origin: "https://auth.example.test".into(),
+            image_origins: "https://images.example.test https://tiles.example.test:8443".into(),
+        };
+        let profiles = Profiles::parse(&value, &fills).unwrap();
+        assert_eq!(
+            header(&profiles, "content-security-policy"),
+            "default-src 'self'; img-src 'self' data: https://images.example.test https://tiles.example.test:8443; connect-src 'self' https://auth.example.test"
+        );
+        assert_eq!(
+            header(&profiles, "x-end"),
+            "img-src 'self' https://images.example.test https://tiles.example.test:8443"
+        );
+        // No origins: the placeholder and the space before it go, so no stray space is left.
+        let profiles = Profiles::parse(&value, &issuer_only()).unwrap();
+        assert_eq!(
+            header(&profiles, "content-security-policy"),
+            "default-src 'self'; img-src 'self' data:; connect-src 'self' https://auth.example.test"
+        );
+        assert_eq!(header(&profiles, "x-end"), "img-src 'self'");
+        // A filled value is not a template: {scriptHashes} templates are unaffected.
+        assert!(profiles.script_hash_templates("shell").is_empty());
     }
 
     fn hash(c: char) -> String {
@@ -390,7 +468,7 @@ mod tests {
 
     #[test]
     fn seeded_shell_csp_holds_script_hashes() {
-        let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         let templates = profiles.script_hash_templates("shell");
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0].0, "content-security-policy");
@@ -503,7 +581,7 @@ mod tests {
 
     #[test]
     fn response_edits_strip_kn_headers_and_fill_script_hashes() {
-        let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         for profile in ["shell", "api"] {
             let mut edits = crate::pipeline::ResponseEdits {
                 profile: profile.into(),
@@ -532,7 +610,7 @@ mod tests {
 
     #[test]
     fn unknown_profile_falls_back_to_api() {
-        let profiles = Profiles::parse(&seeded(), "https://auth.example.test").unwrap();
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         assert_eq!(profiles.headers("unknown"), profiles.headers("api"));
     }
 }

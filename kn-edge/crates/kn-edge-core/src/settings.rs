@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::bootstrap::IssuerBase;
 use crate::client_ip::Cidr;
 use crate::cors::{CorsLists, OriginPattern};
-use crate::headers::Profiles;
+use crate::headers::{Fills, Profiles};
 
 /// The package's definition file (kn-protocol `packages/system-modules/kn-edge/`).
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
@@ -99,6 +99,8 @@ pub const CORS_EXPOSED_HEADERS: &str = "edge.cors.exposed-headers";
 pub const CORS_MAX_AGE: &str = "edge.cors.max-age-seconds";
 /// `edge.response-headers`.
 pub const RESPONSE_HEADERS: &str = "edge.response-headers";
+/// `edge.image-origins`: the origins the `shell` profile's `{imageOrigins}` lists (spec p2/05 D11).
+pub const IMAGE_ORIGINS: &str = "edge.image-origins";
 /// `edge.revocation.max-stale-seconds`.
 pub const REVOCATION_MAX_STALE: &str = "edge.revocation.max-stale-seconds";
 
@@ -130,7 +132,7 @@ pub fn fallback_registry() -> Registry {
 /// The platform values the edge parses once per registry snapshot.
 #[derive(Debug)]
 pub struct Parsed {
-    /// `edge.response-headers`, `{issuerOrigin}` filled.
+    /// `edge.response-headers`, `{issuerOrigin}` and `{imageOrigins}` filled.
     pub profiles: Profiles,
     /// `edge.trusted-proxies`.
     pub trusted_proxies: Vec<Cidr>,
@@ -298,7 +300,11 @@ impl EdgeSettings {
     }
 
     fn parse(&self, values: &Values) -> Parsed {
-        let profiles = match Profiles::parse(&values.get::<Value>(RESPONSE_HEADERS), &self.issuer_origin) {
+        let fills = Fills {
+            issuer_origin: self.issuer_origin.to_string(),
+            image_origins: image_origins(values).join(" "),
+        };
+        let profiles = match Profiles::parse(&values.get::<Value>(RESPONSE_HEADERS), &fills) {
             Ok(profiles) => profiles,
             Err(problems) => {
                 tracing::error!(
@@ -307,7 +313,7 @@ impl EdgeSettings {
                     "response-header profiles refused; the compiled default applies"
                 );
                 let default = values.compiled_default::<Value>(RESPONSE_HEADERS);
-                Profiles::parse(&default, &self.issuer_origin).unwrap_or_default()
+                Profiles::parse(&default, &fills).unwrap_or_default()
             }
         };
         Parsed {
@@ -323,6 +329,22 @@ impl EdgeSettings {
     pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), SettingsError> {
         self.settings.apply(delivery).await
     }
+}
+
+/// `edge.image-origins`: each an `https` origin without a wildcard (the setting's schema). An
+/// entry that is not one is left out and logged, so nothing else reaches the CSP.
+fn image_origins(values: &Values) -> Vec<String> {
+    values
+        .get::<Vec<String>>(IMAGE_ORIGINS)
+        .into_iter()
+        .filter(|entry| {
+            let ok = entry.starts_with("https://") && !entry.contains('*') && OriginPattern::parse(entry).is_ok();
+            if !ok {
+                tracing::error!(setting = IMAGE_ORIGINS, "image origin left out: not an https origin");
+            }
+            ok
+        })
+        .collect()
 }
 
 /// A CIDR list; an entry that does not parse is left out and logged.
@@ -403,6 +425,63 @@ pub(crate) mod tests {
         assert!(d.protected);
         assert!(d.allows(Scope::Tenant) && d.allows(Scope::Platform));
         assert_eq!(d.default, Value::from(10_485_760));
+    }
+
+    /// Spec p2/05 D11.
+    #[test]
+    fn seeded_shell_profile_takes_the_image_origins() {
+        let d = definition(IMAGE_ORIGINS);
+        assert_eq!(d.default, Value::Array(Vec::new()));
+        assert!(d.allows(Scope::Platform) && !d.allows(Scope::Tenant));
+        assert!(schema_accepts(
+            IMAGE_ORIGINS,
+            &serde_json::json!(["https://images.example.test:8443"])
+        ));
+        for refused in [
+            "http://images.example.test",
+            "https://*.example.test",
+            "https://images.example.test/path",
+            "https://images.example.test; script-src *",
+        ] {
+            assert!(
+                !schema_accepts(IMAGE_ORIGINS, &serde_json::json!([refused])),
+                "{refused}"
+            );
+        }
+
+        let issuer = IssuerBase::parse("https://auth.example.test").unwrap();
+        let csp = |values: &[(&str, Value)]| {
+            let layers = Arc::new(crate::testing::FakeLayers::default());
+            let edge = EdgeSettings::new(Settings::new(layers, fallback_registry()), &issuer);
+            let parsed = edge.parse(&crate::testing::values_with(values));
+            let (_, value) = parsed
+                .profiles
+                .headers("shell")
+                .iter()
+                .find(|(n, _)| n == "content-security-policy")
+                .unwrap();
+            value.to_str().unwrap().to_owned()
+        };
+        // The default [] keeps today's policy.
+        assert!(csp(&[]).contains("; img-src 'self' data:; "));
+        let listed = csp(&[(
+            IMAGE_ORIGINS,
+            serde_json::json!(["https://images.example.test", "https://tiles.example.test:8443"]),
+        )]);
+        assert!(
+            listed.contains("; img-src 'self' data: https://images.example.test https://tiles.example.test:8443; ")
+        );
+        // An entry outside the schema never reaches the CSP.
+        let refused = csp(&[(
+            IMAGE_ORIGINS,
+            serde_json::json!([
+                "https://images.example.test",
+                "http://plain.example.test",
+                "https://x.test; script-src *"
+            ]),
+        )]);
+        assert!(refused.contains("; img-src 'self' data: https://images.example.test; "));
+        assert!(!refused.contains("plain") && !refused.contains("script-src *"));
     }
 
     #[test]
