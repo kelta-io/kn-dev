@@ -1,8 +1,8 @@
 # P2.06 — Quotas and tiers as settings
 
-> **Delivery update (2026-11-02):** Partially implemented. kn-core#61 and the kn-sdk-rust#27 router middleware prerequisite are merged; request concurrency (R12/C12), release integration and full slice acceptance remain.
+> **Delivery update (2026-11-02):** Quotas/tiers (kn-core#61) and request concurrency (kn-core#62) are merged. The limiter pins released Rust SDK `v0.15.2` (middleware from kn-sdk-rust#27/#28, connection-wait fix from #29). Core release, compatible service/kn pins, distribution integration and full slice acceptance remain.
 >
-> **Status:** Partially implemented; request concurrency remains. Extracted 2026-11-02. §5 holds three
+> **Status:** Implementation merged; release integration and full slice acceptance remain. Extracted 2026-11-02. §5 holds three
 > product questions with recommendations.
 > **Repos:** kn-core (settings, write pipeline, tenancy), kn-protocol; tests in kn-dev
 > `acceptance/` · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
@@ -477,3 +477,37 @@ as seed content, `platform/tier-setting-values.json`.
 ## 9. As built
 
 (Filled in by the implementer.)
+
+## Request concurrency delivery (2026-11-02)
+
+[kn-core #62](https://github.com/kelta-io/kn-core/pull/62) completes R12/C12's core enforcement.
+The middleware verifies the tenant assertion before counting an API request, reads the effective
+live setting, and admits or refuses immediately. A permit lasts through response-body completion,
+body error or cancellation; idle tenant counter entries are removed. Health/internal routes and
+realtime sockets are exempt. The rejection has the contracted JSON:API title/detail, status 503
+and `Retry-After: 1`; its metric has no tenant label.
+
+Eight router checks cover the envelope, default 10, live increases/decreases, tenant overrides,
+exempt/unverified paths, empty/completed/error/abandoned bodies, handler cancellation and twenty
+simultaneous requests against five slots. These are focused Rust checks, not evidence that the
+black-box slice suite or the Phase 2 gate has passed. Delivery still needs a core release,
+compatible service/kn pins and a matching distribution, then complete slice acceptance on both
+topologies. The slice 04/14 distribution constraint still applies.
+
+The first limiter CI run stopped before the new tests at an existing NATS fixture connection
+wait. Rust SDK `v0.15.2` fixes the lost wakeup: async-nats 0.51 can emit Connected before its
+state update. A paused-clock regression fails with the old event-only wait and passes with
+the fixed wait; the original timeout remains enforced. This reliability fix is separate from
+tenant request admission.
+
+A subsequent run exposed a separate fixture server-readiness timeout with no NATS server logs.
+Nextest now bounds heavyweight core fixtures to four parallel tests. The pure limiter tests
+keep normal scheduling, timing tests still run alone, and readiness deadlines and assertions
+are unchanged. This scheduling limit is test infrastructure, not the application's tenant cap.
+
+Validation: [core CI run 41525075182](https://github.com/kelta-io/kn-core/actions/runs/41525075182)
+passed all five checks: 613 tests passed (all eight limiter tests included; one existing test
+skipped), doc tests, formatting/clippy, dependency checks, wiring and the production image build.
+PR #62 merged as `3817133`. [SDK CI run 41522439490](https://github.com/kelta-io/kn-sdk-rust/actions/runs/41522439490)
+passed 289 tests (six existing skips), doc tests, clippy, dependency and semver checks before
+`v0.15.2` was tagged. Neither run replaces the integrated slice acceptance or Phase 2 gate.

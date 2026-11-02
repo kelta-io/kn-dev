@@ -32,7 +32,7 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 | 01 PATs, 02 realtime, 05 field types, 08 config schemas | Implementations merged; see each spec for releases and local acceptance results. | Complete missing-token/admin cases and validate the final pinned distribution on both topologies. Realtime reliability follow-up [kn-core #60](https://github.com/kelta-io/kn-core/pull/60) merged after green CI. |
 | 03 query breadth | [kn-core #59](https://github.com/kelta-io/kn-core/pull/59) merged. | Release integration, distribution pin and acceptance on that pin. |
 | 04 profiles and permissions | Profile/catalog APIs and editor merged, including [kn-core #51](https://github.com/kelta-io/kn-core/pull/51). | Slice 14 enforces object grants; slice 24 enforces field grants. Ship 04 and 14 in the same distribution update. |
-| 06 quotas and tiers | [kn-core #61](https://github.com/kelta-io/kn-core/pull/61) merged: quota settings/counters, seats, tier administration, cross-tenant settings and seeded-value provenance. | Request concurrency (R12/C12), release integration and complete slice acceptance. This slice is partially implemented. |
+| 06 quotas and tiers | [kn-core #61](https://github.com/kelta-io/kn-core/pull/61) merged: quota settings/counters, seats, tier administration, cross-tenant settings and seeded-value provenance. Request concurrency and its R12/C12 router tests merged in [kn-core #62](https://github.com/kelta-io/kn-core/pull/62), using Rust SDK `v0.15.2`. | Release core, integrate compatible service/kn pins, update the distribution and run complete slice acceptance on both topologies. The Phase 2 gate remains open. |
 | 07 notify | Contracts merged in [kn-protocol #32](https://github.com/kelta-io/kn-protocol/pull/32). | Resolve the spec's product questions; build the notify service, SMTP/template/log paths and stack integration. |
 | 09 component catalog | SDK descriptors [#12](https://github.com/kelta-io/kn-sdk-web/pull/12), shell catalog/detail [#20](https://github.com/kelta-io/kn-shell/pull/20)/[#21](https://github.com/kelta-io/kn-shell/pull/21), contracts and [kn-dev #174](https://github.com/kelta-io/kn-dev/pull/174) skew check merged. | Core's components metadata/catalog and route validation; release integration and end-to-end acceptance. This slice is partially implemented. |
 | 09a setup MFE | Shell/edge loading and [kn-core #49](https://github.com/kelta-io/kn-core/pull/49) manifest route merged; the distribution includes the setup MFE stack. | Full Phase 2 gate; the old manifest-route blocker is resolved. |
@@ -59,9 +59,15 @@ tables and shell styling; it does not complete the tenant theme editor or saved-
 Validation for that change: 675 unit tests, 18 browser checks, 17 shell bundle/catalog tests,
 and lint, type and build checks. Package releases and distribution rollout remain.
 
-Next implementation: finish slice 06 request concurrency. The router middleware prerequisite
-[kn-sdk-rust #27](https://github.com/kelta-io/kn-sdk-rust/pull/27) is merged after green CI
-(run 41518621234). Release that SDK change, then add core enforcement and the R12/C12 tests.
+Slice 06 follow-up: [kn-sdk-rust #27](https://github.com/kelta-io/kn-sdk-rust/pull/27) supplies the
+router middleware prerequisite; [#28](https://github.com/kelta-io/kn-sdk-rust/pull/28) released it
+as `v0.15.1`. [#29](https://github.com/kelta-io/kn-sdk-rust/pull/29) fixes a connection-state
+lost wakeup and releases [`v0.15.2`](https://github.com/kelta-io/kn-sdk-rust/tree/v0.15.2). Core's limiter and eight router
+checks are merged in [kn-core #62](https://github.com/kelta-io/kn-core/pull/62), after all five
+[CI checks](https://github.com/kelta-io/kn-core/actions/runs/41525075182) passed (613 tests passed,
+one existing skip; doc tests, clippy, dependency checks, wiring and image build passed). Next delivery work
+is core release and compatible service/kn pins, followed by distribution and acceptance.
+Do not update the distribution with profiles slice 04 without enforcement slice 14.
 
 ### Release and validation order
 
