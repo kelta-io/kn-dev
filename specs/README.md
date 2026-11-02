@@ -22,5 +22,6 @@ is changed in the spec with a note, in the same PR.
 | Phase | Slices | Status |
 |---|---|---|
 | [p0](p0/README.md) | Phase 0 spikes a–l | in progress |
-| [p1](p1/README.md) | 01–12 walking skeleton | slice list drafted; no spec written yet |
+| [p1](p1/README.md) | 01–12 walking skeleton | ✅ built; gate passed 2026-11-02 (tag `phase-1`) |
+| [p2](p2/README.md) | 01–39 core breadth, tenant config as code | slice list drafted; no spec written yet |
 | ops | [homelab staging](ops/homelab-staging.md): the Phase 1 platform, split topology, on the homelab cluster | 🔵 Building |

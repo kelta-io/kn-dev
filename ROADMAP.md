@@ -141,6 +141,16 @@ from this.
    `triggers[]`, `webhooks[]`, catalog `components[]`). The LiveKit webhook URL is not part of
    the external contract. Portal users and magic-link sign-in are generic identity features and
    stay in core and `kn-identity`.
+10. **Tenant config is code: one file format, plan/apply, git-backed** (Craig, 2026-11-02).
+    Every tenant's configuration exports to one canonical file tree: one file per config item,
+    named by natural keys, in the format of core's own metadata package, so bundles, module
+    packages and a tenant's tree are one format. One plan/apply engine applies a tree to an
+    environment through the same validators and pipeline as the UI; the plan shows creates,
+    updates, deletes and destructive DDL before anything changes. The tree lives in git: a change
+    made in a development environment is saved as a pull request, CI plans and applies it to the
+    other environments, and environment drift is a non-empty plan. Secrets never enter the tree,
+    only references to vault credentials. Where a general mechanism like this one does a job, a
+    special feature for it is not built (spec p2 → Cut or merged).
 
 ## Data-driven platform
 
@@ -153,18 +163,19 @@ framework, not per feature**:
 |---|---|---|
 | 1 | a schema + server-side validator (structured errors with `source.pointer`) | its collection definition + optional validator hook |
 | 2 | JSON:API CRUD, OpenAPI, `@kn/sdk` types | the generic query engine |
-| 3 | an admin UI | generic system-collection editor (a view), or a custom editor component |
-| 4 | MCP tools + CLI commands (`apply_<type>` keyed on its natural key, list/get/delete) | generated from the collection metadata |
+| 3 | an admin UI | generic config editor rendered from the type's JSON Schema, or a custom editor component |
+| 4 | MCP tools + CLI commands (apply a config item by its natural key, list/get/delete) | one JSON Schema per config type, generated from the collection metadata; `kn config apply` of a config file instead of a command per type |
 | 5 | history, diff and one-click revert; "who changed what" | metadata versioning on every system collection |
 | 6 | cluster-wide refresh | `ConfigChanged` NATS broadcast, generic per collection |
-| 7 | package export/import + environment promotion | natural keys declared in metadata |
+| 7 | package export/import + environment promotion | the config tree: one file format by natural key, plan/apply, bundles, git (Guiding rule 10) |
 | 8 | provenance (`core` / `module:<id>` / `tenant`) so upgrades never overwrite a tenant edit | provenance rows |
 | 9 | translatable labels and messages | i18n keys on every label field |
 | 10 | permissions (who may read/change it) | Cedar policies, like any collection |
 | 11 | impact analysis before rename/delete | the metadata dependency graph, extended to routes, views, components, flows, settings |
 
 A `metadata-contract/` acceptance suite iterates **every** registered system collection and
-checks 1–11, so a new config type cannot ship half-wired.
+checks 1–11, the export → apply → export round trip included, so a new config type cannot ship
+half-wired.
 
 ### Self-describing core
 
@@ -223,6 +234,11 @@ tenant entries. UIs, validators, designers and generators read the catalog, neve
 | `components` | the UI catalog (descriptors) | composed views |
 | `error-messages` | localized text per stable error code (codes stay a contract) | override wording |
 
+Phase 2 builds fewer catalogs than this list: a quota key is a setting definition, the audit
+types are entries of `event-types`, profile templates are bundles, error wording stays in the
+i18n bundles until translations, and `providers` waits for its second provider (spec p2 → Cut or
+merged).
+
 ### Hardcoded today → data in Kelta Next
 
 | Hardcoded today (inventory) | Becomes |
@@ -251,6 +267,7 @@ most become cheap once the foundation exists.
 |---|---|---|
 | Metadata contract + self-describing core | every config type has UI, API, MCP, CLI, history, packages, i18n for free | foundational (P1–P2) |
 | Metadata history + revert + diff | undo any admin change; audit of who changed what; basis for promotion change sets | foundational (P1: versions and the history, diff and revert API; P2: admin UI) |
+| Tenant config as code (git-backed tenants) | a tenant's configuration as files: changes reviewed as pull requests, planned and applied per environment by CI, drift shown as a plan; samples and templates as bundles | foundational (P2: format, plan/apply, bundles, CI workflow; P3: the git connector) |
 | Unified settings with precedence | one place for every knob, per platform/tier/tenant/profile/user | foundational (P1) |
 | Catalogs as data | field types, flow tools, permissions, quotas, job types, providers, templates editable or extendable without code | foundational (P2–P3) |
 | Data classification on fields (`pii`, `sensitive`, `secret`) | drives masking defaults, anonymization, export redaction, retention, AI tool-result masking from one tag | foundational (P2) |
@@ -258,12 +275,12 @@ most become cheap once the foundation exists.
 | Event catalog with schemas | flow designer, outbound webhooks, module subscriptions and docs all list the same typed events | foundational (P3) |
 | Generated MCP tools + CLI commands | every collection, exposed flow, module action and config type is agent-operable the day it exists | foundational (P2, `kn-mcp` P5) |
 | Tenant-defined flow tools (subflow, API operation, script) | reusable automation building blocks without a module | P3 |
-| Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | P2 |
-| Access-change analysis | the profile/sharing edit screen shows what the change grants or revokes before save (Cedar policy analysis) | P2 |
+| Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | P2 or P8 (spec p2 Q5) |
+| Access-change analysis | the profile/sharing edit screen shows what the change grants or revokes before save | P2, as the plan of the profile change; no SMT solver (spec p2 → Cut or merged) |
 | Document templates | Typst templates as metadata, `GENERATE_DOCUMENT` flow tool, "Generate PDF" record action (invoices, letters, visit summaries) | P6 (`kn-documents`) |
 | Excel import/export | `.xlsx` beside CSV in list export, bulk import and reports | P6 |
-| Generated data dictionary + ER diagram + per-tenant API docs | living documentation of each tenant's app | P2 |
-| Tenant templates | a new tenant (or sandbox) starts from a chosen template: modules, packages, profiles, theme | P2 |
+| Generated data dictionary + ER diagram + per-tenant API docs | living documentation of each tenant's app | P2: the data dictionary over the dependency graph; API docs with `core.query.openapi` (`later`) |
+| Tenant templates | a new tenant (or sandbox) starts from a chosen template: modules, packages, profiles, theme | P2: a template is a bundle |
 | Declarative record lifecycles | per-collection state machine: states, allowed transitions, guards (formula), on-enter actions (flows), shown as a status path on the record | Phase 8 |
 | Criteria-based sharing rules | share records matching a filter with a group/profile, maintained automatically | Phase 8 |
 | Declarative custom API endpoints | `api-endpoints {method, path, input schema, target flow or query, permission}` under `/api/x/**`, included in the tenant OpenAPI | Phase 8 |
@@ -823,31 +840,43 @@ core screens for setup hub, collections and records.
 - **Status: passed 2026-11-02.** Both topologies green twice in a row (all-in-one 655 of 655,
   split 656 of 656 gate cases per run; `gate.yml` run 41391314036); all 42 Phase 1 rows green.
   Report: [`reports/p1-parity.md`](reports/p1-parity.md); tag `phase-1`.
+- Slices: [`specs/p1/README.md`](specs/p1/README.md).
 
-**Phase 2 — Core breadth**: all field types, formula/rollup/auto-number, picklists, record types,
-validation rules, unique constraints, includes, layouts + tree, list views + saved views,
-menus, translations, quick actions, search, field history, record versions, packages,
-dependency graph, config health, migration planner, governor limits, PATs, profiles/groups +
-Cedar policy compiler + permission simulator (Cedar WASM), FLS, masking, encryption, server-only, owner scope, shares, delegated admin,
-IP allowlist + rate limits + realtime + presence + custom domains (edge), `_changes`, atomic ops,
-`/api/docs`; `kn-notify` minimal (SMTP, templates, in-app) for invites. **Runtime UI:** catalog
-v1 with descriptors, view runtime, view builder (today's page builder generalized), Routes &
-Navigation page, route edits with live update, menus by route id, slot assignments, shell
-items, themes. **Data-driven:** full metadata contract (generated admin editors, MCP/CLI
-descriptors, package round trip, translatable labels, impact analysis), catalogs for field
-types, permissions, profile templates, quotas + tiers, providers, message templates, audit
-events, error messages; data classification; permission simulator; data dictionary; tenant
-templates; every edge/identity knob moved to settings.
-- Gate: `@contract` green, including realtime and the PAT rows (spec p1/10 Q1, 2026-11-01); the
-  Phase 2 slice tests; authz rules from the slice specs as Kelta Next tests (profile denies,
-  FLS, masking, owner scope, portal vs internal); `ui-runtime/`; `metadata-contract/` for every
-  core config type.
+**Phase 2 — Core breadth**: the rest of the field types (picklists, formula with one Rust engine
+built to WASM, rollup, auto-number), validation rules, composite unique constraints, `include`
+and aggregates, PATs, profiles and the permissions catalog, the per-tenant Cedar policy compiler
+with SQL row predicates, field-level security, encryption, server-only fields, data
+classification, owner scope, caller types and guest access, rate limits and realtime at the
+edge, `kn-notify` minimal (SMTP, message templates) for invites and admin resets, the security
+audit log, record versions and the activity timeline, search, quotas and tiers as settings,
+every edge/identity knob moved to settings. **Runtime UI:** catalog v1 with descriptors, view
+runtime, view builder (today's page builder generalized), record pages as views with slot
+assignments, Routes & Navigation with live route updates, menus by route id, list views (a saved
+view is a list view with an owner), themes, generated admin editors. **Tenant config as code**
+(Guiding rule 10): one JSON Schema per config type, one file format, export, one plan/apply
+engine (API and `kn config`), bundles (packages, samples, templates), and the git workflow in CI
+(plan on a pull request, apply on merge, drift as a non-empty plan). The first Phase 2 list also
+named groups, shares, masking, delegated admin, record types, translations, quick actions, field
+history, config health, the migration planner, IP allowlist, presence, custom domains, `_changes`,
+atomic ops, `/api/docs`, in-app notifications, packages and tenant templates as features of their
+own: the slice plan maps each one to its `later` row or to the general mechanism that does its
+job.
+- Slices: [`specs/p2/README.md`](specs/p2/README.md): 39 slices in five waves, with its "Cut or
+  merged" and "Not in Phase 2" tables.
+- Gate: `@contract` green, including `include`, realtime and the PAT rows (spec p1/10 Q1,
+  2026-11-01); every Phase 1 suite again; the Phase 2 slice tests; authz rules from the slice
+  specs as Kelta Next tests (`kn/authz/`: profile denies, FLS, owner scope, portal vs internal,
+  guest); `kn/config/`; `ui-runtime/`; `metadata-contract/` for every config type, the round
+  trip included. Masking is out while its row is `later` (spec p2 Q1).
 
 **Phase 3 — Automation**: flow engine + core handlers, scripts, scheduled jobs, inbound
 webhooks, NATS triggers, Wait/resume, approvals + inbox + locking, record scripts.
 **Data-driven:** `flow-tools` catalog drives the designer (incl. tenant subflow, API-operation
 and script tools), `trigger-types`, `event-types` with schemas, `job-types` (every sweep and
-retention loop is a visible `scheduled-jobs` row), retention + erasure policies.
+retention loop is a visible `scheduled-jobs` row), retention + erasure policies. **Tenant
+config as code:** the per-tenant git connector with the credentials vault: a repo, branch and path
+setting, "save to git" opening a pull request, scheduled drift detection shown in the UI; GitHub
+first (spec p2 Q4).
 - Gate: the Phase 3 slice tests: flow runs end to end, Wait/resume, scheduled jobs, inbound
   webhooks, approvals + inbox, email send. After this gate, a tenant that uses only core
   features can start its migration.

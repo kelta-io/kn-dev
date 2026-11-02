@@ -195,7 +195,7 @@
     - "e2e:journeys/field-types-journey.spec.ts › *"
     - "e2e:journeys/record-parity.spec.ts › * › create through the form persists every field type"
   notes: |
-    planned: slice p2
+    planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
 
 - id: core.metadata.relationships
@@ -252,7 +252,7 @@
     - "kn-acc:api/tests/endpoints/data-picklists.spec.ts › Endpoint index: picklists › POST /api/picklist-values"
     - "kn-acc:ui/tests/admin/customization/picklists.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/15
 
 - id: core.metadata.record-types
   name: "Record types with per-type picklist values"
@@ -299,7 +299,7 @@
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_validation_error"
     - "kn-acc:ui/tests/journeys/validation-rules-journey.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/26
 
 - id: core.metadata.unique-constraints
   name: "Composite unique constraints"
@@ -322,7 +322,8 @@
     - "kn-acc:api/tests/endpoints/admin-unique-constraints.spec.ts › Endpoint index: composite unique constraints › POST /api/admin/collections/{name}/unique-constraints"
     - "kn-acc:api/tests/router-golden/create.spec.ts › router goldens: POST /api/{collection} › create_duplicate"
   notes: |
-    planned: slice p2
+    planned: slice p2/05
+    Phase 2 plan (specs/p2/README.md → Cut or merged): composite unique constraints are an attribute of the collection, carried in its config file; no separate endpoints (slice p2/05).
 
 - id: core.metadata.history
   name: "Metadata history, diff and revert (metadata contract item 5)"
@@ -384,6 +385,7 @@
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › GET /api/metadata/impact"
     - "kn-acc:api/tests/endpoints/config-metadata.spec.ts › Endpoint index: metadata dependencies › POST /api/metadata/deployment-plan"
   notes: |
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slices p2/08 and p2/31: the graph API lists dependants and refuses a delete in use; the plan is the deployment plan.
     finding: no e2e or harness test covers `/api/metadata/{graph,impact,deployment-plan}`.
     planned: api/ — dependency graph, impact analysis and deployment plan status and shape
 
@@ -568,6 +570,7 @@
     - "kn-acc:api/tests/harness/schema-migration.spec.ts"
     - "kn-acc:ui/tests/admin/building/migrations.spec.ts"
   notes: |
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/31: a plan lists every DDL step and flags the destructive ones.
     Security — destructive execute (`ALTER`/`DROP COLUMN`); never auto-merge.
 
 - id: core.storage.rls
@@ -779,6 +782,7 @@
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_include_users_audit"
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_shared_system_rows_include_fields"
   notes: |
+    planned: slice p2/03
     planned: api/ @contract — `include=` returns related records in `included`, multi-level
     Spec p1/08 Q1 (review 2026-11-01, finding 3) drafts `api/tests/records/include.spec.ts` (`@contract`: by field name and has-many, on list and get; `type`/`id` linkage only). Kelta Next runs it from Phase 2; in Phase 1 it answers `include` with `400 INVALID_QUERY` (spec p1/08 C33).
 
@@ -847,7 +851,8 @@
     - "kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child} › child_put_read_only"
     - "kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child} › child_put_wrong_parent_not_found"
   notes: |
-    planned: slice p2
+    planned: slice p2/03
+    Phase 2 plan (specs/p2/README.md → Cut or merged): child records through a list filter on the reference field and a create with the reference set; no sub-resource routes (slice p2/03).
 
 - id: core.query.atomic-operations
   name: "Atomic operations (all-or-nothing batch)"
@@ -906,7 +911,7 @@
   notes: |
     Both return field-scoped shapes that CerbosRecordAuthorizationAdvice never sees; they gate on canViewAll instead.
     planned: api/ — aggregate and latest-value queries status and shape
-    planned: slice p2
+    planned: slice p2/03
 
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
@@ -1065,7 +1070,7 @@
   notes: |
     finding: zero e2e coverage of formula fields (ROADMAP acceptance-oracle gap list).
     planned: platform/ — formula field values against the `@kelta/formula` vectors
-    planned: slice p2
+    planned: slice p2/16
 
 - id: core.formula.rollup-summary
   name: "Rollup summary fields"
@@ -1082,7 +1087,7 @@
     - "e2e:journeys/rollup-summary-journey.spec.ts › *"
     - "kn-acc:ui/tests/journeys/rollup-summary-journey.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/27
 
 - id: core.formula.auto-number
   name: "Auto-number fields"
@@ -1100,7 +1105,7 @@
   notes: |
     finding: zero e2e coverage of auto-number (ROADMAP acceptance-oracle gap list).
     planned: platform/ — auto-number sequence on create, per tenant
-    planned: slice p2
+    planned: slice p2/27
 
 - id: core.authz.profiles
   name: "Profiles with object, field and system permissions"
@@ -1138,7 +1143,7 @@
   notes: |
     Most-permissive-wins across profile + groups; permission sets were removed.
     finding: e2e runs Cerbos allow-all, so no deny path is tested end to end; only CerbosGeneratedPolicyIT exercises real generated policies.
-    planned: slice p2
+    planned: slice p2/04
 
 - id: core.authz.permission-catalog
   name: "System permissions and built-in profile templates"
@@ -1161,7 +1166,8 @@
   notes: |
     finding: status.md and ROADMAP say 7 built-in profiles; TenantProvisioningHook defines 8 (incl. Portal User).
     `MODIFY_FIELD` in SchemaMigrationEngine looks like a permission but is a migration step type.
-    planned: slice p2
+    planned: slice p2/04
+    Phase 2 plan (specs/p2/README.md → Cut or merged): the `profile-templates` catalog is not built: built-in profiles ship in core's package and tenant templates are bundles (slices p2/04, p2/36).
 
 - id: core.authz.groups
   name: "User groups and memberships"
@@ -1206,7 +1212,7 @@
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Profile object permissions › *"
   notes: |
     Fail-closed breaker (3 fails → 10 s); ≤50 resources per CheckResources.
-    planned: slice p2
+    planned: slice p2/14
 
 - id: core.authz.custom-rules
   name: "Per-profile custom (ABAC) rules"
@@ -1271,7 +1277,7 @@
     - "kn-acc:authz/tests/included-resources.spec.ts"
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Profile object permissions › *"
   notes: |
-    planned: slice p2
+    planned: slice p2/14
 
 - id: core.authz.field-level-security
   name: "Field-level security (hidden / read-only)"
@@ -1291,7 +1297,7 @@
     - "kn-acc:authz/tests/included-resources.spec.ts › Included resources › an included record keeps its own collection's field rules"
   notes: |
     finding: zero e2e coverage of FLS (ROADMAP gap list); service-layer QueryEngine callers bypass both advices.
-    planned: slice p2
+    planned: slice p2/24
 
 - id: core.authz.data-masking
   name: "Data masking (MASKED visibility)"
@@ -1327,7 +1333,7 @@
     - "harness:OidcProviderSecretScenarioTest#clientSecretRoundTrip"
   notes: |
     Kelta Next must decrypt today's AES-GCM ciphertexts (spike g).
-    planned: slice p2
+    planned: slice p2/21
 
 - id: core.authz.server-only-fields
   name: "Server-only fields (secrets never serialized)"
@@ -1344,7 +1350,7 @@
     - "harness:ServerOnlyFieldScenarioTest#*"
   notes: |
     Kelta Next types these as `Secret<T>` with no Serialize impl (Critical rule 5).
-    planned: slice p2
+    planned: slice p2/21
 
 - id: core.authz.owner-scope
   name: "Owner-scoped collections"
@@ -1368,7 +1374,7 @@
     - "kn-acc:ui/tests/admin/collections/collection-ownership.spec.ts"
   notes: |
     finding: raw-JDBC member repositories are not owner-scoped; connected-app identities are admitted as internal tier.
-    planned: slice p2
+    planned: slice p2/25
 
 - id: core.authz.record-shares
   name: "Record sharing (user and group grants)"
@@ -1448,7 +1454,7 @@
     - "harness:SystemMaintainedFieldScenarioTest#*"
     - "kn-acc:api/tests/harness/system-maintained-field.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/24
 
 - id: core.authz.guest-access
   name: "Guest (anonymous) access profile"
@@ -1467,7 +1473,7 @@
   notes: |
     Guest read is how public media and public pages work; gateway resolves the guest profile per tenant.
     planned: authz/ — anonymous request gets only the guest profile's grants
-    planned: slice p2
+    planned: slice p2/25
 
 - id: core.authz.caller-context
   name: "Caller identity plumbing (INTERNAL / PORTAL / SERVICE)"
@@ -1489,7 +1495,7 @@
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Callers › *"
   notes: |
     PATs carry the owner's type; machine identities bind no CallerContext.
-    planned: slice p2
+    planned: slice p2/25
 
 - id: core.identity-data.users
   name: "Users: list, create, edit, deactivate"
@@ -1541,7 +1547,7 @@
     - "kn-acc:kn/identity/tests/claim-links.spec.ts"
   notes: |
     Admin reset ends the user's signed-in kelta-auth session.
-    planned: slice p2
+    planned: slice p2/17
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: core.identity-data.pats
@@ -1578,7 +1584,7 @@
     - "kn-acc:ui/tests/end-user/api-tokens.spec.ts"
   notes: |
     `klt_` + 40 chars, SHA-256 hashed, ≤10 live per user; PATs must survive the Phase 7 migration.
-    planned: slice p2
+    planned: slice p2/01
 
 - id: core.identity-data.me
   name: "Current-user identity and effective permissions"
@@ -2463,7 +2469,8 @@
   docs: []
   tests:
     - "harness:FieldHistoryScenarioTest#*"
-  notes: ""
+  notes: |
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/30: record versions keep every change of every field.
 
 - id: core.audit.record-versions
   name: "Record versioning and history tab"
@@ -2487,7 +2494,7 @@
     - "kn-acc:ui/tests/end-user/record-history.spec.ts"
   notes: |
     Security — RecordVersionSecurityAdvice. DELETED author = last updater; historical lookup ids render raw.
-    planned: slice p2
+    planned: slice p2/30
 
 - id: core.audit.setup-audit-trail
   name: "Setup audit trail"
@@ -2510,7 +2517,8 @@
     - "harness:SetupAuditActionScenarioTest#*"
     - "kn-acc:ui/tests/admin/monitoring/audit-trail.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/19
+    Phase 2 plan (specs/p2/README.md → Cut or merged): the setup audit trail is the metadata history (contract item 5) listed across collections (slice p2/19).
 
 - id: core.audit.security-audit-log
   name: "Security audit log"
@@ -2538,7 +2546,8 @@
     - "kn-acc:ui/tests/admin/security/security-audit.spec.ts"
   notes: |
     finding: most security events are Loki log lines (43 hand-written literals), not rows; 11 enum event types have no use site.
-    planned: slice p2
+    planned: slice p2/11
+    Phase 2 plan (specs/p2/README.md → Cut or merged): the audit types are the first entries of the `event-types` catalog, not a separate `audit-event-types` catalog (slice p2/11).
 
 - id: core.audit.login-history
   name: "Login history"
@@ -2559,7 +2568,8 @@
     - "e2e:admin/security/login-history.spec.ts › *"
     - "kn-acc:ui/tests/admin/security/login-history.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/11
+    Phase 2 plan (specs/p2/README.md → Cut or merged): sign-ins are security audit events of the `login` types; the page is a filtered list (slice p2/11).
 
 - id: core.tenancy.tenants
   name: "Tenants: create, provision, admin invite"
@@ -2641,7 +2651,8 @@
   notes: |
     finding: quotas `maxReports` and `maxWorkflows` are defined but never read; `maxUsers` is only displayed by GovernorLimitsController, never enforced.
     finding: `storageGb` is enforced only on attachment upload (AttachmentUploadController), which reads the tenant's explicit limit and falls back to a hardcoded 10 GB instead of the tier default (FREE = 1 GB, ENTERPRISE = unlimited); media-field uploads are not counted.
-    planned: slice p2
+    planned: slice p2/06
+    Phase 2 plan (specs/p2/README.md → Cut or merged): no `quotas` catalog: a quota is a setting definition `quota.<key>` with a usage counter; tier values are tier-scope setting values (slice p2/06).
 
 - id: core.tenancy.custom-domains
   name: "Custom domains (add, verify, remove)"
@@ -2758,7 +2769,8 @@
     - "kn-acc:ui/tests/admin/building/packages.spec.ts"
   notes: |
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
-    planned: slice p2
+    planned: slice p2/36
+    Phase 2 plan (specs/p2/README.md → Cut or merged): export is the config tree (p2/20), preview a plan and import an apply (p2/31), installable packages are bundles (p2/36).
 
 - id: core.tenancy.tenant-templates
   name: "Tenant templates (installable example apps)"
@@ -2776,7 +2788,8 @@
     - "ci-script:examples/templates/crm/install.sh"
     - "ci-script:examples/templates/inspections/install.sh"
     - "ci-script:ci/templates-install-check.sh"
-  notes: ""
+  notes: |
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/36: a tenant template is a bundle; a new tenant can start from one.
 
 - id: core.tenancy.cell-routing
   name: "Cell-based tenant routing"
@@ -2817,7 +2830,7 @@
     - "kn-acc:ui/tests/end-user/global-search.spec.ts"
   notes: |
     `tsvector` today; spike k evaluates `pg_search`. Masking-configured fields are excluded from the index.
-    planned: slice p2
+    planned: slice p2/32
 
 - id: core.search.search-settings
   name: "Search settings and reindex"
@@ -2839,7 +2852,7 @@
     - "kn-acc:api/tests/endpoints/admin-search-reindex.spec.ts › Endpoint index: search reindex › POST /api/admin/search-reindex"
     - "kn-acc:ui/tests/admin/setup/search-settings.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/32
 
 - id: core.ui-meta.page-layouts
   name: "Page layouts (sections, fields, related lists)"
@@ -2869,7 +2882,8 @@
     - "kn-acc:ui/tests/admin/customization/page-layouts.spec.ts"
     - "kn-acc:ui/tests/admin/customization/related-list-column-order.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/34
+    Phase 2 plan (specs/p2/README.md → Cut or merged): a record page is a view of record blocks, edited in the view builder (slice p2/34).
 
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"
@@ -2893,7 +2907,8 @@
   notes: |
     Upsert by natural key, returns {created,updated,deleted,unchanged}, 400 with `source.pointer`.
     planned: api/ — layout tree apply is idempotent
-    planned: slice p2
+    planned: slice p2/34
+    Phase 2 plan (specs/p2/README.md → Cut or merged): a record page view is applied by natural key like every config item (slices p2/34, p2/31).
 
 - id: core.ui-meta.layout-assignments
   name: "Layout assignments (per profile / record type)"
@@ -2911,7 +2926,8 @@
   tests: []
   notes: |
     planned: api/ — layout resolves per profile and record type
-    planned: slice p2
+    planned: slice p2/34
+    Phase 2 plan (specs/p2/README.md → Cut or merged): slot assignments on record-page and shell slots (slice p2/34).
 
 - id: core.ui-meta.layout-rules
   name: "Conditional layout rules"
@@ -2952,7 +2968,7 @@
     - "e2e:admin/customization/list-views.spec.ts › *"
     - "kn-acc:ui/tests/admin/customization/list-views.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/28
 
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
@@ -2975,7 +2991,8 @@
     - "kn-acc:ui/tests/end-user/favorites-server-backed.spec.ts"
   notes: |
     Recents stay localStorage-only.
-    planned: slice p2
+    planned: slice p2/28
+    Phase 2 plan (specs/p2/README.md → Cut or merged): a saved view is a list view with a user owner (slice p2/28); favorites are a personal menu (slice p2/22); UI preferences are user settings (slice p2/23).
 
 - id: core.ui-meta.menus
   name: "Apps and navigation menus"
@@ -3009,7 +3026,7 @@
     - "kn-acc:ui/tests/end-user/navigation.spec.ts"
   notes: |
     finding: MenuBuilder does not persist nesting; submenus are authorable only via API/MCP.
-    planned: slice p2
+    planned: slice p2/22
 
 - id: core.ui-meta.page-builder
   name: "Page builder (custom UI pages)"
@@ -3057,7 +3074,7 @@
     - "kn-acc:ui/tests/page-builder-v2.spec.ts"
   notes: |
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
-    planned: slice p2
+    planned: slice p2/35
 
 - id: core.ui-meta.page-render
   name: "Page render contract and per-page authorization"
@@ -3081,7 +3098,7 @@
     - "kn-acc:api/tests/harness/page-render-authz.spec.ts"
     - "kn-acc:api/tests/harness/page-render-v2.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/29
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -3100,7 +3117,7 @@
     - "kn-acc:ui/tests/end-user/custom-page.spec.ts"
   notes: |
     Becomes a `ui-routes` row targeting a view.
-    planned: slice p2
+    planned: slice p2/29
 
 - id: core.ui-meta.translations
   name: "Tenant UI translations (i18n overlay)"
@@ -3143,7 +3160,8 @@
   tests:
     - "harness:QuickActionScenarioTest#*"
     - "kn-acc:api/tests/harness/quick-action.spec.ts"
-  notes: ""
+  notes: |
+    Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; re-decision: Q1): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
 
 - id: core.modules.registry
   name: "Installed modules: list, enable, disable, health, uninstall"
@@ -3471,6 +3489,7 @@
     - "harness:PortalPatCallerTypeScenarioTest#*"
     - "kn-acc:api/tests/endpoints/apps-me.spec.ts › Endpoint index: /api/me tokens › GET /api/me/tokens/validate/{tokenHash}"
   notes: |
+    planned: slice p2/01
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
     planned: api/ @contract — a PAT authenticates; a revoked PAT answers 401
     Spec p1/10 specifies the PAT path; it is built in Phase 2 (spec 10 Q1). kn-acceptance `api/tests/edge/pat.spec.ts` (@contract) skips on Kelta Next below `KN_PHASE` 2.
@@ -3547,7 +3566,7 @@
     finding: no test proves two replicas share a counter, and e2e no longer exercises the limiters (ROADMAP: rate limits have zero e2e coverage).
     Portal public paths are limited in kelta-auth, not the gateway.
     planned: platform/ — 429 past the per-tenant budget; daily API quota
-    planned: slice p2
+    planned: slice p2/18
 
 - id: edge.ip-allowlist
   name: "Tenant IP allowlist"
@@ -3630,6 +3649,7 @@
     - "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › an unknown action is answered with an error"
     - "kn-acc:ui/tests/end-user/realtime-updates.spec.ts"
   notes: |
+    planned: slice p2/02
     Invalidation-only: pushed data is never cached by the client. No per-subscriber FLS server-side.
     planned: platform/ @contract — a record write reaches a subscribed WebSocket as a record-change event
 
@@ -4286,7 +4306,7 @@
   notes: |
     finding: zero e2e coverage of SMTP send (ROADMAP gap list); Mailpit is only exercised through forgot-password and portal login.
     planned: platform/ — email send API delivers to Mailpit and logs
-    planned: slice p2
+    planned: slice p2/07
 
 - id: notify.internal-email
   name: "Internal email service (invites, templated sends)"
@@ -4307,7 +4327,7 @@
     - "kn-acc:ui/tests/auth/forgot-password.spec.ts"
   notes: |
     Becomes the `notify.send` port in Kelta Next.
-    planned: slice p2
+    planned: slice p2/07
 
 - id: notify.tenant-email-settings
   name: "Per-tenant SMTP override"
@@ -4360,7 +4380,7 @@
     - "kn-acc:platform/tests/email.spec.ts › Email › sends a template with its merge fields to the recipient"
     - "kn-acc:ui/tests/admin/automation/email-templates.spec.ts"
   notes: |
-    planned: slice p2
+    planned: slice p2/07
 
 - id: notify.suppression-unsubscribe
   name: "Email suppression list and one-click unsubscribe"
@@ -6674,7 +6694,7 @@
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › the view switcher shows the records as a board"
   notes: |
     Filter builder is AND-only.
-    planned: slice p2
+    planned: slice p2/28
 
 - id: shell.activity-timeline
   name: "Record activity timeline"
@@ -6691,7 +6711,7 @@
   tests: []
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
-    planned: slice p2
+    planned: slice p2/30
 
 - id: shell.offline-sync
   name: "Offline data sync (IndexedDB replica + outbox)"
