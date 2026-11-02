@@ -76,9 +76,14 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
         testId="user-menu"
         items={items}
         trigger={
-          <Button variant="ghost" size="sm" testId="user-menu-button" aria-label={t('shell.menu.label', { who })}>
-            <Avatar name={who} className="size-7" />
-            <span className="hidden max-w-48 truncate sm:inline">{who}</span>
+          // Named by its text, `who` (WCAG 2.5.3 Label in Name: an aria-label without the avatar's
+          // visible initials fails axe's label-content-name-mismatch). The avatar repeats it, so
+          // assistive technology skips it; on a narrow screen the name stays for them only.
+          <Button variant="ghost" size="sm" testId="user-menu-button">
+            <span aria-hidden className="contents">
+              <Avatar name={who} className="size-7" />
+            </span>
+            <span className="sr-only max-w-48 truncate sm:not-sr-only">{who}</span>
           </Button>
         }
       >

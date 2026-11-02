@@ -36,7 +36,6 @@ export const shellMessages = {
   'shell.switcher.none': 'No other workspace is remembered in this browser.',
   'shell.switcher.all': 'All workspaces',
 
-  'shell.menu.label': 'User menu for {who}',
   'shell.menu.switchWorkspace': 'Switch workspace',
   'shell.menu.changePassword': 'Change password',
   'shell.menu.setup': 'Setup',
