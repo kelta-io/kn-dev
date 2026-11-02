@@ -174,11 +174,17 @@ it exposes 8080. A split install and kn-dev's split and gate stacks run it; `dis
 it by digest.
 
 - **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
-  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-edge:<version>` and
-  `:<commit sha>`; the job summary prints the digest.
+  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-edge:<version>` (the tag
+  without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
+  prints the digest. The package is private: pulling it needs a token with `read:packages`.
 - **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
   merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
   reuse a tag (`git ls-remote --tags origin` first).
+- **Into the platform:** a tag changes nothing that runs until kn-dev pins it. First a pin-only
+  kn-dev PR moves the tag in `kn/Cargo.toml` (the all-in-one `kn` image, which kn-dev's `main`
+  publishes); then `python3 scripts/distribution.py pin` in a second kn-dev PR records this
+  image's tag, commit and digest in `distribution.yaml`. That PR's merge runs kn-dev's gate
+  (`gate.yml`) on both topologies with the pinned images (kn-dev `CLAUDE.md` → `distribution.yaml`).
 - **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
   that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`; the Pingora fork is
   public); CI forwards each deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git
