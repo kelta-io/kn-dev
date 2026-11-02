@@ -63,7 +63,7 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-personal` | root | field name | an item with a non-null value here is one user's: never in a config tree |
 | `x-kn-order` | property | integer | the field's position in its definition (canonical serialization sorts keys) |
 | `x-kn-field-type` | property | field-type key | the field-types catalog entry |
-| `x-kn-ref` | string property or array items | `{type, by, scope, onDelete}` | a reference: the natural key of an item of `type` (`scope: platform`: a platform row); `by: id` stored as its UUID, `by: key` stored as the key; `onDelete` `restrict` or `cascade` |
+| `x-kn-ref` | string property or array items | `{type, by, scope, onDelete}`, optionally `within: "self"` | a reference: the natural key of an item of `type` (`scope: platform`: a platform row); `by: id` stored as its UUID, `by: key` stored as the key; `onDelete` `restrict` (a delete of the target answers `409 IN_USE`) or `cascade`. `within: "self"`: the value is only the last part of the target's key, the referencing item being the rest (a collection naming its own field, `<collection>.<value>`) |
 | `x-kn-schema-from` | property | `{ref, pointer}` | the value validates against the schema at `pointer` in the row the sibling reference `ref` names |
 | `x-kn-immutable` | property | `true` | refused if changed after create |
 | `x-kn-unique` | property | `true` | unique within the type |

@@ -73,7 +73,7 @@
     "packageKey": { "type": "string", "pattern": "^(core|module:[a-z][a-z0-9-]*)$" },
     "jsonPointer": { "type": "string", "pattern": "^(/([^~/]|~[01])*)*$" },
     "ref": {
-      "description": "x-kn-ref: the value is the natural key of an item of `type` (a config type, or a platform resource when scope is platform). `by: id` means the database stores the target's UUID and the item form shows its key; `by: key` means the key is stored. `onDelete`: restrict refuses deleting the target while this reference exists; cascade deletes this item with its target. All four members are always written.",
+      "description": "x-kn-ref: the value is the natural key of an item of `type` (a config type, or a platform resource when scope is platform). `by: id` means the database stores the target's UUID and the item form shows its key; `by: key` means the key is stored. `onDelete`: restrict refuses deleting the target while this reference exists (`409 IN_USE`); cascade deletes this item with its target. The first four members are always written; `within` only when it applies.",
       "type": "object",
       "required": ["type", "by", "scope", "onDelete"],
       "additionalProperties": false,
@@ -81,10 +81,22 @@
         "type": { "$ref": "#/$defs/typeName" },
         "by": { "enum": ["id", "key"] },
         "scope": { "enum": ["tenant", "platform"] },
-        "onDelete": { "enum": ["restrict", "cascade"] }
+        "onDelete": { "enum": ["restrict", "cascade"] },
+        "within": {
+          "description": "`self`: the value is the last part of the target's natural key and the referencing item is the rest. The target type's natural key has two parts, the first a reference to the referencing type, so the target's key is `<referencing item's key><separator><value>` (a collection naming one of its own fields).",
+          "const": "self"
+        }
       },
-      "if": { "properties": { "scope": { "const": "platform" } } },
-      "then": { "properties": { "by": { "const": "key" }, "onDelete": { "const": "restrict" } } }
+      "allOf": [
+        {
+          "if": { "properties": { "scope": { "const": "platform" } } },
+          "then": { "properties": { "by": { "const": "key" }, "onDelete": { "const": "restrict" } } }
+        },
+        {
+          "if": { "required": ["within"] },
+          "then": { "properties": { "by": { "const": "key" }, "scope": { "const": "tenant" } } }
+        }
+      ]
     },
     "schemaFrom": {
       "description": "x-kn-schema-from: the value validates against the schema at `pointer` in the item (or platform row) that the sibling reference property `ref` names; that schema's x-kn- annotations apply to the value.",
