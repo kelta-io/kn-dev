@@ -116,7 +116,8 @@ Indexes: `UNIQUE (tenant_id, user_id, name) WHERE revoked_at IS NULL` (C3);
 
 ### Self-service API (`/api/me/tokens`)
 
-Admin-style JSON:API (media type `application/vnd.api+json`, the error envelope of spec p1/08).
+JSON:API 1.1 per spec p2/40 (rule 2): media type `application/vnd.api+json`, `kn-jsonapi`'s
+negotiation, documents and errors.
 Not external contract (Q1). Reached through core's `core.api` route (`API_ACCESS`); the mint
 also matches `core.api.me.tokens.mint` (Route policy).
 
@@ -124,6 +125,7 @@ also matches `core.api.me.tokens.mint` (Route policy).
 |---|---|---|
 | GET | `/api/me/tokens` | `200` `{"data": [<token>…]}`: the caller's tokens that are not revoked, expired ones included, newest first (`created_at DESC, id DESC`). No `token`. No pagination: live tokens are bounded by `pat.max-live-per-user`. |
 | POST | `/api/me/tokens` | Mint for the caller (below) → `201` with the token and `attributes.token`. |
+| GET | `/api/me/tokens/{id}` | `200` `{"data": <token>}`: one of the caller's tokens that is not revoked (the resource's `links.self`); else `404` as a revoke. |
 | DELETE | `/api/me/tokens/{id}` | Revoke one of the caller's tokens → `204`. |
 
 The resource (`type` `personal-access-tokens`):
@@ -139,19 +141,28 @@ The resource (`type` `personal-access-tokens`):
       "expiresAt": "2027-02-01T00:00:00Z",
       "lastUsedAt": null,
       "createdAt": "2026-11-03T09:00:00Z",
-      "createdBy": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
       "token": "klt_…"
-    }
-  }
+    },
+    "relationships": {
+      "createdBy": { "data": { "type": "users", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001" } }
+    },
+    "links": { "self": "/acme/api/me/tokens/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901" }
+  },
+  "jsonapi": { "version": "1.1" }
 }
 ```
 
-`token` is present only in the mint's `201`. Every other answer has the other six attributes.
+`token` is present only in the mint's `201`. Every other answer has the other five attributes.
+`createdBy` is a relationship (spec p2/40 D6); `links.self` is the self-service URL for the
+caller's own tokens and the admin URL (`/{slug}/api/admin/users/{userId}/tokens/{id}`) on the admin
+routes.
 
 **Mint** (`POST /api/me/tokens`), in this order:
 
 1. The body is a JSON:API document `{"data": {"type": "personal-access-tokens", "attributes":
-   {"name", "expiresAt"}}}`. A body that is not one answers `400` `INVALID_PAYLOAD`. Other
+   {"name", "expiresAt"}}}`. A body that is not one answers `400` `INVALID_PAYLOAD`; another
+   `data.type` answers `409` `TYPE_CONFLICT` and a `data.id` `403` `CLIENT_ID_UNSUPPORTED` (spec
+   p2/40 rule 6). Other
    attributes are ignored (`scopes`, `expiresInDays` included: today's shape then fails on the
    missing `expiresAt`, never silently).
 2. `pat.self-service-enabled`, resolved for the caller (tenant and, from slice 23, profile), is
@@ -177,7 +188,8 @@ The resource (`type` `personal-access-tokens`):
 6. A non-revoked token of the owner with the same name → `400` `unique` at `name` (`Value must be
    unique`). The partial unique index gives the same answer to a race.
 7. Generate the token, hash it, insert the row (`created_by` = the caller), write the `security`
-   line `pat.created`, commit, answer `201` with `Cache-Control: no-store`.
+   line `pat.created`, commit, answer `201` with `Cache-Control: no-store` and `Location` =
+   `links.self`.
 
 **Revoke** (`DELETE /api/me/tokens/{id}`): one `TenantTx`. A malformed id, an unknown id, another
 user's token or a revoked one → `404` `NOT_FOUND`, detail `Personal access token '<id>' not
@@ -195,6 +207,7 @@ The same document shapes. Reached through `core.api.admin` (`API_ACCESS`, tag `a
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/api/admin/users/{userId}/tokens` | `200`, the user's tokens as the self-service list shows them. |
+| GET | `/api/admin/users/{userId}/tokens/{id}` | `200`, one of the user's tokens that is not revoked; else `404`. |
 | POST | `/api/admin/users/{userId}/tokens` | Mint for the user → `201`. `createdBy` is the admin. |
 | DELETE | `/api/admin/users/{userId}/tokens/{id}` | Revoke one of the user's tokens → `204` (reason `admin`). |
 

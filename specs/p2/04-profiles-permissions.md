@@ -248,8 +248,11 @@ widens one.
 
 ### `/api/me/permissions`
 
-The shape is the external contract's, unchanged (spec p1/06 R23; kn-protocol
-`me-permissions.v1`; **compat dropped (Craig 2026-11-02): revisit before build**). The values, for a caller with a profile:
+The document is spec p2/40's `principal-permissions` resource (`GET /api/me/permissions`, or
+`GET /api/me?include=permissions`); its three attributes are the maps of spec p1/06 R23
+(kn-protocol `me-permissions.v1`), whose content this slice fills. Compatibility with today's
+Kelta was dropped (Craig, 2026-11-02), so the plain-JSON shape goes with slice 40. The values, for
+a caller with a profile:
 
 - **`systemPermissions`** (C4): one entry per grantable catalog entry, `true` when the profile has
   its system grant, else `false`; and `MANAGE_TENANTS`, `true` exactly when the caller holds an
