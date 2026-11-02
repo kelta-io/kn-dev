@@ -196,11 +196,11 @@ describe("env.sh", () => {
     assert.equal(vars.DIRECT_LOGIN, "0");
     assert.equal(vars.OIDC_USERNAME, "gate-a@example.test");
     const calls = readFileSync(log, "utf8").trim().split("\n");
-    const setting = "http://app.localhost:8080/dev/api/admin/settings/identity.direct-login.enabled/platform";
+    const setting = "http://app.localhost:8080/dev/api/admin/setting-values/v1";
     const probe = "POST http://auth.app.localhost:8080/gate-a/auth/direct-login";
-    assert.equal(calls[0], `PUT ${setting} false`);
+    assert.equal(calls[0], `PATCH ${setting} false`);
     assert.deepEqual(calls.slice(1, 11), Array(10).fill(probe), "ten 404s in a row before the command");
-    assert.equal(calls[11], `PUT ${setting} true`);
+    assert.equal(calls[11], `PATCH ${setting} true`);
     assert.deepEqual(calls.slice(12), Array(10).fill(probe), "and ten non-404 answers after it");
     assert.equal(readFileSync(`${log}.state`, "utf8").trim(), "true");
     rmSync(log, { force: true });
@@ -222,7 +222,7 @@ describe("env.sh", () => {
     assert.equal(readFileSync(`${log}.state`, "utf8").trim(), "true");
     const kn = await envOf(split, ["kn-identity"], { STUB_CURL_LOG: log });
     assert.equal(kn.vars.DIRECT_LOGIN, "1");
-    assert.equal(readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("PUT")).length, 2, "kn-identity itself writes no setting");
+    assert.equal(readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("PATCH")).length, 2, "kn-identity itself writes no setting");
     rmSync(log, { force: true });
     rmSync(`${log}.state`, { force: true });
   });

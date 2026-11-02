@@ -22,6 +22,7 @@ import {
   adminForMutation,
   authorizeUrl,
   changePassword,
+  expectPasswordChanged,
   defaultParams,
   deleteSetting,
   edgeChecks,
@@ -43,6 +44,7 @@ import {
   newVerifier,
   optional,
   putSetting,
+  stored,
   redeemLater,
   refresh,
   refreshOk,
@@ -95,7 +97,7 @@ test.describe('self-service change', () => {
       const theirs = await signInWith(there, client, old);
       const next = newPassword();
       const answer = await changePassword(request, mine.accessToken, { currentPassword: user.password, newPassword: next });
-      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+      expectPasswordChanged(answer);
       // C15: the caller's grant stays exactly as it was...
       await refreshOk(request, client.clientId, mine.refreshToken as string);
       // ...(review 2026-11-01, finding 13) but every browser session ends, this one included
@@ -133,7 +135,7 @@ test.describe('self-service change', () => {
       // as a thief with a copy of that cookie would...
       const kept = await unredeemedCode(there, client);
       const answer = await changePassword(request, mine.accessToken, { currentPassword: user.password, newPassword: newPassword() });
-      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+      expectPasswordChanged(answer);
       // ...is refused after the change: redemption re-reads the session under the user lock
       expectInvalidGrant(await redeemLater(request, kept));
     } finally {
@@ -148,7 +150,7 @@ test.describe('self-service change', () => {
     const api = adminForMutation();
     gateOnSlices(...API_SLICES.settings);
     await skipUnlessSettingDefined(request, api, 'identity.password.lockout-threshold');
-    expect((await putSetting(request, api, 'identity.password.lockout-threshold', 'tenant', 3)).status).toBe(200);
+    expect(stored(await putSetting(request, api, 'identity.password.lockout-threshold', 'tenant', 3))).toBe(true);
     const user = await newUser(playwright, request, api);
     const browser = await Browser.open(playwright);
     try {

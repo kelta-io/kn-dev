@@ -108,7 +108,7 @@ test('a refresh answer is a full token response of the same user', async ({ play
     expect(newAccess.email).toBe(oldAccess.email);
     // ...and the tenant API takes it as that user
     if (env.apiBase !== null && slicesBuilt(...API_SLICES.me)) {
-      expect((await identityOf(request, next.accessToken)).userId).toBe(newAccess.sub);
+      expect((await identityOf(request, next.accessToken)).id).toBe(newAccess.sub);
     }
   } finally {
     await browser.dispose();

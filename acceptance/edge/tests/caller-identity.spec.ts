@@ -9,7 +9,7 @@
  * (gateOnEdgeSlices). Environment: see ../support/edge.ts.
  */
 import { test, expect } from '@playwright/test';
-import { WAITS, admin, anonymous, decodeJwt, gateOnEdgeSlices, need, noApiAccess, send, show } from '../support/edge';
+import { WAITS, admin, anonymous, decodeJwt, gateOnEdgeSlices, meId, need, noApiAccess, send, show } from '../support/edge';
 
 gateOnEdgeSlices();
 
@@ -35,17 +35,17 @@ function forgedHeaders(userId: string): Record<string, string> {
 
 test.describe('caller identity through the edge', () => {
   test("a token's user is the caller core sees", async ({ request }) => {
-    const reply = await send(request, admin, 'GET', '/api/me/identity');
+    const reply = await send(request, admin, 'GET', '/api/me');
     expect(reply.status, show(reply)).toBe(200);
-    expect(reply.body.userId).toBe(decodeJwt(admin.token ?? '').claims.sub);
+    expect(meId(reply)).toBe(decodeJwt(admin.token ?? '').claims.sub);
   });
 
   test('forged identity headers do not change the caller', async ({ request }) => {
-    const adminId = String((await send(request, admin, 'GET', '/api/me/identity')).body.userId);
+    const adminId = meId(await send(request, admin, 'GET', '/api/me'));
     const forged = forgedHeaders(adminId);
 
     // Anonymous plus every forged header is still anonymous.
-    const anon = await send(request, anonymous, 'GET', '/api/me/identity', { headers: forged });
+    const anon = await send(request, anonymous, 'GET', '/api/me', { headers: forged });
     expect(anon.status, show(anon)).toBe(401);
 
     // A user without API_ACCESS plus the admin's headers is still refused at the route check.

@@ -71,7 +71,7 @@ export async function call(
   client: Client = admin,
 ): Promise<ApiResult> {
   if (base === '') throw new Error('API_BASE_URL is required (see ../README.md)');
-  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
+  const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
   if (client.token !== null) headers.Authorization = `Bearer ${client.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/vnd.api+json';
   const response = await request.fetch(`${base}${path}`, {

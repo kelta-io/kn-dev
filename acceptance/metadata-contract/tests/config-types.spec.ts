@@ -1,7 +1,7 @@
 // The config types a stack serves (kn-dev spec p2/08 → Terms, Config types in Phase 1, API,
 // C12, Adding a config type). Kelta Next only.
 import { expect, test } from '@playwright/test';
-import { call, codePointCompare, isRecord, member, resourcesOf, show } from '../support/api';
+import { call, codePointCompare, isRecord, member, resourceOf, resourcesOf, show } from '../support/api';
 import { builders } from '../support/builders';
 import { checks, configTypes, expectValid } from '../support/config';
 import { forSlice } from '../support/slices';
@@ -42,13 +42,13 @@ test.describe('config types', forSlice('p2/08'), () => {
 
   test('the collection schema endpoint reports kind and tenancy', async ({ request }) => {
     for (const name of ['collections', 'users']) {
-      const result = await call(request, 'GET', `/api/collections/${name}/schema`);
+      const result = await call(request, 'GET', `/api/collection-definitions/${name}`);
       expect(result.status, show(result)).toBe(200);
-      expect(['config', 'data', 'log']).toContain(result.body.kind);
-      expect(['tenant', 'self']).toContain(result.body.tenancy);
+      expect(['config', 'data', 'log']).toContain(resourceOf(result).attributes.kind);
+      expect(['tenant', 'self']).toContain(resourceOf(result).attributes.tenancy);
     }
-    const users = await call(request, 'GET', '/api/collections/users/schema');
-    expect(users.body.kind).toBe('data');
+    const users = await call(request, 'GET', '/api/collection-definitions/users');
+    expect(resourceOf(users).attributes.kind).toBe('data');
   });
 
   test('the types are the config-kind tenant system collections', async ({ request }) => {
@@ -59,9 +59,10 @@ test.describe('config types', forSlice('p2/08'), () => {
     expect(system.length).toBeGreaterThan(0);
     const expected = new Set<string>();
     for (const name of system) {
-      const schema = await call(request, 'GET', `/api/collections/${name}/schema`);
+      const schema = await call(request, 'GET', `/api/collection-definitions/${name}`);
       expect(schema.status, show(schema)).toBe(200);
-      if (schema.body.kind === 'config' && schema.body.tenancy === 'tenant') expected.add(name);
+      const { kind, tenancy } = resourceOf(schema).attributes;
+      if (kind === 'config' && tenancy === 'tenant') expected.add(name);
     }
     expect([...types].sort(codePointCompare)).toEqual([...expected].sort(codePointCompare));
   });

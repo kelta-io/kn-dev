@@ -1,5 +1,7 @@
 /**
- * P1.07 — the wizard API, `POST /api/collections/_define` (spec Wizard API contract, C20).
+ * P1.07 — the wizard API, `POST /api/collection-definitions` (spec Wizard API contract, C20; the
+ * `collection-definitions` resource of spec p2/40 → Non-resource endpoints, which replaced
+ * `POST /api/collections/_define`).
  *
  * Kelta Next suite. Status (2026-11-01): not yet run; every case
  * waits for 06 / 07 / 08 / 09a / 10 (gateOnCollectionSlices). Environment: see
@@ -16,8 +18,8 @@ import {
   fieldRows,
   gateOnCollectionSlices,
   includedOf,
-  isRecord,
   postRecord,
+  relatedId,
   relationTo,
   resourceOf,
   resourcesOf,
@@ -58,7 +60,7 @@ test.describe('P1.07 collection wizard API', () => {
     const accounts = await createUserCollection(request, tenantA, [{ name: 'label', type: 'STRING' }]);
     targets.push(accounts);
     const name = uniqueName();
-    const created = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+    const created = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       name,
       displayName: 'Projects',
       displayField: 'title',
@@ -69,18 +71,28 @@ test.describe('P1.07 collection wizard API', () => {
       ],
     }));
     expect(created.status, show(created)).toBe(201);
-    const collection = resourceOf(created);
-    made.push(collection.id);
-    expect(collection.type).toBe('collections');
-    expect(collection.attributes).toMatchObject({ name, displayName: 'Projects', currentVersion: 1, active: true });
-    expect(created.headers.location ?? '').toContain(`/api/collections/${collection.id}`);
+    const definition = resourceOf(created);
+    expect(definition.type).toBe('collection-definitions');
+    expect(definition.id).toBe(name);
+    const collectionId = relatedId(definition, 'collection');
+    expect(collectionId, show(created)).not.toBeNull();
+    made.push(String(collectionId));
+    expect(created.headers.location ?? '').toMatch(new RegExp(`^/[^/]+/api/collection-definitions/${name}$`));
 
+    // The collection and its field records are included by default (spec p2/40 → collection-definitions).
+    const collection = includedOf(created).find((item) => item.type === 'collections' && item.id === collectionId);
+    expect(collection, show(created)).toBeDefined();
+    expect(collection?.attributes).toMatchObject({ name, displayName: 'Projects', currentVersion: 1, active: true });
     const fields = includedOf(created).filter((item) => item.type === 'fields');
     expect(fields.map((field) => field.attributes.name)).toEqual([...AUDIT_FIELDS, 'title', 'budget', 'account']);
-    expect(fields.find((field) => field.attributes.name === 'budget')?.attributes.type).toBe('DOUBLE');
+    const linked = definition.relationships.fieldRecords;
+    const linkedIds = Array.isArray((linked as { data?: unknown } | undefined)?.data)
+      ? ((linked as { data: Array<{ id?: unknown }> }).data).map((item) => item.id)
+      : [];
+    expect(linkedIds, 'fieldRecords links every included field, in field order').toEqual(fields.map((field) => field.id));
+    expect(fields.find((field) => field.attributes.name === 'budget')?.attributes.fieldType).toBe('DOUBLE');
     const title = fields.find((field) => field.attributes.name === 'title');
-    const displayField = collection.relationships.displayFieldId;
-    expect(isRecord(displayField) && isRecord(displayField.data) ? displayField.data.id : null).toBe(title?.id);
+    expect(collection === undefined ? null : relatedId(collection, 'displayFieldId')).toBe(title?.id);
 
     // The table exists in the same commit: no wait before the first record.
     const parent = await postRecord(request, tenantA, accounts.name, { label: 'parent' });
@@ -94,7 +106,7 @@ test.describe('P1.07 collection wizard API', () => {
 
   test('an invalid field creates nothing', async ({ request }) => {
     const name = uniqueName();
-    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+    const refused = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       name,
       displayName: 'Broken',
       fields: [
@@ -116,7 +128,7 @@ test.describe('P1.07 collection wizard API', () => {
     // Spec: "It checks the whole document first and answers 400 with every error". The missing
     // reference target (fields/1) needs the database. kn-core#10 (the first build) reports it only
     // when the document has no other error, so this case fails there with 3 of the 4 errors.
-    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+    const refused = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       displayName: 'No name',
       fields: [
         { name: 'id', type: 'STRING' },
@@ -135,7 +147,7 @@ test.describe('P1.07 collection wizard API', () => {
 
   test('package-only keys are refused', async ({ request }) => {
     const name = uniqueName();
-    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+    const refused = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       name,
       displayName: 'Package keys',
       table: 'somewhere',
@@ -154,7 +166,7 @@ test.describe('P1.07 collection wizard API', () => {
   test('a taken name creates nothing', async ({ request }) => {
     const existing = await createUserCollection(request, tenantA);
     targets.push(existing);
-    const refused = await call(request, tenantA, 'POST', '/api/collections/_define', define({
+    const refused = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       name: existing.name,
       displayName: 'Again',
       fields: [{ name: 'title', type: 'STRING' }],

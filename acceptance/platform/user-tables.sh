@@ -9,7 +9,7 @@
 # topologies; README.md in this folder has its status. kn-core's storage tests check the
 # same shape in-process.
 #
-# It defines two user collections through `POST /api/collections/_define` (curl + jq), reads the
+# It defines two user collections through `POST /api/collection-definitions` (curl + jq), reads the
 # catalog as a superuser like the other probes here (it sources lib.sh), and deletes both
 # collections on exit. The table shape has no HTTP surface.
 #
@@ -125,22 +125,22 @@ MAIN="acc_p107_${SUFFIX}_m"
 TARGET_ID=""
 MAIN_ID=""
 remove_collections() {
-  [[ -n "$MAIN_ID" ]] && api DELETE "/api/collections/$MAIN_ID?force=true" >/dev/null
-  [[ -n "$TARGET_ID" ]] && api DELETE "/api/collections/$TARGET_ID?force=true" >/dev/null
+  [[ -n "$MAIN_ID" ]] && api DELETE "/api/collections/$MAIN_ID?confirmDestructive=true" >/dev/null
+  [[ -n "$TARGET_ID" ]] && api DELETE "/api/collections/$TARGET_ID?confirmDestructive=true" >/dev/null
 }
 on_exit remove_collections
 
-# define <var> <json attributes>: POST /api/collections/_define; sets <var> to the new
+# define <var> <json attributes>: POST /api/collection-definitions; sets <var> to the new
 # collection's id. It runs in this shell, not in a command substitution, so its FAIL line is
 # printed and counted and `finish` ends the script.
 define() {
   local status
-  status="$(api POST /api/collections/_define "{\"data\":{\"type\":\"collection-definitions\",\"attributes\":$2}}")"
+  status="$(api POST /api/collection-definitions "{\"data\":{\"type\":\"collection-definitions\",\"attributes\":$2}}")"
   if [[ "$status" != 201 ]]; then
-    fail "fixtures" "_define answered $status: $(one_line "$(cat "$WORK/reply.json")")"
+    fail "fixtures" "POST /api/collection-definitions answered $status: $(one_line "$(cat "$WORK/reply.json")")"
     finish
   fi
-  printf -v "$1" '%s' "$(jq -r '.data.id' "$WORK/reply.json")"
+  printf -v "$1" '%s' "$(jq -r '.data.relationships.collection.data.id' "$WORK/reply.json")"
 }
 
 define TARGET_ID "$(jq -n -c --arg name "$TARGET" '{name: $name, displayName: "Target", fields: [{name: "label", type: "STRING"}]}')"

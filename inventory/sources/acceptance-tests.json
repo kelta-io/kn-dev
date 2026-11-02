@@ -197,7 +197,7 @@
     "tags": []
   },
   {
-    "id": "kn-dev:acceptance/api/tests/records.spec.ts › P1.08 record routes (Kelta Next) › _revert answers the new ETag",
+    "id": "kn-dev:acceptance/api/tests/records.spec.ts › P1.08 record routes (Kelta Next) › _revert answers a metadata-reverts resource with the record",
     "file": "acceptance/api/README.md",
     "line": 83,
     "suite": "acceptance/api",

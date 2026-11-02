@@ -49,7 +49,8 @@ test.describe('config items', forSlice('p2/08'), () => {
       const records = await call(request, 'GET', `/api/${t.name}?page[size]=1`);
       expect(records.status, show(records)).toBe(200);
       const meta = isRecord(records.body.meta) ? records.body.meta : {};
-      expect((await items(request, t.name)).length, t.name).toBe(Number(meta.totalCount));
+      const page = isRecord(meta.page) ? meta.page : {};
+      expect((await items(request, t.name)).length, t.name).toBe(Number(page.total));
     }
   });
 
@@ -117,10 +118,12 @@ test.describe('config items', forSlice('p2/08'), () => {
       expect(result.status, show(result)).toBe(200);
       const data = Array.isArray(result.body.data) ? result.body.data : [];
       expect(data.length).toBe(2);
+      // `meta.page` (spec p2/40 D5)
       const meta = isRecord(result.body.meta) ? result.body.meta : {};
-      expect(meta).toMatchObject({ currentPage: 1, pageSize: 2 });
-      expect(Number(meta.totalCount)).toBeGreaterThanOrEqual(5);
-      expect(Number(meta.totalPages)).toBe(Math.ceil(Number(meta.totalCount) / 2));
+      const page = isRecord(meta.page) ? meta.page : {};
+      expect(page).toMatchObject({ number: 1, size: 2 });
+      expect(Number(page.total)).toBeGreaterThanOrEqual(5);
+      expect(Number(page.totalPages)).toBe(Math.ceil(Number(page.total) / 2));
     });
   });
 });

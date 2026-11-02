@@ -25,6 +25,7 @@ import {
   READY_TIMEOUT_MS,
   RECORDS_STREAM,
   recordFilter,
+  relatedId,
   resourceOf,
   runsWhen,
   seqAfter,
@@ -40,6 +41,8 @@ test.skip(!slicesBuilt('05', '07', '08'), runsWhen('05', '07', '08'));
 interface Made {
   readonly id: string;
   readonly name: string;
+  /** Reference field name to its target collection's name. */
+  readonly references: Readonly<Record<string, string>>;
 }
 
 interface FieldSpec {
@@ -54,7 +57,7 @@ const made: Made[] = [];
 test.afterEach(async ({ request }) => {
   // Children first: a referenced collection cannot be deleted (spec 07 C13).
   for (const collection of made.reverse()) {
-    await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}?force=true`);
+    await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
   }
   made.length = 0;
 });
@@ -65,16 +68,24 @@ async function makeCollection(request: APIRequestContext, name: string, fields: 
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const collection = { id: resourceOf(created).id, name };
+  const references: Record<string, string> = {};
+  for (const field of fields) {
+    const target = made.find((other) => other.id === field.target);
+    if (target !== undefined) references[field.name] = target.name;
+  }
+  const collection: Made = { id: resourceOf(created).id, name, references };
   made.push(collection);
   for (const field of fields) {
+    // collectionId and referenceCollectionId are relationships (spec p2/40 D6).
+    const relationships: Record<string, unknown> = { collectionId: { data: { type: 'collections', id: collection.id } } };
+    if (field.target !== undefined) {
+      relationships.referenceCollectionId = { data: { type: 'collections', id: field.target } };
+    }
     const data: Record<string, unknown> = {
       type: 'fields',
-      attributes: { collectionId: collection.id, name: field.name, displayName: field.name, type: field.type },
+      attributes: { name: field.name, displayName: field.name, fieldType: field.type },
+      relationships,
     };
-    if (field.target !== undefined) {
-      data.relationships = { referenceCollectionId: { data: { type: 'collections', id: field.target } } };
-    }
     const added = await call(request, tenantA, 'POST', '/api/fields', { data });
     expect(added.status, `${field.name}: ${JSON.stringify(added.body)}`).toBe(201);
   }
@@ -82,8 +93,17 @@ async function makeCollection(request: APIRequestContext, name: string, fields: 
   return collection;
 }
 
-async function create(request: APIRequestContext, collection: Made, attributes: Record<string, unknown>): Promise<string> {
-  const reply = await call(request, tenantA, 'POST', `/api/${collection.name}`, { data: { type: collection.name, attributes } });
+/** POSTs a record; its reference fields go in `relationships` (spec p2/40 D6). */
+async function create(request: APIRequestContext, collection: Made, values: Record<string, unknown>): Promise<string> {
+  const attributes: Record<string, unknown> = {};
+  const relationships: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(values)) {
+    const target = collection.references[name];
+    if (target === undefined) attributes[name] = value;
+    else relationships[name] = { data: value === null ? null : { type: target, id: String(value) } };
+  }
+  const data = { type: collection.name, attributes, ...(Object.keys(relationships).length > 0 ? { relationships } : {}) };
+  const reply = await call(request, tenantA, 'POST', `/api/${collection.name}`, { data });
   expect(reply.status, JSON.stringify(reply.body)).toBe(201);
   return resourceOf(reply).id;
 }
@@ -188,9 +208,9 @@ test('a cleared lookup publishes record.updated', async ({ request }) => {
   // The clear went through the engine: the reference is null and updatedAt moved.
   const after = await call(request, tenantA, 'GET', `/api/${refs.name}/${r1}`);
   expect(after.status).toBe(200);
-  const attributes = resourceOf(after).attributes;
-  expect(attributes.target).toBeNull();
-  expect(String(attributes.updatedAt)).not.toBe(updatedBefore);
+  const cleared = resourceOf(after);
+  expect(relatedId(cleared, 'target')).toBeNull();
+  expect(String(cleared.attributes.updatedAt)).not.toBe(updatedBefore);
   expect(isRecord(after.body.data) ? after.body.data.id : undefined).toBe(r1);
 });
 
@@ -236,7 +256,7 @@ test('a lookup to a cascaded child is cleared with an event', async ({ request }
 
   const after = await call(request, tenantA, 'GET', `/api/${refs.name}/${r1}`);
   expect(after.status).toBe(200);
-  expect(resourceOf(after).attributes.target).toBeNull();
+  expect(relatedId(resourceOf(after), 'target')).toBeNull();
   const untouched = await call(request, tenantA, 'GET', `/api/${refs.name}/${r2}`);
-  expect(resourceOf(untouched).attributes.target).toBe(c2);
+  expect(relatedId(resourceOf(untouched), 'target')).toBe(c2);
 });

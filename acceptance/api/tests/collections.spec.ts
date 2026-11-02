@@ -134,7 +134,7 @@ test.describe('P1.07 collections', () => {
     for (const row of rows.slice(0, 4)) {
       expect(row.attributes.systemMaintained, String(row.attributes.name)).toBe(true);
     }
-    expect(rows.slice(0, 4).map((row) => row.attributes.type)).toEqual(['DATETIME', 'LOOKUP', 'DATETIME', 'LOOKUP']);
+    expect(rows.slice(0, 4).map((row) => row.attributes.fieldType)).toEqual(['DATETIME', 'LOOKUP', 'DATETIME', 'LOOKUP']);
   });
 
   test('audit fields refuse API writes', async ({ request }) => {
@@ -217,12 +217,12 @@ test.describe('P1.07 collections', () => {
     const error = errorWithCode(refused, 'CONFIRMATION_REQUIRED');
     expect(error.meta?.records).toBe(1);
     expect(error.detail).toBe(
-      'Deleting this collection would permanently destroy 1 records. Retry with ?force=true to confirm.',
+      'Deleting this collection would permanently destroy 1 records. Retry with ?confirmDestructive=true to confirm.',
     );
     const still = await call(request, tenantA, 'GET', `/api/${collection.name}/${resourceOf(record).id}`);
     expect(still.status, show(still)).toBe(200);
 
-    const forced = await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}?force=true`);
+    const forced = await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
     expect(forced.status, show(forced)).toBe(204);
     made.length = 0;
     await eventually(`/api/${collection.name} is gone`, async () => {
@@ -238,7 +238,7 @@ test.describe('P1.07 collections', () => {
     ]);
     made.push(source);
 
-    const refused = await call(request, tenantA, 'DELETE', `/api/collections/${target.id}?force=true`);
+    const refused = await call(request, tenantA, 'DELETE', `/api/collections/${target.id}?confirmDestructive=true`);
     expect(refused.status, show(refused)).toBe(409);
     if (sliceBuilt('p2/08')) {
       // kn-dev spec p2/08 G2, C5: the dependency graph's generic guard replaces COLLECTION_REFERENCED.

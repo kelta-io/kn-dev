@@ -37,6 +37,7 @@ import {
   ownTenantId,
   payloadOf,
   recordFilter,
+  relatedId,
   resourceOf,
   runsWhen,
   secondUser,
@@ -248,12 +249,12 @@ test.describe('record-change events (deliberate changes)', () => {
     test.skip(secondUser === null, 'needs SECOND_TOKEN');
     const start = await nextSeq(RECORDS_STREAM);
     const created = resourceOf(await createRecord(request, tenantA, fx(), { name: 'eta', note: 'n0', code: 'c-eta' }));
-    const creator = created.attributes.createdBy;
+    const creator = relatedId(created, 'createdBy');
     expect(typeof creator, 'createdBy is returned').toBe('string');
 
     const updated = await updateRecord(request, secondUser!, fx(), created.id, { note: 'by second user' });
     expect(updated.status, JSON.stringify(updated.body)).toBe(200);
-    const editor = resourceOf(updated).attributes.updatedBy;
+    const editor = relatedId(resourceOf(updated), 'updatedBy');
     expect(typeof editor, 'updatedBy is returned').toBe('string');
     expect(editor, 'SECOND_TOKEN must belong to another user').not.toBe(creator);
     const deleted = await deleteRecord(request, secondUser!, fx(), created.id);

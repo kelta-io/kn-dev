@@ -102,9 +102,14 @@ test('adding a field publishes one kn.config event naming its collection', async
   const collectionId = await createCollection(request, uniqueName('acc_p105_cfg'));
   const start = await nextSeq(CONFIG_STREAM);
   const fieldName = `f_${Math.random().toString(36).slice(2, 10)}`;
-  // Spec p1/07 Q13: fields are written at /api/fields with collectionId.
+  // Spec p1/07 Q13: fields are written at /api/fields with collectionId, a relationship (spec
+  // p2/40 D6).
   const added = await call(request, tenantA, 'POST', '/api/fields', {
-    data: { type: 'fields', attributes: { collectionId, name: fieldName, displayName: 'Field', type: 'string' } },
+    data: {
+      type: 'fields',
+      attributes: { name: fieldName, displayName: 'Field', fieldType: 'string' },
+      relationships: { collectionId: { data: { type: 'collections', id: collectionId } } },
+    },
   });
   expect(added.status, JSON.stringify(added.body)).toBe(201);
   const fieldId = resourceOf(added).id;

@@ -142,7 +142,7 @@ test.describe('Collections CRUD', () => {
     const second = dialog(page);
     await expect(second).toContainText('2 records');
     const forced = page.waitForResponse(
-      (response) => response.request().method() === 'DELETE' && response.url().includes('force=true'),
+      (response) => response.request().method() === 'DELETE' && response.url().includes('confirmDestructive=true'),
     );
     await second.getByRole('button', { name: /delete/i }).click();
     expect((await forced).status()).toBe(204);

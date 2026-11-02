@@ -20,7 +20,8 @@
 #      claims and API access. The copy gets REFRESH_CLIENT_ID, `refreshTokens: true`,
 #      `refreshTokenCookie: false` and `postLogoutRedirectRule: redirect-origin`. An entry with
 #      that id is replaced, so a rerun changes nothing.
-#   3. Write the list as the platform value (PUT /api/admin/settings/identity.clients/platform).
+#   3. Write the list as the platform value, a `setting-values` resource (spec p2/40 → Settings):
+#      PATCH /api/admin/setting-values/{id} of the stored one, or POST /api/admin/setting-values.
 #      Core checks it (`oidc-clients`) and broadcasts the change.
 #   4. Wait until kn-identity's authorize endpoint accepts the client for the OIDC_ISSUER tenant.
 #      One write is enough: core broadcasts it after the commit, and kn-identity reads the layers
@@ -211,10 +212,21 @@ callback_origin="$(jq -r '.callbackOrigin // empty' "$WORK/plan")"
 refresh_redirect="$callback_origin/$suites_slug/auth/callback"
 
 # 3. The platform value. Unchanged when the client is already there as this script writes it.
+values="$api_base/api/admin/setting-values"
 write_clients() {
-  status="$(jq -c '{data: {type: "setting-values", attributes: {value: .next}}}' "$WORK/plan" \
-    | http "$WORK/written" PUT "$setting/platform" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
-  [[ "$status" == 200 ]] || die "PUT $setting/platform answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+  local id
+  status="$(http "$WORK/values" GET "$values?filter%5Bkey%5D=identity.clients&filter%5Bscope%5D=platform" "${api[@]}")"
+  [[ "$status" == 200 ]] || die "GET $values answered $status ($(jq -c '.errors // empty' "$WORK/values" 2>/dev/null))"
+  id="$(jq -r '[.data[]? | select(.attributes.key == "identity.clients" and .attributes.scope == "platform")][0].id // empty' "$WORK/values")"
+  if [[ -n "$id" ]]; then
+    status="$(jq -c --arg id "$id" '{data: {type: "setting-values", id: $id, attributes: {value: .next}}}' "$WORK/plan" \
+      | http "$WORK/written" PATCH "$values/$id" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
+    [[ "$status" == 200 ]] || die "PATCH $values/$id answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+  else
+    status="$(jq -c '{data: {type: "setting-values", attributes: {key: "identity.clients", scope: "platform", value: .next}}}' "$WORK/plan" \
+      | http "$WORK/written" POST "$values" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
+    [[ "$status" == 201 ]] || die "POST $values answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+  fi
 }
 if jq -e '(.current | sort_by(.clientId)) == (.next | sort_by(.clientId))' "$WORK/plan" >/dev/null; then
   echo "identity-refresh-client: $REFRESH_CLIENT_ID is already in identity.clients" >&2

@@ -5,6 +5,10 @@
  * Kelta Next suite. Status (2026-11-01): not yet run; every case
  * waits for 06 / 07 / 08 / 09a / 10 (gateOnCollectionSlices). Environment: see
  * ../support/collections.ts.
+ *
+ * Spec p2/40: a field's type is the attribute `fieldType`, `collectionId` and
+ * `referenceCollectionId` are relationships only (D6), `links` is a reserved field name (D7, C17),
+ * and a destructive delete is confirmed with `?confirmDestructive=true` (A25, C19).
  */
 import { expect, test } from '@playwright/test';
 import {
@@ -15,10 +19,10 @@ import {
   errorWithCode,
   eventually,
   gateOnCollectionSlices,
-  isRecord,
   patch,
   postField,
   postRecord,
+  relatedId,
   resourceOf,
   resourcesOf,
   show,
@@ -28,7 +32,7 @@ import {
   WRITE_ROUNDS,
   type UserCollection,
 } from '../support/collections';
-import { sliceBuilt } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 /** Input type to the key it is stored as (spec R11, R12; spec 03 R24). */
 const TYPES: ReadonlyArray<readonly [string, string]> = [
@@ -61,13 +65,10 @@ const REFERENCE_TYPES: ReadonlyArray<readonly [string, string]> = [
   ['reference', 'MASTER_DETAIL'],
 ];
 
-/** The id in a field row's `referenceCollectionId`, served as a relationship or an attribute. */
-function referenceCollectionIdOf(row: { attributes: Record<string, unknown>; relationships: Record<string, unknown> }): unknown {
-  const relationship = row.relationships.referenceCollectionId;
-  if (isRecord(relationship) && isRecord(relationship.data)) {
-    return relationship.data.id;
-  }
-  return row.attributes.referenceCollectionId;
+/** The id in a field row's `referenceCollectionId` relationship (spec p2/40 D6: never an attribute). */
+function referenceCollectionIdOf(row: Parameters<typeof relatedId>[0]): string | null {
+  expect(row.attributes.referenceCollectionId, 'a reference is a relationship only').toBeUndefined();
+  return relatedId(row, 'referenceCollectionId');
 }
 
 test.describe('P1.07 fields', () => {
@@ -118,14 +119,14 @@ test.describe('P1.07 fields', () => {
       const added = await postField(request, tenantA, owner.id, { name: `f${n}`, type: input });
       expect(added.status, `${input}: ${show(added)}`).toBe(201);
       const row = resourceOf(added);
-      expect(row.attributes.type, input).toBe(key);
+      expect(row.attributes.fieldType, input).toBe(key);
       expect(row.attributes.active, input).toBe(true);
     }
     for (const [input, key] of REFERENCE_TYPES) {
       n += 1;
       const added = await postField(request, tenantA, owner.id, { name: `f${n}`, type: input, relationships: targetOf(target.id) });
       expect(added.status, `${input}: ${show(added)}`).toBe(201);
-      expect(resourceOf(added).attributes.type, input).toBe(key);
+      expect(resourceOf(added).attributes.fieldType, input).toBe(key);
     }
   });
 
@@ -138,7 +139,22 @@ test.describe('P1.07 fields', () => {
     for (const type of refused) {
       const refused = await postField(request, tenantA, owner.id, { name: 'x', type });
       expect(refused.status, `${type}: ${show(refused)}`).toBe(400);
-      expect(errorAt(refused, 'type', 'VALIDATION_FAILED').detail).toBe(`Invalid field type: '${type}'`);
+      expect(errorAt(refused, 'fieldType', 'VALIDATION_FAILED').detail).toBe(`Invalid field type: '${type}'`);
+    }
+  });
+
+  test('links and relationships are reserved names', forSlice('p2/40'), async ({ request }) => {
+    // Spec p2/40 D7, C17: a JSON:API member name inside data. Fields refuse both; so do collections.
+    const owner = await collection(request);
+    for (const name of ['links', 'relationships']) {
+      const field = await postField(request, tenantA, owner.id, { name, type: 'STRING' });
+      expect(field.status, `${name}: ${show(field)}`).toBe(400);
+      expect(errorAt(field, 'name', 'VALIDATION_FAILED').detail).toBe(`Field name '${name}' is reserved and cannot be used`);
+      const named = await call(request, tenantA, 'POST', '/api/collections', {
+        data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
+      });
+      expect(named.status, `collection ${name}: ${show(named)}`).toBe(400);
+      errorAt(named, 'name', 'VALIDATION_FAILED');
     }
   });
 
@@ -177,15 +193,15 @@ test.describe('P1.07 fields', () => {
     expect(renamed.status, show(renamed)).toBe(400);
     expect(errorAt(renamed, 'name', 'immutable').detail).toBe("Field name cannot be changed after creation (it is 'title')");
 
-    const retyped = await patch(request, tenantA, 'fields', owner.fieldIds.title, { type: 'TEXT' });
+    const retyped = await patch(request, tenantA, 'fields', owner.fieldIds.title, { fieldType: 'TEXT' });
     expect(retyped.status, show(retyped)).toBe(400);
-    expect(errorAt(retyped, 'type', 'immutable').detail).toBe("Field type cannot be changed after creation (it is 'STRING')");
+    expect(errorAt(retyped, 'fieldType', 'immutable').detail).toBe("Field type cannot be changed after creation (it is 'STRING')");
 
     const retargeted = await patch(request, tenantA, 'fields', owner.fieldIds.ref, { referenceTarget: second.name });
     expect(retargeted.status, show(retargeted)).toBe(400);
     errorAt(retargeted, 'referenceTarget', 'immutable');
 
-    const same = await patch(request, tenantA, 'fields', owner.fieldIds.title, { name: 'title', type: 'STRING', displayName: 'Title' });
+    const same = await patch(request, tenantA, 'fields', owner.fieldIds.title, { name: 'title', fieldType: 'STRING', displayName: 'Title' });
     expect(same.status, `re-sending the stored values is accepted: ${show(same)}`).toBe(200);
   });
 
@@ -275,10 +291,10 @@ test.describe('P1.07 fields', () => {
     const error = errorWithCode(refused, 'CONFIRMATION_REQUIRED');
     expect(error.meta?.records).toBe(1);
     expect(error.detail).toBe(
-      "Deleting field 'note' would permanently destroy its values in 1 records. Retry with ?force=true to confirm.",
+      "Deleting field 'note' would permanently destroy its values in 1 records. Retry with ?confirmDestructive=true to confirm.",
     );
 
-    const forced = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.note}?force=true`);
+    const forced = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.note}?confirmDestructive=true`);
     expect(forced.status, show(forced)).toBe(204);
 
     // A new field with the same name starts empty: the old column is gone (spec C11).

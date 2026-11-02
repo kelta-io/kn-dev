@@ -86,7 +86,7 @@ export async function call(
   if (client.base === '') {
     throw new Error('API_BASE_URL is required (see ../README.md)');
   }
-  const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json' };
+  const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
   if (client.token !== null) {
     headers.Authorization = `Bearer ${client.token}`;
   }
@@ -115,12 +115,21 @@ export function show(result: ApiResult): string {
   return `${result.status} ${JSON.stringify(result.body)}`;
 }
 
+/**
+ * A resource as the cases read it: its attributes, plus each to-one relationship's id under the
+ * relationship's name. A reference field is a relationship only (spec p2/40 D6); the cases compare
+ * ids, so they read both members as one map.
+ */
 function toResource(item: Record<string, unknown>): Resource {
-  return {
-    id: String(item.id),
-    type: String(item.type),
-    attributes: isRecord(item.attributes) ? item.attributes : {},
-  };
+  const attributes: Record<string, unknown> = isRecord(item.attributes) ? { ...item.attributes } : {};
+  if (isRecord(item.relationships)) {
+    for (const [name, relationship] of Object.entries(item.relationships)) {
+      if (!isRecord(relationship) || !('data' in relationship) || Array.isArray(relationship.data)) continue;
+      const data = relationship.data;
+      attributes[name] = isRecord(data) && typeof data.id === 'string' ? data.id : null;
+    }
+  }
+  return { id: String(item.id), type: String(item.type), attributes };
 }
 
 export function resourceOf(result: ApiResult): Resource {
@@ -144,22 +153,54 @@ export function errorsOf(result: ApiResult): ApiError[] {
   return Array.isArray(errors) ? (errors.filter(isRecord) as ApiError[]) : [];
 }
 
-/** Expects `status` and, when given, an error with `code` (at `/data/attributes/<field>` when given). */
+/**
+ * Expects `status` and, when given, an error with `code` (at `/data/attributes/<field>`, or
+ * `/data/relationships/<field>` for a reference field, when given).
+ */
 export function expectError(result: ApiResult, status: number, code?: string, field?: string): ApiError | undefined {
   expect(result.status, show(result)).toBe(status);
   if (code === undefined) {
     return undefined;
   }
   const match = errorsOf(result).find(
-    (error) => error.code === code && (field === undefined || error.source?.pointer === `/data/attributes/${field}`),
+    (error) =>
+      error.code === code &&
+      (field === undefined ||
+        error.source?.pointer === `/data/attributes/${field}` ||
+        error.source?.pointer === `/data/relationships/${field}` ||
+        error.source?.pointer === `/data/relationships/${field}/data`),
   );
   expect(match, `${code}${field === undefined ? '' : ` at ${field}`} in ${show(result)}`).toBeDefined();
   return match;
 }
 
-/** A JSON:API create body. */
-export function doc(type: string, attributes: Record<string, unknown>, id?: string): Record<string, unknown> {
-  return { data: id === undefined ? { type, attributes } : { type, id, attributes } };
+/**
+ * The reference fields of the system collections these cases write, with their target type. A
+ * reference field is a relationship only (spec p2/40 D6): `doc` sends each as
+ * `relationships.<name>.data`.
+ */
+const REFERENCES: Readonly<Record<string, string>> = {
+  profileId: 'profiles',
+  collectionId: 'collections',
+  fieldId: 'fields',
+  referenceCollectionId: 'collections',
+};
+
+/** A JSON:API write body; reference fields (`REFERENCES`) go in `relationships`. */
+export function doc(type: string, values: Record<string, unknown>, id?: string): Record<string, unknown> {
+  const attributes: Record<string, unknown> = {};
+  const relationships: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(values)) {
+    const target = REFERENCES[name];
+    if (target === undefined) {
+      attributes[name] = value;
+    } else {
+      relationships[name] = { data: value === null ? null : { type: target, id: String(value) } };
+    }
+  }
+  const data: Record<string, unknown> = id === undefined ? { type, attributes } : { type, id, attributes };
+  if (Object.keys(relationships).length > 0) data.relationships = relationships;
+  return { data };
 }
 
 export function post(request: APIRequestContext, client: Client, collection: string, attributes: Record<string, unknown>): Promise<ApiResult> {
@@ -356,7 +397,7 @@ export async function createCollection(
   const id = resourceOf(created).id;
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
-    const added = await post(request, admin, 'fields', { collectionId: id, name: field, displayName: field, type: 'STRING' });
+    const added = await post(request, admin, 'fields', { collectionId: id, name: field, displayName: field, fieldType: 'STRING' });
     expect(added.status, `create field ${field}: ${show(added)}`).toBe(201);
     fieldIds[field] = resourceOf(added).id;
   }
@@ -364,9 +405,9 @@ export async function createCollection(
   return { id, name, fieldIds };
 }
 
-/** Deletes a collection with `?force=true`; any status is accepted (cleanup). */
+/** Deletes a collection with `?confirmDestructive=true`; any status is accepted (cleanup). */
 export function deleteCollection(request: APIRequestContext, id: string): Promise<ApiResult> {
-  return call(request, admin, 'DELETE', `/api/collections/${id}?force=true`);
+  return call(request, admin, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
 }
 
 /** The id of the served collection named `name` (a system one included). */

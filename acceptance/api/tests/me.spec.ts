@@ -9,9 +9,12 @@
  * Kelta Next" holds the Phase 1 empty maps, the 403 for a caller without API_ACCESS and that what
  * `/api/me` says matches what the API enforces. Every case waits for 06 / 08 / 09a / 10
  * (gateOnTenancySlices). Environment: see ../support/tenancy.ts; the member cases need
- * MEMBER_TOKEN.
+ * MEMBER_TOKEN. Spec p2/40 (→ `/api/me`) made both answers JSON:API resources: `GET /api/me` is the
+ * caller's `principals` resource and `GET /api/me/permissions` its `principal-permissions`
+ * resource; `/api/me/identity` is gone ("P2.40 /api/me resources").
  */
 import { test, expect } from '@playwright/test';
+import { forSlice } from '../support/slices';
 import {
   gateOnTenancySlices,
   KN_PHASE,
@@ -27,9 +30,11 @@ import {
   need,
   noApiAccess,
   profileId,
+  relatedId,
   resourceOf,
   slicesBuilt,
   systemPermissionsOf,
+  toResource,
   uniqueEmail,
   type Client,
 } from '../support/tenancy';
@@ -44,44 +49,47 @@ const VISIBILITIES = ['HIDDEN', 'READ_ONLY', 'VISIBLE'];
 // merely "not true": a missing entry fails (spec R25).
 test.describe('/api/me identity and permissions', () => {
   test('identity answers the caller', async ({ request }) => {
-    // R22: exactly userId, email and profileId, of the caller's own user row. API_TOKEN is a
-    // tenant A user on the System Administrator profile.
-    const result = await call(request, admin, 'GET', '/api/me/identity');
+    // R22 (spec p2/40 → `/api/me`): the `principals` resource of the caller's own user row.
+    // API_TOKEN is a tenant A user on the System Administrator profile.
+    const result = await call(request, admin, 'GET', '/api/me');
     expect(result.status, JSON.stringify(result.body)).toBe(200);
-    expect(Object.keys(result.body).sort(), JSON.stringify(result.body)).toEqual(['email', 'profileId', 'userId']);
-    expect(result.body.userId).toMatch(UUID_PATTERN);
-    const user = await call(request, admin, 'GET', `/api/users/${String(result.body.userId)}`);
+    const me = resourceOf(result);
+    expect(me.type).toBe('principals');
+    expect(me.id).toMatch(UUID_PATTERN);
+    const user = await call(request, admin, 'GET', `/api/users/${me.id}`);
     expect(user.status, JSON.stringify(user.body)).toBe(200);
-    expect(resourceOf(user).attributes.email).toBe(result.body.email);
-    expect(result.body.profileId).toBe(await profileId(request, admin, 'System Administrator'));
+    expect(resourceOf(user).attributes.email).toBe(me.attributes.email);
+    expect(relatedId(me, 'profile')).toBe(await profileId(request, admin, 'System Administrator'));
+    expect(relatedId(me, 'user')).toBe(me.id);
   });
 
   test("a member's identity is its own", async ({ request }) => {
     // R22: the answer is the caller, never the tenant's admin
     const memberClient = need(member, WAITS.member);
-    const result = await call(request, memberClient, 'GET', '/api/me/identity');
+    const result = await call(request, memberClient, 'GET', '/api/me');
     expect(result.status, JSON.stringify(result.body)).toBe(200);
-    expect(Object.keys(result.body).sort(), JSON.stringify(result.body)).toEqual(['email', 'profileId', 'userId']);
+    const me = resourceOf(result);
     const own = await identityOf(request, admin);
-    expect(result.body.userId).toMatch(UUID_PATTERN);
-    expect(result.body.userId).not.toBe(own.userId);
-    expect(result.body.email).not.toBe(own.email);
-    const user = await call(request, admin, 'GET', `/api/users/${String(result.body.userId)}`);
+    expect(me.id).toMatch(UUID_PATTERN);
+    expect(me.id).not.toBe(own.userId);
+    expect(me.attributes.email).not.toBe(own.email);
+    const user = await call(request, admin, 'GET', `/api/users/${me.id}`);
     expect(user.status, JSON.stringify(user.body)).toBe(200);
-    expect(resourceOf(user).attributes.email).toBe(result.body.email);
-    expect(result.body.profileId).toBe(await profileId(request, admin, 'Standard User'));
+    expect(resourceOf(user).attributes.email).toBe(me.attributes.email);
+    expect(relatedId(me, 'profile')).toBe(await profileId(request, admin, 'Standard User'));
   });
 
   test('permissions answers the three maps', async ({ request }) => {
     // R23: exactly the three maps, each with its value shapes
     const result = await call(request, admin, 'GET', '/api/me/permissions');
     expect(result.status, JSON.stringify(result.body)).toBe(200);
-    expect(Object.keys(result.body).sort(), JSON.stringify(result.body)).toEqual([
+    const permissions = resourceOf(result);
+    expect(Object.keys(permissions.attributes).sort(), JSON.stringify(result.body)).toEqual([
       'fieldPermissions',
       'objectPermissions',
       'systemPermissions',
     ]);
-    const { systemPermissions: system, objectPermissions: objects, fieldPermissions: fields } = result.body;
+    const { systemPermissions: system, objectPermissions: objects, fieldPermissions: fields } = permissions.attributes;
 
     expect(isRecord(system), 'systemPermissions is an object').toBe(true);
     for (const [name, granted] of Object.entries(system as Record<string, unknown>)) {
@@ -127,7 +135,7 @@ test.describe('/api/me identity and permissions', () => {
 
   test('without a token /api/me is 401', async ({ request }) => {
     // R26
-    for (const path of ['/api/me/identity', '/api/me/permissions']) {
+    for (const path of ['/api/me', '/api/me/permissions']) {
       const result = await call(request, anonymous, 'GET', path);
       expect(result.status, `${path}: ${JSON.stringify(result.body)}`).toBe(401);
     }
@@ -141,8 +149,8 @@ test.describe('/api/me on Kelta Next', () => {
     for (const client of [admin, member].filter((c): c is Client => c !== null)) {
       const result = await call(request, client, 'GET', '/api/me/permissions');
       expect(result.status, JSON.stringify(result.body)).toBe(200);
-      expect(result.body.objectPermissions, client.label).toEqual({});
-      expect(result.body.fieldPermissions, client.label).toEqual({});
+      expect(resourceOf(result).attributes.objectPermissions, client.label).toEqual({});
+      expect(resourceOf(result).attributes.fieldPermissions, client.label).toEqual({});
     }
   });
 
@@ -179,7 +187,7 @@ test.describe('/api/me on Kelta Next', () => {
     // spec R26: the route check refuses a caller whose profile lacks API_ACCESS before /api/me
     // answers. (Today's Kelta answers such a caller 200, with a session token and with a PAT.)
     const client = need(noApiAccess, WAITS.noApiAccess);
-    for (const path of ['/api/me/identity', '/api/me/permissions']) {
+    for (const path of ['/api/me', '/api/me/permissions']) {
       const result = await call(request, client, 'GET', path);
       expect(result.status, `${path}: ${JSON.stringify(result.body)}`).toBe(403);
     }
@@ -187,4 +195,49 @@ test.describe('/api/me on Kelta Next', () => {
 
   // spec R24 (a caller with no profile gets empty maps) has no black-box case: such a caller
   // holds no API_ACCESS, so the route check answers 403 first (R26). It is a kn-core test.
+});
+
+test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
+  test('/api/me is the caller and includes its permissions', async ({ request }) => {
+    // spec p2/40 C12: the principals resource, its relationships, and include=permissions
+    const plain = await call(request, admin, 'GET', '/api/me');
+    expect(plain.status, JSON.stringify(plain.body)).toBe(200);
+    expect(plain.body.jsonapi, JSON.stringify(plain.body)).toEqual({ version: '1.1' });
+    expect(plain.body.included, 'nothing included unless asked').toBeUndefined();
+    const me = resourceOf(plain);
+    expect(me.type).toBe('principals');
+    expect(Object.keys(me.attributes).sort(), JSON.stringify(me.attributes)).toEqual(
+      ['displayName', 'email', 'platformAdmin', 'status', 'userType'],
+    );
+    expect(me.attributes.platformAdmin, 'a tenant admin is not a platform admin').toBe(false);
+    for (const name of ['user', 'profile', 'tenant', 'permissions']) {
+      expect(me.relationships[name], `relationship ${name}`).toBeDefined();
+    }
+    const permissionsLink = (me.relationships.permissions as { links?: { related?: unknown } }).links?.related;
+    expect(String(permissionsLink)).toMatch(/^\/[^/]+\/api\/me\/permissions$/);
+
+    const withPermissions = await call(request, admin, 'GET', '/api/me?include=permissions');
+    expect(withPermissions.status, JSON.stringify(withPermissions.body)).toBe(200);
+    const included = withPermissions.body.included;
+    expect(Array.isArray(included), JSON.stringify(withPermissions.body)).toBe(true);
+    const permissions = (included as unknown[]).filter(isRecord).map(toResource);
+    expect(permissions.map((r) => r.type)).toEqual(['principal-permissions']);
+    expect(relatedId(resourceOf(withPermissions), 'permissions')).toBe(permissions[0]?.id);
+    expect(permissions[0]?.attributes.systemPermissions).toEqual(await systemPermissionsOf(request, admin));
+  });
+
+  test('/api/me/permissions is the principal-permissions resource', async ({ request }) => {
+    const result = await call(request, admin, 'GET', '/api/me/permissions');
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(result.headers['content-type']).toBe('application/vnd.api+json');
+    const permissions = resourceOf(result);
+    expect(permissions.type).toBe('principal-permissions');
+    expect(permissions.id, 'id is the user id').toBe((await identityOf(request, admin)).userId);
+  });
+
+  test('/api/me/identity is gone', async ({ request }) => {
+    // spec p2/40 Q1 (decided): the route answers 404
+    const result = await call(request, admin, 'GET', '/api/me/identity');
+    expect(result.status, JSON.stringify(result.body)).toBe(404);
+  });
 });

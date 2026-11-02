@@ -25,7 +25,8 @@ import {
   idsOf,
   labelsOf,
   linksOf,
-  metaOf,
+  pageOf,
+  relatedIdOf,
   relationshipData,
   resourceOf,
   resourcesOf,
@@ -40,7 +41,6 @@ import {
 } from '../support/records';
 import { sliceBuilt } from '../support/slices';
 
-const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
 
 /** The query parameters of a `links` entry (relative or absolute), decoded. */
 function paramsOf(link: unknown): URLSearchParams {
@@ -133,22 +133,25 @@ test.describe('P1.08 list query (Kelta Next)', () => {
   // booleans in any case (`› isnull takes true, false, 1 and 0 only`).
 
   test('paging meta and links', async ({ request }) => {
-    // R8, R9; Q3: the deprecated `metadata` alias is the same object as `meta`.
+    // R8, R9; spec p2/40 D5, D8: paging metadata is `meta.page`, there is no top-level
+    // `metadata`, and links are path-absolute with the tenant slug.
     const page2 = await list(request, accounts(), 'page[number]=2&page[size]=2');
     expect(labelsOf(page2, seed)).toEqual(['gamma', 'acmelabs']);
-    const meta = metaOf(page2);
-    expect(meta).toMatchObject({ totalCount: 4, currentPage: 2, pageSize: 2, totalPages: 2 });
-    expect(page2.body.metadata).toEqual(meta);
+    expect(pageOf(page2)).toMatchObject({ total: 4, number: 2, size: 2, totalPages: 2 });
+    expect(page2.body).not.toHaveProperty('metadata');
 
     const links = linksOf(page2);
-    expect(pathOf(links.self)).toMatch(new RegExp(`/api/${accounts()}$`));
+    expect(pathOf(links.self)).toMatch(new RegExp(`^/[^/]+/api/${accounts()}$`));
+    for (const name of ['first', 'last']) {
+      expect(pathOf(links[name]), `links.${name}`).toBe(pathOf(links.self));
+    }
     expect(paramsOf(links.self).get('page[number]')).toBe('2');
     expect(paramsOf(links.self).get('page[size]')).toBe('2');
     expect(paramsOf(links.prev).get('page[number]')).toBe('1');
     expect(links.next).toBeNull();
 
     const page1 = await list(request, accounts(), 'page[number]=1&page[size]=2&filter[score][isnull]=false');
-    expect(metaOf(page1)).toMatchObject({ totalCount: 3, currentPage: 1, pageSize: 2, totalPages: 2 });
+    expect(pageOf(page1)).toMatchObject({ total: 3, number: 1, size: 2, totalPages: 2 });
     const first = linksOf(page1);
     expect(first.prev).toBeNull();
     expect(paramsOf(first.next).get('page[number]')).toBe('2');
@@ -156,35 +159,35 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     expect(paramsOf(first.next).get('filter[score][isnull]')).toBe('false');
 
     // totalPages rounds up; an empty answer has zero pages.
-    expect(metaOf(await list(request, accounts(), 'page[size]=3')).totalPages).toBe(2);
+    expect(pageOf(await list(request, accounts(), 'page[size]=3')).totalPages).toBe(2);
     const empty = await list(request, accounts(), 'filter[slug][eq]=nomatch');
     expect(empty.body.data).toEqual([]);
-    expect(metaOf(empty)).toMatchObject({ totalCount: 0, totalPages: 0 });
+    expect(pageOf(empty)).toMatchObject({ total: 0, totalPages: 0 });
   });
 
   test('page size is clamped and says so', async ({ request }) => {
     // R9
-    const defaults = metaOf(await list(request, accounts(), ''));
-    expect(defaults).toMatchObject({ currentPage: 1, pageSize: 20, totalCount: 4 });
-    expect(defaults.pageSizeClamped).toBeUndefined();
+    const defaults = pageOf(await list(request, accounts(), ''));
+    expect(defaults).toMatchObject({ number: 1, size: 20, total: 4 });
+    expect(defaults.clamped).toBeUndefined();
 
-    const clamped = metaOf(await list(request, accounts(), 'page[size]=500'));
-    expect(clamped).toMatchObject({ pageSize: 200, requestedPageSize: 500, pageSizeClamped: true });
+    const clamped = pageOf(await list(request, accounts(), 'page[size]=500'));
+    expect(clamped).toMatchObject({ size: 200, requestedSize: 500, clamped: true });
 
-    const exact = metaOf(await list(request, accounts(), 'page[size]=200'));
-    expect(exact.pageSize).toBe(200);
-    expect(exact.pageSizeClamped).toBeUndefined();
-    expect(exact.requestedPageSize).toBeUndefined();
+    const exact = pageOf(await list(request, accounts(), 'page[size]=200'));
+    expect(exact.size).toBe(200);
+    expect(exact.clamped).toBeUndefined();
+    expect(exact.requestedSize).toBeUndefined();
   });
 
   test('page parameters out of range fall back', async ({ request }) => {
     // R9
-    expect(metaOf(await list(request, accounts(), 'page[number]=0')).currentPage).toBe(1);
-    expect(metaOf(await list(request, accounts(), 'page[number]=-3')).currentPage).toBe(1);
-    expect(metaOf(await list(request, accounts(), 'page[number]=abc')).currentPage).toBe(1);
-    expect(metaOf(await list(request, accounts(), 'page[size]=abc')).pageSize).toBe(20);
+    expect(pageOf(await list(request, accounts(), 'page[number]=0')).number).toBe(1);
+    expect(pageOf(await list(request, accounts(), 'page[number]=-3')).number).toBe(1);
+    expect(pageOf(await list(request, accounts(), 'page[number]=abc')).number).toBe(1);
+    expect(pageOf(await list(request, accounts(), 'page[size]=abc')).size).toBe(20);
     const smallest = await list(request, accounts(), 'page[size]=0');
-    expect(metaOf(smallest).pageSize).toBe(1);
+    expect(pageOf(smallest).size).toBe(1);
     expect(resourcesOf(smallest)).toHaveLength(1);
   });
 
@@ -192,7 +195,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     // R9 (review 2026-11-01, finding 19): an empty page, not an error.
     const past = await list(request, accounts(), 'page[number]=9&page[size]=2');
     expect(past.body.data).toEqual([]);
-    expect(metaOf(past)).toMatchObject({ currentPage: 9, totalCount: 4 });
+    expect(pageOf(past)).toMatchObject({ number: 9, total: 4 });
     expect(linksOf(past).next).toBeNull();
   });
 
@@ -309,7 +312,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     expect(await labels(request, `filter[id][eq]=${seed.gamma.id}`)).toEqual(['gamma']);
     expect(await labels(request, `filter[id][in]=${seed.acme.id},${seed.beta.id}`)).toEqual(['acme', 'beta']);
 
-    const creator = String(seed.acme.attributes.createdBy);
+    const creator = String(relatedIdOf(seed.acme, 'createdBy'));
     expect(await labels(request, `filter[createdBy][eq]=${creator}`)).toEqual(['acme', 'beta', 'gamma', 'acmelabs']);
 
     const createdAt = encodeURIComponent(String(seed.acme.attributes.createdAt));
@@ -350,28 +353,26 @@ test.describe('P1.08 list query (Kelta Next)', () => {
   });
 
   test('sparse fieldsets', async ({ request }) => {
-    // R18: the audit attributes stay; a reference field is kept as a relationship.
+    // R18; spec p2/40 A5, A6: exactly the named fields (no audit fields added); a reference
+    // field is named like any other and stays a relationship.
     const rows = resourcesOf(await list(request, accounts(), `fields[${accounts()}]=name`));
     expect(rows).toHaveLength(4);
     for (const row of rows) {
       expect(typeof row.id).toBe('string');
       expect(row.type).toBe(accounts());
-      expect(row.attributes).toHaveProperty('name');
-      for (const audit of AUDIT) {
-        expect(row.attributes, `audit attribute ${audit}`).toHaveProperty(audit);
-      }
-      for (const left of ['slug', 'score', 'active', 'opened']) {
-        expect(row.attributes, `attribute ${left}`).not.toHaveProperty(left);
-      }
+      expect(Object.keys(row.attributes)).toEqual(['name']);
       expect(row.relationships?.region, 'relationship region').toBeUndefined();
+      expect(row.relationships?.createdBy, 'relationship createdBy').toBeUndefined();
     }
 
-    // The plain form, and a reference field kept as a relationship.
-    const plain = resourcesOf(await list(request, accounts(), 'fields=slug,region'));
-    const acme = plain.find((row) => row.id === seed.acme.id);
-    expect(acme?.attributes.slug).toBe('acme');
-    expect(acme?.attributes).not.toHaveProperty('name');
+    const withReference = resourcesOf(await list(request, accounts(), `fields[${accounts()}]=slug,region`));
+    const acme = withReference.find((row) => row.id === seed.acme.id);
+    expect(acme?.attributes).toEqual({ slug: 'acme' });
     expect(acme === undefined ? undefined : relationshipData(acme, 'region')).toMatchObject({ id: seed['reg-1'].id });
+
+    // The plain form `fields` is not a JSON:API parameter (A6).
+    const plain = await call(request, tenantA, 'GET', `/api/${accounts()}?fields=slug,region`);
+    expect(expectError(plain, 400, 'INVALID_QUERY').source).toEqual({ parameter: 'fields' });
 
     // An unknown name is refused.
     expectError(await call(request, tenantA, 'GET', `/api/${accounts()}?fields[${accounts()}]=nope`), 400, 'INVALID_QUERY');
@@ -408,7 +409,8 @@ test.describe('P1.08 list query (Kelta Next)', () => {
   });
 
   test('a filter value of the wrong type is 400 without database detail', async ({ request }) => {
-    // C12, C29: checked before SQL; no sqlState, no PostgreSQL text.
+    // C12, C29: checked before SQL; no sqlState, no PostgreSQL text. Spec p2/40 C15: the error
+    // names the parameter only (`source.parameter`), the field in `meta.field`.
     const cases: ReadonlyArray<readonly [string, string]> = [
       ['filter[score][eq]=abc', 'score'],
       ['filter[score][gt]=1.5x', 'score'],
@@ -421,7 +423,8 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     for (const [query, field] of cases) {
       const reply = await call(request, tenantA, 'GET', `/api/${accounts()}?${query}`);
       const error = expectError(reply, 400, 'INVALID_QUERY');
-      expect(error.source?.pointer, query).toBe(`/data/attributes/${field}`);
+      expect(error.source, query).toEqual({ parameter: query.slice(0, query.indexOf('=')) });
+      expect(error.meta?.field, query).toBe(field);
       expect(error.detail, query).toContain(field);
       expect(error.meta ?? {}, query).not.toHaveProperty('sqlState');
       expect(reply.text, query).not.toMatch(/ERROR:|SQLSTATE|invalid input syntax|operator does not exist/i);
@@ -455,8 +458,8 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     for (const [query, parameter, field] of cases) {
       const reply = await call(request, tenantA, 'GET', `/api/${accounts()}?${query}`);
       const error = expectError(reply, 400, 'INVALID_QUERY');
-      expect(error.source?.parameter, query).toBe(parameter);
-      expect(error.source?.pointer, query).toBe(`/data/attributes/${field}`);
+      expect(error.source, query).toEqual({ parameter });
+      expect(error.meta?.field, query).toBe(field);
       expect(reply.text, query).not.toMatch(/ERROR:|SQLSTATE|operator does not exist/i);
     }
   });
@@ -475,34 +478,36 @@ test.describe('P1.08 list query (Kelta Next)', () => {
   });
 
   test('parameter errors name the parameter', async ({ request }) => {
-    // C14: `source.parameter` as sent, next to today's pointer.
+    // C14; spec p2/40 C15: `source.parameter` as sent and nothing else in `source` (a GET has no
+    // request document to point into); the field, when there is one, is `meta.field`.
     const cases: ReadonlyArray<readonly [string, string, string | undefined]> = [
-      ['filter[nope][eq]=1', 'filter[nope][eq]', '/data/attributes/nope'],
-      ['filter[nope]=1', 'filter[nope]', '/data/attributes/nope'],
+      ['filter[nope][eq]=1', 'filter[nope][eq]', 'nope'],
+      ['filter[nope]=1', 'filter[nope]', 'nope'],
       ['filter[slug][like]=a', 'filter[slug][like]', undefined],
-      ['filter[score][eq]=abc', 'filter[score][eq]', '/data/attributes/score'],
-      ['sort=slug,-nope', 'sort', '/data/attributes/nope'],
-      [`fields[${accounts()}]=nope`, `fields[${accounts()}]`, '/data/attributes/nope'],
+      ['filter[score][eq]=abc', 'filter[score][eq]', 'score'],
+      ['sort=slug,-nope', 'sort', 'nope'],
+      [`fields[${accounts()}]=nope`, `fields[${accounts()}]`, 'nope'],
     ];
-    for (const [query, parameter, pointer] of cases) {
+    for (const [query, parameter, field] of cases) {
       const reply = await call(request, tenantA, 'GET', `/api/${accounts()}?${query}`);
       const error = expectError(reply, 400, 'INVALID_QUERY');
-      expect(error.source?.parameter, query).toBe(parameter);
-      if (pointer !== undefined) {
-        expect(error.source?.pointer, query).toBe(pointer);
+      expect(error.source, query).toEqual({ parameter });
+      if (field !== undefined) {
+        expect(error.meta?.field, query).toBe(field);
       }
       expect(error.meta?.requestId, query).toBeTruthy();
     }
   });
 
   test('get by id applies sparse fieldsets like the list', async ({ request }) => {
-    // C16: today GET by id drops the audit attributes and ignores unknown names.
+    // C16: today GET by id drops the audit attributes and ignores unknown names. Spec p2/40 A5:
+    // exactly the named fields.
     const plain = await call(request, tenantA, 'GET', `/api/${accounts()}/${seed.acme.id}`);
     expect(plain.status, show(plain)).toBe(200);
 
     const sparse = await call(request, tenantA, 'GET', `/api/${accounts()}/${seed.acme.id}?fields[${accounts()}]=name`);
     expect(sparse.status, show(sparse)).toBe(200);
-    expect(Object.keys(resourceOf(sparse).attributes).sort()).toEqual(['name', ...AUDIT].sort());
+    expect(Object.keys(resourceOf(sparse).attributes)).toEqual(['name']);
     expect(resourceOf(sparse).relationships?.region).toBeUndefined();
     // R18: the ETag does not change.
     expect(sparse.headers.etag).toBe(plain.headers.etag);
@@ -532,7 +537,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     // C17: today `links` keep only the first value of a repeated parameter.
     const query = 'filter[slug][in]=acme&filter[slug][in]=gamma&filter[slug][in]=beta&page[size]=1';
     const first = await list(request, accounts(), query);
-    expect(metaOf(first).totalCount).toBe(3);
+    expect(pageOf(first).total).toBe(3);
     const next = linksOf(first).next;
     expect(typeof next, show(first)).toBe('string');
     const params = new URL(String(next), 'http://link.invalid').searchParams;
@@ -543,7 +548,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     const path = new URL(String(next), 'http://link.invalid');
     const second = await call(request, tenantA, 'GET', `/api/${accounts()}?${path.searchParams.toString()}`);
     expect(second.status, show(second)).toBe(200);
-    expect(metaOf(second)).toMatchObject({ totalCount: 3, currentPage: 2 });
+    expect(pageOf(second)).toMatchObject({ total: 3, number: 2 });
     expect(errorsOf(second)).toEqual([]);
   });
 

@@ -14,11 +14,12 @@
  *
  * The HTTP basics (clients, `call`, resources, errors, the slice gate) are ./tenancy.ts's.
  *
- * Fields are written with POST /api/fields and `collectionId`, and listed with
+ * Fields are written with POST /api/fields, the field type as `fieldType` and the owning
+ * collection as the `collectionId` relationship, and listed with
  * GET /api/fields?filter[collectionId][eq]=<id>: Phase 1 serves no child route and no
  * `?include=fields` (spec Q13). A LOOKUP or MASTER_DETAIL target goes in as the
- * `referenceCollectionId` relationship, the shape kn-acceptance's retired reference suite
- * (`api/support/collections.ts`) used on today's Kelta.
+ * `referenceCollectionId` relationship. Reference fields are relationships only (spec p2/40 D6):
+ * read them with `relatedId`.
  *
  * Environment (on top of ./tenancy.ts's API_BASE_URL, API_TOKEN, KN_PHASE and KN_SLICES):
  *   READY_TIMEOUT_MS   optional. How long to wait for a definition change to show on every
@@ -30,6 +31,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   admin,
   call,
+  relatedId,
   errorsOf,
   isRecord,
   resourceOf,
@@ -45,6 +47,7 @@ import {
 
 export {
   call,
+  relatedId,
   errorsOf,
   isRecord,
   resourceOf,
@@ -149,7 +152,7 @@ export async function eventually(what: string, check: () => Promise<boolean>): P
 // Collections, fields and records
 // ---------------------------------------------------------------------------------------------
 
-/** A field to create: POST /api/fields attributes, plus JSON:API relationships if any. */
+/** A field to create: POST /api/fields attributes (`type` is sent as `fieldType`), plus JSON:API relationships if any. */
 export interface FieldInput {
   readonly name: string;
   readonly type: string;
@@ -185,14 +188,12 @@ export function postField(
   collectionId: string,
   field: FieldInput,
 ): Promise<ApiResult> {
-  const { relationships, ...attributes } = field;
+  const { relationships, type, ...attributes } = field;
   const data: Record<string, unknown> = {
     type: 'fields',
-    attributes: { collectionId, displayName: attributes.name, ...attributes },
+    attributes: { displayName: attributes.name, fieldType: type, ...attributes },
+    relationships: { collectionId: { data: { type: 'collections', id: collectionId } }, ...(relationships ?? {}) },
   };
-  if (relationships !== undefined) {
-    data.relationships = relationships;
-  }
   return call(request, client, 'POST', '/api/fields', { data });
 }
 
@@ -212,10 +213,10 @@ export function patch(
   return call(request, client, 'PATCH', `/api/${collection}/${id}`, { data });
 }
 
-/** The schema endpoint's field names (empty when it is not served). */
+/** The collection definition's field names (empty when it is not served; spec p2/40 → `collection-definitions`). */
 export async function schemaFieldNames(request: APIRequestContext, client: Client, collection: string): Promise<string[]> {
-  const schema = await call(request, client, 'GET', `/api/collections/${collection}/schema`);
-  const fields = schema.body.fields;
+  const schema = await call(request, client, 'GET', `/api/collection-definitions/${collection}`);
+  const fields = definitionOf(schema).fields;
   return schema.status === 200 && Array.isArray(fields) ? fields.filter(isRecord).map((field) => String(field.name)) : [];
 }
 
@@ -262,9 +263,15 @@ export async function createUserCollection(
   return { id, name, fieldIds };
 }
 
-/** Deletes a collection with `?force=true`; any status is accepted (cleanup). */
+/** Deletes a collection with `?confirmDestructive=true`; any status is accepted (cleanup). */
 export function deleteCollection(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
-  return call(request, client, 'DELETE', `/api/collections/${id}?force=true`);
+  return call(request, client, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+}
+
+/** The attributes of a `collection-definitions` answer (`{}` when there is no resource). */
+export function definitionOf(result: ApiResult): Record<string, unknown> {
+  const data = result.body.data;
+  return isRecord(data) && isRecord(data.attributes) ? data.attributes : {};
 }
 
 /** The collection's field rows, in field order (Kelta Next: GET /api/fields, spec Q13). */

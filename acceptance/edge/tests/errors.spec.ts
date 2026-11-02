@@ -27,6 +27,7 @@ import {
   withToken,
   type Reply,
 } from '../support/edge';
+import { forSlice } from '../support/slices';
 
 gateOnEdgeSlices();
 
@@ -135,5 +136,44 @@ test.describe('edge errors', () => {
     expect(core.status, show(core)).toBe(404);
     const coreError = Array.isArray(core.body.errors) ? (core.body.errors[0] as { meta?: { requestId?: unknown } }) : undefined;
     expect(coreError?.meta?.requestId, show(core)).toBe(core.headers['x-request-id']);
+  });
+});
+
+/**
+ * P2.40 — every edge refusal on an API path is a JSON:API document, whatever the client's `Accept`
+ * (spec: kn-dev/specs/p2/40-jsonapi-conformance.md, A24, rule 1; replaces spec p1/10's
+ * "application/json unless Accept names JSON:API", X9).
+ */
+test.describe('P2.40 edge refusals', forSlice('p2/40'), () => {
+  test('an edge refusal is a JSON:API document whatever Accept says', async () => {
+    const refusals: [string, (headers: Record<string, string>) => Promise<Reply>, number][] = [
+      ['no credential', (headers) => sendRaw(anonymous, 'GET', '/api/collections', { headers }), 401],
+      ['bad token', (headers) => sendRaw(withToken(admin, 'abc.def.ghi'), 'GET', '/api/collections', { headers }), 401],
+      ['unknown tenant', (headers) => sendRaw(at(unknownSlug()), 'GET', '/api/collections', { headers }), 404],
+      ['tenantless /api', (headers) => sendRaw(edgeRoot, 'GET', '/api/collections', { headers }), 404],
+      ['TRACE', (headers) => sendRaw(admin, 'TRACE', '/api/collections', { headers }), 405],
+    ];
+    // `Accept` as a non-JSON:API client sends it, a wildcard, and none at all (sendRaw sends no
+    // header given as '': Node's `http` adds no `Accept` of its own).
+    const accepts: [string, Record<string, string>][] = [
+      ['Accept: application/json', { Accept: 'application/json' }],
+      ['Accept: */*', { Accept: '*/*' }],
+      ['no Accept', { Accept: '' }],
+    ];
+    for (const [label, run, status] of refusals) {
+      for (const [acceptLabel, headers] of accepts) {
+        const reply = await run(headers);
+        const where = `${label}, ${acceptLabel}: ${show(reply)}`;
+        expect(reply.status, where).toBe(status);
+        expect(reply.headers['content-type'], where).toBe('application/vnd.api+json');
+        const errors = reply.body.errors;
+        expect(Array.isArray(errors) && errors.length > 0, where).toBe(true);
+        for (const error of errors as unknown[]) {
+          expect(typeof (error as { status?: unknown }).status, where).toBe('string');
+          expect((error as { status?: unknown }).status, where).toBe(String(status));
+        }
+        expect((reply.body.jsonapi as { version?: unknown } | undefined)?.version, where).toBe('1.1');
+      }
+    }
   });
 });

@@ -199,7 +199,7 @@ when p2/05 lands" until the stack has the slice, and is out of the Phase 1 gate 
 | `› a value in one tenant is invisible in another` | R4 | `TENANT_B_*` |
 | `› unknown tier code is 400` | R6 | `PLATFORM_TOKEN` |
 | `› precedence chain user to default` | R7, C2 | `PLATFORM_TOKEN`, `ALLOW_MUTATION`; the user and profile steps wait for those values (Q29) |
-| `› PUT answers with the effective value` | R9 | |
+| `› a write answers the stored value` | R9 | |
 | `› seeded defaults` | R10 | platform-exposure keys: `PLATFORM_TOKEN` |
 | `› map settings are client settings` | R12, C18 | slice p2/05 (`@p2-05`) |
 | `› P2.13 edge and identity settings › each new setting has its definition and default`, `› max-request-bytes is 2048–4096, default 4096` | spec p2/13 R1, R6–R8 | slice p2/13 (`@p2-13`); `PLATFORM_TOKEN` |
@@ -643,7 +643,7 @@ setting `identity.clients` (spec 09a "Clients"), so the script adds one as an op
    `TEMPLATE_CLIENT_ID` entry (default `OIDC_SPA_CLIENT_ID`) as `REFRESH_CLIENT_ID` (default
    `acc-refresh`) with `refreshTokens: true`, `refreshTokenCookie: false` and
    `postLogoutRedirectRule: redirect-origin`, replacing an entry with that id;
-3. writes the list as the platform value (`PUT /api/admin/settings/identity.clients/platform`;
+3. writes the list as the platform value (a `setting-values` resource: `PATCH /api/admin/setting-values/{id}` of the stored one, or `POST /api/admin/setting-values`;
    core checks it with `oidc-clients`), unless it already holds that entry;
 4. waits until kn-identity's authorize endpoint accepts the client for the `OIDC_ISSUER` tenant,
    and prints `OIDC_REFRESH_CLIENT_ID=…` and `OIDC_REFRESH_REDIRECT_URI=…` (the SPA's callback

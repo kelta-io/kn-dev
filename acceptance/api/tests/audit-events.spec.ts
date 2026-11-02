@@ -449,7 +449,7 @@ test.describe('P2.11 core events', forSlice('p2/11'), () => {
     const user = await newUser(request);
     const minimum = await profileId(request, admin, 'Minimum Access');
     const patched = await call(request, admin, 'PATCH', `/api/users/${user.id}`, {
-      data: { type: 'users', id: user.id, attributes: { profileId: minimum } },
+      data: { type: 'users', id: user.id, attributes: {}, relationships: { profileId: { data: { type: 'profiles', id: minimum } } } },
     });
     expect(patched.status, JSON.stringify(patched.body)).toBe(200);
     const event = await eventFor(request, 'user.profile-changed', user.id);

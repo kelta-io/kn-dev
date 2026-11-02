@@ -3,6 +3,9 @@
  * display-field lookup, bodies and content types, audit stamping, media types, the request id,
  * ETags on writes, the permission gate and fresh definitions (spec Request contract steps 2
  * and 7, R2, R3, R5, R6, R20, R21, R23, R33, R35, R36; C1–C4, C7, C8, C21, C31, C34; Q9, Q20).
+ * Spec p2/40 changed the bodies (only `{"data": …}`: A7), the media type (always
+ * `application/vnd.api+json`: G1, C1), `PUT` (gone: A12), the audit references (relationships:
+ * D6) and `_revert` (a `metadata-reverts` resource: A14, C11).
  *
  * Kelta Next suite, Kelta Next only. Status: not yet run (runs when 07 / 08 land). CRUD, the
  * list query, validation and include are record-crud.spec.ts, list-query.spec.ts,
@@ -28,12 +31,15 @@ import {
   expectError,
   gateOnRecordSlices,
   idsOf,
+  isRecord,
   memberA,
   MISSING_ID,
   ownUserId,
   patchRecord,
   postField,
   postRecord,
+  relatedIdOf,
+  relationshipData,
   resourceOf,
   runsWhen,
   seedRecordFixture,
@@ -149,7 +155,8 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
 
   test('a member cannot write setup collections', async ({ request }) => {
     // C34, Q9 (finding 9): `collections` and `fields` carry writePermission
-    // [CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA]; `_define` is a create on `collections`.
+    // [CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA]; a collection definition (spec p2/40, was `_define`)
+    // is a create on `collections`.
     test.skip(memberA === null, 'needs MEMBER_TOKEN');
     const member = memberA as Client;
     const accounts = fixture().accounts;
@@ -157,7 +164,8 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     const collection = { data: { type: 'collections', attributes: { name, displayName: 'Member' } } };
     errorAnswer(await call(request, member, 'POST', '/api/collections', { body: collection }), 403, 'FORBIDDEN',
       'Insufficient permissions for create on collections');
-    errorAnswer(await call(request, member, 'POST', '/api/collections/_define', { body: collection }), 403, 'FORBIDDEN',
+    const definition = { data: { type: 'collection-definitions', attributes: { name, displayName: 'Member', fields: [] } } };
+    errorAnswer(await call(request, member, 'POST', '/api/collection-definitions', { body: definition }), 403, 'FORBIDDEN',
       'Insufficient permissions for create on collections');
     errorAnswer(await postField(request, member, accounts.id, { name: 'memberField', type: 'STRING' }), 403, 'FORBIDDEN',
       'Insufficient permissions for create on fields');
@@ -214,8 +222,9 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   });
 
   test('GET on a write-only static path is 405', async ({ request }) => {
-    // C3 (review 2026-11-01, finding 24): today 404; the path is a POST-only static route.
-    errorAnswer(await call(request, tenantA, 'GET', '/api/collections/_define'), 405, 'METHOD_NOT_ALLOWED',
+    // C3 (review 2026-11-01, finding 24): today 404; the path is a POST-only static route
+    // (`POST /api/collection-definitions`, spec p2/40 → `collection-definitions`).
+    errorAnswer(await call(request, tenantA, 'GET', '/api/collection-definitions'), 405, 'METHOD_NOT_ALLOWED',
       'Method GET is not supported for this endpoint');
   });
 
@@ -277,17 +286,19 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     expectError(await call(request, tenantA, 'DELETE', `/api/${f.accounts.name}/gamma`), 404, 'NOT_FOUND');
   });
 
-  test('a flat body is the attributes', async ({ request }) => {
+  test('a flat body is 400', async ({ request }) => {
+    // spec p2/40 A7, C8: a request document is `{"data": <resource object>}`; the flat body of
+    // spec p1/08 R20 is refused, and nothing is written.
     const accounts = fixture().accounts.name;
     const slug = uniqueName('s');
     const created = await call(request, tenantA, 'POST', `/api/${accounts}`, { body: { name: 'Flat', slug, score: 2 } });
-    expect(created.status, show(created)).toBe(201);
-    const resource = resourceOf(created);
-    expect(resource.attributes).toMatchObject({ name: 'Flat', slug, score: 2 });
+    expect(created.status, show(created)).toBe(400);
+    expectEnvelope(created);
+    expect(idsOf(await call(request, tenantA, 'GET', `/api/${accounts}?filter[slug][eq]=${slug}`))).toEqual([]);
 
-    const patched = await call(request, tenantA, 'PATCH', `/api/${accounts}/${resource.id}`, { body: { score: 3 } });
-    expect(patched.status, show(patched)).toBe(200);
-    expect(resourceOf(patched).attributes).toMatchObject({ name: 'Flat', score: 3 });
+    const patched = await call(request, tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, { body: { score: 3 } });
+    expect(patched.status, show(patched)).toBe(400);
+    expectEnvelope(patched);
   });
 
   test('a body that is not an object is 400', async ({ request }) => {
@@ -299,19 +310,33 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
       errorAnswer(reply, 400, 'INVALID_PAYLOAD', detail);
     }
     const patched = await call(request, tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, {
-      raw: '[{"score": 1}]', contentType: 'application/json',
+      raw: '[{"score": 1}]', contentType: 'application/vnd.api+json',
     });
     errorAnswer(patched, 400, 'INVALID_PAYLOAD', detail);
   });
 
   test('a write without Content-Type is 415', async () => {
-    // R33 (finding 29): today the missing header defaults to JSON.
+    // R33 (finding 29): today the missing header defaults to JSON. Spec p2/40 rule 2.2: the error
+    // points at the header.
     const accounts = fixture().accounts.name;
     const body = JSON.stringify({ data: { type: accounts, attributes: { name: 'Untyped', slug: uniqueName('s') } } });
     const created = await callWithoutContentType(tenantA, 'POST', `/api/${accounts}`, body);
-    errorAnswer(created, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type is required');
-    const patched = await callWithoutContentType(tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, '{"score": 1}');
-    errorAnswer(patched, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type is required');
+    expect(expectError(created, 415, 'UNSUPPORTED_MEDIA_TYPE').source, show(created)).toEqual({ header: 'Content-Type' });
+    expectEnvelope(created);
+    const patch = JSON.stringify({ data: { type: accounts, id: seed.acme.id, attributes: { score: 1 } } });
+    const patched = await callWithoutContentType(tenantA, 'PATCH', `/api/${accounts}/${seed.acme.id}`, patch);
+    expect(expectError(patched, 415, 'UNSUPPORTED_MEDIA_TYPE').source, show(patched)).toEqual({ header: 'Content-Type' });
+  });
+
+  test('application/json is not a request media type', async ({ request }) => {
+    // spec p2/40 D2, C2: a write in any type but application/vnd.api+json is 415, before the body
+    // is read.
+    const accounts = fixture().accounts.name;
+    const body = { data: { type: accounts, attributes: { name: 'Json', slug: uniqueName('s') } } };
+    for (const contentType of ['application/json', 'application/vnd.api+json; charset=utf-8']) {
+      const reply = await call(request, tenantA, 'POST', `/api/${accounts}`, { body, contentType });
+      expect(expectError(reply, 415, 'UNSUPPORTED_MEDIA_TYPE').source, `${contentType}: ${show(reply)}`).toEqual({ header: 'Content-Type' });
+    }
   });
 
   test('audit fields come from the credential', async ({ request }) => {
@@ -321,52 +346,59 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     const spoof = { 'X-User-Id': MISSING_ID };
 
     // R23: a caller-sent X-User-Id is never stamped. Q20: body audit values are ignored.
+    // `createdBy` and `updatedBy` are relationships to `users` (spec p2/40 D6).
     const created = await call(request, tenantA, 'POST', `/api/${accounts}`, {
       headers: spoof,
       body: {
         data: {
           type: accounts,
-          attributes: { name: 'Audited', slug: uniqueName('s'), createdBy: MISSING_ID, createdAt: '2000-01-01T00:00:00Z' },
+          attributes: { name: 'Audited', slug: uniqueName('s'), createdAt: '2000-01-01T00:00:00Z' },
         },
       },
     });
     expect(created.status, show(created)).toBe(201);
-    const first = resourceOf(created).attributes;
-    expect(first.createdBy).toBe(me);
-    expect(first.updatedBy).toBe(me);
+    const firstResource = resourceOf(created);
+    const first = firstResource.attributes;
+    expect(relationshipData(firstResource, 'createdBy')).toEqual({ type: 'users', id: me });
+    expect(relationshipData(firstResource, 'updatedBy')).toEqual({ type: 'users', id: me });
+    expect(first).not.toHaveProperty('createdBy');
     expect(first.createdAt).toBe(first.updatedAt);
     expect(String(first.createdAt).startsWith('2000-')).toBe(false);
 
-    const id = resourceOf(created).id;
+    const id = firstResource.id;
     const patched = await patchRecord(request, tenantA, accounts, id,
-      { score: 1, updatedBy: MISSING_ID, createdAt: '2000-01-01T00:00:00Z' }, { headers: spoof });
+      { score: 1, createdAt: '2000-01-01T00:00:00Z' }, { headers: spoof });
     expect(patched.status, show(patched)).toBe(200);
-    const second = resourceOf(patched).attributes;
-    expect(second.updatedBy).toBe(me);
-    expect(second.createdBy).toBe(me);
+    const secondResource = resourceOf(patched);
+    const second = secondResource.attributes;
+    expect(relatedIdOf(secondResource, 'updatedBy')).toBe(me);
+    expect(relatedIdOf(secondResource, 'createdBy')).toBe(me);
     expect(second.createdAt).toBe(first.createdAt);
     expect(Date.parse(String(second.updatedAt))).toBeGreaterThan(Date.parse(String(first.updatedAt)) - 1);
     expect(second.updatedAt).not.toBe(first.updatedAt);
   });
 
-  test("the answer's media type follows Accept", async ({ request }) => {
+  test('the answer is application/vnd.api+json whatever Accept says', async ({ request }) => {
+    // spec p2/40 G1, rule 1, C1 (p1/08 R35's application/json mode is gone): every answer with a
+    // body is application/vnd.api+json, with no parameter; an Accept without a JSON:API instance
+    // proceeds; one whose every JSON:API instance has a foreign parameter is 406.
     const accounts = fixture().accounts.name;
     const path = `/api/${accounts}/${seed.acme.id}`;
-    const typeOf = (reply: ApiResult) => (reply.headers['content-type'] ?? '').split(';')[0].trim();
+    const typeOf = (reply: ApiResult) => reply.headers['content-type'] ?? '';
 
-    expect(typeOf(await call(request, tenantA, 'GET', path, { accept: 'application/vnd.api+json' }))).toBe('application/vnd.api+json');
-    expect(typeOf(await call(request, tenantA, 'GET', path, { accept: 'application/json' }))).toBe('application/json');
-    expect(typeOf(await call(request, tenantA, 'GET', path, { accept: '*/*' }))).toBe('application/json');
-    // C31: never 406.
-    const odd = await call(request, tenantA, 'GET', path, { accept: 'text/html' });
-    expect(odd.status, show(odd)).toBe(200);
-    expect(typeOf(odd)).toBe('application/json');
+    for (const accept of ['application/vnd.api+json', 'application/json', '*/*', 'text/html']) {
+      const reply = await call(request, tenantA, 'GET', path, { accept });
+      expect(reply.status, `${accept}: ${show(reply)}`).toBe(200);
+      expect(typeOf(reply), accept).toBe('application/vnd.api+json');
+    }
+    const refused = await call(request, tenantA, 'GET', path, { accept: 'application/vnd.api+json; charset=utf-8' });
+    expect(expectError(refused, 406, 'NOT_ACCEPTABLE').source, show(refused)).toEqual({ header: 'Accept' });
     // Writes and errors follow the same rule.
     const created = await postRecord(request, tenantA, accounts, { name: 'Typed', slug: uniqueName('s') });
     expect(typeOf(created)).toBe('application/vnd.api+json');
     const missing = await call(request, tenantA, 'GET', `/api/${accounts}/${MISSING_ID}`, { accept: 'application/json' });
     expect(missing.status).toBe(404);
-    expect(typeOf(missing)).toBe('application/json');
+    expect(typeOf(missing)).toBe('application/vnd.api+json');
   });
 
   test("an unknown collection is kn-core's 404", async ({ request }) => {
@@ -436,14 +468,18 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     expect(patched.headers.etag).not.toBe(created.headers.etag);
     expect(patched.headers.etag).toBe(await etagOfGet(id));
 
+    // spec p2/40 A12, C9: PUT is not a JSON:API method; it is 405 with Allow and changes nothing.
     const put = await patchRecord(request, tenantA, accounts, id, { score: 2 }, { method: 'PUT', headers: { 'If-Match': patched.headers.etag } });
-    expect(put.status, show(put)).toBe(200);
-    expect(put.headers.etag).toBe(await etagOfGet(id));
+    expectError(put, 405, 'METHOD_NOT_ALLOWED');
+    expect(put.headers.allow ?? '', show(put)).toContain('PATCH');
+    expect(patched.headers.etag).toBe(await etagOfGet(id));
   });
 
-  test('_revert answers the new ETag', async ({ request }) => {
+  test('_revert answers a metadata-reverts resource with the record', async ({ request }) => {
     // C7 (review 2026-11-01, finding 30) and C8 (finding 28): a system record's GET carries its
-    // ETag, and `_revert`, a write, answers the ETag that GET gives next.
+    // ETag, and `_revert`, a write, answers the ETag that GET gives next. Spec p2/40 A14, C11: the
+    // answer is 201 with the `metadata-reverts` resource, the record included with `meta.etag`
+    // (the value the ETag header carried), and no Location (no read URL).
     const collection = await made1(request, tenantA, uniqueName('acc_p108r_rev'));
     const path = `/api/collections/${collection.id}`;
     const renamed = await call(request, tenantA, 'PATCH', path, {
@@ -457,11 +493,21 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     const reverted = await call(request, tenantA, 'POST', `${path}/_revert`, {
       body: { data: { type: 'metadata-reverts', attributes: { version: 1 } } },
     });
-    expect(reverted.status, show(reverted)).toBe(200);
-    expect(reverted.headers.etag).toMatch(ETAG);
-    expect(reverted.headers.etag).not.toBe(before.headers.etag);
+    expect(reverted.status, show(reverted)).toBe(201);
+    expect(reverted.headers.location, show(reverted)).toBeUndefined();
+    const revert = resourceOf(reverted);
+    expect(revert.type).toBe('metadata-reverts');
+    expect(revert.attributes.version).toBe(1);
+    expect(typeof revert.attributes.newVersion, show(reverted)).toBe('number');
+    expect(relationshipData(revert, 'record')).toEqual({ type: 'collections', id: collection.id });
+    const included = Array.isArray(reverted.body.included) ? (reverted.body.included as unknown[]) : [];
+    const record = included.find((item) => isRecord(item) && item.type === 'collections' && item.id === collection.id);
+    expect(record, show(reverted)).toBeDefined();
+    const etag = isRecord(record) && isRecord(record.meta) ? record.meta.etag : undefined;
+    expect(etag, show(reverted)).toMatch(ETAG);
+    expect(etag).not.toBe(before.headers.etag);
     const after = await call(request, tenantA, 'GET', path);
-    expect(reverted.headers.etag).toBe(after.headers.etag);
+    expect(etag).toBe(after.headers.etag);
     expect(resourceOf(after).attributes.displayName).toBe(`Acc ${collection.name}`);
   });
 

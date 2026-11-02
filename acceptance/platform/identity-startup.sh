@@ -256,11 +256,27 @@ if [[ "${setting_status:-}" == 404 ]]; then
   skip "$case_name" "needs kn-core to install kn-identity's setting definitions (kn-dev spec p1/09a §9, item 2): GET /api/admin/settings/identity.direct-login.enabled answers 404"
 elif [[ -n "${setting_status:-}" ]]; then
   before="$(jq -c '.data.attributes.value' "$WORK/setting.json")"
+  # put_setting <JSON>: the platform value, a `setting-values` resource (spec p2/40 → Settings):
+  # PATCH the stored one, or POST one. Prints the write's status.
+  values_url="${PLATFORM_BASE_URL%/}/api/admin/setting-values"
   put_setting() {
-    curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X PUT "${auth[@]}" \
-      -H 'Content-Type: application/vnd.api+json' \
-      --data "$(jq -cn --argjson v "$1" '{data: {type: "setting-values", attributes: {value: $v}}}')" \
-      "$setting_url/platform"
+    local id
+    id="$(curl -sS --max-time 30 "${auth[@]}" \
+      "$values_url?filter%5Bkey%5D=identity.direct-login.enabled&filter%5Bscope%5D=platform" \
+      | jq -r '[.data[]? | select(.attributes.key == "identity.direct-login.enabled" and .attributes.scope == "platform")][0].id // empty' \
+        2>/dev/null)"
+    if [[ -n "$id" ]]; then
+      curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X PATCH "${auth[@]}" \
+        -H 'Content-Type: application/vnd.api+json' \
+        --data "$(jq -cn --arg id "$id" --argjson v "$1" '{data: {type: "setting-values", id: $id, attributes: {value: $v}}}')" \
+        "$values_url/$id"
+    else
+      curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X POST "${auth[@]}" \
+        -H 'Content-Type: application/vnd.api+json' \
+        --data "$(jq -cn --argjson v "$1" \
+          '{data: {type: "setting-values", attributes: {key: "identity.direct-login.enabled", scope: "platform", value: $v}}}')" \
+        "$values_url"
+    fi
   }
   restore_setting() { put_setting "$before" >/dev/null; }
   CLEANUPS+=(restore_setting)
@@ -278,9 +294,9 @@ elif [[ -n "${setting_status:-}" ]]; then
     echo "$got"; return 1
   }
   verdict=""
-  [[ "$(put_setting false)" == 200 ]] || verdict+="setting false not written; "
+  [[ "$(put_setting false)" =~ ^20[01]$ ]] || verdict+="setting false not written; "
   settles_to 404 >/dev/null || verdict+="setting off: not 404; "
-  [[ "$(put_setting true)" == 200 ]] || verdict+="setting true not written; "
+  [[ "$(put_setting true)" =~ ^20[01]$ ]] || verdict+="setting true not written; "
   if [[ "$STACK_DIRECT_LOGIN_ALLOWED" == true ]]; then
     settles_to 200 >/dev/null || verdict+="both on: not 200; "
   else

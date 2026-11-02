@@ -84,7 +84,7 @@ test.describe('field grants', forSlice('p2/04'), () => {
     const profile = await createProfile(request);
     const goneGrant = await grantField(request, profile, collection.fieldIds.gone, 'HIDDEN');
     const keptGrant = await grantField(request, profile, collection.fieldIds.kept, 'READ_ONLY');
-    const deleted = await call(request, admin, 'DELETE', `/api/fields/${collection.fieldIds.gone}?force=true`);
+    const deleted = await call(request, admin, 'DELETE', `/api/fields/${collection.fieldIds.gone}?confirmDestructive=true`);
     expect(deleted.status, show(deleted)).toBe(204);
     expect((await call(request, admin, 'GET', `/api/${GRANTS}/${goneGrant}`)).status).toBe(404);
     expect((await call(request, admin, 'GET', `/api/${GRANTS}/${keptGrant}`)).status).toBe(200);

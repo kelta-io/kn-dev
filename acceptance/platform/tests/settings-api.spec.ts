@@ -44,12 +44,13 @@ import {
   ownTenantId,
   platform,
   putValue,
+  removeValue,
   resourcesOf,
   restoreValue,
   saveValue,
-  scopePath,
   until,
   valueBody,
+  writeValue,
   type ApiError,
   type EffectiveSetting,
   type Scope,
@@ -89,9 +90,9 @@ test.describe('settings API', () => {
 
   test.afterEach(async ({ request }) => {
     // Leave no tenant, profile or user value behind, whatever the case did.
-    for (const key of TENANT_KEYS) await call(request, admin, 'DELETE', scopePath(key, 'tenant'));
+    for (const key of TENANT_KEYS) await removeValue(request, admin, key, 'tenant');
     if (PROFILE_USER_IDS !== null) {
-      await call(request, admin, 'DELETE', scopePath(PAGE, 'profile', PROFILE_USER_IDS.profileId));
+      await removeValue(request, admin, PAGE, 'profile', PROFILE_USER_IDS.profileId);
       await call(request, member, 'DELETE', `/api/me/settings/${PAGE}`);
     }
   });
@@ -108,27 +109,30 @@ test.describe('settings API', () => {
     expect(text.value, 'a string stays a string').toBe('de_DE');
   });
 
-  test('PUT answers with the effective value', async ({ request }) => {
-    // spec R9: the write response is what a GET of that setting returns
+  test('a write answers the stored value', async ({ request }) => {
+    // spec R9, as spec p2/40 → Settings changed it: a write answers the `setting-values` resource
+    // it stored; the effective setting is the read's
     const answered = await putValue(request, admin, PAGE, 'tenant', 37);
-    expect(answered).toMatchObject({ key: PAGE, value: 37, source: { scope: 'tenant' } });
+    expect(answered).toMatchObject({ key: PAGE, scope: 'tenant', value: 37 });
     const read = await until(() => adminRead(request, admin, PAGE), (seen) => seen.value === 37);
-    expect(answered).toEqual(read);
+    expect(read.source.scope).toBe('tenant');
   });
 
   test('member cannot write a tenant value', async ({ request }) => {
     // spec R2, C5
     await putValue(request, admin, PAGE, 'tenant', 43);
     await until(() => adminRead(request, admin, PAGE), (read) => read.value === 43);
-    expectError(await call(request, member, 'PUT', scopePath(PAGE, 'tenant'), valueBody(99)), 403, 'FORBIDDEN');
-    expectError(await call(request, member, 'DELETE', scopePath(PAGE, 'tenant')), 403, 'FORBIDDEN');
+    expectError(await writeValue(request, member, PAGE, 'tenant', valueBody(99)), 403, 'FORBIDDEN');
+    const removed = await removeValue(request, member, PAGE, 'tenant', undefined, admin);
+    expect(removed, 'the admin lists the stored value').not.toBeNull();
+    if (removed !== null) expectError(removed, 403, 'FORBIDDEN');
     expect((await adminRead(request, admin, PAGE)).value, 'nothing was stored or removed').toBe(43);
   });
 
   test('permission is checked before the body', async ({ request }) => {
     // spec R2; write checks step 4 (permission) before step 6 (size and schema)
     for (const body of ['{"data":', { data: { type: 'setting-values' } }, valueBody('not a number'), valueBody(10 ** 9)]) {
-      const write = await call(request, member, 'PUT', scopePath(PAGE, 'tenant'), body);
+      const write = await writeValue(request, member, PAGE, 'tenant', body);
       expect(write.status, `${JSON.stringify(body)}: ${JSON.stringify(write.body)}`).toBe(403);
     }
   });
@@ -179,10 +183,10 @@ test.describe('settings API', () => {
     // so the case needs no ALLOW_MUTATION.
     const operator = needPlatform();
     for (const tier of ['GOLD', 'FREEE']) {
-      const result = await call(request, operator, 'PUT', scopePath(PAGE, 'tier', tier), valueBody(30));
-      // The field-error shape of spec 03 R10: the code is the constraint.
+      const result = await writeValue(request, operator, PAGE, 'tier', valueBody(30), tier);
+      // The field-error shape of spec 03 R10: the code is the constraint, at the body's member.
       const error = expectError(result, 400, 'enum');
-      expect(error.source?.parameter).toBe('tier');
+      expect(error.source?.pointer).toBe('/data/attributes/tier');
     }
   });
 
@@ -339,17 +343,19 @@ test.describe('settings API', () => {
   test('tenant admin cannot write a protected value', async ({ request }) => {
     // spec C5: `protected` also needs the platform-admin grant
     const before = chainEntry(await adminRead(request, admin, PROTECTED), 'tenant');
-    expectError(await call(request, admin, 'PUT', scopePath(PROTECTED, 'tenant'), valueBody(15000)), 403, 'FORBIDDEN');
-    expectError(await call(request, admin, 'DELETE', scopePath(PROTECTED, 'tenant')), 403, 'FORBIDDEN');
+    // A DELETE needs a stored value's id (spec p2/40 → Settings): with none stored, the write is
+    // the refusal under test.
+    expectError(await writeValue(request, admin, PROTECTED, 'tenant', valueBody(15000)), 403, 'FORBIDDEN');
     expect(chainEntry(await adminRead(request, admin, PROTECTED), 'tenant'), 'nothing was stored').toEqual(before);
   });
 
   test('tenant admin cannot write the platform value', async ({ request }) => {
     // spec C5: platform and tier values need the platform-admin grant
-    expectError(await call(request, admin, 'PUT', scopePath(PAGE, 'platform'), valueBody(25)), 403, 'FORBIDDEN');
-    expectError(await call(request, admin, 'DELETE', scopePath(PAGE, 'platform')), 403, 'FORBIDDEN');
+    // A tenant admin lists no platform or tier value, so there is no id to DELETE (spec p2/40 →
+    // Settings); the writes are the refusals under test.
+    expectError(await writeValue(request, admin, PAGE, 'platform', valueBody(25)), 403, 'FORBIDDEN');
     expectError(
-      await call(request, admin, 'PUT', scopePath(PAGE, 'tier', 'PROFESSIONAL'), valueBody(25)),
+      await writeValue(request, admin, PAGE, 'tier', valueBody(25), 'PROFESSIONAL'),
       403,
       'FORBIDDEN',
     );
@@ -358,28 +364,26 @@ test.describe('settings API', () => {
   test('scope not allowed is 400 SCOPE_NOT_ALLOWED', async ({ request }) => {
     // spec C4; write check 3 (scope) runs before check 4 (permission)
     const tenant = expectError(
-      await call(request, admin, 'PUT', scopePath(HTTP_MAX, 'tenant'), valueBody(100)),
+      await writeValue(request, admin, HTTP_MAX, 'tenant', valueBody(100)),
       400,
       'SCOPE_NOT_ALLOWED',
     );
-    expect(tenant.source?.parameter).toBe('scope');
+    expect(tenant.source?.pointer).toBe('/data/attributes/scope');
     const tier = expectError(
-      await call(request, admin, 'PUT', scopePath(LOCALE, 'tier', 'PROFESSIONAL'), valueBody('de_DE')),
+      await writeValue(request, admin, LOCALE, 'tier', valueBody('de_DE'), 'PROFESSIONAL'),
       400,
       'SCOPE_NOT_ALLOWED',
     );
-    expect(tier.source?.parameter).toBe('scope');
+    expect(tier.source?.pointer).toBe('/data/attributes/scope');
   });
 
   test('unknown key is 404', async ({ request }) => {
     // spec C3
-    for (const result of [
-      await call(request, admin, 'GET', '/api/admin/settings/no.such-key'),
-      await call(request, admin, 'PUT', scopePath('no.such-key', 'tenant'), valueBody(1)),
-      await call(request, admin, 'DELETE', scopePath('no.such-key', 'tenant')),
-    ]) {
-      expect(expectError(result, 404, 'NOT_FOUND').source?.parameter).toBe('key');
-    }
+    const read = await call(request, admin, 'GET', '/api/admin/settings/no.such-key');
+    expect(expectError(read, 404, 'NOT_FOUND').source?.parameter).toBe('key');
+    // The write names the key in its body (spec p2/40 → Settings).
+    const write = await writeValue(request, admin, 'no.such-key', 'tenant', valueBody(1));
+    expect(expectError(write, 404, 'NOT_FOUND').source?.pointer).toBe('/data/attributes/key');
   });
 
   test('schema violation is 400 with pointer and constraint', async ({ request }) => {
@@ -395,7 +399,7 @@ test.describe('settings API', () => {
     ];
     for (const item of cases) {
       const label = `${item.key} = ${JSON.stringify(item.value)}`;
-      const result = await call(request, admin, 'PUT', scopePath(item.key, 'tenant'), valueBody(item.value));
+      const result = await writeValue(request, admin, item.key, 'tenant', valueBody(item.value));
       expect(result.status, `${label}: ${JSON.stringify(result.body)}`).toBe(400);
       const errors = errorsOf(result);
       expect(errors.map((error) => error.code).sort(), label).toEqual([...item.constraints].sort());
@@ -407,13 +411,13 @@ test.describe('settings API', () => {
       }
     }
     for (const body of ['{"data":', { data: { type: 'setting-values' } }, { data: { type: 'setting-values', attributes: {} } }]) {
-      expectError(await call(request, admin, 'PUT', scopePath(PAGE, 'tenant'), body), 400, 'INVALID_PAYLOAD');
+      expectError(await writeValue(request, admin, PAGE, 'tenant', body), 400, 'INVALID_PAYLOAD');
     }
   });
 
   test('null is refused when the schema forbids it', async ({ request }) => {
     // spec C13
-    const result = await call(request, admin, 'PUT', scopePath(PAGE, 'tenant'), valueBody(null));
+    const result = await writeValue(request, admin, PAGE, 'tenant', valueBody(null));
     expectError(result, 400, 'nullable');
     expect(chainEntry(await adminRead(request, admin, PAGE), 'tenant')?.set, 'nothing was stored').toBe(false);
   });
@@ -439,7 +443,7 @@ test.describe('settings API', () => {
       if (typeof read.value === 'number') limit = read.value;
     }
     const value = 'x'.repeat(limit + 1024);
-    const result = await call(request, admin, 'PUT', scopePath(PAGE, 'tenant'), valueBody(value));
+    const result = await writeValue(request, admin, PAGE, 'tenant', valueBody(value));
     const error = expectError(result, 400, 'maxBytes');
     expect(error.source?.pointer).toBe('/data/attributes/value');
     expect(errorsOf(result)).toHaveLength(1);
@@ -450,17 +454,17 @@ test.describe('settings API', () => {
     // other. The profile and user rows join when those values land (spec Q29).
     const profileId = PROFILE_USER_VALUES ? needProfileUser().profileId : null;
     const writes = [
-      call(request, admin, 'PUT', scopePath(PAGE, 'tenant'), valueBody(41)),
-      call(request, admin, 'PUT', scopePath(LOCALE, 'tenant'), valueBody('fr_FR')),
-      call(request, admin, 'PUT', scopePath(TIMEZONE, 'tenant'), valueBody('Europe/Paris')),
+      writeValue(request, admin, PAGE, 'tenant', valueBody(41)),
+      writeValue(request, admin, LOCALE, 'tenant', valueBody('fr_FR')),
+      writeValue(request, admin, TIMEZONE, 'tenant', valueBody('Europe/Paris')),
     ];
     if (profileId !== null) {
       writes.push(
-        call(request, admin, 'PUT', scopePath(PAGE, 'profile', profileId), valueBody(46)),
+        writeValue(request, admin, PAGE, 'profile', valueBody(46), profileId),
         call(request, member, 'PUT', `/api/me/settings/${PAGE}`, valueBody(51)),
       );
     }
-    for (const write of await Promise.all(writes)) expect(write.status, JSON.stringify(write.body)).toBe(200);
+    for (const write of await Promise.all(writes)) expect([200, 201], JSON.stringify(write.body)).toContain(write.status);
 
     const expected: Array<[string, unknown]> = [
       [PAGE, 41],
@@ -664,8 +668,8 @@ test.describe('P2.13 edge and identity settings', forSlice('p2/13'), () => {
     for (const item of cases) {
       const label = `${item.key} = ${JSON.stringify(item.value).slice(0, 40)}`;
       const saved = await saveValue(request, operator, item.key, 'platform');
-      const result = await call(request, operator, 'PUT', scopePath(item.key, 'platform'), valueBody(item.value));
-      if (result.status === 200) {
+      const result = await writeValue(request, operator, item.key, 'platform', valueBody(item.value));
+      if (result.status === 200 || result.status === 201) {
         await restoreValue(request, operator, saved);
       }
       expect(result.status, `${label}: ${JSON.stringify(result.body)}`).toBe(400);

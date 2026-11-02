@@ -110,10 +110,12 @@ test.describe('Setup Home', () => {
 
   test('every hub entry is a route row the user may open', async ({ page }) => {
     const routes = await api(page.request, 'GET', '/api/ui-routes?page[size]=200');
-    // (review 2026-11-01, finding 13) `systemPermissions` is a top-level member of the answer
-    // (spec 06 R23), name → boolean.
+    // (review 2026-11-01, finding 13) `systemPermissions`, name → boolean (spec 06 R23), is an
+    // attribute of the `principal-permissions` resource (spec p2/40 → `/api/me`).
     const permissions = await api(page.request, 'GET', '/api/me/permissions');
-    const held = isRecord(permissions.body.systemPermissions) ? permissions.body.systemPermissions : {};
+    const resource = isRecord(permissions.body.data) ? permissions.body.data : {};
+    const attributes = isRecord(resource.attributes) ? resource.attributes : {};
+    const held = isRecord(attributes.systemPermissions) ? attributes.systemPermissions : {};
     expect(Object.keys(held).length, 'systemPermissions in /api/me/permissions').toBeGreaterThan(0);
     // (review 2026-11-01, finding 17) `permissions` is a list; any one of them opens the route.
     const mayOpen = (needed: unknown): boolean =>

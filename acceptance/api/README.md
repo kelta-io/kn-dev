@@ -80,7 +80,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/collection-wizard.spec.ts` | `core.metadata.collection-wizard` |
 | `tests/collection-schema.spec.ts` | `core.metadata.collections` |
 | `tests/records.spec.ts` | `core.query.record-crud`, `core.query.optimistic-locking`, `core.query.error-envelope`, `core.storage.rls` |
-| `tests/records.spec.ts` › P1.08 record routes (Kelta Next) › _revert answers the new ETag | `core.metadata.history` |
+| `tests/records.spec.ts` › P1.08 record routes (Kelta Next) › _revert answers a metadata-reverts resource with the record | `core.metadata.history` |
 | `tests/list-query.spec.ts` | `core.query.list-query`, `core.query.error-envelope` |
 | `tests/record-crud.spec.ts` | `core.query.record-crud`, `core.query.optimistic-locking`, `core.query.error-envelope` |
 | `tests/record-crud.spec.ts` › P1.08 record CRUD › each basic type round-trips through a record | `core.query.record-crud`, `core.storage.physical-ddl` |
@@ -153,6 +153,7 @@ without it the case skips with that reason.
 | `› Phase 1 object and field permissions are empty` | C17 | Phase 1 only (`KN_PHASE` 1) |
 | `› a caller without API_ACCESS gets 403` | R26 | `NO_API_ACCESS_TOKEN` |
 | `› what /api/me says matches what the API enforces` | R27 | `MEMBER_TOKEN`; its settings part also waits for 04 |
+| `› P2.40 /api/me resources › /api/me is the caller and includes its permissions`, `› /api/me/permissions is the principal-permissions resource`, `› /api/me/identity is gone` | spec p2/40 C12 | `forSlice('p2/40')` |
 | `system-collections.spec.ts › profile-system-permissions is read-only` | X1, C10, C17 | Phase 1 only (`KN_PHASE` 1): kn-dev spec p2/04 makes grants editable, and `../authz/` covers who may write them |
 | `› profiles is read-only in Phase 1` | C25, X2 | Phase 1 only (`KN_PHASE` 1) |
 | `caller-identity.spec.ts › client identity headers are ignored` | C22 | `MEMBER_TOKEN` for the member half |
@@ -254,9 +255,12 @@ Run each once per topology: split and all-in-one (`kn`).
 
 Spec: [`kn-dev/specs/p1/07-collections-fields.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/07-collections-fields.md)
 (reviewed 2026-11-01). The rules of user collections and their fields through the generic CRUD
-of `collections` and `fields`, the wizard API (`POST /api/collections/_define`) and the schema
-endpoint (`GET /api/collections/{name}/schema`). Kelta Next only: these admin and metadata APIs
-may change (agent guide rule 2). R14 through a record (each basic type round-trips) is
+of `collections` and `fields`, the wizard API and the schema endpoint, which spec p2/40 made the
+`collection-definitions` resource (`POST /api/collection-definitions`,
+`GET /api/collection-definitions/{name}`; were `POST /api/collections/_define` and
+`GET /api/collections/{name}/schema`). A field's type is the attribute `fieldType`, and its
+`collectionId` and `referenceCollectionId` are relationships (spec p2/40 D6). Kelta Next only: these
+admin and metadata APIs may change (agent guide rule 2). R14 through a record (each basic type round-trips) is
 `record-crud.spec.ts › each basic type round-trips through a record`, ported from kn-acceptance's
 former `@contract` `api/tests/user-collection-storage.spec.ts`; that file's R16 and R17 cases
 (a LOOKUP target's delete, a MASTER_DETAIL parent's delete) were not ported. The database side, the user tables and the migrate step that reconciles
@@ -295,6 +299,7 @@ kelta-io/kn-core#10).
 | `› a referenced collection cannot be deleted` | C13 (once p2/08 is built: its G2, `IN_USE` with `meta.dependants`) |
 | `› an inactive collection is not served and keeps its records` | R22 |
 | `fields.spec.ts › name is required, reserved and patterned` | R8, R9, R10 |
+| `› links and relationships are reserved names` | spec p2/40 C17, D7 (`forSlice('p2/40')`) |
 | `› basic types and aliases are stored canonical` | R11, R12, R13 |
 | `› a Phase 2 type is refused` | R11 |
 | `› a column clash is refused` | C7 |
@@ -329,8 +334,8 @@ kn-core tests: a black-box client cannot hold a table lock or make a DDL stateme
 60000) and `WRITE_ROUNDS` (the add-a-field-then-write rounds of `› a new field is writable at
 once`, default 20).
 
-- Every collection is a new user collection named `acc_p107_…`, deleted with `?force=true` after
-  its case. A case that fails before its cleanup can leave one behind; delete the `acc_p107_*`
+- Every collection is a new user collection named `acc_p107_…`, deleted with `?confirmDestructive=true`
+  after its case. A case that fails before its cleanup can leave one behind; delete the `acc_p107_*`
   collections when that happens.
 - Fields are made with `POST /api/fields` and `collectionId` and listed with
   `GET /api/fields?filter[collectionId][eq]=<id>&sort=fieldOrder` (spec Q13); a reference target
@@ -402,14 +407,14 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 | `› an unserved path is 404 and a wrong method 405`, `› GET on a write-only static path is 405` | R3, C3 |
 | `› another tenant's record is 404`, `› a list holds only the tenant's own records` | R5, R36 |
 | `› get by display field` | R6 |
-| `› a flat body is the attributes`, `› a body that is not an object is 400` | R20 |
-| `› a write without Content-Type is 415` | R33 |
+| `› a flat body is 400`, `› a body that is not an object is 400` | R20; spec p2/40 A7 |
+| `› a write without Content-Type is 415`, `› application/json is not a request media type` | R33; spec p2/40 D2, C2 |
 | `› audit fields come from the credential` | R21, R23, Q20 |
-| `› the answer's media type follows Accept` | R35, C31 |
+| `› the answer is application/vnd.api+json whatever Accept says` | spec p2/40 G1, C1 (R35, C31 gone) |
 | `› an unknown collection is kn-core's 404` | C1 |
 | `› a sub-resource path is 404` | C2 (permanent: spec p2/03 C13) |
 | `› the request id is in the header and the error` | C4 |
-| `› write answers carry the new ETag`, `› _revert answers the new ETag` | C7, C8 |
+| `› write answers carry the new ETag` (and `PUT` is 405: spec p2/40 A12), `› _revert answers a metadata-reverts resource with the record` | C7, C8; spec p2/40 A14, C11 |
 | `› a new collection and field are served at once` | C21 |
 | `list-query.spec.ts › ties keep a stable order across pages` | C9 |
 | `› text operators match % and _ literally` | C10 |
@@ -417,11 +422,11 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 | `› isnull takes true, false, 1 and 0 only` | C13 |
 | `› an operator that does not fit the type is 400` | R14a |
 | `› include is 400 in Phase 1` | C33 (skips once p2/03 is built: `include.spec.ts` runs then) |
-| `› parameter errors name the parameter` | C14 |
+| `› parameter errors name the parameter` | C14; spec p2/40 C15 (`source.parameter` only, the field in `meta.field`) |
 | `› get by id applies sparse fieldsets like the list`, `› a bracket for another type is ignored` | C16 |
 | `› links keep repeated parameters` | C17 |
 | `› text sorts and compares in the pinned collation` | R12, X10 |
-| `router-golden.spec.ts › create_valid` … `› routing_post_on_record_path` (40 goldens) | Q16, C24, C25 |
+| `router-golden.spec.ts › create_valid` … `› routing_post_on_record_path` (40 goldens) | Q16, C24, C25 (Phase 1 only: skip once p2/40 is built) |
 
 `list-query.spec.ts › text sorts and compares in the pinned collation` was drafted as a
 (former) `@contract` case and moved here when it landed: today's Kelta sorts and compares text in its
@@ -443,7 +448,11 @@ and R7 every field served; C24 no echo of an unknown relationship; C7 `ETag` on 
 (spec 03, X1) and `delete_referenced` (kn-core's
 `restricting_reference_answers_referenced_record` covers R27). The goldens are this suite's copy
 in `router-goldens/`; on today's Kelta they were kn-acceptance's reference tests
-`api/tests/router-golden/`, retired with Java compatibility.
+`api/tests/router-golden/`, retired with Java compatibility. The goldens are Phase 1's shapes
+(`application/json`, flat bodies, `PUT`, `metadata`, references as attributes), which slice p2/40
+drops on purpose (its §3), so every case skips once p2/40 is built (`sliceBuilt('p2/40')`); the
+record jobs they pinned stay covered by `record-crud.spec.ts`, `list-query.spec.ts`,
+`records.spec.ts` and `jsonapi-conformance.spec.ts`.
 
 Rules covered elsewhere (spec §6): R24's several errors, R25 and R36's system-collection case are
 spec 03's suites; R28 is `../platform/tests/record-events.spec.ts`; R37 is spec 03's
@@ -462,8 +471,8 @@ above, plus:
 
 - `› a sub-resource path is 404` runs at every phase (spec p2/03 C13 cut the sub-resource routes); `› include is 400 in
   Phase 1` skips once slice p2/03 is built (`sliceBuilt('p2/03')`), exactly when `include.spec.ts`
-  runs. `› audit fields come from the credential` also needs 06 (`/api/me/identity`).
-- Every collection is a new user collection named `acc_p108…`, deleted with `?force=true` after
+  runs. `› audit fields come from the credential` also needs 06 (`/api/me`).
+- Every collection is a new user collection named `acc_p108…`, deleted with `?confirmDestructive=true` after
   its file or case. A run that dies before its cleanup can leave some behind; delete the
   `acc_p108*` collections when that happens.
 - `createRecordFixture` makes `regions`, `accounts` and `contacts` with Phase 1 field types only
@@ -620,10 +629,12 @@ operation kn-protocol's OpenAPI lists against JSON:API 1.1, without a case per r
   that list every violation with the rule it breaks (`media-type`, `top-level`, `resource`,
   `fields-namespace`, `reserved-member`, `relationship`, `links`, `error-object`, `duplicate`,
   `linkage`, `sparse`, `member-name`).
-- **`conformance/operations.json`**: the operations, vendored from kn-protocol. Today it is
-  generated from kn-protocol `openapi/` at the commit it names, before slice p2/40; the slice
-  replaces it with kn-protocol's `generated/jsonapi-operations.json` (`scripts/jsonapi-lint.mjs`).
-  Copy it again whenever kn-protocol's `/api` operations change.
+- **`conformance/operations.json`**: kn-protocol's `generated/jsonapi-operations.json`
+  (`scripts/jsonapi-lint.mjs`), copied unchanged from kn-protocol `main` at `40727ac`. Copy it again
+  whenever kn-protocol's `/api` operations change. An operation another Phase 2 slice adds
+  (audit events p2/11, tiers and per-tenant settings p2/06, email messages p2/07, the UI manifest
+  p2/09a, aggregates p2/03, tokens p2/01: `SLICE_OF` in the spec) is probed once that slice is
+  built too; every other one once p2/40 is.
 - **Cases**: `the checker` (no stack: conforming documents pass, each fault fails with its rule);
   `every listed operation is probed` (each path parameter has a resolver, each implementation
   parameter has a character outside `a-z`); one case per served operation running C1–C6 and
@@ -632,7 +643,8 @@ operation kn-protocol's OpenAPI lists against JSON:API 1.1, without a case per r
 - **Writes**: no probe writes. Every refusal the cases expect (`406`, `415`, `400` on a query
   parameter, `409` on a type or id) comes before the handler writes (spec rule 6), and the probes
   of a `DELETE` carry an unknown parameter, so they stop at the query check. The fixture (three
-  user collections, three accounts, one member token) is removed at the end.
+  user collections, three accounts, one member token and, when tenant A stores no setting value,
+  `users.locale.default` at its default `en_US` at tenant scope) is removed at the end.
 - **Environment**: as the rest of `acceptance/api` (`API_BASE_URL`, `API_TOKEN`, `MEMBER_TOKEN`,
   `PLATFORM_TOKEN`; `OIDC_ISSUER_BASE` for kn-identity's two routes).
 

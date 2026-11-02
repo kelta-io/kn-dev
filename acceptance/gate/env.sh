@@ -133,12 +133,27 @@ direct_login() {
   local want="$1" work status streak=0 tries=0
   work="$(mktemp -d -p "$(dirname "$file")" .env.XXXXXX)"
   (umask 077 && printf 'Authorization: Bearer %s\n' "$PLATFORM_TOKEN" >"$work/h")
-  status="$(jq -cn --argjson v "$want" '{data: {type: "setting-values", attributes: {value: $v}}}' \
-    | curl -sS -o "$work/body" -w '%{http_code}' --max-time 30 -X PUT -H @"$work/h" \
-      -H 'Accept: application/vnd.api+json' -H 'Content-Type: application/vnd.api+json' --data-binary @- \
-      "$PLATFORM_BASE/api/admin/settings/identity.direct-login.enabled/platform")" || status=000
+  # The platform value is a `setting-values` resource (kn-dev spec p2/40 → Settings): PATCH the
+  # stored one (fixtures.sh stored it), or POST one.
+  local values="$PLATFORM_BASE/api/admin/setting-values" id
+  id="$(curl -sS --max-time 30 -H @"$work/h" -H 'Accept: application/vnd.api+json' \
+    "$values?filter%5Bkey%5D=identity.direct-login.enabled&filter%5Bscope%5D=platform" \
+    | jq -r '[.data[]? | select(.attributes.key == "identity.direct-login.enabled" and .attributes.scope == "platform")][0].id // empty' \
+      2>/dev/null)" || id=""
+  if [[ -n "$id" ]]; then
+    status="$(jq -cn --arg id "$id" --argjson v "$want" '{data: {type: "setting-values", id: $id, attributes: {value: $v}}}' \
+      | curl -sS -o "$work/body" -w '%{http_code}' --max-time 30 -X PATCH -H @"$work/h" \
+        -H 'Accept: application/vnd.api+json' -H 'Content-Type: application/vnd.api+json' --data-binary @- \
+        "$values/$id")" || status=000
+  else
+    status="$(jq -cn --argjson v "$want" \
+        '{data: {type: "setting-values", attributes: {key: "identity.direct-login.enabled", scope: "platform", value: $v}}}' \
+      | curl -sS -o "$work/body" -w '%{http_code}' --max-time 30 -X POST -H @"$work/h" \
+        -H 'Accept: application/vnd.api+json' -H 'Content-Type: application/vnd.api+json' --data-binary @- \
+        "$values")" || status=000
+  fi
   rm -rf "$work"
-  [[ "$status" == 200 ]] || die "PUT identity.direct-login.enabled=$want answered $status"
+  [[ "$status" == 200 || "$status" == 201 ]] || die "writing identity.direct-login.enabled=$want answered $status"
   while ((streak < 10)); do
     ((tries < 240)) || die "direct login did not turn $want within 2 minutes"
     status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' \

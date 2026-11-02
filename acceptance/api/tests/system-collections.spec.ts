@@ -51,7 +51,8 @@ test.describe('read-only system collections', () => {
         await call(request, client, 'POST', '/api/profile-system-permissions', {
           data: {
             type: 'profile-system-permissions',
-            attributes: { profileId: adminProfile, permissionName: 'MANAGE_TENANTS', granted: true },
+            attributes: { permissionName: 'MANAGE_TENANTS', granted: true },
+            relationships: { profileId: { data: { type: 'profiles', id: adminProfile } } },
           },
         }),
         403,

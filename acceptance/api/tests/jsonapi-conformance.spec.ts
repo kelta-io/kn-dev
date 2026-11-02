@@ -7,9 +7,13 @@
  * a route added to the OpenAPI is checked here without a case of its own. Its path parameters are
  * resolved by name below; a parameter with no resolver fails "every listed operation is probed".
  *
+ * An operation another Phase 2 slice adds (SLICE_OF below) is probed once that slice is built too.
+ *
  * Environment: ../support/tenancy.ts (API_BASE_URL, API_TOKEN, MEMBER_TOKEN, PLATFORM_TOKEN,
  * OIDC_ISSUER_BASE for the two issuer routes). The cases create a record fixture (three user
- * collections) and remove it at the end; the type and id probes never write (spec rule 6).
+ * collections), a member token and, when tenant A stores no setting value, one value of
+ * `users.locale.default` at its default; they remove them at the end. The type and id probes never
+ * write (spec rule 6).
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -26,28 +30,65 @@ import {
   type Context,
 } from '../support/jsonapi';
 import { forSlice, sliceBuilt } from '../support/slices';
-import { admin, member, needIssuerBase, platform, WAITS, type Client } from '../support/tenancy';
+import { admin, member, needIssuerBase, platform, relatedId, resourceOf, call, WAITS, type Client } from '../support/tenancy';
 import { createRecord, createRecordFixture, deleteRecordFixture, type RecordFixture } from '../support/records';
 
-interface Operation {
-  readonly file: string;
-  readonly base: 'api' | 'issuer';
-  readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+/** One entry of kn-protocol's `generated/jsonapi-operations.json` (scripts/jsonapi-lint.mjs). */
+interface ListedOperation {
+  readonly server: string;
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly path: string;
   readonly operationId: string;
   readonly caller: 'member' | 'admin' | 'platform';
   readonly body: boolean;
+  readonly families: readonly string[];
+  readonly familyParameters: readonly string[];
+  readonly parameters: ReadonlyArray<{ readonly name: string; readonly required: boolean }>;
+  readonly success: number;
+  readonly file: string;
+  /** Why a `201` has no `Location` (spec A23's exception). */
+  readonly noLocation?: string;
+}
+
+interface Operation extends ListedOperation {
+  /** `api`: under the tenant's API base; `issuer`: under the issuer base (kn-identity's two routes). */
+  readonly base: 'api' | 'issuer';
+  /** Every query parameter the operation admits: its family parameters and implementation parameters. */
   readonly queryParameters: readonly string[];
-  readonly success: string | null;
+  /** The slice that serves it (spec p2/40 for every Phase 1 route it reshapes). */
+  readonly slice: string;
+}
+
+/**
+ * The Phase 2 slice that adds an operation, by path prefix; any other is a Phase 1 route that
+ * slice p2/40 reshapes. A prefix missing here is probed as soon as p2/40 is built.
+ */
+const SLICE_OF: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/api\/admin\/audit-events/, 'p2/11'],
+  [/^\/api\/admin\/tiers/, 'p2/06'],
+  [/^\/api\/admin\/tenants\/\{tenantId\}\//, 'p2/06'],
+  [/^\/api\/notify\//, 'p2/07'],
+  [/^\/api\/ui\/manifest/, 'p2/09a'],
+  [/^\/api\/\{collection\}\/_aggregate/, 'p2/03'],
+  [/^\/api\/(me|admin\/users\/\{userId\})\/tokens/, 'p2/01'],
+];
+
+function sliceOf(path: string): string {
+  return SLICE_OF.find(([prefix]) => prefix.test(path))?.[1] ?? 'p2/40';
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OPERATIONS: readonly Operation[] = (
-  JSON.parse(readFileSync(join(here, '..', 'conformance', 'operations.json'), 'utf8')) as { operations: Operation[] }
-).operations;
+  JSON.parse(readFileSync(join(here, '..', 'conformance', 'operations.json'), 'utf8')) as { operations: ListedOperation[] }
+).operations.map((op) => ({
+  ...op,
+  base: op.server === '{issuer}' ? 'issuer' : 'api',
+  queryParameters: [...op.familyParameters, ...op.parameters.map((p) => p.name)],
+  slice: sliceOf(op.path),
+}));
 
-/** The operations that are served (an OpenAPI entry may document a `405`-only method). */
-const SERVED = OPERATIONS.filter((op) => op.success !== null);
+/** The operations the stack under test serves: every listed one whose slice is built. */
+const SERVED = OPERATIONS.filter((op) => sliceBuilt(op.slice));
 
 const WRONG_TYPE = 'conformance-wrong-type';
 
@@ -125,9 +166,14 @@ interface Fixtures {
   accountIds: string[];
   /** A personal access token of the member, so `/api/me/tokens/{id}` resolves (slice p2/01). */
   tokenUrl: string | null;
+  /** The setting value the fixture stored, so `/api/admin/setting-values/{id}` resolves; null if tenant A had one. */
+  settingValueId: string | null;
 }
 
-const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null };
+const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null };
+
+/** A tenant-scope setting the fixture may store at its default when tenant A stores none. */
+const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const;
 
 /** `{collection}` → the fixture's accounts; `{id}` after it → an account; the rest by their reads. */
 async function resolve(request: APIRequestContext, op: Operation): Promise<string | null> {
@@ -143,6 +189,7 @@ async function resolve(request: APIRequestContext, op: Operation): Promise<strin
     else if (name === 'name') value = fx?.accounts.name ?? null;
     else if (name === 'type') value = 'collections';
     else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', member ?? admin);
+    else if (name === 'tenantId') value = await tenantIdOf(request, admin);
     else {
       // Any other parameter: the first id of the list its path segment names (`/x/{p}` → GET `/x`),
       // with the parameters before it already resolved.
@@ -170,10 +217,32 @@ async function firstId(request: APIRequestContext, client: Client, path: string,
   return typeof id === 'string' ? id : null;
 }
 
-/** The URL of a resolved path: `/api/…` under the caller's base, `/{slug}/…` under the issuer base. */
+/** The caller's tenant id: the `tenant` relationship of `GET /api/me`. */
+async function tenantIdOf(request: APIRequestContext, client: Client): Promise<string | null> {
+  const me = await call(request, client, 'GET', '/api/me');
+  return me.status === 200 ? relatedId(resourceOf(me), 'tenant') : null;
+}
+
+/** Values for an operation's required implementation parameters (`_diff`'s versions). */
+const REQUIRED_VALUES: Readonly<Record<string, string>> = { fromVersion: '1', toVersion: '1' };
+
+/**
+ * The URL of a resolved path: `/api/…` under the caller's base, `/{slug}/…` under the issuer base,
+ * with the operation's required parameters (a parameter with no value here fails the case).
+ */
 function urlOf(op: Operation, path: string): string {
-  if (op.base === 'issuer') return `${needIssuerBase()}${path}`;
-  return `${callerOf(op).base}${path}`;
+  const base = op.base === 'issuer' ? `${needIssuerBase()}${path}` : `${callerOf(op).base}${path}`;
+  const required = op.parameters.filter((p) => p.required).map((p) => {
+    const value = REQUIRED_VALUES[p.name];
+    if (value === undefined) throw new Error(`${op.method} ${op.path}: add a value for the required parameter ${p.name}`);
+    return `${encodeURIComponent(p.name)}=${encodeURIComponent(value)}`;
+  });
+  return required.length === 0 ? base : `${base}?${required.join('&')}`;
+}
+
+/** `url` with one more query string part. */
+function withQuery(url: string, query: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}${query}`;
 }
 
 function contextOf(op: Operation): Context {
@@ -181,7 +250,7 @@ function contextOf(op: Operation): Context {
 }
 
 function admits(op: Operation, family: string): boolean {
-  return op.queryParameters.some((p) => familyOf(p) === family);
+  return op.families.includes(family);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -282,12 +351,24 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         expect(minted.status, show(minted)).toBe(201);
         fixtures.tokenUrl = minted.headers.location ?? null;
       }
+      const values = await send(request, admin, 'GET', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API });
+      expect(values.status, show(values)).toBe(200);
+      if (Array.isArray((values.body as { data?: unknown } | null)?.data) && (values.body as { data: unknown[] }).data.length === 0) {
+        const stored = await send(request, admin, 'POST', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
+          data: { type: 'setting-values', attributes: { key: FIXTURE_SETTING.key, scope: 'tenant', value: FIXTURE_SETTING.value } },
+        }));
+        expect(stored.status, show(stored)).toBe(201);
+        fixtures.settingValueId = (stored.body as { data?: { id?: string } }).data?.id ?? null;
+      }
     });
 
     test.afterAll(async ({ request }) => {
       if (fixtures.tokenUrl !== null) {
         const owner = member ?? admin;
         await send(request, owner, 'DELETE', new URL(fixtures.tokenUrl, owner.base).toString(), { Accept: JSON_API });
+      }
+      if (fixtures.settingValueId !== null) {
+        await send(request, admin, 'DELETE', `${admin.base}/api/admin/setting-values/${fixtures.settingValueId}`, { Accept: JSON_API });
       }
       await deleteRecordFixture(request, admin, fixtures.records);
     });
@@ -305,8 +386,9 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       }
     });
 
-    for (const op of SERVED) {
+    for (const op of OPERATIONS) {
       test(`${op.method} ${op.path} (${op.operationId})`, async ({ request }) => {
+        test.skip(!sliceBuilt(op.slice), `runs when ${op.slice} lands`);
         const path = await resolve(request, op);
         expect(path, `no resolver for ${op.path}`).not.toBeNull();
         const url = urlOf(op, path ?? '');
@@ -318,7 +400,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         // C1: a valid GET answers a JSON:API document.
         if (op.method === 'GET') {
           const answer = await send(request, client, 'GET', url, { Accept: JSON_API });
-          expect(answer.status, show(answer)).toBe(Number(op.success));
+          expect(answer.status, show(answer)).toBe(op.success);
           const violations = checkAnswer(answer, context);
           expect(violations, describeViolations(violations)).toEqual([]);
         }
@@ -335,7 +417,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         // C3: a profile parameter and a wildcard are served (no 406). `foo=1` makes the answer the
         // query check's 400, so no probe reaches a handler (a DELETE must not delete).
         for (const accept of [`${JSON_API}; profile="https://example.com/p"`, '*/*']) {
-          const answer = await send(request, client, op.method, `${url}${url.includes('?') ? '&' : '?'}foo=1`, { Accept: accept, ...write }, empty);
+          const answer = await send(request, client, op.method, withQuery(url, 'foo=1'), { Accept: accept, ...write }, empty);
           expect(answer.status, `${accept}: ${show(answer)}`).not.toBe(406);
         }
 
@@ -351,7 +433,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         // C5: an unknown parameter is 400, whatever its shape (spec D4).
         for (const name of ['foo', 'fooBar']) {
           expectRefusal(
-            await send(request, client, op.method, `${url}?${name}=1`, { Accept: JSON_API, ...write }, empty),
+            await send(request, client, op.method, withQuery(url, `${name}=1`), { Accept: JSON_API, ...write }, empty),
             400,
             context,
             { parameter: name },
@@ -361,12 +443,12 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         // C6: a family the operation does not admit is 400.
         for (const [family, query] of [['include', 'include=x'], ['sort', 'sort=x'], ['page', 'page%5Bsize%5D=1']] as const) {
           if (admits(op, family)) continue;
-          const answer = await send(request, client, op.method, `${url}?${query}`, { Accept: JSON_API, ...write }, empty);
+          const answer = await send(request, client, op.method, withQuery(url, query), { Accept: JSON_API, ...write }, empty);
           expectRefusal(answer, 400, context);
         }
 
         // C9: a create of the wrong type is 409 and changes nothing.
-        if (op.method === 'POST' && op.success === '201') {
+        if (op.method === 'POST' && op.success === 201) {
           const body = JSON.stringify({ data: { type: WRONG_TYPE, attributes: {} } });
           expectRefusal(await send(request, client, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, body), 409, context, undefined, 'TYPE_CONFLICT');
         }
@@ -383,8 +465,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         }
 
         // C11: a method the path does not list is 405 with Allow.
-        const listed = OPERATIONS.filter((o) => o.path === op.path).map((o) => o.method);
-        if (!listed.includes('PUT') && op === OPERATIONS.find((o) => o.path === op.path && o.success !== null)) {
+        if (op === SERVED.find((o) => o.path === op.path)) {
           const answer = await send(request, client, 'PUT', url, { Accept: JSON_API, 'Content-Type': JSON_API }, '{}');
           expectRefusal(answer, 405, context);
           expect(answer.headers.allow ?? '', show(answer)).not.toBe('');
@@ -405,7 +486,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         const attribute = Object.keys(first?.attributes ?? {})[0];
         if (first?.type === undefined || attribute === undefined) continue;
         const query = `fields%5B${encodeURIComponent(first.type)}%5D=${encodeURIComponent(attribute)}`;
-        const sparse = await send(request, client, 'GET', `${url}?${query}`, { Accept: JSON_API });
+        const sparse = await send(request, client, 'GET', withQuery(url, query), { Accept: JSON_API });
         expect(sparse.status, show(sparse)).toBe(200);
         const violations = checkAnswer(sparse, { ...contextOf(op), sparse: { [first.type]: [attribute] } });
         expect(violations, `${op.method} ${op.path}\n${describeViolations(violations)}`).toEqual([]);
@@ -419,7 +500,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         const path = await resolve(request, op);
         if (path === null) continue;
         const client = callerOf(op);
-        const first = `${urlOf(op, path)}?page%5Bsize%5D=1`;
+        const first = withQuery(urlOf(op, path), 'page%5Bsize%5D=1');
         const page1 = await send(request, client, 'GET', first, { Accept: JSON_API });
         expect(page1.status, show(page1)).toBe(200);
         const links = (page1.body as { links?: Record<string, unknown> }).links ?? {};

@@ -15,6 +15,7 @@ import {
   deleteCollection,
   errorAtPointer,
   postRecord,
+  relatedId,
   resourceOf,
   show,
   tenantA,
@@ -134,7 +135,7 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
   test('a field a constraint names cannot be deleted', async ({ request }) => {
     const owner = await collection(request);
     await setUniqueConstraints(request, tenantA, owner, [['qty', 'region']]);
-    const refused = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.region}?force=true`);
+    const refused = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.region}?confirmDestructive=true`);
     const [error] = errorsWith(refused, 409);
     if (sliceBuilt('p2/08')) {
       // kn-dev spec p2/08 G2: the dependency graph is the one source of "in use" (spec 05 D8);
@@ -152,13 +153,13 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
       ]);
     }
     await setUniqueConstraints(request, tenantA, owner, []);
-    const deleted = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.region}?force=true`);
+    const deleted = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.region}?confirmDestructive=true`);
     expect(deleted.status, show(deleted)).toBe(204);
   });
 
-  test('_define takes uniqueConstraints', async ({ request }) => {
+  test('a collection definition takes uniqueConstraints', async ({ request }) => {
     const name = `acc_p205_${token()}`;
-    const created = await call(request, tenantA, 'POST', '/api/collections/_define', {
+    const created = await call(request, tenantA, 'POST', '/api/collection-definitions', {
       data: {
         type: 'collection-definitions',
         attributes: {
@@ -173,7 +174,7 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
       },
     });
     expect(created.status, show(created)).toBe(201);
-    const id = resourceOf(created).id;
+    const id = String(relatedId(resourceOf(created), 'collection'));
     made.push({ id, name, fieldIds: {} });
     expect((await collectionRow(request, tenantA, id)).attributes.uniqueConstraints).toEqual([{ fields: ['sku', 'warehouse'] }]);
     await write(request, { id, name, fieldIds: {} }, { sku: 'a', warehouse: 'w1' }, 201);

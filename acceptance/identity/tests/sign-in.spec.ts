@@ -36,6 +36,7 @@ import {
   optional,
   platformForMutation,
   putSetting,
+  stored,
   inChromium,
   randomToken,
   realBrowserSignIn,
@@ -305,7 +306,7 @@ test.describe('signing in', () => {
     gateOnSlices(...API_SLICES.settings);
     await skipUnlessSettingDefined(request, api, 'identity.password.lockout-threshold');
     // R12, C8: the tenant value of the lockout setting
-    expect((await putSetting(request, api, 'identity.password.lockout-threshold', 'tenant', 3)).status).toBe(200);
+    expect(stored(await putSetting(request, api, 'identity.password.lockout-threshold', 'tenant', 3))).toBe(true);
     const user = await createUser(request, api);
     try {
       const password = await claimUser(playwright, request, api, user.id);
@@ -463,7 +464,7 @@ test.describe('P2.13 product name', forSlice('p2/13'), () => {
     const before = await getSetting(request, api, 'platform.product-name');
     const name = `Acc <P2.13> ${randomToken(4)}`;
     try {
-      expect((await putSetting(request, api, 'platform.product-name', 'platform', name)).status).toBe(200);
+      expect(stored(await putSetting(request, api, 'platform.product-name', 'platform', name))).toBe(true);
       const browser = await Browser.open(playwright);
       try {
         // The title is HTML-escaped; the Page parser returns the raw text between the tags.

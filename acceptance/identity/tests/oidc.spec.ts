@@ -41,6 +41,7 @@ import {
   optional,
   platformForMutation,
   putSetting,
+  stored,
   randomToken,
   reach,
   redeem,
@@ -458,7 +459,7 @@ test.describe('tokens and userinfo', () => {
         // the tenant API takes the token as the same user, with the token's profile (formerly
         // identity/'s @contract "a password sign-in returns a code whose tokens the gateway accepts")
         const identity = await identityOf(request, accessToken);
-        expect(identity.userId).toBe(sub);
+        expect(identity.id).toBe(sub);
         expect(identity.profileId).toBe(decodeJwt(accessToken).claims.profile_id);
       }
     } finally {
@@ -621,7 +622,7 @@ test.describe('tokens and userinfo', () => {
       expect(answer.headers['www-authenticate'] ?? '').toContain('invalid_token');
       const base = meBase();
       if (base !== null) {
-        const api = await call(request, { label: 'id token', base, token: idToken }, 'GET', '/api/me/identity');
+        const api = await call(request, { label: 'id token', base, token: idToken }, 'GET', '/api/me');
         expect(api.status).toBe(401);
       }
     } finally {
@@ -639,7 +640,7 @@ test.describe('tokens and userinfo', () => {
       for (const [label, forged] of Object.entries(forgedTokens(accessToken, await getJwks(request)))) {
         expect((await userinfo(request, forged)).status, label).toBe(401);
         if (base !== null) {
-          const api = await call(request, { label, base, token: forged }, 'GET', '/api/me/identity');
+          const api = await call(request, { label, base, token: forged }, 'GET', '/api/me');
           expect(api.status, label).toBe(401);
         }
       }
@@ -758,7 +759,7 @@ test.describe('CORS and clients', () => {
     ];
     const redirectUri = `http://127.0.0.1:53999/${slugOf(env.issuer)}/auth/callback`;
     try {
-      expect((await putSetting(request, api, 'identity.clients', 'platform', added)).status).toBe(200);
+      expect(stored(await putSetting(request, api, 'identity.clients', 'platform', added))).toBe(true);
       const browser = await Browser.open(playwright);
       try {
         await eventually('the new client is accepted', async () => {
