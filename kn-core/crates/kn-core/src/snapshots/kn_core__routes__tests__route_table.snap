@@ -61,6 +61,7 @@ DELETE /{slug}/api/admin/setting-values/{id}
 GET /{slug}/ws/realtime
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}
+GET /{slug}/api/{collection}/_aggregate
 GET /{slug}/api/{collection}/{id}
 PATCH /{slug}/api/{collection}/{id}
 DELETE /{slug}/api/{collection}/{id}

@@ -49,6 +49,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+core-query = { workspace = true, features = ["testing"] }
 async-nats.workspace = true
 insta.workspace = true
 jiff.workspace = true

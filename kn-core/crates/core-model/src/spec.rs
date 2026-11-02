@@ -137,6 +137,11 @@ pub struct ReferenceSpec {
     /// The relationship's label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relationship_name: Option<String>,
+    /// The name of the to-many relationship this field gives its target collection (spec p2/03
+    /// → Inverse name contract): a relationship name of the target, unique among its field
+    /// names and inverse names. A reference by id only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inverse_name: Option<String>,
     /// What a delete of the target does; default `cascade` for a `MASTER_DETAIL`, else
     /// `restrict`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +158,7 @@ impl ReferenceSpec {
             collection: Some(collection.to_owned()),
             resource: None,
             relationship_name: None,
+            inverse_name: None,
             on_delete: None,
             within: None,
         }

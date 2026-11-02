@@ -43,6 +43,7 @@ use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
 mod golden;
+mod include;
 
 const PROVISIONING: Actor = Actor::Platform("provisioning");
 const SLUG: &str = "tenant-a";
@@ -131,6 +132,8 @@ struct Rules {
     deny: BTreeSet<String>,
     /// How long the access stage takes.
     delay: Option<Duration>,
+    /// How long the access stage takes for one collection (before [`Self::delay`]).
+    delay_on: BTreeMap<String, Duration>,
     /// Collections whose reads an access hook narrows to `size >= n` (spec p2/02: the read
     /// scope narrows every read path).
     narrow: BTreeMap<String, i64>,
@@ -197,7 +200,7 @@ impl Gate for TestGate {
                     .push(format!("access {} {}", collection.name(), operation.action()));
                 (
                     rules.deny.contains(collection.name()),
-                    rules.delay,
+                    rules.delay_on.get(collection.name()).copied().or(rules.delay),
                     rules.narrow.get(collection.name()).copied(),
                 )
             };
@@ -208,12 +211,12 @@ impl Gate for TestGate {
                 return Err(ApiError::forbidden(operation.action(), collection.name()));
             }
             Ok(match narrow {
-                Some(min) => ReadScope::Rows(vec![Condition::Compare {
+                Some(min) => ReadScope::testing_rows(vec![Condition::Compare {
                     field: query_field(collection, "size").unwrap(),
                     op: Operator::Gte,
                     value: Typed::Integer(min),
                 }]),
-                None => ReadScope::All,
+                None => ReadScope::testing_all(),
             })
         })
     }
@@ -299,6 +302,8 @@ struct Harness {
     rules: Arc<Mutex<Rules>>,
     server: Server,
     http: reqwest::Client,
+    provisioner: Provisioner,
+    tenants: TenantRegistry,
 }
 
 impl Harness {
@@ -365,7 +370,31 @@ impl Harness {
             rules,
             server,
             http: reqwest::Client::new(),
+            provisioner,
+            tenants,
         }
+    }
+
+    /// Another tenant, `slug`, provisioned as the first: its scope and its admin's user id. The
+    /// record routes do not serve it.
+    async fn other_tenant(&self, slug: &str) -> (TenantScope, Uuid) {
+        let mut tx = self.db.begin_platform(PROVISION_TX).await.unwrap();
+        let new = NewTenant {
+            slug: slug.to_owned(),
+            name: slug.to_owned(),
+            edition: None,
+            admin_email: format!("admin@{slug}.example.com"),
+            admin_first_name: None,
+            admin_last_name: None,
+        };
+        let done = self
+            .provisioner
+            .provision(&mut tx, &PROVISIONING, None, new)
+            .await
+            .unwrap();
+        let tenant = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
+        self.emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+        (self.tenants.scope(tenant).await.unwrap().unwrap(), done.admin_user_id)
     }
 
     fn actor(&self) -> Actor {
@@ -429,6 +458,24 @@ impl Harness {
                 .unwrap(),
         };
         self.commit(tx, written.pending, false).await;
+    }
+
+    /// A system record of `kind` updated through the pipeline, committed; `echo` as in
+    /// [`Self::commit`].
+    async fn system_update(&self, kind: &str, id: Uuid, body: Value, echo: bool) {
+        let actor = self.actor();
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        let collection = self.pipeline.registry().get(kind).unwrap();
+        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let written = self
+            .pipeline
+            .update(&mut Tx::Tenant(&mut tx), &request, collection, id, record(body))
+            .await
+            .unwrap();
+        self.commit(tx, written.pending, echo).await;
     }
 
     fn path(&self, rest: &str) -> String {

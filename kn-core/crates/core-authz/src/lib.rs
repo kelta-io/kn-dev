@@ -11,6 +11,9 @@
 //! - [`principal`]: the principal read by user id in the user's `TenantTx`, and the grant read.
 //! - [`grant`]: the platform-admin grant: grant, revoke, list, `LAST_PLATFORM_ADMIN` (C10).
 //! - [`users`]: the `users` grant-holder stage (C23).
+//! - [`read_scope`]: the read scope (spec p2/03 → Access contract), the only maker of a
+//!   `core_query::ReadScope`: the list, the get, each include level and the aggregate read
+//!   through it.
 //! - [`records`]: the record routes' gate and the permission hook of every collection (spec
 //!   p1/08 C34, Q9): `readPermission` / `writePermission` are data.
 //! - [`api`]: `/api/me/**`, `/api/admin/tenants/**`, `/api/admin/platform-admins/**`, and the
@@ -33,6 +36,7 @@ pub mod internal;
 pub mod pats;
 pub mod principal;
 pub mod profiles;
+pub mod read_scope;
 pub mod records;
 pub mod users;
 

@@ -8,8 +8,8 @@
 //! server-only or orphan columns (no Phase 1 user field is server-only, C15), and an `owner`
 //! lookup to `users` in place of the reference's unresolved user ids. `create_validation_error`
 //! sends a number field a word, since the reference's validator was a fake. The `child_*`,
-//! `include` and system-collection goldens are not here (Q16, X1): Phase 1 answers `include`
-//! with `400` (`list_include_unknown` records it).
+//! system-collection goldens are not here (Q16, X1). Spec p2/03 adds the `include` and
+//! `_aggregate` goldens ([`include_golden`]), on the same seed plus `contacts` and `notes`.
 
 use std::collections::BTreeMap;
 
@@ -28,6 +28,8 @@ struct Golden {
     body: Option<&'static str>,
     content_type: &'static str,
     if_match: IfMatch,
+    /// Collections the access stage refuses for this request.
+    deny: &'static [&'static str],
 }
 
 /// The `If-Match` a golden sends.
@@ -46,6 +48,7 @@ const fn golden(name: &'static str, method: Method, path: &'static str, body: Op
         body,
         content_type: JSON_API,
         if_match: IfMatch::None,
+        deny: &[],
     }
 }
 
@@ -390,7 +393,130 @@ async fn seed(h: &Harness) -> Labels {
 async fn router_golden(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let labels = seed(&h).await;
-    for g in goldens() {
+    replay(&h, &labels, goldens()).await;
+    h.stop().await;
+}
+
+/// Spec p2/03 → Router goldens: the include and aggregate requests on the seed plus
+/// [`seed_children`], with `query.include.max-resources` 6 and `query.aggregate.max-groups` 3.
+#[sqlx::test(migrations = false)]
+async fn include_golden(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(
+        pool,
+        connect,
+        &[
+            ("query.include.max-resources", "6"),
+            ("query.aggregate.max-groups", "3"),
+        ],
+    )
+    .await;
+    let mut labels = seed(&h).await;
+    seed_children(&h, &mut labels).await;
+    replay(&h, &labels, include_goldens()).await;
+    h.stop().await;
+}
+
+fn include_goldens() -> Vec<Golden> {
+    let get = |name, path| golden(name, Method::GET, path, None);
+    vec![
+        get("list_include_field_name", "accounts?include=region"),
+        get("list_include_has_many", "accounts?include=contacts"),
+        get("list_include_two_levels", "accounts?include=contacts.notes"),
+        get("list_include_has_many_then_to_one", "accounts?include=contacts.region"),
+        get("list_include_audit_user", "accounts?include=createdBy,owner"),
+        get("list_include_back_to_primary", "accounts?include=contacts.account"),
+        get(
+            "list_include_empty",
+            "accounts?filter[slug][eq]=beta&include=contacts,region",
+        ),
+        get("get_include_field_name", "accounts/{acc-1}?include=region"),
+        get(
+            "get_include_has_many",
+            "accounts/{acc-1}?include=contacts&fields[contacts]=name",
+        ),
+        Golden {
+            deny: &["contacts"],
+            ..get(
+                "get_include_denied_collection",
+                "accounts/{acc-1}?include=contacts.notes,region",
+            )
+        },
+        get(
+            "list_include_too_large",
+            "accounts?include=contacts.notes,region,createdBy",
+        ),
+        get("aggregate_group_by", "accounts/_aggregate?groupBy=region"),
+        get("aggregate_no_group", "accounts/_aggregate?sumOf=amount"),
+        get(
+            "aggregate_measures",
+            "accounts/_aggregate?groupBy=region&sumOf=amount&avgOf=amount&minOf=name&maxOf=amount",
+        ),
+        get("aggregate_unknown_field", "accounts/_aggregate?groupBy=nope"),
+        get("aggregate_too_many_groups", "contacts/_aggregate?groupBy=name"),
+        get("routing_sub_resource_404", "accounts/{acc-1}/contacts"),
+    ]
+}
+
+/// `contacts` (`account`, inverse name `contacts`; a `region` lookup) and `notes` (`contact`,
+/// inverse name `notes`), and their rows: two contacts of `acc-1`, two of `acc-3`, two notes
+/// of `con-1`.
+async fn seed_children(h: &Harness, labels: &mut Labels) {
+    h.define(
+        "contacts",
+        Some("name"),
+        json!([
+            {"name": "name", "type": "STRING", "required": true},
+            {"name": "account", "type": "MASTER_DETAIL",
+             "reference": {"collection": "accounts", "inverseName": "contacts"}},
+            {"name": "region", "type": "LOOKUP", "reference": {"collection": "regions"}},
+        ]),
+        true,
+    )
+    .await;
+    h.define(
+        "notes",
+        Some("body"),
+        json!([
+            {"name": "body", "type": "STRING", "required": true},
+            {"name": "contact", "type": "MASTER_DETAIL",
+             "reference": {"collection": "contacts", "inverseName": "notes"}},
+        ]),
+        true,
+    )
+    .await;
+    for (label, name, account, region) in [
+        ("con-1", "Ann", "acc-1", Some("reg-2")),
+        ("con-2", "Bob", "acc-1", None),
+        ("con-3", "Cid", "acc-3", Some("reg-1")),
+        ("con-4", "Dee", "acc-3", None),
+    ] {
+        let account = labels.0[account].clone();
+        let region = region.map(|r| labels.0[r].clone());
+        let document = super::linked(
+            json!({"name": name}),
+            &[
+                ("account", "accounts", Some(&account)),
+                ("region", "regions", region.as_deref()),
+            ],
+        );
+        let created = h.create_document("contacts", document).await;
+        labels.0.insert(label.to_owned(), super::id(&created));
+    }
+    for (label, body) in [("note-1", "first"), ("note-2", "second")] {
+        let contact = labels.0["con-1"].clone();
+        let document = super::linked(json!({"body": body}), &[("contact", "contacts", Some(&contact))]);
+        let created = h.create_document("notes", document).await;
+        labels.0.insert(label.to_owned(), super::id(&created));
+    }
+}
+
+/// Sends each golden in order and checks its answer against its snapshot.
+async fn replay(h: &Harness, labels: &Labels, goldens: Vec<Golden>) {
+    for g in goldens {
+        {
+            let mut rules = h.rules.lock().unwrap();
+            rules.deny = g.deny.iter().map(|c| (*c).to_owned()).collect();
+        }
         let path = labels.fill(g.path);
         let body = g.body.map(|b| labels.fill(b));
         let mut headers: Vec<(&str, String)> = Vec::new();
@@ -427,5 +553,5 @@ async fn router_golden(pool: PgPoolOptions, connect: PgConnectOptions) {
         });
         insta::assert_snapshot!(g.name, serde_json::to_string_pretty(&sorted(recorded)).unwrap());
     }
-    h.stop().await;
+    h.rules.lock().unwrap().deny.clear();
 }

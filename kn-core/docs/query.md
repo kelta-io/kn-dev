@@ -1,7 +1,7 @@
 # Record queries
 
 The record API's list grammar, how it becomes SQL, its limits and the delete cascade
-(spec p1/08 R8–R18, C9–C22). Code: `crates/core-query` (grammar, SQL, engine, cascade) and
+(spec p1/08 R8–R18, C9–C22); `include`, the read scope and `_aggregate` (spec p2/03). Code: `crates/core-query` (grammar, SQL, engine, cascade) and
 `crates/core-api` (the routes, the documents). Errors are in [`errors.md`](errors.md).
 
 ## Routes
@@ -12,6 +12,7 @@ One route shape serves every collection, system or user (no per-collection route
 |---|---|---|
 | `GET` | `/{slug}/api/{collection}` | list (the grammar below) |
 | `POST` | `/{slug}/api/{collection}` | create (`201`, `ETag`) |
+| `GET` | `/{slug}/api/{collection}/_aggregate` | counts and measures per group (below) |
 | `GET` | `/{slug}/api/{collection}/{id}` | get by id, or by the display field when it is unique and required (R6) |
 | `PUT`, `PATCH` | `/{slug}/api/{collection}/{id}` | the same partial update (R4, R21) |
 | `DELETE` | `/{slug}/api/{collection}/{id}` | delete (`204`), with the cascade below |
@@ -88,9 +89,9 @@ not refused. A second stale attempt is `503 DATABASE_BUSY`. The metrics
 | `filter[<field>][<op>]` | `filter[name][eq]=Acme` | ANDed; the last value of a repeated key wins |
 | `filter[<field>]` | `filter[name]=Acme` | shorthand for `eq` |
 | `sort` | `sort=-name,createdAt` | `-` is descending; default order `createdAt`, then `id` |
-| `fields[<collection>]` | `fields[accounts]=name,slug` | sparse fieldset; a bracket for another type is ignored |
+| `fields[<collection>]` | `fields[accounts]=name,slug` | sparse fieldset; without `include` a bracket for another type is ignored |
 | `page[number]`, `page[size]` | `page[number]=2&page[size]=50` | unparsable is the default; see clamps |
-| `include` | any | `400 INVALID_QUERY` in Phase 1 (C33) |
+| `include` | `include=region,contacts.notes` | relationship paths (below); also on a get; `400` on every other route |
 
 Filterable and sortable fields are the collection's served fields plus `id`; a server-only
 field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9).
@@ -121,6 +122,12 @@ the expected form otherwise, C12); a non-UUID value for `id` or a reference matc
 | `query.page-size.max-internal` | 1000 | the largest page for an internal caller |
 | `query.filter.in-max-values` | 200 | the most values one `in` filter may name |
 | `query.cascade.max-records` | 10000 | the largest delete cascade |
+| `query.include.max-depth` | 3 | the most segments of one include path (platform) |
+| `query.include.max-paths` | 10 | the most include paths, prefixes counted (platform) |
+| `query.include.max-resources` | 5000 | the most resources `included` may hold (`400 INCLUDE_TOO_LARGE` past it) |
+| `query.aggregate.max-group-by` | 3 | the most `groupBy` fields (platform) |
+| `query.aggregate.max-groups` | 1000 | the most groups (`400 AGGREGATE_TOO_LARGE` past it) |
+| `query.aggregate.avg-scale` | 6 | the digits an average is rounded to (half-even) |
 | `api.request-timeout-seconds` | 25 | the request deadline |
 | `api.retry-after-seconds` | 1 | `Retry-After` on every `503` |
 
@@ -155,6 +162,86 @@ sends the URL's id (`409 ID_CONFLICT`, `400` without one); a reference is writte
 `data.relationships.<f>.data` (an attribute is `400` at `/data/attributes/<f>`). A create
 answers `201` with `Location` equal to `links.self`; a delete `204`. Audit fields come from the
 caller.
+
+## The read scope (spec p2/03 → Access contract)
+
+The access stage answers a read with a `core_query::ReadScope`: the rows (`AND`ed conditions;
+none until slices 14 and 25) and the field set (every served field until slice 24) the caller
+may read. Only `core_authz::read_scope` makes one (`ReadScope::from_access_stage`; a test reads
+every crate's sources for another caller), and every read path builds its SQL from it: the
+list, the get, each include level, the aggregate and the realtime socket. Denied is `401` for an
+anonymous caller, else `403 FORBIDDEN`, on a primary read; on an include level it drops that
+level (below). Test gates build scopes with the `testing` feature's constructors.
+
+## Including related resources (`include`)
+
+`include` names relationship paths of the primary collection, comma-separated, each a
+dot-separated chain of relationship names (JSON:API 1.1 → Inclusion of Related Resources):
+
+- **To-one**: a reference field (`region`, `createdBy`) by its field name. A reference by key
+  (a `STRING` field naming a platform resource) is not a relationship.
+- **To-many**: a reference field's `inverseName` on its target (below): `contacts` on
+  `accounts` when `contacts.account` has `"inverseName": "contacts"`.
+
+`core_query::include` runs the contract's steps: parse (prefixes added, duplicates once, an
+empty segment `400`), the limits (`query.include.max-paths`, `max-depth`), the plan (each
+segment resolved on its collection; an unknown name, a collection name, a relationship outside
+the read scope's field set: `400 INVALID_QUERY` on `include`), the fieldsets, then one
+statement per level. Each level calls the access stage for its target collection; denied drops
+the level and every level under it, runs no query, gives the to-many relationship no `data`,
+and never fails the request. An admitted level's statement is `… WHERE <tenant> AND <column> =
+ANY($ids) AND <the read scope's conditions>`, the ids one bound array (to-one ordered by `id`,
+to-many by the child column, then `createdAt`, `id`), in the request's read snapshot.
+
+- `included` is present whenever `include` was sent (`[]` when nothing is related); each
+  `(type, id)` appears once across `data` and `included`.
+- Each resource reached through a to-many relationship gets `relationships.<name>.data`, in the
+  child list's order; every record also has `links.related` for each to-many relationship
+  (`/{slug}/api/<child>?filter[<field>][eq]=<id>`), with no `data` unless included.
+- `fields[<type>]` applies to resources in `data` and `included`; with `include`, a bracket for
+  a type not in the document is `400`. An included resource is limited to its read scope's
+  field set too.
+- Past `query.include.max-resources` new resources the request is `400 INCLUDE_TOO_LARGE`; a
+  to-many level fetches at most the room left plus the rows of its type already held, plus one,
+  so it never reads an unbounded set. Nothing is truncated.
+- A level's statement that fails fails the request (no answer without its included
+  resources).
+
+There are no sub-resource routes: `/{slug}/api/{parent}/{id}/{child}` is `404`; the related
+link is a list query.
+
+### Inverse names
+
+`fields.inverseName` (column `inverse_name`; `reference.inverseName` in a package or `_define`)
+names the to-many relationship a reference field gives its target. It is a relationship name
+(the field-name rules, `links` reserved), only on a reference field, unique on the target
+against its field names and the other inverse names, and not allowed on a tenant field whose
+target is a system collection (a package field may). It can be set, changed or cleared at any
+time (no DDL). The registries derive each collection's to-many list: system collections when
+the package registry is built, user collections from the `UserCollections` snapshot at resolve
+time, which only the `ConfigChanged` handler replaces (rule 3). Core's package seeds
+`collections.fields` and the three `profiles` permission lists.
+
+## Aggregates (`_aggregate`)
+
+`GET /{slug}/api/{collection}/_aggregate` answers a `record-aggregates` resource
+(`core_query::aggregate`, `core_api::jsonapi::aggregate`):
+
+| Parameter | Form | Notes |
+|---|---|---|
+| `filter[…]` | as the list | the list's grammar and the read scope's conditions |
+| `groupBy` | `groupBy=status,region` | optional (one group over every matching row without it); at most `query.aggregate.max-group-by` |
+| `sumOf`, `avgOf` | `sumOf=amount` | number fields |
+| `minOf`, `maxOf` | `minOf=name` | fields `gt` applies to |
+
+One `SELECT … GROUP BY` per request, every value bound: each group is one `jsonb` object
+(`count`, the keys, the measures). Groups order by count descending, then the keys ascending
+(text by byte, `NULL` last); `NULL` is a group. More than `query.aggregate.max-groups` groups is
+`400 AGGREGATE_TOO_LARGE`. An average is computed as `numeric` and rounded half-even to
+`query.aggregate.avg-scale` digits. A reference key is the target's id. The resource's
+`links.self` is the canonical request (parameters sorted by name, field lists as sent); its id
+is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collection` names the
+`collections` record. A repeated field in a list counts once.
 
 ## Optimistic locking (R29, R30, C5–C7)
 

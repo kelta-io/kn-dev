@@ -30,7 +30,7 @@ expression: to_canonical_pretty(schema)
       "type": "boolean",
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "collectionId": {
       "description": "Collection this row belongs to.",
@@ -54,7 +54,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 23
+      "x-kn-order": 24
     },
     "constraints": {
       "description": "JSON validation constraints for the field.",
@@ -119,7 +119,7 @@ expression: to_canonical_pretty(schema)
       "title": "immutable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 22
+      "x-kn-order": 23
     },
     "indexed": {
       "default": false,
@@ -129,6 +129,14 @@ expression: to_canonical_pretty(schema)
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
+    },
+    "inverseName": {
+      "description": "Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record.",
+      "maxLength": 100,
+      "title": "inverseName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 17
     },
     "name": {
       "description": "API name of the field, as it appears in JSON:API attributes.",
@@ -143,7 +151,7 @@ expression: to_canonical_pretty(schema)
       "title": "referenceCollectionId",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
-      "x-kn-order": 18,
+      "x-kn-order": 19,
       "x-kn-ref": {
         "by": "id",
         "onDelete": "restrict",
@@ -191,7 +199,7 @@ expression: to_canonical_pretty(schema)
       "title": "searchable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 21
+      "x-kn-order": 22
     },
     "systemMaintained": {
       "default": false,
@@ -199,7 +207,7 @@ expression: to_canonical_pretty(schema)
       "title": "systemMaintained",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 20
+      "x-kn-order": 21
     },
     "trackHistory": {
       "default": false,
@@ -207,7 +215,7 @@ expression: to_canonical_pretty(schema)
       "title": "trackHistory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 19
+      "x-kn-order": 20
     },
     "uniqueConstraint": {
       "default": false,

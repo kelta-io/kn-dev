@@ -115,6 +115,13 @@ mod tests {
         // Spec p1/08 → Contracts touched.
         ("query.filter.in-max-values", r#"200"#, "P", "platform", false),
         ("query.cascade.max-records", r#"10000"#, "P T N", "platform", false),
+        // Spec p2/03 → Limits.
+        ("query.include.max-depth", r#"3"#, "P", "platform", false),
+        ("query.include.max-paths", r#"10"#, "P", "platform", false),
+        ("query.include.max-resources", r#"5000"#, "P T N", "platform", false),
+        ("query.aggregate.max-group-by", r#"3"#, "P", "platform", false),
+        ("query.aggregate.max-groups", r#"1000"#, "P T N", "platform", false),
+        ("query.aggregate.avg-scale", r#"6"#, "P T N", "platform", false),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
         // Spec p1/09a X4e: the claim page's link, blank (no link) until Phase 2.

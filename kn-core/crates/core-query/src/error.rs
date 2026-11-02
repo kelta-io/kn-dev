@@ -92,6 +92,19 @@ pub enum EngineError {
         /// The records collected per collection when the limit was passed.
         counts: Map<String, Value>,
     },
+    /// `400 INCLUDE_TOO_LARGE` (spec p2/03 C7): the include would return more than `limit`
+    /// readable resources; never a truncated `included`.
+    #[error("include would return more than {limit} resources")]
+    IncludeTooLarge {
+        /// `query.include.max-resources`.
+        limit: u64,
+    },
+    /// `400 AGGREGATE_TOO_LARGE` (spec p2/03 C15): more than `limit` groups.
+    #[error("groupBy would return more than {limit} groups")]
+    AggregateTooLarge {
+        /// `query.aggregate.max-groups`.
+        limit: u64,
+    },
     /// The definition changed under the request (C21): the handler retries once.
     #[error("the definition of {0} changed under the request")]
     StaleDefinition(String),

@@ -282,6 +282,121 @@ impl FieldRules {
     }
 }
 
+/// The pointer name of a field's inverse name (spec p2/03 → Inverse name contract).
+const INVERSE_NAME: &str = "inverseName";
+
+impl FieldRules {
+    /// Spec p2/03 → Inverse name contract, items 2–5, for the field row `after` of the user
+    /// collection `parent` (a create, or an update that sets or changes the name): only on a
+    /// reference field, a relationship name (R9 reserved names and `links`, R10, C8), not on a
+    /// reference to a system collection, and unique among the target's field names (active or
+    /// not) and its other inverse names. The other direction: a new field may not take the name
+    /// of an inverse name on its collection.
+    async fn inverse_errors(
+        &self,
+        context: &HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        parent: &Record,
+        before: Option<&Record>,
+        after: &Record,
+    ) -> Result<Vec<FieldError>, WriteError> {
+        let api = context.actor.is_api_caller();
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
+        let mut errors = Vec::new();
+        // The other direction (item 4): a new field named as an inverse name on its collection.
+        if before.is_none()
+            && let (Some(name), Some(collection_id)) = (text(after, "name"), uuid(parent, "id"))
+        {
+            let query = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM field WHERE tenant_id = $1 AND reference_collection_id = $2 \
+                 AND inverse_name = $3)",
+            )
+            .bind(tenant.as_uuid())
+            .bind(collection_id)
+            .bind(name);
+            if on_conn!(tx, |conn| query.fetch_one(conn).await)? {
+                let collection = text(parent, "name").unwrap_or_default();
+                errors.push(invalid(
+                    "name",
+                    format!("'{name}' is already a field or relationship of '{collection}'"),
+                ));
+            }
+        }
+        let inverse = match after.get(INVERSE_NAME) {
+            None | Some(Value::Null) => return Ok(errors),
+            Some(Value::String(s)) => s.clone(),
+            Some(_) => {
+                errors.push(invalid(INVERSE_NAME, "inverseName must be a string"));
+                return Ok(errors);
+            }
+        };
+        if before.is_some_and(|b| {
+            b.get(INVERSE_NAME) == after.get(INVERSE_NAME)
+                && b.get("referenceCollectionId") == after.get("referenceCollectionId")
+        }) {
+            return Ok(errors);
+        }
+        // Item 2.
+        let Some(target_id) = uuid(after, "referenceCollectionId")
+            .filter(|_| after.get("relationshipType").is_some_and(|v| !v.is_null()))
+        else {
+            errors.push(invalid(INVERSE_NAME, "inverseName applies only to a reference field"));
+            return Ok(errors);
+        };
+        // Item 3: a relationship name, as a field name is (R9, R10, C8), and not `links`.
+        if let Some(error) = name_error(after.get(INVERSE_NAME), INVERSE_NAME, api) {
+            errors.push(error);
+            return Ok(errors);
+        }
+        if inverse == "links" || RESERVED_FIELD_NAMES.contains(&inverse.as_str()) {
+            errors.push(invalid(
+                INVERSE_NAME,
+                format!("Field name '{inverse}' is reserved and cannot be used"),
+            ));
+            return Ok(errors);
+        }
+        if let Err(error) = column_of(&inverse, INVERSE_NAME) {
+            errors.push(*error);
+            return Ok(errors);
+        }
+        // Item 5.
+        let Some(target) = collection_row(context, tx, target_id).await? else {
+            return Ok(errors);
+        };
+        let target_name = text(&target, "name").unwrap_or_default().to_owned();
+        if !is_user_collection(&target) {
+            errors.push(invalid(
+                INVERSE_NAME,
+                "inverseName is not supported on a reference to a system collection",
+            ));
+            return Ok(errors);
+        }
+        // Item 4: a field of the target (active or not; this field itself when it is a
+        // self-reference), or another inverse name on the target.
+        let own = uuid(after, "id");
+        let query = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM field WHERE tenant_id = $1 AND collection_id = $2 AND name = $3) \
+             OR EXISTS (SELECT 1 FROM field WHERE tenant_id = $1 AND reference_collection_id = $2 \
+             AND inverse_name = $3 AND id IS DISTINCT FROM $4)",
+        )
+        .bind(tenant.as_uuid())
+        .bind(target_id)
+        .bind(&inverse)
+        .bind(own);
+        let taken = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
+        let self_named = uuid(parent, "id") == Some(target_id) && text(after, "name") == Some(inverse.as_str());
+        if taken || self_named {
+            errors.push(invalid(
+                INVERSE_NAME,
+                format!("'{inverse}' is already a field or relationship of '{target_name}'"),
+            ));
+        }
+        Ok(errors)
+    }
+}
+
 impl DefaultsHook for FieldRules {
     fn fill<'a>(
         &'a self,
@@ -538,6 +653,10 @@ impl ValidatorHook for FieldRules {
                         ));
                     }
                 }
+            }
+            // Spec p2/03 → Inverse name contract.
+            if errors.is_empty() {
+                errors.extend(self.inverse_errors(&context, tx, &parent, before, after).await?);
             }
             Ok(errors)
         }

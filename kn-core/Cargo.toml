@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.25.2"
+version = "0.26.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-core"
@@ -66,8 +66,8 @@ jiff = "0.2"
 schemars = "1.2"
 # Dynamic collection SQL (spec p1/08 C19a): built with sea-query from the definition, run
 # through sqlx's `QueryBuilder` with the bound values (no `AssertSqlSafe` outside kn-db).
-sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid"] }
-sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "with-uuid"] }
+sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid", "postgres-array"] }
+sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "with-uuid", "postgres-array"] }
 sha2 = "0.11"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.

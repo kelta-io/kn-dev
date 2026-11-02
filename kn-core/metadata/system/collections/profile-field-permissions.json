@@ -27,7 +27,8 @@
       "required": true,
       "reference": {
         "collection": "profiles",
-        "relationshipName": "Field Permissions"
+        "relationshipName": "Field Permissions",
+        "inverseName": "fieldPermissions"
       },
       "description": "The profile."
     },

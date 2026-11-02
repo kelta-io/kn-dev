@@ -46,6 +46,7 @@ trait Build: Sized {
     fn one_of(self, values: &[&str]) -> Self;
     fn describe(self, d: &str) -> Self;
     fn references(self, collection: &str, relationship: &str) -> Self;
+    fn inverse(self, name: &str) -> Self;
     fn unique(self) -> Self;
     fn system_maintained(self) -> Self;
     fn by_key(self, collection: &str) -> Self;
@@ -83,6 +84,13 @@ impl Build for FieldSpec {
             relationship_name: Some(relationship.to_owned()),
             ..ReferenceSpec::to_collection(collection)
         });
+        self
+    }
+    /// Spec p2/03: the to-many relationship this reference gives its target.
+    fn inverse(mut self, name: &str) -> Self {
+        if let Some(reference) = self.reference.as_mut() {
+            reference.inverse_name = Some(name.to_owned());
+        }
         self
     }
     fn unique(mut self) -> Self {
@@ -394,6 +402,7 @@ fn fields() -> CollectionSpec {
                 field("collectionId", "MASTER_DETAIL")
                     .required()
                     .references(COLLECTIONS, "Collection")
+                    .inverse(FIELDS)
                     .describe("Collection this row belongs to."),
                 field("name", "STRING")
                     .required()
@@ -445,6 +454,11 @@ fn fields() -> CollectionSpec {
                 field("relationshipName", "STRING")
                     .max(100)
                     .describe("Human-readable name of the relationship."),
+                // Spec p2/03 → Inverse name contract.
+                field("inverseName", "STRING").max(100).describe(
+                    "Name of the to-many relationship this reference field gives its target collection, listing the \
+                     records that reference a target record.",
+                ),
                 field("cascadeDelete", "BOOLEAN")
                     .default_value(json!(false))
                     .derived()

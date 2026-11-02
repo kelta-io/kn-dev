@@ -3,7 +3,10 @@
 //! with `null` when unset; every reference field (the audit `createdBy` and `updatedBy`
 //! included) only in `relationships`, its `data` `{type, id}` or `null`; `links.self`
 //! `/{slug}/api/<collection>/<id>`; no server-only field. kn-jsonapi's builder keeps the member
-//! rules (no `links` or `relationships` inside an attribute value, D7).
+//! rules (no `links` or `relationships` inside an attribute value, D7). Spec p2/03 → Resource
+//! contract: each to-many relationship of the collection, with `links.related` the child list
+//! filtered on this record (`data` only when an include path reaches it, added by the record
+//! routes).
 
 use core_model::Collection;
 use kn_jsonapi::{DocumentError, Identifier, LinkBuilder, Relationship, Resource};
@@ -32,6 +35,13 @@ pub fn resource(collection: &Collection, record: &Record, links: &LinkBuilder) -
             }
             None => resource = resource.attribute(field.name(), value),
         }
+    }
+    for to_many in &collection.to_many {
+        let related = LinkBuilder::with_query(
+            &links.path(&[to_many.child.as_str()]),
+            &[(format!("filter[{}][eq]", to_many.field), id.as_str())],
+        );
+        resource = resource.relationship(&to_many.name, Relationship::related(related));
     }
     resource.build()
 }

@@ -322,6 +322,10 @@ fn field_row(collection_id: Uuid, order: usize, field: &Field, ids: &BTreeMap<St
         json!(spec.reference.as_ref().and_then(|r| r.relationship_name.clone())),
     );
     row.insert(
+        "inverseName".into(),
+        json!(spec.reference.as_ref().and_then(|r| r.inverse_name.clone())),
+    );
+    row.insert(
         "cascadeDelete".into(),
         json!(relationship == Some(core_catalogs::Relationship::MasterDetail)),
     );

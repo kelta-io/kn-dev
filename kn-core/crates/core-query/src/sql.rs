@@ -216,8 +216,13 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
 }
 
 fn filtered(source: &Source, query: &ListQuery) -> SelectStatement {
+    filtered_by(source, &query.filters)
+}
+
+/// The table with its tenant predicate and `filters` (ANDed), selecting nothing yet.
+pub fn filtered_by(source: &Source, filters: &[Condition]) -> SelectStatement {
     let mut select = source.select();
-    for term in &query.filters {
+    for term in filters {
         select.and_where(condition(term));
     }
     select
@@ -270,6 +275,36 @@ pub fn by_field(source: &Source, collection: &Collection, field: &QueryField, va
         .and_where(operand(field).eq(self::value(value)))
         .order_by_expr(column_of("id"), Order::Asc)
         .limit(1);
+    select
+}
+
+/// One include level's statement (spec p2/03 → Include contract, step 5): the served columns of
+/// the records whose `column` holds one of `ids`, `ids` one bound array parameter (`= ANY($n)`),
+/// narrowed by `scope`. A to-one level (`column` `id`) orders by `id`; a to-many level by
+/// `column`, then the child list's default order, and fetches at most `limit` rows.
+pub fn related(
+    source: &Source,
+    collection: &Collection,
+    column: &str,
+    ids: &[Uuid],
+    scope: &ReadScope,
+    limit: Option<u64>,
+) -> SelectStatement {
+    use sea_query::extension::postgres::PgFunc;
+    let mut select = source.select();
+    select
+        .expr(row_json(collection))
+        .and_where(column_of(column).eq(PgFunc::any(Expr::val(ids.to_vec()))));
+    narrow(&mut select, scope);
+    if column != "id" {
+        select.order_by_expr(column_of(column), Order::Asc);
+        order(&mut select, collection, &[]);
+    } else {
+        select.order_by_expr(column_of("id"), Order::Asc);
+    }
+    if let Some(limit) = limit {
+        select.limit(limit);
+    }
     select
 }
 

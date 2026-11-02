@@ -67,10 +67,13 @@ pub fn collisions<T: Clone>(
         .collect()
 }
 
-/// `GET /api/{collection}`: the list grammar (spec p1/08; `include` waits for slice 03).
-pub const LIST: Policy = Policy::new().fields().sort().page().filter();
-/// `GET /api/{collection}/{id}`: a sparse fieldset.
-pub const GET: Policy = Policy::new().fields();
+/// `GET /api/{collection}`: the list grammar (spec p1/08) and `include` (spec p2/03).
+pub const LIST: Policy = Policy::new().include().fields().sort().page().filter();
+/// `GET /api/{collection}/{id}`: sparse fieldsets and `include` (spec p2/03).
+pub const GET: Policy = Policy::new().include().fields();
+/// `GET /api/{collection}/_aggregate` (spec p2/03): the list's filters and the aggregate's own
+/// parameters; no `include`, `sort`, `page` or `fields`.
+pub const AGGREGATE: Policy = Policy::new().filter().params(&core_query::aggregate::PARAMETERS);
 /// `DELETE /api/{collection}/{id}`: a delete guard's confirmation (spec p2/40 A25).
 pub const DELETE: Policy = Policy::new().params(&["confirmDestructive"]);
 /// `GET /api/{collection}/{id}/_diff` (spec p2/40 A13).
@@ -89,6 +92,11 @@ where
     routes
         .get_api("/{slug}/api/{collection}", &LIST, records::list::<G>)
         .post_api("/{slug}/api/{collection}", &NONE, records::create::<G>)
+        .get_api(
+            "/{slug}/api/{collection}/_aggregate",
+            &AGGREGATE,
+            records::aggregate::<G>,
+        )
         .get_api("/{slug}/api/{collection}/{id}", &GET, records::get::<G>)
         .patch_api("/{slug}/api/{collection}/{id}", &NONE, records::update::<G>)
         .delete_api("/{slug}/api/{collection}/{id}", &DELETE, records::delete::<G>)

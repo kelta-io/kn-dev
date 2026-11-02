@@ -150,7 +150,6 @@ fn messages_match_reference() {
         &[("filter[seen][gte]", "yesterday")],
         &[("filter[name][isnull]", "yes")],
         &[("filter[data][gt]", "1")],
-        &[("include", "owner")],
     ];
     let mut lines = Vec::new();
     for pairs in cases {

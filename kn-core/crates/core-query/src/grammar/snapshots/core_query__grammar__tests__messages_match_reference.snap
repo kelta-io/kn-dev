@@ -78,9 +78,5 @@ expression: "lines.join(\"\\n\")"
   detail: operator 'gt' does not apply to field 'data' of type JSON
   parameter: filter[data][gt]
   field: data
-[("include", "owner")]
-  detail: include is not supported yet
-  parameter: include
-  field: -
 201 in values
   detail: 'in' filter accepts at most 200 values, got 201

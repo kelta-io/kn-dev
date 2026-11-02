@@ -299,6 +299,108 @@
       "exposure": "platform"
     },
     {
+      "key": "query.include.max-depth",
+      "label": "Deepest include path",
+      "description": "The most relationship names one include path may chain (contacts.notes is two); a deeper path answers 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.include.max-paths",
+      "label": "Most include paths",
+      "description": "The most distinct include paths one request may name, the prefixes each path adds included; more answer 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.include.max-resources",
+      "label": "Most included resources",
+      "description": "The most resources the caller may read that one request's include may return; past it the request answers 400 INCLUDE_TOO_LARGE, never a truncated included.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.aggregate.max-group-by",
+      "label": "Most groupBy fields",
+      "description": "The most fields one aggregate may group by; more answer 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.aggregate.max-groups",
+      "label": "Most aggregate groups",
+      "description": "The most groups one aggregate may answer; past it the request answers 400 AGGREGATE_TOO_LARGE.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.aggregate.avg-scale",
+      "label": "Average digits",
+      "description": "The fractional digits an aggregate's average is rounded to, half to even.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 12
+      },
+      "default": 6,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "api.request-timeout-seconds",
       "label": "Request deadline",
       "description": "How long a record request may run; past it the transaction rolls back and the answer is 503 QUERY_TIMEOUT. Below the 30 s shutdown deadline.",

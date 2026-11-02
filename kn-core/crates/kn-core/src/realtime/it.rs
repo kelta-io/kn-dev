@@ -963,7 +963,7 @@ impl Gate for NarrowGate {
             let min = *self.min.lock().unwrap();
             Ok(match min {
                 Some(min) if collection.name() == "gadgets" && operation == Operation::Read => {
-                    ReadScope::Rows(vec![Condition::Compare {
+                    ReadScope::testing_rows(vec![Condition::Compare {
                         field: query_field(collection, "size").unwrap(),
                         op: Operator::Gte,
                         value: Typed::Integer(min),

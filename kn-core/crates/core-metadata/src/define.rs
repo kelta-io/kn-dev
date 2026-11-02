@@ -57,7 +57,7 @@ pub const FIELD_KEYS: [&str; 13] = [
 ];
 
 /// The keys of a field's `reference`.
-pub const REFERENCE_KEYS: [&str; 2] = ["collection", "relationshipName"];
+pub const REFERENCE_KEYS: [&str; 3] = ["collection", "relationshipName", "inverseName"];
 
 /// What `_define` wrote.
 #[derive(Debug)]
@@ -239,6 +239,7 @@ fn field_key(attribute: &str) -> &str {
         "defaultValue" => "default",
         "referenceTarget" | "referenceCollectionId" => "reference/collection",
         "relationshipName" => "reference/relationshipName",
+        "inverseName" => "reference/inverseName",
         "constraints" => "validation",
         "fieldTypeConfig" => "typeConfig",
         other => other,
@@ -303,6 +304,9 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         }
         if let Some(name) = reference.get("relationshipName") {
             body.insert("relationshipName".into(), name.clone());
+        }
+        if let Some(name) = reference.get("inverseName") {
+            body.insert("inverseName".into(), name.clone());
         }
     }
     body.insert("fieldOrder".into(), json!(AUDIT_FIELDS.len() + index));

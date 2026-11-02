@@ -29,7 +29,7 @@ mod tests;
 
 pub use package::{Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::PlatformResource;
-pub use registry::{Collection, Field, Origin, Pattern, SystemCollectionRegistry, UniqueKey};
+pub use registry::{Collection, Field, Origin, Pattern, SystemCollectionRegistry, ToMany, UniqueKey, to_many_of};
 pub use spec::{
     CollectionSpec, FieldSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, SchemaFromSpec, Tenancy, Within,
 };

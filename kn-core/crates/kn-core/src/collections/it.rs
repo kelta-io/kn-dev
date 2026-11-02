@@ -1719,7 +1719,7 @@ async fn schema_lists_active_fields_in_order(pool: PgPoolOptions, connect: PgCon
     assert_eq!(owner["isRelationship"], json!(true));
     assert_eq!(
         owner["reference"],
-        json!({"target": "users", "targetField": "id", "relationshipType": "LOOKUP", "relationshipName": null})
+        json!({"target": "users", "targetField": "id", "relationshipType": "LOOKUP", "relationshipName": null, "inverseName": null})
     );
     assert!(read("nothing").await.is_none());
     f.update(COLLECTIONS, id, json!({"active": false})).await.unwrap();

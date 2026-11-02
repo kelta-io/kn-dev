@@ -516,3 +516,80 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         .collect();
     assert_eq!(renderers, expected);
 }
+
+/// Spec p2/03 → Inverse name contract, items 2–5: a package's inverse names are relationship
+/// names, only on reference fields, unique on their target against its fields and the other
+/// inverse names; the registry derives each target's to-many relationships (item 7).
+#[test]
+fn inverse_names_unique_per_target() {
+    let parent = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let child = |name: &str, inverse: &str| {
+        format!(
+            r#"{{"name": "{name}", "displayName": "X", "table": "{table}",
+            "fields": [{{"name": "name", "type": "STRING"}},
+                       {{"name": "widget", "type": "MASTER_DETAIL",
+                        "reference": {{"collection": "widgets", "inverseName": "{inverse}"}}}},
+                       {{"name": "label", "type": "STRING", "reference": {{"collection": "widgets", "inverseName": "labels"}}}}]}}"#,
+            table = name.replace('-', "_"),
+        )
+    };
+    let parts = child("widget-parts", "parts");
+    let clash = child("widget-bits", "parts");
+    let field = child("widget-names", "name");
+    let reserved = child("widget-links", "links");
+    let problems = with_core(&[
+        ("collections/widgets.json", parent),
+        ("collections/widget-parts.json", &parts),
+        ("collections/widget-bits.json", &clash),
+        ("collections/widget-names.json", &field),
+        ("collections/widget-links.json", &reserved),
+    ])
+    .unwrap_err();
+    let has = |needle: &str| problems.iter().any(|p| p.contains(needle));
+    assert!(
+        has("'parts' is already a field or relationship of 'widgets'"),
+        "{problems:?}"
+    );
+    assert!(
+        has("'name' is already a field or relationship of 'widgets'"),
+        "{problems:?}"
+    );
+    assert!(
+        has("inverseName links is not a valid relationship name"),
+        "{problems:?}"
+    );
+    assert!(
+        has("field label: inverseName applies only to a reference field"),
+        "{problems:?}"
+    );
+
+    let parts = r#"{"name": "widget-parts", "displayName": "Parts", "table": "widget_part",
+        "fields": [{"name": "name", "type": "STRING"},
+                   {"name": "widget", "type": "MASTER_DETAIL",
+                    "reference": {"collection": "widgets", "inverseName": "parts"}}]}"#;
+    let registry = with_core(&[
+        ("collections/widgets.json", parent),
+        ("collections/widget-parts.json", parts),
+    ])
+    .unwrap();
+    let widgets = registry.get("widgets").unwrap();
+    let to_many = widgets.to_many("parts").unwrap();
+    assert_eq!(
+        (to_many.child.as_str(), to_many.field.as_str()),
+        ("widget-parts", "widget")
+    );
+    // Core's seeds (the table of the inverse name contract).
+    let profiles = registry.get("profiles").unwrap();
+    for (name, child) in [
+        ("systemPermissions", "profile-system-permissions"),
+        ("objectPermissions", "profile-object-permissions"),
+        ("fieldPermissions", "profile-field-permissions"),
+    ] {
+        assert_eq!(profiles.to_many(name).unwrap().child, child);
+    }
+    assert_eq!(
+        registry.get("collections").unwrap().to_many("fields").unwrap().child,
+        "fields"
+    );
+}

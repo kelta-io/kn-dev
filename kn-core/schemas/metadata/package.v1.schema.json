@@ -455,6 +455,13 @@
             "null"
           ]
         },
+        "inverseName": {
+          "description": "The name of the to-many relationship this field gives its target collection (spec p2/03\n→ Inverse name contract): a relationship name of the target, unique among its field\nnames and inverse names. A reference by id only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "onDelete": {
           "anyOf": [
             {
@@ -1265,6 +1272,7 @@
           "name": "profileId",
           "reference": {
             "collection": "profiles",
+            "inverseName": "systemPermissions",
             "relationshipName": "System Permissions"
           },
           "required": true,
@@ -1434,6 +1442,7 @@
           "name": "profileId",
           "reference": {
             "collection": "profiles",
+            "inverseName": "objectPermissions",
             "relationshipName": "Object Permissions"
           },
           "required": true,
@@ -1507,6 +1516,7 @@
           "name": "profileId",
           "reference": {
             "collection": "profiles",
+            "inverseName": "fieldPermissions",
             "relationshipName": "Field Permissions"
           },
           "required": true,
@@ -2745,6 +2755,108 @@
           "schema": {
             "maximum": 100000,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "query",
+          "default": 3,
+          "description": "The most relationship names one include path may chain (contacts.notes is two); a deeper path answers 400 INVALID_QUERY.",
+          "exposure": "platform",
+          "key": "query.include.max-depth",
+          "label": "Deepest include path",
+          "schema": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "query",
+          "default": 10,
+          "description": "The most distinct include paths one request may name, the prefixes each path adds included; more answer 400 INVALID_QUERY.",
+          "exposure": "platform",
+          "key": "query.include.max-paths",
+          "label": "Most include paths",
+          "schema": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "query",
+          "default": 5000,
+          "description": "The most resources the caller may read that one request's include may return; past it the request answers 400 INCLUDE_TOO_LARGE, never a truncated included.",
+          "exposure": "platform",
+          "key": "query.include.max-resources",
+          "label": "Most included resources",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "query",
+          "default": 3,
+          "description": "The most fields one aggregate may group by; more answer 400 INVALID_QUERY.",
+          "exposure": "platform",
+          "key": "query.aggregate.max-group-by",
+          "label": "Most groupBy fields",
+          "schema": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "query",
+          "default": 1000,
+          "description": "The most groups one aggregate may answer; past it the request answers 400 AGGREGATE_TOO_LARGE.",
+          "exposure": "platform",
+          "key": "query.aggregate.max-groups",
+          "label": "Most aggregate groups",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "query",
+          "default": 6,
+          "description": "The fractional digits an aggregate's average is rounded to, half to even.",
+          "exposure": "platform",
+          "key": "query.aggregate.avg-scale",
+          "label": "Average digits",
+          "schema": {
+            "maximum": 12,
+            "minimum": 0,
             "type": "integer"
           }
         },

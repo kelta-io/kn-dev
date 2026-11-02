@@ -378,7 +378,7 @@ mod tests {
         .unwrap();
         Subscription {
             collection: Arc::new(registry.get(core_model::kernel::USERS).unwrap().clone()),
-            scope: ReadScope::All,
+            scope: ReadScope::testing_all(),
         }
     }
 

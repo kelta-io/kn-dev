@@ -72,6 +72,14 @@ pub const WORDING: &[(&str, &str)] = &[
         "Deleting record '{id}' would delete more than {limit} records",
     ),
     ("PAYLOAD_TOO_LARGE", "The request body is larger than {limit} bytes"),
+    (
+        "INCLUDE_TOO_LARGE",
+        "include would return more than {limit} resources; request fewer records or follow the relationship's related link",
+    ),
+    (
+        "AGGREGATE_TOO_LARGE",
+        "groupBy would return more than {limit} groups; narrow the filter",
+    ),
     ("INTERNAL_ERROR", "An unexpected error occurred"),
     ("QUERY_TIMEOUT", "The request took longer than the allowed time"),
     ("DATABASE_BUSY", "The database is busy; retry shortly"),
@@ -95,6 +103,8 @@ pub const CODES: &[&str] = &[
     "REFERENCED_RECORD",
     "CASCADE_TOO_LARGE",
     "PAYLOAD_TOO_LARGE",
+    "INCLUDE_TOO_LARGE",
+    "AGGREGATE_TOO_LARGE",
     "UNSUPPORTED_MEDIA_TYPE",
     "NOT_ACCEPTABLE",
     "TYPE_CONFLICT",
@@ -402,6 +412,19 @@ impl From<EngineError> for ApiError {
                 )
                 .with_meta(meta)
             }
+            // Spec p2/03 C7, C15.
+            EngineError::IncludeTooLarge { limit } => Self::worded(
+                StatusCode::BAD_REQUEST,
+                "INCLUDE_TOO_LARGE",
+                &[("limit", &limit.to_string())],
+            )
+            .with_source(Source::Parameter("include".into())),
+            EngineError::AggregateTooLarge { limit } => Self::worded(
+                StatusCode::BAD_REQUEST,
+                "AGGREGATE_TOO_LARGE",
+                &[("limit", &limit.to_string())],
+            )
+            .with_source(Source::Parameter("groupBy".into())),
             EngineError::StaleDefinition(name) => Self::busy(&format!("the definition of {name} changed twice")),
             EngineError::Busy(cause) => Self::busy(&cause),
             EngineError::Timeout => Self::timeout(),

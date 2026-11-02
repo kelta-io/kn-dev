@@ -137,6 +137,7 @@ Immutable: `collectionId`, `columnName`.
 | `autoNumberSequenceName` | `STRING` | `auto_number_sequence_name` | ≤ 100 chars | Database sequence backing an auto-number field. |
 | `relationshipType` | `STRING` | `relationship_type` | ≤ 20 chars | LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade). |
 | `relationshipName` | `STRING` | `relationship_name` | ≤ 100 chars | Human-readable name of the relationship. |
+| `inverseName` | `STRING` | `inverse_name` | ≤ 100 chars | Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record. |
 | `cascadeDelete` | `BOOLEAN` | `cascade_delete` | default `false` | Whether deleting the parent deletes referencing records. |
 | `referenceCollectionId` | `LOOKUP` → `collections` | `reference_collection_id` |  | Id of the collection a relationship field points at. |
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether value changes are recorded in field history. |

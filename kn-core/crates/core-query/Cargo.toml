@@ -10,8 +10,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `ReadScope`'s test constructors (spec p2/03 D5): dev-dependencies only.
+testing = []
+
 [dependencies]
 base64.workspace = true
+rust_decimal.workspace = true
+sha2.workspace = true
+futures.workspace = true
 core-catalogs.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true

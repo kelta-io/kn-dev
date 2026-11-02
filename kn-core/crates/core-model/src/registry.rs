@@ -224,6 +224,46 @@ pub struct Collection {
     pub origin: Origin,
     /// A user collection's `uniqueConstraints` (spec p2/05): each a composite unique index.
     pub unique_keys: Vec<UniqueKey>,
+    /// Its to-many relationships (spec p2/03 → Inverse name contract, item 7): one per reference
+    /// field of another collection (or of this one) that names this collection with an
+    /// `inverseName`, in name order. The system-collection registry derives a system
+    /// collection's from the kernel and the package; the query engine adds a user collection's
+    /// from the tenant's user-collection registry when it resolves one.
+    pub to_many: Vec<ToMany>,
+}
+
+/// A to-many relationship (spec p2/03 → Terms): the records of `child` whose reference field
+/// `field` holds this record's id, named `name` (the field's `inverseName`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ToMany {
+    /// The relationship name: the child field's `inverseName`.
+    pub name: String,
+    /// The child collection.
+    pub child: String,
+    /// The child's reference field.
+    pub field: String,
+}
+
+/// The to-many relationships the reference fields of `collections` give `target`, in name
+/// order: each field whose reference names `target` by id (a `LOOKUP` or `MASTER_DETAIL`) and
+/// has an `inverseName`.
+pub fn to_many_of<'a>(target: &str, collections: impl IntoIterator<Item = &'a Collection>) -> Vec<ToMany> {
+    let mut found: Vec<ToMany> = collections
+        .into_iter()
+        .flat_map(|child| {
+            child.fields.iter().filter_map(move |field| {
+                let reference = field.spec.reference.as_ref()?;
+                let inverse = reference.inverse_name.as_ref()?;
+                (field.relationship().is_some() && reference.collection.as_deref() == Some(target)).then(|| ToMany {
+                    name: inverse.clone(),
+                    child: child.name().to_owned(),
+                    field: field.name().to_owned(),
+                })
+            })
+        })
+        .collect();
+    found.sort();
+    found
 }
 
 /// One item of a user collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract).
@@ -259,6 +299,11 @@ impl Collection {
     /// The field named `name`, or the companion attribute named `name`.
     pub fn field(&self, name: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.spec.name == name)
+    }
+
+    /// The to-many relationship named `name`.
+    pub fn to_many(&self, name: &str) -> Option<&ToMany> {
+        self.to_many.iter().find(|r| r.name == name)
     }
 
     /// The field named `name`, never a companion.
@@ -412,6 +457,13 @@ impl SystemCollectionRegistry {
                 &mut problems,
             );
             resolved_platform.push((resource, collection));
+        }
+
+        // Spec p2/03 → Inverse name contract: each system collection's to-many relationships.
+        check_inverse_names(&collections, &mut problems);
+        let derived: Vec<Vec<ToMany>> = collections.iter().map(|c| to_many_of(c.name(), &collections)).collect();
+        for (collection, to_many) in collections.iter_mut().zip(derived) {
+            collection.to_many = to_many;
         }
 
         let index: BTreeMap<String, usize> = collections
@@ -652,6 +704,48 @@ fn too_long(s: &Option<String>, max: usize) -> bool {
     s.as_ref().is_some_and(|s| s.chars().count() > max)
 }
 
+/// Spec p2/03 → Inverse name contract, items 2–4, across the kernel and the package: an
+/// `inverseName` only on a reference by id, a valid relationship name that is not reserved,
+/// and unique among the target's field names and inverse names.
+fn check_inverse_names(collections: &[Collection], problems: &mut Vec<String>) {
+    let mut taken: BTreeMap<(&str, &str), String> = BTreeMap::new();
+    for child in collections {
+        for field in &child.fields {
+            let Some(reference) = field.spec.reference.as_ref() else {
+                continue;
+            };
+            let Some(inverse) = reference.inverse_name.as_deref() else {
+                continue;
+            };
+            let at = format!("collection {}: field {}", child.name(), field.name());
+            let Some(target) = reference
+                .collection
+                .as_deref()
+                .filter(|_| field.relationship().is_some())
+            else {
+                problems.push(format!("{at}: inverseName applies only to a reference field"));
+                continue;
+            };
+            if !is_field_name(inverse) || RESERVED_FIELD_NAMES.contains(&inverse) || inverse == "links" {
+                problems.push(format!("{at}: inverseName {inverse} is not a valid relationship name"));
+            }
+            match collections.iter().find(|c| c.name() == target) {
+                Some(t) if t.field(inverse).is_some() => {
+                    problems.push(format!(
+                        "{at}: '{inverse}' is already a field or relationship of '{target}'"
+                    ));
+                }
+                _ => {}
+            }
+            if let Some(other) = taken.insert((target, inverse), at.clone()) {
+                problems.push(format!(
+                    "{at}: '{inverse}' is already a field or relationship of '{target}' ({other})"
+                ));
+            }
+        }
+    }
+}
+
 /// Resolves one definition, reporting checks 1 (keys' values), 3 to 7 (patterns) for it.
 fn resolve(
     spec: &CollectionSpec,
@@ -858,6 +952,7 @@ fn resolve(
         fields,
         origin,
         unique_keys: Vec::new(),
+        to_many: Vec::new(),
     };
     // Check 6.
     let field_names: Vec<&str> = collection.fields.iter().map(|f| f.name()).collect();

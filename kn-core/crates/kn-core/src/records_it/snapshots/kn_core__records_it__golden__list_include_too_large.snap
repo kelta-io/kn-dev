@@ -1,0 +1,30 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "INCLUDE_TOO_LARGE",
+        "detail": "include would return more than 6 resources; request fewer records or follow the relationship's related link",
+        "meta": {
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "parameter": "include"
+        },
+        "status": "400",
+        "title": "Bad Request"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "GET accounts?include=contacts.notes,region,createdBy",
+  "status": 400
+}

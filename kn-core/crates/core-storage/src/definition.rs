@@ -37,6 +37,8 @@ pub struct FieldAttributes {
     pub system_maintained: bool,
     /// `relationshipName`.
     pub relationship_name: Option<String>,
+    /// `inverseName` (spec p2/03): the to-many relationship the field gives its target.
+    pub inverse_name: Option<String>,
 }
 
 /// One field of a user collection.
@@ -101,6 +103,7 @@ impl UserField {
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
                 relationship_name: a.relationship_name.clone(),
+                inverse_name: a.inverse_name.clone(),
                 ..ReferenceSpec::to_collection(target)
             }),
             immutable: a.immutable,
@@ -232,7 +235,7 @@ macro_rules! field_select {
                 coalesce(f.unique_constraint, false), coalesce(f.active, true), coalesce(f.required, false), \
                 f.field_order, f.reference_target, f.display_name, f.description, f.default_value::text, \
                 f.constraints::text, f.field_type_config::text, coalesce(f.immutable, false), \
-                coalesce(f.system_maintained, false), f.relationship_name ",
+                coalesce(f.system_maintained, false), f.relationship_name, f.inverse_name ",
             $from
         )
     };
@@ -285,6 +288,7 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
             immutable: row.try_get(15)?,
             system_maintained: row.try_get(16)?,
             relationship_name: row.try_get(17)?,
+            inverse_name: row.try_get(18)?,
         },
     };
     Ok((row.try_get(1)?, field))

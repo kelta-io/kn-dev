@@ -128,6 +128,17 @@ fn kernel_matches_reference() {
                         .unwrap();
                     fields.push(field.clone());
                 }
+                // Spec p2/03: `inverseName` names a reference's to-many relationship on its
+                // target (after `relationshipName`).
+                let inverse = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "inverseName")
+                    .unwrap()
+                    .clone();
+                let at = fields.iter().position(|f| f["name"] == "relationshipName").unwrap() + 1;
+                fields.insert(at, inverse);
                 // Spec p2/40: JSON:API forbids an attribute named `type`; the field is
                 // `fieldType` (column `type`).
                 for field in fields.iter_mut().filter(|x| x["name"] == json!("type")) {

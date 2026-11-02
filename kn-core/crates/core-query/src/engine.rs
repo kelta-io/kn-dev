@@ -16,11 +16,13 @@ use serde_json::{Map, Value};
 use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
+use crate::aggregate;
 use crate::cascade;
 use crate::constraint::{self, Kind};
 use crate::error::EngineError;
 use crate::get::{self, Lookup};
 use crate::grammar::ListQuery;
+use crate::include;
 use crate::pagination::Page;
 use crate::scope::ReadScope;
 use crate::sql::{self, Source};
@@ -242,6 +244,30 @@ fn text(value: Option<&Value>) -> String {
     }
 }
 
+/// The include queries of one request, in its transaction.
+struct IncludeFetch<'t, 'c> {
+    tx: &'t mut TenantTx<'c>,
+}
+
+impl include::Fetch for IncludeFetch<'_, '_> {
+    fn fetch<'a>(
+        &'a mut self,
+        query: include::Query<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<Record>, EngineError>> {
+        Box::pin(async move {
+            let level = query.level;
+            let collection = &level.target;
+            let Some(scope) = level.scope.as_ref() else {
+                return Ok(Vec::new());
+            };
+            let source = Source::of(self.tx, collection).map_err(|e| read_error(collection, e))?;
+            let select = sql::related(&source, collection, query.column, &query.ids, scope, query.limit);
+            let found = rows(self.tx, &select).await.map_err(|e| read_error(collection, e))?;
+            decode(collection, &found)
+        })
+    }
+}
+
 /// Runs a select that answers one JSON text per row.
 pub(crate) async fn rows(tx: &mut TenantTx<'_>, select: &sea_query::SelectStatement) -> Result<Vec<String>, DbError> {
     let (text, values) = sql::build(select);
@@ -303,9 +329,12 @@ impl Engine {
         let Some(user) = user.filter(|c| c.active) else {
             return Err(EngineError::CollectionNotFound(name.to_owned()));
         };
-        let collection = user
+        let mut collection = user
             .resolve(registry)
             .map_err(|problems| EngineError::internal(problems.join("; ")))?;
+        // Spec p2/03 → Inverse name contract, item 7: the to-many relationships the tenant's
+        // reference fields give this collection, from the user-collection registry (rule 3).
+        collection.to_many = self.to_many(tx.tenant(), name);
         Ok(Resolved {
             collection,
             definition: Some(Definition {
@@ -313,6 +342,89 @@ impl Engine {
                 version: user.version,
             }),
         })
+    }
+
+    /// The to-many relationships of user collection `name` of `tenant`: each active reference
+    /// field of an active user collection that targets it with an `inverseName`, in name order.
+    fn to_many(&self, tenant: kn_db::TenantId, name: &str) -> Vec<core_model::ToMany> {
+        let snapshot = self.users.snapshot();
+        let mut found: Vec<core_model::ToMany> = snapshot
+            .of(tenant)
+            .filter(|child| child.active)
+            .flat_map(|child| {
+                child.fields.iter().filter_map(move |field| {
+                    let inverse = field.attributes.inverse_name.as_ref()?;
+                    (field.active && field.reference_target.as_deref() == Some(name)).then(|| core_model::ToMany {
+                        name: inverse.clone(),
+                        child: child.name.clone(),
+                        field: field.name.clone(),
+                    })
+                })
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// Steps 5–8 of the include contract (spec p2/03): [`include::run`] over `plan` with this
+    /// engine's statements in `tx`, the request's read snapshot.
+    pub async fn include(
+        &self,
+        tx: &mut TenantTx<'_>,
+        plan: &include::Plan,
+        primary: &Collection,
+        data: &[Record],
+        max_resources: u64,
+    ) -> Result<include::Included, EngineError> {
+        let mut fetch = IncludeFetch { tx };
+        include::run(plan, primary, data, max_resources, &mut fetch).await
+    }
+
+    /// The aggregate (spec p2/03 → Aggregate contract): one statement over every matching row,
+    /// read through `scope`. More than `max_groups` groups is [`EngineError::AggregateTooLarge`].
+    pub async fn aggregate(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        query: &aggregate::AggregateQuery,
+        scope: &ReadScope,
+        max_groups: u64,
+        avg_scale: u32,
+    ) -> Result<Vec<aggregate::Group>, EngineError> {
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let select = aggregate::select(&source, collection, query, scope, max_groups);
+        let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
+        aggregate::groups(collection, query, &found, max_groups, avg_scale)
+            .map_err(EngineError::internal)?
+            .ok_or(EngineError::AggregateTooLarge { limit: max_groups })
+    }
+
+    /// The id of `collection`'s `collections` row in the transaction's tenant (the aggregate's
+    /// `collection` relationship).
+    pub async fn collection_id(&self, tx: &mut TenantTx<'_>, collection: &Collection) -> Result<String, EngineError> {
+        let collections = self
+            .pipeline
+            .registry()
+            .get(core_model::kernel::COLLECTIONS)
+            .ok_or_else(|| EngineError::internal("no collections collection"))?;
+        let found = store::find_by(
+            &mut Tx::Tenant(tx),
+            collections,
+            "name",
+            &Value::String(collection.name().to_owned()),
+        )
+        .await
+        .map_err(|e| match e {
+            WriteError::Database(e) => read_error(collection, DbError::from(e)),
+            WriteError::Db(e) => read_error(collection, e),
+            other => EngineError::internal(other),
+        })?;
+        found
+            .first()
+            .and_then(|r| r.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| EngineError::internal(format!("no collections row for {}", collection.name())))
     }
 
     /// C21: after the main statement, the definition the request ran on must still be current.

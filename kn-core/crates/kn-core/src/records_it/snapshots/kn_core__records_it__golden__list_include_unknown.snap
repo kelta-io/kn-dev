@@ -7,7 +7,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
     "errors": [
       {
         "code": "INVALID_QUERY",
-        "detail": "Query parameter 'include' is not supported by this endpoint",
+        "detail": "Unknown relationship 'bogus' on 'accounts' in include path 'bogus'",
         "meta": {
           "requestId": "<request-id>"
         },

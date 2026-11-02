@@ -2,8 +2,10 @@
 //! pagination, `GET` by id or display field, the write paths over the spec p1/03 pipeline, the
 //! cascade of a delete and the mapping of database errors. `core-api` renders its answers.
 //! A caller's [`ReadScope`] narrows every read; [`eval`] evaluates its conditions in memory
-//! (spec p2/02).
+//! (spec p2/02). [`include`] reads compound documents' related records and [`aggregate`] counts
+//! and measures groups (spec p2/03).
 
+pub mod aggregate;
 pub mod cascade;
 pub mod constraint;
 pub mod engine;
@@ -11,6 +13,7 @@ pub mod error;
 pub mod eval;
 pub mod get;
 pub mod grammar;
+pub mod include;
 pub mod operator;
 pub mod pagination;
 pub mod scope;

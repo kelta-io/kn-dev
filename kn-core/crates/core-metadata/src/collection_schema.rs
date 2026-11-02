@@ -282,6 +282,7 @@ fn build(
                     "targetField": "id",
                     "relationshipType": relationship,
                     "relationshipName": row.get("relationshipName").cloned().unwrap_or(Value::Null),
+                    "inverseName": row.get("inverseName").cloned().unwrap_or(Value::Null),
                 }),
             );
         }

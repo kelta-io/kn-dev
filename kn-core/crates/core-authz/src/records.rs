@@ -176,20 +176,9 @@ impl Gate for RecordGate {
         collection: &'a Collection,
         operation: Operation,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
-        Box::pin(async move {
-            // 7.1: no record collection admits an anonymous caller in Phase 1.
-            let RecordCaller::User(principal) = caller else {
-                return Err(ApiError::unauthorized());
-            };
-            // 7.2: the permission rule.
-            // Phase 2 has no narrowing read hook yet (slices 14, 25 add them): every admitted read
-            // sees every record.
-            if admits(needed(collection, operation), |name| principal.has(name)) {
-                Ok(ReadScope::All)
-            } else {
-                Err(ApiError::forbidden(operation.action(), collection.name()))
-            }
-        })
+        // 7.1 and 7.2, and the narrowing hooks of a read: the read scope (spec p2/03 → Access
+        // contract).
+        Box::pin(async move { crate::read_scope::access(caller, collection, operation) })
     }
 
     fn holds(&self, caller: &RecordCaller, permission: &str) -> bool {

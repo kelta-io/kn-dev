@@ -1,0 +1,91 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "data": {
+      "attributes": {
+        "amount": 100.5,
+        "createdAt": "<time>",
+        "name": "Acme",
+        "slug": "acme",
+        "updatedAt": "<time>"
+      },
+      "id": "acc-1",
+      "links": {
+        "self": "/tenant-a/api/accounts/acc-1"
+      },
+      "relationships": {
+        "contacts": {
+          "data": [
+            {
+              "id": "con-1",
+              "type": "contacts"
+            },
+            {
+              "id": "con-2",
+              "type": "contacts"
+            }
+          ],
+          "links": {
+            "related": "/tenant-a/api/contacts?filter%5Baccount%5D%5Beq%5D=acc-1"
+          }
+        },
+        "createdBy": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        },
+        "owner": {
+          "data": null
+        },
+        "region": {
+          "data": {
+            "id": "reg-1",
+            "type": "regions"
+          }
+        },
+        "updatedBy": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        }
+      },
+      "type": "accounts"
+    },
+    "included": [
+      {
+        "attributes": {
+          "name": "Ann"
+        },
+        "id": "con-1",
+        "links": {
+          "self": "/tenant-a/api/contacts/con-1"
+        },
+        "type": "contacts"
+      },
+      {
+        "attributes": {
+          "name": "Bob"
+        },
+        "id": "con-2",
+        "links": {
+          "self": "/tenant-a/api/contacts/con-2"
+        },
+        "type": "contacts"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json",
+    "etag": "<etag>"
+  },
+  "request": "GET accounts/{acc-1}?include=contacts&fields[contacts]=name",
+  "status": 200
+}

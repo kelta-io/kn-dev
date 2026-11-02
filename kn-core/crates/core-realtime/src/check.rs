@@ -116,7 +116,7 @@ mod tests {
     }
 
     fn mine() -> ReadScope {
-        ReadScope::Rows(vec![Condition::Compare {
+        ReadScope::testing_rows(vec![Condition::Compare {
             field: owner_field(),
             op: Operator::Eq,
             value: Typed::Uuid(ME.parse().unwrap()),
@@ -147,10 +147,10 @@ mod tests {
         let images = |data, previous| Images { data, previous };
         let cases: Vec<(ReadScope, Change, Images<'_>, Verdict)> = vec![
             // All: always.
-            (ReadScope::All, Created, images(Some(o), None), Deliver),
-            (ReadScope::All, Updated, images(Some(o), Some(o)), Deliver),
-            (ReadScope::All, Deleted, images(Some(o), None), Deliver),
-            (ReadScope::All, Created, images(None, None), Deliver),
+            (ReadScope::testing_all(), Created, images(Some(o), None), Deliver),
+            (ReadScope::testing_all(), Updated, images(Some(o), Some(o)), Deliver),
+            (ReadScope::testing_all(), Deleted, images(Some(o), None), Deliver),
+            (ReadScope::testing_all(), Created, images(None, None), Deliver),
             // CREATED: p(data).
             (mine(), Created, images(Some(i), None), Deliver),
             (mine(), Created, images(Some(o), None), NoAccess),

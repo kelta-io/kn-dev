@@ -1,5 +1,5 @@
 //! The list grammar (spec p1/08 R8–R18, R14a, C9–C17, C33): `page[number]`, `page[size]`,
-//! `sort`, `filter[…]`, `fields`, `fields[…]`; `include` answers `400` in Phase 1.
+//! `sort`, `filter[…]`, `fields`, `fields[…]`; `include` is [`crate::include`]'s (spec p2/03).
 //!
 //! A query names fields by their API name and never reaches SQL as text: each name is looked
 //! up in the definition and replaced by the field's column (C19a). Server-only fields are
@@ -129,14 +129,6 @@ pub struct ListQuery {
     pub page_size: Option<String>,
 }
 
-/// The `include` refusal (C33).
-fn refuse_include(params: &[(String, String)]) -> Result<(), QueryError> {
-    if params.iter().any(|(k, v)| k == "include" && !v.trim().is_empty()) {
-        return Err(QueryError::new("include", "include is not supported yet"));
-    }
-    Ok(())
-}
-
 fn split_list(value: &str) -> impl Iterator<Item = &str> {
     value.split(',').map(str::trim).filter(|s| !s.is_empty())
 }
@@ -156,7 +148,8 @@ pub fn sparse_fields(
     };
     let mut names = BTreeSet::new();
     for name in split_list(value) {
-        if query_field(collection, name).is_none() {
+        // Spec p2/03: a fieldset may name a to-many relationship.
+        if query_field(collection, name).is_none() && collection.to_many(name).is_none() {
             return Err(QueryError::new(
                 parameter,
                 format!("Requested field does not exist in collection '{}'", collection.name()),
@@ -170,12 +163,12 @@ pub fn sparse_fields(
     Ok(Some(names))
 }
 
-/// The checks of a `GET` by id: `include` and the sparse fieldset (C16, C33).
+/// The checks of a `GET` by id: the sparse fieldset (C16); `include` is spec p2/03's
+/// ([`crate::include`]).
 pub fn get_params(
     params: &[(String, String)],
     collection: &Collection,
 ) -> Result<Option<BTreeSet<String>>, QueryError> {
-    refuse_include(params)?;
     sparse_fields(params, collection)
 }
 
@@ -371,7 +364,13 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
     }
 }
 
-fn filters(params: &[(String, String)], collection: &Collection, in_max: usize) -> Result<Vec<Condition>, QueryError> {
+/// The `filter[…]` conditions of a request (R13–R17), as the list reads them: the aggregate's
+/// filters too (spec p2/03).
+pub fn filters(
+    params: &[(String, String)],
+    collection: &Collection,
+    in_max: usize,
+) -> Result<Vec<Condition>, QueryError> {
     let mut groups: Vec<Group<'_>> = Vec::new();
     let mut index: BTreeMap<(&str, Operator), usize> = BTreeMap::new();
     for (key, value) in params {
@@ -413,7 +412,6 @@ fn filters(params: &[(String, String)], collection: &Collection, in_max: usize) 
 /// Parses a list request's parameters (decoded, in order, repeats kept) for `collection`.
 /// `in_max` is `query.filter.in-max-values` (C18).
 pub fn parse(params: &[(String, String)], collection: &Collection, in_max: usize) -> Result<ListQuery, QueryError> {
-    refuse_include(params)?;
     let fields = sparse_fields(params, collection)?;
     let sort = sort_keys(params, collection)?;
     let filters = filters(params, collection, in_max)?;

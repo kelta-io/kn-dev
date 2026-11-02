@@ -27,7 +27,8 @@
       "required": true,
       "reference": {
         "collection": "profiles",
-        "relationshipName": "System Permissions"
+        "relationshipName": "System Permissions",
+        "inverseName": "systemPermissions"
       },
       "description": "The profile that holds the permission."
     },

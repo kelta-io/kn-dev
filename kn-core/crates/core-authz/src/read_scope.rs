@@ -1,0 +1,172 @@
+//! The read scope (spec p2/03 → Access contract; a security path, rule 10): what one caller may
+//! read of one collection. **This module is the only maker of a [`ReadScope`]** (D5, rule 4's
+//! pattern): the list, the get, every include level, the aggregate and the realtime socket read
+//! through the scope the access stage answered, so a read path cannot skip authorization, and
+//! slices 14, 24 and 25 (Cedar row predicates, field security, owner scope) change
+//! [`read_scope`] alone.
+//!
+//! [`ReadScope`]'s fields are private, so no other crate can write one out:
+//!
+//! ```compile_fail
+//! let scope = core_query::ReadScope { rows: None, fields: None };
+//! ```
+//!
+//! and its one constructor, `ReadScope::from_access_stage`, is called here and nowhere else
+//! (`tests::only_the_access_stage_builds_a_scope` reads every crate's sources).
+
+use core_api::{ApiError, Operation};
+use core_model::Collection;
+use core_query::ReadScope;
+
+use crate::records::{RecordCaller, admits, needed};
+
+/// What the access stage answers for a read of `collection` by `caller` (Access contract,
+/// item 1): `None` when denied, else the scope. It runs step 7's checks for the operation
+/// `read`: the anonymous rule (no record collection admits an anonymous caller yet), the
+/// permission hook (`readPermission`), and the collection's narrowing hooks (none until slices
+/// 14, 24 and 25: every admitted read sees every row and every served field).
+pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<ReadScope> {
+    let RecordCaller::User(principal) = caller else {
+        return None;
+    };
+    if !admits(needed(collection, Operation::Read), |name| principal.has(name)) {
+        return None;
+    }
+    Some(ReadScope::from_access_stage(None, None))
+}
+
+/// The access stage's answer to `operation` on `collection` (spec p1/08 step 7): a read's
+/// [`read_scope`], or for a write the permission rule, whose scope the write ignores. Denied is
+/// `401` for an anonymous caller, else `403 FORBIDDEN` `Insufficient permissions for <action>
+/// on <collection>` (Access contract, item 2).
+pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operation) -> Result<ReadScope, ApiError> {
+    let denied = || match caller {
+        RecordCaller::Anonymous => ApiError::unauthorized(),
+        RecordCaller::User(_) => ApiError::forbidden(operation.action(), collection.name()),
+    };
+    match operation {
+        Operation::Read => read_scope(caller, collection).ok_or_else(denied),
+        Operation::Create | Operation::Update | Operation::Delete => match caller {
+            RecordCaller::User(principal) if admits(needed(collection, operation), |name| principal.has(name)) => {
+                Ok(ReadScope::from_access_stage(None, None))
+            }
+            _ => Err(denied()),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+
+    use axum::http::StatusCode;
+    use core_identity_data::me::Principal;
+    use core_model::CollectionSpec;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn principal(permissions: &[&str]) -> RecordCaller {
+        RecordCaller::User(Box::new(Principal {
+            tenant_id: kn_db::TenantId::from_uuid(Uuid::now_v7()).unwrap(),
+            user_id: Uuid::nil(),
+            email: "member@example.test".into(),
+            user_type: "INTERNAL".into(),
+            status: "ACTIVE".into(),
+            status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+            profile_id: None,
+            profile_name: None,
+            display_name: "Member".into(),
+            system_permissions: permissions
+                .iter()
+                .map(|p| ((*p).to_owned(), true))
+                .collect::<BTreeMap<_, _>>(),
+            platform_admin: false,
+        }))
+    }
+
+    fn collection(read: Option<&[&str]>) -> Collection {
+        use core_model::package::{CORE_FILES, CORE_VERSION};
+        let files: Vec<(&str, &str)> = CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+        let registry = core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        let mut collection = registry.get("users").expect("users").clone();
+        collection.spec = CollectionSpec {
+            read_permission: read.map(|names| names.iter().map(|n| (*n).to_owned()).collect()),
+            ..collection.spec
+        };
+        collection
+    }
+
+    /// Access contract, item 2: denied is `401` for an anonymous caller, else `403 FORBIDDEN`;
+    /// admitted is every row and every served field until slices 14, 24 and 25.
+    #[test]
+    fn denied_maps_to_401_or_403() {
+        let guarded = collection(Some(&["VIEW_ALL_DATA"]));
+        let anonymous = access(&RecordCaller::Anonymous, &guarded, Operation::Read).unwrap_err();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+        let member = access(&principal(&[]), &guarded, Operation::Read).unwrap_err();
+        assert_eq!(member.status(), StatusCode::FORBIDDEN);
+        assert_eq!(member.code(), "FORBIDDEN");
+        assert!(read_scope(&principal(&[]), &guarded).is_none());
+        let admin = read_scope(&principal(&["VIEW_ALL_DATA"]), &guarded).unwrap();
+        assert!(admin.is_all() && admin.fields().is_none());
+        let open = collection(None);
+        assert!(read_scope(&principal(&[]), &open).is_some());
+        assert!(read_scope(&RecordCaller::Anonymous, &open).is_none());
+    }
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// D5: `ReadScope::from_access_stage` is called only by this module (and defined in
+    /// core-query's `scope`): every other read path gets its scope from the access stage.
+    #[test]
+    fn only_the_access_stage_builds_a_scope() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(&crates).unwrap() {
+            let src = entry.unwrap().path().join("src");
+            if src.is_dir() {
+                sources(&src, &mut files);
+            }
+        }
+        assert!(files.len() > 50, "the crates' sources were found");
+        let allowed = ["core-authz/src/read_scope.rs", "core-query/src/scope.rs"];
+        let callers: Vec<String> = files
+            .iter()
+            .filter(|path| !allowed.iter().any(|a| path.ends_with(a)))
+            .filter(|path| {
+                std::fs::read_to_string(path)
+                    .unwrap()
+                    .contains(concat!("from_access", "_stage("))
+            })
+            .map(|path| path.display().to_string())
+            .collect();
+        assert!(
+            callers.is_empty(),
+            "a ReadScope made outside the access stage: {callers:?}"
+        );
+    }
+}

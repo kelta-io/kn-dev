@@ -100,6 +100,76 @@ pub fn diff(
         .build()
 }
 
+/// Adds to `resource` the to-many linkage an include found for it (spec p2/03 → Include
+/// contract, step 6): `relationships.<name>.data` for each relationship the resource still has
+/// (a fieldset may have left it out).
+pub fn link_to_many(resource: &mut Value, linkage: &core_query::include::Linkage) {
+    let key = (
+        resource
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        resource
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+    );
+    let Some(found) = linkage.get(&key) else {
+        return;
+    };
+    let Some(Value::Object(relationships)) = resource.get_mut("relationships") else {
+        return;
+    };
+    for (name, children) in found {
+        if let Some(Value::Object(relationship)) = relationships.get_mut(name) {
+            let data: Vec<Value> = children
+                .iter()
+                .map(|(kind, id)| json!({ "type": kind, "id": id }))
+                .collect();
+            relationship.insert("data".into(), Value::Array(data));
+        }
+    }
+}
+
+/// The `record-aggregates` document (spec p2/03 → Aggregate contract): one resource whose
+/// `links.self` is the canonical request and whose `id` is derived from it.
+pub fn aggregate(
+    collection: &Collection,
+    collection_id: String,
+    query: &core_query::aggregate::AggregateQuery,
+    groups: &[core_query::aggregate::Group],
+    links: &LinkBuilder,
+) -> Result<Value, DocumentError> {
+    let self_link = LinkBuilder::with_query(&links.path(&[collection.name(), "_aggregate"]), &query.canonical);
+    let total: u64 = groups.iter().map(|g| g.count).sum();
+    let groups: Vec<Value> = groups
+        .iter()
+        .map(|group| {
+            let mut object = Map::new();
+            object.insert("key".into(), Value::Object(group.key.clone()));
+            object.insert("count".into(), json!(group.count));
+            for (measure, values) in &group.measures {
+                object.insert(measure.member().into(), Value::Object(values.clone()));
+            }
+            Value::Object(object)
+        })
+        .collect();
+    let group_by: Vec<&str> = query.group_by.iter().map(|f| f.name.as_str()).collect();
+    let data = Resource::new("record-aggregates", core_query::aggregate::id_of(&self_link))
+        .attribute("groupBy", json!(group_by))
+        .attribute("total", total)
+        .attribute("groups", Value::Array(groups))
+        .relationship(
+            "collection",
+            Relationship::to_one(Some(Identifier::new("collections", collection_id))),
+        )
+        .self_link(self_link.clone())
+        .build()?;
+    Ok(json!({ "data": data, "links": { "self": self_link } }))
+}
+
 /// The list document (R8, R10; spec p2/40 D5, rule 10): `data`, `meta.page`, and the links
 /// `self`, `first`, `last`, `prev`, `next` under `/{slug}/api/<collection>` with every other
 /// parameter of the request.

@@ -30,10 +30,10 @@ use axum::response::Response;
 use core_events::ConfigDispatcher;
 use core_metadata::{Actor, Request};
 use core_model::Collection;
-use core_query::grammar;
 use core_query::{
     DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, ReadScope, Resolved,
 };
+use core_query::{aggregate, grammar, include};
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantScope, TenantTx};
@@ -254,6 +254,8 @@ enum Op {
     Diff(String),
     /// `_revert`.
     Revert(String, Bytes),
+    /// `_aggregate` (spec p2/03).
+    Aggregate,
 }
 
 impl Op {
@@ -261,7 +263,7 @@ impl Op {
     /// an update (spec p1/08 → Routing contract, finding 9).
     fn operation(&self) -> Operation {
         match self {
-            Op::List | Op::Get(_) | Op::History(_) | Op::Version(..) | Op::Diff(_) => Operation::Read,
+            Op::List | Op::Get(_) | Op::History(_) | Op::Version(..) | Op::Diff(_) | Op::Aggregate => Operation::Read,
             Op::Create(_) => Operation::Create,
             Op::Update(..) | Op::Revert(..) => Operation::Update,
             Op::Delete(_) => Operation::Delete,
@@ -313,6 +315,12 @@ impl Failure {
 impl From<ApiError> for Failure {
     fn from(error: ApiError) -> Self {
         Failure::Api(error)
+    }
+}
+
+impl From<QueryError> for Failure {
+    fn from(error: QueryError) -> Self {
+        Failure::Api(error.into())
     }
 }
 
@@ -522,7 +530,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let collection = &resolved.collection;
     let actor = state.gate.actor(&caller);
     // 8 to 10.
-    let done = match perform(call, &mut tx, collection, actor.as_ref(), &scope).await {
+    let done = match perform(call, &mut tx, collection, &caller, actor.as_ref(), &scope).await {
         Ok(done) => done,
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };
@@ -600,6 +608,7 @@ async fn perform<G: Gate>(
     call: &Call<'_, G>,
     tx: &mut TenantTx<'_>,
     collection: &Collection,
+    caller: &G::Caller,
     actor: Option<&Actor>,
     scope: &ReadScope,
 ) -> Result<Done, Failure> {
@@ -626,6 +635,8 @@ async fn perform<G: Gate>(
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
             let mut query = grammar::parse(&params, collection, in_max).map_err(ApiError::from)?;
+            // Spec p2/03: the include paths, resolved before any query runs.
+            let included = Includes::plan(call, tx, collection, caller, scope, &params).await?;
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
             let limits = PageLimits {
@@ -635,7 +646,7 @@ async fn perform<G: Gate>(
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             // 10.
             let listed = state.engine.list(tx, collection, &query, &page).await?;
-            let document = jsonapi::list(
+            let mut document = jsonapi::list(
                 collection,
                 &listed.records,
                 listed.total,
@@ -645,17 +656,46 @@ async fn perform<G: Gate>(
                 &params,
             )
             .map_err(document_error)?;
+            if let Some(included) = included {
+                included
+                    .compound(call, tx, collection, &listed.records, &mut document)
+                    .await?;
+            }
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::Get(id) => {
             let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
+            let included = Includes::plan(call, tx, collection, caller, scope, &params).await?;
             let record = state.engine.get(tx, collection, id, scope).await?;
             let data = jsonapi::record(collection, &record, fields.as_ref(), &ctx.links).map_err(document_error)?;
-            let mut response = ctx.document(StatusCode::OK, &json!({ "data": data }));
+            let mut document = json!({ "data": data });
+            if let Some(included) = included {
+                included
+                    .compound(call, tx, collection, std::slice::from_ref(&record), &mut document)
+                    .await?;
+            }
+            let mut response = ctx.document(StatusCode::OK, &document);
             if let Some(tag) = etag::header_of(&record) {
                 response.headers_mut().insert(header::ETAG, tag);
             }
             return Ok(Done::Read(response));
+        }
+        Op::Aggregate => {
+            let limits = aggregate::Limits {
+                in_max: usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX),
+                max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
+            };
+            let query = aggregate::parse(&params, collection, scope, limits)?;
+            let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
+            let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
+            let groups = state
+                .engine
+                .aggregate(tx, collection, &query, scope, max_groups, avg_scale)
+                .await?;
+            let collection_id = state.engine.collection_id(tx, collection).await?;
+            let document =
+                jsonapi::aggregate(collection, collection_id, &query, &groups, &ctx.links).map_err(document_error)?;
+            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::History(id) => {
             let versions = state.engine.history(tx, collection, id).await?;
@@ -726,6 +766,125 @@ async fn perform<G: Gate>(
         }
     };
     Ok(Done::Write(written))
+}
+
+/// The collections and read scopes include paths reach (spec p2/03 → Include contract, step
+/// 3): the request's resolution (step 5) and access stage (step 7) in its transaction. A
+/// collection the caller may not read is denied (`None`), never the request's `403` (D4).
+struct RequestTargets<'r, 't, 'c, G: Gate> {
+    gate: &'r G,
+    engine: &'r Engine,
+    tx: &'t mut TenantTx<'c>,
+    caller: &'r G::Caller,
+}
+
+impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
+    type Error = Failure;
+
+    fn target<'a>(&'a mut self, name: &'a str) -> BoxFuture<'a, Result<Option<include::Target>, Failure>> {
+        Box::pin(async move {
+            let resolved = match self.engine.resolve(self.tx, name, Fresh::Registry).await {
+                Ok(resolved) => resolved,
+                Err(EngineError::CollectionNotFound(_)) => return Ok(None),
+                Err(other) => return Err(other.into()),
+            };
+            let collection = resolved.collection;
+            let scope = match self
+                .gate
+                .access(self.caller, self.tx, &collection, Operation::Read)
+                .await
+            {
+                Ok(scope) => Some(scope),
+                Err(error) if matches!(error.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => None,
+                Err(error) => return Err(error.into()),
+            };
+            Ok(Some(include::Target { collection, scope }))
+        })
+    }
+}
+
+/// A list's or a get's include paths, resolved, and the fieldsets of the types they reach.
+struct Includes {
+    plan: include::Plan,
+    fieldsets: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+}
+
+impl Includes {
+    /// Steps 1–4 of the include contract, before any query: `None` when the request has no
+    /// `include` parameter.
+    async fn plan<G: Gate>(
+        call: &Call<'_, G>,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        caller: &G::Caller,
+        scope: &ReadScope,
+        params: &[(String, String)],
+    ) -> Result<Option<Self>, Failure> {
+        let Some((_, value)) = params.iter().rev().find(|(k, _)| k == "include") else {
+            return Ok(None);
+        };
+        let view = call.view;
+        let paths = include::parse(value)?;
+        include::limits(
+            &paths,
+            usize::try_from(view.u64_or(include::MAX_PATHS, 10)).unwrap_or(usize::MAX),
+            usize::try_from(view.u64_or(include::MAX_DEPTH, 3)).unwrap_or(usize::MAX),
+        )?;
+        let mut targets = RequestTargets {
+            gate: &*call.state.gate,
+            engine: &call.state.engine,
+            tx,
+            caller,
+        };
+        let plan = include::plan(collection, scope, &paths, &mut targets).await?;
+        let fieldsets = include::fieldsets(params, collection, &plan)?;
+        Ok(Some(Self { plan, fieldsets }))
+    }
+
+    /// Steps 5–9: the included resources of `data`, and the to-many linkage they bring, into
+    /// `document` (its `data` already rendered): `included` is present, `[]` when nothing is
+    /// related (C5).
+    async fn compound<G: Gate>(
+        self,
+        call: &Call<'_, G>,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        data: &[core_metadata::store::Record],
+        document: &mut Value,
+    ) -> Result<(), Failure> {
+        let max = call.view.u64_or(include::MAX_RESOURCES, 5000);
+        let found = call.state.engine.include(tx, &self.plan, collection, data, max).await?;
+        let links = &call.ctx.links;
+        let mut included = Vec::with_capacity(found.resources.len());
+        for (index, record) in &found.resources {
+            let level = &self.plan.levels[*index];
+            let target = &level.target;
+            // The fieldset of the type, within the level's read-scope field set (Access, item 3).
+            let mut fields = self.fieldsets.get(target.name()).cloned();
+            if let Some(allowed) = level.scope.as_ref().and_then(ReadScope::fields) {
+                fields = Some(match fields {
+                    Some(f) => f.intersection(allowed).cloned().collect(),
+                    None => allowed.clone(),
+                });
+            }
+            let mut value = jsonapi::record(target, record, fields.as_ref(), links).map_err(document_error)?;
+            jsonapi::link_to_many(&mut value, &found.to_many);
+            included.push(value);
+        }
+        match document.get_mut("data") {
+            Some(Value::Array(resources)) => {
+                for value in resources {
+                    jsonapi::link_to_many(value, &found.to_many);
+                }
+            }
+            Some(value) => jsonapi::link_to_many(value, &found.to_many),
+            None => {}
+        }
+        if let Value::Object(map) = document {
+            map.insert("included".into(), Value::Array(included));
+        }
+        Ok(())
+    }
 }
 
 /// A `400` on a user collection may come from a definition the registry has not caught up
@@ -821,6 +980,16 @@ pub async fn list<G: Gate>(
     Path((_, collection)): Path<(String, String)>,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::List).await
+}
+
+/// `GET /{slug}/api/{collection}/_aggregate` (spec p2/03 → Aggregate contract).
+pub async fn aggregate<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, collection)): Path<(String, String)>,
+) -> Response {
+    handle(&state, request_id, head, &collection, Op::Aggregate).await
 }
 
 /// `POST /{slug}/api/{collection}`.
