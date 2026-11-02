@@ -1623,6 +1623,7 @@
     Spec p2/01: a tenant table `personal_access_token` (bytea hash, `revoked_at`/`revoked_by`, names unique among live tokens), not a collection and not in the config tree (per-user credentials); `/api/me/tokens` and `/api/admin/users/{userId}/tokens` as JSON:API (not contract); the cap, the lifetime and a self-service switch are `pat.*` settings; a PAT never mints credentials (route policy `pat-no-credential-issuance`); deactivation revokes in the users write; the page moves to `/{slug}/account/tokens`.
     Kelta Next tests (kn-acceptance#45): kn/api pats.spec.ts, kn/ui end-user/api-tokens.spec.ts and admin/user-api-tokens.spec.ts.
     cut: `scopes` and `requestCount` (stored, never enforced or shown), the CLI's login-mints-a-PAT flow, the MCP PatSessionStore and the Claude Code MCP panel (spec p2/01 §4).
+    Slice p2/01 built 2026-11-02 (kn-core#50 v0.25.0, kn-sdk-rust v0.13.0, kn-protocol #40 and #42, kn-edge v0.3.0, kn-shell #17 and #19): `personal_access_token` (migration 0011), `core-identity-data::pats` and `core-authz::pats` on spec p2/40's envelope, the `pat-revoke` deactivation effect, the `shell.api-tokens` page at `/{slug}/account/tokens` and the `core.users.api-tokens` record action. `acceptance/api/tests/pats.spec.ts` (17) and `end-user/api-tokens.spec.ts` (3) passed on a local stack; `admin/user-api-tokens.spec.ts` waits for the setup bundle's user page (spec p2/01 §9).
 
 - id: core.identity-data.me
   name: "Current-user identity and effective permissions"
@@ -3540,6 +3541,7 @@
     planned: slice p2/01
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
     Spec p1/10 specifies the PAT path; spec p2/01 amends it: the edge looks a token up in the URL's tenant (`GET /internal/pats/{tenantId}/{sha256}`, so another tenant's token is "Invalid or expired token"), revocation markers come through core's outbox, last-used stamps are batched, and the public validate route is gone (internal only). Kelta Next cases in `acceptance/edge/tests/pat.spec.ts`.
+    Slice p2/01 built 2026-11-02 (kn-edge#14 v0.3.0, kn-sdk-rust v0.13.0): `kn_edge_core::pat` (the `(tenant, sha256)` cache on `TtlCache`, marker eviction on the request path, the batched `pat last-used` task), `amr` in the Cedar context and `pat-no-credential-issuance`. `acceptance/edge/tests/pat.spec.ts` passed (9) on a local stack (spec p2/01 §9).
 
 - id: edge.routing
   name: "Request routing to services"

@@ -564,7 +564,14 @@ expected to fail until the slice is built.
 `tests/pats.spec.ts` (kn-dev spec p2/01: the self-service and admin token API, its rules, and how
 a token follows its owner) needs `TENANCY_SLICES` as above, and slice p2/01: its describes take
 `forSlice('p2/01')` (tag `@p2-01`), so below `KN_PHASE=2`, or at `KN_PHASE=2` with a `KN_SLICES`
-that does not name `p2/01`, every case skips with "runs when p2/01 lands". Not run yet (2026-11-02); expected to fail until the slice is built.
+that does not name `p2/01`, every case skips with "runs when p2/01 lands".
+
+**Run (2026-11-02, slice p2/01 built):** `KN_PHASE=2 KN_SLICES=p2/01 ALLOW_MUTATION=1` on a local test
+stack (`compose.yaml` + `compose.test.yaml`, `identity.direct-login.enabled` on) whose `kn` was built
+from kn-core#50 (with #48 and #49), kn-edge `v0.3.0` and kn-identity `v0.5.0` on kn-sdk-rust
+`v0.14.0`, with `API_TOKEN` a tenant A admin, `PLATFORM_TOKEN` the stack admin and a tenant B
+admin: 17 passed. The `pat.*` setting cases need kelta-io/kn-core#48 (`filter[key]` on
+`setting-values`). Spec p2/01 §9 has the details.
 
 - Each case makes its own tenant A users and deactivates them at the end. A user that signs in
   gets a password through a claim link and signs in by direct login, so the file needs

@@ -124,7 +124,7 @@ case of `auth/unauthorized.spec.ts` (C3) and the `script-src` and inline-script 
 | boot, sign-in, session, refresh (`src/auth/**`, `src/boot/**`) | `src/core/**`: the collection wizard, the collection detail page and its field dialog, the resource browser, the sign-in-link record action `core.users.sign-in-link` |
 | the router, the route table, `mayOpen`, navigation by route name | `src/pages/SetupHub.tsx`: the setup hub, key renamed `shell.setup-hub` → `core.setup-hub` (D11) |
 | the `app` and `none` chromes; the chrome parts `Brand`, `Main`, `SkipLinks`, `UserMenu`, `WorkspaceSwitcher` | `src/chrome/SetupChrome.tsx`: the `setup` chrome (D6) |
-| end-user pages: `shell.app-home`, `shell.access-denied`, `shell.change-password` and slice 01's `core.api-tokens` (`src/account/`), the status pages | `src/setup/shortcuts.ts`: the hub's pinned and recent entries; the visit is recorded by the setup chrome, not by the router |
+| end-user pages: `shell.app-home`, `shell.access-denied`, `shell.change-password` and slice 01's `shell.api-tokens` (`src/account/`), the status pages | `src/setup/shortcuts.ts`: the hub's pinned and recent entries; the visit is recorded by the setup chrome, not by the router |
 | `@kn/ui`, `@kn/blocks` (`kn.record-list`, `kn.record-detail`, `kn.record-form`), `@kn/sdk` | the setup messages (`shell.setup.*`, the wizard's, the field dialog's, the sign-in link's), registered through `@kn/shell-api` |
 | theme, i18n runtime, the realtime provider (slice 02), and later the view runtime (29) | every setup page and admin action a later slice adds |
 
@@ -509,7 +509,7 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
 - **Every setup page after this slice is bundle code.** These go under `mfe/setup/` and expose
   their keys:
   - slice 01: the user page's action `core.users.api-tokens`. Its self-service page
-    `core.api-tokens` (`/account/tokens`, `app` chrome) is end-user code and stays in the shell,
+    `shell.api-tokens` (`/account/tokens`, `app` chrome) is end-user code and stays in the shell,
     in `src/account/` next to the change-password page;
   - slice 04: the profile editor `core.profile-editor`, its Copy dialog, and the wizard's
     Authorization step (part of `core.collection-wizard`). The profile list and the new-profile
@@ -632,7 +632,7 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
   shell, and the hub no longer is one. A key's first segment names the package that owns the
   page (`kn.` the catalog, `shell.` the shell, `core.` core); where its code lives is the bundle
   map's business, so a `core.` page may be end-user code in the shell (slice 01's
-  `core.api-tokens`).
+  `shell.api-tokens`).
 - **D12. `GET /api/ui/manifest` is a JSON:API singleton and not paged** (spec p2/40 → Non-resource
   endpoints; plain JSON before rule 2 changed, 2026-11-02), read in one `TenantTx`. It admits no
   query parameter (no `include`: both relationships are always included). The generic reads of

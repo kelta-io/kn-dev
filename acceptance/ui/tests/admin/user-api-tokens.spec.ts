@@ -3,9 +3,10 @@
  * kn-dev/specs/p2/01-pats.md → Shell, action `core.users.api-tokens`, R18, C14). Today a form on
  * the user detail page; here a dialog action of `core.users.detail`.
  *
- * Kelta Next only. Status (2026-11-02): not yet run. Every case is tagged `@p2-01` and skips until
- * slice p2/01 lands (`forSlice('p2/01')`, ../../support/slices.ts); then it is expected to fail
- * until the slice is built.
+ * Kelta Next only. Status (2026-11-02): on a local p2/01 stack the case stopped before the dialog:
+ * the setup bundle's user page answered "Collection not found" (its collection read predates spec
+ * p2/40; spec p2/01 §9). Every case is tagged `@p2-01` and skips until the stack has slice p2/01
+ * (`forSlice('p2/01')`, ../../support/slices.ts).
  *
  * The user is made through the API and deactivated after the test (users are never deleted, spec
  * p1/06 C12); deactivation also revokes its tokens. Tokens are never printed. Environment: see
@@ -27,7 +28,12 @@ test.describe("A user's API tokens", forSlice('p2/01'), () => {
     const email = uniqueEmail('pat');
     data.trackUser(email);
     const made = await api(request, 'POST', '/api/users', {
-      data: { type: 'users', attributes: { email, firstName: 'Acc', lastName: 'P201', profileId: String(profile?.id) } },
+      data: {
+        type: 'users',
+        attributes: { email, firstName: 'Acc', lastName: 'P201' },
+        // The profile is a relationship (spec p2/40).
+        relationships: { profileId: { data: { type: 'profiles', id: String(profile?.id) } } },
+      },
     });
     expect(made.status, made.text.slice(0, 300)).toBe(201);
     const userId = String((made.body.data as Record<string, unknown>).id);

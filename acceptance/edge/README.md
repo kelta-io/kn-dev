@@ -186,7 +186,8 @@ admin through `POST /api/me/tokens` and revoke every one at the end. The tenant 
 `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`; the last-used case sets the platform value
 `edge.pat.last-used-window-seconds` to 10 and removes it, so it needs `PLATFORM_BASE_URL`,
 `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the credential-issuance case also checks the issuer's
-claim-link route when `OIDC_ISSUER` is set. Not run yet (2026-11-02).
+claim-link route when `OIDC_ISSUER` is set. **Run (2026-11-02, slice p2/01 built):** 9 passed on
+the local stack of `../api/README.md` → Personal access tokens (spec p2/01 §9).
 
 ## Environment
 

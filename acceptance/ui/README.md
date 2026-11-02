@@ -36,8 +36,8 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/end-user/home-nav.spec.ts` | inventory row suite | R28 |
 | `tests/end-user/realtime.spec.ts` | Kelta Next suite (spec p2/02; the two cases of `ui/tests/end-user/realtime-updates.spec.ts` ported with their titles) | p2/02 S1, S3, S4, C13 |
 | `tests/admin/profiles.spec.ts` | Kelta Next suite (spec p2/04; the jobs of `ui/tests/admin/security/profiles.spec.ts` and `profile-detail.spec.ts`, by role and accessible name). Tagged `@p2-04` (`forSlice('p2/04')`): skips until p2/04 is built, and the Phase 1 gate leaves it out by rule | p2/04 R13, R15, R16, C5, C6 |
-| `tests/end-user/api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`, `forSlice('p2/01')`: skips until p2/01 lands) | p2/01 R17, C14 |
-| `tests/admin/user-api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`: skips until p2/01 lands) | p2/01 R18, C14 |
+| `tests/end-user/api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`, `forSlice('p2/01')`: skips until p2/01 lands). 3 passed on a local p2/01 stack, 2026-11-02 (spec p2/01 §9) | p2/01 R17, C14 |
+| `tests/admin/user-api-tokens.spec.ts` | Kelta Next suite (spec p2/01; tagged `@p2-01`: skips until p2/01 lands). On a local p2/01 stack, 2026-11-02, it stopped before the dialog: the setup bundle's user page answered "Collection not found" (its collection read predates spec p2/40; spec p2/01 §9) | p2/01 R18, C14 |
 | `tests/admin/security-audit.spec.ts` | Kelta Next suite (spec p2/11; tagged `@p2-11`, `forSlice('p2/11')`: skips until p2/11 lands) | p2/11 R1, R2, C5 |
 | `tests/shell/routes.spec.ts` | Kelta Next suite | R1–R3, C1, C19 |
 | `tests/shell/users.spec.ts` | inventory row suite (`core.identity-data.users`) | C19 |

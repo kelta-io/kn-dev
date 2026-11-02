@@ -1,8 +1,11 @@
 # P2.01 — Personal access tokens (security): the PAT store, its API, the edge's PAT path, the API-tokens page
 
-> **Status:** Spec ✍️ — ready to build. Revised 2026-11-02 by the implementer before the build:
-> the compatibility leftovers are gone (no `@contract` case, no reference shape kept; §5 Q1, §6).
-> Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
+> **Status:** ✅ Built 2026-11-02 (kelta-io/kn-dev#148 (the build revisions), kelta-io/kn-sdk-rust#25
+> `v0.13.0`, kelta-io/kn-protocol#40 and #42, kelta-io/kn-core#50 `v0.25.0`, kelta-io/kn-edge#14
+> `v0.3.0`, kelta-io/kn-shell#17 and #19). The `acceptance/api` and `acceptance/edge` p2/01 cases and
+> the end-user UI cases passed on a local stack; the admin UI case waits for the setup bundle's
+> user page (§9 → Acceptance run). Security slice (Phase 2 README → Security slices; agent guide
+> rule 10). The security paths are:
 > core's token generator, mint, revoke and internal PAT routes and the users write hook that
 > revokes a deactivated user's tokens (kn-core `core-identity-data`); the `pat.<sha256>` marker
 > writer (kn-sdk-rust `kn-revocation`) and the Cedar route schema the validator embeds (kn-sdk-rust
@@ -12,7 +15,7 @@
 > touches. The shell's pages are not a rule-10 path. This spec gets the reviewer bot.
 > **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-shell; tests in kn-dev `acceptance/` ·
 > **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 · **Implementer
-> session:** —
+> session:** subagent of the kn-dev orchestrator session, 2026-11-02
 > **Reference:** `kelta-io/kelta` at `73425a2510551e56ba6e19059e1d5059ba8e688b` — trust the code at
 > that SHA over any doc.
 
@@ -390,7 +393,7 @@ spec p1/10's table, unchanged values), `allowedScopes` `["platform"]`, exposure 
 
 (spec p2/09a, 2026-11-02) The setup UI is a micro-frontend: the action `core.users.api-tokens`
 is setup code and lands in the `setup` bundle (kn-shell `mfe/setup/`, beside
-`core.users.sign-in-link`), so this slice's UI part is built after 09a. The page `core.api-tokens`
+`core.users.sign-in-link`), so this slice's UI part is built after 09a. The page `shell.api-tokens`
 and its user-menu item are end-user code: they stay in the shell, in `src/account/` next to the
 change-password page, not in `src/core/`, which 09a moves into the bundle.
 
@@ -399,13 +402,13 @@ examples of kn-protocol `schemas/ui/ui-route.v1.schema.json` follow):
 
 | name | path | area / chrome | target | permissions |
 |---|---|---|---|---|
-| `core.account.tokens` (new) | `/account/tokens` | app / app | `core.api-tokens` | — |
+| `core.account.tokens` (new) | `/account/tokens` | app / app | `shell.api-tokens` | — |
 | `core.users.detail` (changed) | `/users/:id` | setup / setup | `kn.record-detail` over `users`, actions `["core.users.sign-in-link", "core.users.api-tokens"]` | as before |
 
 - **User menu.** "API tokens" (`api-tokens-menu-item`) opens `core.account.tokens`. It shows when
   the route is seeded and the client setting `pat.self-service-enabled` resolves true for the
   user, or the user holds a token (the page then lists them for revoking).
-- **Page `core.api-tokens`** (heading "API tokens"):
+- **Page `shell.api-tokens`** (heading "API tokens"):
   - A table `api-tokens-table`, one row `api-token-row-<id>` per token: Name, Prefix
     (`klt_Ab3x…`), Expires (a date; an "Expired" badge when past), Last used ("Never" when
     null), Created. Empty: `api-tokens-empty`, "No API tokens yet."
@@ -679,7 +682,7 @@ homelab manifests; the dev and test stacks run without NATS permissions).
 - kn-edge: `CLAUDE.md` and `docs/operations.md`: the PAT path, its cache, metrics and settings,
   the `amr` context.
 - kn-sdk-rust: `CLAUDE.md` / README: `kn-revocation`'s PAT writer; `kn-routes`' context.
-- kn-shell: `CLAUDE.md`: `core.api-tokens` and `core.users.api-tokens`.
+- kn-shell: `CLAUDE.md`: `shell.api-tokens` and `core.users.api-tokens`.
 - kn-dev: `specs/p1/10-edge.md` gets a pointer under Credentials → PATs ("amended by spec p2/01:
   steps 3 and 5"); this status line; `specs/p2/README.md` row 01's spec link.
 - `inventory/features.yaml`: `core.identity-data.pats` and `edge.pat-auth`: `planned:` notes
@@ -690,4 +693,132 @@ homelab manifests; the dev and test stacks run without NATS permissions).
 
 ## 9. As built
 
-Not built yet.
+Built 2026-11-02 by the implementer session.
+
+**Where it lives.**
+
+- kn-core:
+  - `core-identity-data::pats`: generation, hashing, field rules, the store with its per-user row
+    lock, the marker enqueued in the revoking transaction, the `pat-revoke` deactivation effect
+    and the `security` lines.
+  - `core-authz::pats`: the four public routes on spec p2/40's envelope (`enveloped`,
+    `resource_object`).
+  - `core-authz::internal`: the two internal routes.
+  - Migration `0011_personal_access_tokens.sql`; `0010` is p2/04's.
+  - Docs: `.claude/docs/pats.md` and `docs/schema.md`.
+- kn-edge: `kn_edge_core::pat` (shape, hash, cache, refusals, last-used batch) and the PAT branch
+  of `pipeline::authenticate`.
+- kn-sdk-rust `v0.13.0`: the `pat.<sha256>` writer in `kn-revocation`, and the `amr` context in
+  `kn-routes`. The context change breaks callers, hence a minor version.
+- kn-shell:
+  - `src/account/ApiTokens.tsx`, the page.
+  - `src/chrome/UserMenu.tsx`, the menu entry.
+  - `mfe/setup/src/core/userApiTokens.tsx`, the record action.
+
+**Design calls.**
+
+1. **Edge cache.** The edge reuses its `TtlCache` (single flight, negative TTL), keyed by
+   `(tenant, sha256)`. It needs no new cache crate.
+2. **Marker eviction.** The marker check runs first on every PAT request. A hit evicts that hash's
+   entry in every tenant, and a `reloaded` config event clears the cache. No SDK observer hook
+   was needed.
+3. **Last-used reports.**
+   - The restartable background task `pat last-used` polls the batch window every second. It
+     reports at most `edge.pat.last-used-max` tokens per call and reports once more at shutdown.
+   - Drops are counted in `kn_edge_pat_last_used_dropped_total`.
+4. **Admin expiry choices.** The admin dialog offers every expiry choice, because the setup bundle
+   reads no settings. Core enforces `pat.max-lifetime-days`.
+5. **Menu queries.** The user menu reads `GET /api/me/tokens` only when self-service is off. It
+   then shows the entry only while the caller still holds a token.
+6. **Page key.** The page key is `shell.api-tokens`, not `core.api-tokens`. Spec p2/09a C6 allows
+   a component key only as `kn.*`, `shell.*` or a setup-bundle key, and this page is the shell's
+   own (kn-core#50, kn-shell#19, kn-protocol#42).
+7. **B5 budget.**
+   - The page and its messages (`API_TOKEN_MESSAGES`) sit in its lazy chunk, outside B5's
+     end-user walk.
+   - The menu entry and the route add 1,204 bytes, and main was 139 bytes under the budget.
+   - Spec p2/09a D9 allows the raise: 721,065 plus 4%, or 750,000. The new figure is in kn-shell
+     `scripts/check-bundles.mjs` and `acceptance/ui/support/setup-mfe.ts`.
+8. **SERVICE users (R10).** `SERVICE` users exist only from Phase 4. The integration test drops
+   `platform_user_user_type_check` in its own database to write one.
+
+**Test names as built** (§6 names in brackets where they differ):
+
+- kn-core integration, `kn-core authz_it::pats::*`:
+
+  | As built | Rules | §6 name |
+  |---|---|---|
+  | `only_the_hash_is_stored` | R2, C9 | |
+  | `revoke_and_document_refusals` | R8, C8 | `revoke_keeps_the_row` |
+  | `concurrent_mints_respect_the_limit` | R5 | |
+  | `service_user_cannot_hold_a_token` | R10 | |
+  | `platform_admin_mints_for_a_grant_holder` | C12 | |
+  | `deactivation_revokes_tokens_in_the_write` | C7 | |
+  | `revoke_enqueues_the_marker_in_its_transaction` | C6 | |
+  | `pat_lookup_reads_only_the_named_tenant` | C5 | |
+  | `last_used_never_goes_back` | R14 | |
+  | `mint_and_revoke_write_one_security_line` | R16 | |
+
+- kn-core unit:
+  - `core_identity_data::pats::tests::{token_alphabet_and_length, hash_is_sha256_of_the_token, field_rules}`
+  - `core_authz::pats::tests::mint_document_checks`
+- kn-edge unit, `kn_edge_core::pat::tests::*` (`kn_edge::pat::tests` in §6):
+  - `shape_and_hash`
+  - `cache_is_keyed_by_tenant_and_hash`
+  - `marker_evicts_every_tenant_entry`
+  - `cache_ttl_bound_is_below_the_bucket_age`
+  - `last_used_batches_respect_the_max`
+  - `failed_lookup_is_503_and_not_cached`
+  - `a_pat_reaches_core_as_its_owner`
+  - `refusals`
+  - `a_credential_issuance_route_refuses_a_pat`
+  - `an_inactive_owner_is_401`
+  - `a_ws_route_refuses_a_pat`
+- kn-sdk-rust:
+  - `kn_revocation::writer::tests::pat_marker_ttl_and_body`
+  - `kn_routes::tests::route_policies_validate_with_the_amr_context`
+- kn-shell:
+  - `src/account/apiTokens.test.tsx`
+  - `mfe/setup/src/core/userApiTokens.test.tsx`
+  - `src/chrome/UserMenu.test.tsx`: the API tokens entry.
+
+**Acceptance run (2026-11-02).** The run used a local test stack (`compose.yaml` +
+`compose.test.yaml`) under its own project name, with these environment values:
+`KN_PHASE=2 KN_SLICES=p2/01`, a tenant A admin, the platform admin, a tenant B admin, and
+`identity.direct-login.enabled` on.
+
+The `kn` image was built from kn-dev `kn/` with `[patch]` paths, all on kn-sdk-rust `v0.14.0`:
+
+- kn-core#50, with kn-core#48 and #49 merged locally;
+- kn-edge `v0.3.0`;
+- kn-identity `v0.5.0`.
+
+The shell was kn-shell#17. The run patched its boot locally for spec p2/40's `/api/me`, since
+merged as kn-shell#18.
+
+| Suite | Result |
+|---|---|
+| `acceptance/api/tests/pats.spec.ts` | 17 of 17 passed |
+| `acceptance/edge/tests/pat.spec.ts` | 9 of 9 passed |
+| `acceptance/ui/tests/end-user/api-tokens.spec.ts` | 3 of 3 passed |
+| `acceptance/ui/tests/admin/user-api-tokens.spec.ts` | failed before the dialog |
+
+The admin UI case fails because the setup bundle's user page answered "Collection not found":
+its collection read predates spec p2/40. The kn-shell unit test covers the dialog. Rerun the case
+once the bundle reads spec p2/40's collection API.
+
+The run's findings were fixed:
+
+- **The admin UI case's fixture** sent `profileId` as an attribute. Since spec p2/40 it is a
+  relationship; the fixture is fixed in this PR.
+- **`filter[key]` on `setting-values`.** The `pat.*` setting cases read values with
+  `filter[key]`, which core answered `400 INVALID_QUERY`. kelta-io/kn-core#48 accepts it.
+
+`forSlice('p2/01')` stays on every case, as for p2/05: the cases run when `KN_SLICES` names p2/01
+or at the Phase 2 gate.
+
+**Left.**
+
+- The admin UI case, as above.
+- The `kn/` pins (kn-core `v0.25.0`, kn-edge `v0.3.0`), as a pin-only PR after kn-identity links
+  kn-core `v0.25.0`.
