@@ -493,9 +493,10 @@ Product calls for Craig, each with a recommendation. The design calls are made a
 
 Kelta Next suite `kn/authz/` is new (kn-acceptance; README there). Its cases skip with "runs
 when p2/04 lands" until the stack has the slice (→ kn/authz README: `KN_PHASE` 2, and `KN_SLICES`
-unset or listing `p2/04`). The kn/ui cases and the `@contract` case are defined only from
-`KN_PHASE` 2 on Kelta Next, so the Phase 1 gate list's counts stay exact and it needs no new
-exclusion. The Phase 1 wizard cases (`kn/ui/tests/admin/collection-wizard.spec.ts`) pass through
+unset or listing `p2/04`). Every case, the kn/ui cases and the `@contract` case included, takes
+`forSlice('p2/04')` (tag `@p2-04`, kelta-io/kn-acceptance#49): defined at every phase, counted in
+the Phase 1 gate list and out of its gate by rule, with no exclusion (spec p1/12 §9 →
+Later-phase cases by rule). The Phase 1 wizard cases (`kn/ui/tests/admin/collection-wizard.spec.ts`) pass through
 the Authorization step when it is shown (`CollectionWizardPage.nextToReview`). The `@contract`
 case passed on today's Kelta (reference stack `main-73425a2`, 2026-11-02).
 

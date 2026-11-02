@@ -504,7 +504,10 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
   suite, skipped ones too, so the four new Kelta Next files enter it as exclusions with
   `status: proposed` (they skip below `KN_PHASE` 2, the same class as the later-phase exclusions
   accepted on 2026-11-01). Until accepted, a Phase 1 gate run cannot pass. *Recommendation:*
-  accept; slice 39's `p2.yaml` runs them.
+  accept; slice 39's `p2.yaml` runs them. **Moot (Craig, 2026-11-02):** a case tagged for a
+  later phase's slice is out of an earlier phase's gate by rule (spec p1/12 §9 → Later-phase
+  cases by rule). The cases take `forSlice('p2/01')` (tag `@p2-01`) and need no entry
+  (kelta-io/kn-acceptance#49).
 
 ### Design calls (recommended; the reviewer may overturn)
 
@@ -566,8 +569,8 @@ Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
 `@contract` covers what Q1 recommends as contract: PAT auth (R9, R12, R13, R15). Every case passed
 twice on fresh reference stacks (kn-acceptance `Makefile`, project `kn-p201`, 2026-11-02: 5 passed,
 5 passed). The tests are kn-acceptance#45; the contracts are kn-protocol#26 (merged 2026-11-02). On
-Kelta Next they skip until this slice lands (`knSliceBuilt("p2/01")`: `KN_PHASE` 3 or later, or
-`KN_PHASE` 2 with `KN_SLICES` unset or listing `p2/01`). The Kelta Next suites gate the same way and
+Kelta Next they skip until this slice lands (`forSlice("p2/01")`, tag `@p2-01`: `KN_PHASE` 3 or
+later, or `KN_PHASE` 2 with `KN_SLICES` unset or listing `p2/01`). The Kelta Next suites gate the same way and
 are expected to fail until the slice is built. kn-core and kn-edge test names are the spec's; the
 implementer may place them in other modules and lists them in §9.
 

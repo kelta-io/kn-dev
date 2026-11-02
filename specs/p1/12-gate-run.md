@@ -1337,9 +1337,16 @@ kelta-io/kn-acceptance#49:
   and, until the stack has built the slice, a list-time skip "runs when p2/05 lands (KN_PHASE=…,
   KN_SLICES=…)". A case cannot be gated one way and tagged another. Built: a slice of a phase
   before `KN_PHASE`; a slice of `KN_PHASE` when `KN_SLICES` is unset (a gate run) or lists it;
-  any slice `KN_SLICES` lists. The `kn/` suites share one file (kn/gate's `slices.test.mjs`
-  checks the copies); `api/`'s variant never skips on today's Kelta, so a `@contract` case still
-  passes there first.
+  any slice `KN_SLICES` lists. The `kn/` suites share one file; `api/` and `platform/` share a
+  variant that never skips on today's Kelta, so a `@contract` case still passes there first.
+- **One canonical tag, one way to declare.** The tag is always `@p<phase>-<nn>` (`@p2-09a`);
+  `forSlice` and `KN_SLICES` accept `p2/05` (the spec form) or `p2-05` and normalize both. A test
+  of a Phase 2+ slice declares it only with `forSlice` on each top-level describe (or one test),
+  is defined at every phase (no `if (KN_PHASE >= 2)`), and is counted in the list's `cases:` with
+  no exclusion (kn-acceptance `kn/gate/README.md` → Later-phase cases). kn/gate's
+  `slices.test.mjs` checks the copies and fails on any other file that names a Phase 2+ slice.
+  Slices p2/01, p2/03 and p2/04 had their own helpers (`knSliceBuilt`, `patsBuilt`,
+  `gateOnP204`, a describe defined only from `KN_PHASE` 2); they take `forSlice` now.
 - **The verdict reads the tag.** `resolve` takes each case's tags from the list report
   (`spec.tags`); the latest phase among its `p<n>-<nn>` tags decides. A case of a phase after
   the gate's is recorded with `later: { phase, slices }`, not counted, and needs no list entry.
@@ -1349,16 +1356,19 @@ kelta-io/kn-acceptance#49:
   fails the run: its tag and its skip disagree. A malformed tag (`p2-5`) is a problem. A gate
   case that skips at list time is a problem whose message suggests `forSlice` when its reason
   names a slice.
-- **`p1.yaml`**: 12 entries removed. 7 were proposed (realtime ×3, p2/05 ×3, the setup MFE's
-  p2/09a), and 5 of the 6 accepted on 2026-11-01 are now tagged: `tier-precedence.spec.ts`
-  (`@p2-06`), "map settings are client settings" (`@p2-05`), "member edits own user value"
-  (`@p2-23`), "portal user cannot read admin settings" (`@p2-25`), "the search index sees every
-  committed create" (`@p2-32`). The streams case stays listed: it waits for no single slice
-  (Phase 2's slice 39 splits it by owner). The Phase 2 `@contract` entries of Q1 (`include`,
-  PAT, presence) stay until their slices tag them with `forSlice`; then the rule covers them.
+- **`p1.yaml`**: 19 entries removed. 11 were proposed (p2/01 ×4, realtime ×3, p2/05 ×3, the setup
+  MFE's p2/09a). 3 are Q1's Phase 2 `@contract` exclusions, now tagged: `include` (`@p2-03`), PAT
+  (`@p2-01`), presence (`@p2-02`). 5 of the 6 accepted on 2026-11-01 are now tagged:
+  `tier-precedence.spec.ts` (`@p2-06`), "map settings are client settings" (`@p2-05`), "member
+  edits own user value" (`@p2-23`), "portal user cannot read admin settings" (`@p2-25`), "the
+  search index sees every committed create" (`@p2-32`). The streams case stays listed: it waits
+  for no single slice (Phase 2's slice 39 splits it by owner). So do Q1's Phase 5 and 6
+  `@contract` cases, until those phases have slices.
 - **Counts**: gate cases unchanged, 655 per run on all-in-one and 656 on split. At `KN_PHASE=1`
-  the later-phase cases are 27 of kn-api's 185, 16 of kn-edge's 69, 24 of kn-platform's 76, 17
-  of kn-ui's 127, and 11 of contract-api's 120.
+  the later-phase cases are 44 of kn-api's 202, 25 of kn-edge's 78, 24 of kn-platform's 76, 27
+  of kn-ui's 137, 21 of contract-api's 122 and 5 of contract-platform's 9. contract-api and kn-ui
+  list more cases than before: p2/04's "/api/me grants" and profile pages are now defined at
+  every phase.
 - **Probes** carry no tags: a probe case of a later phase still needs an exclusion.
 - **The pin**: `distribution.yaml`'s kn-acceptance commit predates the proposed entries, so the
   Phase 1 gate passes without a repin. The next repin takes #49.
