@@ -297,13 +297,12 @@ changes.
   `p2.yaml`. Every other exclusion needs Craig's OK. At `KN_PHASE=2` with `KN_SLICES` unset
   every `@p2-…` case is a gate case, so a Phase 2 slice tags its cases with `forSlice('p2/<nn>')`
   and adds no list entry.
-- **Phase 1 cases back in**: `include`, PAT and the realtime `@contract` case and the setup
-  hub's filter case (19) are exclusions in `p1.yaml` that `p2.yaml` drops (a slice that tags its
-  `@contract` cases with `forSlice` removes its `p1.yaml` entry too). Already tagged, so gate
-  cases at `KN_PHASE=2` with no list change: `tier-precedence.spec.ts` (06); "map settings are
-  client settings" (05); "member edits own user value" (23); "portal user cannot read admin
-  settings" (25, through a PAT, design call 8); "the search index sees every committed create"
-  (32).
+- **Phase 1 cases back in**: the setup hub's filter case (19) is an exclusion in `p1.yaml` that
+  `p2.yaml` drops. Already tagged, so gate cases at `KN_PHASE=2` with no list change: `include`
+  (03), PAT (01) and the realtime `@contract` cases (02); `tier-precedence.spec.ts` (06); "map
+  settings are client settings" (05); "member edits own user value" (23); "portal user cannot
+  read admin settings" (25, through a PAT, design call 8); "the search index sees every committed
+  create" (32).
 - **Exclusions kept**: portal and magic-link sign-in, OIDC federation, the SES feedback webhook
   (Phase 5); the availability subject (Phase 6); the topology-bound cases (the issuer on its own
   origin on all-in-one, `edge-lifecycle.sh` on all-in-one and its PROXY group,
