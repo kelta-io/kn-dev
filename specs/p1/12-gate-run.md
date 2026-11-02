@@ -933,6 +933,12 @@ resolves them with its own token (`packages: read`). Confirmed by the first run 
 (kn-dev#97, workflow run 41373452190): `check` resolved all five digests on ghcr.io with the job's
 `GITHUB_TOKEN`, none from a CI log. **P3: GHCR access done.**
 
+**Re-pin (2026-11-02)** on triage's fixes, by `distribution.py pin`: `kn` at kn-dev `7ed8eb7`
+(kn-dev#100: kn-core v0.19.4, kn-identity v0.4.3), kn-core v0.19.4, kn-identity v0.4.3,
+kn-shell v0.1.1; kn-edge v0.1.5 and the libraries unchanged; kn-acceptance `89bfaa1` (the
+secret scan fix, kn-acceptance#40). The digests came from the Image jobs' logs, as in difference
+7; this PR's `distribution` job checks them on ghcr.io.
+
 ### kn-dev step 5: the split and gate stacks (build 2026-11-01)
 
 - **Files**: `compose/infra.yaml` (postgres, nats, volumes; `include`d by `compose.yaml` and
