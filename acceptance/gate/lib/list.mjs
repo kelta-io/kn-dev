@@ -152,6 +152,14 @@ export function loadList(file, root = REPO_ROOT) {
   };
 }
 
+/** A Playwright entry's case selection: its `--grep` or `--grep-invert` (a pass of its own). */
+export function selectionOf(suite) {
+  const args = [];
+  if (suite.grep !== undefined) args.push(`--grep=${suite.grep}`);
+  if (suite.grepInvert !== undefined) args.push(`--grep-invert=${suite.grepInvert}`);
+  return args;
+}
+
 /**
  * The suites of one topology, in run order, as gate.sh runs them: the merged environment
  * (list, then suite), the Playwright arguments or the probe scripts, and each step's timeout.
@@ -163,9 +171,7 @@ export function planOf(list, topology) {
     if (suite.topologies && !suite.topologies.includes(topology)) continue;
     const env = { ...list.env, ...(suite.env ?? {}) };
     if (kindOf(suite) === "playwright") {
-      const args = ["--retries=0"];
-      if (suite.grep !== undefined) args.push(`--grep=${suite.grep}`);
-      if (suite.grepInvert !== undefined) args.push(`--grep-invert=${suite.grepInvert}`);
+      const args = ["--retries=0", ...selectionOf(suite)];
       steps.push({ id: suite.id, kind: "playwright", dir: suite.dir, env, args, cases: suite.cases, timeout: suite.timeout });
     } else {
       const scripts = Object.entries(suite.probes).map(([script, pass]) => ({ script, pass, timeout: list.timeouts.probe }));

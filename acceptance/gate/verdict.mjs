@@ -4,6 +4,10 @@
 //
 //   verdict.mjs validate [--list <gate list>]
 //       Checks the list against schema/gate-list.schema.json and the rules a schema cannot state.
+//   verdict.mjs counts [--list <gate list>]
+//       Runs `playwright test --list` for every Playwright entry (the gate's env, KN_SLICES unset,
+//       the entry's grep) and fails unless each listed count equals the entry's `cases`, printing
+//       the right numbers and each suite's gate cases per topology. Needs each suite installed.
 //   verdict.mjs plan --topology <all-in-one|split> [--list <gate list>]
 //       Prints the topology's steps as JSON, in run order: id, kind, dir, env, and the Playwright
 //       arguments, expected case count and timeout, or the probe scripts with their PASS counts
@@ -21,17 +25,18 @@
 //
 // The list defaults to p1.yaml next to this file; --root names the kn-dev checkout its suite
 // folders are in (default: this file's ../..). Exit codes: 0 valid / passed; 1 the run or the
-// gate did not pass (verdict, merge); 2 an unusable input or usage (a bad list, a missing or
+// gate did not pass (verdict, merge) or a count differs (counts); 2 an unusable input or usage (a bad list, a missing or
 // malformed file); 3 an internal error (a bug here). Every output file is written before the exit
 // code is decided.
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_DIR, InputError, loadList, planOf, REPO_ROOT } from "./lib/list.mjs";
+import { countsOf, countsReport } from "./lib/counts.mjs";
 import { merge, runsFrom } from "./lib/merge.mjs";
 import { resolve, verdict } from "./lib/run.mjs";
 
-const USAGE = "usage: verdict.mjs validate|plan|resolve|verdict|merge [--list <file>] [--root <dir>] [--topology <t>] [--run-dir <dir>] [--out <file>] [files…]";
+const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|merge [--list <file>] [--root <dir>] [--topology <t>] [--run-dir <dir>] [--out <file>] [files…]";
 
 function main(argv) {
   const [command, ...rest] = argv;
@@ -56,6 +61,16 @@ function main(argv) {
       const counts = loaded.list.suites.map((s) => `${s.id} ${s.cases ?? Object.values(s.probes).reduce((a, b) => a + b, 0)}`);
       console.log(`${loaded.path}: valid (${counts.join(", ")})`);
       return 0;
+    }
+    case "counts": {
+      const { text, fixes } = countsReport(loaded, countsOf(loaded, path.resolve(values.root)));
+      console.log(text);
+      if (fixes.length === 0) {
+        console.log(`every case count in ${loaded.path} matches playwright test --list`);
+        return 0;
+      }
+      for (const fix of fixes) console.error(`counts: ${fix}`);
+      return 1;
     }
     case "plan":
       console.log(JSON.stringify(planOf(loaded.list, need("topology")), null, 2));

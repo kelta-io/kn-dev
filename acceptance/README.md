@@ -49,6 +49,9 @@ table into `inventory/sources/acceptance-tests.json` and the rows' `tests`.
    `support/slices.ts` ([`gate/README.md`](gate/README.md) → Later-phase cases): it is defined at
    every phase and skips until the slice is built.
 3. The suite README gets the files, the variables and the `## Inventory rows` entries; the gate
-   list (`gate/p1.yaml`, later `p<n>.yaml`) gets the suite's new `cases:` count.
-4. `.github/workflows/acceptance.yml` checks the gate tooling, the gate list and every suite's
-   types on the PR; the suites themselves run in the gate (`scripts/gate.sh`, `gate.yml`).
+   list (`gate/p1.yaml`, later `p<n>.yaml`) gets the suite's new `cases:` count, which `node
+   gate/verdict.mjs counts` prints (each gate suite installed).
+4. `.github/workflows/acceptance.yml` checks the gate tooling, the gate list, its counts against
+   `playwright test --list` and every suite's types on the PR, under the required check
+   `acceptance / Quality Gate`; the suites themselves run in the gate (`scripts/gate.sh`,
+   `gate.yml`).

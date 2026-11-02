@@ -1,20 +1,17 @@
 name: acceptance
 
 # The acceptance suites (spec ops/acceptance-in-kn-dev): on every change under acceptance/, the
-# gate tooling's tests (`npm test`), `verdict.mjs validate` of the gate list, and `tsc --noEmit` in
-# every Playwright suite. Nothing here needs a stack or a browser: the gate runs the suites
-# (gate.yml). Not a required check (D10). Every job and step has a timeout.
+# gate tooling's tests (`npm test`), `verdict.mjs validate` of the gate list, `verdict.mjs counts`
+# (every Playwright entry's `cases` in the gate list equals what `playwright test --list` names),
+# and `tsc --noEmit` in every Playwright suite. Nothing here needs a stack or a browser: the gate
+# runs the suites (gate.yml). Its `acceptance / Quality Gate` job runs on every pull request and is
+# a required check, so a gate list whose counts drift from the suites cannot merge; it passes when
+# no path under acceptance/ changed. Every job and step has a timeout.
 
 on:
   pull_request:
-    paths:
-      - acceptance/**
-      - .github/workflows/acceptance.yml
   push:
     branches: [main]
-    paths:
-      - acceptance/**
-      - .github/workflows/acceptance.yml
 
 permissions:
   contents: read
@@ -24,8 +21,41 @@ env:
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: kn-runner
+    timeout-minutes: 5
+    outputs:
+      acceptance: ${{ steps.diff.outputs.acceptance }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Detect changed paths
+        timeout-minutes: 2
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PATTERN: '^(acceptance/|\.github/workflows/acceptance\.yml$)'
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "No usable base commit; running every job."
+            echo "acceptance=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE" HEAD | grep -Eq -- "$PATTERN"; then
+            echo "acceptance=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No path matches '$PATTERN'; the acceptance jobs are skipped."
+            echo "acceptance=false" >> "$GITHUB_OUTPUT"
+          fi
+
   gate:
     name: gate tooling
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
     runs-on: kn-runner
     timeout-minutes: 15
     defaults:
@@ -48,8 +78,41 @@ jobs:
         timeout-minutes: 2
         run: node verdict.mjs validate
 
+  counts:
+    name: case counts
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
+    runs-on: kn-runner
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: acceptance/gate
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      - name: Install the gate tooling and every gate suite
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          dirs=$( { node verdict.mjs plan --topology all-in-one; node verdict.mjs plan --topology split; } |
+            jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
+          for dir in $dirs; do
+            echo "npm ci in $dir"
+            (cd "../../$dir" && npm ci --no-audit --no-fund)
+          done
+      - name: Every entry's cases equal playwright test --list
+        timeout-minutes: 5
+        run: node verdict.mjs counts
+
   suites:
     name: types (${{ matrix.suite }})
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
     runs-on: kn-runner
     timeout-minutes: 15
     strategy:
@@ -72,3 +135,24 @@ jobs:
       - name: Typecheck
         timeout-minutes: 5
         run: npm run typecheck
+
+  quality-gate:
+    name: acceptance / Quality Gate
+    needs: [changes, gate, counts, suites]
+    if: always()
+    runs-on: kn-runner
+    timeout-minutes: 5
+    steps:
+      - name: Every job that ran passed
+        timeout-minutes: 2
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::Quality Gate failed: ${failed}"
+            exit 1
+          fi
+          echo "Quality Gate passed."

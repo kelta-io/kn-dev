@@ -619,14 +619,20 @@ no `@contract` tag and no reference stack (Guiding rule 1). A case of a later ph
 declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`.
 
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
-  README's inventory table and the gate list's `cases:` count.
+  README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs
+  counts` (with each gate suite `npm ci`-installed) prints the right numbers from `playwright test
+  --list`. Rebase before you push: a parallel PR may have changed a count.
 - `python3 inventory/gen/extract_acceptance.py --sync-features` reads the README tables into
   `inventory/sources/acceptance-tests.json` (ids `kn-dev:acceptance/<suite>/<test>`) and adds them
   to the rows' `tests`. kn-acceptance's retired reference suites are frozen in
   `inventory/sources/reference-tests.json` (`kn-acc:` ids).
-- The `acceptance` workflow (not required) runs the gate tooling's tests, `verdict.mjs validate`
-  and `tsc --noEmit` in every suite on each change under `acceptance/`. The suites themselves
-  run against a stack: locally on the test stack (above), or in the gate.
+- The `acceptance` workflow runs the gate tooling's tests, `verdict.mjs validate`, `verdict.mjs
+  counts` (every Playwright entry's `cases:` in the gate list equals `playwright test --list` with
+  `KN_PHASE=1`, `KN_SLICES` unset and the entry's grep) and `tsc --noEmit` in every suite on each
+  change under `acceptance/`. Its `acceptance / Quality Gate` runs on every pull request (it passes
+  when nothing under `acceptance/` changed) and is a required check beside `ci / Quality Gate`, so
+  a drifted count cannot merge. The suites themselves run against a stack: locally on the test
+  stack (above), or in the gate.
 
 ## Cross-repo discipline
 
