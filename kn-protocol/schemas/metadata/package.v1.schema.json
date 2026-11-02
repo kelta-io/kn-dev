@@ -77,6 +77,13 @@
           ],
           "description": "Owner scoping."
         },
+        "personalField": {
+          "description": "A `LOOKUP` to `users`: an item with a value there is one user's, never in a config tree\n(spec p2/08).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "readOnly": {
           "description": "Every API write is refused (R4); platform writers still write.",
           "type": "boolean"
@@ -140,6 +147,10 @@
         "default": {
           "description": "Filled on create when absent."
         },
+        "derived": {
+          "description": "Computed from other attributes: a write may send only the computed value; never in the\nitem form (spec p2/08).",
+          "type": "boolean"
+        },
         "description": {
           "description": "One-line explanation.",
           "maxLength": 500,
@@ -165,9 +176,21 @@
             "null"
           ]
         },
+        "environment": {
+          "description": "The value is environment-specific (spec p2/08: a config tree's overlay).",
+          "type": "boolean"
+        },
         "immutable": {
           "description": "Field-level immutability: an update may resend the stored value, never change it (C8).",
           "type": "boolean"
+        },
+        "mediaType": {
+          "description": "The media type of a long `STRING` value (`text/markdown`).",
+          "pattern": "^[a-z]+/[a-zA-Z0-9.+-]+$",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "name": {
           "description": "The attribute name.",
@@ -184,7 +207,7 @@
               "type": "null"
             }
           ],
-          "description": "The target of a `LOOKUP` or `MASTER_DETAIL`; refused on any other type."
+          "description": "The target of a `LOOKUP` or `MASTER_DETAIL` (by id), or of a `STRING` field (by natural\nkey; spec p2/08); refused on any other type."
         },
         "required": {
           "description": "A value must be supplied; default `false`, `true` for a `MASTER_DETAIL` relationship.",
@@ -192,6 +215,24 @@
             "boolean",
             "null"
           ]
+        },
+        "schema": {
+          "description": "A `JSON` field's value schema: the `$id` of a kn-protocol schema kn-core embeds (spec\np2/08).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schemaFrom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaFromSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A `JSON` field whose schema is in the row a sibling reference names (spec p2/08)."
         },
         "serverOnly": {
           "description": "Never served; a caller's value is dropped (R5).",
@@ -227,6 +268,15 @@
             }
           ],
           "description": "Validation rules over the field type's defaults."
+        },
+        "widget": {
+          "description": "An editor control other than the field type's renderer.",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-zA-Z0-9.-]*$",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -292,6 +342,21 @@
       ],
       "title": "Package manifest (package.json)",
       "type": "object"
+    },
+    "OnDelete": {
+      "description": "What deleting a reference's target does to the referencing item (spec p2/08 → Guards).",
+      "oneOf": [
+        {
+          "const": "restrict",
+          "description": "The delete is refused while the reference exists (`409 IN_USE`).",
+          "type": "string"
+        },
+        {
+          "const": "cascade",
+          "description": "The referencing item is deleted with its target (a part-of relation).",
+          "type": "string"
+        }
+      ]
     },
     "OwnerScope": {
       "description": "Who owner scoping applies to.",
@@ -388,11 +453,25 @@
     },
     "ReferenceSpec": {
       "additionalProperties": false,
-      "description": "A reference field's target.",
+      "description": "A reference field's target: a collection (`LOOKUP` and `MASTER_DETAIL` by id, `STRING` by\nnatural key) or, for a `STRING` field, a declared platform resource (spec p2/08 →\nDefinition keys added).",
       "properties": {
         "collection": {
           "description": "The target collection's name.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "onDelete": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnDelete"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a delete of the target does; default `cascade` for a `MASTER_DETAIL`, else\n`restrict`."
         },
         "relationshipName": {
           "description": "The relationship's label.",
@@ -400,10 +479,44 @@
             "string",
             "null"
           ]
+        },
+        "resource": {
+          "description": "The target platform resource's name (a `STRING` field only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "within": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Within"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`self`: the value is the last part of the target's key (a `STRING` field only)."
+        }
+      },
+      "type": "object"
+    },
+    "SchemaFromSpec": {
+      "additionalProperties": false,
+      "description": "`schemaFrom` of a `JSON` field: its value validates against the schema at `pointer` in the\nrow the reference field `field` names (spec p2/08 → `x-kn-schema-from`).",
+      "properties": {
+        "field": {
+          "description": "A reference field of the same collection.",
+          "type": "string"
+        },
+        "pointer": {
+          "description": "A JSON pointer into the referenced row.",
+          "type": "string"
         }
       },
       "required": [
-        "collection"
+        "field",
+        "pointer"
       ],
       "type": "object"
     },
@@ -465,6 +578,16 @@
         }
       },
       "type": "object"
+    },
+    "Within": {
+      "description": "`reference.within`: the value is the last part of the target's natural key (spec p2/08 →\n`x-kn-ref`).",
+      "oneOf": [
+        {
+          "const": "self",
+          "description": "The referencing item is the rest of the target's key.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/package.v1.schema.json",
@@ -533,6 +656,9 @@
         {
           "description": "The setting key: a defined key whose allowedScopes holds scope.",
           "name": "key",
+          "reference": {
+            "resource": "setting-definitions"
+          },
           "required": true,
           "type": "STRING",
           "validation": {
@@ -543,6 +669,10 @@
           "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
           "name": "value",
           "required": true,
+          "schemaFrom": {
+            "field": "key",
+            "pointer": "/schema"
+          },
           "type": "JSON"
         }
       ],
@@ -1565,6 +1695,7 @@
           "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1).",
           "name": "target",
           "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json",
           "type": "JSON"
         },
         {
@@ -1599,6 +1730,9 @@
         {
           "description": "A ui-setup-categories name: the route is a setup hub entry.",
           "name": "setupCategory",
+          "reference": {
+            "collection": "ui-setup-categories"
+          },
           "type": "STRING",
           "validation": {
             "maxLength": 100
@@ -1840,7 +1974,7 @@
                 }
               ]
             },
-            "ref": "core.setup-hub"
+            "ref": "shell.setup-hub"
           },
           "title": "Setup"
         },

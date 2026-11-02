@@ -47,7 +47,7 @@ export type UiRouteTarget = {
   ref: string;
   /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. */
   params?: { [key: string]: UiRouteTargetValue };
-};
+} & unknown;
 
 /**
  * UI setup category v1
@@ -179,6 +179,10 @@ export type CollectionSchema = {
   readOnly: boolean;
   /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
   displayField: string | null;
+  /** What the collection holds (kn-dev spec p2/08 C12): `config` (configuration, with history and `ConfigChanged`), `data` or `log`. A user collection is `data`. A system collection that is `config` with tenancy `tenant` is a config type. */
+  kind: "config" | "data" | "log";
+  /** How the collection's rows belong to tenants (kn-dev spec p2/08 C12): `tenant`, or `self` for the kernel `tenants` (a tenant reads its own row). */
+  tenancy: "tenant" | "self";
   fields: CollectionSchemaField[];
   /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. */
   schema?: unknown;

@@ -42,6 +42,107 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/config/graph",
+      "operationId": "getConfigGraph",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[type]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types",
+      "operationId": "listConfigTypes",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}",
+      "operationId": "getConfigType",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}/items",
+      "operationId": "listConfigItems",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[inTree]",
+        "filter[key]",
+        "filter[provenance]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}/items/{key}/dependants",
+      "operationId": "listConfigItemDependants",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "maxDepth",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}/items/{key}/dependencies",
+      "operationId": "listConfigItemDependencies",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "maxDepth",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/platform-admins",
       "operationId": "listPlatformAdmins",
       "caller": "platform",

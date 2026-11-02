@@ -62,18 +62,12 @@ codes:
     detail: "Deleting this collection would permanently destroy <n> records. Retry with ?confirmDestructive=true to confirm."
     since: p1/07
     description: A delete would destroy data and the request lacks `?confirmDestructive=true` (spec p1/07's `?force=true`, renamed by spec p2/40 A25). A collection with records (C12) or a field with values (detail `Deleting field '<name>' would permanently destroy its values in <n> records. …`, C11). `meta.records` is the count.
-  - code: COLLECTION_REFERENCED
-    status: 409
-    title: Conflict
-    detail: "Collection '<name>' is referenced by <collection>.<field>, …; delete or change those fields first"
-    since: p1/07
-    description: A collection delete while fields of other collections reference it (C13); `?confirmDestructive=true` does not override it. `meta.fields` lists the referencing field ids.
   - code: IN_USE
     status: 409
     title: Conflict
-    detail: "Field type '<key>' is used by <collection>.<field>, …; change or delete those fields first"
+    detail: "<type> '<key>' is used by <type> '<key>', …; change or delete them first"
     since: p2/05
-    description: "A delete of a metadata row that other metadata still uses; `?confirmDestructive=true` does not override it, and nothing is deleted (spec p2/05 D8). A tenant field type that fields have, active or not (`meta.fields` lists their ids); a field a collection's `uniqueConstraints` item names (detail `Field '<name>' is part of unique constraint (<a>, <b>); remove it from uniqueConstraints first`). `meta.path`."
+    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
@@ -135,7 +129,7 @@ codes:
     title: Not Found
     detail: "No route for <METHOD> <path>"
     since: p1/10
-    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23). Core answers it on the record routes with `Collection '<name>' not found` (unknown or inactive collection), `Record '<id>' not found in collection '<name>'` (no such record, a malformed id or another tenant's record) and `No handler for <METHOD> <path>` (a path core's router does not serve, a sub-resource path included until Phase 2), with `meta.path` (spec p1/08 R2, R3, R5, C1, C2). (spec p2/01) kn-core's token routes: `Personal access token '<id>' not found` (a malformed or unknown id, another user's token or a revoked one) and `User '<userId>' not found` (the admin token routes)."
+    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23). Core answers it on the record routes with `Collection '<name>' not found` (unknown or inactive collection), `Record '<id>' not found in collection '<name>'` (no such record, a malformed id or another tenant's record) and `No handler for <METHOD> <path>` (a path core's router does not serve, a sub-resource path included until Phase 2), with `meta.path` (spec p1/08 R2, R3, R5, C1, C2). (spec p2/01) kn-core's token routes: `Personal access token '<id>' not found` (a malformed or unknown id, another user's token or a revoked one) and `User '<userId>' not found` (the admin token routes). (kn-dev spec p2/08) The config read API: `Config type '<type>' not found`."
   - code: METHOD_NOT_ALLOWED
     status: 405
     title: Method Not Allowed
@@ -203,7 +197,7 @@ codes:
     detail: "Filter field does not exist in collection '<collection>'"
     source: parameter
     since: p1/08
-    description: "A query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33), or a parameter the route does not admit (spec p2/40 rule 2.3, D4): an unknown name (`foo`, `fooBar`), a JSON:API family the route does not serve (`include`, `sort`, `page[…]`), plain `fields` (detail `fields requires a type: fields[TYPE]`). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`, `foo`), never with a `source.pointer` (spec p2/40 C15); a query error that names a field has it in `meta.field`. Unknown-parameter details: `Unknown query parameter '<name>'`; `Query parameter '<name>' is not supported by this endpoint`. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1). From spec p2/03, `include` (`source.parameter` `include`): `Empty relationship name in include path '<path>'`; `include names more than <n> paths`; `Include path '<path>' is deeper than <n>`; `Unknown relationship '<name>' on '<type>' in include path '<path>'`; and `fields[<type>] names a type that is not in the document`; the aggregate's parameters (`groupBy`, `sumOf`, `avgOf`, `minOf`, `maxOf`): `Field '<f>' does not exist in collection '<c>'`; `<parameter> does not apply to field '<f>' of type <T>`; `<parameter> needs at least one field name`; `groupBy names more than <n> fields`."
+    description: "A query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33), or a parameter the route does not admit (spec p2/40 rule 2.3, D4): an unknown name (`foo`, `fooBar`), a JSON:API family the route does not serve (`include`, `sort`, `page[…]`), plain `fields` (detail `fields requires a type: fields[TYPE]`). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`, `foo`), never with a `source.pointer` (spec p2/40 C15); a query error that names a field has it in `meta.field`. Unknown-parameter details: `Unknown query parameter '<name>'`; `Query parameter '<name>' is not supported by this endpoint`. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1). From spec p2/03, `include` (`source.parameter` `include`): `Empty relationship name in include path '<path>'`; `include names more than <n> paths`; `Include path '<path>' is deeper than <n>`; `Unknown relationship '<name>' on '<type>' in include path '<path>'`; and `fields[<type>] names a type that is not in the document`; the aggregate's parameters (`groupBy`, `sumOf`, `avgOf`, `minOf`, `maxOf`): `Field '<f>' does not exist in collection '<c>'`; `<parameter> does not apply to field '<f>' of type <T>`; `<parameter> needs at least one field name`; `groupBy names more than <n> fields`. (kn-dev spec p2/08) The config read API: `filter[inTree] must be true or false`, `maxDepth must be an integer of at least 1`, `page[number]`/`page[size] must be a positive integer`, `Config type '<type>' not found` (`filter[type]`), and `Query parameter '<name>' is not supported by this endpoint`."
   - code: STALE_WRITE
     status: 409
     title: Conflict
@@ -216,7 +210,7 @@ codes:
     detail: "Unique constraint violation: field '<field>' in collection '<collection>' already has value '<value>'"
     source: pointer
     since: p1/08
-    description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields; a one-field key (a field's `uniqueConstraint`, its entry's `unique`, or a one-field `uniqueConstraints` item) has no `meta.fields` (spec p2/05 R10, D5). The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23)."
+    description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields; a one-field key (a field's `uniqueConstraint`, its entry's `unique`, or a one-field `uniqueConstraints` item) has no `meta.fields` (spec p2/05 R10, D5). The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23). (kn-dev spec p2/08 K1) A config item whose composed natural key another item already has: `<type> '<key>' already exists`, `meta.fields` the natural key's fields."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict
@@ -419,7 +413,10 @@ constraints:
     description: "An API create with a non-null value, or an update with a different value, of a system-maintained field: `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."
   - code: reference
     since: p1/03
-    description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23)."
+    description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23). (kn-dev spec p2/08) A config item's by-key or platform reference that names nothing, at the reference's pointer: `<type> '<key>' does not exist` (G1); a write that closes a cycle of required references: `Reference cycle: <type> '<key>' → … → <type> '<key>'` (G5)."
+  - code: unknownAttribute
+    since: p2/08
+    description: "An API write of an attribute the collection does not have: `Collection '<collection>' has no attribute '<field>'`, pointer `/data/attributes/<field>` (kn-dev spec p2/08 C16). The four audit attributes are still dropped, never refused."
   - code: templateSyntax
     since: p2/07
     description: "A `message-templates` part (`subject`, `html`, `text`) that `kn-template` cannot parse: `Template syntax error at line <n>: <message>` (kn-dev spec p2/07 → Templates, validator rule 1)."
@@ -435,7 +432,13 @@ meta:
     description: The records a confirmed delete would destroy (`CONFIRMATION_REQUIRED`).
   - key: fields
     since: p1/07
-    description: The ids of the fields that reference a collection (`COLLECTION_REFERENCED`); the names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26); the ids of the fields that have a field type (`IN_USE`, spec p2/05).
+    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1).
+  - key: dependants
+    since: p2/08
+    description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4)."
+  - key: dependantCount
+    since: p2/08
+    description: The number of those items (`IN_USE`).
   - key: setting
     since: p1/04
     description: The setting key a settings error is about.
@@ -461,6 +464,10 @@ meta:
     since: p2/07
     description: The template part that failed to render, `subject`, `html` or `text` (`TEMPLATE_RENDER_FAILED`, kn-dev spec p2/07).
 notServed:
+  - code: COLLECTION_REFERENCED
+    status: 409
+    since: p1/07
+    description: "Replaced by `IN_USE` (kn-dev spec p2/08 C5): a collection delete while fields of other collections reference it answers G2's `IN_USE`, with `meta.dependants` and `meta.dependantCount`."
   - code: STORAGE_ERROR
     status: 500
     since: p1/08

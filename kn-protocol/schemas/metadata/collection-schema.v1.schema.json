@@ -10,6 +10,8 @@
     "systemCollection",
     "readOnly",
     "displayField",
+    "kind",
+    "tenancy",
     "fields"
   ],
   "additionalProperties": false,
@@ -36,6 +38,21 @@
         "null"
       ],
       "description": "The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id."
+    },
+    "kind": {
+      "description": "What the collection holds (kn-dev spec p2/08 C12): `config` (configuration, with history and `ConfigChanged`), `data` or `log`. A user collection is `data`. A system collection that is `config` with tenancy `tenant` is a config type.",
+      "enum": [
+        "config",
+        "data",
+        "log"
+      ]
+    },
+    "tenancy": {
+      "description": "How the collection's rows belong to tenants (kn-dev spec p2/08 C12): `tenant`, or `self` for the kernel `tenants` (a tenant reads its own row).",
+      "enum": [
+        "tenant",
+        "self"
+      ]
     },
     "fields": {
       "type": "array",
@@ -296,6 +313,8 @@
       "systemCollection": false,
       "readOnly": false,
       "displayField": "title",
+      "kind": "data",
+      "tenancy": "tenant",
       "fields": [
         {
           "name": "createdAt",
@@ -386,6 +405,8 @@
       "systemCollection": true,
       "readOnly": true,
       "displayField": "name",
+      "kind": "config",
+      "tenancy": "tenant",
       "fields": [
         {
           "name": "name",

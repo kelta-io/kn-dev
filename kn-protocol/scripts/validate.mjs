@@ -23,9 +23,9 @@
 //      `compact` has no whitespace outside strings and sorts every object's keys by code point,
 //      and it parses to the same value as `input` (kn-dev spec p2/08 → Canonical serialization);
 //   9. config type schemas (spec p2/08): the meta-schema's examples and every
-//      schemas/config/types/*.schema.json validate against the meta-schema, compile (the x-kn-
-//      vocabulary is registered with ajv) and are written in canonical pretty form, their file
-//      name matching their $id.
+//      schemas/config/types/*.schema.json validate against the meta-schema, compile alone (the
+//      x-kn- vocabulary is registered with ajv; a types/ file embeds the schemas it names) and
+//      are written in canonical pretty form, their file name matching their $id.
 //  10. collection type schemas (spec p2/10): every config type schema of step 9 is also a
 //      collection type schema, and the collection meta-schema's examples compile alone.
 
@@ -80,8 +80,11 @@ const KN_VOCABULARY = [
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')
 
-// 1 + 2.
+// 1 + 2. A published config type schema (schemas/config/types/) is a compound document: it embeds
+// each kn-protocol schema it names in `$defs`, `$id` included, so it is compiled alone in step 9.
 const schemaFiles = walk(join(root, 'schemas'), (p) => p.endsWith('.schema.json'))
+const typesDir = join(root, 'schemas/config/types')
+const isPublishedType = (file) => file.startsWith(`${typesDir}/`)
 const byFile = new Map()
 for (const file of schemaFiles) {
   const schema = readData(file)
@@ -89,10 +92,11 @@ for (const file of schemaFiles) {
     fail(rel(file), 'a schema needs an $id')
     continue
   }
-  ajv.addSchema(schema)
+  if (!isPublishedType(file)) ajv.addSchema(schema)
   byFile.set(file, schema)
 }
 for (const [file, schema] of byFile) {
+  if (isPublishedType(file)) continue
   let validate
   try {
     validate = ajv.getSchema(schema.$id)
@@ -436,8 +440,9 @@ for (const [where, schema, file] of configTypeSchemas) {
   counts.configTypes++
   // An example was validated against the meta-schema in step 2.
   if (file !== null && !checkConfigType(schema)) fail(where, `not a config type schema: ${formatErrors(checkConfigType.errors)}`)
-  if (file === null) {
-    // An example is compiled alone: its $id is the one its types/ file will have.
+  {
+    // Compiled alone: an example's $id is the one its types/ file will have, and a types/ file
+    // embeds the schemas it names.
     try {
       const alone = new Ajv2020({ strict: true, strictTypes: false, strictRequired: false })
       addFormats(alone)
@@ -446,7 +451,8 @@ for (const [where, schema, file] of configTypeSchemas) {
     } catch (e) {
       fail(where, `does not compile: ${e.message}`)
     }
-  } else {
+  }
+  if (file !== null) {
     const text = readFileSync(file, 'utf8')
     const pretty = canonicalPretty(JSON.stringify(sortedValue(schema)))
     if (text !== pretty) fail(where, 'not in canonical pretty form (schemas/config/README.md → Canonical serialization)')

@@ -239,7 +239,7 @@
       ]
     },
     "configTypeAttributes": {
-      "description": "A `config-types` resource's attributes; the resource id is the type name. `schema` is the type's JSON Schema as a value (spec p2/40 S4: the `/schema` route is gone); `schemaHash` is SHA-256 of its canonical compact form, which a client recomputes from the value.",
+      "description": "A `config-types` resource's attributes; the resource id is the type name. `schema` (on `GET /api/admin/config/types/{type}` only; the list leaves it out) is the type's JSON Schema as a value (spec p2/40 S4: the `/schema` route is gone); `schemaHash` is SHA-256 of its canonical compact form, which a client recomputes from the value.",
       "type": "object",
       "required": [
         "name",
@@ -252,8 +252,7 @@
         "displayField",
         "personalField",
         "schemaId",
-        "schemaHash",
-        "schema"
+        "schemaHash"
       ],
       "additionalProperties": false,
       "properties": {

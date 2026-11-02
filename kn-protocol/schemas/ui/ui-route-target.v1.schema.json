@@ -30,6 +30,33 @@
       }
     }
   },
+  "allOf": [
+    {
+      "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted. A component's `ref` is a catalog key (slice p2/09 declares it).",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "redirect"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ref": {
+            "x-kn-ref": {
+              "type": "ui-routes",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "binding": {
       "type": "object",
