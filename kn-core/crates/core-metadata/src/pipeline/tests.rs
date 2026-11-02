@@ -650,3 +650,124 @@ async fn unknown_attribute_is_refused_for_api_callers(pool: PgPoolOptions, conne
         .await
         .unwrap();
 }
+
+/// Spec p2/06: one `count` quota on `tools` (rows whose `size` is 1), limit `limit`.
+struct ToolQuota {
+    limit: Result<Option<i64>, ()>,
+}
+
+impl crate::quota::QuotaRules for ToolQuota {
+    fn rules(&self, collection: &str) -> Arc<[crate::quota::QuotaRule]> {
+        if collection != "tools" {
+            return Arc::from(Vec::new());
+        }
+        Arc::from(vec![crate::quota::QuotaRule {
+            key: "quota.test-tools".into(),
+            label: "Tools".into(),
+            collection: "tools".into(),
+            matching: vec![("size".into(), vec![json!(1)])],
+            per: None,
+        }])
+    }
+
+    fn limit<'a>(
+        &'a self,
+        _tenant: kn_db::TenantId,
+        _key: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<Option<i64>, WriteError>> {
+        let limit = self.limit;
+        Box::pin(async move { limit.map_err(|()| WriteError::Internal("the limit is unreadable".into())) })
+    }
+}
+
+async fn quota_fixture(pool: PgPoolOptions, connect: PgConnectOptions, limit: Result<Option<i64>, ()>) -> Fixture {
+    let mut f = Fixture::new(pool, connect).await;
+    f.pipeline = f.pipeline.clone().with_quota(Arc::new(ToolQuota { limit }));
+    f
+}
+
+fn quota_meta(error: &WriteError) -> Value {
+    match error {
+        WriteError::Conflict { code, meta, .. } => {
+            assert_eq!(*code, crate::quota::QUOTA_EXCEEDED);
+            Value::Object(meta.clone())
+        }
+        other => panic!("expected QUOTA_EXCEEDED, got {other:?}"),
+    }
+}
+
+/// Spec p2/06 → the quota stage: `Actor::Platform` (`migrate`, an install) never runs it.
+#[sqlx::test(migrations = false)]
+async fn quota_stage_skips_platform_actor(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = quota_fixture(pool, connect, Ok(Some(1))).await;
+    f.create(&f.user(), "tools", json!({"name": "a", "size": 1}))
+        .await
+        .unwrap();
+    let refused = f
+        .create(&f.user(), "tools", json!({"name": "b", "size": 1}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        quota_meta(&refused),
+        json!({"quota": "quota.test-tools", "limit": 1, "used": 1})
+    );
+    assert_eq!(refused.status(), 409);
+    f.create(&Actor::MIGRATE, "tools", json!({"name": "c", "size": 1}))
+        .await
+        .unwrap();
+    f.create(&f.user(), "tools", json!({"name": "d", "size": 2}))
+        .await
+        .unwrap();
+}
+
+/// Spec p2/06 C4: an update that makes a row count is checked like a create.
+#[sqlx::test(migrations = false)]
+async fn quota_stage_checks_update_that_starts_counting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = quota_fixture(pool, connect, Ok(Some(1))).await;
+    f.create(&f.user(), "tools", json!({"name": "a", "size": 1}))
+        .await
+        .unwrap();
+    let b = f
+        .create(&f.user(), "tools", json!({"name": "b", "size": 2}))
+        .await
+        .unwrap();
+    let refused = f
+        .update(&f.user(), "tools", id(&b), json!({"size": 1}))
+        .await
+        .unwrap_err();
+    assert_eq!(quota_meta(&refused)["used"], 1);
+}
+
+/// Spec p2/06 R15: a row already counted adds nothing, so its update passes even over the limit.
+#[sqlx::test(migrations = false)]
+async fn quota_stage_ignores_update_that_adds_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = quota_fixture(pool, connect, Ok(Some(1))).await;
+    let a = f
+        .create(&f.user(), "tools", json!({"name": "a", "size": 1}))
+        .await
+        .unwrap();
+    f.create(&Actor::MIGRATE, "tools", json!({"name": "b", "size": 1}))
+        .await
+        .unwrap();
+    f.update(&f.user(), "tools", id(&a), json!({"name": "a2"}))
+        .await
+        .unwrap();
+}
+
+/// Spec p2/06 C11: a limit that cannot be read fails the write; a `null` limit allows it.
+#[sqlx::test(migrations = false)]
+async fn quota_stage_fails_closed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = quota_fixture(pool, connect, Err(())).await;
+    let refused = f
+        .create(&f.user(), "tools", json!({"name": "a", "size": 1}))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status(), 500);
+    let mut f = f;
+    f.pipeline = f.pipeline.clone().with_quota(Arc::new(ToolQuota { limit: Ok(None) }));
+    for name in ["a", "b", "c"] {
+        f.create(&f.user(), "tools", json!({"name": name, "size": 1}))
+            .await
+            .unwrap();
+    }
+}

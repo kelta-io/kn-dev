@@ -218,6 +218,21 @@ impl SettingsService {
         &self.inner.settings
     }
 
+    /// The pool it writes on.
+    pub fn db(&self) -> &Db {
+        &self.inner.db
+    }
+
+    /// The write pipeline of tenant values.
+    pub fn pipeline(&self) -> &Pipeline {
+        &self.inner.pipeline
+    }
+
+    /// The config dispatcher its writes echo to.
+    pub fn dispatcher(&self) -> &ConfigDispatcher {
+        &self.inner.dispatcher
+    }
+
     /// The tier `code` names (write check 5).
     pub fn tier(&self, key: &str, code: &str) -> Result<Tier, SettingsFailure> {
         self.inner

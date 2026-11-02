@@ -148,6 +148,14 @@ provenance → `FAILED` (no adopt); key no longer in the package → `ORPHANED` 
 the transition). Each `CREATE` and `UPDATE` emits one platform `ConfigChanged` on
 `kn.config.<resource>.changed`.
 
+**Seed content** (spec p2/06): a platform file with `"apply": "seed"` is written once and owned
+by the operator after that. Absent with no provenance → `CREATE`, recorded `SEEDED`; a `SEEDED`
+row is never updated, re-created after a delete or orphaned; a row present without provenance
+is adopted as `SEEDED` (no write); a record whose lookup target is missing (a tier value of a
+deleted tier) is `SKIPPED`. Core's `tiers.json` and `setting-platform-values.json` (the tier
+values of the quotas) are seed content. A record names another platform resource by its
+natural key through the resource's `lookups` (`tier` → `tierId`).
+
 ## Writes through the pipeline
 
 `core_metadata::Pipeline` (create, update, delete, revert) is the only writer of system

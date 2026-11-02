@@ -1089,6 +1089,88 @@ async fn platform_actions_write_a_security_log_line(pool: PgPoolOptions, connect
     );
 }
 
+/// Every field of every `security` event, as `name=value`.
+#[derive(Clone, Default)]
+struct SecurityLines(Arc<Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> Layer<S> for SecurityLines {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        struct Fields(Vec<String>);
+        impl Visit for Fields {
+            fn record_str(&mut self, field: &Field, value: &str) {
+                self.0.push(format!("{}={value}", field.name()));
+            }
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                self.0.push(format!("{}={value:?}", field.name()));
+            }
+        }
+        if event.metadata().target() != "security" {
+            return;
+        }
+        let mut fields = Fields(Vec::new());
+        event.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0.join(" "));
+    }
+}
+
+/// Spec p2/06 C8: a platform admin writes another tenant's setting in that tenant's
+/// `TenantTx`: `NULL` audit stamps, a `SYSTEM` history version, and one `security` line per
+/// write that names the admin, the tenant and the key, never the value.
+#[sqlx::test(migrations = false)]
+async fn nested_setting_write_stamps_null_and_logs(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = SecurityLines::default();
+    // `sqlx::test` runs on a current-thread runtime: the process's tasks run on this thread.
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let h = Harness::new(pool, connect).await;
+    lines.0.lock().unwrap().clear();
+    let path = admin_path(&h.a, &format!("tenants/{}/setting-values", h.b.uuid()));
+    let create = json!({"data": {"type": "setting-values", "attributes": {
+        "key": "query.page-size.default", "scope": "tenant", "value": 77}}});
+    let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(create)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+
+    let mut admin = h.tdb.admin().await;
+    let stamps: (Uuid, Option<Uuid>, Option<Uuid>) =
+        sqlx::query_as("SELECT tenant_id, created_by, updated_by FROM setting_value WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(stamps, (h.b.uuid(), None, None), "the target tenant's row, NULL stamps");
+    let history: Vec<(Uuid, String, Option<Uuid>)> =
+        sqlx::query_as("SELECT tenant_id, change_source, changed_by FROM record_version WHERE record_id = $1")
+            .bind(id)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(history, [(h.b.uuid(), "SYSTEM".to_owned(), None)]);
+
+    let lines = lines.0.lock().unwrap().clone();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line = &lines[0];
+    assert!(line.contains("action=tenant.setting.create"), "{line}");
+    assert!(line.contains(&format!("actor_user_id={}", h.a.admin)), "{line}");
+    assert!(line.contains(&format!("tenant_id={}", h.b.uuid())), "{line}");
+    assert!(line.contains("setting=query.page-size.default"), "{line}");
+    let named: Vec<&str> = line
+        .split(' ')
+        .filter_map(|f| f.split_once('=').map(|(n, _)| n))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "message",
+            "action",
+            "actor_tenant_id",
+            "actor_user_id",
+            "tenant_id",
+            "setting"
+        ],
+        "no value in the line"
+    );
+}
+
 // --- Internal tenancy API (C3, C20, C24, findings 13, 15, 18, 20) ---
 
 /// Finding 13: every internal route needs the internal token.

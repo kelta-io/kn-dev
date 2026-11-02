@@ -12,7 +12,7 @@ use axum::extract::FromRef;
 use core_api::RecordsState;
 use core_authz::{AuthzState, InternalState, RecordGate};
 use core_settings::api::ApiState;
-use core_settings::internal::LayersState;
+use core_settings::internal::{LayersState, QuotaUsageState};
 
 use crate::edge::internal::EdgeState;
 use crate::realtime::CoreRealtime;
@@ -23,6 +23,7 @@ use kn_service::{RouteEntry, Routes};
 pub struct CoreState {
     layers: LayersState,
     settings: ApiState,
+    quota_usage: QuotaUsageState,
     authz: AuthzState,
     internal: InternalState,
     edge: EdgeState,
@@ -37,10 +38,12 @@ impl std::fmt::Debug for CoreState {
 }
 
 impl CoreState {
-    /// The state of every core route.
+    /// The state of every core route: one value per route group, wired once in `service()`.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         layers: LayersState,
         settings: ApiState,
+        quota_usage: QuotaUsageState,
         authz: AuthzState,
         internal: InternalState,
         edge: EdgeState,
@@ -50,6 +53,7 @@ impl CoreState {
         Self {
             layers,
             settings,
+            quota_usage,
             authz,
             internal,
             edge,
@@ -68,6 +72,12 @@ impl FromRef<CoreState> for LayersState {
 impl FromRef<CoreState> for ApiState {
     fn from_ref(state: &CoreState) -> Self {
         state.settings.clone()
+    }
+}
+
+impl FromRef<CoreState> for QuotaUsageState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.quota_usage.clone()
     }
 }
 
@@ -103,6 +113,7 @@ impl FromRef<CoreState> for CoreRealtime {
 
 fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::internal::add(routes);
+    let routes = core_settings::internal::add_quota_usage(routes);
     let routes = core_authz::internal::add(routes);
     let routes = crate::edge::internal::add(routes);
     let routes = core_authz::api::add(routes);

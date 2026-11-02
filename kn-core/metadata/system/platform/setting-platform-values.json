@@ -1,0 +1,126 @@
+{
+  "resource": "setting-platform-values",
+  "apply": "seed",
+  "records": [
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-users",
+      "value": 5
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-portal-users",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-collections",
+      "value": 10
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-fields-per-collection",
+      "value": 50
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.api-calls-per-day",
+      "value": 10000
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-users",
+      "value": 100
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-portal-users",
+      "value": 1000
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-collections",
+      "value": 200
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-fields-per-collection",
+      "value": 500
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.api-calls-per-day",
+      "value": 100000
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-users",
+      "value": 1000
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-portal-users",
+      "value": 10000
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-collections",
+      "value": 2000
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-fields-per-collection",
+      "value": 1000
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.api-calls-per-day",
+      "value": 1000000
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-users",
+      "value": null
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-portal-users",
+      "value": null
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-collections",
+      "value": null
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-fields-per-collection",
+      "value": null
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.api-calls-per-day",
+      "value": null
+    }
+  ]
+}

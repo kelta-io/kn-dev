@@ -33,6 +33,7 @@ pub fn platform_resources() -> Vec<PlatformResource> {
         ],
         check: Some(refuse_files),
         owner_field: None,
+        lookups: Vec::new(),
     }]
 }
 

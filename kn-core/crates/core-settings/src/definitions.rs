@@ -3,6 +3,7 @@
 //! and the definitions compiled into the binary (the fallback before the registry loads).
 
 use core_model::Package;
+use core_model::package::CORE;
 use core_model::platform::owner_of;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
 use kn_settings::{Definition, Registry, Scope};
@@ -49,10 +50,14 @@ pub fn parse(record: &Map<String, Value>, owner: &str) -> Result<Definition, Str
     serde_json::from_value(Value::Object(with_owner)).map_err(|e| e.to_string())
 }
 
-/// Definition checks 1 to 5 over one package's records (check 6, a key owned by another
-/// package, is the loader's never-adopt rule). Each problem names the key.
+/// Definition checks 1 to 5 and 7 (a quota, spec p2/06) over one package's records (check 6, a
+/// key owned by another package, is the loader's never-adopt rule). Each problem names the key.
 pub fn check(package: &Package, records: &[Map<String, Value>]) -> Vec<String> {
     let owner = owner_of(package.key());
+    let mut collections = package.collections.clone();
+    if owner == CORE {
+        collections.extend(core_model::kernel::collections());
+    }
     let mut problems = Vec::new();
     for (i, record) in records.iter().enumerate() {
         let key = record.get("key").and_then(Value::as_str).unwrap_or("?");
@@ -74,6 +79,12 @@ pub fn check(package: &Package, records: &[Map<String, Value>]) -> Vec<String> {
         };
         for problem in check_definition(&definition, &package.manifest.setting_namespaces) {
             report(problem);
+        }
+        // Check 7.
+        if let Some(quota) = record.get("quota").filter(|q| !q.is_null()) {
+            for problem in crate::quota::check_definition(quota, &definition, &collections) {
+                report(problem);
+            }
         }
     }
     problems
@@ -303,6 +314,129 @@ mod tests {
             ),
         ] {
             let p = problems(edit);
+            assert!(p.iter().any(|p| p.contains(needle)), "{needle}: {p:?}");
+        }
+    }
+
+    fn quota(edit: impl FnOnce(&mut Map<String, Value>)) -> Vec<String> {
+        problems(|r| {
+            r.insert("key".into(), json!("quota.test-seats"));
+            r.insert("category".into(), json!("quota"));
+            r.insert("schema".into(), json!({"type": ["integer", "null"], "minimum": 0}));
+            r.insert("default".into(), json!(5));
+            r.insert("allowedScopes".into(), json!(["platform", "tier", "tenant"]));
+            r.insert("exposure".into(), json!("admin"));
+            r.insert("protected".into(), json!(true));
+            r.insert(
+                "quota".into(),
+                json!({"counter": "count", "collection": "users", "where": {"status": ["ACTIVE"]}}),
+            );
+            edit(r);
+        })
+    }
+
+    #[test]
+    fn quota_field_checks() {
+        assert_eq!(quota(|_| {}), Vec::<String>::new());
+        assert_eq!(
+            quota(|r| {
+                r.insert("quota".into(), json!({"counter": "period", "period": "day"}));
+            }),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            quota(|r| {
+                r.insert(
+                    "quota".into(),
+                    json!({"counter": "count", "collection": "fields", "per": "collectionId"}),
+                );
+            }),
+            Vec::<String>::new()
+        );
+        for (needle, edit) in [
+            (
+                "a quota's schema",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("schema".into(), json!({"type": "integer", "minimum": 0}));
+                }) as Box<dyn FnOnce(&mut Map<String, Value>)>,
+            ),
+            (
+                "allowedScopes are platform, tier and tenant",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("allowedScopes".into(), json!(["platform", "user"]));
+                }),
+            ),
+            (
+                "a quota is protected",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("protected".into(), json!(false));
+                }),
+            ),
+            (
+                "category is quota",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("category".into(), json!("query"));
+                }),
+            ),
+            (
+                "exposure is admin or platform",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("exposure".into(), json!("client"));
+                }),
+            ),
+            (
+                "is not a collection of its package",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert("quota".into(), json!({"counter": "count", "collection": "nope"}));
+                }),
+            ),
+            (
+                "not a field of users",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert(
+                        "quota".into(),
+                        json!({"counter": "count", "collection": "users", "where": {"nope": ["A"]}}),
+                    );
+                }),
+            ),
+            (
+                "is not a string",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert(
+                        "quota".into(),
+                        json!({"counter": "count", "collection": "users", "where": {"status": [true]}}),
+                    );
+                }),
+            ),
+            (
+                "not a LOOKUP or MASTER_DETAIL",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert(
+                        "quota".into(),
+                        json!({"counter": "count", "collection": "users", "per": "status"}),
+                    );
+                }),
+            ),
+            (
+                "a period quota has no collection",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert(
+                        "quota".into(),
+                        json!({"counter": "period", "period": "day", "collection": "users"}),
+                    );
+                }),
+            ),
+            (
+                "unknown field",
+                Box::new(|r: &mut Map<String, Value>| {
+                    r.insert(
+                        "quota".into(),
+                        json!({"counter": "count", "collection": "users", "extra": 1}),
+                    );
+                }),
+            ),
+        ] {
+            let p = quota(edit);
             assert!(p.iter().any(|p| p.contains(needle)), "{needle}: {p:?}");
         }
     }

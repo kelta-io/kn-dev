@@ -220,7 +220,9 @@ fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> 
         StorageType::Date => text(qb, "::date")?,
         StorageType::Datetime => text(qb, "::timestamptz")?,
         StorageType::Json => {
-            if value.is_null() {
+            // A JSON field whose declared default is `null` holds JSON `null` (spec p2/06: a
+            // tier value of `null` is "no limit"); any other holds SQL `NULL` for `null`.
+            if value.is_null() && field.spec.default != Some(Value::Null) {
                 qb.push_bind(None::<String>);
             } else {
                 qb.push_bind(value.to_string());
@@ -500,6 +502,77 @@ pub async fn exists(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> R
     qb.push_bind(id);
     qb.push(")");
     Ok(on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?)
+}
+
+/// One filter of a count: the row's `field` holds one of `values` (spec p2/06 → a quota's
+/// `where`).
+pub type Matching<'f> = (&'f Field, &'f [Value]);
+
+fn push_matching(qb: &mut QueryBuilder<Postgres>, matching: &[Matching<'_>]) -> Result<(), WriteError> {
+    for (field, values) in matching {
+        qb.push(format!(" AND t.{} IN (", quote(&field.column)));
+        for (i, value) in values.iter().enumerate() {
+            if i > 0 {
+                qb.push(", ");
+            }
+            push_value(qb, field, value)?;
+        }
+        if values.is_empty() {
+            qb.push("NULL");
+        }
+        qb.push(")");
+    }
+    Ok(())
+}
+
+/// The rows of `collection` in the transaction's tenant that match every filter of `matching`,
+/// other than `except` (spec p2/06: a `count` quota's usage, counted live).
+pub async fn count_matching(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    matching: &[Matching<'_>],
+    except: Option<Uuid>,
+) -> Result<i64, WriteError> {
+    let mut qb = QueryBuilder::new(format!("SELECT count(*) FROM {} AS t", table_of(tx, collection)?));
+    push_where(&mut qb, tx, collection)?;
+    push_matching(&mut qb, matching)?;
+    if let Some(except) = except {
+        qb.push(" AND t.\"id\" <> ");
+        qb.push_bind(except);
+    }
+    Ok(on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?)
+}
+
+/// The value of `per` with the most rows matching `matching`, and that count (spec p2/06: the
+/// usage of a `per` quota); `None` when no row matches. Ties go to the smallest value.
+pub async fn top_group(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    matching: &[Matching<'_>],
+    per: &Field,
+) -> Result<Option<(String, i64)>, WriteError> {
+    let column = quote(&per.column);
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT t.{column}::text, count(*) FROM {} AS t",
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    push_matching(&mut qb, matching)?;
+    qb.push(format!(
+        " AND t.{column} IS NOT NULL GROUP BY t.{column} ORDER BY count(*) DESC, t.{column} LIMIT 1"
+    ));
+    Ok(on_conn!(tx, |conn| qb
+        .build_query_as::<(String, i64)>()
+        .fetch_optional(conn)
+        .await)?)
+}
+
+/// Takes a transaction-scoped advisory lock on `key` (spec p2/06 C5: concurrent consumes of one
+/// quota serialize), released at commit or rollback.
+pub async fn advisory_lock(tx: &mut Tx<'_, '_>, key: &str) -> Result<(), WriteError> {
+    let query = sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").bind(key);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
 }
 
 #[cfg(test)]

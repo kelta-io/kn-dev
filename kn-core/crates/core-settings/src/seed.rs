@@ -1,6 +1,6 @@
 //! The seeded definitions against the spec (spec p1/04 R10, C1): the tables below are copied
 //! from the spec's "Seeded definitions" table and Appendix A, and from the Settings tables of the
-//! later slices that seed core settings (spec p1/06, p2/02). A change to a default changes the
+//! later slices that seed core settings (spec p1/06, p2/02, p2/06). A change to a default changes the
 //! spec and this table in the same PR.
 
 #[cfg(test)]
@@ -159,6 +159,13 @@ mod tests {
         ("pat.max-live-per-user", r#"10"#, "P N", "client", false),
         ("pat.max-lifetime-days", r#"365"#, "P N", "client", false),
         ("pat.self-service-enabled", r#"true"#, "P N R", "client", false),
+        // Spec p2/06 → Seeded definitions.
+        ("quota.max-users", r#"100"#, "P T N", "admin", true),
+        ("quota.max-portal-users", r#"1000"#, "P T N", "admin", true),
+        ("quota.max-collections", r#"200"#, "P T N", "admin", true),
+        ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
+        ("quota.api-calls-per-day", r#"100000"#, "P T N", "admin", true),
+        ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

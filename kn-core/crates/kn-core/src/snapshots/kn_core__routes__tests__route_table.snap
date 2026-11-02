@@ -7,6 +7,7 @@ GET /actuator/health/liveness
 GET /actuator/health/readiness
 GET /actuator/info
 GET /internal/settings/layers
+POST /internal/quota-usage
 GET /internal/tenants
 GET /internal/tenants/{id}
 GET /internal/principals/{tenantId}/{userId}
@@ -58,6 +59,18 @@ POST /{slug}/api/admin/setting-values
 GET /{slug}/api/admin/setting-values/{id}
 PATCH /{slug}/api/admin/setting-values/{id}
 DELETE /{slug}/api/admin/setting-values/{id}
+GET /{slug}/api/admin/tiers
+POST /{slug}/api/admin/tiers
+GET /{slug}/api/admin/tiers/{code}
+PATCH /{slug}/api/admin/tiers/{code}
+DELETE /{slug}/api/admin/tiers/{code}
+GET /{slug}/api/admin/tenants/{id}/settings
+GET /{slug}/api/admin/tenants/{id}/settings/{key}
+GET /{slug}/api/admin/tenants/{id}/setting-values
+POST /{slug}/api/admin/tenants/{id}/setting-values
+GET /{slug}/api/admin/tenants/{id}/setting-values/{value}
+PATCH /{slug}/api/admin/tenants/{id}/setting-values/{value}
+DELETE /{slug}/api/admin/tenants/{id}/setting-values/{value}
 GET /{slug}/ws/realtime
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

@@ -222,6 +222,7 @@ mod tests {
             fields: vec![FieldSpec::new("code", "STRING")],
             check: None,
             owner_field: None,
+            lookups: Vec::new(),
         };
         let package = core_model::package::core().unwrap();
         let mut resources = platform_resources();

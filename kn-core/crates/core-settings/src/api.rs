@@ -5,7 +5,7 @@
 //! comes from a [`PrincipalSource`] (core-authz's, spec p1/06). The routes sit under the edge's
 //! `/{slug}` prefix, which the assertion binds.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -24,7 +24,11 @@ use kn_settings::{Definition, SETTING_VALUES, Scope, SourceDoc, View};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use kn_db::TenantScope;
+
 use crate::authz::{self, Level, Principal, VIEW_SETUP};
+use crate::layers::TenantScopes;
+use crate::quota::Quotas;
 use crate::service::{SettingsFailure, SettingsService, StoredValue, Target};
 
 /// The JSON:API media type.
@@ -79,21 +83,81 @@ pub enum Refusal {
 /// The handlers' state.
 #[derive(Clone)]
 pub struct ApiState {
-    service: SettingsService,
-    principals: Arc<dyn PrincipalSource>,
+    pub(crate) service: SettingsService,
+    pub(crate) principals: Arc<dyn PrincipalSource>,
+    pub(crate) quotas: Option<Quotas>,
+    pub(crate) tenants: Option<Arc<dyn TenantScopes>>,
 }
 
 impl ApiState {
     /// Serves `service` to the callers `principals` resolves.
     pub fn new(service: SettingsService, principals: Arc<dyn PrincipalSource>) -> Self {
-        Self { service, principals }
+        Self {
+            service,
+            principals,
+            quotas: None,
+            tenants: None,
+        }
+    }
+
+    /// Adds `meta.usage` to the quotas of admin reads (spec p2/06 → Reads with usage).
+    #[must_use]
+    pub fn with_quotas(mut self, quotas: Quotas) -> Self {
+        self.quotas = Some(quotas);
+        self
+    }
+
+    /// The tenants the platform tenant settings routes find (spec p2/06 → Another tenant's
+    /// settings); without it they answer `503`.
+    #[must_use]
+    pub fn with_tenants(mut self, tenants: Arc<dyn TenantScopes>) -> Self {
+        self.tenants = Some(tenants);
+        self
+    }
+
+    /// The usage of each quota among `keys` for `tenant`, by key (spec p2/06 → Reads with
+    /// usage): one count per quota, in one `TenantTx`. A failing count leaves its quota out.
+    pub(crate) async fn usages<'k>(
+        &self,
+        tenant: &TenantScope,
+        keys: impl Iterator<Item = &'k str>,
+    ) -> HashMap<String, Value> {
+        let mut found = HashMap::new();
+        let Some(quotas) = &self.quotas else {
+            return found;
+        };
+        let catalog = quotas.catalog();
+        let wanted: Vec<&crate::quota::Quota> = keys.filter_map(|k| catalog.get(k)).collect();
+        if wanted.is_empty() {
+            return found;
+        }
+        let mut tx = match self.service.db().begin_tenant(tenant).await {
+            Ok(tx) => tx,
+            Err(error) => {
+                tracing::warn!(%error, "quota usage unreadable");
+                return found;
+            }
+        };
+        let now = jiff::Timestamp::now();
+        for quota in wanted {
+            match crate::quota::usage(&mut tx, self.service.pipeline().registry(), quota, now).await {
+                Ok(usage) => {
+                    found.insert(quota.key.clone(), usage);
+                }
+                Err(error) => tracing::warn!(%error, key = quota.key, "quota usage unreadable"),
+            }
+        }
+        if let Err(error) = tx.rollback().await {
+            tracing::warn!(%error, "quota usage read");
+        }
+        found
     }
 }
 
 /// `GET` lists: `filter[…]` only (each list names the filters it reads).
-const LIST: Policy = Policy::new().filter();
+pub(crate) const LIST: Policy = Policy::new().filter();
 /// One resource, and every write: no query parameter.
-const NONE: Policy = Policy::NONE;
+pub(crate) const NONE: Policy = Policy::NONE;
 
 /// The settings routes on `routes` (core's router state gives an [`ApiState`]).
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -101,7 +165,7 @@ where
     S: Clone + Send + Sync + 'static,
     ApiState: FromRef<S>,
 {
-    routes
+    let routes = routes
         .get_api("/{slug}/api/me/settings", &LIST, list_me)
         .get_api("/{slug}/api/me/settings/{key}", &NONE, get_me)
         .get_api("/{slug}/api/admin/settings", &LIST, list_admin)
@@ -110,7 +174,9 @@ where
         .post_api("/{slug}/api/admin/setting-values", &NONE, create_value)
         .get_api("/{slug}/api/admin/setting-values/{id}", &NONE, get_value)
         .patch_api("/{slug}/api/admin/setting-values/{id}", &NONE, update_value)
-        .delete_api("/{slug}/api/admin/setting-values/{id}", &NONE, delete_value)
+        .delete_api("/{slug}/api/admin/setting-values/{id}", &NONE, delete_value);
+    let routes = crate::tiers::add(routes);
+    crate::tenant_settings::add(routes)
 }
 
 /// The settings routes alone, with `state`.
@@ -118,15 +184,15 @@ pub fn routes(state: ApiState) -> Routes {
     add(Routes::<ApiState>::new()).with_state(state)
 }
 
-fn error(status: StatusCode, code: &str, detail: impl Into<String>) -> ErrorObject {
+pub(crate) fn error(status: StatusCode, code: &str, detail: impl Into<String>) -> ErrorObject {
     ErrorObject::new(status, code, detail)
 }
 
-fn unauthorized() -> ErrorObject {
+pub(crate) fn unauthorized() -> ErrorObject {
     error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Sign in first")
 }
 
-fn forbidden() -> ErrorObject {
+pub(crate) fn forbidden() -> ErrorObject {
     error(
         StatusCode::FORBIDDEN,
         "FORBIDDEN",
@@ -134,11 +200,11 @@ fn forbidden() -> ErrorObject {
     )
 }
 
-fn not_found(key: &str) -> ErrorObject {
+pub(crate) fn not_found(key: &str) -> ErrorObject {
     error(StatusCode::NOT_FOUND, "NOT_FOUND", format!("Setting '{key}' not found"))
 }
 
-fn value_not_found(id: &str) -> ErrorObject {
+pub(crate) fn value_not_found(id: &str) -> ErrorObject {
     error(
         StatusCode::NOT_FOUND,
         "NOT_FOUND",
@@ -146,15 +212,15 @@ fn value_not_found(id: &str) -> ErrorObject {
     )
 }
 
-fn invalid_payload(detail: impl Into<String>, pointer: &str) -> ErrorObject {
+pub(crate) fn invalid_payload(detail: impl Into<String>, pointer: &str) -> ErrorObject {
     error(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail).with_source(Source::Pointer(pointer.to_owned()))
 }
 
-fn unavailable(detail: impl Into<String>) -> ErrorObject {
+pub(crate) fn unavailable(detail: impl Into<String>) -> ErrorObject {
     error(StatusCode::SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", detail)
 }
 
-fn internal() -> ErrorObject {
+pub(crate) fn internal() -> ErrorObject {
     error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "INTERNAL_ERROR",
@@ -163,7 +229,7 @@ fn internal() -> ErrorObject {
 }
 
 /// The errors of a refused write.
-fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
+pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
     let setting = |e: ErrorObject, key: &str| e.with_meta("setting", json!(key));
     match failure {
         SettingsFailure::NotFound(key) => vec![not_found(&key)],
@@ -200,7 +266,7 @@ fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
     }
 }
 
-fn field_error(field: &FieldError) -> ErrorObject {
+pub(crate) fn field_error(field: &FieldError) -> ErrorObject {
     let mut api = error(StatusCode::BAD_REQUEST, field.code(), field.message.clone())
         .with_source(Source::Pointer(field.pointer()));
     if let Some(key) = field.meta.get("setting").and_then(Value::as_str) {
@@ -232,14 +298,14 @@ impl IntoResponse for Errors {
 }
 
 /// One request: its id, path and links, before the caller is known.
-struct Request {
-    request_id: String,
+pub(crate) struct Request {
+    pub(crate) request_id: String,
     path: String,
-    links: LinkBuilder,
+    pub(crate) links: LinkBuilder,
 }
 
 impl Request {
-    fn of(head: &RequestHead, slug: &str) -> Self {
+    pub(crate) fn of(head: &RequestHead, slug: &str) -> Self {
         Self {
             request_id: request_id(&head.headers),
             path: head.uri.path().to_owned(),
@@ -247,7 +313,7 @@ impl Request {
         }
     }
 
-    fn fail_all(&self, errors: Vec<ErrorObject>) -> Errors {
+    pub(crate) fn fail_all(&self, errors: Vec<ErrorObject>) -> Errors {
         Errors {
             errors,
             request_id: self.request_id.clone(),
@@ -255,38 +321,38 @@ impl Request {
         }
     }
 
-    fn fail(&self, error: ErrorObject) -> Errors {
+    pub(crate) fn fail(&self, error: ErrorObject) -> Errors {
         self.fail_all(vec![error])
     }
 }
 
-struct Call {
-    request: Request,
-    principal: Principal,
+pub(crate) struct Call {
+    pub(crate) request: Request,
+    pub(crate) principal: Principal,
 }
 
 impl Call {
-    fn fail(&self, error: ErrorObject) -> Errors {
+    pub(crate) fn fail(&self, error: ErrorObject) -> Errors {
         self.request.fail(error)
     }
 
-    fn fail_all(&self, errors: Vec<ErrorObject>) -> Errors {
+    pub(crate) fn fail_all(&self, errors: Vec<ErrorObject>) -> Errors {
         self.request.fail_all(errors)
     }
 
-    fn links(&self) -> &LinkBuilder {
+    pub(crate) fn links(&self) -> &LinkBuilder {
         &self.request.links
     }
 
     /// `200` (or `status`) with `document`, `meta.requestId` added.
-    fn document(&self, status: StatusCode, document: Document) -> Result<Response, Errors> {
+    pub(crate) fn document(&self, status: StatusCode, document: Document) -> Result<Response, Errors> {
         Ok(document
             .meta("requestId", json!(self.request.request_id))
             .render(status)
             .into_response())
     }
 
-    fn rendered(&self, built: Result<Value, kn_jsonapi::DocumentError>) -> Result<Value, Errors> {
+    pub(crate) fn rendered(&self, built: Result<Value, kn_jsonapi::DocumentError>) -> Result<Value, Errors> {
         built.map_err(|e| {
             tracing::error!(error = %e, "render a settings resource");
             self.fail(internal())
@@ -294,7 +360,7 @@ impl Call {
     }
 }
 
-fn request_id(headers: &HeaderMap) -> String {
+pub(crate) fn request_id(headers: &HeaderMap) -> String {
     headers
         .get(REQUEST_ID_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -303,7 +369,7 @@ fn request_id(headers: &HeaderMap) -> String {
 }
 
 /// Check 1: signed in.
-async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let request = Request::of(head, slug);
     match state.principals.principal(head).await {
         Ok(principal) => Ok(Call { request, principal }),
@@ -321,7 +387,7 @@ async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<C
 }
 
 /// `/api/admin/**`: never a portal user (R13).
-async fn admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+pub(crate) async fn admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let call = signed_in(state, head, slug).await?;
     if call.principal.portal {
         return Err(call.fail(forbidden()));
@@ -329,8 +395,28 @@ async fn admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call,
     Ok(call)
 }
 
+/// A settings write, before its body is read (spec p2/06 R9): `/api/admin/**` and `VIEW_SETUP`,
+/// or the platform-admin grant. Write check 4 still decides per key once the body is read.
+async fn admin_writer(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+    let call = admin(state, head, slug).await?;
+    if !(call.principal.has(VIEW_SETUP) || call.principal.platform_admin) {
+        return Err(call.fail(forbidden()));
+    }
+    Ok(call)
+}
+
+/// A platform-admin route (spec p2/06 → Tier admin API, Another tenant's settings): `403`
+/// `Platform admin required` before the body is read.
+pub(crate) async fn platform_admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+    let call = admin(state, head, slug).await?;
+    if !call.principal.platform_admin {
+        return Err(call.fail(error(StatusCode::FORBIDDEN, "FORBIDDEN", "Platform admin required")));
+    }
+    Ok(call)
+}
+
 /// An admin read: `/api/admin/**` and `VIEW_SETUP`.
-async fn admin_reader(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+pub(crate) async fn admin_reader(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let call = admin(state, head, slug).await?;
     if !call.principal.has(VIEW_SETUP) {
         return Err(call.fail(forbidden()));
@@ -349,7 +435,7 @@ async fn tenant_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
 
 /// The filters a list reads: `filter[<field>][<op>]` for each `(field, op)` of `allowed`
 /// (`filter[<field>]` for op `""`), or the `400` of the first other one.
-fn filters<'q>(
+pub(crate) fn filters<'q>(
     call: &Call,
     query: &'q QueryParams,
     allowed: &[(&str, &str)],
@@ -381,7 +467,7 @@ fn filters<'q>(
 }
 
 /// The keys of `filter[key][in]` (comma-separated) or `filter[key]`, when given.
-fn keys_of(filters: &[(&str, &str, &str)]) -> Option<BTreeSet<String>> {
+pub(crate) fn keys_of(filters: &[(&str, &str, &str)]) -> Option<BTreeSet<String>> {
     let mut keys: Option<BTreeSet<String>> = None;
     for (field, op, value) in filters {
         if *field != "key" {
@@ -404,17 +490,20 @@ fn keys_of(filters: &[(&str, &str, &str)]) -> Option<BTreeSet<String>> {
     keys
 }
 
-fn definition_doc(definition: &Definition) -> Value {
+pub(crate) fn definition_doc(definition: &Definition, quota: Option<&crate::quota::QuotaSpec>) -> Value {
     let mut doc = serde_json::to_value(definition).unwrap_or(Value::Null);
     if let Some(object) = doc.as_object_mut() {
         object.remove("key");
+        if let Some(quota) = quota.and_then(|q| serde_json::to_value(q).ok()) {
+            object.insert("quota".into(), quota);
+        }
     }
     doc
 }
 
 /// Which read an `effective-settings` resource comes from.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Read {
+pub(crate) enum Read {
     /// `/api/me/settings`: key, value and source.
     Me,
     /// `/api/admin/settings`: with the definition, and the relationship `values`.
@@ -423,11 +512,12 @@ enum Read {
     AdminOne,
 }
 
-fn effective(
+pub(crate) fn effective(
     view: &View,
     definition: &Definition,
     read: Read,
     links: &LinkBuilder,
+    quota: Option<(&crate::quota::QuotaSpec, Option<&Value>)>,
 ) -> Result<Value, kn_jsonapi::DocumentError> {
     let key = &definition.key;
     let (value, source) = match view.effective(key) {
@@ -453,7 +543,7 @@ fn effective(
         links.path(&["me", "settings", key.as_str()])
     } else {
         resource = resource
-            .attribute("definition", definition_doc(definition))
+            .attribute("definition", definition_doc(definition, quota.map(|(spec, _)| spec)))
             .relationship(
                 "values",
                 Relationship::related(LinkBuilder::with_query(
@@ -461,6 +551,9 @@ fn effective(
                     &[("filter[key]", key.as_str())],
                 )),
             );
+        if let Some((_, Some(usage))) = quota {
+            resource = resource.meta("usage", usage.clone());
+        }
         links.path(&["admin", "settings", key.as_str()])
     };
     resource.self_link(self_link).build()
@@ -483,7 +576,7 @@ async fn list_me(
         .definitions()
         .filter(|d| authz::me_sees(d))
         .filter(|d| keys.as_ref().is_none_or(|k| k.contains(&d.key)))
-        .map(|d| call.rendered(effective(&view, d, Read::Me, call.links())))
+        .map(|d| call.rendered(effective(&view, d, Read::Me, call.links(), None)))
         .collect::<Result<Vec<_>, _>>()?;
     let link = call.links().path(&["me", "settings"]);
     call.document(
@@ -501,7 +594,7 @@ async fn get_me(
     let view = tenant_view(&state, &call).await?;
     match view.definition(&key).filter(|d| authz::me_sees(d)) {
         Some(definition) => {
-            let data = call.rendered(effective(&view, definition, Read::Me, call.links()))?;
+            let data = call.rendered(effective(&view, definition, Read::Me, call.links(), None))?;
             call.document(StatusCode::OK, Document::resource(data))
         }
         None => Err(call.fail(not_found(&key))),
@@ -523,14 +616,22 @@ async fn list_admin(
         .map(|(_, _, v)| *v)
         .collect();
     let view = tenant_view(&state, &call).await?;
-    let items = view
+    let definitions: Vec<&Definition> = view
         .registry()
         .definitions()
         .filter(|d| authz::admin_sees(&call.principal, d))
         .filter(|d| keys.as_ref().is_none_or(|k| k.contains(&d.key)))
         .filter(|d| categories.iter().all(|c| *c == d.category))
-        .map(|d| call.rendered(effective(&view, d, Read::AdminList, call.links())))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
+    let items = admin_items(
+        &state,
+        &call,
+        &call.principal.tenant,
+        &view,
+        &definitions,
+        Read::AdminList,
+    )
+    .await?;
     let link = call.links().path(&["admin", "settings"]);
     call.document(
         StatusCode::OK,
@@ -547,15 +648,48 @@ async fn get_admin(
     let view = tenant_view(&state, &call).await?;
     match view.definition(&key).filter(|d| authz::admin_sees(&call.principal, d)) {
         Some(definition) => {
-            let data = call.rendered(effective(&view, definition, Read::AdminOne, call.links()))?;
+            let mut items = admin_items(
+                &state,
+                &call,
+                &call.principal.tenant,
+                &view,
+                &[definition],
+                Read::AdminOne,
+            )
+            .await?;
+            let data = items.pop().unwrap_or(Value::Null);
             call.document(StatusCode::OK, Document::resource(data))
         }
         None => Err(call.fail(not_found(&key))),
     }
 }
 
+/// The `effective-settings` resources of `definitions` for `tenant` (an admin read): a quota
+/// carries its `quota` member and `meta.usage` (spec p2/06 → Reads with usage).
+pub(crate) async fn admin_items(
+    state: &ApiState,
+    call: &Call,
+    tenant: &TenantScope,
+    view: &View,
+    definitions: &[&Definition],
+    read: Read,
+) -> Result<Vec<Value>, Errors> {
+    let usages = state.usages(tenant, definitions.iter().map(|d| d.key.as_str())).await;
+    let catalog = state.quotas.as_ref().map(Quotas::catalog);
+    definitions
+        .iter()
+        .map(|d| {
+            let quota = catalog
+                .as_ref()
+                .and_then(|c| c.get(&d.key))
+                .map(|q| (&q.spec, usages.get(&d.key)));
+            call.rendered(effective(view, d, read, call.links(), quota))
+        })
+        .collect()
+}
+
 /// A collection's `links.self`: its path with the request's admitted parameters.
-fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
+pub(crate) fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
     let mut links = Map::new();
     links.insert("self".into(), json!(LinkBuilder::with_query(path, query.pairs())));
     links
@@ -563,7 +697,7 @@ fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
 
 /// A stored value as a `setting-values` resource (kn-protocol `setting-value.v1`): `tier` only
 /// on a tier value.
-fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
+pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
     let id = value.id.to_string();
     let mut resource = Resource::new(SETTING_VALUES, id.as_str())
         .attribute("key", json!(value.key))
@@ -585,7 +719,7 @@ fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_
 /// Whether `principal` may read `value`: it may see the value's definition (`admin_sees`). An
 /// admin reads the platform and tier values its tenant's chain reads, as the admin read of the
 /// setting shows them; `setting-values` exposes nothing the chain does not.
-fn sees(state: &ApiState, principal: &Principal, value: &StoredValue) -> bool {
+pub(crate) fn sees(state: &ApiState, principal: &Principal, value: &StoredValue) -> bool {
     state
         .service
         .settings()
@@ -651,7 +785,13 @@ async fn get_value(
 }
 
 /// Write checks 2 to 5, in order (the caller ran 1, and the body's rules 6).
-fn write_checks(state: &ApiState, call: &Call, key: &str, level: Level, tier: Option<&str>) -> Result<Target, Errors> {
+pub(crate) fn write_checks(
+    state: &ApiState,
+    call: &Call,
+    key: &str,
+    level: Level,
+    tier: Option<&str>,
+) -> Result<Target, Errors> {
     let view = state.service.settings().platform();
     // 2. The key exists (and the caller may see it).
     let Some(definition) = view.definition(key).filter(|d| authz::admin_sees(&call.principal, d)) else {
@@ -682,7 +822,7 @@ fn write_checks(state: &ApiState, call: &Call, key: &str, level: Level, tier: Op
     }
 }
 
-fn level_of(scope: Scope) -> Level {
+pub(crate) fn level_of(scope: Scope) -> Level {
     match scope {
         Scope::Tier => Level::Tier,
         Scope::Platform => Level::Platform,
@@ -690,7 +830,7 @@ fn level_of(scope: Scope) -> Level {
     }
 }
 
-fn actor(principal: &Principal, target: &Target) -> Actor {
+pub(crate) fn actor(principal: &Principal, target: &Target) -> Actor {
     match target {
         Target::Tenant(_) => Actor::User {
             tenant_id: principal.tenant.id(),
@@ -706,7 +846,7 @@ fn actor(principal: &Principal, target: &Target) -> Actor {
 /// The attributes of a write body (rule 6): `{"data": {"type": "setting-values", …}}` with no
 /// client id on create (`403 CLIENT_ID_UNSUPPORTED`) and the URL's id on update (`409
 /// ID_CONFLICT`, `400` without one).
-fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<Map<String, Value>, Errors> {
+pub(crate) fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<Map<String, Value>, Errors> {
     let not_document = || {
         call.fail(invalid_payload(
             "Request body must be a JSON:API document with a data object",
@@ -770,7 +910,7 @@ fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<Map<String,
 }
 
 /// The value written, then read back as a `setting-values` resource.
-async fn written(state: &ApiState, call: &Call, key: &str, target: &Target) -> Result<Value, Errors> {
+pub(crate) async fn written(state: &ApiState, call: &Call, key: &str, target: &Target) -> Result<Value, Errors> {
     let id = state
         .service
         .stored_id(key, target)
@@ -792,7 +932,7 @@ async fn create_value(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &head, &slug).await?;
+    let call = admin_writer(&state, &head, &slug).await?;
     let mut attributes = attributes(&call, &body, None)?;
     let text = |name: &str| -> Result<Option<String>, Errors> {
         match attributes.get(name) {
@@ -867,7 +1007,7 @@ async fn update_value(
     Path((slug, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &head, &slug).await?;
+    let call = admin_writer(&state, &head, &slug).await?;
     let mut attributes = attributes(&call, &body, Some(&id))?;
     let Some(value) = attributes.remove("value") else {
         return Err(call.fail(invalid_payload("value is required", "/data/attributes/value")));
@@ -901,7 +1041,7 @@ async fn delete_value(
     head: RequestHead,
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
-    let call = admin(&state, &head, &slug).await?;
+    let call = admin_writer(&state, &head, &slug).await?;
     let stored = stored(&state, &call, &id).await?;
     let target = write_checks(
         &state,

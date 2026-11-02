@@ -367,6 +367,7 @@ mod tests {
             fields: vec![core_model::FieldSpec::new("key", "STRING")],
             check: None,
             owner_field: None,
+            lookups: Vec::new(),
         }
     }
 

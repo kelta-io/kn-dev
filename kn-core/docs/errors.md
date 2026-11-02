@@ -57,6 +57,8 @@ the edge).
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
+| 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use`, `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota) | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
+| 409 | `TIER_IN_USE` | `Tier '<code>' is in use`, `meta.tenants` (tenants on it), `meta.defaultTier` (whether `tenancy.default-tier` names it) | spec p2/06 Q3: `DELETE /{slug}/api/admin/tiers/{code}` |
 | 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |
 | 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | the body passed `edge.request.max-body-bytes` (the tenant's value on a `/{slug}/api` route): kn-service's body-limit layer, before the route for a `Content-Length` over it, else when a streamed body passes it (spec p1/10 X13) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type must be application/vnd.api+json`; `… without parameters other than ext or profile`; `Unsupported extension '<uri>'` (`source.header` `Content-Type`; kn-jsonapi, on `POST` and `PATCH`) | spec p2/40 |

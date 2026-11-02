@@ -336,6 +336,7 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `protected` | `BOOLEAN` | `protected` | default `false` |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
+| `quota` | `JSON` | `quota` |  |  |
 | `owner` | `STRING` | `owner` |  |  |
 
 ## `tiers`
@@ -349,13 +350,14 @@ tiers · table `tier` · platform resource · kind `config` · tenancy `tenant` 
 
 ## `setting-platform-values`
 
-setting-platform-values · table `setting_platform_value` · platform resource · kind `config` · tenancy `tenant` · read-only · natural key `scope`, `key`
+setting-platform-values · table `setting_platform_value` · platform resource · kind `config` · tenancy `tenant` · read-only · natural key `scope`, `tierId`, `key`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
 | `scope` | `STRING` | `scope` |  |  |
+| `tierId` | `LOOKUP` → `tiers` | `tier_id` |  |  |
 | `key` | `STRING` | `key` |  |  |
-| `value` | `JSON` | `value` |  |  |
+| `value` | `JSON` | `value` | default `null` |  |
 
 ## `platform-admins`
 

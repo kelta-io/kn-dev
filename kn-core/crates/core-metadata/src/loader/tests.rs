@@ -692,3 +692,142 @@ async fn platform_change_emits_one_platform_event(pool: PgPoolOptions, connect: 
     assert_eq!(envelope["payload"]["change"], "created");
     assert!(envelope["payload"]["version"].is_null());
 }
+
+fn seed_tiers(rows: &[(&str, &str)]) -> String {
+    let records: Vec<Value> = rows
+        .iter()
+        .map(|(code, label)| json!({"code": code, "label": label}))
+        .collect();
+    crate::testing::seed_file("test-tiers", Value::Array(records))
+}
+
+fn seed_registry(tiers: &str, values: Option<&str>) -> Arc<SystemCollectionRegistry> {
+    let mut files: Vec<(&str, &str)> = TEST_FILES.to_vec();
+    files.push(("platform/test-tiers.json", tiers));
+    let mut resources = vec![test_tiers()];
+    if let Some(values) = values {
+        files.push(("platform/test-tier-values.json", values));
+        resources.push(crate::testing::test_tier_values());
+    }
+    registry_of(&files, resources)
+}
+
+/// Spec p2/06 → Seed content: a seed row is created once, recorded `SEEDED`, with its event.
+#[sqlx::test(migrations = false)]
+async fn seed_content_created_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let tiers = seed_tiers(&[("FREE", "Free"), ("PRO", "Professional")]);
+    let report = run(&tdb, seed_registry(&tiers, None)).await.0.unwrap();
+    assert_eq!(
+        actions(&report.items),
+        [
+            ("test-tiers".into(), "FREE".into(), "CREATE"),
+            ("test-tiers".into(), "PRO".into(), "CREATE")
+        ]
+    );
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM package_platform_resource WHERE state = 'SEEDED'"
+        )
+        .await,
+        2
+    );
+    let created = events(&tdb)
+        .await
+        .into_iter()
+        .filter(|(s, _)| s == "kn.config.test-tiers.changed")
+        .count();
+    assert_eq!(created, 2);
+    let report = run(&tdb, seed_registry(&tiers, None)).await.0.unwrap();
+    assert_eq!(report.items, Vec::new(), "a second run keeps every row");
+}
+
+/// Spec p2/06 → Seed content: the operator owns a seeded row: a package change does not
+/// update it, a deleted row stays deleted, and a row the package drops is not orphaned.
+#[sqlx::test(migrations = false)]
+async fn seed_content_never_updated_or_recreated(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    run(
+        &tdb,
+        seed_registry(&seed_tiers(&[("FREE", "Free"), ("PRO", "Professional")]), None),
+    )
+    .await
+    .0
+    .unwrap();
+    tdb.run_as_platform(
+        "UPDATE test_tier SET label = 'Operator label' WHERE code = 'FREE'; DELETE FROM test_tier WHERE code = 'PRO'",
+    )
+    .await;
+    let changed = seed_tiers(&[("FREE", "Free forever"), ("PRO", "Pro again"), ("NEW", "New")]);
+    let report = run(&tdb, seed_registry(&changed, None)).await.0.unwrap();
+    assert_eq!(
+        actions(&report.items),
+        [("test-tiers".into(), "NEW".into(), "CREATE")],
+        "only the new key is seeded"
+    );
+    let mut admin = tdb.admin().await;
+    let label: String = sqlx::query_scalar("SELECT label FROM test_tier WHERE code = 'FREE'")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(label, "Operator label");
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM test_tier WHERE code = 'PRO'").await,
+        0
+    );
+    let dropped = run(&tdb, seed_registry(&seed_tiers(&[("FREE", "Free")]), None))
+        .await
+        .0
+        .unwrap();
+    assert_eq!(dropped.items, Vec::new(), "never orphaned");
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM package_platform_resource WHERE state = 'ORPHANED'"
+        )
+        .await,
+        0
+    );
+}
+
+/// Spec p2/06 → Seed content: a seed value naming a tier that no longer exists is `SKIPPED`,
+/// never an error; the others are created with the tier's id.
+#[sqlx::test(migrations = false)]
+async fn seed_value_of_missing_tier_skipped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let tiers = seed_tiers(&[("FREE", "Free"), ("PRO", "Professional")]);
+    run(&tdb, seed_registry(&tiers, None)).await.0.unwrap();
+    tdb.run_as_platform("DELETE FROM test_tier WHERE code = 'PRO'").await;
+    let values = crate::testing::seed_file(
+        "test-tier-values",
+        json!([
+            {"tier": "FREE", "name": "seats", "amount": 5},
+            {"tier": "PRO", "name": "seats", "amount": 100}
+        ]),
+    );
+    let (report, _) = run(&tdb, seed_registry(&tiers, Some(&values))).await;
+    let report = report.unwrap();
+    assert_eq!(
+        actions(&report.items),
+        [
+            ("test-tier-values".into(), "FREE:seats".into(), "CREATE"),
+            ("test-tier-values".into(), "PRO:seats".into(), "SKIPPED")
+        ]
+    );
+    assert_eq!(
+        count(
+            &tdb,
+            "SELECT count(*) FROM test_tier_value v JOIN test_tier t ON t.id = v.test_tier_id \
+             WHERE t.code = 'FREE' AND v.amount = 5"
+        )
+        .await,
+        1
+    );
+    let again = run(&tdb, seed_registry(&tiers, Some(&values))).await.0.unwrap();
+    assert_eq!(
+        actions(&again.items),
+        [("test-tier-values".into(), "PRO:seats".into(), "SKIPPED")],
+        "the created row is kept, keyed by its tier's code"
+    );
+}

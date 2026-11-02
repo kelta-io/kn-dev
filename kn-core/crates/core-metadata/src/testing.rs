@@ -263,7 +263,39 @@ pub(crate) fn test_tiers() -> PlatformResource {
         ],
         check: None,
         owner_field: None,
+        lookups: Vec::new(),
     }
+}
+
+/// `test-tier-values`: rows naming a `test-tiers` row by code (spec p2/06: a lookup).
+pub(crate) fn test_tier_values() -> PlatformResource {
+    let field = |name: &str, type_key: &str| core_model::FieldSpec::new(name, type_key);
+    PlatformResource {
+        name: "test-tier-values".into(),
+        table: "test_tier_value".into(),
+        natural_key: vec!["tier".into(), "name".into()],
+        fields: vec![
+            core_model::FieldSpec {
+                column: Some("test_tier_id".to_owned()),
+                reference: Some(core_model::ReferenceSpec::to_collection("test-tiers")),
+                ..core_model::FieldSpec::new("tierId", "LOOKUP")
+            },
+            field("name", "STRING"),
+            field("amount", "INTEGER"),
+        ],
+        check: None,
+        owner_field: None,
+        lookups: vec![core_model::PlatformLookup {
+            field: "tier".into(),
+            id_field: "tierId".into(),
+            target: "test-tiers".into(),
+        }],
+    }
+}
+
+/// A seed file (`"apply": "seed"`) of `resource` with `records`.
+pub(crate) fn seed_file(resource: &str, records: Value) -> String {
+    serde_json::json!({"resource": resource, "apply": "seed", "records": records}).to_string()
 }
 
 /// A `platform/test-tiers.json` with `(code, label)` rows.

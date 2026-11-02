@@ -11,6 +11,7 @@ use axum::http::request::Parts;
 use core_events::{ConfigDispatcher, ConfigSubscription};
 use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use core_outbox::Emitter;
+use core_settings::quota::Quotas;
 use core_settings::{DbLayers, SettingsTimeouts};
 use core_storage::UserCollections;
 use core_tenancy::{TENANTS, TenantRegistry};
@@ -261,6 +262,19 @@ pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry, collections: &U
     dispatcher
 }
 
+/// Adds the quota catalog's handler (spec p2/06): it re-reads on `setting-definitions` and on
+/// `reloaded`, the only way it changes (rule 3).
+pub fn follow_quotas(dispatcher: ConfigDispatcher, quotas: &Quotas) -> ConfigDispatcher {
+    let quotas = quotas.clone();
+    dispatcher.on(kn_settings::SETTING_DEFINITIONS, move |delivery| {
+        let quotas = quotas.clone();
+        async move {
+            quotas.apply(&delivery).await?;
+            Ok(())
+        }
+    })
+}
+
 /// Holds the subscription between the startup task that makes it and the task that runs it.
 type Slot = Arc<Mutex<Option<ConfigSubscription>>>;
 
@@ -273,6 +287,7 @@ pub fn tasks(
     settings: Settings,
     tenants: TenantRegistry,
     collections: UserCollections,
+    quotas: Quotas,
     dispatcher: ConfigDispatcher,
 ) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
@@ -280,12 +295,13 @@ pub fn tasks(
     let load = {
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
-            let (slot, subscribed, settings, tenants, collections, nats, dispatcher) = (
+            let (slot, subscribed, settings, tenants, collections, quotas, nats, dispatcher) = (
                 slot.clone(),
                 subscribed.clone(),
                 settings.clone(),
                 tenants.clone(),
                 collections.clone(),
+                quotas.clone(),
                 nats.clone(),
                 dispatcher.clone(),
             );
@@ -301,6 +317,7 @@ pub fn tasks(
                 }
                 tenants.load().await?;
                 settings.load().await?;
+                quotas.load().await?;
                 collections.load().await?;
                 push_telemetry(&settings);
                 Ok::<(), BoxError>(())

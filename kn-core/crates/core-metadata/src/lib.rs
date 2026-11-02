@@ -22,6 +22,7 @@ pub mod messages;
 pub mod natural_key;
 pub mod pipeline;
 pub mod provenance;
+pub mod quota;
 pub mod resource;
 pub mod schema;
 pub mod store;

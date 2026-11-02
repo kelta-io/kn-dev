@@ -302,6 +302,18 @@ impl TenantRegistry {
 /// registry has not heard of yet (created on another pod a moment ago) is read from the table,
 /// without changing the registry.
 impl TenantScopes for TenantRegistry {
+    fn status(&self, tenant: TenantId) -> BoxFuture<'_, Result<Option<(TenantScope, TenantStatus)>, SettingsError>> {
+        Box::pin(async move {
+            if let Some(found) = self.get(tenant) {
+                return Ok(Some((found.scope(), found.status)));
+            }
+            self.read_one(tenant)
+                .await
+                .map(|found| found.map(|t| (t.scope(), t.status)))
+                .map_err(SettingsError::source)
+        })
+    }
+
     fn scope(&self, tenant: TenantId) -> BoxFuture<'_, Result<Option<TenantScope>, SettingsError>> {
         Box::pin(async move {
             if let Some(found) = self.get(tenant) {

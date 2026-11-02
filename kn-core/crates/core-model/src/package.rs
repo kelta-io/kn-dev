@@ -62,14 +62,36 @@ pub struct RecordFile {
 }
 
 /// `platform/<resource>.json`: rows of one platform resource, applied once per deployment.
+/// Without `apply`, `migrate` keeps each row equal to the package (spec p1/03 → platform
+/// content). With `"apply": "seed"` the rows are seed content (kn-dev spec p2/06 → Seed
+/// content): a row is created when its natural key has no provenance row, recorded with state
+/// `SEEDED`, and never updated, re-created or orphaned afterwards.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(title = "Package platform file (platform/<resource>.json)")]
 pub struct PlatformFile {
     /// A declared platform resource name.
     pub resource: String,
+    /// `seed`: create once, then the operator owns the rows. Absent: the package owns them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply: Option<Apply>,
     /// The rows, each identified by the resource's natural key.
     pub records: Vec<Map<String, Value>>,
+}
+
+impl PlatformFile {
+    /// Whether the rows are seed content (`"apply": "seed"`).
+    pub fn is_seed(&self) -> bool {
+        self.apply == Some(Apply::Seed)
+    }
+}
+
+/// How `migrate` applies a platform file (kn-dev spec p2/06 → Seed content).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Apply {
+    /// Create once, then the operator owns the rows.
+    Seed,
 }
 
 /// Any file of a package: the root of `package.v1.schema.json`.
@@ -275,6 +297,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "platform/setting-definitions.json",
         include_str!("../../../metadata/system/platform/setting-definitions.json"),
+    ),
+    (
+        "platform/setting-platform-values.json",
+        include_str!("../../../metadata/system/platform/setting-platform-values.json"),
     ),
 ];
 

@@ -320,6 +320,9 @@ async fn write_version_and_outbox_row_commit_together(pool: PgPoolOptions, conne
 #[sqlx::test(migrations = false)]
 async fn platform_value_and_platform_event_commit_together(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
+    // Migrate's own platform events (the package's content, spec p2/06's seeded tier values
+    // among them) come first.
+    let before = f.count("SELECT count(*) FROM platform_outbox").await as usize;
     let actor = operator(&f.a);
     f.put(&actor, PAGE, Target::Platform, json!(30)).await;
     f.put(&actor, PAGE, Target::Platform, json!(31)).await;
@@ -328,8 +331,9 @@ async fn platform_value_and_platform_event_commit_together(pool: PgPoolOptions, 
     let mut admin = f.tdb.admin().await;
     let stored: Vec<(String, Option<String>, String)> = sqlx::query_as(
         "SELECT v.scope, t.code, v.value::text FROM setting_platform_value v \
-         LEFT JOIN tier t ON t.id = v.tier_id ORDER BY v.scope",
+         LEFT JOIN tier t ON t.id = v.tier_id WHERE v.key = $1 ORDER BY v.scope",
     )
+    .bind(PAGE)
     .fetch_all(&mut admin)
     .await
     .unwrap();
@@ -349,7 +353,7 @@ async fn platform_value_and_platform_event_commit_together(pool: PgPoolOptions, 
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    let seen: Vec<(String, Value, Value, Value)> = events
+    let seen: Vec<(String, Value, Value, Value)> = events[before..]
         .iter()
         .map(|(kind, payload)| {
             let e: Value = serde_json::from_slice(payload).unwrap();
@@ -826,7 +830,12 @@ async fn tenant_tx_reads_no_platform_setting_rows(pool: PgPoolOptions, connect: 
     .unwrap_err();
     assert_eq!(sqlstate(&denied), "42501", "{denied}");
     tx.rollback().await.unwrap();
-    assert_eq!(f.count("SELECT count(*) FROM setting_platform_value").await, 1);
+    // The platform value written above, and core's seeded tier values (spec p2/06).
+    assert_eq!(
+        f.count("SELECT count(*) FROM setting_platform_value WHERE key = 'query.page-size.default'")
+            .await,
+        1
+    );
     assert_eq!(f.count("SELECT count(*) FROM tier").await, 4);
 }
 

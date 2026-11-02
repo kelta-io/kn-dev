@@ -55,6 +55,7 @@ profiles delete-guard grants-follow-their-target
 setting-values validator setting-value-checks
 setting-values validator reference-guard
 setting-values delete-guard reference-guard
+tenants normalize edition-code
 tenants defaults default-tier
 tenants validator edition-names-a-tier
 ui-routes validator reference-guard

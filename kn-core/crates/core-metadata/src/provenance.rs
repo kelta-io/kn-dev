@@ -57,13 +57,16 @@ pub enum Action {
     KeepDeleted,
     /// The package no longer has it: kept, provenance marked or reported.
     Orphaned,
+    /// A seed record not applied because a row it names is gone (kn-dev spec p2/06: a tier value
+    /// of a tier the operator deleted). Never an error.
+    Skipped,
     /// The item could not be applied.
     Failed,
 }
 
 impl Action {
     /// Every action the report counts (all but `KEEP`), in report order.
-    pub const COUNTED: [Action; 8] = [
+    pub const COUNTED: [Action; 9] = [
         Action::Create,
         Action::Update,
         Action::Deactivate,
@@ -71,6 +74,7 @@ impl Action {
         Action::KeepModified,
         Action::KeepDeleted,
         Action::Orphaned,
+        Action::Skipped,
         Action::Failed,
     ];
 
@@ -85,6 +89,7 @@ impl Action {
             Action::KeepModified => "KEEP_MODIFIED",
             Action::KeepDeleted => "KEEP_DELETED",
             Action::Orphaned => "ORPHANED",
+            Action::Skipped => "SKIPPED",
             Action::Failed => "FAILED",
         }
     }

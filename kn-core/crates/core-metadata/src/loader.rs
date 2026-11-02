@@ -826,8 +826,34 @@ impl Loader {
         Ok(pending)
     }
 
-    /// Applies one platform file in `tx` (platform-content apply rule). Returns the events to
-    /// commit; `items` gets every item but `KEEP`. A `FAILED` item means: roll `tx` back.
+    /// The rows a lookup of `resource` names, by natural key, in `tx`.
+    async fn lookup_targets(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        resource: &PlatformResource,
+    ) -> Result<BTreeMap<String, BTreeMap<String, Value>>, WriteError> {
+        let mut targets = BTreeMap::new();
+        for lookup in &resource.lookups {
+            let Some((target, collection)) = self.registry.platform_resource(&lookup.target) else {
+                return Err(WriteError::Internal(format!(
+                    "{}: lookup {} names {}, which is not a declared platform resource",
+                    resource.name, lookup.field, lookup.target
+                )));
+            };
+            let rows = store::list(&mut Tx::Platform(tx), collection).await?;
+            let by_key: BTreeMap<String, Value> = rows
+                .iter()
+                .filter_map(|row| Some((target.natural_key_of(row)?, row.get("id")?.clone())))
+                .collect();
+            targets.insert(lookup.field.clone(), by_key);
+        }
+        Ok(targets)
+    }
+
+    /// Applies one platform file in `tx` (platform-content apply rule; with `seed`, the seed
+    /// rule of kn-dev spec p2/06). Returns the events to commit; `items` gets every item but
+    /// `KEEP`. A `FAILED` item means: roll `tx` back.
+    #[allow(clippy::too_many_arguments)]
     async fn apply_resource(
         &self,
         tx: &mut PlatformTx<'_>,
@@ -835,6 +861,7 @@ impl Loader {
         resource: &PlatformResource,
         collection: &Collection,
         records: &[Map<String, Value>],
+        seed: bool,
         items: &mut Vec<Item>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
         let name = resource.name.as_str();
@@ -861,31 +888,76 @@ impl Loader {
                 foreign.insert(natural_key);
             }
         }
+        // A lookup field holds the target's natural key in a file and its id in the table: a
+        // row's natural key reads the id back as the key.
+        let targets = self.lookup_targets(tx, resource).await?;
+        let keyed = |row: &Record| -> Option<String> {
+            let mut row = row.clone();
+            for lookup in &resource.lookups {
+                let id = row.get(&lookup.id_field).cloned().unwrap_or(Value::Null);
+                if !id.is_null() {
+                    let key = targets.get(&lookup.field)?.iter().find(|(_, v)| **v == id)?.0.clone();
+                    row.insert(lookup.field.clone(), Value::String(key));
+                }
+            }
+            resource.natural_key_of(&row)
+        };
         let present: BTreeMap<String, Record> = store::list(&mut Tx::Platform(tx), collection)
             .await?
             .into_iter()
-            .filter_map(|row| Some((resource.natural_key_of(&row)?, row)))
+            .filter_map(|row| Some((keyed(&row)?, row)))
             .collect();
+        let state = if seed { "SEEDED" } else { "CURRENT" };
         let context = EventContext::default();
         let mut pending = Vec::new();
         let mut seen = BTreeSet::new();
-        for record in records {
+        'records: for record in records {
             let Some(key) = resource.natural_key_of(record) else {
                 items.push(Item::platform(name, "", Action::Failed).failed("a record without a natural key"));
                 continue;
             };
             seen.insert(key.clone());
-            let mut wanted = desired(collection, record);
+            let mut record = record.clone();
+            for lookup in &resource.lookups {
+                let Some(named) = record.remove(&lookup.field) else {
+                    continue;
+                };
+                let id = named.as_str().and_then(|k| targets.get(&lookup.field)?.get(k)).cloned();
+                match id {
+                    Some(id) => {
+                        record.insert(lookup.id_field.clone(), id);
+                    }
+                    None if seed => {
+                        // An operator may have deleted it (spec p2/06 → Seed content).
+                        items.push(Item::platform(name, key, Action::Skipped));
+                        continue 'records;
+                    }
+                    None => {
+                        items.push(
+                            Item::platform(name, key, Action::Failed)
+                                .failed(format!("{} {named} names no {}", lookup.field, lookup.target)),
+                        );
+                        continue 'records;
+                    }
+                }
+            }
+            let mut wanted = desired(collection, &record);
             if let Some(field) = &resource.owner_field {
                 wanted.insert(field.clone(), json!(core_model::platform::owner_of(package.key())));
             }
             let hash = content_hash(collection, &wanted);
             let (action, written) = match (present.get(&key), own.get(&key)) {
+                // Seed content: once recorded, the operator owns it (updated or deleted alike).
+                (_, Some(_)) if seed => (Action::Keep, None),
+                (Some(row), None) if seed && !foreign.contains(&key) => {
+                    // Already there (written through the API before the seed): recorded, kept.
+                    (Action::Adopt, Some((None, row.clone(), false)))
+                }
                 (None, _) => {
                     let mut values = wanted.clone();
                     values.insert("id".into(), json!(Uuid::now_v7().to_string()));
                     let row = store::insert(&mut Tx::Platform(tx), collection, &values).await?;
-                    (Action::Create, Some((None, row)))
+                    (Action::Create, Some((None, row, true)))
                 }
                 (Some(_), Some(p)) if p.content_hash == hash => {
                     if !p.current {
@@ -908,7 +980,7 @@ impl Loader {
                     )
                     .await?
                     .ok_or(WriteError::NotFound)?;
-                    (Action::Update, Some((Some(row.clone()), after)))
+                    (Action::Update, Some((Some(row.clone()), after, true)))
                 }
                 (Some(_), None) => {
                     let owner = if foreign.contains(&key) {
@@ -922,16 +994,18 @@ impl Loader {
                     continue;
                 }
             };
-            let Some((before, after)) = written else { continue };
+            let Some((before, after, changed)) = written else {
+                continue;
+            };
             let id = id_of(&after)?;
             sqlx::query(
                 "INSERT INTO package_platform_resource \
                      (id, package_key, resource_type, natural_key, resource_id, content_hash, package_version, state, \
                       updated_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'CURRENT', now()) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now()) \
                  ON CONFLICT (package_key, resource_type, natural_key) DO UPDATE \
                  SET resource_id = EXCLUDED.resource_id, content_hash = EXCLUDED.content_hash, \
-                     package_version = EXCLUDED.package_version, state = 'CURRENT', updated_at = now()",
+                     package_version = EXCLUDED.package_version, state = EXCLUDED.state, updated_at = now()",
             )
             .bind(Uuid::now_v7())
             .bind(package.key())
@@ -940,30 +1014,39 @@ impl Loader {
             .bind(id)
             .bind(content_hash(collection, &after))
             .bind(&package.version)
+            .bind(state)
             .execute(tx.conn())
             .await?;
-            let (change, changed_fields) = match &before {
-                None => (ConfigChange::Created, Vec::new()),
-                Some(before) => (
-                    ConfigChange::Updated,
-                    collection
-                        .fields
-                        .iter()
-                        .map(|f| f.name().to_owned())
-                        .filter(|f| before.get(f) != after.get(f))
-                        .collect(),
-                ),
-            };
-            let event = ConfigChanged {
-                collection: name.to_owned(),
-                record_id: id,
-                change,
-                version: None,
-                changed_fields,
-                parents: BTreeMap::new(),
-            };
-            pending.push(emit_platform_config_changed(&self.emitter, tx, EventScope::Platform, &context, event).await?);
+            if changed {
+                let (change, changed_fields) = match &before {
+                    None => (ConfigChange::Created, Vec::new()),
+                    Some(before) => (
+                        ConfigChange::Updated,
+                        collection
+                            .fields
+                            .iter()
+                            .map(|f| f.name().to_owned())
+                            .filter(|f| before.get(f) != after.get(f))
+                            .collect(),
+                    ),
+                };
+                let event = ConfigChanged {
+                    collection: name.to_owned(),
+                    record_id: id,
+                    change,
+                    version: None,
+                    changed_fields,
+                    parents: BTreeMap::new(),
+                };
+                pending.push(
+                    emit_platform_config_changed(&self.emitter, tx, EventScope::Platform, &context, event).await?,
+                );
+            }
             items.push(Item::platform(name, key, action));
+        }
+        if seed {
+            // Seed content is never orphaned: the operator owns it.
+            return Ok(pending);
         }
         for (key, p) in &own {
             if seen.contains(key) || !p.current {
@@ -1011,6 +1094,7 @@ impl Loader {
                     resource,
                     collection,
                     &file.records,
+                    file.is_seed(),
                     &mut resource_items,
                 )
                 .await;

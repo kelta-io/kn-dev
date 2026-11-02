@@ -426,6 +426,13 @@ impl SystemCollectionRegistry {
 
         let mut resolved_platform = Vec::with_capacity(platform.len());
         let mut platform_names = BTreeSet::new();
+        // A platform resource's LOOKUP may name another platform resource (spec p2/06: a tier
+        // value's tier).
+        let resource_names: Vec<String> = platform.iter().map(|r| r.name.clone()).collect();
+        let mut platform_tenancy = tenancy_of.clone();
+        for name in &resource_names {
+            platform_tenancy.insert(name.as_str(), Tenancy::Tenant);
+        }
         for resource in platform {
             if !platform_names.insert(resource.name.clone()) {
                 problems.push(format!("platform resource {} is declared twice", resource.name));
@@ -439,7 +446,20 @@ impl SystemCollectionRegistry {
                 tenancy: Tenancy::Tenant,
                 kind: Kind::Config,
                 display_field: None,
-                natural_key: Some(resource.natural_key.clone()),
+                // A lookup in the natural key is stored as its id field (spec p2/06).
+                natural_key: Some(
+                    resource
+                        .natural_key
+                        .iter()
+                        .map(|f| {
+                            resource
+                                .lookups
+                                .iter()
+                                .find(|l| &l.field == f)
+                                .map_or_else(|| f.clone(), |l| l.id_field.clone())
+                        })
+                        .collect(),
+                ),
                 natural_key_separator: None,
                 immutable_fields: Vec::new(),
                 owner: None,
@@ -452,7 +472,7 @@ impl SystemCollectionRegistry {
                 &spec,
                 Origin::Platform,
                 &catalog,
-                &tenancy_of,
+                &platform_tenancy,
                 &backtrack_limit,
                 &mut problems,
             );
@@ -1007,7 +1027,9 @@ fn check_platform_files(package: &Package, platform: &[(PlatformResource, Collec
                         "platform/{}.json record {i}: {attribute} is system-maintained: the loader sets it",
                         file.resource
                     ));
-                } else if collection.field(attribute).is_none() {
+                } else if collection.field(attribute).is_none()
+                    && !resource.lookups.iter().any(|l| &l.field == attribute)
+                {
                     problems.push(format!(
                         "platform/{}.json record {i}: {attribute} is not a field of {}",
                         file.resource, file.resource

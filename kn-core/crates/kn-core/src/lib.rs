@@ -15,6 +15,7 @@ pub mod config;
 pub mod edge;
 mod lifecycle;
 pub mod migrate;
+pub mod quota;
 pub mod realtime;
 pub mod routes;
 pub mod schema;
@@ -43,7 +44,8 @@ use core_model::SystemCollectionRegistry;
 use core_query::Engine;
 use core_settings::SettingsService;
 use core_settings::api::ApiState;
-use core_settings::internal::LayersState;
+use core_settings::internal::{LayersState, QuotaUsageState};
+use core_settings::quota::{QuotaMeter, Quotas};
 use core_tenancy::{Provisioner, TenantRegistry};
 use kn_config::{Bootstrap, Secret};
 use kn_db::{Db, DbOptions};
@@ -160,7 +162,10 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let emitter = settings::emitter(outbox.clone(), &nats, &settings);
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     let hooks = wiring::hooks(&registry, &settings, &grants).map_err(|problems| problems.join("; "))?;
-    let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+    // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
+    let quotas = Quotas::new(db.clone(), settings.clone());
+    let pipeline =
+        Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone()).with_quota(Arc::new(quotas.clone()));
     let provisioner = Provisioner::new(
         pipeline.clone(),
         Loader::new(registry.clone(), emitter),
@@ -184,7 +189,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         tenants.clone(),
     );
     let dispatcher = realtime::follow(
-        settings::dispatcher(&settings, &tenants, &collections),
+        settings::follow_quotas(settings::dispatcher(&settings, &tenants, &collections), &quotas),
         &registry,
         &realtime,
     );
@@ -197,6 +202,15 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         ApiState::new(
             SettingsService::new(db.clone(), settings.clone(), pipeline.clone(), dispatcher.clone()),
             Arc::new(auth.clone()),
+        )
+        .with_quotas(quotas.clone())
+        .with_tenants(Arc::new(tenants.clone())),
+        QuotaUsageState::new(
+            db.clone(),
+            QuotaMeter::new(quotas.clone()),
+            Arc::new(tenants.clone()),
+            settings::request_deadline(&settings),
+            internal_token.clone(),
         ),
         AuthzState::new(AuthzParts {
             auth: auth.clone(),
@@ -222,7 +236,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
     let (settings_load, settings_events) =
-        settings::tasks(nats.clone(), settings.clone(), tenants, collections, dispatcher);
+        settings::tasks(nats.clone(), settings.clone(), tenants, collections, quotas, dispatcher);
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();

@@ -35,6 +35,22 @@ pub struct PlatformResource {
     /// A system-maintained field the loader sets to the owning package ([`owner_of`]); a
     /// platform file never carries it (spec p1/04: a definition's `owner`).
     pub owner_field: Option<String>,
+    /// Fields of a platform file that name a row of another platform resource by its natural
+    /// key (kn-dev spec p2/06: a tier value names its tier by code).
+    pub lookups: Vec<PlatformLookup>,
+}
+
+/// A platform-file field that names a row of another platform resource by its natural key. The
+/// loader stores that row's id in [`PlatformLookup::id_field`]; a record whose row does not
+/// exist is skipped and reported (kn-dev spec p2/06 → Seed content).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlatformLookup {
+    /// The file's field: the target's natural key (`tier`).
+    pub field: String,
+    /// The declared field that stores the target's id (`tierId`).
+    pub id_field: String,
+    /// The target resource (`tiers`).
+    pub target: String,
 }
 
 /// The owner a package's platform content records: `core`, or `module:<id>`.
@@ -55,6 +71,7 @@ impl fmt::Debug for PlatformResource {
             .field("fields", &self.fields.len())
             .field("check", &self.check.is_some())
             .field("owner_field", &self.owner_field)
+            .field("lookups", &self.lookups)
             .finish()
     }
 }

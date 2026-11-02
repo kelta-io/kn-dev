@@ -106,6 +106,7 @@ mod tests {
             "profile_field_permission",
             "profile_object_permission",
             "profile_system_permission",
+            "quota_usage",
             "record_version",
             "setting_value",
             "tenant",
@@ -168,7 +169,8 @@ mod tests {
         // Spec p1/04's: `setting_value` is a tenant table; `tier`, `setting_definition` and
         // `setting_platform_value` are platform tables. Spec p1/10's `edge_route`,
         // `edge_route_version` and `edge_route_policy` are platform tables. Spec p1/11's
-        // `ui_route` and `ui_setup_category` are tenant tables.
+        // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
+        // tenant table.
         let tables = [
             "collection",
             "edge_route",
@@ -193,6 +195,7 @@ mod tests {
             "profile_field_permission",
             "profile_object_permission",
             "profile_system_permission",
+            "quota_usage",
             "record_version",
             "setting_definition",
             "setting_platform_value",
@@ -263,7 +266,8 @@ mod tests {
     /// and the package's platform content (spec p1/04: the tiers and the setting definitions),
     /// each with its provenance row and one platform event. Slice p1/10 adds the system modules'
     /// platform content (kn-edge's setting definitions, spec p1/04 Q5) the same way, and the
-    /// route table and policies with their versions and one platform event each.
+    /// route table and policies with their versions and one platform event each. Slice p2/06 adds
+    /// core's seeded tier values of the quotas (spec p2/06 → Seed content).
     #[sqlx::test(migrations = false)]
     async fn fresh_install_has_no_seed_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;
@@ -292,6 +296,7 @@ mod tests {
                 .sum::<i64>()
         };
         let (core_definitions, tiers) = (count("setting-definitions"), count("tiers"));
+        let tier_values = count("setting-platform-values");
         let module_definitions: i64 = crate::system_modules::packages(&crate::wiring::registry().unwrap())
             .unwrap()
             .iter()
@@ -304,9 +309,13 @@ mod tests {
             ("edge_route".to_owned(), routes),
             ("edge_route_policy".to_owned(), 1),
             ("edge_route_version".to_owned(), 1),
-            ("package_platform_resource".to_owned(), definitions + tiers),
-            ("platform_outbox".to_owned(), definitions + tiers + 2),
+            (
+                "package_platform_resource".to_owned(),
+                definitions + tiers + tier_values,
+            ),
+            ("platform_outbox".to_owned(), definitions + tiers + tier_values + 2),
             ("setting_definition".to_owned(), definitions),
+            ("setting_platform_value".to_owned(), tier_values),
             ("tier".to_owned(), tiers),
         ];
         let seeded: Vec<(String, i64)> = rows
@@ -320,5 +329,64 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(state, [("core".to_owned(), crate::testing::core_hash())]);
+    }
+
+    /// Spec p2/06 → Seed content: a deployment migrated in Phase 1 holds core's tiers as
+    /// `CURRENT` content; migration 0014 makes them `SEEDED`, and the next `migrate` leaves an
+    /// operator's change to them as it is.
+    #[sqlx::test(migrations = false)]
+    async fn phase1_tiers_become_seeded(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let dir = std::env::temp_dir().join(format!("kn-core-p1-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if name.as_str() < "0014" {
+                std::fs::copy(&path, dir.join(&name)).unwrap();
+            }
+        }
+        let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+        let phase1 = [kn_db::migrate::Migrations::new("core", migrator)];
+        let result = kn_db::migrate::run(&tdb.database(), &phase1, &[], &DbOptions::default()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+
+        let mut admin = tdb.admin().await;
+        let tier = uuid::Uuid::now_v7();
+        sqlx::query("INSERT INTO tier (id, code, label, updated_at) VALUES ($1, 'FREE', 'Starter', now())")
+            .bind(tier)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO package_platform_resource (id, package_key, resource_type, natural_key, resource_id, \
+             content_hash, package_version, state, updated_at) \
+             VALUES ($1, 'core', 'tiers', 'FREE', $2, 'phase-1', '0.0.0', 'CURRENT', now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(tier)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+        crate::testing::migrate(&tdb).await;
+        let label: String = sqlx::query_scalar("SELECT label FROM tier WHERE code = 'FREE'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(label, "Starter", "seed content is never updated");
+        let states: Vec<(String, String)> = sqlx::query_as(
+            "SELECT natural_key, state FROM package_platform_resource \
+             WHERE package_key = 'core' AND resource_type = 'tiers' ORDER BY 1",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        assert_eq!(
+            states,
+            ["ENTERPRISE", "FREE", "PROFESSIONAL", "UNLIMITED"].map(|code| (code.to_owned(), "SEEDED".to_owned()))
+        );
     }
 }

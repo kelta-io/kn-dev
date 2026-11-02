@@ -38,3 +38,10 @@ CREATE TABLE test_tier (id uuid PRIMARY KEY, code text NOT NULL UNIQUE, label te
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL);
 ALTER TABLE test_tier ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY test_tier FORCE ROW LEVEL SECURITY;
+-- A platform table whose rows name a test tier (spec p2/06: a seed file's lookup).
+CREATE TABLE test_tier_value (id uuid PRIMARY KEY,
+    test_tier_id uuid NOT NULL REFERENCES test_tier (id) ON DELETE CASCADE, name text NOT NULL,
+    amount integer, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL,
+    UNIQUE (test_tier_id, name));
+ALTER TABLE test_tier_value ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY test_tier_value FORCE ROW LEVEL SECURITY;

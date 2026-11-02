@@ -1,5 +1,7 @@
 //! The hooks this slice binds in `kn_core::wiring::bind` (spec p1/03 C32, Q24; spec p1/04):
 //!
+//! - `tenants` normalize: a written `edition` is trimmed and takes the code of the tier it names
+//!   case-insensitively (spec p2/06 R14).
 //! - `tenants` defaults: a new tenant's blank `edition` becomes `tenancy.default-tier`.
 //! - `tenants` validator: a non-blank `edition` names a `tier` row (code `enum`).
 //! - `users` defaults: a new user's `locale` and `timezone` come from `users.locale.default` and
@@ -9,7 +11,7 @@
 
 use std::sync::Arc;
 
-use core_metadata::hooks::{DefaultsHook, HookContext, HooksBuilder, ValidatorHook};
+use core_metadata::hooks::{DefaultsHook, HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, WriteError};
 use futures::future::BoxFuture;
@@ -30,6 +32,7 @@ pub const TIMEZONE_DEFAULT_KEY: &str = "users.timezone.default";
 pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
     let settings = Arc::new(settings.clone());
     builder
+        .normalize(TENANTS, "edition-code", Arc::new(EditionCode(settings.clone())))
         .defaults(TENANTS, "default-tier", Arc::new(EditionDefault(settings.clone())))
         .validator(
             TENANTS,
@@ -72,6 +75,27 @@ async fn view_for(settings: &Settings, tenant: Option<TenantId>) -> Result<View,
             .await
             .map_err(|e| WriteError::Internal(format!("settings: {e}"))),
         None => Ok(settings.platform()),
+    }
+}
+
+struct EditionCode(Arc<Settings>);
+
+impl NormalizeHook for EditionCode {
+    fn normalize<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        let Some(Value::String(edition)) = body.get("edition") else {
+            return Ok(());
+        };
+        let code = match self.0.registry().tier(edition) {
+            Some(tier) => tier.code.clone(),
+            None => edition.trim().to_owned(),
+        };
+        body.insert("edition".into(), Value::String(code));
+        Ok(())
     }
 }
 

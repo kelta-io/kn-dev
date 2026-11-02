@@ -1173,6 +1173,184 @@
       ],
       "exposure": "client",
       "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "quota.max-users",
+      "label": "Users",
+      "description": "Staff seats: INTERNAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "users",
+        "where": {
+          "userType": [
+            "INTERNAL"
+          ],
+          "status": [
+            "ACTIVE",
+            "LOCKED",
+            "PENDING_ACTIVATION"
+          ]
+        }
+      }
+    },
+    {
+      "key": "quota.max-portal-users",
+      "label": "Portal users",
+      "description": "Portal seats: PORTAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION, counted apart from staff seats. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "users",
+        "where": {
+          "userType": [
+            "PORTAL"
+          ],
+          "status": [
+            "ACTIVE",
+            "LOCKED",
+            "PENDING_ACTIVATION"
+          ]
+        }
+      }
+    },
+    {
+      "key": "quota.max-collections",
+      "label": "Collections",
+      "description": "Active collections the tenant defines (system collections do not count). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "collections",
+        "where": {
+          "systemCollection": [
+            false
+          ],
+          "active": [
+            true
+          ]
+        }
+      }
+    },
+    {
+      "key": "quota.max-fields-per-collection",
+      "label": "Fields per collection",
+      "description": "Active fields of one collection, its audit fields included. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "fields",
+        "where": {
+          "active": [
+            true
+          ]
+        },
+        "per": "collectionId"
+      }
+    },
+    {
+      "key": "quota.api-calls-per-day",
+      "label": "API calls per day",
+      "description": "API calls per UTC day, counted by the edge. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "period",
+        "period": "day"
+      }
+    },
+    {
+      "key": "tenancy.request-concurrency",
+      "label": "Requests in flight per tenant",
+      "description": "How many API requests of one tenant one core process serves at once; one more answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",
+      "category": "tenancy",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
     }
   ]
 }

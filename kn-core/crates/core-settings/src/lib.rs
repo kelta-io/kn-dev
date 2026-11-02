@@ -10,11 +10,14 @@ pub mod hooks;
 pub mod internal;
 pub mod layers;
 pub mod oidc_clients;
+pub mod quota;
 pub mod resources;
 /// The JSON Schema subset (spec p1/04), shared with the field-type catalog (spec p2/05 D16).
 pub use core_catalogs::json_schema as schema;
 mod seed;
 pub mod service;
+pub mod tenant_settings;
+pub mod tiers;
 pub mod timeouts;
 pub mod value;
 

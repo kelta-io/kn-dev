@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use kn_db::{Db, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx};
+use kn_service::TenantStatus;
 use kn_settings::{
     Definition, LayerSource, Layers, PlatformValue, Scope, SettingsError, TenantLayer, TenantValue, Tier,
 };
@@ -24,6 +25,10 @@ pub const TENANT_SCOPE_TX: &str = "settings.tenant-scope";
 pub trait TenantScopes: Send + Sync + 'static {
     /// The scope of `tenant`; `None` when no such tenant exists.
     fn scope(&self, tenant: TenantId) -> BoxFuture<'_, Result<Option<TenantScope>, SettingsError>>;
+
+    /// The scope and lifecycle status of `tenant`; `None` when no such tenant exists (spec
+    /// p2/06: a platform admin's routes on another tenant).
+    fn status(&self, tenant: TenantId) -> BoxFuture<'_, Result<Option<(TenantScope, TenantStatus)>, SettingsError>>;
 }
 
 /// [`TenantScopes`] from the `tenant` table, one platform read per call (no cache: the
@@ -42,6 +47,26 @@ impl TenantTable {
 }
 
 impl TenantScopes for TenantTable {
+    fn status(&self, tenant: TenantId) -> BoxFuture<'_, Result<Option<(TenantScope, TenantStatus)>, SettingsError>> {
+        Box::pin(async move {
+            let Some(scope) = self.scope(tenant).await? else {
+                return Ok(None);
+            };
+            let mut tx = self
+                .db
+                .begin_platform(TENANT_SCOPE_TX)
+                .await
+                .map_err(SettingsError::source)?;
+            let status: Option<String> = sqlx::query_scalar("SELECT status FROM tenant WHERE id = $1")
+                .bind(tenant.as_uuid())
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(SettingsError::source)?;
+            tx.commit().await.map_err(SettingsError::source)?;
+            Ok(status.and_then(|s| s.parse().ok()).map(|status| (scope, status)))
+        })
+    }
+
     fn scope(&self, tenant: TenantId) -> BoxFuture<'_, Result<Option<TenantScope>, SettingsError>> {
         Box::pin(async move {
             let mut tx = self

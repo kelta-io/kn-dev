@@ -12,6 +12,8 @@
 //!    defaults, R14).
 //! 7. Validate (R8–R16).
 //! 8. Validator hooks (R11, C21).
+//!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
+//!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`.
 //! 9. Stamp (C25, C27).
 //! 10. Store; then (10b) effect hooks.
 //! 11. History (config kind, C12).
@@ -43,6 +45,7 @@ use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks};
 use crate::messages::render;
+use crate::quota::{self, QuotaRules};
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
 
@@ -77,6 +80,7 @@ pub struct Pipeline {
     registry: Arc<SystemCollectionRegistry>,
     hooks: Arc<Hooks>,
     emitter: Emitter,
+    quota: Option<Arc<dyn QuotaRules>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -210,7 +214,35 @@ impl Pipeline {
             registry,
             hooks,
             emitter,
+            quota: None,
         }
+    }
+
+    /// The same pipeline with stage 8b reading its quotas and limits from `rules` (spec p2/06).
+    #[must_use]
+    pub fn with_quota(mut self, rules: Arc<dyn QuotaRules>) -> Self {
+        self.quota = Some(rules);
+        self
+    }
+
+    /// Stage 8b (spec p2/06 → Enforcement: the quota stage): every actor but a platform writer.
+    async fn quota(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        body: &Record,
+    ) -> Result<(), WriteError> {
+        let Some(rules) = &self.quota else {
+            return Ok(());
+        };
+        if matches!(request.actor, Actor::Platform(_)) {
+            return Ok(());
+        }
+        let mut after = before.cloned().unwrap_or_default();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        quota::check(rules.as_ref(), tx, collection, before, &after).await
     }
 
     /// The system collections.
@@ -490,6 +522,8 @@ impl Pipeline {
             }
         }
         self.check(tx, request, collection, &body, Mode::Create, None).await?;
+        // 8b.
+        self.quota(tx, request, collection, None, &body).await?;
         // 9.
         let tenant = tx.tenant();
         let actor_id = tenant
@@ -583,6 +617,8 @@ impl Pipeline {
         self.coerce_and_normalize(request, collection, Some(&before), &mut body)?;
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
             .await?;
+        // 8b.
+        self.quota(tx, request, collection, Some(&before), &body).await?;
         // 9.
         if collection.field("updatedAt").is_some() {
             let tenant = tx.tenant();
