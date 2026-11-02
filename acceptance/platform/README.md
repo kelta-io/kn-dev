@@ -745,7 +745,12 @@ Kelta Next only. kn-acceptance's former `@contract` record-change cases of
 `platform/tests/presence.spec.ts` are ported here (kn-dev spec `specs/ops/acceptance-in-kn-dev.md`
 §4): subscribed collections only, an unsubscribed collection, and tenant isolation (its own
 describe, `Realtime tenant isolation`). The handshake is
-[`../edge/tests/realtime.spec.ts`](../edge/README.md). Not run yet (2026-11-02).
+[`../edge/tests/realtime.spec.ts`](../edge/README.md). **Run (2026-11-02):** `KN_PHASE=2
+KN_SLICES=p2/02 ALLOW_MUTATION=1` on a local test stack (kn-core `v0.23.0`, kn-edge `v0.2.0`, kn-identity `v0.5.1`, kn-sdk-rust `v0.14.0`, kn-shell `v0.2.0` (kelta-io/kn-dev#155's `kn`)), with
+`PLATFORM_TOKEN`, `SOCKET_REVOCABLE_TOKEN` and a tenant B admin: 14 passed, 2 skipped (`MEMBER_TOKEN`,
+`SHORT_LIVED_TOKEN`). The limit cases' restore finds the platform value with `filter[key]`, which
+kn-core `v0.23.0` refuses until kelta-io/kn-core#48: on that core, delete the two
+`realtime.socket.*` platform values by hand after a run.
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|

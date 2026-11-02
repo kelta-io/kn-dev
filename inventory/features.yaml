@@ -3702,6 +3702,7 @@
     Invalidation-only: pushed data is never cached by the client. No per-subscriber FLS server-side.
     Spec p2/02: kn-core serves the socket behind kn-edge (the first `ws` route, tenant from the verified token); events carry no data and are checked per subscriber against its read access to the record; limits are `realtime.*` settings; no replay, the client resyncs after a gap.
     cut: the config channel for slice 33 — `ui-routes` record events carry route changes. Not ported: presence (edge.presence, later), chat (telehealth module), `data` in events, PATs on the socket.
+    Slice p2/02 built 2026-11-02 (kn-sdk-rust v0.14.0 #21, Pingora fork 0.9.0-kn.4, kn-edge v0.2.0 #11, kn-core v0.23.0 #46, kn-protocol #28, kn-shell v0.2.0 #14, kn-dev #155): the `ws` route `realtime.socket` at `/{slug}/ws/realtime`, the bearer in `Sec-WebSocket-Protocol` (`kn.realtime.v1, kn.bearer.<jwt>`) or `Authorization`, the assertion's `cexp`/`cjti`, core's socket (`core-realtime`: subscribe as the list read decision, each event checked against the subscriber's read access, `realtime.*` settings, close codes, fan-out over replicas), the shell's realtime provider. `acceptance/edge` and `acceptance/platform` realtime passed on a local stack; `acceptance/ui` waits for the shell's `/api/me` boot (spec p2/40 C12).
 
 - id: edge.presence
   name: "Presence (who is viewing)"
