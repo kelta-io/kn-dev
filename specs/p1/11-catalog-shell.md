@@ -1,6 +1,6 @@
 # P1.11 — Catalog v0 + shell: runtime router fed by seeded `ui-routes` (read-only), login pages, setup hub, collection + record pages, resource browser, end-user shell
 
-> **Status:** 🟡 Build in PRs (2026-11-01). Merged after Craig's review: kelta-io/kn-shell#1 and #2 (scaffold; sign-in, session and boot), kelta-io/kn-sdk-web#1 and #2 (scaffold; the HTTP client). Merged: kelta-io/kn-sdk-web#3 and #4 (catalog v0; tagged `v0.1.0`), kelta-io/kn-protocol#16 and #18, kelta-io/kn-core#22 and #24 (`v0.15.0`, `v0.16.0`), kelta-io/kn-dev#66 and #68 (the TypeScript CI template), kelta-io/kn-acceptance#19, #23 and #24 (the `kn/ui/` suite). Open: kelta-io/kn-shell#3 (the `@kn/*` dependencies; security path, Craig's review) and #4 (the pages; stacked on #3, auto-merges after it). Not ✅ Built until both merge, kn-shell tags `v0.1.0` and the `kn/ui/` suite passes against `kn` running the edge. §9 "As built" lists every deviation and design call. kn-shell auth/boot/entry paths, its manifests and kn-sdk-web's HTTP client are security paths (rule 10): those PRs need Craig's review and never auto-merge. (Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 23 findings accepted as amended.)
+> **Status:** ✅ Built (2026-11-02): the Phase 1 gate passed (spec p1/12: `gate.yml` workflow run 41391314036, both topologies twice in a row; report `reports/p1-parity.md`, tag `phase-1`) with the shell behind the edge: kn-shell `v0.1.3` on kn-sdk-web `v0.1.1`; the `kn/ui/` suite passed (108 cases on all-in-one, 109 on split, setup steps included), and the seven slice-11 rows are green on both topologies. Merged after Craig's review: kelta-io/kn-shell#1 and #2 (scaffold; sign-in, session and boot), kelta-io/kn-sdk-web#1 and #2 (scaffold; the HTTP client). Merged: kelta-io/kn-sdk-web#3 and #4 (catalog v0; tagged `v0.1.0`), kelta-io/kn-protocol#16 and #18, kelta-io/kn-core#22 and #24 (`v0.15.0`, `v0.16.0`), kelta-io/kn-dev#66 and #68 (the TypeScript CI template), kelta-io/kn-acceptance#19, #23 and #24 (the `kn/ui/` suite). Merged: kelta-io/kn-shell#3 (the `@kn/*` dependencies) and #4 (the pages), tagged `v0.1.0`; #5 and #6 (`v0.1.1`). Fixes from the gate attempts (spec p1/12 §9 → Gate attempts): kelta-io/kn-shell#7 (`v0.1.2`, the image's version directory), kelta-io/kn-sdk-web#5 (`v0.1.1`, keyset paging), kelta-io/kn-shell#8 and #9 (`v0.1.3`, each collection once in the lists). §9 "As built" lists every deviation and design call. kn-shell auth/boot/entry paths, its manifests and kn-sdk-web's HTTP client are security paths (rule 10): those PRs need Craig's review and never auto-merge (rule 10's Phase 1 exception, under which they auto-merged once green, ended with the gate pass, kn-dev#112). (Spec reviewed 2026-11-01 by an independent reviewer and the main Claude session under Craig's delegation: Q1–Q20 and all 23 findings accepted as amended.)
 > **Repos:** kn-shell (new; security paths, Q6); kn-sdk-web (new; its HTTP client is a security
 > path, Q6); kn-core (the `ui-routes` and `ui-setup-categories`
 > collections and their seed rows, the `field-types` renderer keys); kn-protocol (UI schemas,
@@ -1630,14 +1630,14 @@ Open after this slice:
 - **kn-shell#3 and #4**: Craig reviews #3; #4 is then rebased onto `main` and auto-merges;
   kn-shell is tagged `v0.1.0`, and the `profiles: [shell]` line leaves `compose.yaml`. (slice
   p1/10 wiring, 2026-11-01) Done: kn-shell `v0.1.0` is tagged, and the wiring PR drops the line.
-- **The `kn/ui/` suite has not run.** `kn` pins kn-core `v0.14.1` on `main` (no `ui-routes`;
+- (done 2026-11-02: the suite passed at the Phase 1 gate on both topologies) **The `kn/ui/` suite has not run.** `kn` pins kn-core `v0.14.1` on `main` (no `ui-routes`;
   kelta-io/kn-dev#78 moves it to `v0.17.0`) and does not run the edge yet (slice 10's `kn`
   wiring). Then the dev stack's setup step must write the stack's origin to the SPA client's
   redirect URIs and `identity.cors.allowed-origins` (X4). (slice p1/10 wiring, 2026-11-01) The
   wiring PR moves nothing in `kn`'s pins (kelta-io/kn-dev#78 did), runs the edge in `kn serve`
   with `KN_SHELL_URL`, and adds the setup step: `scripts/stack-origin.sh` (spec 10 §9). The
   `kn/ui` suite still needs a machine with Playwright's Chromium.
-- `distribution.yaml` does not exist yet; it will list the kn-shell image and kn-sdk-web's tag.
+- (done: spec p1/12) `distribution.yaml` does not exist yet; it will list the kn-shell image and kn-sdk-web's tag.
 - (first kn/ui run, 2026-11-01) **The user menu's name** failed axe's
   `label-content-name-mismatch` (WCAG 2.5.3, serious) on every page: its `aria-label` left out
   the avatar's visible initials. kelta-io/kn-shell#5 names the button by its text and hides the

@@ -1317,3 +1317,30 @@ mapping is the gate's): all 42 Phase 1 rows green on both topologies, none red, 
 untestable; `parity.py --check --exit` passes. Its merge commit is tagged `phase-1`, the name
 `distribution.yaml` carries. Rule 10's Phase 1 exception lapses in a separate kn-dev docs PR
 (Exit 4), so this report's merge is the last auto-merge the exception covers.
+
+### Docs after the exit (2026-11-02)
+
+§8 checked against the shipped platform (`distribution.yaml` `phase-1`, the tag runs' Image jobs,
+the gate run). Fixed:
+
+- kn-dev `specs/p1/README.md` rows 09a, 10 and 11, and those specs' status lines: ✅ Built with
+  the gate pass; spec 01's status line no longer holds `platform-ops.health-shutdown` open. Spec
+  09a also waited for the OIDF job, which had not run since the claim decision: dispatched on
+  kn-identity `v0.4.3`, it passed (workflow run 41395358288).
+- kn-acceptance `README.md` (the `kn/` and `kn/gate/` rows), `kn/gate/README.md` (the Phase 1
+  result; every file of a run directory; the artifacts; a local pair as one job) and the dated
+  status notes of the `kn/` area READMEs (kelta-io/kn-acceptance#42).
+- kn-core, kn-identity and kn-edge `CLAUDE.md` → Image and releases: the image tag is the version
+  without its `v`, the GHCR package is private, and a tag reaches the platform through the
+  pin-only `kn/Cargo.toml` bump and `distribution.py pin` (kelta-io/kn-core#39; kelta-io/kn-identity#17
+  and kelta-io/kn-edge#8, Craig's review).
+
+Doc follow-ups, not done here:
+
+- The header comments of kn-acceptance's `kn/` spec files and probe scripts (54 files) still say
+  "Status: not yet run" or give a pre-gate status. They are test files, so a test PR updates them.
+- kn-acceptance `README.md` names the reference registry's host. Rule 0 keeps hostnames out of
+  every repo; the fix is a variable the README names instead.
+- kn-identity's `conformance.yml` has a nightly `schedule`, but no scheduled run exists: its two
+  runs are dispatches. The schedule needs a look (a workflow on a default branch with a cron
+  trigger should have run at 03:17 UTC on 2026-11-02).
