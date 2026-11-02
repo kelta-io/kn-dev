@@ -6,7 +6,9 @@
 //! of the signing key's public key (the same `kid` as `kn_service::assertion::thumbprint`);
 //! claims `iss` `kn-edge`, `aud` the route's service, `iat` now, `exp` = `iat` + 30 s, `tid`,
 //! `sub` and `amr` when a credential was verified, `htm` the method and `htu` the path and query
-//! as forwarded. The key is a `Secret`; the assertion value is never logged.
+//! as forwarded. On a `ws` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
+//! the service can end the socket at expiry and on revocation without seeing the token (kn-dev
+//! spec p2/02 E10). The key is a `Secret`; the assertion value is never logged.
 
 use std::sync::Arc;
 
@@ -46,6 +48,8 @@ pub struct Claims<'a> {
     pub target: &'a str,
     /// `iat`, Unix seconds.
     pub now: i64,
+    /// `cexp` and `cjti` on a `ws` route, with `subject`: the access token's `exp` and `jti`.
+    pub credential: Option<(i64, &'a str)>,
 }
 
 /// The edge's signer.
@@ -130,6 +134,10 @@ impl Signer {
         if let Some(subject) = claims.subject {
             body["sub"] = json!(subject.to_string());
             body["amr"] = json!(AMR_OIDC);
+            if let Some((expires_at, jti)) = claims.credential {
+                body["cexp"] = json!(expires_at);
+                body["cjti"] = json!(jti);
+            }
         }
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&body).ok()?);
         let signing_input = format!("{}.{payload}", self.header);
@@ -191,6 +199,7 @@ mod tests {
             method: "GET",
             target: "/acme/api/users?sort=-id",
             now: NOW,
+            credential: None,
         }
     }
 
@@ -321,6 +330,7 @@ mod tests {
             method: "OPTIONS",
             target: &target,
             now: NOW,
+            credential: None,
         };
         let token = signer.sign(&claims).unwrap();
         assert!(token.len() < CAP, "{} bytes", token.len());
@@ -337,6 +347,57 @@ mod tests {
         let signer = Signer::from_pem(&builder.signing_key()).unwrap();
         let now = jiff::Timestamp::now().as_second();
         assert!(verify(&signer, "kn-core", token, "GET", &target, now));
+    }
+
+    /// kn-dev spec p2/02 E10: a `ws` route's assertion carries the token's `exp` and `jti` as
+    /// `cexp` and `cjti`, which kn-service's verifier reads as the socket's credential; an `http`
+    /// route's carries neither.
+    #[tokio::test]
+    async fn ws_route_adds_cexp_and_cjti() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let exp = jiff::Timestamp::now().as_second() + 300;
+        let jti = Uuid::now_v7().to_string();
+        let token = builder.token_with(|c| {
+            c["exp"] = json!(exp);
+            c["jti"] = json!(jti);
+        });
+        let entry = format!("kn.realtime.v1, kn.bearer.{token}");
+        let head = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-version", "13"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("sec-websocket-protocol", &entry),
+            ],
+        );
+        let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        let assertion = plan.assertion().unwrap();
+        let (_, body) = decode(assertion);
+        assert_eq!(body["cexp"], exp);
+        assert_eq!(body["cjti"], jti.as_str());
+        assert_eq!(body["amr"], "oidc");
+        let keys =
+            AssertionKeys::from_pems([Signer::from_pem(&builder.signing_key()).unwrap().public_key_pem()]).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, HeaderValue::from_str(assertion).unwrap());
+        let verified = Verifier::new(keys, "kn-core")
+            .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse::<Uri>().unwrap())
+            .unwrap();
+        let credential = verified.credential.unwrap();
+        assert_eq!((credential.expires_at, credential.jti), (exp, jti));
+        // An http route: neither claim.
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        let (_, body) = decode(plan.assertion().unwrap());
+        assert!(body.get("cexp").is_none() && body.get("cjti").is_none());
     }
 
     #[tokio::test]

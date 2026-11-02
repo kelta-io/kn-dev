@@ -128,12 +128,14 @@ pub fn route_attributes(route: &Route) -> HashMap<String, RestrictedExpression> 
 }
 
 /// Evaluates `set` for a principal of type `principal_type` with `user` attributes on a
-/// resource of type `resource_type` with `route` attributes, everything checked against the
-/// schema.
+/// resource of type `resource_type` with `route` attributes, in the context `{amr}` (how the
+/// credential was verified, `oidc` or `pat`; kn-sdk-rust v0.13 schema), everything checked
+/// against the schema.
 pub fn evaluate(
     set: &PolicySet,
     principal: (&str, &str, HashMap<String, RestrictedExpression>),
     resource: (&str, &str, HashMap<String, RestrictedExpression>),
+    amr: &str,
 ) -> Verdict {
     let build = || -> Result<(Request, Entities), String> {
         let principal_uid = uid(principal.0, principal.1)?;
@@ -145,7 +147,8 @@ pub fn evaluate(
             principal_uid,
             uid("Action", "route")?,
             resource_uid,
-            Context::empty(),
+            Context::from_pairs([("amr".to_owned(), RestrictedExpression::new_string(amr.to_owned()))])
+                .map_err(|e| e.to_string())?,
             Some(schema()),
         )
         .map_err(|e| e.to_string())?;
@@ -268,6 +271,8 @@ impl Policies {
             &policies.set,
             ("User", &user_id, user_attributes(principal)),
             ("Route", &route.id, route_attributes(route)),
+            // The edge verifies access tokens only until PATs reach it (spec p2/01).
+            "oidc",
         );
         match verdict {
             Verdict::Allow => Ok(()),
@@ -443,6 +448,7 @@ mod tests {
             set,
             ("User", "u1", user),
             ("Route", "core.api", route_attributes(&route)),
+            "oidc",
         );
         assert!(matches!(verdict, Verdict::Error(_)), "{verdict:?}");
     }
@@ -457,6 +463,7 @@ mod tests {
             set,
             ("Route", "core.api", route_attributes(&route)),
             ("Route", "core.api.admin", route_attributes(&admin_route())),
+            "oidc",
         );
         assert!(matches!(verdict, Verdict::Error(_)), "{verdict:?}");
     }

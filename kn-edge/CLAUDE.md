@@ -22,8 +22,9 @@ minutes after creating it that auto-merge is still off.
 | `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check) | Route registry contract; Tenant resolution |
 | `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
 | `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks, the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`) | Credentials |
+| `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; on a `ws` route also `cexp`/`cjti`, the token's `exp`/`jti`); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
 | `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
@@ -63,7 +64,9 @@ It decides nothing itself.
       the parent (trusted proxy) or only a link.
     - Stream the body, at most `plan.max_body_bytes`, and use `plan.timeouts`.
     - Retry only when `plan.retry_idempotent`, and only on a stale pooled connection.
-    - Refuse an upgrade when `plan.deny_upgrades`.
+    - Refuse an upgrade when `plan.deny_upgrades` (every route but a `ws` one). On a `ws` route
+      allow it, bound each direction of the tunnel by `plan.timeouts.idle`, and tunnel after the
+      upstream's `101`; any other status is a normal response (kn-dev spec p2/02 E8).
 - When the upstream answers: `Edge::on_upstream_response(&plan, status, &headers)`. On `Pass`, take
   `plan.response.for_upstream(&headers)` (`ResponseEdits`) and apply it: remove its `remove` (every
   `Kn-*` header of the upstream response, on every route) and the names it sets, then `set`, then
@@ -73,7 +76,8 @@ It decides nothing itself.
   without `{scriptHashes}` gets the header (kn-dev spec p2/09a C5, X5, X6; docs/operations.md →
   Response headers). `ResponseEdits::apply(&mut HeaderMap)` does the same on a `HeaderMap`. On
   `Refuse(reply)` (a `101` on a route that denies upgrades), drop the upstream connection and
-  write `reply`.
+  write `reply`. A `101` on a `ws` route passes with its own headers: only its `Kn-*` headers go
+  and `X-Request-Id` is added (no profile, so a draining `Connection: close` never breaks it).
 - When the transport fails before the response: `Edge::failure_reply(&plan, Failure)`.
   - `ConnectRefused` and `Reset` answer `502 UPSTREAM_UNAVAILABLE`.
   - `ConnectTimeout`, `ReadTimeout` and `WriteTimeout` answer `504 UPSTREAM_TIMEOUT`.
@@ -108,6 +112,11 @@ It decides nothing itself.
   head deadline outside it; body reads and writes by Pingora's per-I/O timeouts. On
   `IntakeContext::stop` it stops accepting, closes idle connections and waits for in-flight
   requests (`TaskTracker`).
+- `ws` routes (kn-dev spec p2/02): the peer allows the upgrade only there; Pingora tunnels after
+  core's `101`, with fork patch (f) ending the tunnel only on an upgraded body's end (M2:
+  `proxy_it::ws_burst_2000_no_resets`, zero resets in 2,000 sockets). The tunnel keeps its
+  connection slot and ends at `edge.upstream.ws-idle-timeout-ms` without a byte, or at the
+  shutdown deadline.
 - `EdgeProxy` (`proxy.rs`) maps Pingora's hooks to the seam. The connection's peer and PROXY
   source reach each request through Pingora's connection user context. `fail_to_proxy` writes
   only edge replies (`Edge::failure_reply` or the refusal), never Pingora's;
@@ -168,7 +177,9 @@ kn-edge's integration tests (`crates/kn-edge/tests/`, harness in `tests/common/m
 
 - `proxy_it`: the public listener in process (a loaded `EdgeBuilder` edge under
   `kn_service::Process`), a raw HTTP/1.1 client and a raw upstream that records every request
-  byte for byte. Each test sets its own settings and upstream behaviour.
+  byte for byte. Each test sets its own settings and upstream behaviour. `Action::Upgrade`
+  answers a `101` (`common::switching_protocols`) and echoes every byte after it: the `ws`
+  tests (`ws_*`, `non_101_from_core_passes_through`) use it with `common::ws_handshake`.
 - `assertion_e2e`: an upstream with kn-service's `Verifier` accepts the edge's assertion.
 - `smoke`, `shutdown_it`: the built binary (`CARGO_BIN_EXE_kn-edge`) over NATS, a stub core
   (internal API and forwarded requests) and a stub kn-identity; SIGTERM through `kill`.

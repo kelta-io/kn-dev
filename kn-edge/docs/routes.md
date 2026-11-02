@@ -50,7 +50,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `auth` | `public` (no credential read), `optional` (a credential is checked when sent), `required`. |
 | `permission` | The system permission the principal needs (Cedar). Not allowed on `public`. |
 | `tags` | Inputs to the route policies (Phase 1: `admin`). |
-| `kind` | `http` or `sse`; `ws` is refused in Phase 1. |
+| `kind` | `http`, `sse` or `ws` (a WebSocket handshake, then a tunnel: below). A `ws` route has `methods` exactly `["GET"]`, a `service` target, `auth` `required` and `cors` `edge`. |
 | `timeouts` | `{connectMs, readMs, writeMs, idleMs}` overrides of `edge.upstream.*`. |
 | `maxBodyBytes` | Overrides `edge.request.max-body-bytes`. |
 | `forwardCredentials` | `true`: `Authorization` and `Cookie` reach the upstream (only on `public`). |
@@ -107,13 +107,53 @@ not ready. The shared validator refuses a table when:
 - two entries conflict;
 - a pattern after a slug starts with `internal` or `actuator`;
 - a `public` route names a `permission`, or a `forwardCredentials` route is not `public`;
-- a route has `kind` `ws`;
+- a `ws` route lists methods other than exactly `GET`, has a handler target, `auth` other than
+  `required`, or `cors` `upstream`;
 - a route under `/{slug}/api/<segment>` targets a service other than kn-core, and `<segment>`
   is not listed for it in kn-protocol `public-api/api-prefixes.yaml`.
 
 The edge adds the address check: a `target.service` with no upstream address refuses the table.
 The exception is `kn-shell`, whose address is optional. Without one, the shell routes answer
 `503 SERVICE_UNAVAILABLE`.
+
+## `ws` routes
+
+kn-dev spec p2/02 (E1–E10). Phase 2 has one: core's `realtime.socket`, `/{slug}/ws/realtime` (a
+tenant route like every other: the slug names the tenant, and the root `/ws/realtime` is no
+socket).
+
+- **The upgrade first** (`upgrade::check`, E7): HTTP/1.1, `Upgrade: websocket`, `Connection`
+  naming `upgrade`, `Sec-WebSocket-Version: 13`, a `Sec-WebSocket-Key` of 16 base64 bytes. Anything
+  else is `400 BAD_REQUEST` `WebSocket upgrade required` (a version refusal also carries
+  `Sec-WebSocket-Version: 13`), before the credential is read and never forwarded. Another method
+  is the table's `405`; its `Allow` is the union of every matching pattern's methods.
+- **The credential** (`credential::Offered`, E2–E4): an access token from exactly one source,
+  `Authorization: Bearer` or one `kn.bearer.<token>` entry of `Sec-WebSocket-Protocol` (every such
+  header read as one comma-separated list, entries trimmed; the prefix is exact). Both sources,
+  two bearer entries or an empty one: `401` `Invalid or expired JWT token`. Neither: `401`
+  `Missing Authorization header`. A `klt_` token: `401` `Invalid or expired JWT token` before any
+  lookup. The entry is read on `ws` routes only; elsewhere `Sec-WebSocket-Protocol` is never a
+  credential. Then the token checks, the principal and the route check run as on every route
+  (E5, E6).
+- **The forwarded handshake** (`forward::ws_request_edits`, E9, E10): `Upgrade: websocket` and
+  `Connection: Upgrade` set again after step 3 stripped the client's; `Sec-WebSocket-Protocol` as
+  one header with the offered entries minus the bearer entry, in order (none left: no header);
+  `Sec-WebSocket-Extensions` removed (no `permessage-deflate`); `Authorization` removed; the
+  target byte for byte. The assertion adds `cexp` and `cjti` (the token's `exp` and `jti`), so
+  core ends the socket at expiry and on revocation without seeing the token. No log, span or
+  event records a header value, so the bearer entry is never logged.
+- **The tunnel** (the adapter, E8): only a `ws` route's peer allows the upgrade
+  (`HttpUpstreamRequestPolicy::standard()`); every other route keeps `deny_upgrades()`, and a
+  `101` there is `502`. Core's `101` passes with its own headers (its `Kn-*` ones removed,
+  `X-Request-Id` added, no profile); any other status passes as a normal response. Each direction
+  of the tunnel ends after `edge.upstream.ws-idle-timeout-ms` (default 1 h, or the route's
+  `timeouts.idleMs`) without a byte: core's pings keep a live socket busy. The tunnel holds its
+  connection slot (`edge.downstream.max-connections`) and ends at the edge's shutdown deadline
+  (the client sees `1006` and reconnects). The upstream is always HTTP/1.1. Pingora carries the
+  upgrade-race fix, fork patch (f) (docs/pingora.md).
+- **Not done at the edge, on purpose**: no `Origin` check (the socket's credential is never
+  ambient, so a cross-site page cannot open it as the user), no CORS (it does not apply to
+  WebSockets), and no per-tenant or per-user socket limit (core owns them).
 
 ## Reserved top-level segments
 

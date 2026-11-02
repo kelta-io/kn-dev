@@ -35,6 +35,7 @@ use crate::bootstrap::{EdgeConfig, IssuerBase, ProxyProtocol, PublicScheme, Upst
 use crate::client_ip::{self, Cidr};
 use crate::clients::{CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
+use crate::credential::Offered;
 use crate::errors::{EdgeError, answers_json_api, render};
 use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
@@ -52,7 +53,8 @@ use crate::settings::{
 };
 use crate::tenant::{TENANTS, TenantDoc, Tenants};
 use crate::trace::ClientTrace;
-use crate::{audit, framing, health, limits, strip, trace};
+use crate::upgrade::{self, UpgradeRefusal};
+use crate::{audit, forward, framing, health, limits, strip, trace};
 
 /// The body of `/robots.txt` (`G/config/RootEndpointsFilter.java:34-66`).
 pub const ROBOTS: &str = "User-agent: *\nDisallow: /";
@@ -448,6 +450,13 @@ fn header(value: &str) -> HeaderValue {
 }
 
 /// The token of `Authorization: Bearer <token>` (scheme case-insensitive, RFC 9110 §11.1).
+/// A verified access token: its user, `exp` and `jti` (the `ws` assertion's `cexp`/`cjti`).
+struct Verified {
+    user: Uuid,
+    expires_at: i64,
+    jti: String,
+}
+
 fn bearer(value: &HeaderValue) -> Option<&str> {
     let text = value.to_str().ok()?;
     let (scheme, rest) = text.split_once(' ')?;
@@ -877,6 +886,15 @@ impl Edge {
         let route = &compiled.route;
         answer.profile.clone_from(&route.response_headers);
         answer.route_id.clone_from(&route.id);
+        // 7a. A `ws` route forwards only a WebSocket upgrade, checked before the credential
+        // (kn-dev spec p2/02 E7).
+        if route.kind == Kind::Ws
+            && let Err(refusal) = upgrade::check(head.version, &head.headers)
+        {
+            tracing::debug!(route = %route.id, reason = refusal.as_str(), "not a WebSocket upgrade");
+            let version = refusal == UpgradeRefusal::WebSocketVersion;
+            return self.refuse(&answer, &EdgeError::UpgradeRequired { version });
+        }
         let values = match &tenant {
             None => platform.clone(),
             Some((_, doc)) => match self.tenant_values(doc.id).await {
@@ -917,11 +935,11 @@ impl Edge {
 
         // 10. Credential. 11. Principal. 12. Route check. A public route reads none of them; a
         // preflight on an upstream-CORS route carries no credential and skips them.
-        let subject = if route.auth == Auth::Public || upstream_preflight {
+        let verified = if route.auth == Auth::Public || upstream_preflight {
             None
         } else {
             match self.authenticate(route, tenant.as_ref(), &headers, &platform).await {
-                Ok(subject) => subject,
+                Ok(verified) => verified,
                 Err(error) => return self.refuse(&answer, &error),
             }
         };
@@ -948,10 +966,14 @@ impl Edge {
             let claims = Claims {
                 audience: service.as_str(),
                 tenant: doc.id,
-                subject,
+                subject: verified.as_ref().map(|v| v.user),
                 method: &head.method,
                 target: &htu,
                 now: Timestamp::now().as_second(),
+                credential: verified
+                    .as_ref()
+                    .filter(|_| route.kind == Kind::Ws)
+                    .map(|v| (v.expires_at, v.jti.as_str())),
             };
             let Some(assertion) = self
                 .inner
@@ -968,6 +990,11 @@ impl Edge {
         remove.extend([TRACEPARENT, TRACESTATE]);
         if !route.forward_credentials {
             remove.extend([AUTHORIZATION, COOKIE]);
+        }
+        if route.kind == Kind::Ws {
+            // Authenticate refused an unreadable header, so the default is never used.
+            let offered = Offered::read(&headers).unwrap_or_default();
+            forward::ws_request_edits(&offered, &mut remove, &mut set);
         }
         remove.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         remove.dedup();
@@ -1019,34 +1046,58 @@ impl Edge {
         }
     }
 
-    /// Steps 10–12 on an `optional` or `required` route. `Some(user)` when a credential was
-    /// verified.
+    /// Steps 10–12 on an `optional` or `required` route. `Some` when a credential was verified.
+    ///
+    /// On a `ws` route the access token comes from exactly one source: `Authorization: Bearer`
+    /// or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (kn-dev spec p2/02 E2); a PAT is
+    /// refused before any lookup (E3). On every other route only `Authorization` is read (E4).
     async fn authenticate(
         &self,
         route: &Route,
         tenant: Option<&(String, TenantDoc)>,
         headers: &HeaderMap,
         platform: &Values,
-    ) -> Result<Option<Uuid>, EdgeError> {
+    ) -> Result<Option<Verified>, EdgeError> {
         let refused = |reason: &'static str, error: EdgeError| {
             metrics().auth_refused(reason);
             audit::auth_refused(reason, &route.id, tenant.map(|(_, doc)| doc.id));
             error
         };
-        let mut values = headers.get_all(AUTHORIZATION).iter();
-        let Some(value) = values.next() else {
-            return match route.auth {
-                Auth::Required => Err(refused("missing", EdgeError::MissingAuthorization)),
-                Auth::Optional | Auth::Public => Ok(None),
-            };
+        let ws = route.kind == Kind::Ws;
+        let offered = if ws {
+            Offered::read(headers).map_err(|r| refused(r.as_str(), EdgeError::InvalidJwt))?
+        } else {
+            Offered::default()
         };
-        if values.next().is_some() {
-            return Err(refused("format", EdgeError::BadAuthorizationScheme));
-        }
-        let token = bearer(value).ok_or_else(|| refused("format", EdgeError::BadAuthorizationScheme))?;
+        let entry = offered
+            .token()
+            .map_err(|r| refused(r.as_str(), EdgeError::InvalidJwt))?;
+        let mut values = headers.get_all(AUTHORIZATION).iter();
+        let token = match (entry, values.next()) {
+            (Some(_), Some(_)) => return Err(refused("ws-two-credentials", EdgeError::InvalidJwt)),
+            (Some(token), None) => token,
+            (None, None) => {
+                return match route.auth {
+                    Auth::Required => Err(refused("missing", EdgeError::MissingAuthorization)),
+                    Auth::Optional | Auth::Public => Ok(None),
+                };
+            }
+            (None, Some(value)) => {
+                if values.next().is_some() {
+                    return Err(refused("format", EdgeError::BadAuthorizationScheme));
+                }
+                bearer(value).ok_or_else(|| refused("format", EdgeError::BadAuthorizationScheme))?
+            }
+        };
         if token.starts_with("klt_") {
-            // PATs come with the PAT slice (Phase 2).
-            return Err(refused("pat", EdgeError::InvalidToken));
+            // A `ws` route takes access tokens only (kn-dev spec p2/02 E3). Elsewhere PATs come
+            // with the PAT slice (Phase 2).
+            let error = if ws {
+                EdgeError::InvalidJwt
+            } else {
+                EdgeError::InvalidToken
+            };
+            return Err(refused("pat", error));
         }
         let Some((slug, doc)) = tenant else {
             return Err(refused("tenantless", EdgeError::InvalidJwt));
@@ -1090,7 +1141,11 @@ impl Edge {
             return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
         }
         self.inner.policies.check(route, &principal)?;
-        Ok(Some(token.user))
+        Ok(Some(Verified {
+            user: token.user,
+            expires_at: token.expires_at,
+            jti: token.jti,
+        }))
     }
 
     /// An edge error on a forwarded request, with the plan's response edits.
@@ -1156,7 +1211,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::errors::{JSON, JSON_API};
+    use crate::errors::{self, JSON, JSON_API};
     use crate::settings::{CORS_ORIGINS, MAX_BODY_BYTES};
     use crate::testing::{self, EdgeBuilder};
 
@@ -1731,6 +1786,216 @@ mod tests {
                 forwarded.request_id
             );
         }
+    }
+
+    /// The opening handshake of a `ws` route, plus `extra`.
+    fn ws_head(extra: &[(&str, &str)]) -> RequestHead {
+        let mut headers = vec![
+            ("upgrade", "websocket"),
+            ("connection", "Upgrade"),
+            ("sec-websocket-version", "13"),
+            ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+        ];
+        headers.extend_from_slice(extra);
+        testing::head("GET", "/acme/ws/realtime", &headers)
+    }
+
+    fn detail(reply: &Reply) -> String {
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        body["errors"][0]["detail"].as_str().unwrap().to_owned()
+    }
+
+    /// kn-dev spec p2/02 E2, E3: one credential, from `Authorization` or one bearer entry.
+    #[tokio::test]
+    async fn ws_credential_sources() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        let entry = format!("kn.realtime.v1, kn.bearer.{token}");
+        let authorization = format!("Bearer {token}");
+        // Either source alone is forwarded.
+        for extra in [
+            vec![("sec-websocket-protocol", entry.as_str())],
+            vec![
+                ("authorization", authorization.as_str()),
+                ("sec-websocket-protocol", "kn.realtime.v1"),
+            ],
+        ] {
+            let forwarded = plan(edge.decide(&ws_head(&extra), Phase::Ready).await);
+            assert!(!forwarded.deny_upgrades);
+            assert_eq!(forwarded.route_id, "realtime.socket");
+        }
+        // Neither: the missing-header 401.
+        let refused = reply(
+            edge.decide(&ws_head(&[("sec-websocket-protocol", "kn.realtime.v1")]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(
+            (refused.status.as_u16(), detail(&refused)),
+            (401, "Missing Authorization header".into())
+        );
+        let two = format!("kn.bearer.{token}, kn.realtime.v1, kn.bearer.{token}");
+        let pat = "kn.realtime.v1, kn.bearer.klt_0123456789".to_owned();
+        let pat_header = "Bearer klt_0123456789".to_owned();
+        for extra in [
+            // Both sources.
+            vec![
+                ("authorization", authorization.as_str()),
+                ("sec-websocket-protocol", entry.as_str()),
+            ],
+            // Two bearer entries, here in two headers.
+            vec![("sec-websocket-protocol", two.as_str())],
+            vec![
+                ("sec-websocket-protocol", entry.as_str()),
+                ("sec-websocket-protocol", entry.as_str()),
+            ],
+            // An empty entry.
+            vec![("sec-websocket-protocol", "kn.realtime.v1, kn.bearer.")],
+            // A PAT, in either source, before any lookup (E3).
+            vec![("sec-websocket-protocol", pat.as_str())],
+            vec![
+                ("authorization", pat_header.as_str()),
+                ("sec-websocket-protocol", "kn.realtime.v1"),
+            ],
+            // A broken token.
+            vec![("sec-websocket-protocol", "kn.realtime.v1, kn.bearer.broken")],
+        ] {
+            let refused = reply(edge.decide(&ws_head(&extra), Phase::Ready).await);
+            assert_eq!(refused.status, 401, "{extra:?}");
+            assert_eq!(code(&refused), "UNAUTHORIZED");
+            assert_eq!(detail(&refused), errors::INVALID_JWT, "{extra:?}");
+        }
+        assert_eq!(
+            builder.core.principal_calls(),
+            1,
+            "a refused credential looked up no principal"
+        );
+    }
+
+    /// E4: the bearer entry is never a credential on another route.
+    #[tokio::test]
+    async fn ws_bearer_entry_is_not_read_on_http_routes() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let entry = format!("kn.bearer.{}", builder.token());
+        let head = testing::head("GET", "/acme/api/users", &[("sec-websocket-protocol", entry.as_str())]);
+        let refused = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (refused.status.as_u16(), detail(&refused)),
+            (401, "Missing Authorization header".into())
+        );
+    }
+
+    /// E5, E6: the route check and the URL's tenant, as on every route.
+    #[tokio::test]
+    async fn ws_route_check_and_tenant() {
+        let builder = EdgeBuilder::new();
+        let beta = builder.core.add_tenant("beta", "ACTIVE");
+        builder.core.add_principal(beta, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        let entry = format!("kn.realtime.v1, kn.bearer.{}", builder.token());
+        // Another tenant's URL with acme's token.
+        let mut head = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        head.target = b"/beta/ws/realtime".to_vec();
+        let refused = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (refused.status.as_u16(), detail(&refused)),
+            (401, errors::INVALID_JWT.into())
+        );
+        // The root path is no socket: its first segment reads as a slug (C19).
+        head.target = b"/ws/realtime".to_vec();
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 404);
+        // A user without API_ACCESS.
+        builder.core.set_principal_permissions(builder.user, &[]);
+        let edge = builder.build_loaded().await;
+        let refused = reply(
+            edge.decide(&ws_head(&[("sec-websocket-protocol", entry.as_str())]), Phase::Ready)
+                .await,
+        );
+        assert_eq!((refused.status.as_u16(), code(&refused)), (403, "FORBIDDEN".into()));
+    }
+
+    /// E7: a bad upgrade is `400` before the credential is read; another method is `405`.
+    #[tokio::test]
+    async fn ws_upgrade_is_checked_before_the_credential() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let entry = format!("kn.realtime.v1, kn.bearer.{}", builder.token());
+        let plain = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[("sec-websocket-protocol", entry.as_str())],
+        );
+        let mut version = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        version
+            .headers
+            .insert("sec-websocket-version", HeaderValue::from_static("8"));
+        let mut http10 = ws_head(&[]);
+        http10.version = Version::HTTP_10;
+        for (head, version_header) in [
+            (plain, false),
+            (version, true),
+            (http10, false),
+            (testing::head("GET", "/acme/ws/realtime", &[]), false),
+        ] {
+            let refused = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(refused.status, 400);
+            assert_eq!(code(&refused), "BAD_REQUEST");
+            assert_eq!(detail(&refused), "WebSocket upgrade required");
+            assert_eq!(refused.headers.get("sec-websocket-version").is_some(), version_header);
+        }
+        assert_eq!(builder.core.principal_calls(), 0, "no credential was read");
+        let mut post = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        post.method = "POST".into();
+        let refused = reply(edge.decide(&post, Phase::Ready).await);
+        assert_eq!(refused.status, 405);
+        // `Allow` is the union of every matching pattern's methods: the ws route's GET, and here
+        // the test table's tenant catch-all `shell.pages` (GET, HEAD).
+        let allow = refused.headers.get("allow").unwrap().to_str().unwrap();
+        assert!(allow.split(", ").any(|m| m == "GET"), "{allow}");
+    }
+
+    /// E9, E10: the forwarded handshake: the upgrade, the protocols without the bearer entry,
+    /// no extension, no credential.
+    #[tokio::test]
+    async fn ws_forwarded_handshake() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        let entry = format!("kn.realtime.v1, kn.bearer.{token}");
+        let head = ws_head(&[
+            ("sec-websocket-protocol", entry.as_str()),
+            ("sec-websocket-extensions", "permessage-deflate; client_max_window_bits"),
+            ("connection", "keep-alive"),
+        ]);
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        let mut sent = head.headers.clone();
+        forwarded.apply_request_headers(&mut sent);
+        assert_eq!(
+            sent.get_all("sec-websocket-protocol").iter().collect::<Vec<_>>(),
+            ["kn.realtime.v1"]
+        );
+        assert!(!sent.contains_key("sec-websocket-extensions"));
+        assert!(!sent.contains_key("authorization"));
+        assert_eq!(sent.get_all("upgrade").iter().collect::<Vec<_>>(), ["websocket"]);
+        assert_eq!(sent.get_all("connection").iter().collect::<Vec<_>>(), ["Upgrade"]);
+        assert_eq!(sent.get("sec-websocket-key").unwrap(), "dGhlIHNhbXBsZSBub25jZQ==");
+        assert_eq!(sent.get("sec-websocket-version").unwrap(), "13");
+        assert_eq!(forwarded.target, b"/acme/ws/realtime");
+        for value in sent.values() {
+            assert!(
+                !value.to_str().unwrap_or_default().contains(&token),
+                "the token reached the upstream"
+            );
+        }
+        assert!(!format!("{forwarded:?}").contains(&token));
+        // A 101 passes on a ws route.
+        assert!(matches!(
+            edge.on_upstream_response(&forwarded, StatusCode::SWITCHING_PROTOCOLS, &HeaderMap::new()),
+            UpstreamVerdict::Pass
+        ));
+        // The ws idle timeout bounds the tunnel.
+        assert_eq!(forwarded.timeouts.idle, Some(Duration::from_millis(3_600_000)));
     }
 
     #[tokio::test]

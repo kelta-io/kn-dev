@@ -130,7 +130,11 @@ kn-service owns the timing (`service.shutdown.drain-delay-ms`, default 5000;
 
 Pingora's own grace settings are inert: no Pingora `Server` runs. A long-lived `sse` stream holds
 the shutdown until the deadline; the slice that adds the first `sse` route raises the deadline
-and the pod's grace period together.
+and the pod's grace period together. A WebSocket tunnel (a `ws` route, kn-dev spec p2/02) is
+in flight too: it holds the shutdown until the deadline, then ends, and the client sees `1006`
+and reconnects to another replica. Core closes its sockets with `1012` within its own deadline
+first, which ends their tunnels before the edge's. Between those, a tunnel ends after
+`edge.upstream.ws-idle-timeout-ms` (default 1 h) without a byte in one direction.
 
 ## The assertion signing key
 

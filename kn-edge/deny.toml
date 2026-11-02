@@ -7,7 +7,7 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
-# Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.3) and needs a fork tag to
+# Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.4) and needs a fork tag to
 # clear; remove the entry with that bump. Nothing else may be ignored here.
 ignore = [
     # zstd 0.13 / zstd-safe 7 in pingora-header-serde: pingora-proxy always depends on

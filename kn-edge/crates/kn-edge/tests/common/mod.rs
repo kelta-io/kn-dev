@@ -55,6 +55,35 @@ pub fn test_routes() -> Vec<Value> {
     vec![public_route("test.public", "/api/public/**"), small, patient, events]
 }
 
+/// The `Sec-WebSocket-Accept` of [`WS_KEY`] (RFC 6455 §1.3's example).
+pub const WS_ACCEPT: &str = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
+/// A `Sec-WebSocket-Key`.
+pub const WS_KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
+
+/// Core's `101` to a `kn.realtime.v1` handshake, with a `Kn-*` header the edge removes.
+pub fn switching_protocols() -> Vec<u8> {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {WS_ACCEPT}\r\nSec-WebSocket-Protocol: kn.realtime.v1\r\n\
+         Kn-Internal: x\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+/// The opening handshake of the realtime socket of [`SLUG`], the token in the subprotocol.
+pub fn ws_handshake(token: &str, extra: &[(&str, &str)]) -> Vec<u8> {
+    let protocols = format!("kn.realtime.v1, kn.bearer.{token}");
+    let mut headers = vec![
+        ("Upgrade", "websocket"),
+        ("Connection", "Upgrade"),
+        ("Sec-WebSocket-Version", "13"),
+        ("Sec-WebSocket-Key", WS_KEY),
+        ("Sec-WebSocket-Protocol", protocols.as_str()),
+    ];
+    headers.extend_from_slice(extra);
+    request("GET", &format!("/{SLUG}/ws/realtime"), &headers, b"")
+}
+
 // ---------------------------------------------------------------------------------------------
 // The edge in process
 
@@ -268,6 +297,14 @@ impl<R: AsyncRead + Unpin> Reader<R> {
     pub fn buffered(&self) -> &[u8] {
         &self.buf
     }
+
+    /// The buffered bytes, else the next read; empty at end of stream.
+    pub async fn some(&mut self) -> std::io::Result<Vec<u8>> {
+        if self.buf.is_empty() {
+            self.fill().await?;
+        }
+        Ok(std::mem::take(&mut self.buf))
+    }
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -428,6 +465,8 @@ pub enum Action {
     Close,
     /// Read the body, then write each part after its delay, then close.
     Stream(Vec<(Duration, Vec<u8>)>),
+    /// Write this response (a `101`), then echo every byte the edge sends until it closes.
+    Upgrade(Vec<u8>),
 }
 
 /// One request the upstream read.
@@ -666,6 +705,21 @@ async fn upstream_connection(
                 return;
             }
             Action::Close => return,
+            Action::Upgrade(bytes) => {
+                if write.write_all(&bytes).await.is_err() {
+                    return;
+                }
+                loop {
+                    match reader.some().await {
+                        Ok(bytes) if !bytes.is_empty() => {
+                            if write.write_all(&bytes).await.is_err() {
+                                return;
+                            }
+                        }
+                        _ => return,
+                    }
+                }
+            }
             Action::Stream(parts) => {
                 for (delay, bytes) in parts {
                     tokio::time::sleep(delay).await;

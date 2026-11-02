@@ -423,13 +423,33 @@ mod tests {
         })))
     }
 
+    /// kn-dev spec p2/02 E1: a `ws` route is accepted when it is GET-only, targets a service,
+    /// needs auth and keeps CORS at the edge; anything else refuses the table.
     #[test]
-    fn ws_is_refused_in_phase_1() {
-        let refused = refused(with(json!({
-            "id": "x.socket", "owner": "x", "base": "root", "tenant": true, "path": "/socket",
-            "target": {"service": "kn-core"}, "auth": "required", "kind": "ws"
-        })));
-        assert_eq!(refused_ids(&refused), "x.socket");
+    fn ws_route_is_accepted() {
+        let table = CompiledTable::compile(&testing::route_feed(1), &upstreams()).unwrap();
+        let socket = table.routes().find(|r| r.route.id == "realtime.socket").unwrap();
+        assert_eq!(socket.route.kind, kn_routes::Kind::Ws);
+        let ws = |change: Value| {
+            let mut route = json!({
+                "id": "x.socket", "owner": "x", "base": "root", "tenant": true, "path": "/socket",
+                "methods": ["GET"], "target": {"service": "kn-core"}, "auth": "required", "kind": "ws"
+            });
+            for (key, value) in change.as_object().unwrap() {
+                route[key] = value.clone();
+            }
+            with(route)
+        };
+        assert!(CompiledTable::compile(&ws(json!({})), &upstreams()).is_ok());
+        for bad in [
+            json!({"methods": ["GET", "POST"]}),
+            json!({"methods": null}),
+            json!({"auth": "optional"}),
+            json!({"cors": "upstream"}),
+            json!({"target": {"handler": "not-found"}}),
+        ] {
+            assert_eq!(refused_ids(&refused(ws(bad.clone()))), "x.socket", "{bad}");
+        }
     }
 
     fn table(routes: Value) -> CompiledTable {
@@ -640,6 +660,7 @@ mod tests {
             "edge.robots Root tenant=false /robots.txt GET,HEAD -> Robots Public api",
             "identity.claim-links Issuer tenant=true /claim-links POST,OPTIONS -> kn-identity Required identity",
             "identity.tenant Issuer tenant=true /** * -> kn-identity Public identity",
+            "realtime.socket Root tenant=true /ws/realtime GET -> kn-core Required api",
             "shell.assets Root tenant=false /ui/shell/** GET,HEAD -> kn-shell Public shell",
             "shell.pages Root tenant=true /** GET,HEAD -> kn-shell Public shell",
             "shell.root Root tenant=false / GET,HEAD -> kn-shell Public shell",

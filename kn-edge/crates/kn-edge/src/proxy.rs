@@ -3,8 +3,10 @@
 //!
 //! - `request_filter`: builds the [`RequestHead`], calls [`Edge::decide`] and writes a
 //!   [`Decision::Reply`] or the health router's answer itself; a [`Decision::Forward`] continues.
-//! - `upstream_peer`: an HTTP/1 peer with the plan's timeouts, the upgrade denial and the pooled
-//!   connection idle timeout.
+//! - `upstream_peer`: an HTTP/1 peer with the plan's timeouts, the upgrade denial (every route
+//!   but a `ws` one) and the pooled connection idle timeout. On a `ws` route Pingora tunnels
+//!   after core's `101` (fork patch (f) ends the tunnel only on an upgraded body's end); any
+//!   other status from core passes through as a normal response.
 //! - `upstream_request_filter`: the raw target byte for byte, the plan's header edits and the
 //!   edge span's `traceparent`.
 //! - `request_body_filter`: counts the body against the plan's limit (`413`, then both
@@ -359,6 +361,11 @@ impl ProxyHttp for EdgeProxy {
                 if plan.close {
                     session.set_keepalive(None);
                 }
+                if !plan.deny_upgrades {
+                    // A `ws` route (kn-dev spec p2/02 E8): after core's `101` the client's side of
+                    // the tunnel is bounded by the route's idle timeout, not the body-read one.
+                    session.set_read_timeout(plan.timeouts.idle);
+                }
                 ctx.span = Some(span);
                 ctx.plan = Some(plan);
                 Ok(false)
@@ -489,6 +496,19 @@ impl ProxyHttp for EdgeProxy {
         response: &mut ResponseHeader,
         ctx: &mut RequestCtx,
     ) -> Result<()> {
+        if response.status == StatusCode::SWITCHING_PROTOCOLS
+            && let Some(plan) = ctx.plan.as_ref()
+        {
+            // Core's `101` on a `ws` route (a `101` elsewhere was refused upstream): its
+            // `Sec-WebSocket-Accept`, `Upgrade`, `Connection` and chosen protocol pass unchanged;
+            // its `Kn-*` headers go, and the request id is added. No profile: a `Connection:
+            // close` while draining would break the handshake.
+            for name in kn_edge_core::headers::kn_names(&response.headers) {
+                response.remove_header(&name);
+            }
+            response.insert_header(kn_service::REQUEST_ID_HEADER, plan.request_id.as_str())?;
+            return Ok(());
+        }
         if response.status.is_informational() {
             return Ok(());
         }

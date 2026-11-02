@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.8"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-edge"
@@ -24,16 +24,17 @@ print_stdout = "warn"
 [workspace.dependencies]
 # kn-sdk-rust v0.11.1: kn-routes (the route types and the shared validator), kn-revocation (the
 # revocation view) and the Kn-Assertion verifier with htm/htu. v0.12.1: kn-jsonapi, the one
-# renderer of error documents (spec p2/40).
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.12.1" }
+# renderer of error documents (spec p2/40). v0.14.0: `ws` routes (kn-dev spec p2/02 E1) and a
+# `ws` handshake's cexp/cjti in the assertion verifier.
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
 
 kn-edge-core = { path = "crates/kn-edge-core" }
 
@@ -87,13 +88,13 @@ regex = "1"
 # applies only in a workspace root, so kn-dev's `kn` carries the same table. CI's fork check fails
 # unless `cargo tree -i pingora-core` shows this source.
 [patch.crates-io]
-pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
-pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.3" }
+pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
+pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }

@@ -48,7 +48,9 @@ pub mod cache;
 pub mod client_ip;
 pub mod clients;
 pub mod cors;
+pub mod credential;
 pub mod errors;
+pub mod forward;
 pub mod framing;
 pub mod headers;
 pub mod health;
@@ -66,6 +68,7 @@ pub mod startup;
 pub mod strip;
 pub mod tenant;
 pub mod trace;
+pub mod upgrade;
 
 /// Test fixtures for this crate and the adapter's integration tests (feature `testing`): fakes of
 /// core, kn-identity's keys and the settings layers, an access-token issuer, the edge builder and

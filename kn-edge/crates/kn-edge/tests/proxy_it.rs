@@ -1149,3 +1149,194 @@ async fn upstream_kn_headers_never_reach_the_client() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// `ws` routes (kn-dev spec p2/02 E7–E10)
+
+/// Reads the response head of a handshake on `reader`.
+async fn handshake_response(client: &mut Client) -> common::Response {
+    client.response().await.expect("a handshake response")
+}
+
+/// Writes `message` into an open tunnel and reads its echo.
+async fn echo(client: &mut Client, message: &[u8]) {
+    client.write(message).await;
+    let echoed = tokio::time::timeout(PATIENCE, client.reader.exact(message.len()))
+        .await
+        .expect("the echo came back")
+        .expect("the tunnel is open");
+    assert_eq!(echoed, message);
+}
+
+/// E9, E10: the handshake reaches core with the upgrade, the protocols without the bearer entry,
+/// no extension and no token; core's `101` reaches the client without its `Kn-*` headers, and the
+/// tunnel carries bytes both ways.
+#[tokio::test]
+async fn ws_handshake_reaches_core_without_the_token() {
+    let upstream = Upstream::start(|_| Action::Upgrade(common::switching_protocols())).await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let token = edge.token();
+    let mut client = edge.connect().await;
+    client
+        .write(&common::ws_handshake(
+            &token,
+            &[("Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits")],
+        ))
+        .await;
+    let response = handshake_response(&mut client).await;
+    assert_eq!(response.status, 101, "{}", response.head);
+    assert_eq!(response.header("sec-websocket-protocol"), Some("kn.realtime.v1"));
+    assert_eq!(response.header("sec-websocket-accept"), Some(common::WS_ACCEPT));
+    assert!(response.header("kn-internal").is_none());
+    assert!(response.header("x-request-id").is_some());
+    echo(&mut client, b"\x81\x05hello").await;
+
+    let seen = upstream.wait_for(1).await;
+    let core = &seen[0];
+    assert_eq!(core.target(), b"/acme/ws/realtime");
+    assert_eq!(core.header("sec-websocket-protocol").as_deref(), Some("kn.realtime.v1"));
+    assert_eq!(core.header("upgrade").as_deref(), Some("websocket"));
+    assert_eq!(core.header("connection").as_deref(), Some("Upgrade"));
+    assert_eq!(core.header("sec-websocket-key").as_deref(), Some(common::WS_KEY));
+    assert_eq!(core.header("sec-websocket-version").as_deref(), Some("13"));
+    assert!(!core.has_header("sec-websocket-extensions"));
+    assert!(!core.has_header("authorization"));
+    assert!(core.has_header("kn-assertion"));
+    let raw = upstream.raw().concat();
+    assert!(
+        !raw.windows(token.len()).any(|w| w == token.as_bytes()),
+        "the token reached core"
+    );
+}
+
+/// E8: any status other than `101` from core passes through as a normal response.
+#[tokio::test]
+async fn non_101_from_core_passes_through() {
+    let body = r#"{"errors":[{"status":"400","code":"BAD_REQUEST"}]}"#;
+    let refusal = format!(
+        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let upstream = Upstream::start(move |_| Action::Respond(refusal.clone().into_bytes())).await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let response = edge.send(&common::ws_handshake(&edge.token(), &[])).await;
+    assert_eq!(response.status, 400);
+    assert_eq!(response.text(), body);
+    assert!(response.header("x-request-id").is_some());
+    assert_eq!(upstream.seen().len(), 1);
+}
+
+/// E7: a plain GET on a `ws` route is `400` and never reaches core.
+#[tokio::test]
+async fn plain_get_on_ws_route_is_400_and_not_forwarded() {
+    let upstream = Upstream::ok().await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let token = edge.token();
+    let response = edge
+        .get("/acme/ws/realtime", &[("Authorization", &format!("Bearer {token}"))])
+        .await;
+    assert_eq!(response.status, 400);
+    assert_eq!(response.json()["errors"][0]["detail"], "WebSocket upgrade required");
+    assert_eq!(upstream.connections(), 0);
+}
+
+/// E8: the tunnel ends at `edge.upstream.ws-idle-timeout-ms` once no byte moves.
+#[tokio::test]
+async fn ws_tunnel_ends_at_idle_timeout() {
+    let upstream = Upstream::start(|_| Action::Upgrade(common::switching_protocols())).await;
+    let edge = Running::start(upstream.addr, &[("edge.upstream.ws-idle-timeout-ms", json!(1000))]).await;
+    let mut client = edge.connect().await;
+    client.write(&common::ws_handshake(&edge.token(), &[])).await;
+    assert_eq!(handshake_response(&mut client).await.status, 101);
+    // A live tunnel stays open past the timeout while bytes move.
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        echo(&mut client, b"\x81\x02hi").await;
+    }
+    let quiet = Instant::now();
+    assert!(
+        client.closed_within(Duration::from_secs(10)).await,
+        "the idle tunnel was not closed"
+    );
+    let waited = quiet.elapsed();
+    assert!(waited >= Duration::from_millis(900), "closed after {waited:?}");
+}
+
+/// One socket of the burst: the handshake, an echo at once, and an echo after 700 ms (the
+/// upgrade race reset tunnels within ~600 ms of opening, spike i).
+async fn burst_socket(addr: SocketAddr, handshake: &[u8], i: usize) -> Result<(), String> {
+    use tokio::io::AsyncReadExt as _;
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .map_err(|e| format!("connect: {e}"))?;
+    stream.set_nodelay(true).map_err(|e| e.to_string())?;
+    stream
+        .write_all(handshake)
+        .await
+        .map_err(|e| format!("handshake: {e}"))?;
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        match stream.read(&mut byte).await {
+            Ok(1) => head.push(byte[0]),
+            Ok(_) => return Err("closed before the 101".into()),
+            Err(e) => return Err(format!("101: {:?}", e.kind())),
+        }
+    }
+    if !head.starts_with(b"HTTP/1.1 101 ") {
+        return Err(String::from_utf8_lossy(&head)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned());
+    }
+    for (delay, n) in [(Duration::ZERO, 1), (Duration::from_millis(700), 2)] {
+        tokio::time::sleep(delay).await;
+        let message = format!("socket-{i}-message-{n};");
+        stream
+            .write_all(message.as_bytes())
+            .await
+            .map_err(|e| format!("write {n}: {:?}", e.kind()))?;
+        let mut echoed = vec![0u8; message.len()];
+        stream
+            .read_exact(&mut echoed)
+            .await
+            .map_err(|e| format!("echo {n}: {:?}", e.kind()))?;
+        if echoed != message.as_bytes() {
+            return Err(format!("echo {n} differs"));
+        }
+    }
+    Ok(())
+}
+
+/// E8, spec p1/10 M2: 2,000 sockets opened in one burst through the real listener all tunnel,
+/// with zero resets (fork patch (f), docs/pingora.md).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ws_burst_2000_no_resets() {
+    const SOCKETS: usize = 2000;
+    let upstream = Upstream::start(|_| Action::Upgrade(common::switching_protocols())).await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let handshake = std::sync::Arc::new(common::ws_handshake(&edge.token(), &[]));
+    let mut sockets = tokio::task::JoinSet::new();
+    for i in 0..SOCKETS {
+        let (handshake, addr) = (handshake.clone(), edge.addr);
+        sockets.spawn(async move {
+            tokio::time::timeout(Duration::from_secs(60), burst_socket(addr, &handshake, i))
+                .await
+                .unwrap_or_else(|_| Err("timed out".into()))
+        });
+    }
+    let mut failures = Vec::new();
+    while let Some(result) = sockets.join_next().await {
+        if let Err(failure) = result.unwrap() {
+            failures.push(failure);
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {SOCKETS} sockets failed: {:?}",
+        failures.len(),
+        &failures[..failures.len().min(20)]
+    );
+    assert_eq!(upstream.connections(), SOCKETS);
+}

@@ -6,7 +6,7 @@
 //! `Content-Type` is `application/vnd.api+json` on an API path (`/api/**`, `/{slug}/api/**`),
 //! on an answer whose path is unknown, and wherever `Accept` names it, whatever else `Accept`
 //! says; elsewhere (shell pages) it stays `application/json`.
-use http::header::{ACCEPT, ALLOW, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, WWW_AUTHENTICATE};
+use http::header::{ACCEPT, ALLOW, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, SEC_WEBSOCKET_VERSION, WWW_AUTHENTICATE};
 use http::{HeaderMap, HeaderValue, StatusCode};
 use kn_jsonapi::{ErrorMeta, ErrorObject};
 use kn_routes::Method;
@@ -28,6 +28,12 @@ pub enum EdgeError {
     InvalidPath,
     /// `400 BAD_REQUEST`: a framing rule, or a `Connection` header that nominates an edge header.
     BadRequest,
+    /// `400 BAD_REQUEST` on a `ws` route: not a valid WebSocket upgrade (kn-dev spec p2/02 E7).
+    /// `version` adds `Sec-WebSocket-Version: 13` (the version was missing or not 13).
+    UpgradeRequired {
+        /// The refusal was the version.
+        version: bool,
+    },
     /// `401`: a `required` route without `Authorization`.
     MissingAuthorization,
     /// `401`: a scheme other than `Bearer`.
@@ -87,7 +93,9 @@ impl EdgeError {
     /// The HTTP status.
     pub fn status(&self) -> StatusCode {
         match self {
-            EdgeError::InvalidPath | EdgeError::BadRequest => StatusCode::BAD_REQUEST,
+            EdgeError::InvalidPath | EdgeError::BadRequest | EdgeError::UpgradeRequired { .. } => {
+                StatusCode::BAD_REQUEST
+            }
             EdgeError::MissingAuthorization
             | EdgeError::BadAuthorizationScheme
             | EdgeError::InvalidJwt
@@ -111,7 +119,7 @@ impl EdgeError {
     pub fn code(&self) -> &'static str {
         match self {
             EdgeError::InvalidPath => "INVALID_PATH",
-            EdgeError::BadRequest => "BAD_REQUEST",
+            EdgeError::BadRequest | EdgeError::UpgradeRequired { .. } => "BAD_REQUEST",
             EdgeError::MissingAuthorization
             | EdgeError::BadAuthorizationScheme
             | EdgeError::InvalidJwt
@@ -135,6 +143,7 @@ impl EdgeError {
         match self {
             EdgeError::InvalidPath => "The request path is not in canonical form".into(),
             EdgeError::BadRequest => "The request is malformed".into(),
+            EdgeError::UpgradeRequired { .. } => "WebSocket upgrade required".into(),
             EdgeError::MissingAuthorization => "Missing Authorization header".into(),
             EdgeError::BadAuthorizationScheme => {
                 "Invalid Authorization header format. Expected 'Bearer <token>'".into()
@@ -254,6 +263,9 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
         if let Ok(value) = HeaderValue::from_str(&list.join(", ")) {
             headers.insert(ALLOW, value);
         }
+    }
+    if let EdgeError::UpgradeRequired { version: true } = error {
+        headers.insert(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13"));
     }
     if let EdgeError::ServiceUnavailable {
         retry_after: Some(seconds),
