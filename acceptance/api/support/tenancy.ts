@@ -2,7 +2,7 @@
  * P1.06 — shared environment and helpers for the tenancy specs in ../tests (spec:
  * kn-dev/specs/p1/06-tenants-users-me.md). Not a test file.
  *
- * Kelta Next only. No case here is `@contract`. `/api/me`'s former `@contract` cases are
+ * Kelta Next only. `/api/me`'s former `@contract` cases are
  * ../tests/me.spec.ts › /api/me identity and permissions.
  *
  * Status (2026-11-01): none has run. Every case needs slices 06 (tenants, users, /api/me), 08
@@ -405,7 +405,7 @@ export async function createTenant(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Slice 09a's claim link (kn-dev spec p1/09a, "Claim links"); kn/identity/ tests it in full
+// Slice 09a's claim link (kn-dev spec p1/09a, "Claim links"); acceptance/identity/ tests it in full
 // ---------------------------------------------------------------------------------------------
 
 const issuerBaseValue = optional('OIDC_ISSUER_BASE');

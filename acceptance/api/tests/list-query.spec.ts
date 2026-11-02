@@ -550,8 +550,9 @@ test.describe('P1.08 list query (Kelta Next)', () => {
   test('text sorts and compares in the pinned collation', async ({ request }) => {
     // R12, X10 (review 2026-11-01, finding 4): text sorts and compares byte-wise (collation C), so
     // upper case sorts before lower case and an accented letter after every ASCII letter. Drafted
-    // as `@contract`; today's Kelta on the reference stack (database collation en_US.utf8) answers
-    // sort=label with apple, banana, Banana, eclair, Éclair, Zebra, so the case is Kelta Next's own.
+    // as a (former) `@contract` case; today's Kelta on the reference stack (collation en_US.utf8)
+    // answered sort=label with apple, banana, Banana, eclair, Éclair, Zebra, so the case is Kelta
+    // Next's own.
     const words = await createNamedCollection(request, tenantA, uniqueName('acc_p108k_words'), [
       { name: 'label', type: 'STRING' },
     ]);

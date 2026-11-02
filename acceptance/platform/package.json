@@ -1,7 +1,7 @@
 {
-  "name": "kn-acceptance-kn-platform",
+  "name": "kn-dev-acceptance-platform",
   "private": true,
-  "description": "The kn/platform/ suite: black-box specs for Kelta Next's platform services (events first). Kelta Next only.",
+  "description": "The acceptance/platform/ suite: black-box specs for Kelta Next's platform services (events first). Kelta Next only.",
   "type": "module",
   "scripts": {
     "test": "playwright test",

@@ -58,13 +58,13 @@ describe("merge", () => {
   test("different distribution hashes never pass", () => {
     const gate = merge([...job({ topology: "all-in-one", sha256: SHA_A }), ...job({ topology: "split", sha256: SHA_D, runId: "101" })], TOPOLOGIES);
     assert.equal(gate.passed, false);
-    assert.match(gate.reasons.join("; "), /passed, but not on a distribution and kn-acceptance commit every other topology passed on/);
+    assert.match(gate.reasons.join("; "), /passed, but not on a distribution and tests commit every other topology passed on/);
   });
 
   test("runs 1 and 2 of one job on different hashes do not pass", () => {
     const gate = merge([...job({ topology: "all-in-one" }), aRun({ topology: "split", run: 1 }), aRun({ topology: "split", run: 2, sha256: SHA_D })], TOPOLOGIES);
     assert.equal(gate.passed, false);
-    assert.match(gate.topologies.split.reason, /ran different distributions or kn-acceptance commits/);
+    assert.match(gate.topologies.split.reason, /ran different distributions or tests commits/);
   });
 
   test("pairs from two attempts on one hash pass (a split-only failure reruns only split)", () => {

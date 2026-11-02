@@ -173,7 +173,7 @@ describe("fixtures.sh", { skip: skipReason }, () => {
 
   test("never prints a password or a token (R24)", () => {
     const secrets = Object.entries(values).filter(([name]) => /(PASSWORD|_TOKEN)$/.test(name)).map(([, value]) => value);
-    assert.equal(secrets.length, 10, `secrets found: ${secrets.length}`);
+    assert.equal(secrets.length, 9, `secrets found: ${secrets.length}`);
     for (const secret of secrets) {
       assert.ok(secret.length >= 15);
       assert.equal(result.stdout.includes(secret) || result.stderr.includes(secret), false);
@@ -229,7 +229,7 @@ describe("fixtures.sh", { skip: skipReason }, () => {
 
   test("keeps the expired tokens and when they are two minutes past expiry", () => {
     const exp = (jwt) => JSON.parse(Buffer.from(jwt.split(".")[1], "base64url")).exp;
-    assert.equal(Number(values.GATE_EXPIRED_USABLE_AT), Math.max(exp(values.GATE_EXPIRED_PLATFORM_TOKEN), exp(values.GATE_EXPIRED_A_TOKEN)) + 125);
+    assert.equal(Number(values.GATE_EXPIRED_USABLE_AT), exp(values.GATE_EXPIRED_A_TOKEN) + 125);
     const claims = JSON.parse(Buffer.from(values.GATE_EXPIRED_A_TOKEN.split(".")[1], "base64url"));
     assert.equal(claims.client_id, "kn-gate-expiring");
     assert.equal(claims.sub, values.GATE_A_USERNAME);

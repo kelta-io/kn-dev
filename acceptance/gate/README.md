@@ -1,11 +1,11 @@
-# kn/gate/ — the phase gate's list, fixtures, verdict and runner image
+# acceptance/gate/ — the phase gate's list, fixtures, verdict and runner image
 
-The Phase 1 gate (kn-dev spec
-[`p1/12-gate-run.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/12-gate-run.md))
-runs the `@contract` cases and every Phase 1 Kelta Next suite on both topologies, twice in a row
-each, and passes only when every gate case passes on its first and only attempt. kn-dev owns the
-workflow and the stacks (`.github/workflows/gate.yml`, `scripts/gate.sh`); this folder owns what
-changes with the tests:
+The Phase 1 gate (spec [`p1/12-gate-run.md`](../../specs/p1/12-gate-run.md)) runs every Phase 1
+suite of [`acceptance/`](../) on both topologies, twice in a row each, and passes only when every
+gate case passes on its first and only attempt. The workflow and the stacks are kn-dev's
+(`.github/workflows/gate.yml`, `scripts/gate.sh`, the compose files); this folder holds what
+changes with the tests, and the gate runs the suites of the same kn-dev commit (spec
+[`ops/acceptance-in-kn-dev.md`](../../specs/ops/acceptance-in-kn-dev.md)):
 
 | File | What |
 |---|---|
@@ -21,15 +21,16 @@ changes with the tests:
 | `lib/`, `test/` | the verdict's modules and the `node --test` tests, with fixture result files in `test/fixtures/` and stand-ins for the stack's scripts (`stub-platform/`, `stub-bin/`) |
 
 Nothing here needs a stack. `npm ci && npm test` runs the tests; `node verdict.mjs validate`
-checks `p1.yaml`. The `contract` check runs both on every pull request.
+checks `p1.yaml`. kn-dev's `acceptance` workflow runs both on every pull request that changes
+`acceptance/`, and `scripts/gate.sh preflight` runs them before a gate.
 
 ## The gate list
 
 [`p1.yaml`](p1.yaml) is data next to the tests it names, so a PR that adds, removes or renames a
 test of a gate suite fixes the list in the same commit:
 
-- **Suites**, in run order. A Playwright suite names its folder, its `--grep` (the `@contract`
-  suites, only from the Makefile's `CONTRACT_SUITES`), its env, its timeout, and `cases`: how many
+- **Suites**, in run order. A Playwright suite names its folder, its `--grep` or `--grep-invert`
+  (a pass of its own, below), its env, its timeout, and `cases`: how many
   tests `playwright test --list` names for it, setup tests and excluded cases included. A probe
   suite names its scripts and the number of `PASS` lines each prints when every case passes. A
   suite with `topologies` runs only there, and an exclusion says why for the others.
@@ -82,10 +83,9 @@ test('map settings are client settings', forSlice('p2/05'), async ({ request }) 
 - **No other check.** Nothing else reads `KN_SLICES` for a slice of Phase 2 or later or compares
   such an id; a helper that needs the answer calls `sliceBuilt('p2/05')` from the same file. A case that also needs an optional
   fixture keeps that skip apart (a runtime `test.skip` with the variable's name).
-- **The files.** Every `kn/` suite, and `metadata-contract/`, has the same `support/slices.ts`; `api/` and `platform/` share
-  the contract suites' variant, which never skips on today's Kelta (a `@contract` case passes
-  there first) and tags the same. A new suite copies its variant. `test/slices.test.mjs` checks the
-  copies and that no other file names a slice of Phase 2 or later.
+- **The files.** Every suite has the same `support/slices.ts`; a new suite copies it.
+  `test/slices.test.mjs` checks the copies and that no other file names a slice of Phase 2 or
+  later.
 - **Phase 1's ids** (`requireSlices('07')`, `slicesBuilt('08')`) predate this: they gate Phase 1
   cases on a stack that has not built all of Phase 1 and are all built at its gate. They are not
   tags; a new test does not use them for a later slice.
@@ -114,7 +114,7 @@ exclusion until the probe format has a tag.
 
 | Path | Written by | When |
 |---|---|---|
-| `meta.json` | gate.sh | first: topology, run number, the distribution's name and sha256, the kn-dev and kn-acceptance commits, the workflow run and attempt, the start time (`#/$defs/meta`) |
+| `meta.json` | gate.sh | first: topology, run number, the distribution's name and sha256, the kn-dev commit, the workflow run and attempt, the start time (`#/$defs/meta`) |
 | `up.log`; `stack.log` | gate.sh | `up --no-build --wait`'s output; the stack's logs when `up` fails |
 | `images.json` | gate.sh | after `up`: each running container's service, image and digest (`docker inspect`), once they match `distribution.yaml` (R12) |
 | `runner.log` | gate.sh | the runner container's log, when its loopback does not start |
@@ -134,15 +134,15 @@ merges every attempt's verdicts into `gate.json` and uploads `p1-gate-<run id>-<
 ## verdict.mjs
 
 ```bash
-node kn/gate/verdict.mjs validate [--list <file>]
-node kn/gate/verdict.mjs plan --topology <all-in-one|split> [--list <file>]
-node kn/gate/verdict.mjs resolve --run-dir <dir> [--list <file>]
-node kn/gate/verdict.mjs verdict --run-dir <dir> [--list <file>]
-node kn/gate/verdict.mjs merge --out <gate.json> [--list <file>] <verdict.json|gate.json>…
+node acceptance/gate/verdict.mjs validate [--list <file>]
+node acceptance/gate/verdict.mjs plan --topology <all-in-one|split> [--list <file>]
+node acceptance/gate/verdict.mjs resolve --run-dir <dir> [--list <file>]
+node acceptance/gate/verdict.mjs verdict --run-dir <dir> [--list <file>]
+node acceptance/gate/verdict.mjs merge --out <gate.json> [--list <file>] <verdict.json|gate.json>…
 ```
 
-`--list` defaults to `p1.yaml`; `--root` names the kn-acceptance checkout (default: this folder's
-`../..`). Exit codes: `0` valid or passed; `1` the run or the gate did not pass; `2` an unusable
+`--list` defaults to `p1.yaml`; `--root` names the kn-dev checkout (default: this folder's
+`../..`); case ids are relative to it (`acceptance/<suite>/…`). Exit codes: `0` valid or passed; `1` the run or the gate did not pass; `2` an unusable
 input (a bad list, a missing or malformed file) or bad usage; `3` an internal error. Every output
 file is written before the exit.
 
@@ -165,12 +165,13 @@ file is written before the exit.
   `counts.excluded`).
   Lines a probe prints besides `PASS`, `FAIL` and `SKIP` lines are ignored.
 - **`merge`** groups the verdicts by topology, workflow run and attempt (a job). A job passes
-  with runs 1 and 2 both passed on one `distribution.yaml` sha256 and one kn-acceptance commit.
+  with runs 1 and 2 both passed on one `distribution.yaml` sha256 and one tests commit: the kn-dev commit (`knAcceptance` in
+  the Phase 1 record, whose suites were in kn-acceptance).
   The gate passes when every topology of the list has a passing job on the same sha256 and
   commit, possibly from different attempts (D7), and none of those runs' exclusions is
   `proposed`. It takes earlier `gate.json` files too, so a topology passed in an earlier attempt
   counts; runs are deduplicated. `gate.json` keeps every run verdict (R20).
-  Off CI, `meta.json`'s run id is `local-<time>`; kn-dev's `gate.sh pair` gives both runs of a
+  Off CI, `meta.json`'s run id is `local-<time>`; `gate.sh pair` gives both runs of a
   pair one `KN_GATE_LOCAL_RUN_ID`, so they merge as one job. A local run is evidence, never a gate
   pass: its images are local builds, not the pinned digests.
 
@@ -182,26 +183,26 @@ included, so the list sees what the run sees.
 
 ```bash
 KN_GATE_TOPOLOGY=split KN_GATE_COMPOSE="docker compose -p kn-gate-split -f …" \
-KN_GATE_SECRETS=/run/gate/fixtures.env KN_GATE_STACK_ORIGIN=<kn-dev>/scripts/stack-origin.sh \
-KN_GATE_PG_PASSWORD=<the stack's dev value> kn/gate/fixtures.sh
+KN_GATE_SECRETS=/run/gate/fixtures.env KN_GATE_STACK_ORIGIN=scripts/stack-origin.sh \
+KN_GATE_PG_PASSWORD=<the stack's dev value> acceptance/gate/fixtures.sh
 
-KN_GATE_SECRETS=/run/gate/fixtures.env kn/gate/env.sh kn-api -- npx playwright test --retries=0 …
-KN_GATE_SECRETS=/run/gate/fixtures.env kn/gate/env.sh kn-probes reconcile.sh -- ./reconcile.sh
+KN_GATE_SECRETS=/run/gate/fixtures.env acceptance/gate/env.sh kn-api -- npx playwright test --retries=0 …
+KN_GATE_SECRETS=/run/gate/fixtures.env acceptance/gate/env.sh kn-probes reconcile.sh -- ./reconcile.sh
 ```
 
 `fixtures.sh` makes, in order (each step needs the ones before it):
 
 | Fixture | How | For |
 |---|---|---|
-| the platform admin, with a password | `../platform/identity-first-access.sh` | the `@contract` suites' admin, `PLATFORM_*` |
-| the stack origin in the SPA client and `identity.cors.allowed-origins` | kn-dev `scripts/stack-origin.sh` (`KN_GATE_STACK_ORIGIN`) | `kn/ui`, the browser cases of `kn/identity` |
-| tenants `gate-a` and `gate-b`, whose admins are tenant admins only | `identity-first-access.sh` with `TENANT_SLUG` | tenant A is every `kn/` suite's tenant; B the cross-tenant cases |
-| direct login on, one edge CORS origin (`https://cors.example.test`) | platform values of `identity.direct-login.enabled` and `edge.cors.allowed-origin-patterns` | `api/` `@contract`, `kn/api`, `kn/identity`, `kn/edge` |
+| the platform admin, with a password | `../platform/identity-first-access.sh` | `PLATFORM_*`, the platform writes below |
+| the stack origin in the SPA client and `identity.cors.allowed-origins` | `scripts/stack-origin.sh` (`KN_GATE_STACK_ORIGIN`) | `acceptance/ui`, the browser cases of `acceptance/identity` |
+| tenants `gate-a` and `gate-b`, whose admins are tenant admins only | `identity-first-access.sh` with `TENANT_SLUG` | tenant A is every suite's tenant; B the cross-tenant cases |
+| direct login on, one edge CORS origin (`https://cors.example.test`) | platform values of `identity.direct-login.enabled` and `edge.cors.allowed-origin-patterns` | `acceptance/api`, `acceptance/identity`, `acceptance/edge` |
 | clients `kn-gate-tokens` (the CLI client with 2 h access tokens), `kn-gate-expiring` (60 s) and `kn-gate-confidential` | one platform write of `identity.clients` | the suites' tokens; `EXPIRED_TOKEN`; `identity-bootstrap.sh`'s client-secret cases |
-| expired access tokens of the platform admin and of tenant A's admin | a sign-in with `kn-gate-expiring` | `api/` `@contract` (the suite admin's), `kn/edge` (tenant A's) |
-| the body-refresh client `kn-gate-refresh` | `../platform/identity-refresh-client.sh` | `api/` and `identity/` `@contract`, `kn/identity` |
-| tenant A's admin's username `gate-a-admin`; a member (Standard User), a user without `API_ACCESS` (Minimum Access) and a second admin, each with a password set through a claim link | core's users API and claim links | `kn/api`, `kn/edge`, `kn/identity`, `kn/platform`, `kn/ui` |
-| the forced-change accounts | `../platform/identity-sessions.sh` with `FORCED_PASSWORD` | `kn/identity` password change |
+| an expired access token of tenant A's admin | a sign-in with `kn-gate-expiring` | `acceptance/edge` |
+| the body-refresh client `kn-gate-refresh` | `../platform/identity-refresh-client.sh` | `acceptance/identity` |
+| tenant A's admin's username `gate-a-admin`; a member (Standard User), a user without `API_ACCESS` (Minimum Access) and a second admin, each with a password set through a claim link | core's users API and claim links | `acceptance/api`, `edge`, `identity`, `platform`, `ui` |
+| the forced-change accounts | `../platform/identity-sessions.sh` with `FORCED_PASSWORD` | `acceptance/identity` password change |
 
 Every password is random (16 bytes of `/dev/urandom`). The file is written once, at the end, mode `0600`, as
 `GATE_<NAME>=<value>` lines; `fixtures.sh` refuses a directory that is not a tmpfs and a file
@@ -220,7 +221,7 @@ as the platform admin, waits until tenant A's direct-login endpoint answers 404 
 row, runs the command, then writes it true and waits the same way; the exit code is the
 command's. The list's own `env` (`KN_PHASE`, `E2E_STACK`, `CASES`) is gate.sh's to export. Every
 access token is minted when the step starts, with `kn-gate-tokens`, so none expires during a
-suite; `kn-edge` and `contract-api` first wait until the expired tokens are two minutes past
+suite; `kn-edge` first waits until the expired token is two minutes past
 expiry, printing one line on stderr. `kn-edge`'s `REVOCABLE_TOKEN` comes from a sign-in of its
 own, since its case revokes that grant. Topology picks the services: the writer whose replica 1 the
 fault cases kill (`kn` or `kn-core`), the migrate service (`kn-migrate` or `kn-core-migrate`),
@@ -241,19 +242,22 @@ a hit, `0` on none, `2` on a usage error or an unsafe fixtures file.
 
 ## The runner image
 
-Built by kn-dev's gate job from this repository's root, at the pinned commit, and never pushed:
+Built by `gate.sh prepare` from the kn-dev root (the context `Dockerfile.dockerignore` narrows
+to `acceptance/`) and never pushed. Its tag is the first 12 characters of the git tree hash of
+`acceptance/`, so a change to the suites builds a new image:
 
 ```bash
-docker build -f kn/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<distribution.yaml gate.playwright> -t kn-gate-runner .
+docker build -f acceptance/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<distribution.yaml gate.playwright> -t kn-gate-runner .
 ```
 
 The default `PLAYWRIGHT_IMAGE` is `mcr.microsoft.com/playwright:v1.64.1-noble` by digest. Chromium
 is the image's own: nothing downloads a browser and `playwright install` is never run (R22;
 `test/dockerfile.test.mjs` checks this, the digest pins and that every suite pins the same
-`@playwright/test`). `Dockerfile.dockerignore` keeps local `node_modules`, reports and the
-reference stack's `.env` out of the build context.
+`@playwright/test`, which `distribution.py check` also compares with `gate.playwright`).
+`Dockerfile.dockerignore` keeps everything but `acceptance/`, and local `node_modules` and
+reports, out of the build context.
 
-In the runner container, `node kn/gate/loopback.mjs --target <edge>:8080` (`kn` all-in-one,
+In the runner container, `node acceptance/gate/loopback.mjs --target <edge>:8080` (`kn` all-in-one,
 `kn-edge` split) forwards `127.0.0.1:8080` to the edge; `--add-host app.localhost:127.0.0.1
 --add-host auth.app.localhost:127.0.0.1` gives Node's resolver the split origins. It prints
 `loopback: listening on …` once it accepts connections.
@@ -262,8 +266,9 @@ In the runner container, `node kn/gate/loopback.mjs --target <edge>:8080` (`kn` 
 
 The Phase 1 gate passed on 2026-11-02: kn-dev `gate.yml` workflow run
 [41391314036](https://github.com/kelta-io/kn-dev/actions/runs/41391314036) (attempt 1), on kn-dev's
-`distribution.yaml` named `phase-1` (sha256 `967ba029…`) and this repository at `80171bb`, the
-commit the distribution pins (`gate.kn-acceptance`). Each topology passed two runs in a row in one
+`distribution.yaml` named `phase-1` (sha256 `967ba029…`) and the suites at kn-acceptance `80171bb`,
+then pinned as `gate.kn-acceptance`, before they moved here. It ran the `@contract` suites too,
+which no longer exist (spec ops/acceptance-in-kn-dev). Each topology passed two runs in a row in one
 job, with every running image at its pinned digest and a clean secret scan:
 
 | Topology | Run 1 | Run 2 | Excluded (recorded, not counted) |
@@ -271,7 +276,7 @@ job, with every running image at its pinned digest and a clean secret scan:
 | all-in-one | 655 of 655 | 655 of 655 | 31 |
 | split | 656 of 656 | 656 of 656 | 32 |
 
-kn-dev commits the merged `gate.json` as `reports/p1-gate.json` and the parity report generated
-from it as [`reports/p1-parity.md`](https://github.com/kelta-io/kn-dev/blob/main/reports/p1-parity.md)
+The merged `gate.json` is `reports/p1-gate.json`, and the parity report generated from it is
+[`reports/p1-parity.md`](../../reports/p1-parity.md)
 (all 42 Phase 1 rows green on both topologies); the merge commit is tagged `phase-1`. The record of
-every attempt is kn-dev spec p1/12 §9 → Gate attempts.
+every attempt is spec p1/12 §9 → Gate attempts.

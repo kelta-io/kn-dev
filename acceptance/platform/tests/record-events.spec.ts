@@ -2,7 +2,7 @@
  * P1.05 — record-change events on KELTA_RECORDS
  * (spec: kn-dev/specs/p1/05-outbox-events.md, R1–R11, R27, R28, C4, C7–C10).
  *
- * Status: not yet run (runs when 08 lands). Kelta Next only; no case is `@contract` (spec
+ * Status: not yet run (runs when 08 lands). Kelta Next only (spec
  * Q32).
  *
  * Every case writes over HTTP, then reads the collection's subject from the stream sequence it

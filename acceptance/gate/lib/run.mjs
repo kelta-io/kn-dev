@@ -103,7 +103,7 @@ export function probeLine(line) {
 /** The hint for a gate case whose list-time skip names a slice ("runs when p2/04 lands"): its tag. */
 function tagHint(description) {
   const slice = /\bp([1-9][0-9]*)[/-]([0-9]{2}[a-z]?)\b/.exec(description ?? "");
-  return slice ? `; a case that waits for slice p${slice[1]}/${slice[2]} takes forSlice("p${slice[1]}/${slice[2]}") (kn/gate/README.md → Later-phase cases)` : "";
+  return slice ? `; a case that waits for slice p${slice[1]}/${slice[2]} takes forSlice("p${slice[1]}/${slice[2]}") (acceptance/gate/README.md → Later-phase cases)` : "";
 }
 
 /**

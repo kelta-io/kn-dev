@@ -5,9 +5,8 @@
  * Status: streams.spec.ts passes from slice 05 (first run 2026-11-01); the HTTP cases have not
  * run yet.
  *
- * Kelta Next only: no case in this suite is `@contract`, and none runs on today's Kelta (spec
- * Q32). The specs drive writes over HTTP and read the resulting events straight from NATS
- * JetStream with ordered consumers. The streams and subjects they read are internal (spec Q32):
+ * Kelta Next only (spec Q32). The specs drive writes over HTTP and read the resulting events
+ * straight from NATS JetStream with ordered consumers. The streams and subjects they read are internal (spec Q32):
  * the specs read them because they are what this slice delivers. They never publish to NATS and
  * leave no durable consumer behind.
  *

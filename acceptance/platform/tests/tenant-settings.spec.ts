@@ -1,8 +1,8 @@
 /**
  * P1.04 — the tenant row and who can read or change it (spec: kn-dev/specs/p1/04-settings.md).
  *
- * Kelta Next suite for kn-acceptance `kn/platform/`; no case is `@contract` (spec Q15: the
- * anonymous tenant view of R3 is not contract either). Black-box: HTTP only. Status: not yet run.
+ * Kelta Next suite for `acceptance/platform/` (spec Q15: the anonymous tenant view of R3 is not
+ * contract either). Black-box: HTTP only. Status: not yet run.
  * Covers R2, R3, R4 and C7. Environment: see support/settings.ts.
  *
  * Today a tenant's settings are the free-form `settings` attribute of its `tenants` row. Kelta

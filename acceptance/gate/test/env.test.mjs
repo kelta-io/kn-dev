@@ -67,7 +67,6 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   FORCED_LOCKOUT_ISSUER: "http://auth.app.localhost:8080/acc-forced-lockout",
   FORCED_LOCKOUT_USERNAME: "acc-forced-lockout@example.test",
   FORCED_LOCKOUT_REDIRECT_URI: "http://127.0.0.1:53682/acc-forced-lockout/auth/callback",
-  EXPIRED_PLATFORM_TOKEN: jwt({ sub: "admin@example.test", exp: now() - 600 }),
   EXPIRED_A_TOKEN: jwt({ sub: "gate-a@example.test", exp: now() - 600 }),
   EXPIRED_USABLE_AT: String(now() - 400),
   ...overrides,
@@ -226,25 +225,6 @@ describe("env.sh", () => {
     assert.equal(readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("PUT")).length, 2, "kn-identity itself writes no setting");
     rmSync(log, { force: true });
     rmSync(`${log}.state`, { force: true });
-  });
-
-  test("the contract suites: the platform admin on its tenant, per-tenant issuer and refresh callback", async () => {
-    const api = await envOf(split, ["contract-api"]);
-    assert.equal(api.code, 0, api.stderr);
-    assert.equal(api.vars.E2E_API_BASE_URL, ORIGIN);
-    assert.equal(api.vars.E2E_AUTH_BASE_URL, "http://auth.app.localhost:8080");
-    assert.equal(api.vars.E2E_TENANT_SLUG, "dev");
-    assert.equal(api.vars.E2E_TEST_USERNAME, "admin@example.test");
-    assert.equal(api.vars.EXPIRED_TOKEN, values.EXPIRED_PLATFORM_TOKEN);
-    assert.equal(api.vars.OIDC_ISSUER, "http://auth.app.localhost:8080/{slug}");
-    assert.equal(api.vars.OIDC_REFRESH_REDIRECT_URI, "http://localhost:5173/{slug}/auth/callback");
-    const identity = await envOf(split, ["contract-identity"]);
-    assert.equal(identity.vars.E2E_SIGN_IN_CLIENT_ID, "kn-gate-refresh");
-    assert.equal(identity.vars.E2E_SIGN_IN_REDIRECT_URI, "http://localhost:5173/{slug}/auth/callback");
-    assert.equal(identity.vars.E2E_ISSUER_URL, "http://auth.app.localhost:8080");
-    const platform = await envOf(split, ["contract-platform"]);
-    assert.equal(platform.vars.E2E_UI_BASE_URL, ORIGIN);
-    assert.equal(platform.vars.E2E_TEST_PASSWORD, "Gate-platform-password-0000000000");
   });
 
   test("kn-platform: a second admin and fault commands on replica 1 of the writer and on NATS", async () => {

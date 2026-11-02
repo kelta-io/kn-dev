@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R5, R13). Ports gate case 7 of
+ * Kelta Next suite for `acceptance/ui/auth/` (spec 11 R5, R13). Ports gate case 7 of
  * kn-acceptance `ui/tests/auth/real-sign-in.spec.ts` with the same title (reference #1388: a
  * login redirect loop broke sign-in on every tenant).
  * Status: not yet run. Environment: see ../../support/ui.ts.

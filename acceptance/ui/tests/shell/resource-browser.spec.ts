@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 R27; inventory row
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 R27; inventory row
  * `shell.resource-browser`). Ports the nine cases of kn-acceptance
  * `ui/tests/admin/building/resource-browser.spec.ts` and `resource-browser-crud.spec.ts` with
  * the same titles. The reference's search cases return early when the page failed; here a

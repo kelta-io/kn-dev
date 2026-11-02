@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # the '$…' in single quotes are the runner container's shell's
-# The Phase 1 gate runner (spec p1/12 → The gate runner): runs kn-acceptance's gate list against
-# distribution.yaml's platform on one topology, from a fresh stack, and judges the run.
+# The Phase 1 gate runner (spec p1/12 → The gate runner): runs the gate list of this checkout's
+# acceptance/ suites (acceptance/gate/p1.yaml) against distribution.yaml's platform on one
+# topology, from a fresh stack, and judges the run. The suites are this kn-dev commit's (spec
+# ops/acceptance-in-kn-dev); no other repository is read.
 #
-#   scripts/gate.sh preflight                 distribution.yaml checks; the pinned kn-acceptance
-#                                             commit's `contract` check is green (R9)
+#   scripts/gate.sh preflight                 distribution.yaml checks; the gate tooling's tests
+#                                             and the gate list's validation
 #   scripts/gate.sh prepare                   pull every image by digest; build the runner image
 #   scripts/gate.sh run <topology> <n>        one run: stack, digests, fixtures, suites, verdict,
 #                                             secret scan, teardown
 #   scripts/gate.sh pair <topology>           prepare, run 1, run 2; a failed run ends it (R6)
-#   scripts/gate.sh merge <gate.json> <file>… kn-acceptance's verdict.mjs merge (the report job)
+#   scripts/gate.sh merge <gate.json> <file>… acceptance/gate/verdict.mjs merge (the report job)
 #
 # <topology> is all-in-one or split. A run writes out/<topology>/run-<n>/ (the run directory of
-# kn-acceptance kn/gate/README.md): meta.json, images.json, each suite's list.json, results.json
+# acceptance/gate/README.md): meta.json, images.json, each suite's list.json, results.json
 # and run.log, each probe's .out/.err/.rc, cases.json, verdict.json, summary.md, logs/. Exit
 # codes: 0 the run (or the check) passed; 1 it did not; 2 a usage error or an unusable input.
 #
 # How a run works: `docker compose -p kn-gate-<topology>` brings up the gate stack (dev stack +
 # test override + gate override, spec R10/R11) from distribution.yaml's images and builds
 # nothing (R12); the running containers' image digests must equal the pins. Every fixture, suite
-# and probe then runs in one runner container (kn-acceptance kn/gate/Dockerfile) on the stack's
-# network: kn/gate/loopback.mjs forwards its 127.0.0.1:8080 to the edge, so the browser sees the
+# and probe then runs in one runner container (acceptance/gate/Dockerfile) on the stack's
+# network: acceptance/gate/loopback.mjs forwards its 127.0.0.1:8080 to the edge, so the browser sees the
 # stack's own origins (R14) and no host port is published (R13). The fixtures' passwords live only
 # on a tmpfs in that container (R24); before anything leaves it, scan-secrets.sh searches the
 # run's output for them and a hit fails the run and drops the files that hold one.
@@ -32,10 +34,6 @@
 # Environment:
 #   KN_GATE_PYTHON          Python 3.12 with scripts/requirements-distribution.txt (python3)
 #   KN_GATE_OUT             output root (out/ in this checkout)
-#   KN_GATE_WORK            where the kn-acceptance checkout goes (out/.work)
-#   KN_GATE_ACCEPTANCE_DIR  an existing kn-acceptance checkout at the pinned commit instead
-#   KN_GATE_GH_TOKEN        a token with Actions: read on kelta-io/kn-acceptance: the preflight
-#                           reads the commit's contract.yml runs (R9); off CI, `gh auth token`
 #   KN_GATE_DOCKER_SOCKET   the daemon's socket path as the daemon sees it (/var/run/docker.sock)
 #   KN_GATE_PROJECT_PREFIX  compose project prefix (kn-gate): projects kn-gate-<topology>
 #   KN_GATE_LOCAL_IMAGES=1  off CI only: keep the KN_*_IMAGE variables already set (images built
@@ -52,14 +50,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="${KN_GATE_PYTHON:-python3}"
 DIST="${KN_GATE_DISTRIBUTION:-$ROOT/distribution.yaml}"
 OUT="${KN_GATE_OUT:-$ROOT/out}"
-WORK="${KN_GATE_WORK:-$OUT/.work}"
 SOCKET="${KN_GATE_DOCKER_SOCKET:-/var/run/docker.sock}"
 PREFIX="${KN_GATE_PROJECT_PREFIX:-kn-gate}"
 LOCAL="${KN_GATE_LOCAL_IMAGES:-0}"
-ACCEPTANCE_REPO=kelta-io/kn-acceptance
-# A step the gate list has no timeout for: fetching the kn-acceptance checkout before the list
-# can be read, and listing a suite (it waits for the expired tokens, kn/gate/env.sh).
-FETCH_TIMEOUT=300
+# The suites and the gate tooling of this checkout.
+ACC="$ROOT/acceptance"
+GATE_DIR="$ACC/gate"
 # How long the host waits beyond a step's own limit inside the runner container.
 GRACE=60
 # Where the runner container finds this checkout's stack files.
@@ -75,29 +71,11 @@ usage() { sed -n '3,/merge <gate.json>/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\
 
 dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
 
-# --- the kn-acceptance checkout ------------------------------------------------------------------
+# --- the gate list -------------------------------------------------------------------------------
 
-acceptance_commit() { dist get gate.kn-acceptance.commit; }
-
-# Sets ACC to a kn-acceptance checkout at the pinned commit.
+# Checks this checkout has the gate list and reads its limits.
 acceptance() {
-  local commit
-  commit="$(acceptance_commit)"
-  if [[ -n "${KN_GATE_ACCEPTANCE_DIR:-}" ]]; then
-    ACC="$(cd "$KN_GATE_ACCEPTANCE_DIR" && pwd)"
-  else
-    ACC="$WORK/kn-acceptance"
-    if [[ "$(git -C "$ACC" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]]; then
-      say "kn-acceptance $commit"
-      rm -rf "$ACC" && mkdir -p "$ACC"
-      git -C "$ACC" init -q
-      timeout -k 30 "$FETCH_TIMEOUT" git -C "$ACC" fetch -q --depth 1 "https://github.com/$ACCEPTANCE_REPO" "$commit"
-      git -C "$ACC" checkout -q --detach FETCH_HEAD
-    fi
-  fi
-  [[ "$(git -C "$ACC" rev-parse HEAD)" == "$commit" ]] \
-    || die "$ACC is not at distribution.yaml's kn-acceptance commit $commit" 2
-  [[ -f "$ACC/kn/gate/p1.yaml" ]] || die "$ACC has no kn/gate/p1.yaml" 2
+  [[ -f "$GATE_DIR/p1.yaml" ]] || die "$GATE_DIR has no p1.yaml" 2
   load_limits
 }
 
@@ -109,7 +87,7 @@ load_limits() {
   while read -r key value; do
     [[ "$value" =~ ^[0-9]+$ ]] || die "the gate list's timeout for $key is not a number of seconds: $value" 2
     LIMITS[$key]="$value"
-  done < <("$PY" - "$ACC/kn/gate/p1.yaml" <<'EOF'
+  done < <("$PY" - "$GATE_DIR/p1.yaml" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
     for key, value in yaml.safe_load(f)["timeouts"].items():
@@ -156,74 +134,30 @@ runner_image() {
   if [[ -n "${KN_GATE_RUNNER_IMAGE:-}" ]]; then
     printf '%s' "$KN_GATE_RUNNER_IMAGE"
   else
-    printf 'kn-gate-runner:%s' "$(acceptance_commit | cut -c1-12)"
+    printf 'kn-gate-runner:%s' "$(acceptance_tree | cut -c1-12)"
   fi
 }
 
 # --- preflight -----------------------------------------------------------------------------------
 
-github_token() {
-  if [[ -n "${KN_GATE_GH_TOKEN:-}" ]]; then
-    printf '%s' "$KN_GATE_GH_TOKEN"
-  elif [[ -z "${GITHUB_ACTIONS:-}" ]] && command -v gh >/dev/null; then
-    gh auth token
-  fi
-}
-
-# github_get <token> <path> <out>: GET https://api.github.com<path>, the body in <out>; prints the
-# HTTP status (000 when curl failed). The token reaches curl on stdin, never on its command line.
-github_get() {
-  local code
-  code="$(printf 'header = "Authorization: Bearer %s"\n' "$1" \
-    | timeout -k 30 "$(limit preflight)" curl -sS --max-time 60 -K - -o "$3" -w '%{http_code}' \
-      -H 'Accept: application/vnd.github+json' "https://api.github.com$2")" \
-    || code=000
-  printf '%s' "$code"
-}
-
-# github_ok <status> <body> <what>: dies unless GitHub answered 200.
-github_ok() {
-  [[ "$1" == 200 ]] && return 0
-  local message
-  message="$(jq -r '.message? // empty' "$2" 2>/dev/null | head -c 200)"
-  rm -f "$2"
-  die "GitHub answered $1 for $ACCEPTANCE_REPO's $3${message:+: $message} (KN_GATE_GH_TOKEN needs Actions: read on kn-acceptance)"
-}
-
-# The `contract` job of the commit's newest contract.yml workflow run (its latest attempt), as
-# "<status> <conclusion>"; "missing none" when there is no such run or job. The Actions API, not the
-# Checks API: a fine-grained token has no Checks permission, and Actions: read is enough here.
-contract_check() {
-  local commit="$1" token body code run
-  token="$(github_token)"
-  [[ -n "$token" ]] || die "set KN_GATE_GH_TOKEN: a token with Actions: read on $ACCEPTANCE_REPO (the job's own token cannot read another repository)"
-  body="$(mktemp)"
-  code="$(github_get "$token" "/repos/$ACCEPTANCE_REPO/actions/workflows/contract.yml/runs?head_sha=$commit&per_page=100" "$body")"
-  github_ok "$code" "$body" "contract.yml workflow runs"
-  run="$(jq -r '[.workflow_runs[]?.id] | max // empty' "$body")"
-  if [[ -z "$run" ]]; then
-    rm -f "$body"
-    echo "missing none"
-    return 0
-  fi
-  code="$(github_get "$token" "/repos/$ACCEPTANCE_REPO/actions/runs/$run/jobs?filter=latest&per_page=100" "$body")"
-  github_ok "$code" "$body" "jobs of workflow run $run"
-  jq -r '[.jobs[]? | select(.name == "contract")] | max_by(.id) // {} | "\(.status // "missing") \(.conclusion // "none")"' "$body"
-  rm -f "$body"
+# The tree hash of acceptance/ in this checkout, working-tree changes included: the runner image
+# changes only when the suites do.
+acceptance_tree() {
+  local index
+  index="$(mktemp)"
+  cp "$(git -C "$ROOT" rev-parse --git-path index)" "$index" 2>/dev/null || true
+  GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance >/dev/null 2>&1
+  GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/
+  rm -f "$index"
 }
 
 cmd_preflight() {
   acceptance
-  local commit state
-  commit="$(acceptance_commit)"
   say "distribution.yaml: check"
   timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" check
-  say "kn-acceptance $commit: the contract check"
-  state="$(contract_check "$commit")"
-  [[ "$state" == "completed success" ]] \
-    || die "kn-acceptance $commit: the contract check is '$state', not 'completed success' (spec R9): pin a commit whose contract check passed"
-  say "kn-acceptance $commit: the gate list"
-  (cd "$ACC/kn/gate" && timeout -k 30 "$(limit preflight)" npm ci --no-audit --no-fund --silent \
+  say "the gate tooling's tests and the gate list"
+  (cd "$GATE_DIR" && timeout -k 30 "$(limit preflight)" npm ci --no-audit --no-fund --silent \
+    && timeout -k 30 "$(limit preflight)" npm test --silent \
     && timeout -k 30 "$(limit preflight)" node verdict.mjs validate) >&2
   say "preflight passed"
 }
@@ -246,8 +180,8 @@ cmd_prepare() {
     timeout -k 30 "$(limit build)" docker image inspect "$image" >/dev/null || die "no runner image $image" 2
   else
     say "build the runner image $image"
-    timeout -k 30 "$(limit build)" docker build -q -f "$ACC/kn/gate/Dockerfile" \
-      --build-arg "PLAYWRIGHT_IMAGE=$(dist get gate.playwright)" -t "$image" "$ACC" >/dev/null
+    timeout -k 30 "$(limit build)" docker build -q -f "$GATE_DIR/Dockerfile" \
+      --build-arg "PLAYWRIGHT_IMAGE=$(dist get gate.playwright)" -t "$image" "$ROOT" >/dev/null
   fi
 }
 
@@ -289,11 +223,11 @@ json_meta() {
   fi
   jq -n --arg topology "$topology" --argjson run "$run" \
     --arg name "$(dist get name)" --arg sha "$(sha256sum "$DIST" | cut -d' ' -f1)" \
-    --arg knDev "$(git -C "$ROOT" rev-parse HEAD)" --arg knAcceptance "$(acceptance_commit)" \
+    --arg knDev "$(git -C "$ROOT" rev-parse HEAD)" \
     --arg runId "$run_id" --argjson attempt "${GITHUB_RUN_ATTEMPT:-1}" --arg url "$url" \
     --arg startedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     '{topology: $topology, run: $run, distribution: {name: $name, sha256: $sha},
-      commits: {knDev: $knDev, knAcceptance: $knAcceptance},
+      commits: {knDev: $knDev},
       workflow: ({runId: $runId, attempt: $attempt} + (if $url == "" then {} else {url: $url} end)),
       startedAt: $startedAt}'
 }
@@ -412,7 +346,7 @@ cmd_run() {
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
     -e KN_IMAGE -e KN_CORE_IMAGE -e KN_IDENTITY_IMAGE -e KN_EDGE_IMAGE -e KN_SHELL_IMAGE \
     -e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY \
-    "$(runner_image)" node kn/gate/loopback.mjs --target "$edge:8080" >/dev/null
+    "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" >/dev/null
   # The stack files, copied: on kn-runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
   for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml \
@@ -433,7 +367,7 @@ cmd_run() {
   if ! in_runner "$(limit fixtures)" -e "KN_GATE_TOPOLOGY=$topology" -e "KN_GATE_COMPOSE=$in_runner_compose" \
       -e "KN_GATE_SECRETS=$SECRETS" -e "KN_GATE_STACK_ORIGIN=$IN_RUNNER/scripts/stack-origin.sh" \
       -e KN_GATE_PG_PASSWORD=postgres -- \
-      bash -c 'exec kn/gate/fixtures.sh > /out/fixtures.out 2> /out/fixtures.log'; then
+      bash -c 'exec acceptance/gate/fixtures.sh > /out/fixtures.out 2> /out/fixtures.log'; then
     say "the fixtures failed (fixtures.log): no suite runs"
     failed=1
   fi
@@ -444,7 +378,7 @@ cmd_run() {
 
   say "$topology run $run: verdict"
   local verdict=0
-  in_runner "$(limit verdict)" -- node kn/gate/verdict.mjs verdict --run-dir "$RUN_OUT" >&2 || verdict=$?
+  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs verdict --run-dir "$RUN_OUT" >&2 || verdict=$?
 
   say "$topology run $run: container logs"
   in_runner "$(limit teardown)" -e "PROJECT=$PROJECT" -- bash -c '
@@ -456,7 +390,7 @@ cmd_run() {
   say "$topology run $run: secret scan"
   local scan=0
   if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" test -f "$SECRETS"; then
-    in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- kn/gate/scan-secrets.sh "$RUN_OUT" \
+    in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
       >"$stage/scan.txt" 2>&1 || scan=$?
   else
     printf 'secret-scan: no fixtures file: the fixtures wrote no secret\n' >"$stage/scan.txt"
@@ -492,7 +426,7 @@ cmd_run() {
 run_suites() {
   local topology="$1" stage="$2" plan count i
   plan="$stage/plan.json"
-  in_runner "$(limit verdict)" -- node kn/gate/verdict.mjs plan --topology "$topology" > "$plan"
+  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs plan --topology "$topology" > "$plan"
   count="$(jq 'length' "$plan")"
 
   # The listings first (R4), each through env.sh, so the list sees what the run sees.
@@ -509,10 +443,10 @@ run_suites() {
     say "list $id"
     in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
       'mkdir -p "/out/$0" && exec "$@" > "/out/$0/list.json" 2> "/out/$0/list.err"' "$id" \
-      /work/kn/gate/env.sh "$id" -- npx playwright test --list --reporter=json "${args[@]}" \
+      /work/acceptance/gate/env.sh "$id" -- npx playwright test --list --reporter=json "${args[@]}" \
       || say "listing $id failed (list.err)"
   done
-  in_runner "$(limit verdict)" -- node kn/gate/verdict.mjs resolve --run-dir "$RUN_OUT" >&2 \
+  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs resolve --run-dir "$RUN_OUT" >&2 \
     || say "resolve found problems (cases.json): the verdict fails the run on them"
 
   for ((i = 0; i < count; i++)); do
@@ -529,7 +463,7 @@ run_suites() {
       in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" \
         -e "PLAYWRIGHT_JSON_OUTPUT_NAME=$RUN_OUT/$id/results.json" -- bash -c \
         'mkdir -p "/out/$0" && exec "$@" > "/out/$0/run.log" 2>&1' "$id" \
-        /work/kn/gate/env.sh "$id" -- npx playwright test --reporter=json,line "${args[@]}" \
+        /work/acceptance/gate/env.sh "$id" -- npx playwright test --reporter=json,line "${args[@]}" \
         || say "$id: not every case passed (run.log)"
     else
       mapfile -t scripts < <(jq -r '.scripts[] | "\(.script) \(.timeout)"' <<<"$step")
@@ -539,7 +473,7 @@ run_suites() {
         say "run $id $script (${seconds}s)"
         in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
           'mkdir -p "/out/$0"; s="$1"; shift; "$@" > "/out/$0/$s.out" 2> "/out/$0/$s.err"; rc=$?; echo "$rc" > "/out/$0/$s.rc"; exit "$rc"' \
-          "$id" "$script" /work/kn/gate/env.sh "$id" "$script" -- "./$script" \
+          "$id" "$script" /work/acceptance/gate/env.sh "$id" "$script" -- "./$script" \
           || say "$id $script: exit code not 0 ($script.err)"
       done
     fi
@@ -564,8 +498,8 @@ cmd_merge() {
   acceptance
   local out="$1"
   shift
-  (cd "$ACC/kn/gate" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2
-  timeout -k 30 "$(limit report)" node "$ACC/kn/gate/verdict.mjs" merge --out "$out" "$@"
+  (cd "$GATE_DIR" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2
+  timeout -k 30 "$(limit report)" node "$GATE_DIR/verdict.mjs" merge --out "$out" "$@"
 }
 
 command="${1:-}"

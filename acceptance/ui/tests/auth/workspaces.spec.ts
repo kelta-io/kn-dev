@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R10, R14, R16). Ports gate cases 8–9
+ * Kelta Next suite for `acceptance/ui/auth/` (spec 11 R10, R14, R16). Ports gate cases 8–9
  * of kn-acceptance `ui/tests/auth/workspaces.spec.ts` with the same titles, plus the bare-origin
  * chooser (spec Q2), which the reference could only unit-test.
  * Status: not yet run. Environment: see ../../support/ui.ts.

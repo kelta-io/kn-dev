@@ -2,7 +2,7 @@
  * P1.04 — tier defaults and tenant overrides through governor limits
  * (spec: kn-dev/specs/p1/04-settings.md, R2, R5–R7, R9, R11).
  *
- * Kelta Next suite; no case is `@contract` (spec Q15). Every case waits for slices 04, 06, 08,
+ * Kelta Next suite (spec Q15). Every case waits for slices 04, 06, 08,
  * 09a and 10 (support/settings.ts, `SETTINGS_SLICES`).
  * Black-box: HTTP only. Status: not yet run. Environment: see support/settings.ts.
  *

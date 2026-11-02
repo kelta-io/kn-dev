@@ -114,8 +114,8 @@ class Fixture:
         (self.root / "reports").mkdir()
         (self.root / "specs/p1").mkdir(parents=True)
         (self.root / "inventory/features.yaml").write_text(yaml.safe_dump(rows, sort_keys=False, allow_unicode=True))
-        (self.root / "inventory/sources/acceptance-tests.json").write_text(json.dumps(TESTS))
-        (self.root / "inventory/sources/_meta_acceptance.json").write_text(json.dumps({"refSha": mapping_ref}))
+        (self.root / "reports/p1-acceptance-tests.json").write_text(json.dumps(TESTS))
+        (self.root / "reports/p1-acceptance-meta.json").write_text(json.dumps({"refSha": mapping_ref}))
         (self.root / "reports/p1-gate.json").write_text(json.dumps(gate))
         (self.root / "specs/p1/01-a-slice.md").write_text(SPEC)
 
@@ -244,8 +244,18 @@ class ParityTest(unittest.TestCase):
         f = self.fixture(self.both(), rows=rows, mapping_ref="b" * 40)
         rc, err = f.run("--exit")
         self.assertEqual(rc, 1)
-        self.assertIn("the row mapping is from kn-acceptance bbbbbbbbbbbb, the gate ran aaaaaaaaaaaa", err)
+        self.assertIn("the row mapping is from bbbbbbbbbbbb, the gate ran the tests of aaaaaaaaaaaa", err)
         self.assertIn("rerun `extract_acceptance.py` at the gate's commit", f.report())
+
+    def test_without_a_kn_acceptance_commit_the_mapping_is_kn_devs(self) -> None:
+        rows = [r for r in ROWS if r["id"] != "core.untested"]
+        gate = self.both()
+        for verdict in [gate, *gate["runs"]]:
+            if "commits" in verdict:
+                verdict["commits"].pop("knAcceptance", None)
+        f = self.fixture(gate, rows=rows, mapping_ref=DEV)
+        self.assertEqual(f.run("--exit"), (0, ""))
+        self.assertIn(f"- Commits: kn-dev `{DEV}`\n", f.report())
 
     def test_a_run_the_gate_names_must_be_present(self) -> None:
         gate = self.both()

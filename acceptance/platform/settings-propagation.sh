@@ -2,9 +2,9 @@
 # P1.04 — a settings change reaches every replica (spec: kn-dev/specs/p1/04-settings.md, R8,
 # R9, C10, C16).
 #
-# Kelta Next only; no case is `@contract` (spec Q15). The settings routes are slice 04's, mounted
+# Kelta Next only (spec Q15). The settings routes are slice 04's, mounted
 # by slice 06, and callers sign in through 09a and 10: with KN_SLICES set and without 04, 06, 08,
-# 09a or 10, every case prints SKIP "runs when … land". The Phase 1 gate (kn/gate/p1.yaml, kn-dev
+# 09a or 10, every case prints SKIP "runs when … land". The Phase 1 gate (acceptance/gate/p1.yaml, kn-dev
 # spec p1/12) runs it on the all-in-one topology only (below), on two kn replicas; README.md in
 # this folder has its status. kn-core's `settings::it::two_instances_see_write_within_budget`
 # checks the same budget across two core processes.

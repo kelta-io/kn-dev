@@ -6,7 +6,7 @@
 // 127.0.0.1 for Node's resolver). No gate stack publishes a host port (R13), so this is the only
 // way in. Node only, no package.
 //
-//   node kn/gate/loopback.mjs --target <host:port> [--listen 127.0.0.1:8080]
+//   node acceptance/gate/loopback.mjs --target <host:port> [--listen 127.0.0.1:8080]
 //
 // <host> is the edge's service name on the stack network (kn in all-in-one, kn-edge in split).
 // Every new connection looks the name up again and tries each address in turn, so a stopped

@@ -1,9 +1,7 @@
-# kn/platform/ — Kelta Next platform services, black-box
+# acceptance/platform/ — Kelta Next platform services, black-box
 
-Playwright specs for Kelta Next's platform services. Kelta Next only: no case is `@contract`, so
-nothing here runs on today's Kelta (the reference suites are `../../platform/` and the others at
-the repo root). The first specs are slice p1/05's: the transactional outbox, the config broadcast
-and record-change events; slice p1/04's settings specs follow (see Settings), then slice p1/06's
+Playwright specs for Kelta Next's platform services. Kelta Next only. The first specs are slice
+p1/05's: the transactional outbox, the config broadcast and record-change events; slice p1/04's settings specs follow (see Settings), then slice p1/06's
 provisioning probe (see Tenancy), slice p1/07's user-table and reconcile probes (see
 Collections and fields), slice p1/08's cascade events (see Records), slice p1/09a's bootstrap
 and startup scripts (see Identity), slice p1/09b's forced-change script and the test stack's
@@ -26,7 +24,7 @@ each topology it runs on (kn-dev `gate.yml` run 41391314036, kn-acceptance `8017
 **Status (2026-11-01):** `tests/streams.spec.ts` passes on a NATS provisioned by `kn-core
 migrate` (2 passed, 1 skipped until a later phase) and fails on an unprovisioned one. The rest of
 the folder ran once on kn-dev's all-in-one test stack behind the real edge (Edge section below,
-"The rest of this folder"); the Phase 1 gate (`kn/gate/p1.yaml`, kn-dev spec p1/12) runs it on
+"The rest of this folder"); the Phase 1 gate (`acceptance/gate/p1.yaml`, kn-dev spec p1/12) runs it on
 both topologies. With `KN_SLICES` set and without a slice a case needs, it
 skips with "runs when … lands".
 
@@ -77,8 +75,8 @@ C17–C20, C22–C27, and the internal halves of the rows above.
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
-on main. Test paths are relative to `kn/platform/`; kn-dev's `extract_acceptance.py` reads this
-table as `kn-acc:kn/platform/<test>`; a probe script is one entry for all its cases (`PASS`
+on main. Test paths are relative to `acceptance/platform/`; kn-dev's `extract_acceptance.py` reads this
+table as `kn-dev:acceptance/platform/<test>`; a probe script is one entry for all its cases (`PASS`
 lines), and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case to the rows of its
 file. Slice p1/05's specs, by spec 05 §6: `streams.spec.ts` checks the streams every consumer
 subscribes to, which `kn-core migrate` provisions (R13, `KELTA_RECORDS`; R14; C15; C21,
@@ -159,7 +157,7 @@ Run it once per topology (split `kn-core migrate`, all-in-one `kn migrate`).
 
 Spec: [`kn-dev/specs/p1/04-settings.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/04-settings.md).
 Kelta Next only: settings, governor limits and the tenants admin API are outside the external
-contract (spec Q15), so no case is `@contract`.
+contract (spec Q15).
 
 **Status (2026-11-01):** slice 04 is built (kn-core `v0.6.0`): the tables, the seeded
 definitions and tiers, the write paths, the broadcast and `/internal/settings/layers`. Its public
@@ -261,7 +259,7 @@ core replicas does not say which replica served a read; there every gate case ru
 core replicas instead. A `401` on the first read says `POD_URLS` names split core replicas.
 
 **Status (2026-11-01):** ran once on kn-dev's all-in-one test stack behind the real edge, with
-one replica (Edge section below, "The rest of this folder"). The Phase 1 gate (`kn/gate/p1.yaml`,
+one replica (Edge section below, "The rest of this folder"). The Phase 1 gate (`acceptance/gate/p1.yaml`,
 kn-dev spec p1/12) runs the specs on both topologies and `settings-propagation.sh` on the
 all-in-one stack's two `kn` replicas.
 
@@ -283,12 +281,12 @@ endpoint shapes until the Phase 2 governor-limits spec decides them.
 ## Tenancy (slice p1/06)
 
 Spec: [`kn-dev/specs/p1/06-tenants-users-me.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/06-tenants-users-me.md).
-Kelta Next only; no case is `@contract`. The HTTP side of tenants, users and `/api/me` is the
+Kelta Next only. The HTTP side of tenants, users and `/api/me` is the
 [`../api/`](../api/README.md) suite; this folder holds the database side of provisioning.
 
 **Status (2026-11-01):** `provisioning.sh` ran once on kn-dev's all-in-one test stack behind the
 real edge, 7 passed (Edge section below, "The rest of this folder"); the Phase 1 gate
-(`kn/gate/p1.yaml`, kn-dev spec p1/12) runs it on both topologies. It creates a tenant
+(`acceptance/gate/p1.yaml`, kn-dev spec p1/12) runs it on both topologies. It creates a tenant
 through the platform tenant API, so it needs that API through the edge (slice 10) and a platform
 admin's token (09a's bootstrap admin) on top of slice 06: with `KN_SLICES` set and without one of
 them, every case prints `SKIP` "runs when 06 / 09a / 10 land". kn-core's provision tests check the
@@ -325,14 +323,14 @@ ALLOW_MUTATION=1 ./provisioning.sh   # throwaway stack only
 ## Collections and fields (slice p1/07)
 
 Spec: [`kn-dev/specs/p1/07-collections-fields.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/07-collections-fields.md)
-(Storage contract, Reconcile contract). Kelta Next only; no case is `@contract`. The HTTP side of
+(Storage contract, Reconcile contract). Kelta Next only. The HTTP side of
 collections and fields is the [`../api/`](../api/README.md#collections-and-fields-slice-p107)
 suite; this folder holds the database side: the shape of a user table and the migrate step that
 reconciles every tenant's user tables to their definitions.
 
 **Status (2026-11-01):** both scripts ran once on kn-dev's all-in-one test stack behind the real
 edge, `user-tables.sh` 10 passed and `reconcile.sh` 5 (Edge section below, "The rest of this
-folder"); the Phase 1 gate (`kn/gate/p1.yaml`, kn-dev spec p1/12) runs them on both topologies.
+folder"); the Phase 1 gate (`acceptance/gate/p1.yaml`, kn-dev spec p1/12) runs them on both topologies.
 Both define their collections through the wizard API with a tenant admin's token through the
 edge, so they need slices 06, 07, 08, 09a and 10: with `KN_SLICES` set and without one of them,
 every case prints `SKIP` "runs when 06 / 07 / 08 / 09a / 10 land". Before landing, both ran green
@@ -387,8 +385,9 @@ MIGRATE_CMD="docker compose -p kelta-next -f <kn-dev>/compose.yaml run --rm --no
 
 Spec: [`kn-dev/specs/p1/08-record-crud.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/08-record-crud.md)
 (reviewed 2026-11-01), C22 and Q12 (which decides spec 07 Q12). Kelta Next only. The record API's
-other suites are [`../api/`](../api/README.md#records-slice-p108) and the `@contract` cases in
-[`../../api/tests/records/`](../../api/README.md#the-contract-tests).
+other suite is [`../api/`](../api/README.md#records-slice-p108), which also holds the former
+`@contract` cases of kn-acceptance's `api/tests/records/`
+([ported](../api/README.md#cases-ported-from-the-retired-contract-suites)).
 
 **Status (2026-11-01):** not yet run. `tests/cascade-events.spec.ts` skips every case with "runs
 when 05 / 07 / 08 land" until `KN_SLICES` lists them; like the record cases above, it needs a
@@ -406,7 +405,7 @@ uses the same environment (`NATS_URL`, `API_BASE_URL`, `API_TOKEN`).
 ## Identity (slice p1/09a)
 
 Spec: [`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md)
-(reviewed 2026-11-01). Kelta Next only; no case is `@contract`. The HTTP side of kn-identity is
+(reviewed 2026-11-01). Kelta Next only. The HTTP side of kn-identity is
 the [`../identity/`](../identity/README.md) suite, which also holds the OIDC provider's former
 `@contract` cases (`../identity/tests/oidc.spec.ts`). These two
 scripts cover what has no HTTP surface: the `kn bootstrap` and `kn identity-client-secret`
@@ -498,7 +497,7 @@ ISSUER=$ISSUER_BASE/<slug> USERNAME=<email> PASSWORD=<password> STACK_DIRECT_LOG
 ## Identity sessions (slice p1/09b)
 
 Spec: [`kn-dev/specs/p1/09b-identity-sessions.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09b-identity-sessions.md)
-(reviewed 2026-11-01). Kelta Next only; no case is `@contract`. The HTTP side of slice 09b
+(reviewed 2026-11-01). Kelta Next only. The HTTP side of slice 09b
 (refresh, revocation, end-session, the refresh cookie, password change) is
 [`../identity/`](../identity/README.md#sessions-and-password-change-slice-p109b). This script
 covers the flagged bootstrap password at direct login, and makes the flagged accounts the
@@ -517,7 +516,7 @@ It needs slices 09a and 09b: until `KN_SLICES` lists both, its case prints `SKIP
 tenants `acc-sess-…` that stay (spec 02 Q11): run it on a throwaway stack.
 
 **Status (2026-11-01):** shellchecked; its one run, on kn-dev's all-in-one test stack behind the
-real edge, skipped (direct login off; Edge section below). The Phase 1 gate (`kn/gate/p1.yaml`,
+real edge, skipped (direct login off; Edge section below). The Phase 1 gate (`acceptance/gate/p1.yaml`,
 kn-dev spec p1/12) runs it on both topologies with direct login on.
 
 | Case | Rows | Also waits |
@@ -651,8 +650,7 @@ ran with it (`../identity/README.md`, Status).
 
 Spec: [`kn-dev/specs/p1/10-edge.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/10-edge.md)
 (reviewed 2026-11-01), "Startup, readiness and shutdown" and "Listeners and trust". Kelta Next
-only; no case is `@contract`. The HTTP side of the edge is the [`../edge/`](../edge/README.md)
-suite, and its `@contract` cases are [`../../api/tests/edge/`](../../api/README.md#the-contract-tests).
+only. The HTTP side of the edge is the [`../edge/`](../edge/README.md) suite.
 `edge-lifecycle.sh` covers what needs a stack to stop and start: the edge's readiness while core
 or NATS is down, and the PROXY listener.
 
@@ -661,7 +659,7 @@ lands". **Status (2026-11-01):** not run yet on a Kelta Next stack. The edge now
 all-in-one `kn` (kelta-io/kn-dev#81), where core, identity and the edge are one process: stopping
 core alone needs the split topology. `bash -n` and shellcheck 0.10.0 are clean, and the slice gate
 and the `CASES` switch print one `SKIP` line per case. The first run is the Phase 1 gate
-(`kn/gate/p1.yaml`, kn-dev spec p1/12): the `lifecycle` group on the split stack, last, because it
+(`acceptance/gate/p1.yaml`, kn-dev spec p1/12): the `lifecycle` group on the split stack, last, because it
 stops services. The `proxy` group is not a gate case: it needs an edge behind a trusted PROXY
 sender, the homelab front (kn-dev spec p1/12 §4); kn-edge's framing tests cover it.
 
@@ -806,7 +804,7 @@ under test, never at a shared server. Timeouts and load sizes are in `support/ev
 
 ## Running
 
-Run from this folder (`kn/platform/`), in a container on the stack's compose network so service
+Run from this folder (`acceptance/platform/`), in a container on the stack's compose network so service
 names resolve, or from the host against the published ports.
 
 ```bash
@@ -833,7 +831,7 @@ NATS_URL=nats://127.0.0.1:4222 KN_SLICES=01,02,05 npx playwright test   # KN_DEV
 ```
 
 Run each once per topology: split (`kn-core` replicas behind `kn-edge`) and all-in-one (`kn`);
-the Phase 1 gate does both (`kn/gate/p1.yaml`, kn-dev spec p1/12).
+the Phase 1 gate does both (`acceptance/gate/p1.yaml`, kn-dev spec p1/12).
 The flow part of the lost-event check ("a flow still sees the change") is added to
 `lost-event.spec.ts` by the Phase 3 flow slice.
 

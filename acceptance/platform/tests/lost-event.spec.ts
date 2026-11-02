@@ -3,7 +3,7 @@
  * exactly once, and an uncommitted write's never does
  * (spec: kn-dev/specs/p1/05-outbox-events.md, R26, C1, C2, C3, C5, Q18; ROADMAP acceptance suite).
  *
- * Status: not yet run (runs when 08 lands). Kelta Next only; no case is `@contract` (spec
+ * Status: not yet run (runs when 08 lands). Kelta Next only (spec
  * Q32).
  *
  * The database is the truth: after the load, the collection's records are listed over HTTP, and

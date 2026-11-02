@@ -1,7 +1,7 @@
 {
-  "name": "kn-acceptance-kn-api",
+  "name": "kn-dev-acceptance-api",
   "private": true,
-  "description": "The kn/api/ suite: black-box specs for Kelta Next's tenants, users and /api/me (slice p1/06), collections and fields (slice p1/07), and records (slice p1/08). Kelta Next only.",
+  "description": "The acceptance/api/ suite: black-box specs for Kelta Next's tenants, users and /api/me (slice p1/06), collections and fields (slice p1/07), and records (slice p1/08). Kelta Next only.",
   "type": "module",
   "scripts": {
     "test": "playwright test",

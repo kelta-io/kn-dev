@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/kelta-io/kn-acceptance/kn/gate/schema/gate-result.schema.json",
+  "$id": "https://github.com/kelta-io/kn-dev/acceptance/gate/schema/gate-result.schema.json",
   "title": "Gate result (gate.json)",
   "description": "A phase gate's result (kn-dev spec p1/12, 'Results', R20). Written by `verdict.mjs merge` from the run verdicts (`#/$defs/run`, each run's verdict.json); read by kn-dev's inventory/gen/parity.py. A gate passes when every topology passed (two consecutive passing runs in one job) on one distribution.yaml hash and one kn-acceptance commit, and no exclusion of those runs waits for approval. A case tagged for a later phase's slice is out by rule (`later`), not by an exclusion.",
   "type": "object",
@@ -52,10 +52,10 @@
     "commits": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["knDev", "knAcceptance"],
+      "required": ["knDev"],
       "properties": {
         "knDev": { "$ref": "#/$defs/sha" },
-        "knAcceptance": { "$ref": "#/$defs/sha" }
+        "knAcceptance": { "$ref": "#/$defs/sha", "description": "Only in runs recorded before the suites moved to kn-dev acceptance/ (the Phase 1 gate): the kn-acceptance commit the suites came from." }
       }
     },
     "workflow": {
@@ -104,8 +104,8 @@
       "required": ["suite", "id", "file", "title", "gate", "outcome"],
       "properties": {
         "suite": { "type": "string" },
-        "id": { "type": "string", "description": "'<dir>/<file> › <title path>', as kn-acceptance's kn-acc ids; ' [<project>]' is appended only when two projects run one test." },
-        "file": { "type": "string", "description": "Relative to the kn-acceptance root." },
+        "id": { "type": "string", "description": "'<dir>/<file> › <title path>', as the inventory's kn-dev: test ids (kn-acc: before the move); ' [<project>]' is appended only when two projects run one test." },
+        "file": { "type": "string", "description": "Relative to the kn-dev root (the kn-acceptance root in the Phase 1 record)." },
         "title": { "type": "string", "description": "The title path below the file, joined with ' › '." },
         "project": { "type": "string" },
         "gate": { "type": "boolean", "description": "false for a later-phase or an excluded case: its outcome does not count." },
@@ -116,7 +116,7 @@
       }
     },
     "later": {
-      "description": "A case tagged for a later phase's slice (@p<phase>-<nn>, the suites' forSlice): out of this gate by rule, with no exclusion (kn/gate/README.md → Later-phase cases). `phase` is the latest phase among its slice tags, `slices` its tags of that phase, without '@'.",
+      "description": "A case tagged for a later phase's slice (@p<phase>-<nn>, the suites' forSlice): out of this gate by rule, with no exclusion (acceptance/gate/README.md → Later-phase cases). `phase` is the latest phase among its slice tags, `slices` its tags of that phase, without '@'.",
       "type": "object",
       "additionalProperties": false,
       "required": ["phase", "slices"],

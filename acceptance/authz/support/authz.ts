@@ -3,9 +3,8 @@
  * kn-dev/specs/p2/04-profiles-permissions.md). Not a test file. Slices p2/14, p2/24 and p2/25
  * add their cases to this suite.
  *
- * Kelta Next only. No case here is `@contract`: profiles, grants and the catalog are admin and
- * metadata APIs, outside the external contract. The one contract case of /api/me's grants lives
- * in ../../../api/tests/endpoints/apps-me.spec.ts and runs on both stacks.
+ * Kelta Next only: profiles, grants and the catalog are admin and metadata APIs, outside the
+ * external contract. What a member's grants put in /api/me is ../tests/me-permissions.spec.ts.
  *
  * Status (2026-11-02): written with the spec; not yet run. Every describe takes `forSlice('p2/04')`
  * (./slices.ts): its cases are tagged `@p2-04` and skip until slice p2/04 is built (KN_PHASE 3 or

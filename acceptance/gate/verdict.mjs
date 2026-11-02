@@ -19,7 +19,7 @@
 //   verdict.mjs merge --out <gate.json> [--list <gate list>] <verdict.json|gate.json>...
 //       Merges run verdicts (and earlier gate.json files) into gate.json.
 //
-// The list defaults to p1.yaml next to this file; --root names the kn-acceptance checkout its suite
+// The list defaults to p1.yaml next to this file; --root names the kn-dev checkout its suite
 // folders are in (default: this file's ../..). Exit codes: 0 valid / passed; 1 the run or the
 // gate did not pass (verdict, merge); 2 an unusable input or usage (a bad list, a missing or
 // malformed file); 3 an internal error (a bug here). Every output file is written before the exit

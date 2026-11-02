@@ -2,8 +2,7 @@
  * P1.10 — tenant resolution on Kelta Next (spec: kn-dev/specs/p1/10-edge.md, Tenant resolution, R1,
  * C2, C3).
  *
- * Kelta Next only; no case is `@contract` (the `@contract` cases are
- * ../../../api/tests/edge/tenant-resolution.spec.ts). The cases that create a tenant need
+ * Kelta Next only. The cases that create a tenant need
  * ALLOW_MUTATION on a throwaway stack: Kelta Next has no tenant delete, so each ends by
  * decommissioning its tenant. Status: not yet run; every case waits for 06 / 08 / 09a / 10
  * (gateOnEdgeSlices). Environment: see ../support/edge.ts.

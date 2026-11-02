@@ -2,8 +2,8 @@
  * P1.04 — shared environment and helpers for the settings specs in ../tests
  * (spec: kn-dev/specs/p1/04-settings.md). Not a test file.
  *
- * Kelta Next only. No case here is `@contract` (spec Q15, §6): settings, governor limits and the
- * tenants admin API are outside the external contract, so none runs on today's Kelta.
+ * Kelta Next only (spec Q15, §6): settings, governor limits and the tenants admin API are outside
+ * the external contract.
  *
  * Status (2026-11-01): slice 04 is built (kn-core v0.6.0), but its HTTP routes are mounted by
  * slice 06 (which resolves the caller), and the callers sign in through slices 09a and 10. Every

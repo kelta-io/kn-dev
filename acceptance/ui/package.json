@@ -1,7 +1,7 @@
 {
-  "name": "kn-acceptance-kn-ui",
+  "name": "kn-dev-acceptance-ui",
   "private": true,
-  "description": "The kn/ui/ suite: black-box browser specs for Kelta Next's shell, sign-in, boot and pages, and the catalog's record blocks (slice p1/11). Kelta Next only.",
+  "description": "The acceptance/ui/ suite: black-box browser specs for Kelta Next's shell, sign-in, boot and pages, and the catalog's record blocks (slice p1/11). Kelta Next only.",
   "type": "module",
   "scripts": {
     "test": "playwright test",

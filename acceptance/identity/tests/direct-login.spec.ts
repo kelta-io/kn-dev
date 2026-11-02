@@ -31,8 +31,8 @@ import {
 gateOnIdentitySlices();
 test.skip(DIRECT_LOGIN === null, WAITS.directLogin);
 
-// The gate runs this case in a pass of its own (kn/gate/p1.yaml, kn-identity-direct-login-off):
-// kn/gate/env.sh turns the platform setting off around it, since the gate stacks have direct
+// The gate runs this case in a pass of its own (acceptance/gate/p1.yaml, kn-identity-direct-login-off):
+// acceptance/gate/env.sh turns the platform setting off around it, since the gate stacks have direct
 // login on for every other suite.
 test('off answers 404', { tag: '@direct-login-off' }, async ({ request }) => {
   test.skip(DIRECT_LOGIN !== false, 'the stack has direct login on (DIRECT_LOGIN=1)');

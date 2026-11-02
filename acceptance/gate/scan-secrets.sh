@@ -3,7 +3,7 @@
 # end of each run, before anything is uploaded, over everything the run wrote (the run directory,
 # the suites' reports and test-results, the container logs it saved).
 #
-#   kn/gate/scan-secrets.sh <directory or file>…
+#   acceptance/gate/scan-secrets.sh <directory or file>…
 #
 # The secrets are the fixtures file's passwords and tokens (KN_GATE_SECRETS, ./fixtures.sh) and
 # every access token ./env.sh minted for the run (KN_GATE_SECRETS.minted). Each is searched for as

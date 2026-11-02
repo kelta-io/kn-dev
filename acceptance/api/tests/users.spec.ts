@@ -3,7 +3,7 @@
  * kn-dev/specs/p1/06-tenants-users-me.md, R12–R18, R21, C12–C16, C19, C23; reviewed
  * 2026-11-01).
  *
- * Kelta Next suite; no case is `@contract` (spec §6). Status: not yet run; every case waits for
+ * Kelta Next suite. Status: not yet run; every case waits for
  * 06 / 08 / 09a / 10 (gateOnTenancySlices). Environment: see ../support/tenancy.ts.
  *
  * Every case makes its own users in tenant A with unique `example.com` emails and deactivates

@@ -2,7 +2,7 @@
  * P1.06 — caller identity through the edge (spec: kn-dev/specs/p1/06-tenants-users-me.md,
  * Caller identity contract, C22, internal API; review 2026-11-01, findings 2 and 13).
  *
- * Kelta Next suite; no case is `@contract`. It needs slice 10: the edge signs `Kn-Assertion` and
+ * Kelta Next suite. It needs slice 10: the edge signs `Kn-Assertion` and
  * strips client identity headers; core never reads them. The assertion's own checks (audience,
  * expiry, key rotation, tenant) are kn-sdk-rust and kn-core tests (spec §6, C22), since a
  * black-box client cannot sign one. Status: not yet run; every case waits for 06 / 08 / 09a / 10

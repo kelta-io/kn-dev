@@ -5,8 +5,9 @@
  * Kelta Next only. Checks the seeded profiles (`api`, `identity`); a stack with a changed
  * `edge.response-headers` value fails these cases on purpose. (review 2026-11-01, Q2 and finding
  * 22) Security headers are not external contract: the baseline case, drafted as
- * `api/security-headers.spec.ts` `@contract`, moved here untagged. Status: not yet run; every case
- * waits for 06 / 08 / 09a / 10 (gateOnEdgeSlices). Environment: see ../support/edge.ts.
+ * `api/security-headers.spec.ts` with the former `@contract` tag, moved here untagged. Status:
+ * not yet run; every case waits for 06 / 08 / 09a / 10 (gateOnEdgeSlices). Environment: see
+ * ../support/edge.ts.
  */
 import { test, expect } from '@playwright/test';
 import {

@@ -3,11 +3,11 @@ name: distribution
 # distribution.yaml, one releasable Kelta Next platform (spec p1/12): scripts/distribution.py's
 # tests and the gate runner's (scripts/gate_test.sh), then `distribution.py check` against the
 # repos, the registries and the stacks, on every change that can break the file: the file itself,
-# the kn build it pins (kn/Cargo.toml, kn/Cargo.lock), the compose files, the tools and the
-# schema.
+# the kn build it pins (kn/Cargo.toml, kn/Cargo.lock), the compose files, the acceptance/ suites'
+# manifests (their @playwright/test is gate.playwright's version), the tools and the schema.
 #
 # Secrets: KN_DEPLOY_KEYS (kn.yml's: kn-sdk-rust, kn-core, kn-identity, kn-edge) and
-# KN_GATE_DEPLOY_KEYS (kn-shell, kn-sdk-web, kn-acceptance), one read-only deploy key per private
+# KN_GATE_DEPLOY_KEYS (kn-shell, kn-sdk-web), one read-only deploy key per private
 # repo, in the same format. The job's own token reads the GHCR packages (packages: read).
 
 on:
@@ -19,6 +19,8 @@ on:
       - compose*.yaml
       - compose/**
       - schemas/distribution.schema.json
+      - acceptance/*/package.json
+      - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
       - scripts/requirements-distribution.txt
@@ -35,6 +37,8 @@ on:
       - compose*.yaml
       - compose/**
       - schemas/distribution.schema.json
+      - acceptance/*/package.json
+      - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
       - scripts/requirements-distribution.txt

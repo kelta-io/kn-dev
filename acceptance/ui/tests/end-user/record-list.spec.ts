@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/end-user/` (spec 11 R20). Ports gate cases 31–35 of
+ * Kelta Next suite for `acceptance/ui/end-user/` (spec 11 R20). Ports gate cases 31–35 of
  * kn-acceptance `ui/tests/end-user/record-list.spec.ts` with the same titles. The reference's
  * search, sort and pagination cases pass when the control is missing; here each control is
  * required and its effect checked (spec Record list).

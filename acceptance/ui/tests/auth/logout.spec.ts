@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R12, R15). Ports gate case 3 of
+ * Kelta Next suite for `acceptance/ui/auth/` (spec 11 R12, R15). Ports gate case 3 of
  * kn-acceptance `ui/tests/auth/logout.spec.ts` with the same title, plus (review 2026-11-01,
  * finding 6) what sign-out removes and what another tab of the workspace does.
  * Status: not yet run. Environment: see ../../support/ui.ts.

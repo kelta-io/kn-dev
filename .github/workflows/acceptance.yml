@@ -1,0 +1,74 @@
+name: acceptance
+
+# The acceptance suites (spec ops/acceptance-in-kn-dev): on every change under acceptance/, the
+# gate tooling's tests (`npm test`), `verdict.mjs validate` of the gate list, and `tsc --noEmit` in
+# every Playwright suite. Nothing here needs a stack or a browser: the gate runs the suites
+# (gate.yml). Not a required check (D10). Every job and step has a timeout.
+
+on:
+  pull_request:
+    paths:
+      - acceptance/**
+      - .github/workflows/acceptance.yml
+  push:
+    branches: [main]
+    paths:
+      - acceptance/**
+      - .github/workflows/acceptance.yml
+
+permissions:
+  contents: read
+
+env:
+  # npm installs @playwright/test without a browser; the gate's runner image brings Chromium.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  gate:
+    name: gate tooling
+    runs-on: kn-runner
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: acceptance/gate
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      - name: Install
+        timeout-minutes: 5
+        run: npm ci --no-audit --no-fund
+      - name: Tests
+        timeout-minutes: 5
+        run: npm test
+      - name: Validate the gate list
+        timeout-minutes: 2
+        run: node verdict.mjs validate
+
+  suites:
+    name: types (${{ matrix.suite }})
+    runs-on: kn-runner
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [api, authz, edge, identity, metadata-contract, platform, ui]
+    defaults:
+      run:
+        working-directory: acceptance/${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      - name: Install
+        timeout-minutes: 5
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        timeout-minutes: 5
+        run: npm run typecheck

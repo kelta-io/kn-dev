@@ -1,9 +1,11 @@
 // gate.json: the run verdicts of every topology merged (kn-dev spec p1/12, R6, R7, R20, D7).
 //
 // A job is one topology's runs in one workflow run attempt. It passes when its runs 1 and 2 both
-// passed on one distribution.yaml hash and one kn-acceptance commit (two consecutive clean runs;
-// a failed run ends the job, so a job with a failed run never passes). The gate passes when every
-// topology has a passing job on the same hash and kn-acceptance commit, and none of those runs'
+// passed on one distribution.yaml hash and one tests commit (two consecutive clean runs; a failed
+// run ends the job, so a job with a failed run never passes). The tests commit is the kn-dev commit
+// the gate ran from (its acceptance/ suites), or, in a run recorded before the suites moved to
+// kn-dev, its kn-acceptance commit. The gate passes when every topology has a passing job on the
+// same hash and tests commit, and none of those runs'
 // exclusions waits for approval. The jobs may come from different attempts: a split-only failure
 // reruns only split.
 import { InputError, schemaValidator } from "./list.mjs";
@@ -30,7 +32,7 @@ export function runsFrom(files) {
   return [...unique.values()].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
 }
 
-const pairKey = (run) => `${run.distribution.sha256}|${run.commits.knAcceptance}`;
+const pairKey = (run) => `${run.distribution.sha256}|${run.commits.knAcceptance ?? run.commits.knDev}`;
 const ref = (run) => ({ runId: run.workflow.runId, attempt: run.workflow.attempt, run: run.run, passed: run.passed });
 
 /** Each job's result: passed, or why not. */
@@ -49,7 +51,7 @@ function jobsOf(runs) {
     let reason = null;
     if (failed) reason = `run ${failed.run} of ${failed.workflow.runId}/${failed.workflow.attempt} failed`;
     else if (!first || !second) reason = `job ${job.runs[0].workflow.runId}/${job.runs[0].workflow.attempt} has no ${first ? "second" : "first"} run`;
-    else if (pairKey(first) !== pairKey(second)) reason = `runs 1 and 2 of ${first.workflow.runId}/${first.workflow.attempt} ran different distributions or kn-acceptance commits`;
+    else if (pairKey(first) !== pairKey(second)) reason = `runs 1 and 2 of ${first.workflow.runId}/${first.workflow.attempt} ran different distributions or tests commits`;
     return { ...job, passed: reason === null, reason, key: first ? pairKey(first) : null, finishedAt: job.runs.at(-1).finishedAt };
   });
 }
@@ -78,7 +80,7 @@ export function merge(runs, topologies, now = new Date()) {
     }
     const passedHere = key !== null;
     let reason = chosen.reason;
-    if (!passedHere && chosen.passed) reason = "passed, but not on a distribution and kn-acceptance commit every other topology passed on";
+    if (!passedHere && chosen.passed) reason = "passed, but not on a distribution and tests commit every other topology passed on";
     result[topology] = { passed: passedHere, runs: chosen.runs.map(ref), ...(reason && !passedHere ? { reason } : {}) };
     if (!passedHere) reasons.push(`${topology}: ${reason}`);
   }

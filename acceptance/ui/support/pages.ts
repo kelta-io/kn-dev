@@ -1,5 +1,5 @@
 /**
- * Page objects for the `kn/ui/` suite (spec 11 §Page components). Ports of kn-acceptance
+ * Page objects for the `acceptance/ui/` suite (spec 11 §Page components). Ports of kn-acceptance
  * `ui/pages/*` with the same test ids, except where README.md lists a difference. Not a test
  * file. Status: not yet run.
  */

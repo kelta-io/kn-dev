@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test stub of kn/platform/identity-token.sh (fixtures.test.mjs, env.test.mjs): an unsigned JWT
+# Test stub of acceptance/platform/identity-token.sh (fixtures.test.mjs, env.test.mjs): an unsigned JWT
 # whose payload names the account, its issuer and the client, with the client's lifetime
 # (60 s for kn-gate-expiring, else 7200 s). Refuses a password other than the one STUB_LOG
 # recorded for the account, when it recorded one.

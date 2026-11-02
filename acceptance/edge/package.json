@@ -1,7 +1,7 @@
 {
-  "name": "kn-acceptance-kn-edge",
+  "name": "kn-dev-acceptance-edge",
   "private": true,
-  "description": "The kn/edge/ suite: black-box specs for Kelta Next's edge: tenant resolution, access tokens, the route check, routing, edge errors, response headers, CORS and limits (slice p1/10). Kelta Next only.",
+  "description": "The acceptance/edge/ suite: black-box specs for Kelta Next's edge: tenant resolution, access tokens, the route check, routing, edge errors, response headers, CORS and limits (slice p1/10). Kelta Next only.",
   "type": "module",
   "scripts": {
     "test": "playwright test",

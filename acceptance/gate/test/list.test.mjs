@@ -1,5 +1,5 @@
 // The gate list's validator (schema/gate-list.schema.json plus listProblems): kn-dev spec p1/12
-// R1 (every exclusion names its reason), R8 (KN_SLICES never set), R9 (@contract only from
+// R1 (every exclusion names its reason), R8 (KN_SLICES never set), R9 (retired: @contract only from
 // CONTRACT_SUITES), and the plan gate.sh runs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -25,7 +25,7 @@ describe("the gate list", () => {
     const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
     assert.deepEqual(
       list.suites.map((s) => s.id),
-      ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "contract-api", "contract-identity", "contract-platform", "kn-platform", "kn-ui", "kn-probes", "settings-propagation", "edge-lifecycle"],
+      ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "kn-platform", "kn-ui", "kn-probes", "settings-propagation", "edge-lifecycle"],
     );
   });
 
@@ -53,13 +53,6 @@ describe("the gate list", () => {
     assert.match(problems((l) => delete l.suites[0].timeout), /\/suites\/0/);
   });
 
-  test("@contract cases come only from CONTRACT_SUITES (R9)", () => {
-    assert.match(
-      problems((l) => (l.suites[1].dir = "kn/demo")),
-      /suite contract: @contract cases come only from CONTRACT_SUITES \(ui api\), not kn\/demo/,
-    );
-  });
-
   test("a suite that skips a topology needs an exclusion that says why", () => {
     assert.match(
       problems((l) => l.exclude.splice(1, 1)),
@@ -79,9 +72,9 @@ describe("the gate list", () => {
 
 describe("exclusion patterns", () => {
   test("'*' matches any text, ' › ' included; the rest is literal", () => {
-    const pattern = patternOf("kn/ui/tests/shell/security.spec.ts › * › sign-in works (here)");
-    assert.equal(pattern.test("kn/ui/tests/shell/security.spec.ts › Shell › Headers › sign-in works (here)"), true);
-    assert.equal(pattern.test("kn/ui/tests/shell/security.spec.ts › Shell › sign-in works (here) too"), false);
+    const pattern = patternOf("acceptance/ui/tests/shell/security.spec.ts › * › sign-in works (here)");
+    assert.equal(pattern.test("acceptance/ui/tests/shell/security.spec.ts › Shell › Headers › sign-in works (here)"), true);
+    assert.equal(pattern.test("acceptance/ui/tests/shell/security.spec.ts › Shell › sign-in works (here) too"), false);
     assert.equal(patternOf("api/tests/edge/pat.spec.ts › *").test("api/tests/edge/pat.spec.ts › personal access tokens › a PAT"), true);
     assert.equal(patternOf("api/tests/edge/pat.spec.ts › *").test("api/tests/edge/jwt.spec.ts › x"), false);
   });

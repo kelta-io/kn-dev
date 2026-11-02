@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/kelta-io/kn-acceptance/kn/gate/schema/gate-list.schema.json",
+  "$id": "https://github.com/kelta-io/kn-dev/acceptance/gate/schema/gate-list.schema.json",
   "title": "Gate list",
-  "description": "The cases a phase gate runs (kn-dev spec p1/12, 'The gate list'). Written by hand in kn-acceptance next to the tests it names (kn/gate/p<phase>.yaml); read by kn-dev's scripts/gate.sh through `verdict.mjs plan` and by verdict.mjs. verdict.mjs validate checks this schema and the rules a schema cannot state.",
+  "description": "The cases a phase gate runs (kn-dev spec p1/12, 'The gate list'). Written by hand in kn-dev next to the tests it names (acceptance/gate/p<phase>.yaml); read by kn-dev's scripts/gate.sh through `verdict.mjs plan` and by verdict.mjs. verdict.mjs validate checks this schema and the rules a schema cannot state.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "phase", "topologies", "env", "suites", "exclude", "timeouts"],
@@ -59,7 +59,7 @@
     "seconds": { "type": "integer", "minimum": 1 },
     "suiteId": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "dir": {
-      "description": "The suite folder, relative to the kn-acceptance root.",
+      "description": "The suite folder, relative to the kn-dev root (acceptance/<suite>).",
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$"
     },
@@ -86,7 +86,7 @@
           "type": "string",
           "default": "tests"
         },
-        "grep": { "description": "Playwright's --grep (the @contract suites; a pass of its own).", "type": "string", "minLength": 1 },
+        "grep": { "description": "Playwright's --grep (a pass of its own).", "type": "string", "minLength": 1 },
         "grepInvert": { "description": "Playwright's --grep-invert: the cases another entry of the same folder runs in a pass of its own.", "type": "string", "minLength": 1 },
         "env": { "$ref": "#/$defs/env" },
         "topologies": { "$ref": "#/$defs/topologies" },

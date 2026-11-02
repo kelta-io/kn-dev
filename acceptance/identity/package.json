@@ -1,7 +1,7 @@
 {
-  "name": "kn-acceptance-kn-identity",
+  "name": "kn-dev-acceptance-identity",
   "private": true,
-  "description": "The kn/identity/ suite: black-box specs for Kelta Next's OIDC provider, sign-in form, direct login and claim links (slice p1/09a), and refresh, revocation, end-session and password change (slice p1/09b). Kelta Next only.",
+  "description": "The acceptance/identity/ suite: black-box specs for Kelta Next's OIDC provider, sign-in form, direct login and claim links (slice p1/09a), and refresh, revocation, end-session and password change (slice p1/09b). Kelta Next only.",
   "type": "module",
   "scripts": {
     "test": "playwright test",

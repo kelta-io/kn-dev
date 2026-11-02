@@ -365,7 +365,7 @@ export interface Form {
   /** Absolute action URL, on the issuer's origin. */
   readonly action: string;
   readonly method: string;
-  /** Every hidden input with its value: `_csrf` on today's Kelta, `auth_request` and `authorize_url` on Kelta Next. */
+  /** Every hidden input with its value: `auth_request` and `authorize_url` on Kelta Next. */
   readonly hidden: Record<string, string>;
   /** The name of every input. */
   readonly inputs: readonly string[];

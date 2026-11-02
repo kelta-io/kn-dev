@@ -3,7 +3,7 @@
 # kn-dev/specs/p1/09a-identity-core.md, "Bootstrap", "Passwords", "Claim links", "Clients",
 # R13, R23, C6, C16, C18, P3; reviewed 2026-11-01, findings 2, 6, 17 and 25).
 #
-# Kelta Next only; no case is `@contract` (spec §6). It needs slice 09a: until KN_SLICES lists
+# Kelta Next only (spec §6). It needs slice 09a: until KN_SLICES lists
 # 09a, every case prints SKIP "runs when 09a lands". See README.md in this folder for the last
 # run.
 #

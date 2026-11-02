@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/admin/` (spec 11 R19). Ports gate cases 23–25 of
+ * Kelta Next suite for `acceptance/ui/admin/` (spec 11 R19). Ports gate cases 23–25 of
  * kn-acceptance `ui/tests/admin/collections/collection-fields.spec.ts` with the same titles,
  * plus the field editor. Field names are read from cell 0 of each row (the reference reads
  * cell 1, after a drag handle).

@@ -1,4 +1,4 @@
-# Kelta Next split test stack: the split stack (compose.split.yaml) as kn-acceptance's suites need
+# Kelta Next split test stack: the split stack (compose.split.yaml) as the acceptance/ suites need
 # it, the split counterpart of compose.test.yaml (spec p1/12).
 #
 #   eval "$(python3 scripts/distribution.py env)"
@@ -11,8 +11,8 @@
 # p1/09a Q8; kn/tests/compose.rs): never use it outside a test stack.
 #
 # First access (spec p1/09b Q9, X10): `kn-bootstrap` writes the admin's claim link to
-# /tmp/kn-claim-link in its own container, never to its output; kn-acceptance's
-# kn/platform/identity-first-access.sh copies it out of the exited container and redeems it. An
+# /tmp/kn-claim-link in its own container, never to its output;
+# acceptance/platform/identity-first-access.sh copies it out of the exited container and redeems it. An
 # `up` before the link is redeemed finds the file and fails: `down`, then `up` again.
 
 services:

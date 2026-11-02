@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test stub of kn/platform/identity-first-access.sh (fixtures.test.mjs): no stack, the same
+# Test stub of acceptance/platform/identity-first-access.sh (fixtures.test.mjs): no stack, the same
 # output. Records the password it was given in STUB_LOG, as the claim would set it.
 set -euo pipefail
 [[ -n "${OIDC_PASSWORD:-}" ]] || { echo "stub: set OIDC_PASSWORD" >&2; exit 1; }

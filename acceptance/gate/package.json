@@ -1,5 +1,5 @@
 {
-  "name": "kn-acceptance-kn-gate",
+  "name": "kn-dev-acceptance-gate",
   "private": true,
   "description": "The Phase 1 gate's list, verdict and runner tooling (kn-dev spec p1/12). Node only: no browser, no stack.",
   "type": "module",

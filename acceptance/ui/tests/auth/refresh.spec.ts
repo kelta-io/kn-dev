@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R10, R11, C23). Runs when spec 09b
+ * Kelta Next suite for `acceptance/ui/auth/` (spec 11 R10, R11, C23). Runs when spec 09b
  * (refresh rotation, the refresh cookie) lands.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  *

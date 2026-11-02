@@ -1,6 +1,6 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 Accessibility, R32). Needs
- * `@axe-core/playwright` as a dev dependency of kn-acceptance.
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Accessibility, R32). Needs
+ * `@axe-core/playwright` as a dev dependency of this suite.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
 import AxeBuilder from '@axe-core/playwright';

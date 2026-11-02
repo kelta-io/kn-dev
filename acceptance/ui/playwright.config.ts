@@ -1,7 +1,6 @@
-// The kn/ui/ suite: the shell, its sign-in, boot and pages, and the catalog's blocks in a real
+// The acceptance/ui/ suite: the shell, its sign-in, boot and pages, and the catalog's blocks in a real
 // browser (slice p1/11, spec §6, Q17). Kelta Next only: UI routes, markup and test ids are not
-// external contract, so no case is `@contract` and nothing here runs on today's Kelta. See
-// README.md for the environment and how to run it.
+// external contract. See README.md for the environment and how to run it.
 //
 // - `kn-ui-setup` signs in through kn-identity's form once per run and saves the browser state
 //   (the admin, and the member user when set) under .auth/ (gitignored: it holds tokens and the

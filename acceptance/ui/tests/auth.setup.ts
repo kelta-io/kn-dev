@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/` (spec 11 §6, Q17): the setup project.
+ * Kelta Next suite for `acceptance/ui/` (spec 11 §6, Q17): the setup project.
  * Status: not yet run. Environment: see ../support/ui.ts.
  *
  * Signs in through kn-identity's form once per run, the way a person does, and saves the

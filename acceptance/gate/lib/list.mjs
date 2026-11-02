@@ -1,4 +1,4 @@
-// The gate list (kn/gate/p<phase>.yaml): loading, validation, the plan of one topology, the
+// The gate list (acceptance/gate/p<phase>.yaml): loading, validation, the plan of one topology, the
 // exclusion patterns (kn-dev spec p1/12, "The gate list", R1, R5, R8, R9), and the later-phase
 // rule: a case tagged for a later phase's slice is out of the gate without an exclusion (README →
 // Later-phase cases; Craig, 2026-11-02).
@@ -11,7 +11,7 @@ import YAML from "yaml";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const GATE_DIR = path.resolve(HERE, "..");
-/** The kn-acceptance root: kn/gate/lib/../../.. */
+/** The kn-dev root: acceptance/gate/lib/../../.. */
 export const REPO_ROOT = path.resolve(GATE_DIR, "../..");
 
 /** An error in an input (the list, a run directory file): verdict.mjs exits 2 on it. */
@@ -19,7 +19,7 @@ export class InputError extends Error {}
 
 const ajv = new Ajv2020({ allErrors: true, strict: true, validateFormats: false });
 
-/** A compiled validator of one of kn/gate/schema/*.json. */
+/** A compiled validator of one of acceptance/gate/schema/*.json. */
 export function schemaValidator(file, ref) {
   const schema = JSON.parse(readFileSync(path.join(GATE_DIR, "schema", file), "utf-8"));
   if (!ajv.getSchema(schema.$id)) ajv.addSchema(schema);
@@ -81,24 +81,14 @@ export function laterPhaseOf(tags, gatePhase) {
   return { later, malformed };
 }
 
-/** Reads `CONTRACT_SUITES ?= …` from the kn-acceptance Makefile (R9). */
-export function contractSuites(root = REPO_ROOT) {
-  const makefile = readFileSync(path.join(root, "Makefile"), "utf-8");
-  const match = makefile.match(/^CONTRACT_SUITES\s*\?=\s*(.+)$/m);
-  if (!match) throw new InputError("the Makefile has no CONTRACT_SUITES ?= line");
-  return match[1].trim().split(/\s+/);
-}
-
 /**
- * Checks what the schema cannot: unique suite ids, folders and scripts that exist, @contract
- * suites only from CONTRACT_SUITES, a reason for every topology a suite does not run on, and
- * exclusion topologies the list runs. Returns the problems; empty means valid.
+ * Checks what the schema cannot: unique suite ids, folders and scripts that exist, a reason for
+ * every topology a suite does not run on, and exclusion topologies the list runs. Returns the problems; empty means valid.
  */
 export function listProblems(list, root = REPO_ROOT) {
   const problems = validateListSchema(list);
   if (problems.length > 0) return problems;
   const seen = new Set();
-  let contract = null;
   for (const suite of list.suites) {
     const where = `suite ${suite.id}`;
     if (seen.has(suite.id)) problems.push(`${where}: the id is used twice`);
@@ -109,12 +99,6 @@ export function listProblems(list, root = REPO_ROOT) {
     }
     if (kindOf(suite) === "playwright") {
       if (!existsSync(path.join(root, suite.dir, "playwright.config.ts"))) problems.push(`${where}: no ${suite.dir}/playwright.config.ts`);
-      if (suite.grep !== undefined && /@contract/.test(suite.grep)) {
-        contract ??= contractSuites(root);
-        if (!contract.includes(suite.dir)) {
-          problems.push(`${where}: @contract cases come only from CONTRACT_SUITES (${contract.join(" ")}), not ${suite.dir} (spec R9)`);
-        }
-      }
     } else {
       for (const script of Object.keys(suite.probes)) {
         const file = path.join(root, suite.dir, script);

@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/admin/` (spec 11 R18, C9). Ports gate cases 17–22
+ * Kelta Next suite for `acceptance/ui/admin/` (spec 11 R18, C9). Ports gate cases 17–22
  * of kn-acceptance `ui/tests/admin/collections/collection-wizard.spec.ts` with the same titles.
  * Differences (spec C9): three steps (Basics, Fields, Review; no Authorization step until kn-dev
  * spec p2/04 adds it between Fields and Review, which `nextToReview` passes through), the

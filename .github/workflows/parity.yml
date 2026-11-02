@@ -3,7 +3,7 @@ name: parity
 # The parity report (spec p1/12 → Parity report v1, R25–R27): inventory/gen/parity.py's tests, then,
 # once reports/p1-gate.json is committed, `parity.py --check --exit`: reports/p1-parity.md must be
 # exactly what parity.py generates from the inventory, the gate result and the Phase 1 specs (no hand
-# edit), the gate must have passed on the row mapping's kn-acceptance commit, and no Phase 1 row may
+# edit), the gate must have passed on the frozen Phase 1 mapping's commit, and no Phase 1 row may
 # be red or untested. Without a gate result there must be no report.
 
 on:

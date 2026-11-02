@@ -9,7 +9,7 @@
  * ../support/sessions.ts.
  *
  * The forced-change case uses up its account: after it, FORCED_PASSWORD no longer signs in. Run
- * kn/platform/identity-sessions.sh with a new FORCED_PASSWORD before the next run. Its account is
+ * acceptance/platform/identity-sessions.sh with a new FORCED_PASSWORD before the next run. Its account is
  * a bootstrap admin, whose password 09a always flags. (review 2026-11-01, finding 9) The lockout
  * case locks a second such account (FORCED_LOCKOUT_*), made by the same script run.
  */
@@ -316,7 +316,7 @@ test.describe('forced change', () => {
       const cli: OidcClient = { clientId: env.clientId, redirectUri: callbackUri };
       expect(await signsIn(playwright, cli, { username: username as string, password: current }, forcedIssuer)).toBe(false);
       expect(await signsIn(playwright, cli, { username: username as string, password: next }, forcedIssuer)).toBe(true);
-      test.info().annotations.push({ type: 'forced-account', description: 'used up: rerun kn/platform/identity-sessions.sh' });
+      test.info().annotations.push({ type: 'forced-account', description: 'used up: rerun acceptance/platform/identity-sessions.sh' });
     } finally {
       await browser.dispose();
       await stranger.dispose();
@@ -366,7 +366,7 @@ test.describe('forced change', () => {
       } finally {
         await fresh.dispose();
       }
-      test.info().annotations.push({ type: 'forced-lockout-account', description: 'locked: rerun kn/platform/identity-sessions.sh' });
+      test.info().annotations.push({ type: 'forced-lockout-account', description: 'locked: rerun acceptance/platform/identity-sessions.sh' });
     } finally {
       await browser.dispose();
     }

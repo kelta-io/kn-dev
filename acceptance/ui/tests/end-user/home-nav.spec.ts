@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/end-user/` (spec 11 R28). Ports kn-acceptance
+ * Kelta Next suite for `acceptance/ui/end-user/` (spec 11 R28). Ports kn-acceptance
  * `ui/tests/end-user/home.spec.ts` and `navigation.spec.ts` (inventory row
  * `shell.end-user-shell`), without "shows favorites section" and the menu-group case (Phase 2,
  * spec §4). The reference's navigation case hardcodes a slug; this one uses the configured one.

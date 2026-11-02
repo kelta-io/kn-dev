@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 Users, C19; review 2026-11-01,
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Users, C19; review 2026-11-01,
  * finding 19; inventory row `core.identity-data.users`: "Users: list, create, edit,
  * deactivate"). An admin adds a user and gives them a way to sign in: a one-time sign-in link
  * minted by kn-identity (spec 09a Claim links).

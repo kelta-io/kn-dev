@@ -1,12 +1,13 @@
 # The Phase 1 gate's runner image (kn-dev spec p1/12, "The runner container"): every suite of the
-# gate list with its node_modules, the probes' tools, and the verdict. kn-dev's gate job builds it
-# at the pinned kn-acceptance commit from the repository root and never pushes it:
+# gate list with its node_modules, the probes' tools, and the verdict. kn-dev's scripts/gate.sh
+# builds it from the kn-dev root (the context is only acceptance/: Dockerfile.dockerignore) and
+# never pushes it:
 #
-#   docker build -f kn/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<distribution.yaml gate.playwright> .
+#   docker build -f acceptance/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<distribution.yaml gate.playwright> .
 #
 # Chromium comes only from the Playwright image, pinned by digest (R22): nothing here downloads a
 # browser, and `playwright install` is never run. Its version must match @playwright/test in every
-# suite's package.json (kn/gate/test/dockerfile.test.mjs checks the default below).
+# suite's package.json (acceptance/gate/test/dockerfile.test.mjs checks the default below).
 ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
 # The probes stop and start services and copy the claim link out of a container: the Docker CLI
 # and its Compose plugin, from their official images by digest.
@@ -25,16 +26,15 @@ COPY --from=compose /docker-compose /usr/local/lib/docker/cli-plugins/docker-com
 
 WORKDIR /work
 # Every suite's dependencies first, so a test change does not reinstall them.
-COPY api/package.json api/package-lock.json api/
-COPY identity/package.json identity/package-lock.json identity/
-COPY platform/package.json platform/package-lock.json platform/
-COPY kn/api/package.json kn/api/package-lock.json kn/api/
-COPY kn/edge/package.json kn/edge/package-lock.json kn/edge/
-COPY kn/identity/package.json kn/identity/package-lock.json kn/identity/
-COPY kn/platform/package.json kn/platform/package-lock.json kn/platform/
-COPY kn/ui/package.json kn/ui/package-lock.json kn/ui/
-COPY kn/gate/package.json kn/gate/package-lock.json kn/gate/
-RUN for suite in api identity platform kn/api kn/edge kn/identity kn/platform kn/ui kn/gate; do \
+COPY acceptance/api/package.json acceptance/api/package-lock.json acceptance/api/
+COPY acceptance/authz/package.json acceptance/authz/package-lock.json acceptance/authz/
+COPY acceptance/edge/package.json acceptance/edge/package-lock.json acceptance/edge/
+COPY acceptance/identity/package.json acceptance/identity/package-lock.json acceptance/identity/
+COPY acceptance/metadata-contract/package.json acceptance/metadata-contract/package-lock.json acceptance/metadata-contract/
+COPY acceptance/platform/package.json acceptance/platform/package-lock.json acceptance/platform/
+COPY acceptance/ui/package.json acceptance/ui/package-lock.json acceptance/ui/
+COPY acceptance/gate/package.json acceptance/gate/package-lock.json acceptance/gate/
+RUN for suite in acceptance/api acceptance/authz acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/platform acceptance/ui acceptance/gate; do \
       (cd "$suite" && npm ci --no-audit --no-fund) || exit 1; \
     done
-COPY . .
+COPY acceptance acceptance

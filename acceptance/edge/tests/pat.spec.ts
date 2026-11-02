@@ -2,8 +2,7 @@
  * P2.01 — personal access tokens at the edge (spec: kn-dev/specs/p2/01-pats.md, Edge, Route
  * policy, R1, R9, R13–R15, C2, C5, C11, C13). Amends spec p1/10 → Credentials → PATs.
  *
- * Kelta Next only. PAT auth's contract cases are ../../../api/tests/edge/pat.spec.ts (`@contract`,
- * which run on today's Kelta first); these pin Kelta Next's details: the refusal per check, the
+ * Kelta Next only. These pin Kelta Next's details: the refusal per check, the
  * per-tenant lookup (C5: another tenant's token is "Invalid or expired token"), the
  * credential-issuance policy (C2), batched last-used stamps (C11) and the retired validate route
  * (C13). Every refusal is `401` `UNAUTHORIZED` with `WWW-Authenticate: Bearer

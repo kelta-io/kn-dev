@@ -1,8 +1,8 @@
-.git
-.state
+# The runner image's context is the kn-dev root; only acceptance/ goes in.
+*
+!acceptance
 **/node_modules
 **/.out
 **/test-results
 **/playwright-report
 **/.auth
-stack/kelta-ref/.env

@@ -1,6 +1,6 @@
 name: gate
 
-# The Phase 1 gate (spec p1/12): kn-acceptance's gate list (kn/gate/p1.yaml) against
+# The Phase 1 gate (spec p1/12): the gate list acceptance/gate/p1.yaml against
 # distribution.yaml's platform, on both topologies, twice in a row each, by scripts/gate.sh.
 #
 #   topology (all-in-one, split, in parallel): preflight, prepare, run 1, run 2; a failed run
@@ -8,7 +8,7 @@ name: gate
 #   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
 #            gate.json and uploads p1-gate-<run id>-<attempt> (90 days). It fails unless the gate
 #            passed: both topologies, two runs each, on one distribution.yaml and one
-#            kn-acceptance commit (R7). A rerun of one topology ("Re-run failed jobs") keeps the
+#            kn-dev commit, whose acceptance/ holds the suites (R7). A rerun of one topology ("Re-run failed jobs") keeps the
 #            other's runs from the earlier attempt: report lists the artifacts through the REST API
 #            (run-id and the job token, actions: read), which names every attempt's; without a
 #            token download-artifact lists only the current attempt's (actions/upload-artifact#526).
@@ -17,10 +17,9 @@ name: gate
 # gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
 #
 # Secrets: KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS (read-only deploy keys: the private repos that
-# `distribution.py check` and the kn-acceptance checkout read), KN_GATE_GH_TOKEN (a fine-grained
-# token with Actions: read on kelta-io/kn-acceptance: the preflight reads the pinned commit's
-# contract.yml runs and their `contract` job, R9; the job's own token cannot read another
-# repository). The job's token pulls the GHCR images (packages: read) and, in report, lists this
+# `distribution.py check` reads). The suites and the runner image come from this checkout's
+# acceptance/ (spec ops/acceptance-in-kn-dev), so no other repository is checked out. The job's
+# token pulls the GHCR images (packages: read) and, in report, lists this
 # workflow run's artifacts (actions: read).
 
 on:
@@ -105,7 +104,6 @@ jobs:
         timeout-minutes: 5
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN }}
         run: scripts/gate.sh preflight
       - name: Pull the images and build the runner image
         timeout-minutes: 40
@@ -146,27 +144,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
-      - name: Private repo access
-        timeout-minutes: 2
-        env:
-          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf '%s\n' "${KN_GATE_DEPLOY_KEYS:-}" | awk -v dir="$HOME/.ssh" '
-            /^-----BEGIN / { in_key = 1 }
-            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
-            in_key         { print >> file }
-            /^-----END /   { in_key = 0; close(file) }'
-          for key in ~/.ssh/deploy-*; do
-            [ -e "$key" ] || continue
-            repo=${key##*/deploy-}
-            chmod 600 "$key"
-            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
-              "$repo" "$key" >> ~/.ssh/config
-            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
-          done
       - name: Python 3.12 and the requirements
         timeout-minutes: 5
         run: |

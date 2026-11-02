@@ -3,8 +3,8 @@
  * (spec: kn-dev/specs/p1/05-outbox-events.md, C16, with C2 and C9 for config events; spec 03
  * `ConfigChanged` contract).
  *
- * Status: not yet run (runs when 03 and 07 land). Kelta Next only; no case is `@contract`
- * (spec Q32).
+ * Status: not yet run (runs when 03 and 07 land). Kelta Next only (spec
+ * Q32).
  *
  * Slice 05 transports `ConfigChanged`; slice 03 emits it and slice 07 serves the collection and
  * field writes these cases make, so the file runs when 03 and 07 land. Every write here is a

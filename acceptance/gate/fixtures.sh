@@ -44,11 +44,11 @@
 #                          topology, spec R14: http://localhost:8080 and
 #                          http://localhost:8080/auth all-in-one; http://app.localhost:8080 and
 #                          http://auth.app.localhost:8080 split).
-#   KN_GATE_PLATFORM_DIR   the kn/platform scripts (default ../platform next to this file).
+#   KN_GATE_PLATFORM_DIR   the acceptance/platform scripts (default ../platform next to this file).
 #   KN_GATE_SETTLE_SECONDS how long a settings write may take to reach kn-identity (default 30).
 #   HTTP_TIMEOUT           seconds per request (default 30).
 #
-# Needs bash 4.4+, curl, jq, GNU coreutils; the kn/platform scripts it runs need openssl, docker
+# Needs bash 4.4+, curl, jq, GNU coreutils; the acceptance/platform scripts it runs need openssl, docker
 # compose v2 and psql as well (the runner image has them).
 set -euo pipefail
 shopt -s inherit_errexit
@@ -293,16 +293,13 @@ wait_authorizes "$A_ISSUER" "$EXPIRING_CLIENT" "$A_REDIRECT_URI"
 
 # --- 5. expired tokens -------------------------------------------------------------------------
 
-step "expired tokens: the platform admin and tenant $TENANT_A's admin (${EXPIRING_CLIENT})"
-token expired-platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD "$EXPIRING_CLIENT"
+step "expired token: tenant $TENANT_A's admin (${EXPIRING_CLIENT})"
 token expired-a "$A_ISSUER" "$A_USERNAME" A_PASSWORD "$EXPIRING_CLIENT"
-EXPIRED_PLATFORM_TOKEN="$(access_token expired-platform)"
 EXPIRED_A_TOKEN="$(access_token expired-a)"
-exp_platform="$(exp_of "$EXPIRED_PLATFORM_TOKEN")"
 exp_a="$(exp_of "$EXPIRED_A_TOKEN")"
-[[ "$exp_platform" =~ ^[0-9]+$ && "$exp_a" =~ ^[0-9]+$ ]] || die "an expiring access token has no exp claim"
+[[ "$exp_a" =~ ^[0-9]+$ ]] || die "the expiring access token has no exp claim"
 # The suites want a token that expired more than two minutes ago; 5 s more for clock skew.
-EXPIRED_USABLE_AT=$(((exp_platform > exp_a ? exp_platform : exp_a) + 125))
+EXPIRED_USABLE_AT=$((exp_a + 125))
 
 # --- 6. the body-refresh client ----------------------------------------------------------------
 
@@ -348,7 +345,7 @@ FORCED_LOCKOUT_REDIRECT_URI="$(forced FORCED_LOCKOUT_REDIRECT_URI)"
 
 step "writing $KN_GATE_SECRETS"
 {
-  echo "# kn/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
+  echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \
     PG_HOST PG_PORT PG_DATABASE PG_USER PG_PASSWORD \
     TOKEN_CLIENT CONFIDENTIAL_CLIENT REFRESH_CLIENT REFRESH_REDIRECT_URI \
@@ -358,7 +355,7 @@ step "writing $KN_GATE_SECRETS"
     MEMBER_USERNAME MEMBER_PASSWORD MINIMUM_USERNAME MINIMUM_PASSWORD SECOND_USERNAME SECOND_PASSWORD \
     FORCED_PASSWORD FORCED_ISSUER FORCED_USERNAME FORCED_REDIRECT_URI \
     FORCED_LOCKOUT_ISSUER FORCED_LOCKOUT_USERNAME FORCED_LOCKOUT_REDIRECT_URI \
-    EXPIRED_PLATFORM_TOKEN EXPIRED_A_TOKEN EXPIRED_USABLE_AT; do
+    EXPIRED_A_TOKEN EXPIRED_USABLE_AT; do
     case "$name" in
       TOPOLOGY) value="$KN_GATE_TOPOLOGY" ;;
       COMPOSE) value="$KN_GATE_COMPOSE" ;;

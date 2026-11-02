@@ -1,7 +1,7 @@
 /**
  * P2.02 — Realtime: kn-core's part of the socket (spec: kn-dev/specs/p2/02-realtime.md §6).
  *
- * Kelta Next only. The record-change cases ported from kn-acceptance's `@contract` cases of
+ * Kelta Next only. The record-change cases ported from kn-acceptance's former `@contract` cases of
  * `platform/tests/presence.spec.ts` (kn-dev spec ops/acceptance-in-kn-dev §4) are here too:
  * subscribed collections only, unsubscribe, and tenant isolation. The edge's part of the
  * handshake is `../../edge/tests/realtime.spec.ts`.

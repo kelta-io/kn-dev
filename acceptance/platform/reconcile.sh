@@ -2,10 +2,10 @@
 # P1.07 — the `reconcile-collection-tables` migrate step (spec: kn-dev/specs/p1/07-collections-fields.md,
 # Reconcile contract; R24, R25, C21).
 #
-# Kelta Next only; no case is `@contract` (spec §6). It defines its collection through the wizard
+# Kelta Next only (spec §6). It defines its collection through the wizard
 # API with a tenant admin's token through the edge, so it needs slices 06, 07, 08, 09a and 10:
 # with KN_SLICES set and without one of them, every case prints SKIP "runs when 06 / 07 / 08 / 09a
-# / 10 land". The Phase 1 gate (kn/gate/p1.yaml, kn-dev spec p1/12) runs it on both topologies;
+# / 10 land". The Phase 1 gate (acceptance/gate/p1.yaml, kn-dev spec p1/12) runs it on both topologies;
 # README.md in this folder has its status. kn-core's reconcile tests check the same
 # rules in-process.
 #

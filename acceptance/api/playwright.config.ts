@@ -1,8 +1,7 @@
-// The kn/api/ suite: black-box specs for Kelta Next's tenants, users and /api/me (slice p1/06), and
-// collections and fields (slice p1/07). Kelta Next only: no case is `@contract`, so nothing here
-// runs on today's Kelta (the contract cases of `/api/me` and of user-collection records are in
-// ../../api/). HTTP only (API_BASE_URL); see README.md. One worker: the specs share tenant A, and
-// two cases need the stack's platform-admin grants to stay as they found them.
+// The acceptance/api/ suite: black-box specs for Kelta Next's tenants, users and /api/me (slice p1/06), and
+// collections and fields (slice p1/07). Kelta Next only. HTTP only (API_BASE_URL); see README.md.
+// One worker: the specs share tenant A, and two cases need the stack's platform-admin grants to
+// stay as they found them.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({

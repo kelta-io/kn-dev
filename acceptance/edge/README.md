@@ -1,13 +1,12 @@
-# kn/edge/ — Kelta Next's edge, black-box
+# acceptance/edge/ — Kelta Next's edge, black-box
 
 Playwright specs for slice p1/10 (kn-edge): tenant resolution, access tokens, the route check,
 routing, the edge's own errors, response headers, CORS, limits and what core sees of the caller.
 Spec: [`kn-dev/specs/p1/10-edge.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/10-edge.md)
-(reviewed 2026-11-01). Kelta Next only: no case is `@contract`, so nothing here runs on today's
-Kelta. The edge's `@contract` cases (tenant resolution by slug, R1, R2, R19; access tokens,
-R3–R5; PATs, R2, R6) are [`../../api/tests/edge/`](../../api/README.md#the-contract-tests) and run
-on both stacks. Readiness and the PROXY listener, which need a stack to stop and start, are
-[`../platform/edge-lifecycle.sh`](../platform/README.md#edge-slice-p110).
+(reviewed 2026-11-01). Kelta Next only. The edge's former `@contract` cases (tenant resolution by
+slug, R1, R2, R19; access tokens, R3–R5; PATs, R2, R6) were kn-acceptance's reference suite
+`api/tests/edge/`, retired with Java compatibility. Readiness and the PROXY listener, which need a
+stack to stop and start, are [`../platform/edge-lifecycle.sh`](../platform/README.md#edge-slice-p110).
 
 **Phase 1 gate (2026-11-02): passed.** Every gate case of this folder passed twice in a row on
 both topologies (kn-dev `gate.yml` run 41391314036, kn-acceptance `80171bb`);
@@ -69,10 +68,9 @@ drain on SIGTERM spec 01's `shutdown-drain.sh`, each run against the edge.
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
-on main. Test paths are relative to `kn/edge/`; kn-dev's `extract_acceptance.py` reads this table
-as `kn-acc:kn/edge/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
-to the rows of its file, or of its file and title. Slice p1/10's specs, by spec 10 §6. The
-`@contract` halves of `edge.tenant-resolution` and `edge.jwt-auth` are `../../api/tests/edge/`.
+on main. Test paths are relative to `acceptance/edge/`; kn-dev's `extract_acceptance.py` reads this table
+as `kn-dev:acceptance/edge/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
+to the rows of its file, or of its file and title. Slice p1/10's specs, by spec 10 §6.
 
 | Test | Inventory rows |
 |---|---|
@@ -212,7 +210,7 @@ The full list, with defaults, is the header of `support/edge.ts`.
 
 ## Running
 
-From this folder (`kn/edge/`), from the host against the stack's published ports, or in a
+From this folder (`acceptance/edge/`), from the host against the stack's published ports, or in a
 container on its network. Run once per topology: split and all-in-one (`kn`).
 
 ```bash
@@ -268,6 +266,6 @@ npm run typecheck
 - `cors.spec.ts` expects no `Access-Control-Allow-Credentials` (spec C14, finding 16). A browser
   client that calls with `credentials: 'include'` fails CORS on purpose.
 - `headers.spec.ts › API responses carry the baseline security headers` was drafted as
-  `api/security-headers.spec.ts` `@contract` and moved here untagged (spec Q2, finding 22): it
-  checks a proxied `200` from core. `› identity routes keep their own CSP and Referrer-Policy`
+  `api/security-headers.spec.ts` with the former `@contract` tag and moved here untagged (spec
+  Q2, finding 22): it checks a proxied `200` from core. `› identity routes keep their own CSP and Referrer-Policy`
   expects kn-identity's discovery `Cache-Control: public, max-age=300` (spec 09a).

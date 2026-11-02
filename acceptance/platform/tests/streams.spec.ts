@@ -2,8 +2,8 @@
  * P1.05 — the JetStream streams `kn-core migrate` provisions
  * (spec: kn-dev/specs/p1/05-outbox-events.md, R13, R14, C15, C21).
  *
- * Status: passes on Kelta Next from slice 05 (first run 2026-11-01). Kelta Next only; no case
- * is `@contract` (spec Q32).
+ * Status: passes on Kelta Next from slice 05 (first run 2026-11-01). Kelta Next only (spec
+ * Q32).
  *
  * Read-only: the cases read stream configuration and need only NATS_URL (no HTTP), so they run
  * as soon as `kn-core migrate` has run its `provision-streams` step. The expected max age and

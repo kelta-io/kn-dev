@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 Boot, R4, R8, R13, R29, C4, C5,
+ * Kelta Next suite for `acceptance/ui/auth/` (spec 11 Boot, R4, R8, R13, R29, C4, C5,
  * C17, C21). The agent guide's pitfall "an authenticated API call during UI bootstrap → a 401
  * there loops login on every tenant", tested from the outside.
  * Status: not yet run. Environment: see ../../support/ui.ts.

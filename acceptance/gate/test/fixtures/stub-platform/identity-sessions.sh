@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test stub of kn/platform/identity-sessions.sh (fixtures.test.mjs): the probe line and, with
+# Test stub of acceptance/platform/identity-sessions.sh (fixtures.test.mjs): the probe line and, with
 # FORCED_PASSWORD, the forced-change accounts.
 set -euo pipefail
 [[ -n "${ISSUER_BASE:-}" && -n "${PGHOST:-}" && -n "${ADMIN_PASSWORD:-}" && -n "${COMPOSE:-}" ]] \

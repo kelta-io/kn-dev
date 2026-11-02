@@ -2,8 +2,8 @@
  * P2.08 — environment and HTTP helpers of the metadata-contract suite (kn-dev spec
  * specs/p2/08-config-schemas-graph.md → The metadata-contract suite). Not a test file.
  *
- * Kelta Next only: no case is `@contract` (the config read API and the reference guards are
- * outside the external contract). Every case iterates the config types the stack serves
+ * Kelta Next only (the config read API and the reference guards are outside the external
+ * contract). Every case iterates the config types the stack serves
  * (`GET /api/admin/config/types`); only the Phase 1 floor and the builders name a type.
  *
  * Environment:

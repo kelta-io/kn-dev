@@ -3,20 +3,20 @@
 # (./fixtures.sh's KN_GATE_SECRETS file) to the variables the suite's README names, signs the
 # suite's accounts in for fresh access tokens, and runs the command with them.
 #
-#   kn/gate/env.sh <suite id> [<probe script>] -- <command> [<argument>…]
-#   kn/gate/env.sh --known <suite id> [<probe script>]
+#   acceptance/gate/env.sh <suite id> [<probe script>] -- <command> [<argument>…]
+#   acceptance/gate/env.sh --known <suite id> [<probe script>]
 #
 # <suite id> is an id of the gate list (p1.yaml); a `probes` suite also takes the script, since
 # each script reads its own variables. gate.sh runs every step of the suite through it, the
 # `--list` step included, so the list sees what the run sees. The list's own `env` (KN_PHASE,
-# E2E_STACK, CASES) is gate.sh's to export; this script sets only fixture values, and unsets
+# CASES) is gate.sh's to export; this script sets only fixture values, and unsets
 # KN_SLICES (spec R8). `--known` exits 0 when the suite (and script) has a mapping, 2 when not,
 # and reads no file.
 #
 # Tokens: every access token is minted when the suite starts, with the runner's token client
 # (2 h access tokens, ./fixtures.sh step 4), so none expires during the suite; each one is also
 # appended to KN_GATE_SECRETS.minted (0600) for ./scan-secrets.sh. A suite that reads
-# an expired token (kn-edge, contract-api) first waits until that token is two minutes past its
+# an expired token (kn-edge) first waits until that token is two minutes past its
 # expiry. Nothing is printed on stdout; a wait prints one line on stderr.
 #
 # Direct login: the gate stacks have it on. The `kn-identity-direct-login-off` pass turns the
@@ -25,7 +25,7 @@
 #
 # Environment:
 #   KN_GATE_SECRETS        required. The fixtures file: mode 0600, owned by this user.
-#   KN_GATE_PLATFORM_DIR   the kn/platform scripts (default ../platform next to this file).
+#   KN_GATE_PLATFORM_DIR   the acceptance/platform scripts (default ../platform next to this file).
 #   KN_GATE_POLL_SECONDS   the pause between direct-login probes (0.5).
 #
 # Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
@@ -64,7 +64,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | contract-api | contract-identity | contract-platform | kn-platform | kn-ui)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui)
     [[ -z "$script" ]] || usage ;;
   kn-probes)
     case "$script" in
@@ -171,16 +171,7 @@ first_container() {
   printf '%s' "$name"
 }
 
-# The suite admin of the @contract suites: the platform admin on its own tenant (their READMEs).
-contract_admin() {
-  export E2E_API_BASE_URL="$ORIGIN" E2E_AUTH_BASE_URL="$GATE_ISSUER_BASE" E2E_UI_BASE_URL="$ORIGIN"
-  export E2E_TENANT_SLUG="$GATE_PLATFORM_SLUG" E2E_TEST_USERNAME="$GATE_PLATFORM_USERNAME"
-  export E2E_TEST_PASSWORD="$GATE_PLATFORM_PASSWORD"
-}
-# The body-refresh client's callback for any tenant ("{slug}", as the contract suites read it).
-refresh_redirect_template() { printf '%s' "${GATE_REFRESH_REDIRECT_URI%"/$GATE_TENANT_A/auth/callback"}/{slug}/auth/callback"; }
-
-# The database and compose values of the kn/platform scripts (lib.sh).
+# The database and compose values of the acceptance/platform scripts (lib.sh).
 probe_common() {
   export PGHOST="$GATE_PG_HOST" PGPORT="$GATE_PG_PORT" PGDATABASE="$GATE_PG_DATABASE"
   export ADMIN_USER="$GATE_PG_USER" ADMIN_PASSWORD="$GATE_PG_PASSWORD"
@@ -219,20 +210,6 @@ case "$suite" in
     admin_a; platform
     # The direct-login-off pass: the stack has direct login off while it runs (below).
     [[ "$suite" == kn-identity ]] || export DIRECT_LOGIN=0 ;;
-  contract-api)
-    wait_expired
-    contract_admin
-    export EXPIRED_TOKEN="$GATE_EXPIRED_PLATFORM_TOKEN" E2E_NATS_URL="$GATE_NATS_URL"
-    export OIDC_ISSUER="$GATE_ISSUER_BASE/{slug}" OIDC_CLIENT_ID=kelta-cli
-    OIDC_REFRESH_REDIRECT_URI="$(refresh_redirect_template)"
-    export OIDC_REFRESH_CLIENT_ID="$GATE_REFRESH_CLIENT" OIDC_REFRESH_REDIRECT_URI ;;
-  contract-identity)
-    contract_admin
-    export E2E_ISSUER_URL="$GATE_ISSUER_BASE"
-    E2E_SIGN_IN_REDIRECT_URI="$(refresh_redirect_template)"
-    export E2E_SIGN_IN_CLIENT_ID="$GATE_REFRESH_CLIENT" E2E_SIGN_IN_REDIRECT_URI ;;
-  contract-platform)
-    contract_admin ;;
   kn-platform)
     export NATS_URL="$GATE_NATS_URL" API_BASE_URL="$A_BASE" LARGE_EVENT=1 ALLOW_MUTATION=1
     admin_a; export ADMIN_TOKEN="$API_TOKEN"

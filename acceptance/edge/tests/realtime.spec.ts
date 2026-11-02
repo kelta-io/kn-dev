@@ -2,9 +2,9 @@
  * P2.02 — Realtime: the edge's part of the socket (spec: kn-dev/specs/p2/02-realtime.md §6): the
  * first `ws` route, its handshake, and where its credential comes from.
  *
- * Kelta Next only: none of these is `@contract` (today's gateway accepts the upgrade first and
- * closes with 1008; Kelta Next refuses the handshake with 401, spec C4). kn-core's part is in
- * kn/platform/tests/realtime.spec.ts.
+ * Kelta Next only (today's gateway accepts the upgrade first and closes with 1008; Kelta Next
+ * refuses the handshake with 401, spec C4). kn-core's part is in
+ * acceptance/platform/tests/realtime.spec.ts.
  *
  * Status (2026-11-02): written with the spec; not yet run. Every case skips until slice p2/02
  * is built (`forSlice('p2/02')`, support/slices.ts, which also tags it `@p2-02`). Environment:

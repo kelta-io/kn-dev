@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 Router, R1–R3, C1, C19): the
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Router, R1–R3, C1, C19): the
  * routes come from the tenant's `ui-routes` rows, and every seeded row renders.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */

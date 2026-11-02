@@ -4,8 +4,8 @@
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands. The platform SPA is a client with
  * `refreshTokenCookie`: its refresh token lives in an `HttpOnly` cookie on the tenant issuer's
- * `/oauth2/` path, never in a token answer's body. Today's Kelta has no such client, so none of
- * this is `@contract`.  *
+ * `/oauth2/` path, never in a token answer's body. Today's Kelta has no such client.
+ *
  * These cases drive the token, revocation and end-session endpoints from P1.09a's `Browser` (a
  * request context with its own cookie jar) and send `Origin` themselves, as a browser's `fetch`
  * does. The jar ignores `SameSite`; what keeps a cross-site page from the cookie in a browser is

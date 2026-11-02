@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/end-user/` (spec 11 R21–R24, C10). Ports gate cases
+ * Kelta Next suite for `acceptance/ui/end-user/` (spec 11 R21–R24, C10). Ports gate cases
  * 26–30 of kn-acceptance `ui/tests/end-user/record-crud.spec.ts` with the same titles, plus the
  * conflict prompt. Inline edit needs no page layout here (spec C10): the reference seeds one.
  * Status: not yet run. Environment: see ../../support/ui.ts.

@@ -3,9 +3,9 @@
 # (spec: kn-dev/specs/p1/10-edge.md, "Startup, readiness and shutdown", "Listeners and trust";
 # R18, R20, C19, C20; reviewed 2026-11-01).
 #
-# Kelta Next only; no case is `@contract` (spec §6). It needs slice 10: with KN_SLICES set and
+# Kelta Next only (spec §6). It needs slice 10: with KN_SLICES set and
 # without 10, every case prints SKIP "runs when 10 lands". Its first run is the Phase 1 gate
-# (kn/gate/p1.yaml, kn-dev spec p1/12): the lifecycle group on the split stack, last, since it
+# (acceptance/gate/p1.yaml, kn-dev spec p1/12): the lifecycle group on the split stack, last, since it
 # stops services; the PROXY group is not a gate case. README.md in this folder has its status.
 # Two groups:
 #

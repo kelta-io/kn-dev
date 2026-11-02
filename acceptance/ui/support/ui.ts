@@ -5,7 +5,7 @@
  * Status (2026-11-01): not yet run. The stack has no kn-shell image yet (README.md).
  *
  * Every spec here is a Kelta Next suite (spec §6, Q5). UI routes, markup and test ids are not
- * external contract, so no case is `@contract`; the 35 gate cases are ports of kn-acceptance
+ * external contract. The 35 gate cases are ports of kn-acceptance's retired reference suite
  * `ui/` with the same titles and flows (README.md lists every difference).
  *
  * Nothing install-specific is written in a test: the origin, the slug and the accounts come
@@ -27,7 +27,7 @@
  *                       localhost: full Chromium treats it as a secure context (PKCE needs
  *                       crypto.subtle, spec Boot step 2).
  *   KN_PHASE, KN_SLICES, SETTLE_MS
- *                       as in the other kn/ suites (../../api/support/tenancy.ts).
+ *                       as in the other suites (../../api/support/tenancy.ts).
  */
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -81,7 +81,7 @@ export const STORAGE = {
 export const SIGNED_OUT = { cookies: [], origins: [] };
 
 // ---------------------------------------------------------------------------------------------
-// What the stack has built (same rules as the other kn/ suites)
+// What the stack has built (same rules as the other suites)
 // ---------------------------------------------------------------------------------------------
 
 function sliceId(value: string): string {

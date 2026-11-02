@@ -1,4 +1,4 @@
-# kn/authz/ — Kelta Next's authorization, black-box
+# acceptance/authz/ — Kelta Next's authorization, black-box
 
 Playwright `request` specs for Kelta Next's authorization. Slice p2/04 founds the suite with
 profiles, the `permissions` catalog, the three grant collections and what `/api/me/permissions`
@@ -6,14 +6,14 @@ reports. Spec: [`kn-dev/specs/p2/04-profiles-permissions.md`](https://github.com
 Slices p2/14 (Cedar record authorization), p2/24 (field-level security) and p2/25 (owner scope)
 add their cases here (spec p2 → The gate).
 
-Kelta Next only: no case is `@contract`, so nothing here runs on today's Kelta. The one
-`@contract` case of this slice, what a member's object and field grants put in `/api/me`, is
-[`../../api/tests/endpoints/apps-me.spec.ts`](../../api/README.md#the-contract-tests) `› /api/me
-grants`, and runs on both stacks. Today's Kelta's decisions under real generated policies are the
-reference suite [`../../authz/`](../../authz/README.md).
+Kelta Next only. What a member's object and field grants put in `/api/me` is
+[`tests/me-permissions.spec.ts`](tests/me-permissions.spec.ts). kn-acceptance's former `@contract`
+case of it (`api/tests/endpoints/apps-me.spec.ts › /api/me grants`) and its reference suite
+`authz/` (today's Kelta's decisions under real generated policies) were retired with Java
+compatibility.
 
 **Status (2026-11-02):** written with the spec; not yet run. Every case is tagged `@p2-04` and
-skips until slice p2/04 is built (`forSlice('p2/04')`, `support/slices.ts`, the kn/ suites' one
+skips until slice p2/04 is built (`forSlice('p2/04')`, `support/slices.ts`, every suite's one
 file; `../gate/README.md` → Later-phase cases): `KN_PHASE` 3 or later, or `KN_PHASE` 2 with
 `KN_SLICES` unset (the Phase 2 gate run) or naming `p2/04`. The suite is not in the Phase 1 gate
 list.

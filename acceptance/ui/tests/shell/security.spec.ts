@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 Serving, Runtime config, Security
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Serving, Runtime config, Security
  * headers and CSP; C2, C3, C16, C25). From slice p2/09a (spec p2/09a C4) `index.html` holds one
  * inline script, the import map, and `script-src` adds its hash: the two cases that check the
  * inline scripts expect that once p2/09a is built (`setupMfeBuilt()`), and Phase 1's rule before.

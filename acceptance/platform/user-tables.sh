@@ -2,10 +2,10 @@
 # P1.07 — the shape of a user table in the database (spec: kn-dev/specs/p1/07-collections-fields.md,
 # Storage contract; R14, R16, R17, C1, C3, C4, C5, C6, C17; reviewed 2026-11-01).
 #
-# Kelta Next only; no case is `@contract` (spec §6). It defines its collections through the
+# Kelta Next only (spec §6). It defines its collections through the
 # wizard API with a tenant admin's token through the edge, so it needs slices 06, 07, 08, 09a and
 # 10: with KN_SLICES set and without one of them, every case prints SKIP "runs when 06 / 07 / 08
-# / 09a / 10 land". The Phase 1 gate (kn/gate/p1.yaml, kn-dev spec p1/12) runs it on both
+# / 09a / 10 land". The Phase 1 gate (acceptance/gate/p1.yaml, kn-dev spec p1/12) runs it on both
 # topologies; README.md in this folder has its status. kn-core's storage tests check the
 # same shape in-process.
 #

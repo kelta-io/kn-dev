@@ -4,9 +4,8 @@
  * R1–R6, R9, R10, C1–C6, C9–C11; reviewed 2026-11-01: C4, C10 and the negative cases of
  * review finding 13).
  *
- * Kelta Next suite; no case is `@contract` (spec §6: the tenants admin API is outside the
- * external contract). Status: not yet run; every case waits for 06 / 08 / 09a / 10
- * (gateOnTenancySlices). Environment: see ../support/tenancy.ts.
+ * Kelta Next suite (spec §6: the tenants admin API is outside the external contract). Status:
+ * not yet run; every case waits for 06 / 08 / 09a / 10 (gateOnTenancySlices). Environment: see ../support/tenancy.ts.
  *
  * The cases that create a tenant need ALLOW_MUTATION=1 and PLATFORM_TOKEN. Kelta Next has no
  * tenant delete (spec 02 Q11): each created tenant is decommissioned at the end.

@@ -11,7 +11,7 @@
 # the registries.
 #
 # No gate stack publishes a host port: the runner container joins the stack's network and
-# forwards its own 127.0.0.1:8080 to kn:8080 (kn-acceptance kn/gate/loopback.mjs), so the
+# forwards its own 127.0.0.1:8080 to kn:8080 (acceptance/gate/loopback.mjs), so the
 # browser sees http://localhost:8080 unchanged.
 #
 # The role init script and the edge's TEST ONLY signing key reach their containers by content,

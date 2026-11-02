@@ -1,7 +1,6 @@
-// The kn/authz/ suite: black-box specs for Kelta Next's authorization, from slice p2/04 (profiles,
-// the permissions catalog, /api/me). Kelta Next only: no case is `@contract` (the contract case of
-// /api/me's grants is in ../../api/). HTTP only (API_BASE_URL); see README.md. One worker: the
-// specs share tenant A, and several change grants that /api/me reports.
+// The acceptance/authz/ suite: black-box specs for Kelta Next's authorization, from slice p2/04 (profiles,
+// the permissions catalog, /api/me). Kelta Next only. HTTP only (API_BASE_URL); see README.md. One
+// worker: the specs share tenant A, and several change grants that /api/me reports.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({

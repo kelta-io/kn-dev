@@ -1,4 +1,4 @@
-# kn/identity/ — Kelta Next's OIDC provider, sign-in, direct login, claim links, sessions and password change, black-box
+# acceptance/identity/ — Kelta Next's OIDC provider, sign-in, direct login, claim links, sessions and password change, black-box
 
 Playwright specs for slice p1/09a (kn-identity). Spec:
 [`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md)
@@ -55,8 +55,8 @@ are stack findings, not test bugs (First-run notes). Every skip names what it wa
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
-on main. Test paths are relative to `kn/identity/`; kn-dev's `extract_acceptance.py` reads this
-table as `kn-acc:kn/identity/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each
+on main. Test paths are relative to `acceptance/identity/`; kn-dev's `extract_acceptance.py` reads this
+table as `kn-dev:acceptance/identity/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each
 gate case to the rows of its file. Slices p1/09a and p1/09b, by their §6. The former `@contract`
 cases of these rows (kn-acceptance `api/tests/endpoints/oidc.spec.ts`, `oidc-sessions.spec.ts` and
 the sign-in cases of `identity/`) are ported into `oidc.spec.ts`, `refresh.spec.ts` and
@@ -189,7 +189,7 @@ with `DIRECT_LOGIN=0` until then.
 
 ## Running
 
-From this folder (`kn/identity/`), from the host against the test stack's published ports, or in
+From this folder (`acceptance/identity/`), from the host against the test stack's published ports, or in
 a container on its network:
 
 ```bash

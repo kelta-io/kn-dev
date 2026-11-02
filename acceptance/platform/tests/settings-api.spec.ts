@@ -2,7 +2,7 @@
  * P1.04 — the settings API: precedence, validation, permissions, exposure
  * (spec: kn-dev/specs/p1/04-settings.md, §1 contracts).
  *
- * Kelta Next suite; no case is `@contract` (spec Q15). Every case waits for slices 04, 06, 08,
+ * Kelta Next suite (spec Q15). Every case waits for slices 04, 06, 08,
  * 09a and 10 (support/settings.ts, `SETTINGS_SLICES`).
  * Black-box: HTTP only. Status: not yet run. Environment: see support/settings.ts.
  * Covers R1–R4, R6, R7, R9, R10, R12, R13 and C2–C6, C8, C13, C14, C18–C20.

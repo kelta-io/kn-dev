@@ -25,7 +25,7 @@
  * TENANT_B_BASE_URL, TENANT_B_TOKEN, KN_PHASE and KN_SLICES, and ./collections.ts's
  * READY_TIMEOUT_MS):
  *   GOLDEN_DIR         optional. The router goldens folder (default
- *                      ../../../api/tests/router-golden/goldens/ from ../tests).
+ *                      router-goldens/ in this suite).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { eventually, uniqueName } from './collections';

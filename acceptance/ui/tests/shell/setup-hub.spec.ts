@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 R26, C7; inventory row
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 R26, C7; inventory row
  * `shell.setup-hub`). Ports the nine cases of kn-acceptance
  * `ui/tests/admin/setup/setup-home.spec.ts` with the same titles. Entries, pins and recents are
  * keyed by route name (`setup-item-core.collections`), not by sanitized path (spec C7).

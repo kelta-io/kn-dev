@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/auth/` (spec 11 R2, R4, C6, C24). Ports gate cases 4–6
+ * Kelta Next suite for `acceptance/ui/auth/` (spec 11 R2, R4, C6, C24). Ports gate cases 4–6
  * of kn-acceptance `ui/tests/auth/unauthorized.spec.ts` with the same titles, plus the
  * in-place case for a user without the page's permission. From slice p2/09a the member's route
  * table holds only the routes the member may open, so that case expects the not-found page in

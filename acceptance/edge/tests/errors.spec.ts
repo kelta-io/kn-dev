@@ -5,7 +5,7 @@
  * Kelta Next only. Every edge error is spec 08's envelope with a reason-phrase title and `meta
  * {requestId, path}`; every response carries the edge's `X-Request-Id`. The 502, 503 and 504 rows
  * need a failing upstream: kn-edge integration tests (`proxy_it`) and
- * `kn/platform/edge-lifecycle.sh`. (review 2026-11-01) New rows: `400` `BAD_REQUEST` for a
+ * `acceptance/platform/edge-lifecycle.sh`. (review 2026-11-01) New rows: `400` `BAD_REQUEST` for a
  * `Connection` header nominating an edge header (finding 2, R10), and the CORS `403` (finding 16);
  * `INVALID_PATH` has one detail for every ambiguous path (finding 3). Status: not yet run; every
  * case waits for 06 / 08 / 09a / 10 (gateOnEdgeSlices). Environment: see ../support/edge.ts.

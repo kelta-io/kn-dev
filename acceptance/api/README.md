@@ -1,11 +1,11 @@
-# kn/api/ — Kelta Next tenants, users, `/api/me`, collections and fields, records, black-box
+# acceptance/api/ — Kelta Next tenants, users, `/api/me`, collections and fields, records, black-box
 
-Playwright `request` specs for slices p1/06, p1/07 and p1/08. Kelta Next only: no case is
-`@contract`, and nothing here runs on today's Kelta. Kelta Next has no compatibility with today's
-Kelta (kn-dev spec `specs/ops/acceptance-in-kn-dev.md`): kn-acceptance's former `@contract` cases of
-`/api/me`, record CRUD, the list query, validation, `include`, the extended field types and tenant
-isolation are ported here as plain Kelta Next cases (§4 there; [Ported `@contract`
-cases](#ported-contract-cases) below). The sections from here to "First-run notes" are
+Playwright `request` specs for slices p1/06, p1/07 and p1/08. Kelta Next only. Kelta Next has no
+compatibility with today's Kelta (kn-dev spec `specs/ops/acceptance-in-kn-dev.md`): kn-acceptance's
+former `@contract` cases of `/api/me`, record CRUD, the list query, validation, `include`, the
+extended field types and tenant isolation are ported here as plain Kelta Next cases (§4 there;
+[Cases ported from the retired `@contract` suites](#cases-ported-from-the-retired-contract-suites)
+below). The sections from here to "First-run notes" are
 slice p1/06's; slice p1/07's are under [Collections and fields (slice p1/07)](#collections-and-fields-slice-p107)
 and slice p1/08's under [Records (slice p1/08)](#records-slice-p108).
 
@@ -59,10 +59,10 @@ slice 03's suite lands here.
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
-on main. Test paths are relative to `kn/api/`; kn-dev's `extract_acceptance.py` reads this table
-as `kn-acc:kn/api/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
+on main. Test paths are relative to `acceptance/api/`; kn-dev's `extract_acceptance.py` reads this table
+as `kn-dev:acceptance/api/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
 to the rows of its file, or of its file and title. Slices p1/06, p1/07 and p1/08, by their §6.
-The ported `@contract` cases map to the rows of the files they joined.
+The ported former `@contract` cases map to the rows of the files they joined.
 
 | Test | Inventory rows |
 |---|---|
@@ -154,7 +154,7 @@ Rules covered elsewhere are not repeated here (spec §6):
 
 - R7 (own tenant only) and R8 (the anonymous view): spec 03's system-collection cases and spec
   04's `../platform/tests/tenant-settings.spec.ts`.
-- R6's unknown-slug `@contract` case: slice 10's.
+- R6's unknown-slug case (formerly `@contract`): slice 10's.
 - R11, R19, R20, R24, C18, C20, C21 and C24: kn-core tests.
 - The assertion's own checks (C22: audience, expiry, skew, key rotation, `tid` against the URL
   tenant): kn-sdk-rust and kn-core tests. A black-box client cannot sign an assertion, so the
@@ -204,7 +204,7 @@ platform admin.
 
 ## Running
 
-From this folder (`kn/api/`), in a container on the stack's network or from the host against the
+From this folder (`acceptance/api/`), in a container on the stack's network or from the host against the
 published ports:
 
 ```bash
@@ -227,9 +227,9 @@ Run each once per topology: split and all-in-one (`kn`).
 - `tenants.spec.ts › create refuses a slug outside the pattern` expects an error at the slug
   pointer, not a fixed code: the generic validator answers `pattern`, or `maxLength` for the
   64-character case. Pin the code once slice 08's error catalog is settled.
-- The users cases send `profileId` as an attribute on `POST /api/users`, as the api/ suite's
-  `createUser` does on today's Kelta. If slice 08 serves references only as relationships, only
-  `support/tenancy.ts` changes.
+- The users cases send `profileId` as an attribute on `POST /api/users`, as the retired reference
+  api/ suite's `createUser` did on today's Kelta. If slice 08 serves references only as
+  relationships, only `support/tenancy.ts` changes.
 - `system-collections.spec.ts` sends `profileId`, `permissionName` and `granted` as the
   attributes of `profile-system-permissions`. The read-only stage answers before the body is
   read, so only the list filter `filter[profileId][eq]` depends on those names.
@@ -237,10 +237,10 @@ Run each once per topology: split and all-in-one (`kn`).
   any check; a `401` from the edge's own JWT check of the bearer is also a pass for the anonymous
   case.
 - `ownTenantId` reads `GET /api/tenants`, narrowed to the caller's own row (spec R7).
-- `me.spec.ts › a caller without API_ACCESS gets 403` was drafted as `@contract`, but today's
-  Kelta answers a Minimum Access or Read Only user (`API_ACCESS: false`) `200` on `/api/me/**`
-  and on record reads, with a session token and with a PAT. So the 403 is Kelta Next's own
-  (spec R26), not contract.
+- `me.spec.ts › a caller without API_ACCESS gets 403` was drafted with the former `@contract`
+  tag, but today's Kelta answers a Minimum Access or Read Only user (`API_ACCESS: false`) `200`
+  on `/api/me/**` and on record reads, with a session token and with a PAT. So the 403 is Kelta
+  Next's own (spec R26), not contract.
 
 ## Collections and fields (slice p1/07)
 
@@ -326,8 +326,8 @@ once`, default 20).
   collections when that happens.
 - Fields are made with `POST /api/fields` and `collectionId` and listed with
   `GET /api/fields?filter[collectionId][eq]=<id>&sort=fieldOrder` (spec Q13); a reference target
-  goes in as the `referenceCollectionId` relationship, as `../../api/support/collections.ts` does
-  on today's Kelta.
+  goes in as the `referenceCollectionId` relationship, as kn-acceptance's retired reference suite
+  (`api/support/collections.ts`) did on today's Kelta.
 - `createUserCollection` waits until two reads in a row show the new record route and every new
   field in the schema endpoint, so the setup of a case never depends on the stale-replica rule.
   `fields.spec.ts › a new field is writable at once` checks that rule by never waiting; it shows
@@ -363,7 +363,8 @@ npx playwright test tests/collections.spec.ts tests/fields.spec.ts tests/collect
 Spec: [`kn-dev/specs/p1/08-record-crud.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/08-record-crud.md)
 (reviewed 2026-11-01). JSON:API record CRUD on user collections, the list query grammar, optimistic
 locking and the error envelope: the former `@contract` cases of kn-acceptance's `api/tests/records/`
-and `api/tests/errors/validation.spec.ts` ([Ported `@contract` cases](#ported-contract-cases)),
+and `api/tests/errors/validation.spec.ts` ([Cases ported from the retired `@contract`
+suites](#cases-ported-from-the-retired-contract-suites)),
 the deliberate changes (spec §3), the details of the error envelope, and the replay of today's
 router goldens with their named edits. The cascade events (C22) are
 [`../platform/tests/cascade-events.spec.ts`](../platform/README.md#records-slice-p108).
@@ -381,7 +382,7 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 | `tests/record-crud.spec.ts` | Playwright `request` spec | R1, R5, R19–R21, R24, R26, R29, R30; C1; spec p1/07 R14 |
 | `tests/validation.spec.ts` | Playwright `request` spec | spec p1/03 R8–R10, R12–R16; R31 |
 | `tests/include.spec.ts` | Playwright `request` spec, from Phase 2 (`forSlice('p2/03')`) | C33 (`include` served) |
-| `tests/router-golden.spec.ts` | Playwright `request` spec; reads the goldens in `../../api/tests/router-golden/goldens/` | Q16; C24, C25; R3, R6 |
+| `tests/router-golden.spec.ts` | Playwright `request` spec; reads the goldens in `router-goldens/` | Q16; C24, C25; R3, R6 |
 
 ### Cases
 
@@ -414,8 +415,8 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 | `› text sorts and compares in the pinned collation` | R12, X10 |
 | `router-golden.spec.ts › create_valid` … `› routing_post_on_record_path` (40 goldens) | Q16, C24, C25 |
 
-`list-query.spec.ts › text sorts and compares in the pinned collation` was drafted as an
-`@contract` case and moved here when it landed: today's Kelta sorts and compares text in its
+`list-query.spec.ts › text sorts and compares in the pinned collation` was drafted as a
+(former) `@contract` case and moved here when it landed: today's Kelta sorts and compares text in its
 database's collation, and on kn-acceptance's reference stack (`en_US.utf8`) it answered
 `sort=label` with `apple, banana, Banana, eclair, Éclair, Zebra`, `filter[label][gt]=Zebra` and
 `filter[label][lt]=a` with nothing, and `filter[label][gte]=É` with `eclair, Éclair, Zebra`. Kelta
@@ -432,8 +433,9 @@ and R7 every field served; C24 no echo of an unknown relationship; C7 `ETag` on 
 `400 unique`; R33 charset stripped; R8 links compared parsed). Not replayed: the `child_*` and
 `include` goldens and `routing_post_on_child_record_path` (Phase 2), the system-collection goldens
 (spec 03, X1) and `delete_referenced` (kn-core's
-`restricting_reference_answers_referenced_record` covers R27). On today's Kelta the same goldens
-are the reference tests in `../../api/tests/router-golden/` (spec Q1: no longer `@contract`).
+`restricting_reference_answers_referenced_record` covers R27). The goldens are this suite's copy
+in `router-goldens/`; on today's Kelta they were kn-acceptance's reference tests
+`api/tests/router-golden/`, retired with Java compatibility.
 
 Rules covered elsewhere (spec §6): R24's several errors, R25 and R36's system-collection case are
 spec 03's suites; R28 is `../platform/tests/record-events.spec.ts`; R37 is spec 03's
@@ -448,7 +450,7 @@ above, plus:
 |---|---|---|
 | `MEMBER_TOKEN` | a tenant A user with `API_ACCESS` but neither `CUSTOMIZE_APPLICATION` nor `MODIFY_ALL_DATA` (optional) | `records.spec.ts › a member cannot write setup collections` |
 | `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` | a second tenant's base URL and admin token (optional) | `records.spec.ts › another tenant's record is 404` |
-| `GOLDEN_DIR` | the goldens folder (default `../../../api/tests/router-golden/goldens/` from `tests/`) | `router-golden.spec.ts` |
+| `GOLDEN_DIR` | the goldens folder (default `../router-goldens/` from `tests/`) | `router-golden.spec.ts` |
 
 - `› a sub-resource path is 404 in Phase 1` skips from `KN_PHASE` 2 on; `› include is 400 in
   Phase 1` skips once slice p2/03 is built (`sliceBuilt('p2/03')`), exactly when `include.spec.ts`
@@ -530,7 +532,7 @@ that does not name `p2/01`, every case skips with "runs when p2/01 lands". Not r
 - The tenant B case needs `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`.
 - Tokens are never printed; an assertion message shows a status and an error body only.
 
-## Ported `@contract` cases
+## Cases ported from the retired `@contract` suites
 
 kn-acceptance's former `@contract` cases of `/api/me`, the record API, validation, `include`, the
 extended field types and tenant isolation, at the cutover commit (kn-dev spec

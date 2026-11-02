@@ -1,5 +1,5 @@
 /**
- * Kelta Next suite for kn-acceptance `kn/ui/shell/` (spec 11 Errors, R29, C17, C18).
+ * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Errors, R29, C17, C18).
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
 import { expect, requireSlices, tenantPath, test } from '../../support/ui';

@@ -2,7 +2,7 @@
  * P1.07 — the `collections` rules of a user collection (spec R1–R6, R20–R22, C8, C10, C12–C14,
  * C16, C19, C22).
  *
- * Kelta Next suite; no case is `@contract` (spec §6). Status (2026-11-01): not yet run; every case
+ * Kelta Next suite. Status (2026-11-01): not yet run; every case
  * waits for 06 / 07 / 08 / 09a / 10 (gateOnCollectionSlices). Environment: see
  * ../support/collections.ts.
  */

@@ -2,9 +2,7 @@
  * P1.10 — shared environment and helpers for the edge specs in ../tests (spec:
  * kn-dev/specs/p1/10-edge.md, reviewed 2026-11-01). Not a test file.
  *
- * Kelta Next only. No case here is `@contract` (spec §6): the edge's contract cases (tenant
- * resolution by slug, bearer and PAT authentication) are ../../../api/tests/edge/ and run on
- * today's Kelta first.
+ * Kelta Next only.
  *
  * Status (2026-11-01): none has run. The edge is not in kn-dev's stack until kn-edge merges.
  * Every case needs slices 06 (tenants, users, /api/me), 08 (users and profiles through the

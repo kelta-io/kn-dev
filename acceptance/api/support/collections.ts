@@ -2,7 +2,7 @@
  * P1.07 — shared environment and helpers for the collection and field specs in ../tests (spec:
  * kn-dev/specs/p1/07-collections-fields.md, reviewed 2026-11-01). Not a test file.
  *
- * Kelta Next only. No case here is `@contract` (spec §6): the collection and field admin API,
+ * Kelta Next only (spec §6): the collection and field admin API,
  * the wizard API and the schema endpoint may change (agent guide rule 2). R14 through a record is
  * ../tests/record-crud.spec.ts › each basic type round-trips through a record.
  *
@@ -17,8 +17,8 @@
  * Fields are written with POST /api/fields and `collectionId`, and listed with
  * GET /api/fields?filter[collectionId][eq]=<id>: Phase 1 serves no child route and no
  * `?include=fields` (spec Q13). A LOOKUP or MASTER_DETAIL target goes in as the
- * `referenceCollectionId` relationship, the shape ../../../api/support/collections.ts uses on
- * today's Kelta.
+ * `referenceCollectionId` relationship, the shape kn-acceptance's retired reference suite
+ * (`api/support/collections.ts`) used on today's Kelta.
  *
  * Environment (on top of ./tenancy.ts's API_BASE_URL, API_TOKEN, KN_PHASE and KN_SLICES):
  *   READY_TIMEOUT_MS   optional. How long to wait for a definition change to show on every

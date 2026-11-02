@@ -3,10 +3,10 @@
 # kn-dev/specs/p1/06-tenants-users-me.md, Tenant lifecycle contract, R3, R4, C1, C7, C8, C17,
 # C26; reviewed 2026-11-01).
 #
-# Kelta Next only; no case is `@contract` (spec §6). It needs the platform tenant API through the
+# Kelta Next only (spec §6). It needs the platform tenant API through the
 # edge (slice 10) and a platform admin's token (slice 09a's bootstrap admin) on top of slice 06:
 # with KN_SLICES set and without 06, 09a or 10, every case prints SKIP "runs when 06 / 09a / 10
-# land". The Phase 1 gate (kn/gate/p1.yaml, kn-dev spec p1/12) runs it on both topologies;
+# land". The Phase 1 gate (acceptance/gate/p1.yaml, kn-dev spec p1/12) runs it on both topologies;
 # README.md in this folder has its status. kn-core's provision tests check the same
 # rows in-process.
 #
@@ -206,7 +206,7 @@ if p204_built; then
   else
     fail "$case_name" "admin API_ACCESS rows=$admin_api MANAGE_TENANTS rows=$manage_tenants profiles=$profiles_with_rows granted columns=$granted_columns (want 1, 0, >= 6, 0)"
   fi
-  # Who may write grants is kn/authz/'s (spec p2/04 C5, C8).
+  # Who may write grants is acceptance/authz/'s (spec p2/04 C5, C8).
 else
   case_name="profile grants are installed read-only"
   row="$(admin_sql "SELECT count(*) FILTER (WHERE p.name = $(sql_lit "$admin_profile") AND g.permission_name = 'API_ACCESS' AND g.granted),

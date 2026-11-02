@@ -3,7 +3,7 @@
 # kn-dev/specs/p1/09b-identity-sessions.md, "Forced change at sign-in", "Bootstrap", R14, C17,
 # Q9).
 #
-# Kelta Next only; no case is `@contract` (spec §6). It needs slices 09a and 09b: until KN_SLICES
+# Kelta Next only (spec §6). It needs slices 09a and 09b: until KN_SLICES
 # lists both, every case prints SKIP "runs when 09b / 09a land". See README.md in this folder.
 #
 # Runs `kn bootstrap` in one-off containers of the stack's `kn` image, as P1.09a's

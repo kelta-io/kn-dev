@@ -1,11 +1,11 @@
-# kn/ui/ — Kelta Next's shell and catalog in a browser
+# acceptance/ui/ — Kelta Next's shell and catalog in a browser
 
 Playwright browser specs for slice p1/11 (kn-shell, kn-sdk-web). Spec:
 [`kn-dev/specs/p1/11-catalog-shell.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/11-catalog-shell.md)
 (reviewed 2026-11-01). UI routes, markup and test ids are not external contract (agent guide
-rule 2), so every case is a Kelta Next case and none is `@contract` (spec §6, Q5): nothing here
-runs on today's Kelta. The 35 Phase 1 gate cases are ports of [`../../ui/`](../../ui/README.md)
-with the same titles and flows; "Differences from `ui/`" lists every change. The suite signs in
+rule 2), so every case is a Kelta Next case (spec §6, Q5). The 35 Phase 1 gate cases are ports of
+kn-acceptance's reference suite `ui/` (today's Kelta), retired with Java compatibility, with the
+same titles and flows; "Differences from `ui/`" lists every change. The suite signs in
 through kn-identity's form, never through a direct-login API (spec Q17).
 
 **Status (2026-11-02): passed at the Phase 1 gate.** Every gate case of this folder passed twice in a
@@ -68,8 +68,8 @@ Rules covered elsewhere are not repeated here:
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
-on main. Test paths are relative to `kn/ui/`; kn-dev's `extract_acceptance.py` reads this table
-as `kn-acc:kn/ui/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
+on main. Test paths are relative to `acceptance/ui/`; kn-dev's `extract_acceptance.py` reads this table
+as `kn-dev:acceptance/ui/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each gate case
 to the rows of its file. Slice p1/11's specs, by spec 11 §6; the setup step signs in through the
 form, so it is an entry too.
 
@@ -186,7 +186,7 @@ the same password as `UI_PASSWORD`; its `OIDC_ISSUER`'s last segment is `UI_TENA
 
 ## Running
 
-From this folder (`kn/ui/`), on a Kelta Next stack that serves the shell through the edge
+From this folder (`acceptance/ui/`), on a Kelta Next stack that serves the shell through the edge
 (kn-dev's dev stack, once it runs kn-shell). Localhost is a secure context, so PKCE works
 without flags:
 
@@ -227,7 +227,7 @@ the cases tagged for a Phase 2 slice are out by rule.
 
 ## Differences from `ui/`
 
-| Gate case | `ui/` (today's Kelta) | `kn/ui/` (Kelta Next) | Why |
+| Gate case | `ui/` (today's Kelta) | `acceptance/ui/` (Kelta Next) | Why |
 |---|---|---|---|
 | all | signs in once through kelta-auth's direct-login API; a fixture re-injects tokens on every navigation | signs in once through kn-identity's form (`auth.setup.ts`) and reuses the browser state | spec Q17 |
 | all | slug from `E2E_TENANT_SLUG`, default `default`; credentials default to a fixed e2e account | slug and credentials required from the environment, no defaults | agent guide rule 0 |

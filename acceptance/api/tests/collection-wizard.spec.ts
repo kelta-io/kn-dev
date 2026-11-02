@@ -1,7 +1,7 @@
 /**
  * P1.07 — the wizard API, `POST /api/collections/_define` (spec Wizard API contract, C20).
  *
- * Kelta Next suite; no case is `@contract` (spec §6). Status (2026-11-01): not yet run; every case
+ * Kelta Next suite. Status (2026-11-01): not yet run; every case
  * waits for 06 / 07 / 08 / 09a / 10 (gateOnCollectionSlices). Environment: see
  * ../support/collections.ts.
  */

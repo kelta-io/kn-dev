@@ -5,7 +5,7 @@
  * Kelta Next suite, Kelta Next only. Status: not yet run (runs when 07 / 08 land).
  *
  * Replays the 40 user-collection CRUD goldens of today's `DynamicCollectionRouterGoldenTest`
- * (copied to kn-acceptance `api/tests/router-golden/goldens/`) black-box, on a Phase 1 twin of
+ * (the 40 it replays copied to `acceptance/api/router-goldens/`) black-box, on a Phase 1 twin of
  * the golden test's fixture, and compares status, Content-Type, ETag, X-Request-Id and the whole
  * normalized body. Each difference from the golden is one named edit below, with the spec row
  * that makes it. The `child_*` and `include` goldens wait for Phase 2 (sub-resources, includes);
@@ -43,10 +43,10 @@ interface Golden {
   readonly body: unknown;
 }
 
-/** The goldens folder; by default kn-acceptance's copy, seen from `kn/api/tests/`. */
+/** The goldens folder; by default this suite's copy (`router-goldens/`, from today's Kelta's router tests). */
 const GOLDEN_DIR = process.env.GOLDEN_DIR
   ? new URL(`file://${process.env.GOLDEN_DIR.replace(/\/?$/, '/')}`)
-  : new URL('../../../api/tests/router-golden/goldens/', import.meta.url);
+  : new URL('../router-goldens/', import.meta.url);
 
 function loadGolden(name: string): Golden {
   return JSON.parse(readFileSync(new URL(`${name}.json`, GOLDEN_DIR), 'utf8')) as Golden;

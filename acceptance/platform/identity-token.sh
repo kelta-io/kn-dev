@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P1.09a / P1.10 — an access token for the kn/ suites, as a native app gets one (spec:
+# P1.09a / P1.10 — an access token for the suites, as a native app gets one (spec:
 # kn-dev/specs/p1/09a-identity-core.md, "Authorization code flow"; kn-dev/specs/p1/10-edge.md).
 #
 # A setup step, not a suite: run it after first access (./identity-first-access.sh), once per

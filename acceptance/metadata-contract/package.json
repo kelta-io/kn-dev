@@ -1,5 +1,5 @@
 {
-  "name": "kn-acceptance-metadata-contract",
+  "name": "kn-dev-acceptance-metadata-contract",
   "private": true,
   "description": "The metadata-contract/ suite: every config type's JSON Schema, its items, the validator's agreement with the schema, the dependency graph and the reference guards (kn-dev spec p2/08). Kelta Next only.",
   "type": "module",

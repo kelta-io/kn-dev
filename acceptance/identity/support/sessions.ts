@@ -19,18 +19,17 @@
  * Environment, beyond ./identity.ts's:
  *   OIDC_SPA_CLIENT_ID, OIDC_SPA_REDIRECT_URI
  *                      the platform SPA client and a callback it accepts for the OIDC_ISSUER
- *                      tenant (as in P1.09a). On today's Kelta it gets its refresh token in the
- *                      token answer's body. (spec 11 review 2026-11-01) On Kelta Next it is a
+ *                      tenant (as in P1.09a). (spec 11 review 2026-11-01) On Kelta Next it is a
  *                      refreshTokenCookie client (spec Refresh cookie, C19): the refresh-cookie
  *                      cases use it there.
  *   OIDC_REFRESH_CLIENT_ID, OIDC_REFRESH_REDIRECT_URI
  *                      (spec 11 review 2026-11-01) optional. A public client with refresh tokens in
  *                      the token answer's body, the `redirect-origin` post-logout rule and a
- *                      callback for the OIDC_ISSUER tenant. Default: OIDC_SPA_*, which is such a
- *                      client on today's Kelta. On Kelta Next set them to the test client the
+ *                      callback for the OIDC_ISSUER tenant. Default: OIDC_SPA_*, which is not
+ *                      such a client on Kelta Next: set them to the test client the
  *                      stack's setup adds to identity.clients (public, refreshTokens true,
  *                      refreshTokenCookie false, the SPA's redirect rule, postLogoutRedirectRule
- *                      redirect-origin): kn/platform/identity-refresh-client.sh adds it and
+ *                      redirect-origin): acceptance/platform/identity-refresh-client.sh adds it and
  *                      prints both. Every refresh and end-session case needs it.
  *   OIDC_SPA_ORIGIN    optional. The origin the SPA's token requests send as `Origin`, listed in
  *                      identity.cors.allowed-origins. Default: the origin of OIDC_SPA_REDIRECT_URI.
@@ -48,12 +47,12 @@
  *   FORCED_ISSUER, FORCED_USERNAME, FORCED_PASSWORD, FORCED_REDIRECT_URI
  *                      an account whose credential is flagged force_change, the issuer of its
  *                      tenant, and a callback of OIDC_CLIENT_ID for that tenant.
- *                      kn/platform/identity-sessions.sh makes one when FORCED_PASSWORD is set and
+ *                      acceptance/platform/identity-sessions.sh makes one when FORCED_PASSWORD is set and
  *                      prints the other three. The forced-change case uses the account up.
  *   FORCED_LOCKOUT_ISSUER, FORCED_LOCKOUT_USERNAME, FORCED_LOCKOUT_REDIRECT_URI
  *                      (review 2026-11-01, finding 9) a second flagged account with the same
  *                      FORCED_PASSWORD, for the change form's lockout case, which locks it.
- *                      kn/platform/identity-sessions.sh prints them with the FORCED_* values.
+ *                      acceptance/platform/identity-sessions.sh prints them with the FORCED_* values.
  *   LOCKOUT_THRESHOLD  optional, default 5: the stack's platform value of
  *                      identity.password.lockout-threshold (P1.09a), for the forced accounts'
  *                      tenants, where the suite has no tenant admin to set it.
@@ -169,9 +168,9 @@ export const WAITS_09B = {
   spa: 'needs OIDC_REFRESH_CLIENT_ID and OIDC_REFRESH_REDIRECT_URI (or OIDC_SPA_* on today\'s Kelta): a public client with refresh tokens in the body',
   cookie: 'needs OIDC_SPA_CLIENT_ID and OIDC_SPA_REDIRECT_URI: the platform SPA (refresh cookie)',
   edge: "needs API_BASE_URL and slice 10: the edge's revocation view",
-  forced: 'needs FORCED_ISSUER, FORCED_USERNAME, FORCED_PASSWORD and FORCED_REDIRECT_URI (kn/platform/identity-sessions.sh)',
+  forced: 'needs FORCED_ISSUER, FORCED_USERNAME, FORCED_PASSWORD and FORCED_REDIRECT_URI (acceptance/platform/identity-sessions.sh)',
   forcedLockout:
-    'needs FORCED_LOCKOUT_ISSUER, FORCED_LOCKOUT_USERNAME, FORCED_LOCKOUT_REDIRECT_URI and FORCED_PASSWORD (kn/platform/identity-sessions.sh)',
+    'needs FORCED_LOCKOUT_ISSUER, FORCED_LOCKOUT_USERNAME, FORCED_LOCKOUT_REDIRECT_URI and FORCED_PASSWORD (acceptance/platform/identity-sessions.sh)',
 } as const;
 
 /** A random value that is not a token kn-identity issued (43 base64url characters, like one). */

@@ -1,0 +1,20 @@
+{
+  "status": 404,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "errors": [
+      {
+        "code": "NOT_FOUND",
+        "detail": "Collection 'nope' not found",
+        "meta": {
+          "path": "/api/nope/x",
+          "requestId": "<requestId>"
+        },
+        "status": "404",
+        "title": "Not Found"
+      }
+    ]
+  }
+}

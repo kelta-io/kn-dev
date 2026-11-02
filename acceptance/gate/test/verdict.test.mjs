@@ -402,7 +402,7 @@ describe("the command line", () => {
   test("validate passes on p1.yaml", () => {
     const result = run("validate");
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /kn\/gate\/p1\.yaml: valid/);
+    assert.match(result.stdout, /acceptance\/gate\/p1\.yaml: valid/);
   });
 
   test("plan prints the topology's steps in run order, with --retries=0", () => {
@@ -410,6 +410,6 @@ describe("the command line", () => {
     assert.equal(steps.at(-1).id, "edge-lifecycle");
     assert.ok(steps.every((s) => s.env.KN_PHASE === "1" && !("KN_SLICES" in s.env)));
     assert.ok(steps.filter((s) => s.kind === "playwright").every((s) => s.args[0] === "--retries=0" && s.timeout > 0));
-    assert.deepEqual(steps.find((s) => s.id === "contract-api").args, ["--retries=0", "--grep=@contract"]);
+    assert.deepEqual(steps.find((s) => s.id === "kn-identity-direct-login-off").args, ["--retries=0", "--grep=@direct-login-off"]);
   });
 });

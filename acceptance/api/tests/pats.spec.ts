@@ -2,8 +2,7 @@
  * P2.01 — personal access tokens: the self-service and admin token API, its rules, and how a
  * token follows its owner (spec: kn-dev/specs/p2/01-pats.md, §2 R1–R13, §3 C1–C4, C10, C12).
  *
- * Kelta Next only: the token API is not external contract (spec Q1, C1). PAT auth's contract
- * cases are ../../../api/tests/edge/pat.spec.ts (`@contract`); the edge's own PAT cases are
+ * Kelta Next only: the token API is not external contract (spec Q1, C1). The edge's PAT cases are
  * ../../edge/tests/pat.spec.ts.
  *
  * Status (2026-11-02): not yet run. Every case is tagged `@p2-01` and skips until slice p2/01

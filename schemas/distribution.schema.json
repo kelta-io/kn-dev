@@ -31,18 +31,9 @@
     "gate": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kn-acceptance", "playwright"],
+      "description": "The suites the gate runs are this kn-dev commit's acceptance/: nothing to pin.",
+      "required": ["playwright"],
       "properties": {
-        "kn-acceptance": {
-          "description": "The suites the gate runs, at one commit.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["repo", "commit"],
-          "properties": {
-            "repo": { "$ref": "#/$defs/repo" },
-            "commit": { "$ref": "#/$defs/sha" }
-          }
-        },
         "playwright": {
           "description": "The runner image's base: its browser is the gate's browser.",
           "type": "string",

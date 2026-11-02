@@ -46,7 +46,7 @@ describe("the runner Dockerfile", () => {
     const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
     const installed = code.match(/^RUN for suite in ([^;]+); do/m)[1].trim().split(/\s+/);
     for (const dir of new Set(list.suites.map((s) => s.dir))) assert.ok(installed.includes(dir), `${dir} is installed`);
-    assert.ok(installed.includes("kn/gate"));
+    assert.ok(installed.includes("acceptance/gate"));
     for (const dir of installed) assert.match(code, new RegExp(`^COPY ${dir}/package\\.json ${dir}/package-lock\\.json ${dir}/$`, "m"));
   });
 });

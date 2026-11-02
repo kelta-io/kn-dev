@@ -2,8 +2,8 @@
 
 Playwright `request` specs for kn-dev slice p2/08:
 [`kn-dev/specs/p2/08-config-schemas-graph.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/08-config-schemas-graph.md)
-(ready to build, 2026-11-02). Kelta Next only: no case is `@contract`, so nothing here runs on
-today's Kelta (its admin and metadata APIs may change, kn-dev rule 2).
+(ready to build, 2026-11-02). Kelta Next only (its admin and metadata APIs may change, kn-dev
+rule 2).
 
 This is the metadata contract oracle the ROADMAP names. Every case iterates the config types the
 stack serves (`GET /api/admin/config/types`), so a slice that adds a config type is checked here

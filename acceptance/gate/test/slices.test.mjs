@@ -1,6 +1,6 @@
 // The suites' forSlice (support/slices.ts), the one call that tags a case for its slice and skips
 // it until the stack has built it (README → Later-phase cases). The verdict reads the tag; these
-// check the tag and the skip it makes, and that every kn/ suite has the same file.
+// check the tag and the skip it makes, and that every acceptance/ suite with one has the same file.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -8,16 +8,11 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { REPO_ROOT, SLICE_TAG } from "../lib/list.mjs";
 
-const KN_COPY = path.join(REPO_ROOT, "kn/api/support/slices.ts");
-/** The kn/ suites that tag cases for a slice; each has kn/api's file. */
-const KN_SUITES = ["kn/api", "kn/authz", "kn/edge", "kn/platform", "kn/ui"];
-/** Kelta Next suites outside kn/ that tag cases for a slice; each has kn/api's file too. */
-const KN_SUITES_ELSEWHERE = ["metadata-contract"];
-/** The reference suites' variant (never skips on today's Kelta): api/'s, copied by platform/. */
-const CONTRACT_COPY = path.join(REPO_ROOT, "api/support/slices.ts");
-const CONTRACT_SUITES = ["api", "platform"];
+const KN_COPY = path.join(REPO_ROOT, "acceptance/api/support/slices.ts");
+/** The suites that tag cases for a slice; each has acceptance/api's file. */
+const KN_SUITES = ["acceptance/api", "acceptance/authz", "acceptance/edge", "acceptance/metadata-contract", "acceptance/platform", "acceptance/ui"];
 
-/** forSlice(slice) and sliceBuilt(slice) of the kn/ copy, in a Node process with `env` only. */
+/** forSlice(slice) and sliceBuilt(slice) of acceptance/api's copy, in a Node process with `env` only. */
 function call(slice, env) {
   const script = `const m = await import(${JSON.stringify(KN_COPY)});
 let out;
@@ -47,32 +42,23 @@ function sourceFiles(root, dirs) {
 }
 
 describe("support/slices.ts", () => {
-  test("every kn/ suite that tags a slice has the same file", () => {
+  test("every suite that tags a slice has the same file", () => {
     const canonical = readFileSync(KN_COPY, "utf-8");
-    for (const suite of [...KN_SUITES, ...KN_SUITES_ELSEWHERE]) {
+    for (const suite of KN_SUITES) {
       const file = path.join(REPO_ROOT, suite, "support/slices.ts");
       assert.ok(existsSync(file), `${suite}/support/slices.ts`);
-      assert.equal(readFileSync(file, "utf-8"), canonical, `${suite}/support/slices.ts differs from kn/api's`);
+      assert.equal(readFileSync(file, "utf-8"), canonical, `${suite}/support/slices.ts differs from acceptance/api's`);
     }
-    const withCopy = readdirSync(path.join(REPO_ROOT, "kn"), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(path.join(REPO_ROOT, "kn", entry.name, "support/slices.ts")))
-      .map((entry) => `kn/${entry.name}`);
-    assert.deepEqual(withCopy.sort(), [...KN_SUITES].sort(), "a kn/ suite with support/slices.ts is missing from KN_SUITES");
-  });
-
-  test("the contract suites that tag a slice share api/'s variant", () => {
-    const canonical = readFileSync(CONTRACT_COPY, "utf-8");
-    for (const suite of CONTRACT_SUITES) {
-      const file = path.join(REPO_ROOT, suite, "support/slices.ts");
-      assert.ok(existsSync(file), `${suite}/support/slices.ts`);
-      assert.equal(readFileSync(file, "utf-8"), canonical, `${suite}/support/slices.ts differs from api's`);
-    }
+    const withCopy = readdirSync(path.join(REPO_ROOT, "acceptance"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(path.join(REPO_ROOT, "acceptance", entry.name, "support/slices.ts")))
+      .map((entry) => `acceptance/${entry.name}`);
+    assert.deepEqual(withCopy.sort(), [...KN_SUITES].sort(), "a suite with support/slices.ts is missing from KN_SUITES");
   });
 
   test("a spec declares a later slice only through forSlice", () => {
     // The one way (README → Later-phase cases): no spec reads KN_SLICES or compares a p<n>/ id itself.
     const offenders = [];
-    for (const suite of [...KN_SUITES, ...KN_SUITES_ELSEWHERE, ...CONTRACT_SUITES, "kn/identity", "identity"]) {
+    for (const suite of [...KN_SUITES, "acceptance/identity"]) {
       for (const name of sourceFiles(path.join(REPO_ROOT, suite), ["support", "tests"])) {
         if (name.endsWith("support/slices.ts")) continue;
         const text = readFileSync(path.join(REPO_ROOT, suite, name), "utf-8");

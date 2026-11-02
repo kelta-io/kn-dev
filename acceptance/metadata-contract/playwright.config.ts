@@ -1,6 +1,6 @@
 // The metadata-contract/ suite (kn-dev spec p2/08): every config type's schema, its items, the
 // validator's agreement with the schema, the dependency graph and the reference guards. Kelta Next
-// only: no case is `@contract`. HTTP only (API_BASE_URL); see README.md. One worker: the graph
+// only. HTTP only (API_BASE_URL); see README.md. One worker: the graph
 // cases compare whole-tenant answers, so no other case may write config while they run.
 import { defineConfig } from "@playwright/test";
 
