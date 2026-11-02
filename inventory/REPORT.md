@@ -57,7 +57,7 @@ Test kinds linked from `tests`:
 | router-goldens | 120 | 120 (100%) |
 | ci-scripts | 34 | 34 (100%) |
 | reference-tests | 744 | 740 (99%) |
-| acceptance-tests | 95 | 95 (100%) |
+| acceptance-tests | 96 | 96 (100%) |
 
 ## Per area
 
