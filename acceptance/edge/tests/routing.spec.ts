@@ -16,21 +16,25 @@
  */
 import { test, expect } from '@playwright/test';
 import {
+  ALLOW_MUTATION,
   WAITS,
   admin,
   anonymous,
   edgeRoot,
+  eventually,
   expectEdgeError,
   gateOnEdgeSlices,
   hostOf,
   need,
   optional,
   pathOf,
+  platform,
   send,
   sendBytes,
   sendRaw,
   show,
 } from '../support/edge';
+import { forSlice } from '../support/slices';
 
 gateOnEdgeSlices();
 
@@ -185,5 +189,42 @@ test.describe('routing', () => {
   test('TRACE is 405', async () => {
     const reply = await sendRaw(admin, 'TRACE', '/api/collections');
     expectEdgeError(reply, 405, 'METHOD_NOT_ALLOWED', 'Method TRACE is not allowed');
+  });
+});
+
+/**
+ * P2.13 — `/robots.txt` is the platform setting `edge.robots-txt` (spec:
+ * kn-dev/specs/p2/13-edge-identity-knobs.md, R2). Writes a platform value, so it needs
+ * PLATFORM_BASE_URL, PLATFORM_TOKEN and ALLOW_MUTATION=1, and puts back what was there.
+ */
+test.describe('P2.13 robots.txt', forSlice('p2/13'), () => {
+  test('robots.txt answers edge.robots-txt', async ({ request }) => {
+    const operator = need(platform, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN: a platform admin');
+    test.skip(!ALLOW_MUTATION, 'writes a platform setting every tenant sees; set ALLOW_MUTATION=1 on a throwaway stack');
+    const path = '/api/admin/settings/edge.robots-txt/platform';
+    const before = await send(request, operator, 'GET', '/api/admin/settings/edge.robots-txt');
+    expect(before.status, show(before)).toBe(200);
+    const chain = ((before.body.data as Record<string, unknown>)?.attributes as Record<string, unknown>)?.chain;
+    const stored = Array.isArray(chain)
+      ? (chain as Array<Record<string, unknown>>).find((entry) => entry.scope === 'platform' && entry.set === true)
+      : undefined;
+    const body = `User-agent: *\nAllow: /\n# acc-p213-${Date.now()}`;
+    const value = (v: unknown) => ({ data: { type: 'setting-values', attributes: { value: v } } });
+    try {
+      const put = await send(request, operator, 'PUT', path, { body: value(body), contentType: 'application/vnd.api+json' });
+      expect(put.status, show(put)).toBe(200);
+      await eventually('robots.txt follows the setting', async () => {
+        const robots = await send(request, edgeRoot, 'GET', '/robots.txt');
+        return robots.status === 200 && robots.text === body;
+      });
+      const robots = await send(request, edgeRoot, 'GET', '/robots.txt');
+      expect(robots.headers['content-type'] ?? '').toMatch(/^text\/plain/);
+    } finally {
+      const restore =
+        stored !== undefined
+          ? await send(request, operator, 'PUT', path, { body: value(stored.value), contentType: 'application/vnd.api+json' })
+          : await send(request, operator, 'DELETE', path);
+      expect([200, 204], show(restore)).toContain(restore.status);
+    }
   });
 });

@@ -194,6 +194,8 @@ when p2/05 lands" until the stack has the slice, and is out of the Phase 1 gate 
 | `› PUT answers with the effective value` | R9 | |
 | `› seeded defaults` | R10 | platform-exposure keys: `PLATFORM_TOKEN` |
 | `› map settings are client settings` | R12, C18 | slice p2/05 (`@p2-05`) |
+| `› P2.13 edge and identity settings › each new setting has its definition and default`, `› max-request-bytes is 2048–4096, default 4096` | spec p2/13 R1, R6–R8 | slice p2/13 (`@p2-13`); `PLATFORM_TOKEN` |
+| `› P2.13 edge and identity settings › the new settings refuse values outside their schema` | spec p2/13 R6–R8 | slice p2/13 (`@p2-13`); `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
 | `› portal user cannot read admin settings` | R13 | slice p2/25 (`@p2-25`), `PORTAL_TOKEN` |
 | `› unknown key is 404` | C3 | |
 | `› schema violation is 400 with pointer and constraint` | C3 | |
@@ -353,14 +355,15 @@ and reconcile tests check the same rules in-process (slice 07's build, kelta-io/
 | `› every field row has its column` | C1 |
 | `› reference keys are composite with SET NULL or CASCADE` | R16, R17 |
 | `› unique and reference indexes` | C17 |
+| `› the tenant id is pinned by a CHECK, not a foreign key` (from slice p2/12; the reference case then expects no `fk_<t>_tenant`) | spec p2/12 R1, R2 |
 | `reconcile.sh › a second migrate creates nothing`, `› the report lines are well formed` | R24, C21 |
 | `› a missing column is recreated` | R25 |
 | `› an orphan is reported and kept`, `› a type mismatch fails migrate` | C21 |
 
 `user-tables.sh` defines two collections (every Phase 1 type, a unique field, a LOOKUP and a
 MASTER_DETAIL) and reads the catalog; it expects the object names of the Storage contract, item 9
-(`pk_<t>`, `tk_<t>`, `fk_<t>_tenant`, `fk_<t>_<c>`, `ix_<t>_<c>`, `uq_<t>_<c>`, policy
-`tenant_isolation`), for short names only: the hashed form of a long name is kn-core's unit test.
+(`pk_<t>`, `tk_<t>`, `fk_<t>_tenant` before slice p2/12 and `ck_<t>_tenant` from it, `fk_<t>_<c>`, `ix_<t>_<c>`,
+`uq_<t>_<c>`, policy `tenant_isolation`), for short names only: the hashed form of a long name is kn-core's unit test.
 `reconcile.sh` defines one collection, then damages its table as the superuser (drops a column,
 adds an orphan column and table, changes a column's type), runs migrate after each change and
 reads the step's report lines (`"step": "reconcile-collection-tables"`): the item lines' `object`

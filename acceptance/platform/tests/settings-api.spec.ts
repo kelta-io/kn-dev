@@ -608,3 +608,68 @@ test.describe('settings API', () => {
     }
   });
 });
+
+/**
+ * P2.13 — the edge's and kn-identity's knobs as settings (spec: kn-dev/specs/p2/13-edge-identity-knobs.md,
+ * R1, R6–R8). Every case reads platform definitions, so it needs PLATFORM_TOKEN; the cases that try
+ * a write need ALLOW_MUTATION=1 as well, and put back anything a wrong answer stored.
+ */
+test.describe('P2.13 edge and identity settings', forSlice('p2/13'), () => {
+  const NEW_SETTINGS: ReadonlyArray<{ key: string; value: unknown; owner: string; exposure: string }> = [
+    { key: 'edge.robots-txt', value: 'User-agent: *\nDisallow: /', owner: 'module:kn-edge', exposure: 'platform' },
+    { key: 'edge.upstream.dns-ttl-seconds', value: 10, owner: 'module:kn-edge', exposure: 'platform' },
+    { key: 'identity.password.hash-workers', value: 0, owner: 'module:kn-identity', exposure: 'platform' },
+    { key: 'identity.sweep.principal-reads-in-flight', value: 8, owner: 'module:kn-identity', exposure: 'platform' },
+    { key: 'identity.sweep.retry-delay-ms', value: 1000, owner: 'module:kn-identity', exposure: 'platform' },
+    { key: 'platform.public-base-url', value: '', owner: 'core', exposure: 'platform' },
+    { key: 'platform.product-name', value: 'Kelta Platform', owner: 'core', exposure: 'client' },
+  ];
+
+  test('each new setting has its definition and default', async ({ request }) => {
+    // spec p2/13 R1: platform scope only, the default, the owning package
+    const operator = needPlatform();
+    for (const item of NEW_SETTINGS) {
+      const read = await adminRead(request, operator, item.key);
+      expect(read.chain?.at(-1), item.key).toEqual({ scope: 'default', value: item.value });
+      expect(read.definition, item.key).toMatchObject({
+        default: item.value,
+        owner: item.owner,
+        exposure: item.exposure,
+        allowedScopes: ['platform'],
+      });
+    }
+  });
+
+  test('max-request-bytes is 2048–4096, default 4096', async ({ request }) => {
+    // spec p2/13 R8 (spec p1/10 §9 follow-up 3)
+    const operator = needPlatform();
+    const read = await adminRead(request, operator, 'identity.authorize.max-request-bytes');
+    expect(read.definition?.default).toBe(4096);
+    expect(read.definition?.schema).toMatchObject({ type: 'integer', minimum: 2048, maximum: 4096 });
+  });
+
+  test('the new settings refuse values outside their schema', async ({ request }) => {
+    // spec p2/13 R6, R7, R8: refused writes store nothing
+    const operator = needPlatform();
+    needMutation();
+    const cases: Array<{ key: string; value: unknown; constraint: string }> = [
+      { key: 'identity.authorize.max-request-bytes', value: 8192, constraint: 'maxValue' },
+      { key: 'edge.upstream.dns-ttl-seconds', value: 301, constraint: 'maxValue' },
+      { key: 'identity.sweep.principal-reads-in-flight', value: 0, constraint: 'minValue' },
+      { key: 'platform.public-base-url', value: 'https://example.com/?q=1', constraint: 'pattern' },
+      { key: 'platform.public-base-url', value: 'https://user@example.com', constraint: 'pattern' },
+      { key: 'platform.product-name', value: '', constraint: 'minLength' },
+      { key: 'edge.robots-txt', value: 'x'.repeat(4097), constraint: 'maxLength' },
+    ];
+    for (const item of cases) {
+      const label = `${item.key} = ${JSON.stringify(item.value).slice(0, 40)}`;
+      const saved = await saveValue(request, operator, item.key, 'platform');
+      const result = await call(request, operator, 'PUT', scopePath(item.key, 'platform'), valueBody(item.value));
+      if (result.status === 200) {
+        await restoreValue(request, operator, saved);
+      }
+      expect(result.status, `${label}: ${JSON.stringify(result.body)}`).toBe(400);
+      expect(errorsOf(result).map((error) => error.code), label).toContain(item.constraint);
+    }
+  });
+});

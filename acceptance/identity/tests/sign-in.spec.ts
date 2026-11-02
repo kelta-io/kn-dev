@@ -29,10 +29,12 @@ import {
   gateOnIdentitySlices,
   gateOnSlices,
   getDiscovery,
+  getSetting,
   isRedirectTo,
   need,
   newVerifier,
   optional,
+  platformForMutation,
   putSetting,
   inChromium,
   randomToken,
@@ -45,6 +47,7 @@ import {
   type Form,
   type Page,
 } from '../support/identity';
+import { forSlice } from '../support/slices';
 
 // review 2026-11-01, finding 11: 10 is not in the gate (the test edge stood in for it until it landed)
 gateOnIdentitySlices();
@@ -445,6 +448,43 @@ test.describe('the pending request', () => {
     } finally {
       await first.dispose();
       await replay.dispose();
+    }
+  });
+});
+
+/**
+ * P2.13 — the product name on kn-identity's pages is the platform setting `platform.product-name`
+ * (spec: kn-dev/specs/p2/13-edge-identity-knobs.md, R7). Writes a platform value, so it needs
+ * PLATFORM_BASE_URL, PLATFORM_TOKEN and ALLOW_MUTATION=1, and puts back what was there.
+ */
+test.describe('P2.13 product name', forSlice('p2/13'), () => {
+  test('the sign-in page title ends with platform.product-name', async ({ playwright, request }) => {
+    const api = platformForMutation(...API_SLICES.settings);
+    const before = await getSetting(request, api, 'platform.product-name');
+    const name = `Acc <P2.13> ${randomToken(4)}`;
+    try {
+      expect((await putSetting(request, api, 'platform.product-name', 'platform', name)).status).toBe(200);
+      const browser = await Browser.open(playwright);
+      try {
+        // The title is HTML-escaped; the Page parser returns the raw text between the tags.
+        const escaped = `Sign In — ${name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`;
+        let title: string | null = null;
+        for (let attempt = 0; attempt < 20 && title !== escaped; attempt += 1) {
+          title = (await openForm(browser)).page.title;
+          if (title !== escaped) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        }
+        expect(title).toBe(escaped);
+      } finally {
+        await browser.dispose();
+      }
+    } finally {
+      if (before === 'Kelta Platform') {
+        await deleteSetting(request, api, 'platform.product-name', 'platform');
+      } else {
+        await putSetting(request, api, 'platform.product-name', 'platform', before);
+      }
     }
   });
 });

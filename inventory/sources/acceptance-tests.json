@@ -395,7 +395,7 @@
   {
     "id": "kn-dev:acceptance/identity/tests/claim-links.spec.ts",
     "file": "acceptance/identity/README.md",
-    "line": 70,
+    "line": 71,
     "suite": "acceptance/identity",
     "rows": [
       "core.identity-data.invites-resets"
@@ -405,7 +405,7 @@
   {
     "id": "kn-dev:acceptance/identity/tests/direct-login.spec.ts",
     "file": "acceptance/identity/README.md",
-    "line": 69,
+    "line": 70,
     "suite": "acceptance/identity",
     "rows": [
       "identity.direct-login"
@@ -414,58 +414,6 @@
   },
   {
     "id": "kn-dev:acceptance/identity/tests/oidc.spec.ts",
-    "file": "acceptance/identity/README.md",
-    "line": 67,
-    "suite": "acceptance/identity",
-    "rows": [
-      "identity.oidc-provider",
-      "identity.password-login"
-    ],
-    "tags": []
-  },
-  {
-    "id": "kn-dev:acceptance/identity/tests/password-change.spec.ts",
-    "file": "acceptance/identity/README.md",
-    "line": 74,
-    "suite": "acceptance/identity",
-    "rows": [
-      "identity.password-change"
-    ],
-    "tags": []
-  },
-  {
-    "id": "kn-dev:acceptance/identity/tests/refresh-cookie.spec.ts",
-    "file": "acceptance/identity/README.md",
-    "line": 75,
-    "suite": "acceptance/identity",
-    "rows": [
-      "identity.refresh-rotation"
-    ],
-    "tags": []
-  },
-  {
-    "id": "kn-dev:acceptance/identity/tests/refresh.spec.ts",
-    "file": "acceptance/identity/README.md",
-    "line": 71,
-    "suite": "acceptance/identity",
-    "rows": [
-      "identity.refresh-rotation"
-    ],
-    "tags": []
-  },
-  {
-    "id": "kn-dev:acceptance/identity/tests/revocation.spec.ts",
-    "file": "acceptance/identity/README.md",
-    "line": 73,
-    "suite": "acceptance/identity",
-    "rows": [
-      "identity.refresh-rotation",
-      "identity.sessions-signout"
-    ],
-    "tags": []
-  },
-  {
-    "id": "kn-dev:acceptance/identity/tests/sign-in.spec.ts",
     "file": "acceptance/identity/README.md",
     "line": 68,
     "suite": "acceptance/identity",
@@ -476,9 +424,61 @@
     "tags": []
   },
   {
-    "id": "kn-dev:acceptance/identity/tests/sign-out.spec.ts",
+    "id": "kn-dev:acceptance/identity/tests/password-change.spec.ts",
+    "file": "acceptance/identity/README.md",
+    "line": 75,
+    "suite": "acceptance/identity",
+    "rows": [
+      "identity.password-change"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/identity/tests/refresh-cookie.spec.ts",
+    "file": "acceptance/identity/README.md",
+    "line": 76,
+    "suite": "acceptance/identity",
+    "rows": [
+      "identity.refresh-rotation"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/identity/tests/refresh.spec.ts",
     "file": "acceptance/identity/README.md",
     "line": 72,
+    "suite": "acceptance/identity",
+    "rows": [
+      "identity.refresh-rotation"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/identity/tests/revocation.spec.ts",
+    "file": "acceptance/identity/README.md",
+    "line": 74,
+    "suite": "acceptance/identity",
+    "rows": [
+      "identity.refresh-rotation",
+      "identity.sessions-signout"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/identity/tests/sign-in.spec.ts",
+    "file": "acceptance/identity/README.md",
+    "line": 69,
+    "suite": "acceptance/identity",
+    "rows": [
+      "identity.oidc-provider",
+      "identity.password-login"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/identity/tests/sign-out.spec.ts",
+    "file": "acceptance/identity/README.md",
+    "line": 73,
     "suite": "acceptance/identity",
     "rows": [
       "identity.sessions-signout"

@@ -24,6 +24,11 @@
 #   unique and reference indexes                              C17
 #   RLS is forced with one tenant_isolation policy            C4
 #   owned by kn_platform, DML only for the app role           C4, Q4
+#   the tenant id is pinned by a CHECK, not a foreign key     p2/12 R1, R2 (from slice p2/12)
+#
+# Slice p2/12 (kn-dev specs/p2/12-user-table-tenant-key.md) drops `fk_<t>_tenant` and adds
+# `ck_<t>_tenant`. Once the stack has built it (KN_PHASE 3 or later; KN_PHASE 2 with KN_SLICES unset
+# or listing p2/12), the reference case expects no tenant foreign key and the last case runs.
 #
 # Environment: lib.sh's connection variables (PROBE_PASSWORD is not needed), plus
 #   API_BASE_URL      required. Tenant A's base URL up to, not including, "/api".
@@ -50,6 +55,18 @@ CASES=(
   "RLS is forced with one tenant_isolation policy"
   "owned by kn_platform, DML only for the app role"
 )
+
+# Slice p2/12 built: the same rule as the suites' sliceBuilt (support/slices.ts).
+p212_built() {
+  local phase="${KN_PHASE:-1}"
+  (( phase >= 3 )) && return 0
+  (( phase == 2 )) || return 1
+  [[ -z "${KN_SLICES:-}" ]] && return 0
+  [[ ",${KN_SLICES// /}," == *",p2/12,"* || ",${KN_SLICES// /}," == *",p2-12,"* ]]
+}
+if p212_built; then
+  CASES+=("the tenant id is pinned by a CHECK, not a foreign key")
+fi
 
 # The slice gate (../api/support/tenancy.ts `slicesBuilt`): "7" and "07" name the same slice. It
 # runs before lib.sh, which needs the database variables.
@@ -211,8 +228,12 @@ check "every field row has its column" "" "
    WHERE c.col IS NULL OR r.col IS NULL"
 
 # confdeltype: n = SET NULL, c = CASCADE, r = RESTRICT; confdelsetcols (PostgreSQL 15+).
-check "reference keys are composite with SET NULL or CASCADE" \
-  "fk_${MAIN}_lk (tenant_id,lk) -> ${TARGET} (tenant_id,id) n {lk}|fk_${MAIN}_md (tenant_id,md) -> ${TARGET} (tenant_id,id) c {}|fk_${MAIN}_tenant (tenant_id) -> tenant (id) r {}" "
+# Before slice p2/12 the table also has fk_<t>_tenant; from p2/12 it has none (spec p2/12 R1).
+REFERENCE_KEYS="fk_${MAIN}_lk (tenant_id,lk) -> ${TARGET} (tenant_id,id) n {lk}|fk_${MAIN}_md (tenant_id,md) -> ${TARGET} (tenant_id,id) c {}"
+if ! p212_built; then
+  REFERENCE_KEYS+="|fk_${MAIN}_tenant (tenant_id) -> tenant (id) r {}"
+fi
+check "reference keys are composite with SET NULL or CASCADE" "$REFERENCE_KEYS" "
   SELECT string_agg(k.conname || ' ('
            || (SELECT string_agg(attname, ',' ORDER BY ord) FROM unnest(k.conkey) WITH ORDINALITY u(n, ord)
                 JOIN pg_attribute ON attrelid = k.conrelid AND attnum = u.n) || ') -> '
@@ -251,5 +272,19 @@ check "owned by kn_platform, DML only for the app role" "kn_platform t f f f t f
          || has_schema_privilege($(sql_lit "$APP_ROLE"), $(sql_lit "$SCHEMA"), 'CREATE')::text::char || ' '
          || pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = $TARGET_SQL))
     FROM pg_class c WHERE c.oid = $TABLE_SQL"
+
+# spec p2/12 R1, R2: no foreign key to public.tenant on either table, and each has exactly one
+# CHECK, ck_<t>_tenant, pinning tenant_id to the data schema's tenant.
+if p212_built; then
+  check "the tenant id is pinned by a CHECK, not a foreign key" \
+    "${MAIN}: ck_${MAIN}_tenant CHECK ((tenant_id = '${TENANT_ID}'::uuid))|${TARGET}: ck_${TARGET}_tenant CHECK ((tenant_id = '${TENANT_ID}'::uuid))" "
+    SELECT string_agg(c.relname || ': ' || coalesce((
+             SELECT string_agg(k.conname || ' ' || pg_get_constraintdef(k.oid), ',' ORDER BY k.conname)
+               FROM pg_constraint k
+              WHERE k.conrelid = c.oid
+                AND (k.contype = 'c' OR (k.contype = 'f' AND k.confrelid = 'public.tenant'::regclass))), '-'),
+           '|' ORDER BY c.relname)
+      FROM pg_class c WHERE c.oid IN ($TABLE_SQL, $TARGET_SQL)"
+fi
 
 finish
