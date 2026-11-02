@@ -6,7 +6,7 @@ Read it first. This file adds what is specific to this repo. Spec: kn-dev
 
 **Security paths** (`.github/CODEOWNERS`, rule 10): `src/auth/**` (tokens, sign-in, sign-out,
 the issuer client), `src/boot/**` (the boot state machine, the Trusted Types policy),
-`index.html`, `docker/entrypoint.sh`, `nginx.conf`, `package.json`, `pnpm-lock.yaml` and
+`src/realtime/**` (the realtime socket, which carries the access token: spec p2/02), `index.html`, `docker/entrypoint.sh`, `nginx.conf`, `package.json`, `pnpm-lock.yaml` and
 `.github/`. A PR touching one starts with `**Security path (rule 10): needs Craig's review; do
 not auto-merge.**`, never gets auto-merge, and is re-checked ~10 minutes after creation.
 Everything else auto-merges. Adding or bumping a dependency touches a manifest: its own small PR.
