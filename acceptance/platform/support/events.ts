@@ -291,8 +291,8 @@ export interface Fixture {
   readonly name: string;
 }
 
-export async function createFixture(request: APIRequestContext, client: Client): Promise<Fixture> {
-  const name = uniqueName('acc_p105');
+/** `name` defaults to a new unique name; two tenants may each create a fixture of one name. */
+export async function createFixture(request: APIRequestContext, client: Client, name = uniqueName('acc_p105')): Promise<Fixture> {
   const created = await call(request, client, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, active: true } },
   });

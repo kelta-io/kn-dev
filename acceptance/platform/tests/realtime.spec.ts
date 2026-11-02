@@ -1,14 +1,16 @@
 /**
  * P2.02 — Realtime: kn-core's part of the socket (spec: kn-dev/specs/p2/02-realtime.md §6).
  *
- * Kelta Next only: none of these is `@contract`. The record-change events Kelta Next keeps are
- * tested on both stacks by kn-acceptance `platform/tests/presence.spec.ts` (`@contract`); the
- * edge's part of the handshake by `kn/edge/tests/realtime.spec.ts`.
+ * Kelta Next only. The record-change cases ported from kn-acceptance's `@contract` cases of
+ * `platform/tests/presence.spec.ts` (kn-dev spec ops/acceptance-in-kn-dev §4) are here too:
+ * subscribed collections only, unsubscribe, and tenant isolation. The edge's part of the
+ * handshake is `../../edge/tests/realtime.spec.ts`.
  *
  * Status (2026-11-02): written with the spec; not yet run. Every case skips until slice p2/02
  * is built (`forSlice('p2/02')`, support/slices.ts, which also tags it `@p2-02`).
  *
- * Environment: support/events.ts (API_BASE_URL, API_TOKEN), support/settings.ts (MEMBER_TOKEN,
+ * Environment: support/events.ts (API_BASE_URL, API_TOKEN; TENANT_B_BASE_URL and TENANT_B_TOKEN
+ * for tenant isolation), support/settings.ts (MEMBER_TOKEN,
  * PLATFORM_BASE_URL and PLATFORM_TOKEN, ALLOW_MUTATION) and support/realtime.ts
  * (SOCKET_REVOCABLE_TOKEN, SHORT_LIVED_TOKEN).
  */
@@ -22,6 +24,8 @@ import {
   resourceOf,
   sleep,
   tenantA,
+  tenantB,
+  uniqueName,
   updateRecord,
   type Fixture,
 } from '../support/events';
@@ -145,6 +149,28 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
     const many = await Promise.all(Array.from({ length: 8 }, () => open(tenantA.token, fixture.name)));
     const id = await newRecord(request, fixture, 'fan-out');
     await Promise.all(many.map((socket, index) => socket.next(`socket ${index}`, changeOf(id))));
+  });
+
+  test('a subscriber receives changes of the collections it subscribed to only', async ({ request }) => {
+    // spec R2, R9: a change reaches the sockets subscribed to its collection, and no other
+    const socket = await open(tenantA.token, fixture.name);
+    const elsewhere = await newRecord(request, other, 'not subscribed');
+    const here = await newRecord(request, fixture, 'subscribed');
+    await socket.next("the subscribed collection's change", changeOf(here));
+    await sleep(QUIET_MS);
+    expect(socket.received((m) => m.event === 'record.changed' && (m.recordId === elsewhere || m.collection === other.name))).toEqual([]);
+  });
+
+  test("an unsubscribed collection's changes no longer reach the socket", async ({ request }) => {
+    // spec R3: after its `unsubscribed` reply the socket gets none of the collection's changes
+    const left = await open(tenantA.token, fixture.name);
+    await left.unsubscribe(fixture.name);
+    // The positive control: a socket still subscribed receives the same change
+    const stayed = await open(tenantA.token, fixture.name);
+    const id = await newRecord(request, fixture, 'after unsubscribe');
+    await stayed.next('the change', changeOf(id));
+    await sleep(QUIET_MS);
+    expect(left.received((m) => m.event === 'record.changed')).toEqual([]);
   });
 
   test('a malformed message is answered with an error and the socket stays open', async () => {
@@ -283,5 +309,63 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
     const code = await socket.closeCode('expiry', left + 10_000);
     expect(code).toBe(4001);
     expect(Date.now()).toBeGreaterThanOrEqual(expiresAt - 1_000);
+  });
+});
+
+// Two tenants with a collection of the same name: each tenant's subscriber receives its own
+// tenant's change and never the other's (spec R9; agent guide rule 4).
+test.describe('Realtime tenant isolation', forSlice('p2/02'), () => {
+  const name = uniqueName('acc_p202_iso');
+  let home: Fixture;
+  let away: Fixture;
+  const sockets: Socket[] = [];
+
+  function awayClient(): NonNullable<typeof tenantB> {
+    test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
+    return tenantB as NonNullable<typeof tenantB>;
+  }
+
+  test.beforeAll(async ({ playwright }) => {
+    if (tenantB === null) {
+      return;
+    }
+    const request = await playwright.request.newContext();
+    home = await createFixture(request, tenantA, name);
+    away = await createFixture(request, tenantB, name);
+    await request.dispose();
+  });
+
+  test.afterAll(async ({ playwright }) => {
+    for (const socket of sockets.splice(0)) {
+      socket.close();
+    }
+    const request = await playwright.request.newContext();
+    if (home !== undefined) {
+      await deleteFixture(request, tenantA, home);
+    }
+    if (away !== undefined && tenantB !== null) {
+      await deleteFixture(request, tenantB, away);
+    }
+    await request.dispose();
+  });
+
+  test("a subscriber receives its own tenant's changes only", async ({ request }) => {
+    const b = awayClient();
+    const homeSocket = await Socket.subscribed(tenantA.base, tenantA.token, name);
+    sockets.push(homeSocket);
+    const awaySocket = await Socket.subscribed(b.base, b.token, name);
+    sockets.push(awaySocket);
+
+    const homeRecord = await createRecord(request, tenantA, home, { name: 'home', code: 'home' });
+    expect(homeRecord.status, JSON.stringify(homeRecord.body)).toBe(201);
+    const awayRecord = await createRecord(request, b, away, { name: 'away', code: 'away' });
+    expect(awayRecord.status, JSON.stringify(awayRecord.body)).toBe(201);
+    const homeId = resourceOf(homeRecord).id;
+    const awayId = resourceOf(awayRecord).id;
+    await homeSocket.next('home change', changeOf(homeId));
+    await awaySocket.next('away change', changeOf(awayId));
+    await sleep(QUIET_MS);
+    expect(homeSocket.received((m) => m.recordId === awayId)).toEqual([]);
+    expect(awaySocket.received((m) => m.recordId === homeId)).toEqual([]);
   });
 });

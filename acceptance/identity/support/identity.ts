@@ -2,10 +2,11 @@
  * P1.09a — shared environment and helpers for the identity specs in ../tests (spec:
  * kn-dev/specs/p1/09a-identity-core.md, reviewed 2026-11-01). Not a test file.
  *
- * Kelta Next only. No case here is `@contract`: the OIDC provider's contract cases are
- * ../../../api/tests/endpoints/oidc.spec.ts (with its own driver, ../../../api/support/oidc.ts),
- * which run on today's Kelta first. Every case here needs slice 09a and skips with "runs when 09a
- * lands" until KN_SLICES lists it (gateOnIdentitySlices); a case that needs more names it.
+ * Kelta Next only. The OIDC provider's former `@contract` cases (kn-acceptance
+ * `api/tests/endpoints/oidc.spec.ts` and the sign-in ones of `identity/tests/sign-in.spec.ts`) are
+ * ported into ../tests/oidc.spec.ts on this driver (kn-dev spec ops/acceptance-in-kn-dev §4).
+ * Every case here needs slice 09a and skips with "runs when 09a lands" until KN_SLICES lists it
+ * (gateOnIdentitySlices); a case that needs more names it.
  *
  * These suites run on kn-dev's test stack (`compose.yaml` plus `compose.test.yaml`), through the
  * real edge in the all-in-one `kn` (slice 10). Before slice 10 a test edge stood in for it (spec

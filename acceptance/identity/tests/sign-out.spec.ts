@@ -1,8 +1,9 @@
 /**
  * P1.09b — end-session beyond the external contract, and sessions ended by events (spec:
- * kn-dev/specs/p1/09b-identity-sessions.md, R10, R12, C5–C8, C12, (Craig 2026-11-01, P4) C20
+ * kn-dev/specs/p1/09b-identity-sessions.md, R8–R12, C5–C8, C12, (Craig 2026-11-01, P4) C20
  * the sign-out confirmation, and (review 2026-11-01, finding 1) the user lock at code
- * redemption).
+ * redemption). The end-session cases that were `@contract` in kn-acceptance's
+ * `api/tests/endpoints/oidc-sessions.spec.ts` are here (kn-dev spec ops/acceptance-in-kn-dev §4).
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (on kn-dev's test stack;
  * the edge checks need slice 10, `edgeChecks()`). The sign-out confirmation's cases also wait for
@@ -20,6 +21,7 @@ import {
   edgeStatus,
   endSession,
   expectInvalidGrant,
+  foreignPostLogoutUri,
   formWith,
   gateOnIdentitySlices,
   gateOnSlices,
@@ -74,6 +76,30 @@ test("end-session revokes the session's refresh tokens", async ({ playwright, re
     expect(page.status).toBe(302);
     // C5: the family ends with the session
     expectInvalidGrant(await refresh(request, client.clientId, second.refreshToken));
+  } finally {
+    await browser.dispose();
+  }
+});
+
+test('end-session signs the browser out and returns to the client with state', async ({ playwright }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const browser = await Browser.open(playwright);
+  try {
+    const tokens = await signInWith(browser, client);
+    expect(await silentCode(browser, client), 'signed in: a second authorization needs no password').toBe(true);
+    const state = randomToken();
+    const target = postLogoutUri(client);
+    const page = await endSession(browser, [
+      ['id_token_hint', tokens.idToken],
+      ['post_logout_redirect_uri', target],
+      ['state', state],
+    ]);
+    // R8: a redirect to the post-logout URI with state
+    expect(page.status, page.text.slice(0, 300)).toBe(302);
+    expect(goesTo(page.location, target), `Location ${page.location ?? ''}`).toBe(true);
+    expect(new URL(page.location as string).searchParams.get('state')).toBe(state);
+    // R9: the browser is signed out: the next authorization request shows the form
+    expect(await showsForm(browser, client), 'after end-session the form shows again').toBe(true);
   } finally {
     await browser.dispose();
   }
@@ -214,6 +240,15 @@ test('end-session errors are pages, never redirects', async ({ playwright, reque
       ['client_id', cli().clientId],
       ['post_logout_redirect_uri', target],
     ]));
+    // R11: a post-logout URI on an origin no client registers is never redirected to
+    const foreign = foreignPostLogoutUri();
+    const page = await endSession(browser, [
+      ['id_token_hint', tokens.idToken],
+      ['post_logout_redirect_uri', foreign],
+      ['state', randomToken()],
+    ]);
+    expectErrorPage(page);
+    expect(goesTo(page.location, foreign)).toBe(false);
     // A repeated parameter
     expectErrorPage(await endSession(browser, [
       ['id_token_hint', tokens.idToken],

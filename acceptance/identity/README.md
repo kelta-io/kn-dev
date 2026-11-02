@@ -2,11 +2,11 @@
 
 Playwright specs for slice p1/09a (kn-identity). Spec:
 [`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md)
-(reviewed 2026-11-01). Kelta Next only: no case is `@contract`, so nothing here runs on today's
-Kelta. The provider's `@contract` cases (discovery, the code flow with PKCE, the token claims,
-userinfo, R1–R4, R7, R14–R16, R19, R25) are
-[`../../api/tests/endpoints/oidc.spec.ts`](../../api/README.md#the-contract-tests) and run on both
-stacks. The commands and startup refusals with no HTTP surface are
+(reviewed 2026-11-01). Kelta Next only. The provider's former `@contract` cases (discovery, the
+JWKS, the code flow with PKCE, the token claims, userinfo, R1–R4, R7, R14–R16, R19, R25), from
+kn-acceptance's `api/tests/endpoints/oidc.spec.ts` and `identity/tests/sign-in.spec.ts`, are
+ported into `tests/oidc.spec.ts` and assert Kelta Next's shape only (kn-dev spec
+`specs/ops/acceptance-in-kn-dev.md` §4). The commands and startup refusals with no HTTP surface are
 [`../platform/identity-bootstrap.sh` and `identity-startup.sh`](../platform/README.md#identity-slice-p109a).
 Slice p1/09b's specs (refresh, revocation, end-session, the refresh cookie and password change)
 are in this folder too: see [Sessions and password change](#sessions-and-password-change-slice-p109b).
@@ -41,13 +41,13 @@ are stack findings, not test bugs (First-run notes). Every skip names what it wa
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `support/identity.ts` | shared environment, slice gating, the OIDC browser driver, JWT checks, claim-link and settings helpers, the Chromium runs | — |
-| `tests/oidc.spec.ts` | Playwright `request` spec | R4, R6, R14, R17, R19, R24, C1–C3, C9–C15, C24, C28, C29, the session user check |
+| `tests/oidc.spec.ts` | Playwright `request` spec | R1–R4, R6, R7, R14–R17, R19, R24, R25, C1–C3, C9–C15, C24, C28, C29, the session user check |
 | `tests/sign-in.spec.ts` | Playwright `request` spec, plus Chromium | R8–R12, R20, C5, C7, C8, C25, C27, C30, Q18 |
 | `tests/direct-login.spec.ts` | Playwright `request` spec | R21, R22, C17, C28 |
 | `tests/claim-links.spec.ts` | Playwright `request` spec, plus Chromium | C19, C32, the claim-link rules, grant holders |
 | `support/sessions.ts` | slice p1/09b: re-exports `identity.ts`; refresh, end-session, revocation, refresh-cookie, edge and password-change helpers | — |
-| `tests/refresh.spec.ts` | Playwright `request` spec (09b) | 09b R5, R7, R12, R15, C1, C4, C10, C12, C13, X9, tenant isolation |
-| `tests/sign-out.spec.ts` | Playwright `request` spec (09b) | 09b R10, R12, C5–C8, C12, C20 (P4), the user lock at code redemption |
+| `tests/refresh.spec.ts` | Playwright `request` spec (09b) | 09b R1–R3, R5–R7, R12, R15, C1, C4, C10, C12, C13, X9, tenant isolation |
+| `tests/sign-out.spec.ts` | Playwright `request` spec (09b) | 09b R8–R12, C5–C8, C12, C20 (P4), the user lock at code redemption |
 | `tests/revocation.spec.ts` | Playwright `request` spec (09b) | 09b C9, C10 |
 | `tests/password-change.spec.ts` | Playwright `request` spec (09b) | 09b R13, R14, C15, C16, the user lock at code redemption |
 | `tests/refresh-cookie.spec.ts` | Playwright `request` spec (09b) | 09b C19 |
@@ -57,13 +57,14 @@ are stack findings, not test bugs (First-run notes). Every skip names what it wa
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
 on main. Test paths are relative to `kn/identity/`; kn-dev's `extract_acceptance.py` reads this
 table as `kn-acc:kn/identity/<test>`, and the Phase 1 parity report (kn-dev spec p1/12) maps each
-gate case to the rows of its file. Slices p1/09a and p1/09b, by their §6. The `@contract` halves
-of these rows are `../../api/tests/endpoints/oidc.spec.ts`, `oidc-sessions.spec.ts` and the
-sign-in cases of `../../identity/`.
+gate case to the rows of its file. Slices p1/09a and p1/09b, by their §6. The former `@contract`
+cases of these rows (kn-acceptance `api/tests/endpoints/oidc.spec.ts`, `oidc-sessions.spec.ts` and
+the sign-in cases of `identity/`) are ported into `oidc.spec.ts`, `refresh.spec.ts` and
+`sign-out.spec.ts`; the sign-in ones carry `identity.password-login`.
 
 | Test | Inventory rows |
 |---|---|
-| `tests/oidc.spec.ts` | `identity.oidc-provider` |
+| `tests/oidc.spec.ts` | `identity.oidc-provider`, `identity.password-login` |
 | `tests/sign-in.spec.ts` | `identity.password-login`, `identity.oidc-provider` |
 | `tests/direct-login.spec.ts` | `identity.direct-login` |
 | `tests/claim-links.spec.ts` | `core.identity-data.invites-resets` |
@@ -81,10 +82,13 @@ the case skips with that reason. "Test stack" is the 2026-11-01 run.
 | File › case | Also waits | Test stack |
 |---|---|---|
 | `oidc.spec.ts › discovery advertises exactly what is served` | | pass |
+| `› the JWKS publishes public keys that verify the tokens` | | ported; not yet run |
 | `› another tenant has its own issuer` | `TENANT_B_*` | pass |
 | `› an unknown tenant has no issuer` | | pass |
 | `› a callback of another tenant is refused` | | pass |
 | `› a missing redirect_uri is a 400 page` | | pass |
+| `› an unknown client or redirect URI is never redirected to` | | ported; not yet run |
+| `› a public client must send an S256 code challenge` | | ported; not yet run |
 | `› request objects, repeated parameters and non-openid scopes are refused` | | pass |
 | `› oversized parameters are refused` | | **fail** (First-run notes) |
 | `› prompt values are checked and handled` | | pass |
@@ -92,6 +96,9 @@ the case skips with that reason. "Test stack" is the 2026-11-01 run.
 | `› the authorization response carries iss` | | pass |
 | `› prompt=none without a session answers login_required` | | pass |
 | `› a signed-in browser gets a code at once, and max_age=0 asks again` | | pass |
+| `› authorization code with PKCE yields signed tokens` | | ported; not yet run |
+| `› the access token carries the tenant and the user's email` | | ported; not yet run |
+| `› userinfo answers the signed-in user on GET and POST` | | ported; not yet run |
 | `› sub is the user id in every token` | the `/api/me` half: `API_BASE_URL` | pass |
 | `› the access token header is typ at+jwt and its scope keeps today's shape` | | pass |
 | `› the access token's aud is the tenant API and it carries client_id` | | pass |
@@ -230,16 +237,14 @@ The Playwright image `mcr.microsoft.com/playwright:v1.64.1-noble` has Chromium; 
 ## Sessions and password change (slice p1/09b)
 
 Spec: [`kn-dev/specs/p1/09b-identity-sessions.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09b-identity-sessions.md)
-(reviewed 2026-11-01). Kelta Next only, like the 09a specs. The external contract of refresh,
-revocation and end-session (R1–R3, R5–R11, C9) is
-[`../../api/tests/endpoints/oidc-sessions.spec.ts`](../../api/README.md#the-contract-tests),
-which passes on today's Kelta; refresh rotation itself is the `@contract` "Refresh-token rotation"
-cases of the [`identity/`](../../identity/README.md) reference suite (spec finding 8). That suite's
-reuse and sign-out cases are quarantined as holes of today's Kelta
-([`quarantine/identity.md`](../../quarantine/identity.md)); Kelta Next's gate for them (C1, C5) is
-`refresh.spec.ts › reusing a rotated refresh token revokes the whole family` and
-`sign-out.spec.ts › end-session revokes the session's refresh tokens`. The direct-login half of
-the forced change (C17) and the forced-change accounts are
+(reviewed 2026-11-01). Kelta Next only, like the 09a specs. The former `@contract` cases of
+refresh, revocation and end-session (R1–R3, R5–R11, C9; kn-acceptance
+`api/tests/endpoints/oidc-sessions.spec.ts`) are ported into `refresh.spec.ts` and
+`sign-out.spec.ts`; the revocation one is `revocation.spec.ts › a refused revocation ends nothing`
+(kn-dev spec `specs/ops/acceptance-in-kn-dev.md` §4). Refresh rotation and reuse (C1) are
+`refresh.spec.ts › reusing a rotated refresh token revokes the whole family`; sign-out revoking
+the family (C5) is `sign-out.spec.ts › end-session revokes the session's refresh tokens`. The
+direct-login half of the forced change (C17) and the forced-change accounts are
 [`../platform/identity-sessions.sh`](../platform/README.md#identity-sessions-slice-p109b).
 
 **Status (2026-11-01):** every case needs slices 09a and 09b (`gateOnIdentitySlices('09b')`) and
@@ -268,6 +273,9 @@ edge checks run only with slice 10 and `API_BASE_URL`; the rest of the case runs
 | File › case | Also waits |
 |---|---|
 | `refresh.spec.ts › discovery advertises exactly the 09b additions` | |
+| `› a refresh answer is a full token response of the same user` | refresh client; the `/api/me` half: `API_BASE_URL` |
+| `› an unknown refresh token is refused` | refresh client |
+| `› a refresh without client_id is refused and spends nothing` | refresh client |
 | `› a refreshed ID token keeps sid and auth_time and has no nonce` | refresh client |
 | `› reusing a rotated refresh token revokes the whole family` | refresh client |
 | `› a revoked family's access token is refused at userinfo and at the edge` | refresh client; edge |
@@ -279,6 +287,7 @@ edge checks run only with slice 10 and `API_BASE_URL`; the rest of the case runs
 | `› a deactivation undone at once still ends the older grants` | the same |
 | `› a tenant that leaves ACTIVE loses every grant` | refresh client; slice 06, `PLATFORM_*`, `ALLOW_MUTATION`; edge |
 | `sign-out.spec.ts › end-session revokes the session's refresh tokens` | refresh client |
+| `› end-session signs the browser out and returns to the client with state` | refresh client |
 | `› end-session refuses the session's access tokens at the edge` | refresh client; slice 10 and `API_BASE_URL` |
 | `› a code issued before end-session is refused after it` | refresh client |
 | `› end-session keeps the user's other sessions` | refresh client |
@@ -336,9 +345,7 @@ against `REVOCATION_BOUND_MS`, and each edge check adds a `revocation-ms` annota
 - **The refresh client.** On Kelta Next the platform SPA keeps its refresh token in a cookie
   (spec "Refresh cookie", C19), so the stack's setup adds a test client to `identity.clients`
   (`type` `public`, `refreshTokens: true`, `refreshTokenCookie: false`, the SPA's redirect rule
-  and URIs, `postLogoutRedirectRule: redirect-origin`) and `OIDC_REFRESH_*` name it. The
-  identity/ suite's `@contract` rotation cases read refresh tokens from the body too: on Kelta
-  Next they need that client, not the SPA.
+  and URIs, `postLogoutRedirectRule: redirect-origin`) and `OIDC_REFRESH_*` name it.
   [`../platform/identity-refresh-client.sh`](../platform/README.md#the-refresh-client-p109b)
   adds it as an operator would: it signs the platform admin in with the CLI client, copies the
   SPA's entry with those changes (id `acc-refresh` unless `REFRESH_CLIENT_ID` says otherwise),

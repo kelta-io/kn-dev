@@ -115,6 +115,12 @@ export class Socket {
     await this.next(`subscribed ${collection}`, (m) => m.action === 'subscribed' && m.collection === collection);
   }
 
+  /** Unsubscribes from `collection` and waits for its `unsubscribed` reply. */
+  async unsubscribe(collection: string): Promise<void> {
+    this.send({ action: 'unsubscribe', collection });
+    await this.next(`unsubscribed ${collection}`, (m) => m.action === 'unsubscribed' && m.collection === collection);
+  }
+
   /** The first reply to a subscribe of `collection`: `subscribed` or an error naming it. */
   async subscribeReply(collection: string): Promise<Message> {
     this.send({ action: 'subscribe', collection });

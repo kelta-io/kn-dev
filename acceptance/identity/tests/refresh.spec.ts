@@ -1,7 +1,9 @@
 /**
  * P1.09b — refresh rotation, reuse, lifetimes and ending grants on status changes (spec:
- * kn-dev/specs/p1/09b-identity-sessions.md, R5, R7, R12, R15, C1, C4, C10, C12, C13, X9, and
- * (review 2026-11-01, finding 9) tenant isolation).
+ * kn-dev/specs/p1/09b-identity-sessions.md, R1–R3, R5–R7, R12, R15, C1, C4, C10, C12, C13, X9,
+ * and (review 2026-11-01, finding 9) tenant isolation). The refresh cases that were `@contract`
+ * in kn-acceptance's `api/tests/endpoints/oidc-sessions.spec.ts` are here (kn-dev spec
+ * ops/acceptance-in-kn-dev §4).
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (behind the real edge of slice 10 in
  * the all-in-one `kn`; the edge checks need slice 10 in KN_SLICES, `edgeChecks()`).
@@ -9,11 +11,13 @@
  */
 import { expect, test } from '@playwright/test';
 import {
+  API_SLICES,
   Browser,
   SETTLE_MS,
   WAITS,
   WAITS_09B,
   adminForMutation,
+  audiences,
   changePassword,
   claimUrlOf,
   cli,
@@ -29,6 +33,7 @@ import {
   fakeRefreshToken,
   gateOnIdentitySlices,
   getDiscovery,
+  identityOf,
   issuerBase,
   mintClaimLink,
   need,
@@ -46,6 +51,7 @@ import {
   setTenantStatus,
   setUserStatus,
   signInWith,
+  slicesBuilt,
   spa,
   spaFor,
   userinfo,
@@ -65,9 +71,70 @@ test('discovery advertises exactly the 09b additions', async ({ request }) => {
   // X9: refresh and revocation, with the public-client method; nothing that is not served
   expect(document.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
   expect(document.revocation_endpoint_auth_methods_supported).toEqual(['client_secret_basic', 'client_secret_post', 'none']);
+  // R1: the paths under the issuer; the SPA reads end_session_endpoint from discovery
+  expect(document.revocation_endpoint).toBe(`${env.issuer}/oauth2/revoke`);
   expect(document.end_session_endpoint).toBe(`${env.issuer}/connect/logout`);
   expect(document).not.toHaveProperty('introspection_endpoint');
   expect(document).not.toHaveProperty('frontchannel_logout_supported');
+});
+
+test('a refresh answer is a full token response of the same user', async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const browser = await Browser.open(playwright);
+  try {
+    const first = await signInWith(browser, client);
+    // R2: the refresh client's code redemption returns a refresh token
+    expect(first.refreshToken, 'the code redemption returns a refresh_token').not.toBeNull();
+    const next = await refreshOk(request, client.clientId, first.refreshToken as string);
+    const body = next.answer.json;
+    expect(next.answer.headers['cache-control'] ?? '').toContain('no-store');
+    expect(String(body.token_type).toLowerCase()).toBe('bearer');
+    expect(Number(body.expires_in)).toBeGreaterThan(0);
+    expect(typeof body.access_token).toBe('string');
+    expect(next.refreshToken.length).toBeGreaterThan(0);
+    expect(next.refreshToken).not.toBe(first.refreshToken);
+    // R7: the refreshed ID token keeps iss, sub and aud
+    expect(next.idToken, 'the refresh answer has an id_token').not.toBeNull();
+    const before = decodeJwt(first.idToken).claims;
+    const after = decodeJwt(next.idToken as string).claims;
+    expect(after.iss).toBe(before.iss);
+    expect(after.sub).toBe(before.sub);
+    expect(audiences(after)).toEqual(audiences(before));
+    // the new access token is the same user's...
+    const oldAccess = decodeJwt(first.accessToken).claims;
+    const newAccess = decodeJwt(next.accessToken).claims;
+    expect(newAccess.sub).toBe(oldAccess.sub);
+    expect(newAccess.tenant_id).toBe(oldAccess.tenant_id);
+    expect(newAccess.email).toBe(oldAccess.email);
+    // ...and the tenant API takes it as that user
+    if (env.apiBase !== null && slicesBuilt(...API_SLICES.me)) {
+      expect((await identityOf(request, next.accessToken)).userId).toBe(newAccess.sub);
+    }
+  } finally {
+    await browser.dispose();
+  }
+});
+
+test('an unknown refresh token is refused', async ({ request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  // R3
+  expectInvalidGrant(await refresh(request, client.clientId, fakeRefreshToken()));
+});
+
+test('a refresh without client_id is refused and spends nothing', async ({ playwright, request }) => {
+  const client = need(spa, WAITS_09B.spa);
+  const browser = await Browser.open(playwright);
+  try {
+    const first = await signInWith(browser, client);
+    // R5: the client must identify itself; the refresh token alone is not enough
+    const answer = await refresh(request, null, first.refreshToken as string);
+    expect(answer.status, answer.text.slice(0, 300)).toBe(401);
+    expect(oauthError(answer)).toBe('invalid_client');
+    // ...and the refused request did not spend the token
+    await refreshOk(request, client.clientId, first.refreshToken as string);
+  } finally {
+    await browser.dispose();
+  }
 });
 
 test('a refreshed ID token keeps sid and auth_time and has no nonce', async ({ playwright, request }) => {
@@ -154,10 +221,16 @@ test('a refresh may narrow the scope, never widen it', async ({ playwright, requ
   }
 });
 
-test('a client without refresh tokens cannot refresh', async ({ request }) => {
-  // R5: the grant is refused before any token lookup. (review 2026-11-01, finding 8) R6, "the
-  // CLI gets no refresh token", is the @contract case in
-  // ../../../api/tests/endpoints/oidc-sessions.spec.ts.
+test('a client without refresh tokens cannot refresh', async ({ playwright, request }) => {
+  // R6 (review 2026-11-01, finding 8): the CLI's code redemption returns no refresh token
+  const browser = await Browser.open(playwright);
+  try {
+    const tokens = await signInWith(browser, cli());
+    expect(tokens.refreshToken, 'no refresh_token for the CLI').toBeNull();
+  } finally {
+    await browser.dispose();
+  }
+  // R5: the grant is refused before any token lookup
   const answer = await refresh(request, cli().clientId, fakeRefreshToken());
   expect(answer.status, answer.text.slice(0, 300)).toBe(400);
   expect(oauthError(answer)).toBe('unauthorized_client');

@@ -15,7 +15,7 @@ None of slice 05's inventory rows is `contract: true` (spec Q32). The specs writ
 read the resulting messages straight from NATS JetStream with ordered consumers. The streams,
 subjects and the `Kelta-Outbox-Seq` header they read are internal (spec Q32); the specs read them
 because they are what this slice delivers. The realtime record-change events clients receive are
-`edge.realtime`'s `@contract` tests, not these. The specs never publish to NATS and leave no
+`tests/realtime.spec.ts`'s (slice p2/02), not these. The specs never publish to NATS and leave no
 durable consumer behind.
 
 **Phase 1 gate (2026-11-02): passed.** Every gate case of this folder passed twice in a row on
@@ -96,7 +96,7 @@ no cases, so they have no row.
 | `tests/settings-api.spec.ts` | `core.settings.tenant-settings`, `core.settings.platform-properties` |
 | `tests/tenant-settings.spec.ts` | `core.settings.tenant-settings`, `core.tenancy.tenants` |
 | `tests/tier-precedence.spec.ts` | `core.settings.platform-properties` |
-| `tests/realtime.spec.ts` | `edge.realtime` |
+| `tests/realtime.spec.ts` | `edge.realtime`, `core.storage.rls` |
 | `settings-propagation.sh` | `core.settings.tenant-settings`, `core.events.config-broadcast` |
 | `package-rows.sh` | `core.metadata.system-collections-package`, `core.metadata.field-types`, `core.storage.migrate-job` |
 | `provisioning.sh` | `core.tenancy.tenants` |
@@ -407,8 +407,8 @@ uses the same environment (`NATS_URL`, `API_BASE_URL`, `API_TOKEN`).
 
 Spec: [`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md)
 (reviewed 2026-11-01). Kelta Next only; no case is `@contract`. The HTTP side of kn-identity is
-the [`../identity/`](../identity/README.md) suite, and the OIDC provider's `@contract` cases are
-[`../../api/tests/endpoints/oidc.spec.ts`](../../api/README.md#the-contract-tests). These two
+the [`../identity/`](../identity/README.md) suite, which also holds the OIDC provider's former
+`@contract` cases (`../identity/tests/oidc.spec.ts`). These two
 scripts cover what has no HTTP surface: the `kn bootstrap` and `kn identity-client-secret`
 commands, what they store and log, and kn-identity's refusals at startup.
 
@@ -717,14 +717,16 @@ EDGE_URL=http://<kn edge> HEALTH_URL=http://<kn edge health> CASES=proxy ./edge-
 Spec: [`kn-dev/specs/p2/02-realtime.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/02-realtime.md),
 kn-core's part of the socket: the protocol, the events (no record data), the subscribe decision
 (the list path's), the limits as settings, the close codes, and the fan-out over core replicas.
-Kelta Next only; the record-change events Kelta Next keeps are the `@contract` cases of
-[`../../platform/tests/presence.spec.ts`](../../platform/README.md), and the handshake is
+Kelta Next only. kn-acceptance's former `@contract` record-change cases of
+`platform/tests/presence.spec.ts` are ported here (kn-dev spec `specs/ops/acceptance-in-kn-dev.md`
+§4): subscribed collections only, an unsubscribed collection, and tenant isolation (its own
+describe, `Realtime tenant isolation`). The handshake is
 [`../edge/tests/realtime.spec.ts`](../edge/README.md). Not run yet (2026-11-02).
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `support/realtime.ts` | a socket client on Node's `WebSocket`, the token fixtures | — |
-| `tests/realtime.spec.ts` | Playwright `request` spec + sockets | R2–R4, R8–R11, R14; C2, C5, C6, C9–C11, C16 |
+| `tests/realtime.spec.ts` | Playwright `request` spec + sockets | R2–R4, R8–R11, R14; C2, C5, C6, C9–C11, C16; tenant isolation |
 
 The describe takes `forSlice('p2/02')` (`support/slices.ts`): every case is tagged `@p2-02` (out of
 the Phase 1 gate by rule) and, below `KN_PHASE=2` or at `KN_PHASE=2` with a `KN_SLICES` that does
@@ -736,6 +738,7 @@ not name `p2/02`, skips with "runs when p2/02 lands". Beyond `API_BASE_URL` and 
 | the subscription limit is a setting; the connection limit per tenant is a setting | `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`: they write the platform value and restore it |
 | a revoked token's socket is closed with 4001 | `SOCKET_REVOCABLE_TOKEN`: a tenant A access token from its own sign-in with a public client, used by nothing else |
 | a socket is closed with 4001 when its token expires | `SHORT_LIVED_TOKEN`: a tenant A access token that expires 30 s to 240 s after the case starts |
+| Realtime tenant isolation › a subscriber receives its own tenant's changes only | `TENANT_B_BASE_URL` and `TENANT_B_TOKEN` (a tenant B admin): a collection of the same name in each tenant |
 
 ## How the specs read events
 

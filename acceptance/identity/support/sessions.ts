@@ -6,10 +6,9 @@
  * checks, and the API, claim-link and setting fixtures) and adds refresh, end-session,
  * revocation, refresh-cookie, edge and password-change helpers.
  *
- * Kelta Next only. No case here is `@contract`: the refresh and end-session contract cases are
- * ../../../api/tests/endpoints/oidc-sessions.spec.ts (with ../../../api/support/oidc.ts), which
- * run on today's Kelta first, and the refresh-rotation ones are the identity/ reference suite's
- * (spec review 2026-11-01, finding 8). Every 09b case needs slices 09a and 09b and skips with
+ * Kelta Next only. The refresh and end-session cases that were `@contract` in kn-acceptance
+ * (`api/tests/endpoints/oidc-sessions.spec.ts`) are ported into ../tests/refresh.spec.ts and
+ * ../tests/sign-out.spec.ts (kn-dev spec ops/acceptance-in-kn-dev §4). Every 09b case needs slices 09a and 09b and skips with
  * "runs when 09b / 09a land" until KN_SLICES lists both (`gateOnIdentitySlices('09b')`). It runs
  * on P1.09a's test stack once 09b lands, and its edge checks join once slice 10 lands
  * (`edgeChecks()`: the test edge has no revocation view).
@@ -32,8 +31,7 @@
  *                      stack's setup adds to identity.clients (public, refreshTokens true,
  *                      refreshTokenCookie false, the SPA's redirect rule, postLogoutRedirectRule
  *                      redirect-origin): kn/platform/identity-refresh-client.sh adds it and
- *                      prints both. Every refresh and end-session case needs it, the
- *                      @contract ones included.
+ *                      prints both. Every refresh and end-session case needs it.
  *   OIDC_SPA_ORIGIN    optional. The origin the SPA's token requests send as `Origin`, listed in
  *                      identity.cors.allowed-origins. Default: the origin of OIDC_SPA_REDIRECT_URI.
  *   OIDC_POST_LOGOUT_REDIRECT_URI

@@ -4,10 +4,10 @@
  *
  * Kelta Next suite: runs on Kelta Next only, once 09b lands (on kn-dev's test stack;
  * the edge checks need slice 10, `edgeChecks()`). Today's Kelta answers `401` to a public client
- * here (spike e §5), so none of this is `@contract`. (review 2026-11-01, finding 8) The one shared
- * answer, `401` without client authentication, is the `@contract` case in
- * ../../../api/tests/endpoints/oidc-sessions.spec.ts; today's Kelta sends it with an empty body,
- * so the `invalid_client` code is checked only here (`a refused revocation ends nothing`).
+ * here (spike e §5). (review 2026-11-01, finding 8) The one answer both shared, `401` without
+ * client authentication, was kn-acceptance's `@contract` case "the revocation endpoint refuses a
+ * caller without client authentication"; `a refused revocation ends nothing` checks it here, with
+ * Kelta Next's `invalid_client` code (kn-dev spec ops/acceptance-in-kn-dev §4).
  * Environment: ../support/sessions.ts.
  */
 import { expect, test } from '@playwright/test';

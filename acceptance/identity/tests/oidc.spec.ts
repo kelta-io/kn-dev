@@ -1,7 +1,12 @@
 /**
  * P1.09a — Kelta Next's OIDC provider beyond the external contract (spec:
- * kn-dev/specs/p1/09a-identity-core.md, R4, R6, R14, R17, R19, R24, C1–C3, C9–C15, C28, C29,
- * and the session user check).
+ * kn-dev/specs/p1/09a-identity-core.md, R1–R4, R6, R7, R14–R17, R19, R24, R25, C1–C3, C9–C15,
+ * C28, C29, and the session user check).
+ *
+ * It holds the provider cases that were `@contract` in kn-acceptance (`api/tests/endpoints/
+ * oidc.spec.ts` and three sign-in cases of `identity/tests/sign-in.spec.ts`), ported when Kelta
+ * Next dropped compatibility with today's Kelta (kn-dev spec ops/acceptance-in-kn-dev §4): they
+ * assert Kelta Next's shape only.
  *
  * Kelta Next suite: runs on Kelta Next only, once slice 09a lands; before slice 10 on the test
  * stack (spec §6). Environment: ../support/identity.ts. The cases that create users also wait
@@ -19,6 +24,7 @@ import {
   claimUser,
   codeFlow,
   createUser,
+  decodeEntities,
   decodeJwt,
   defaultParams,
   call,
@@ -46,6 +52,7 @@ import {
   slugOf,
   tokenRequest,
   userinfo,
+  verifiesWith,
 } from '../support/identity';
 
 // review 2026-11-01, finding 11: 10 is not in the gate (the test edge stood in for it until it landed)
@@ -80,6 +87,15 @@ test.describe('discovery and keys', () => {
     // Slice 09b adds the refresh grant, revocation and end-session (09b X9): its
     // refresh.spec.ts › discovery advertises exactly the 09b additions checks them.
     const with09b = slicesBuilt('09b');
+    // R1: the issuer, and the endpoint paths under it (formerly the @contract discovery case)
+    expect(document.issuer).toBe(env.issuer);
+    expect(document.authorization_endpoint).toBe(`${env.issuer}/oauth2/authorize`);
+    expect(document.token_endpoint).toBe(`${env.issuer}/oauth2/token`);
+    expect(document.jwks_uri).toBe(`${env.issuer}/oauth2/jwks`);
+    expect(document.userinfo_endpoint).toBe(`${env.issuer}/userinfo`);
+    expect(document.id_token_signing_alg_values_supported).toEqual(['RS256']);
+    expect(document.subject_types_supported).toEqual(['public']);
+    expect(document.scopes_supported).toEqual(['openid', 'profile', 'email']);
     // C9
     expect(document.grant_types_supported).toEqual(with09b ? ['authorization_code', 'refresh_token'] : ['authorization_code']);
     expect(document.response_types_supported).toEqual(['code']);
@@ -112,6 +128,29 @@ test.describe('discovery and keys', () => {
     });
     expect(inserted.status()).toBe(200);
     expect((await inserted.json()).issuer).toBe(env.issuer);
+  });
+
+  test('the JWKS publishes public keys that verify the tokens', async ({ playwright, request }) => {
+    const keys = await getJwks(request);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      // R15: RSA public members only, each with a kid
+      expect(key.kty).toBe('RSA');
+      expect(typeof key.kid).toBe('string');
+      expect(typeof key.n).toBe('string');
+      expect(typeof key.e).toBe('string');
+      for (const secret of ['d', 'p', 'q', 'dp', 'dq', 'qi']) {
+        expect(key, `JWKS member ${secret}`).not.toHaveProperty(secret);
+      }
+    }
+    const browser = await Browser.open(playwright);
+    try {
+      const { accessToken, idToken } = await signIn(browser);
+      expect(verifiesWith(decodeJwt(idToken), keys), 'ID token signature').toBe(true);
+      expect(verifiesWith(decodeJwt(accessToken), keys), 'access token signature').toBe(true);
+    } finally {
+      await browser.dispose();
+    }
   });
 
   test('another tenant has its own issuer', async ({ request }) => {
@@ -163,6 +202,52 @@ test.describe('authorization endpoint', () => {
       expect(page.status).toBe(400);
       expect(page.location).toBeNull();
       expect(page.title).toBe('Sign-in error');
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('an unknown client or redirect URI is never redirected to', async ({ playwright, request }) => {
+    // R4: until the client and its redirect URI are trusted, no redirect at all, and the page
+    // does not link the URI. The same with a signed-in session (formerly identity/'s @contract
+    // "a redirect URI outside the UI's callbacks is refused without a redirect").
+    const { document } = await getDiscovery(request);
+    const unregistered = `https://acc-${randomToken(6).toLowerCase()}.invalid/callback`;
+    const cases: Array<[string, Parameters<typeof defaultParams>[1]]> = [
+      ['unknown client', { clientId: `acc-unknown-${randomToken(6)}` }],
+      ['unregistered redirect URI', { redirectUri: unregistered }],
+    ];
+    const browser = await Browser.open(playwright);
+    try {
+      const refused = async (label: string): Promise<void> => {
+        for (const [name, override] of cases) {
+          const page = await browser.get(authorizeUrl(document, defaultParams(newVerifier(), override)));
+          expect(page.status, `${label}, ${name}: ${page.text.slice(0, 200)}`).toBe(400);
+          expect(page.location, `${label}, ${name}`).toBeNull();
+          expect(page.title, `${label}, ${name}`).toBe('Sign-in error');
+          expect(decodeEntities(page.text), `${label}, ${name}: the page does not link the redirect URI`).not.toContain(unregistered);
+        }
+      };
+      await refused('no session');
+      await codeFlow(browser);
+      await refused('signed in');
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('a public client must send an S256 code challenge', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // R3: no challenge, `plain`, and a challenge without a method (RFC 7636's default is plain)
+      const cases: Array<[string, Parameters<typeof defaultParams>[1]]> = [
+        ['no code_challenge', { codeChallenge: null, codeChallengeMethod: null }],
+        ['plain', { codeChallenge: newVerifier(), codeChallengeMethod: 'plain' }],
+        ['no code_challenge_method', { codeChallenge: newVerifier(), codeChallengeMethod: null }],
+      ];
+      for (const [label, pkce] of cases) {
+        expect((await errorRedirect(browser, [], pkce)).get('error'), label).toBe('invalid_request');
+      }
     } finally {
       await browser.dispose();
     }
@@ -286,6 +371,80 @@ test.describe('authorization endpoint', () => {
 });
 
 test.describe('tokens and userinfo', () => {
+  test('authorization code with PKCE yields signed tokens', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      // R25: an unauthenticated request shows the sign-in form, then continues to the code
+      const flow = await codeFlow(browser);
+      expect(flow.sawForm, 'the password form was shown').toBe(true);
+      // R2: state comes back unchanged
+      expect(flow.callback.searchParams.get('state')).toBe(flow.params.state);
+
+      const response = await redeem(browser.request, flow);
+      // R14: the token answer
+      expect(response.status, `token request: ${response.text.slice(0, 300)}`).toBe(200);
+      expect(String(response.json.token_type).toLowerCase()).toBe('bearer');
+      expect(typeof response.json.access_token).toBe('string');
+      expect(typeof response.json.id_token).toBe('string');
+      expect(Number(response.json.expires_in)).toBeGreaterThan(0);
+
+      const id = decodeJwt(String(response.json.id_token));
+      expect(id.header.alg).toBe('RS256');
+      expect(id.claims.iss).toBe(env.issuer);
+      expect(audiences(id.claims)).toContain(env.clientId);
+      expect(id.claims.nonce).toBe(flow.params.nonce);
+      expect(Number(id.claims.exp)).toBeGreaterThan(Number(id.claims.iat));
+
+      const access = decodeJwt(String(response.json.access_token));
+      expect(access.header.alg).toBe('RS256');
+      expect(access.claims.iss).toBe(env.issuer);
+      expect(access.claims.sub).toBe(id.claims.sub);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('the access token carries the tenant and the user\'s email', async ({ playwright }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      const { accessToken } = await signIn(browser);
+      const claims = decodeJwt(accessToken).claims;
+      // R16
+      expect(String(claims.email).toLowerCase()).toBe(env.username.toLowerCase());
+      expect(claims.preferred_username).toBe(claims.email);
+      expect(String(claims.tenant_id)).toMatch(UUID_PATTERN);
+      expect(typeof claims.profile_id).toBe('string');
+      expect(typeof claims.profile_name).toBe('string');
+      expect(typeof claims.user_type).toBe('string');
+      expect(claims.auth_method).toBe('internal');
+      // The tenant is the issuer's: its session cookie is named for the same tenant id (spec Q18)
+      const cookie = await browser.sessionCookie();
+      expect(cookie, "the tenant's session cookie").not.toBeNull();
+      expect(cookie?.name.endsWith(`-${String(claims.tenant_id)}`), cookie?.name).toBe(true);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
+  test('userinfo answers the signed-in user on GET and POST', async ({ playwright, request }) => {
+    const browser = await Browser.open(playwright);
+    try {
+      const { accessToken, idToken } = await signIn(browser);
+      const sub = decodeJwt(idToken).claims.sub;
+      // R19: GET and POST, the bearer token in the header
+      for (const method of ['GET', 'POST'] as const) {
+        const answer = await userinfo(request, accessToken, method);
+        expect(answer.status, `${method}: ${answer.text.slice(0, 300)}`).toBe(200);
+        expect(answer.json.sub, method).toBe(sub);
+        expect(String(answer.json.email).toLowerCase(), method).toBe(env.username.toLowerCase());
+      }
+      const refused = await userinfo(request, `${accessToken.slice(0, -4)}AAAA`);
+      expect(refused.status, 'a token with a broken signature').toBe(401);
+    } finally {
+      await browser.dispose();
+    }
+  });
+
   test('sub is the user id in every token', async ({ playwright, request }) => {
     const browser = await Browser.open(playwright);
     try {
@@ -296,7 +455,11 @@ test.describe('tokens and userinfo', () => {
       expect(decodeJwt(accessToken).claims.sub).toBe(sub);
       expect((await userinfo(request, accessToken)).json.sub).toBe(sub);
       if (meBase() !== null) {
-        expect((await identityOf(request, accessToken)).userId).toBe(sub);
+        // the tenant API takes the token as the same user, with the token's profile (formerly
+        // identity/'s @contract "a password sign-in returns a code whose tokens the gateway accepts")
+        const identity = await identityOf(request, accessToken);
+        expect(identity.userId).toBe(sub);
+        expect(identity.profileId).toBe(decodeJwt(accessToken).claims.profile_id);
       }
     } finally {
       await browser.dispose();
@@ -404,6 +567,23 @@ test.describe('tokens and userinfo', () => {
       const flow = await codeFlow(browser);
       const wrong = await redeem(browser.request, flow, { code_verifier: newVerifier() });
       expect(wrong.json.error).toBe('invalid_grant');
+      // R7: a code is bound to its redirect URI (formerly the @contract "a code works once and
+      // only with its verifier and redirect URI"; once is `reusing a code revokes its tokens`)
+      const other = new URL(flow.params.redirectUri);
+      other.pathname = `${other.pathname.replace(/\/+$/, '')}-other`;
+      const wrongRedirect = await redeem(browser.request, flow, { redirect_uri: other.toString() });
+      expect(wrongRedirect.status, wrongRedirect.text).toBe(400);
+      expect(wrongRedirect.json.error).toBe('invalid_grant');
+      // ...and to its verifier: without one there are no tokens (formerly identity/'s
+      // @contract "the code is refused without its PKCE verifier")
+      const missing = await tokenRequest(browser.request, {
+        grant_type: 'authorization_code',
+        code: flow.code,
+        redirect_uri: flow.params.redirectUri,
+        client_id: flow.params.clientId,
+      });
+      expect(missing.status, missing.text).toBe(400);
+      expect(missing.json.access_token).toBeUndefined();
       const right = await redeem(browser.request, flow);
       expect(right.status, right.text).toBe(200);
     } finally {
