@@ -85,7 +85,7 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
    code; Rust and TS types are generated from it.
 10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths,
-    `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `index.html`,
+    `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
     p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's

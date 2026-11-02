@@ -71,7 +71,8 @@ the agent guide's rule 10 lapses.
   (the member user, the expired token) or a slice is not built. At the gate every fixture exists
   and every slice is built, so a skip means a broken fixture or an unbuilt slice. A case that
   cannot run on a topology is excluded for it in the gate list, with its reason; Craig reviews
-  every exclusion (Q1).
+  every exclusion (Q1). A case tagged for a later phase's slice is out by rule instead, with no
+  list entry (Q1, amended 2026-11-02; §9 → Later-phase cases by rule).
 - **No retries.** Every Playwright run gets `--retries=0`, whatever the suite's config says
   (kn/api's sets 1 under `CI`, X2). The verdict refuses a result with a retry.
 - **Twice in a row.** Two consecutive passing runs of a topology in one job, each from fresh
@@ -545,6 +546,10 @@ Against today's gate practice (kn-acceptance `contract.yml`, `make contract`):
 - **Q1. The exclusions.** *Recommendation:* accept §The gate cases → Not gate cases as listed: the
   later-phase `@contract` cases (17), the setup-hub filter case, the topology-only cases, the
   PROXY group. Any later exclusion needs your OK and shows in the parity report. **Decided (2026-11-01): as recommended.**
+  **Amended (Craig, 2026-11-02): later-phase cases by rule.** A case tagged for a later phase's
+  slice (`@p2-05`) is out of an earlier phase's gate by rule, with no per-case OK and no list
+  entry; it is reported as "later phase" and counted apart from the exclusions. An exclusion for
+  any other reason still needs Craig's OK (§9 → Later-phase cases by rule).
 - **Q2. The 11 `@contract` cases of `identity/` and `platform/`.** They are tagged but not in
   `CONTRACT_SUITES`, so no check has proven them on today's Kelta, and those suites cannot target
   Kelta Next yet. *Recommendation:* they gate Phase 1. P4 adds Kelta Next support and
@@ -787,7 +792,9 @@ sign-in cases plus the suite's tenant setup test.
 **Later-phase exclusions (Q1).** Counting found 12 more cases (6 entries) that skip at Phase 1
 by design or cannot run yet. They were proposed (`status: proposed`, which the gate cannot pass
 with), and Craig accepted all six on 2026-11-01 (kelta-io/kn-acceptance#37): each tests a feature
-of a later phase, and the entries no longer carry `status: proposed`:
+of a later phase, and the entries no longer carry `status: proposed`. Since 2026-11-02 five of
+them are later-phase cases by rule and have no entry; only the streams case is still listed
+(§Later-phase cases by rule, below):
 
 | Case | Why |
 |---|---|
@@ -867,7 +874,8 @@ starts. Beyond §Fixtures' table, built because the suites need it:
   which 12 are the later-phase exclusions above (51 gate cases); `kn/ui` lists 110 with its 2 setup
   tests; the probes print 59 `PASS` lines. Per run 655 (all-in-one) and 656 (split), not about
   667.
-- **Not gate cases**: 12 more cases in 6 entries, accepted by Craig (above).
+- **Not gate cases**: 12 more cases in 6 entries, accepted by Craig (above); since 2026-11-02, 1
+  entry (§Later-phase cases by rule).
 - **Timeouts**: the gate list's `timeouts:` are seconds (as §The gate list says); §Steps and
   timeouts gives minutes. `p1.yaml` holds seconds.
 - **The runner image** also needs `htpasswd` (apache2-utils, installed) and `script`
@@ -1317,6 +1325,45 @@ mapping is the gate's): all 42 Phase 1 rows green on both topologies, none red, 
 untestable; `parity.py --check --exit` passes. Its merge commit is tagged `phase-1`, the name
 `distribution.yaml` carries. Rule 10's Phase 1 exception lapses in a separate kn-dev docs PR
 (Exit 4), so this report's merge is the last auto-merge the exception covers.
+
+### Later-phase cases by rule (Craig, 2026-11-02)
+
+Q1 amended: a case tagged for a later phase's slice leaves an earlier phase's gate by rule, with
+no per-case OK. An exclusion for any other reason still needs Craig's OK. Built in
+kelta-io/kn-acceptance#49:
+
+- **One source for the tag and the skip.** Each suite's `support/slices.ts` exports
+  `forSlice('p2/05')`, the details of a `test.describe` or a `test`: the Playwright tag `@p2-05`
+  and, until the stack has built the slice, a list-time skip "runs when p2/05 lands (KN_PHASE=…,
+  KN_SLICES=…)". A case cannot be gated one way and tagged another. Built: a slice of a phase
+  before `KN_PHASE`; a slice of `KN_PHASE` when `KN_SLICES` is unset (a gate run) or lists it;
+  any slice `KN_SLICES` lists. The `kn/` suites share one file (kn/gate's `slices.test.mjs`
+  checks the copies); `api/`'s variant never skips on today's Kelta, so a `@contract` case still
+  passes there first.
+- **The verdict reads the tag.** `resolve` takes each case's tags from the list report
+  (`spec.tags`); the latest phase among its `p<n>-<nn>` tags decides. A case of a phase after
+  the gate's is recorded with `later: { phase, slices }`, not counted, and needs no list entry.
+  The rule applies before the exclusions. `counts.later` and each suite's `later` count these
+  cases apart from `excluded`; `summary.md` has a "Later phase" column.
+- **Agreement is checked.** A later-phase case that ran (passed, failed, timed out, retried)
+  fails the run: its tag and its skip disagree. A malformed tag (`p2-5`) is a problem. A gate
+  case that skips at list time is a problem whose message suggests `forSlice` when its reason
+  names a slice.
+- **`p1.yaml`**: 12 entries removed. 7 were proposed (realtime ×3, p2/05 ×3, the setup MFE's
+  p2/09a), and 5 of the 6 accepted on 2026-11-01 are now tagged: `tier-precedence.spec.ts`
+  (`@p2-06`), "map settings are client settings" (`@p2-05`), "member edits own user value"
+  (`@p2-23`), "portal user cannot read admin settings" (`@p2-25`), "the search index sees every
+  committed create" (`@p2-32`). The streams case stays listed: it waits for no single slice
+  (Phase 2's slice 39 splits it by owner). The Phase 2 `@contract` entries of Q1 (`include`,
+  PAT, presence) stay until their slices tag them with `forSlice`; then the rule covers them.
+- **Counts**: gate cases unchanged, 655 per run on all-in-one and 656 on split. At `KN_PHASE=1`
+  the later-phase cases are 27 of kn-api's 185, 16 of kn-edge's 69, 24 of kn-platform's 76, 17
+  of kn-ui's 127, and 11 of contract-api's 120.
+- **Probes** carry no tags: a probe case of a later phase still needs an exclusion.
+- **The pin**: `distribution.yaml`'s kn-acceptance commit predates the proposed entries, so the
+  Phase 1 gate passes without a repin. The next repin takes #49.
+
+The Phase 2 gate uses the same rule for Phase 3+ cases (`specs/p2/README.md` → The gate).
 
 ### Docs after the exit (2026-11-02)
 
