@@ -509,6 +509,47 @@ compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --
 - `kn/tests/compose.rs` checks no port, no bind mount, the content-sourced config and secret,
   the pinned image variables and the replicas.
 
+## Gate runner (`scripts/gate.sh`, `gate.yml`)
+
+The Phase 1 gate (spec p1/12): kn-acceptance's gate list (`kn/gate/p1.yaml`) against
+`distribution.yaml`'s platform, both topologies, twice in a row each.
+
+```bash
+scripts/gate.sh preflight            # distribution.py check; the pinned kn-acceptance commit's contract check is green
+scripts/gate.sh prepare              # pull every pinned image; build the runner image (kn-acceptance kn/gate/Dockerfile)
+scripts/gate.sh run <topology> <n>   # one run, from fresh volumes
+scripts/gate.sh pair <topology>      # prepare, run 1, run 2; a failed run ends it
+scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
+```
+
+- **A run** (`out/<topology>/run-<n>/`, kn-acceptance `kn/gate/README.md` → The run directory):
+  remove the project's leftover stack (`kn-gate-<topology>`), `meta.json`, `up --no-build
+  --wait` of the gate stack, the running digests against the pins (`images.json`; a mismatch
+  fails before the fixtures), then one runner container on the stack's network: the stack files
+  copied in (`docker cp`), `loopback.mjs` to the edge, `fixtures.sh`, every step of `verdict.mjs
+  plan` through `env.sh` (each Playwright suite listed first, then `resolve`, then run with its
+  arguments, `--retries=0` among them; each probe's `.out`/`.err`/`.rc`), `verdict`, the
+  containers' logs, `scan-secrets.sh` (a hit fails the run and drops the file), the copy out,
+  and `down -v` whatever happened. Every command runs under `timeout -k 30` with the list's
+  `timeouts:` or the suite's own. A set `KN_SLICES` refuses to run.
+- **Reports**: each suite's Playwright JSON report and its `line` output, not the HTML report:
+  the HTML report and traces are compressed, so the secret scan could not see a token in them.
+- **Locally**: `KN_GATE_LOCAL_IMAGES=1` keeps the `KN_*_IMAGE` you set (images built locally,
+  since no local token reads GHCR), skips the pull and the digest comparison and records each
+  image's local id; `KN_GATE_PROJECT_PREFIX`, `KN_GATE_OUT`, `KN_GATE_ACCEPTANCE_DIR` (a checkout
+  at the pinned commit) and `KN_GATE_DISTRIBUTION` move the rest. Such a run is evidence, never a
+  gate pass. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
+- **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
+  `concurrency: kn-gate`. A matrix job per topology (420 min: preflight, prepare, run 1, run 2),
+  each uploading `p1-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of
+  the workflow run, earlier attempts included (D7), and uploads `p1-gate-<run id>-<attempt>`
+  (90 days); it fails unless the gate passed. Secrets: `KN_DEPLOY_KEYS`, `KN_GATE_DEPLOY_KEYS`,
+  and `KN_GATE_GH_TOKEN` (reads kn-acceptance's check runs: the job token cannot).
+- `scripts/gate_test.sh` runs gate.sh against stubs of `docker`, `timeout` and `curl` (the
+  `distribution` workflow runs it): `--retries=0`, `KN_SLICES` refused, every command timed, no
+  `playwright install`, leftover removal and teardown, the digest check, the secret scan, the
+  preflight's contract check.
+
 ## `distribution.yaml`
 
 `distribution.yaml` is one releasable platform (spec p1/12, ROADMAP → Repos): every service by

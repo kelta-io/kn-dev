@@ -1,0 +1,204 @@
+name: gate
+
+# The Phase 1 gate (spec p1/12): kn-acceptance's gate list (kn/gate/p1.yaml) against
+# distribution.yaml's platform, on both topologies, twice in a row each, by scripts/gate.sh.
+#
+#   topology (all-in-one, split, in parallel): preflight, prepare, run 1, run 2; a failed run
+#            ends the job (R6). Each uploads its run directories.
+#   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
+#            gate.json and uploads p1-gate-<run id>-<attempt> (90 days). It fails unless the gate
+#            passed: both topologies, two runs each, on one distribution.yaml and one
+#            kn-acceptance commit (R7).
+#
+# Never on a pull request: an attempt takes hours (D10). Every job and step has a timeout (R21);
+# gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
+#
+# Secrets: KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS (read-only deploy keys: the private repos that
+# `distribution.py check` and the kn-acceptance checkout read), KN_GATE_GH_TOKEN (reads
+# kelta-io/kn-acceptance's check runs for the preflight's `contract` check, R9; the job's own token
+# cannot). The job's token pulls the GHCR images (packages: read).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [distribution.yaml]
+
+concurrency:
+  group: kn-gate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
+  # of scripts/distribution.py, as in distribution.yml.
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+
+jobs:
+  topology:
+    name: ${{ matrix.topology }}
+    runs-on: kn-runner
+    # Spec p1/12 → Steps and timeouts: the job, preflight and two runs.
+    timeout-minutes: 420
+    strategy:
+      fail-fast: false
+      matrix:
+        topology: [all-in-one, split]
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Private repo access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          # One read-only key per repo; git reaches each repo through its own SSH host alias.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            [ -e "$key" ] || continue
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+          done
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Registry login
+        timeout-minutes: 2
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Preflight
+        timeout-minutes: 5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN }}
+        run: scripts/gate.sh preflight
+      - name: Pull the images and build the runner image
+        timeout-minutes: 40
+        run: scripts/gate.sh prepare
+      - name: Run 1
+        timeout-minutes: 185
+        env:
+          TOPOLOGY: ${{ matrix.topology }}
+        run: scripts/gate.sh run "$TOPOLOGY" 1
+      - name: Run 2
+        timeout-minutes: 185
+        env:
+          TOPOLOGY: ${{ matrix.topology }}
+        run: scripts/gate.sh run "$TOPOLOGY" 2
+      - name: Upload the runs
+        if: always()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p1-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}
+          path: out/${{ matrix.topology }}/
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Registry logout
+        if: always()
+        timeout-minutes: 2
+        run: docker logout ghcr.io > /dev/null 2>&1 || true
+
+  report:
+    needs: topology
+    if: always()
+    runs-on: kn-runner
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Private repo access
+        timeout-minutes: 2
+        env:
+          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "${KN_GATE_DEPLOY_KEYS:-}" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            [ -e "$key" ] || continue
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+          done
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Download the runs of every attempt
+        timeout-minutes: 10
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: p1-gate-${{ github.run_id }}-*
+          path: runs/
+      - name: Merge the verdicts
+        id: merge
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          mapfile -t inputs < <(find runs -name verdict.json -o -name gate.json | sort)
+          if ((${#inputs[@]} == 0)); then
+            echo "::error::no run wrote a verdict"
+            exit 1
+          fi
+          rc=0
+          scripts/gate.sh merge report/gate.json "${inputs[@]}" || rc=$?
+          {
+            echo "## Phase 1 gate"
+            echo
+            jq -r '"Passed: \(.passed)", (.reasons[]? | "- \(.)")' report/gate.json 2>/dev/null || echo "No gate.json (merge exit $rc)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload the gate
+        if: always()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p1-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            report/
+            runs/
+          if-no-files-found: ignore
+          retention-days: 90

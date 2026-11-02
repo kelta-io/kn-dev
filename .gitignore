@@ -8,3 +8,5 @@ __pycache__/
 *.class
 **/pkg/
 .DS_Store
+# scripts/gate.sh runs
+out/
