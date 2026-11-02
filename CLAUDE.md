@@ -327,7 +327,7 @@ admin the platform-admin role when no one holds an effective grant, and gives th
 credential: `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (stored with `force_change`) or a claim link written
 only to the new `0600` file `--claim-link-out`. Neither command prints a password, a link or a
 secret. A split install runs `kn bootstrap` from the `kn` image as a Job. Both read the
-environment with kn-identity's declared names only (kn-identity v0.4.2), so they refuse the
+environment with kn-identity's declared names only (kn-identity v0.4.3), so they refuse the
 edge's `KN_EDGE_*` and `KN_SHELL_URL` (`78`): run them without the edge's values (the dev stack's
 `kn-bootstrap` service), not in `kn serve`'s container.
 
@@ -394,7 +394,7 @@ in the agent).
   loopback listener, and the edge's startup tasks done (its settings, tenants, route table,
   policies, JWKS and revocation view). `stop_grace_period` covers the 30 s shutdown deadline.
 - **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
-  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.1.0}` with the same
+  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.1.1}` with the same
   `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
   git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
   `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: the edge in `kn` routes `/`,
