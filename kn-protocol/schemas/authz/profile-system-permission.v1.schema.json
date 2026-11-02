@@ -19,7 +19,7 @@
       "type": "string",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
-      "description": "The `permissions` entry's `name`."
+      "description": "The `permissions` entry's `name`: a reference by key (spec p2/08 x-kn-ref, onDelete restrict), so an entry a grant names cannot be deleted."
     }
   },
   "examples": [

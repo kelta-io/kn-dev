@@ -1277,8 +1277,11 @@
           "type": "MASTER_DETAIL"
         },
         {
-          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS.",
+          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted.",
           "name": "permissionName",
+          "reference": {
+            "collection": "permissions"
+          },
           "required": true,
           "type": "STRING",
           "validation": {

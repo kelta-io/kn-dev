@@ -300,7 +300,7 @@ export type Profile = {
 export type ProfileSystemPermission = {
   /** The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id. */
   profileId: string;
-  /** The `permissions` entry's `name`. */
+  /** The `permissions` entry's `name`: a reference by key (spec p2/08 x-kn-ref, onDelete restrict), so an entry a grant names cannot be deleted. */
   permissionName: string;
 };
 
