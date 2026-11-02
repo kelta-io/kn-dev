@@ -416,13 +416,50 @@ expression: "Value::Object(rendered)"
           "code": "UNIQUE_VIOLATION",
           "detail": "Unique constraint violation: field 'code' in collection 'gadgets' already has value 'A1'",
           "meta": {
-            "fields": [
-              "code"
-            ],
             "requestId": "req-1"
           },
           "source": {
             "pointer": "/data/attributes/code"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ]
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "unique key": {
+    "body": {
+      "errors": [
+        {
+          "code": "UNIQUE_VIOLATION",
+          "detail": "Unique constraint violation: field 'qty' in collection 'gadgets' already has value '5' in combination with 'region'",
+          "meta": {
+            "fields": [
+              "qty",
+              "region"
+            ],
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/qty"
+          },
+          "status": "409",
+          "title": "Conflict"
+        },
+        {
+          "code": "UNIQUE_VIOLATION",
+          "detail": "Unique constraint violation: field 'region' in collection 'gadgets' already has value 'eu' in combination with 'qty'",
+          "meta": {
+            "fields": [
+              "qty",
+              "region"
+            ],
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/region"
           },
           "status": "409",
           "title": "Conflict"

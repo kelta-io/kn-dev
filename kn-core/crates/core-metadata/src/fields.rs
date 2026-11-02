@@ -24,6 +24,7 @@ use core_storage::naming::{MAX_IDENTIFIER_BYTES, column_name, is_system_column};
 use core_storage::{PlanError, StorageError, UserField, definition, engine, plan};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
+use kn_db::DdlOp;
 use kn_outbox::PendingReceipt;
 use serde_json::{Map, Value, json};
 
@@ -36,6 +37,7 @@ use crate::history;
 use crate::hooks::{DefaultsHook, DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, ValidatorHook};
 use crate::messages::render;
 use crate::store::{self, Record, Tx, on_conn};
+use crate::unique_constraints;
 
 /// The field rules, bound by [`crate::definitions::bind`].
 #[derive(Debug)]
@@ -80,12 +82,38 @@ pub fn name_error(value: Option<&Value>, field: &str, reserved: bool) -> Option<
     None
 }
 
-/// The catalog entry of type `input` (a key or an alias, R12) that Phase 1 can store (R11):
-/// active, with a column for its storage type.
+/// The catalog entry of type `input` (a key or an alias, R12) that can be stored (R11): active,
+/// with a column for its storage type.
 pub fn resolve_type<'c>(catalog: &'c FieldTypeCatalog, input: &str) -> Option<&'c FieldTypeEntry> {
     catalog
         .resolve(input)
-        .filter(|e| e.active != Some(false) && plan::column_type(e).is_some())
+        .filter(|e| e.is_active() && plan::column_type(e).is_some())
+}
+
+/// [`resolve_type`], or the error on `field`: an inactive entry takes no new field (spec p2/05 →
+/// Tenant field types contract, item 5), anything else is unknown (R11).
+pub fn resolve_new_type<'c>(
+    catalog: &'c FieldTypeCatalog,
+    input: &str,
+    field: &str,
+) -> Result<&'c FieldTypeEntry, Box<FieldError>> {
+    match catalog.resolve(input) {
+        Some(entry) if !entry.is_active() => Err(Box::new(invalid(
+            field,
+            format!("Field type '{}' is inactive", entry.key),
+        ))),
+        _ => resolve_type(catalog, input).ok_or_else(|| Box::new(type_error(input, field))),
+    }
+}
+
+/// The catalog a tenant's fields resolve against: the registry's, with the tenant's own field
+/// types (spec p2/05 → Tenant field types contract), read in the write's transaction.
+pub async fn tenant_catalog(
+    registry: &core_model::SystemCollectionRegistry,
+    tx: &mut Tx<'_, '_>,
+) -> Result<FieldTypeCatalog, WriteError> {
+    let types = definition::tenant_field_types(tenant_tx(tx)?).await?;
+    Ok(registry.catalog().with_tenant_entries(types))
 }
 
 /// The error of an unknown type `input` (R11), on `field`.
@@ -293,15 +321,16 @@ impl DefaultsHook for FieldRules {
                 }
                 Err(error) => errors.push(*error),
             }
-            // R11, R12.
+            // R11, R12; spec p2/05: a tenant's own types too.
+            let catalog = tenant_catalog(context.registry, tx).await?;
             let entry = match record.get("type") {
-                Some(Value::String(input)) => match resolve_type(context.registry.catalog(), input) {
-                    Some(entry) => {
+                Some(Value::String(input)) => match resolve_new_type(&catalog, input, "type") {
+                    Ok(entry) => {
                         record.insert("type".into(), json!(entry.key));
                         Some(entry)
                     }
-                    None => {
-                        errors.push(type_error(input, "type"));
+                    Err(error) => {
+                        errors.push(*error);
                         None
                     }
                 },
@@ -324,7 +353,7 @@ impl DefaultsHook for FieldRules {
                     api,
                     &mut errors,
                 );
-                let unique = flag(record, "uniqueConstraint");
+                let unique = flag(record, "uniqueConstraint") || entry.is_unique();
                 derived(
                     record,
                     "indexed",
@@ -382,10 +411,14 @@ impl NormalizeHook for FieldRules {
         }
         // C17: `indexed` follows `uniqueConstraint`; the relationship attributes follow the type.
         let reference = before.get("relationshipType").is_some_and(|v| !v.is_null());
-        let unique = match body.get("uniqueConstraint") {
-            Some(Value::Bool(unique)) => *unique,
-            _ => flag(before, "uniqueConstraint"),
-        };
+        let entry_unique = text(before, "type")
+            .and_then(|key| context.registry.catalog().get(key))
+            .is_some_and(FieldTypeEntry::is_unique);
+        let unique = entry_unique
+            || match body.get("uniqueConstraint") {
+                Some(Value::Bool(unique)) => *unique,
+                _ => flag(before, "uniqueConstraint"),
+            };
         let indexed = json!(unique || (reference && !is_audit_row(before)));
         if body.contains_key("uniqueConstraint") || body.contains_key("indexed") {
             derived(body, "indexed", indexed, api, &mut errors);
@@ -455,32 +488,55 @@ impl ValidatorHook for FieldRules {
                     }
                 }
                 None => {
-                    // C7, and a duplicate name.
+                    // C7, and a duplicate name; spec p2/05: companion columns count both ways.
                     let name = text(after, "name").unwrap_or_default();
                     let column = text(after, "columnName").unwrap_or_default();
                     let audit = !api && AUDIT_FIELDS.contains(&name) && is_system_column(column);
                     let tenant = tx
                         .tenant()
                         .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
-                    let query = sqlx::query_as::<_, (String, Option<String>)>(
-                        "SELECT name, column_name FROM field WHERE tenant_id = $1 AND collection_id = $2 ORDER BY name",
+                    let query = sqlx::query_as::<_, (String, Option<String>, String)>(
+                        "SELECT name, column_name, type FROM field WHERE tenant_id = $1 AND collection_id = $2 \
+                         ORDER BY name",
                     )
                     .bind(tenant.as_uuid())
                     .bind(uuid(&parent, "id"));
-                    let others: Vec<(String, Option<String>)> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
-                    let clash = |by: String| {
+                    let others: Vec<(String, Option<String>, String)> =
+                        on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+                    let catalog = tenant_catalog(context.registry, tx).await?;
+                    let columns = |key: &str, column: &str| match catalog.get(key) {
+                        Some(entry) => plan::columns_of(entry, column),
+                        None => vec![column.to_owned()],
+                    };
+                    let mine = columns(text(after, "type").unwrap_or_default(), column);
+                    let used: Vec<(String, String)> = others
+                        .iter()
+                        .filter_map(|(other, c, key)| c.as_deref().map(|c| (other, c, key)))
+                        .flat_map(|(other, c, key)| columns(key, c).into_iter().map(move |c| (other.clone(), c)))
+                        .collect();
+                    let clash = |column: &str, by: String| {
                         FieldError::new(
                             "name",
                             COLUMN_NAME_CONFLICT,
                             format!("Field '{name}' would use column '{column}', which {by} already uses; choose another name"),
                         )
                     };
-                    if others.iter().any(|(other, _)| other == name) {
+                    if others.iter().any(|(other, _, _)| other == name) {
                         errors.push(FieldError::new("name", "unique", render("unique", &[])));
                     } else if is_system_column(column) && !audit {
-                        errors.push(clash("the platform".into()));
-                    } else if let Some((other, _)) = others.iter().find(|(_, c)| c.as_deref() == Some(column)) {
-                        errors.push(clash(format!("field '{other}'")));
+                        errors.push(clash(column, "the platform".into()));
+                    } else if let Some(c) = mine.iter().skip(1).find(|c| is_system_column(c)) {
+                        errors.push(clash(c, "the platform".into()));
+                    } else if let Some((c, (other, _))) = mine
+                        .iter()
+                        .find_map(|c| used.iter().find(|(_, u)| u == c).map(|found| (c, found)))
+                    {
+                        errors.push(clash(c, format!("field '{other}'")));
+                    } else if let Some(c) = mine.iter().skip(1).find(|c| c.len() > MAX_IDENTIFIER_BYTES) {
+                        errors.push(invalid(
+                            "name",
+                            format!("Field name '{name}' is too long: its column '{c}' exceeds 63 bytes"),
+                        ));
                     }
                 }
             }
@@ -507,11 +563,19 @@ impl EffectHook for FieldRules {
                 uuid(&parent, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
             let field = user_field(stored);
             let lock_timeout = self.config.lock_timeout.get();
+            let catalog = tenant_catalog(context.registry, tx).await?;
             let tenant = tenant_tx(tx)?;
             match previous {
                 None => {
-                    if let Some(column) = plan::column_plan(context.registry, &field).map_err(plan_error)? {
-                        engine::apply(tenant, lock_timeout, &plan::add_field(&table, &column))
+                    let plans = plan::column_plans(context.registry, &catalog, &field).map_err(plan_error)?;
+                    // Every column first, then the keys and indexes.
+                    let (columns, objects): (Vec<DdlOp>, Vec<DdlOp>) = plans
+                        .iter()
+                        .flat_map(|p| plan::add_field(&table, p))
+                        .partition(|op| matches!(op, DdlOp::AddColumn { .. }));
+                    let ops: Vec<DdlOp> = columns.into_iter().chain(objects).collect();
+                    if !ops.is_empty() {
+                        engine::apply(tenant, lock_timeout, &ops)
                             .await
                             .map_err(|e| match e {
                                 // Named as the caller named it, not by its table.
@@ -525,7 +589,9 @@ impl EffectHook for FieldRules {
                     definition::bump_version(tenant, collection_id).await?;
                 }
                 Some(previous) => {
-                    if flag(previous, "uniqueConstraint") != field.unique && !field.is_audit() {
+                    // Spec p2/05: an entry's `unique` keeps the index whatever the field says.
+                    let entry_unique = catalog.get(&field.type_key).is_some_and(FieldTypeEntry::is_unique);
+                    if flag(previous, "uniqueConstraint") != field.unique && !field.is_audit() && !entry_unique {
                         engine::apply(
                             tenant,
                             lock_timeout,
@@ -559,19 +625,39 @@ impl DeleteGuard for FieldRules {
             };
             let collection = text(&parent, "name").unwrap_or_default().to_owned();
             let name = text(record, "name").unwrap_or_default();
+            let catalog = tenant_catalog(context.registry, tx).await?;
             // C16.
             if context.actor.is_api_caller() && is_audit_row(record) {
                 return Err(WriteError::Forbidden(format!(
                     "Field '{name}' on collection '{collection}' is a system field and cannot be written through the API"
                 )));
             }
+            // Spec p2/05: a field a unique constraint names stays, confirmed or not; a collection
+            // delete drops its constraints with its table.
+            if *context.actor != DEFINITIONS
+                && let Some(id) = uuid(&parent, "id")
+                && let Some(item) = unique_constraints::naming(tx, id, name).await?
+            {
+                return Err(WriteError::Conflict {
+                    code: crate::field_types::IN_USE,
+                    detail: format!(
+                        "Field '{name}' is part of unique constraint ({}); remove it from uniqueConstraints first",
+                        item.join(", ")
+                    ),
+                    meta: Map::new(),
+                });
+            }
             // A collection delete deletes its fields: it was confirmed (C12).
             if confirmed || *context.actor == DEFINITIONS || is_audit_row(record) {
                 return Ok(());
             }
-            // C11.
+            // C11; spec p2/05: a value in the field's column or a companion's.
             let column = text(record, "columnName").unwrap_or_default();
-            let records = engine::count(tenant_tx(tx)?, &collection, Some(column)).await?;
+            let columns = match text(record, "type").and_then(|key| catalog.get(key)) {
+                Some(entry) => plan::columns_of(entry, column),
+                None => vec![column.to_owned()],
+            };
+            let records = engine::count(tenant_tx(tx)?, &collection, &columns).await?;
             if records > 0 {
                 let mut meta = Map::new();
                 meta.insert("records".into(), json!(records));
@@ -608,12 +694,13 @@ impl DeleteEffect for FieldRules {
             let collection_id =
                 uuid(&parent, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
             let field = user_field(deleted);
+            let catalog = tenant_catalog(context.registry, tx).await?;
             let tenant = tenant_tx(tx)?;
             if !field.is_audit() {
                 engine::apply(
                     tenant,
                     self.config.lock_timeout.get(),
-                    &[plan::drop_field(&table, &field.column)],
+                    &plan::drop_field_columns(&table, catalog.get(&field.type_key), &field.column),
                 )
                 .await
                 .map_err(|e| storage_error(e, &table, Some(&field.name)))?;

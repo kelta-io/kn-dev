@@ -183,10 +183,8 @@ impl Lookups for DbLookups<'_, '_, '_> {
             if id.is_nil() {
                 return Ok(Some(false));
             }
-            let spec = user.spec().map_err(sqlx::Error::Protocol)?;
-            let collection = self
-                .registry
-                .resolve_user(&spec)
+            let collection = user
+                .resolve(self.registry)
                 .map_err(|problems| sqlx::Error::Protocol(problems.join("; ")))?;
             store::exists(self.tx, &collection, id).await.map(Some).map_err(to_sqlx)
         }

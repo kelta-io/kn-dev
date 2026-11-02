@@ -39,7 +39,7 @@ fn type_resolution() {
     ] {
         assert_eq!(resolve_type(catalog, alias).unwrap().key, key, "{alias}");
     }
-    for refused in ["PICKLIST", "CURRENCY", "AUTO_NUMBER", "Number", "", "varchar"] {
+    for refused in ["PICKLIST", "VECTOR", "AUTO_NUMBER", "Number", "", "varchar"] {
         assert!(resolve_type(catalog, refused).is_none(), "{refused}");
     }
     let error = type_error("PICKLIST", "type");

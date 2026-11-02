@@ -68,6 +68,11 @@ impl Pattern {
         })
     }
 
+    /// The backtrack limit it checks under now.
+    pub fn backtrack_limit(&self) -> usize {
+        self.limit.get()
+    }
+
     /// The pattern as written.
     pub fn source(&self) -> &str {
         &self.source
@@ -116,10 +121,21 @@ pub struct Field {
     pub entry: FieldTypeEntry,
     /// `required`, or the entry's default (`true` for a `MASTER_DETAIL` relationship).
     pub required: bool,
-    /// The field's rules over its entry's defaults.
+    /// The field's own rules (`validation` or `constraints`).
     pub rules: ValidationRules,
     /// The compiled pattern of [`Self::rules`].
     pub pattern: Option<Pattern>,
+    /// The entry's type rules (spec p2/05 C1): every value meets them, whatever [`Self::rules`]
+    /// say; a failure is a `type` error.
+    pub type_rules: ValidationRules,
+    /// The compiled pattern of [`Self::type_rules`].
+    pub type_pattern: Option<Pattern>,
+    /// The entry's `schema` type rule (a `json` entry, spec p2/05 D16).
+    pub type_schema: Option<Value>,
+    /// On a companion (spec p2/05 → Companion contract): the field whose companion it is. A
+    /// companion is served, written, filtered and sorted like a field, but is not a field: it
+    /// has no row, no `required`, default or own rules, and no other definition names it.
+    pub companion_of: Option<String>,
     /// The column.
     pub column: String,
     /// One of the four audit fields (R2).
@@ -156,6 +172,20 @@ impl Field {
     pub fn column_type(&self) -> String {
         self.entry.column_type()
     }
+
+    /// The live backtrack limit its patterns check under (spec p1/03 Q16).
+    pub fn backtrack_limit(&self) -> usize {
+        self.type_pattern
+            .as_ref()
+            .or(self.pattern.as_ref())
+            .map_or(DEFAULT_REGEX_BACKTRACK_LIMIT, Pattern::backtrack_limit)
+    }
+
+    /// Whether the field has a unique index: its `uniqueConstraint`, or its entry's `unique`
+    /// (spec p2/05 → Storage contract additions).
+    pub fn has_unique_index(&self) -> bool {
+        self.companion_of.is_none() && (self.spec.unique || self.entry.is_unique())
+    }
 }
 
 /// A collection resolved against the catalog: its definition and its fields, the four audit
@@ -168,6 +198,17 @@ pub struct Collection {
     pub fields: Vec<Field>,
     /// Where it comes from.
     pub origin: Origin,
+    /// A user collection's `uniqueConstraints` (spec p2/05): each a composite unique index.
+    pub unique_keys: Vec<UniqueKey>,
+}
+
+/// One item of a user collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UniqueKey {
+    /// Its field names, in index column order.
+    pub fields: Vec<String>,
+    /// Their columns, in the same order.
+    pub columns: Vec<String>,
 }
 
 impl Collection {
@@ -191,9 +232,21 @@ impl Collection {
         self.spec.tenancy
     }
 
-    /// The field named `name`.
+    /// The field named `name`, or the companion attribute named `name`.
     pub fn field(&self, name: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.spec.name == name)
+    }
+
+    /// The field named `name`, never a companion.
+    pub fn own_field(&self, name: &str) -> Option<&Field> {
+        self.field(name).filter(|f| f.companion_of.is_none())
+    }
+
+    /// The companions of field `name`, in entry order.
+    pub fn companions_of<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Field> + 'a {
+        self.fields
+            .iter()
+            .filter(move |f| f.companion_of.as_deref() == Some(name))
     }
 
     /// The names of the server-only fields.
@@ -394,12 +447,23 @@ impl SystemCollectionRegistry {
     /// pattern that does not compile). A reference to a collection this registry does not know
     /// is a user collection's.
     pub fn resolve_user(&self, spec: &CollectionSpec) -> Result<Collection, Vec<String>> {
+        self.resolve_user_in(spec, &self.catalog)
+    }
+
+    /// [`Self::resolve_user`] against `catalog`: this registry's catalog with the tenant's own
+    /// field types added ([`FieldTypeCatalog::with_tenant_entries`], spec p2/05 → Tenant field
+    /// types contract).
+    pub fn resolve_user_in(
+        &self,
+        spec: &CollectionSpec,
+        catalog: &FieldTypeCatalog,
+    ) -> Result<Collection, Vec<String>> {
         let tenancy_of: BTreeMap<&str, Tenancy> = self.collections.iter().map(|c| (c.name(), c.tenancy())).collect();
         let mut problems = Vec::new();
         let collection = resolve(
             spec,
             Origin::User,
-            &self.catalog,
+            catalog,
             &tenancy_of,
             &self.backtrack_limit,
             &mut problems,
@@ -666,37 +730,89 @@ fn resolve(
             },
             (None, None) => {}
         }
-        let rules = field.rules().over(&entry.default_validation());
+        let rules = field.rules();
         // Check 7 (patterns, C9).
-        let pattern = match rules
+        let mut compile = |rules: &ValidationRules, of: &str| match rules
             .pattern
             .as_deref()
             .map(|p| Pattern::compile(p, backtrack_limit.clone()))
         {
             Some(Ok(pattern)) => Some(pattern),
             Some(Err(e)) => {
-                report(format!("field {fname}: pattern does not compile: {e}"));
+                report(format!("field {fname}: {of}pattern does not compile: {e}"));
                 None
             }
             None => None,
         };
+        let pattern = compile(&rules, "");
+        let type_rules = entry.type_rules();
+        let type_pattern = compile(&type_rules, "the type's ");
+        let column = field.column_name();
+        // Spec p2/05 → Companion contract: one more column and attribute per companion.
+        let companions: Vec<Field> = entry
+            .companions()
+            .iter()
+            .map(|companion| {
+                let rules = companion.validation.clone().unwrap_or_default();
+                Field {
+                    spec: FieldSpec {
+                        display_name: Some(companion.display_name.clone()),
+                        column: Some(format!("{column}_{}", companion.suffix)),
+                        ..FieldSpec::new(&format!("{fname}_{}", companion.suffix), &entry.key)
+                    },
+                    entry: FieldTypeEntry {
+                        key: format!("{}.{}", entry.key, companion.suffix),
+                        display_name: companion.display_name.clone(),
+                        description: None,
+                        storage_type: companion.storage_type,
+                        storage_config: companion.storage_config.clone(),
+                        validation: companion.validation.clone(),
+                        companions: None,
+                        unique: None,
+                        schema: None,
+                        aliases: None,
+                        relationship: None,
+                        renderer: None,
+                        formatter: None,
+                        masking: None,
+                        search: None,
+                        active: None,
+                    },
+                    required: false,
+                    rules: ValidationRules::default(),
+                    pattern: None,
+                    type_pattern: compile(&rules, "a companion's "),
+                    type_rules: rules,
+                    type_schema: None,
+                    column: format!("{column}_{}", companion.suffix),
+                    audit: false,
+                    companion_of: Some(fname.clone()),
+                }
+            })
+            .collect();
         fields.push(Field {
             required: field
                 .required
                 .unwrap_or(entry.relationship == Some(Relationship::MasterDetail)),
             rules,
             pattern,
-            column: field.column_name(),
+            type_rules,
+            type_pattern,
+            type_schema: entry.schema.clone(),
+            column,
             audit,
+            companion_of: None,
             entry: entry.clone(),
             spec: field.clone(),
         });
+        fields.extend(companions);
     }
 
     let collection = Collection {
         spec: spec.clone(),
         fields,
         origin,
+        unique_keys: Vec::new(),
     };
     // Check 6.
     let field_names: Vec<&str> = collection.fields.iter().map(|f| f.name()).collect();

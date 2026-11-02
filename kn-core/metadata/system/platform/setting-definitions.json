@@ -451,6 +451,84 @@
       "exposure": "client"
     },
     {
+      "key": "ui.map.image-url",
+      "label": "Map image URL",
+      "description": "The static map image a geolocation field shows on a record's detail (spec p2/05): an https:// URL template with the placeholders {lat}, {lng}, {zoom}, {width}, {height}, {style} and {token}, each filled URL-encoded. Unset: no map image. Add its origin to edge.image-origins.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048,
+        "x-kn-check": "map-image-url"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.style",
+      "label": "Map style",
+      "description": "The map provider's style id, filled into {style} of ui.map.image-url.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.access-token",
+      "label": "Map access token",
+      "description": "The map provider's browser token, filled into {token} of ui.map.image-url: a public token every browser sees, never a secret key.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.zoom",
+      "label": "Map zoom",
+      "description": "The zoom level filled into {zoom} of ui.map.image-url; unset means 14.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 22
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "users.locale.default",
       "label": "Default locale",
       "description": "The locale of a new user who names none.",

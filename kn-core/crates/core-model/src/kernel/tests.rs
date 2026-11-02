@@ -99,6 +99,18 @@ fn kernel_matches_reference() {
                 for f in ["systemCollection", "path", "currentVersion"] {
                     field_mut(&mut expected, f).insert("systemMaintained".into(), json!(true));
                 }
+                // Spec p2/05 C10: composite unique constraints are an attribute (after captureGeo).
+                let added = reference_shape(&kernel(&registry, "collections"));
+                let field = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "uniqueConstraints")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "captureGeo").unwrap() + 1;
+                fields.insert(at, field);
             }
             // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
             "fields" => {

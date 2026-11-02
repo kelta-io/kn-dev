@@ -16,6 +16,11 @@ fn registry() -> SystemCollectionRegistry {
     SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap()
 }
 
+/// The field's own column plan (its companions' are [`column_plans`]'s tail).
+fn column_plan(registry: &SystemCollectionRegistry, field: &UserField) -> Result<Option<ColumnPlan>, PlanError> {
+    column_plans(registry, registry.catalog(), field).map(|plans| plans.into_iter().next())
+}
+
 fn field(name: &str, type_key: &str, target: Option<&str>, unique: bool) -> UserField {
     UserField {
         id: Uuid::now_v7(),
@@ -54,10 +59,23 @@ fn column_types_follow_the_storage_type() {
             .unwrap();
         assert_eq!(plan.column_type, expected, "{key}");
     }
+    // Spec p2/05: a companion's column follows its field's; an entry's `unique` is an index.
+    let plans = column_plans(&registry, registry.catalog(), &field("amount", "CURRENCY", None, false)).unwrap();
+    let columns: Vec<(&str, String)> = plans
+        .iter()
+        .map(|p| (p.column.as_str(), p.column_type.sql().to_string()))
+        .collect();
     assert_eq!(
-        column_plan(&registry, &field("value", "CURRENCY", None, false)),
-        Err(PlanError::UnknownType("CURRENCY".into()))
+        columns,
+        [
+            ("amount", "numeric(18,2)".to_owned()),
+            ("amount_currency_code", "text".to_owned())
+        ]
     );
+    let external = column_plan(&registry, &field("ref", "EXTERNAL_ID", None, false))
+        .unwrap()
+        .unwrap();
+    assert!(external.unique);
 }
 
 /// Storage contract, items 7 and 8: a reference gets its composite key and an index; a unique

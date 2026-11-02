@@ -346,20 +346,43 @@ impl From<EngineError> for ApiError {
                 &[("version", &version), ("id", &id), ("collection", &collection)],
             ),
             EngineError::StaleWrite => Self::worded(StatusCode::CONFLICT, "STALE_WRITE", &[]),
-            EngineError::UniqueViolation {
-                collection,
-                field,
-                value,
-            } => {
-                let mut meta = Map::new();
-                meta.insert("fields".into(), json!([field]));
-                Self::worded(
-                    StatusCode::CONFLICT,
-                    "UNIQUE_VIOLATION",
-                    &[("field", &field), ("collection", &collection), ("value", &value)],
-                )
-                .with_source(json!({ "pointer": format!("/data/attributes/{field}") }))
-                .with_meta(meta)
+            // Spec p2/05: one error per field of the key, in key order; `meta.fields` and the
+            // other fields' names only for a key of more than one field.
+            EngineError::UniqueViolation { collection, key } => {
+                let fields: Vec<&str> = key.iter().map(|(f, _)| f.as_str()).collect();
+                let errors = key
+                    .iter()
+                    .flat_map(|(field, value)| {
+                        let others: Vec<String> = fields
+                            .iter()
+                            .filter(|f| **f != field)
+                            .map(|f| format!("'{f}'"))
+                            .collect();
+                        let mut meta = Map::new();
+                        let mut error = Self::worded(
+                            StatusCode::CONFLICT,
+                            "UNIQUE_VIOLATION",
+                            &[("field", field), ("collection", &collection), ("value", value)],
+                        );
+                        if !others.is_empty() {
+                            meta.insert("fields".into(), json!(fields));
+                            if let Some(Value::Object(first)) = error.errors.first_mut()
+                                && let Some(Value::String(detail)) = first.get_mut("detail")
+                            {
+                                detail.push_str(&format!(" in combination with {}", others.join(", ")));
+                            }
+                        }
+                        error
+                            .with_source(json!({ "pointer": format!("/data/attributes/{field}") }))
+                            .with_meta(meta)
+                            .errors
+                    })
+                    .collect();
+                Self {
+                    status: StatusCode::CONFLICT,
+                    errors,
+                    retry_after: false,
+                }
             }
             EngineError::ReferencedRecord { collection, id } => Self::worded(
                 StatusCode::CONFLICT,

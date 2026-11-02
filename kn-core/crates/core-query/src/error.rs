@@ -66,14 +66,13 @@ pub enum EngineError {
     #[error("stale write")]
     StaleWrite,
     /// `409 UNIQUE_VIOLATION` (R26): a concurrent write passed the validator first.
-    #[error("unique violation on {field}")]
+    #[error("unique violation on {key:?}")]
     UniqueViolation {
         /// The collection.
         collection: String,
-        /// The field the constraint is on.
-        field: String,
-        /// The value written, as text.
-        value: String,
+        /// The key's fields in key order, each with the value written, as text: one for a field's
+        /// own unique index, the item's fields for a `uniqueConstraints` item (spec p2/05).
+        key: Vec<(String, String)>,
     },
     /// `409 REFERENCED_RECORD` (R27).
     #[error("record {id} of {collection} is still referenced")]

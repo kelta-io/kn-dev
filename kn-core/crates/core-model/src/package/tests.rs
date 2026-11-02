@@ -441,6 +441,16 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         ("JSON", "json"),
         ("LOOKUP", "reference"),
         ("MASTER_DETAIL", "reference"),
+        // Spec p2/05 D12.
+        ("CURRENCY", "currency"),
+        ("PERCENT", "percent"),
+        ("PHONE", "phone"),
+        ("EMAIL", "email"),
+        ("URL", "url"),
+        ("RICH_TEXT", "rich_text"),
+        ("EXTERNAL_ID", "text"),
+        ("ARRAY", "json"),
+        ("GEOLOCATION", "geolocation"),
     ];
     let package = core().unwrap();
     let records = &package.records_of("field-types").unwrap().records;

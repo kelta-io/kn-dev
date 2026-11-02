@@ -330,6 +330,10 @@ fn collections_collection() -> CollectionSpec {
                 field("captureGeo", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether request-origin geo is stamped onto records."),
+                // Spec p2/05 → Unique constraints contract.
+                field("uniqueConstraints", "JSON").default_value(json!([])).describe(
+                    "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
+                ),
                 field("ownerField", "STRING").max(100).describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",
@@ -440,12 +444,15 @@ fn fields() -> CollectionSpec {
     }
 }
 
-/// `field-types` (table `field_type`): the catalog, read-only through the API in Phase 1 (Q5).
+/// `field-types` (table `field_type`): the catalog. Core and module rows are read-only; a tenant
+/// writes its own `CUSTOM_` rows (spec p2/05 → Tenant field types contract, its hooks).
 fn field_types() -> CollectionSpec {
     let storage_types: Vec<&str> = StorageType::ALL.iter().map(|t| t.as_str()).collect();
     CollectionSpec {
-        description: Some("The field types a field can have: storage, validation, aliases and renderer.".into()),
-        read_only: true,
+        description: Some(
+            "The field types a field can have: storage, type rules, companions, aliases, renderer and search.".into(),
+        ),
+
         display_field: Some("displayName".into()),
         natural_key: Some(vec!["key".into()]),
         write_permission: names(&CUSTOMIZE),
@@ -471,8 +478,17 @@ fn field_types() -> CollectionSpec {
                     .describe("The storage type the field type is built on."),
                 field("storageConfig", "JSON")
                     .describe("Storage parameters: maxLength, bits, precision, scale, dimension, many."),
-                field("validation", "JSON")
-                    .describe("Default rules: pattern, minLength, maxLength, minValue, maxValue."),
+                field("validation", "JSON").describe(
+                    "Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, \
+                     maxValue.",
+                ),
+                field("companions", "JSON").describe(
+                    "Extra columns a field of the type stores beside its value, each served as <field>_<suffix>.",
+                ),
+                field("unique", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether every field of the type has a unique index."),
+                field("schema", "JSON").describe("On a json type: a JSON Schema every value meets."),
                 field("aliases", "JSON").describe("Input names accepted for this key."),
                 field("relationship", "STRING")
                     .one_of(&["LOOKUP", "MASTER_DETAIL"])

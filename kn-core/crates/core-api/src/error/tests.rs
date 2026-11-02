@@ -82,8 +82,15 @@ fn every_case() -> Vec<(&'static str, ApiError)> {
             "unique",
             EngineError::UniqueViolation {
                 collection: "gadgets".into(),
-                field: "code".into(),
-                value: "A1".into(),
+                key: vec![("code".into(), "A1".into())],
+            }
+            .into(),
+        ),
+        (
+            "unique key",
+            EngineError::UniqueViolation {
+                collection: "gadgets".into(),
+                key: vec![("qty".into(), "5".into()), ("region".into(), "eu".into())],
             }
             .into(),
         ),

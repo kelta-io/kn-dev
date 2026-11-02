@@ -100,6 +100,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `adapterConfig` | `JSON` | `adapter_config` |  | JSON storage-adapter configuration. |
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether record versions are captured for this collection. |
 | `captureGeo` | `BOOLEAN` | `capture_geo` | default `false` | Whether request-origin geo is stamped onto records. |
+| `uniqueConstraints` | `JSON` | `unique_constraints` | default `[]` | Composite unique keys: a list of {"fields": [names]} whose values together must be unique. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |
@@ -143,9 +144,9 @@ Immutable: `collectionId`, `columnName`.
 
 ## `field-types`
 
-The field types a field can have: storage, validation, aliases and renderer.
+The field types a field can have: storage, type rules, companions, aliases, renderer and search.
 
-Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant` · read-only · natural key `key`
+Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant` · natural key `key`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -158,7 +159,10 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `description` | `STRING` | `description` | ≤ 500 chars | What the type is for. |
 | `storageType` | `STRING` | `storage_type` | required, one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference | The storage type the field type is built on. |
 | `storageConfig` | `JSON` | `storage_config` |  | Storage parameters: maxLength, bits, precision, scale, dimension, many. |
-| `validation` | `JSON` | `validation` |  | Default rules: pattern, minLength, maxLength, minValue, maxValue. |
+| `validation` | `JSON` | `validation` |  | Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, maxValue. |
+| `companions` | `JSON` | `companions` |  | Extra columns a field of the type stores beside its value, each served as <field>_<suffix>. |
+| `unique` | `BOOLEAN` | `unique` | default `false` | Whether every field of the type has a unique index. |
+| `schema` | `JSON` | `schema` |  | On a json type: a JSON Schema every value meets. |
 | `aliases` | `JSON` | `aliases` |  | Input names accepted for this key. |
 | `relationship` | `STRING` | `relationship` | one of LOOKUP, MASTER_DETAIL | The relationship of a reference entry. |
 | `renderer` | `STRING` | `renderer` | ≤ 100 chars | UI control key. |

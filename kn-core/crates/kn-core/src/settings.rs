@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::http::request::Parts;
 use core_events::{ConfigDispatcher, ConfigSubscription};
-use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use core_outbox::Emitter;
 use core_settings::{DbLayers, SettingsTimeouts};
 use core_storage::UserCollections;
@@ -235,8 +235,9 @@ pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry, collections: &U
             Ok(())
         }
     });
-    // Spec p1/07 Q17: the user-collection registry follows `collections` and `fields`.
-    for name in [COLLECTIONS, FIELDS] {
+    // Spec p1/07 Q17: the user-collection registry follows `collections` and `fields`; spec
+    // p2/05: and `field-types`, whose tenant rows its collections resolve against.
+    for name in [COLLECTIONS, FIELDS, FIELD_TYPES] {
         let collections = collections.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
             let collections = collections.clone();

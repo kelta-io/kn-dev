@@ -9,9 +9,10 @@
 //!   `tenancy.admin-profile`). Code `enum`.
 //! - `"response-header-profiles"`: an object of response-header profiles (spec p1/10 → Security
 //!   headers): profile name (`^[a-z][a-z0-9-]{0,63}$`) to an object of header name (an RFC 7230
-//!   token) to value (visible ASCII, space and tab, no `{` or `}` but the placeholder
-//!   `{issuerOrigin}`). A header the edge owns is refused, in any case: framing and hop-by-hop
-//!   headers, `Host`, `Set-Cookie`, `Content-Type`, `Location`, `Proxy-*`, `Kn-*` and
+//!   token) to value (visible ASCII, space and tab, no `{` or `}` but the edge's placeholders
+//!   [`HEADER_PLACEHOLDERS`]: `{issuerOrigin}`, `{scriptHashes}` (spec p2/09a) and
+//!   `{imageOrigins}` (spec p2/05 D11)). A header the edge owns is refused,
+//!   in any case: framing and hop-by-hop headers, `Host`, `Set-Cookie`, `Content-Type`, `Location`, `Proxy-*`, `Kn-*` and
 //!   `Access-Control-*` ([`FORBIDDEN_RESPONSE_HEADERS`]). Code `format`, one per problem.
 //! - `"oidc-clients"`: an `identity.clients` value (spec p1/09a → Clients): the client rules its
 //!   schema cannot say ([`crate::oidc_clients`]). Codes `unique`, `required`, `enum`, `maxValue`,
@@ -20,6 +21,9 @@
 //!   value the context would get without it: the first value set at a broader scope (its tier's,
 //!   else the platform's), else the default. A platform or tier value is free (spec p1/09b
 //!   finding 19: a tenant can only shorten a lifetime). Code `maxValue`.
+//! - `"map-image-url"`: an `https://` URL template whose only placeholders are `{lat}`, `{lng}`,
+//!   `{zoom}`, `{width}`, `{height}`, `{style}` and `{token}` (spec p2/05 → Map settings). Code
+//!   `format`.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
@@ -33,8 +37,9 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 8] = [
+pub const CHECKS: [&str; 9] = [
     "tier-code",
+    "map-image-url",
     "time-zone",
     "log-filter",
     "core-profile",
@@ -65,8 +70,13 @@ pub const FORBIDDEN_RESPONSE_HEADERS: [&str; 11] = [
 /// (compared lowercased).
 pub const FORBIDDEN_RESPONSE_HEADER_PREFIXES: [&str; 3] = ["proxy-", "kn-", "access-control-"];
 
-/// The one placeholder a response-header value may hold.
-pub const ISSUER_ORIGIN_PLACEHOLDER: &str = "{issuerOrigin}";
+/// The placeholders a response-header value may hold, as kn-edge fills them: the issuer's
+/// origin, the upstream's inline-script hashes (spec p2/09a) and `edge.image-origins` (spec p2/05
+/// D11).
+pub const HEADER_PLACEHOLDERS: [&str; 3] = ["{issuerOrigin}", "{scriptHashes}", "{imageOrigins}"];
+
+/// The placeholders of `ui.map.image-url` (spec p2/05 → Map settings).
+pub const MAP_IMAGE_PLACEHOLDERS: [&str; 7] = ["lat", "lng", "zoom", "width", "height", "style", "token"];
 
 /// The names of the profiles the core package installs (`records/profiles.json`).
 pub fn core_profiles() -> &'static BTreeSet<String> {
@@ -164,6 +174,29 @@ fn inherited(definition: &Definition, scope: Scope, view: &View) -> Option<(Valu
         .and_then(|entry| Some((entry.value?, entry.scope)))
 }
 
+/// The `map-image-url` check: an `https://` URL once its placeholders are filled, with no other
+/// `{…}`.
+fn map_image_url(template: &str) -> Option<Violation> {
+    let mut filled = template.to_owned();
+    for name in MAP_IMAGE_PLACEHOLDERS {
+        filled = filled.replace(&format!("{{{name}}}"), "0");
+    }
+    if filled.contains(['{', '}']) {
+        return Some(Violation::new(
+            "",
+            "format",
+            format!(
+                "may hold only the placeholders {{{}}}",
+                MAP_IMAGE_PLACEHOLDERS.join("}, {")
+            ),
+        ));
+    }
+    match url::Url::parse(&filled) {
+        Ok(url) if url.scheme() == "https" && url.host_str().is_some() => None,
+        _ => Some(Violation::new("", "format", "must be an https:// URL template")),
+    }
+}
+
 /// A JSON pointer token (RFC 6901).
 fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
@@ -186,10 +219,13 @@ fn is_token(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c))
 }
 
-/// Visible ASCII, space and tab, with `{` and `}` only in [`ISSUER_ORIGIN_PLACEHOLDER`].
+/// Visible ASCII, space and tab, with `{` and `}` only in [`HEADER_PLACEHOLDERS`]. Each is
+/// replaced by a space, never removed, so one cannot hide inside another
+/// (`{imageOr{scriptHashes}igins}`).
 fn is_header_value(value: &str) -> bool {
-    value
-        .replace(ISSUER_ORIGIN_PLACEHOLDER, "")
+    HEADER_PLACEHOLDERS
+        .iter()
+        .fold(value.to_owned(), |v, p| v.replace(p, " "))
         .bytes()
         .all(|c| c == b'\t' || ((0x20..=0x7e).contains(&c) && c != b'{' && c != b'}'))
 }
@@ -233,7 +269,8 @@ fn response_header_profiles(value: &Value) -> Vec<Violation> {
                     &at,
                     "format",
                     format!(
-                        "the value of {name} must be visible ASCII, without {{ or }} but {ISSUER_ORIGIN_PLACEHOLDER}"
+                        "the value of {name} must be visible ASCII, without {{ or }} but {}",
+                        HEADER_PLACEHOLDERS.join(", ")
                     ),
                 )),
                 None => violations.push(Violation::new(
@@ -263,6 +300,7 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
                     .is_err()
                     .then(|| Violation::new("", "format", format!("{zone} is not an IANA time zone")))
             }
+            "map-image-url" => map_image_url(value.as_str()?),
             "core-profile" => {
                 let name = value.as_str()?;
                 (!core_profiles().contains(name))
@@ -392,6 +430,33 @@ mod tests {
         assert_eq!(codes(&d, json!("GOLD"), &v), ["enum"]);
     }
 
+    /// Spec p2/05 → Map settings: an https URL template with the map placeholders only.
+    #[test]
+    fn map_image_url_is_an_https_template() {
+        let d = definition(
+            "ui.map.image-url",
+            json!({"type": "string", "x-kn-check": "map-image-url"}),
+            Value::Null,
+        );
+        let v = view(vec![d.clone()], vec![]);
+        // The test limits keep values under 64 bytes.
+        for ok in [
+            "https://m.test/{style}/{lng},{lat},{zoom}/{width}x{height}",
+            "https://m.test/a?t={token}",
+        ] {
+            assert!(codes(&d, json!(ok), &v).is_empty(), "{ok}");
+        }
+        for bad in [
+            "http://m.test/{lat}",
+            "https://m.test/{lat}/{secret}",
+            "https://m.test/{lat",
+            "{lat}",
+            "https://",
+        ] {
+            assert_eq!(codes(&d, json!(bad), &v), ["format"], "{bad}");
+        }
+    }
+
     #[test]
     fn time_zone_and_log_filter() {
         let tz = definition(
@@ -457,7 +522,7 @@ mod tests {
     }
 
     /// Spec p1/10 → Security headers: profiles of token header names and field values; the
-    /// placeholder `{issuerOrigin}` is the only brace.
+    /// placeholders `{issuerOrigin}`, `{scriptHashes}` and `{imageOrigins}` are the only braces.
     #[test]
     fn response_header_profiles_accepts_profiles() {
         let value = json!({
@@ -466,7 +531,10 @@ mod tests {
                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
                 "Strict-Transport-Security": "max-age=31536000;\tincludeSubDomains"
             },
-            "shell": {"Content-Security-Policy": "connect-src 'self' {issuerOrigin}; form-action {issuerOrigin}"},
+            "shell": {
+                "Content-Security-Policy":
+                    "script-src 'self' {scriptHashes}; form-action {issuerOrigin}; img-src 'self' data: {imageOrigins}"
+            },
             "empty": {}
         });
         assert_eq!(header_problems(value), []);
@@ -487,7 +555,16 @@ mod tests {
                 ("/api/X(B)".to_owned(), "format")
             ]
         );
-        for bad in ["{issuer}", "a}b", "{issuerOrigin", "new\nline", "caf\u{e9}", "\u{7f}"] {
+        for bad in [
+            "{issuer}",
+            "a}b",
+            "{issuerOrigin",
+            "{imageOrigin}",
+            "{imageOr{scriptHashes}igins}",
+            "new\nline",
+            "caf\u{e9}",
+            "\u{7f}",
+        ] {
             assert_eq!(
                 header_problems(json!({"api": {"X-A": bad}})),
                 [("/api/X-A".to_owned(), "format")],

@@ -8,14 +8,23 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 
 | Key | Label | Storage | Storage config | Default rules | Aliases | Relationship | Renderer |
 |---|---|---|---|---|---|---|---|
+| `ARRAY` | Array | `json` |  |  |  |  | json |
 | `BOOLEAN` | Boolean | `boolean` |  |  | boolean |  | checkbox |
+| `CURRENCY` | Currency | `decimal` | `{"precision":18,"scale":2}` |  | currency |  | currency |
 | `DATE` | Date | `date` |  |  | date |  | date |
 | `DATETIME` | Date and Time | `datetime` |  |  | datetime |  | datetime |
 | `DOUBLE` | Number | `float` |  |  | number |  | number |
+| `EMAIL` | Email | `string` |  | `{"maxLength":320,"pattern":"^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$"}` | email |  | email |
+| `EXTERNAL_ID` | External ID | `string` |  | `{"maxLength":255}` | external_id |  | text |
+| `GEOLOCATION` | Geolocation | `json` |  |  | geolocation |  | geolocation |
 | `INTEGER` | Integer | `integer` | `{"bits":32}` |  |  |  | integer |
 | `JSON` | JSON | `json` |  |  | json, object, array |  | json |
 | `LONG` | Long | `integer` | `{"bits":64}` |  |  |  | integer |
 | `LOOKUP` | Lookup | `reference` |  |  | lookup | LOOKUP | reference |
 | `MASTER_DETAIL` | Master-Detail | `reference` |  |  | master_detail, reference | MASTER_DETAIL | reference |
+| `PERCENT` | Percent | `decimal` | `{"precision":8,"scale":4}` |  | percent |  | percent |
+| `PHONE` | Phone | `string` |  | `{"maxLength":40,"pattern":"^([+]?[0-9() \\-.ext]+)?$"}` | phone |  | phone |
+| `RICH_TEXT` | Rich Text | `text` |  |  | rich_text |  | rich_text |
 | `STRING` | String | `string` |  |  | string |  | text |
 | `TEXT` | Text | `text` |  |  | text |  | textarea |
+| `URL` | URL | `string` |  | `{"maxLength":2048,"pattern":"^((https?|ftp)://.*)?$"}` | url |  | url |

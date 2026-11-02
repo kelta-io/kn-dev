@@ -25,6 +25,13 @@ pub enum StorageError {
         /// The column.
         column: String,
     },
+    /// `23505` while building a unique key's index: rows repeat the key (spec p2/05 → Unique
+    /// constraints contract).
+    #[error("duplicate values in columns {columns:?}")]
+    DuplicateKey {
+        /// The key's columns, in order.
+        columns: Vec<String>,
+    },
     /// `42830`: the target table has no unique `(tenant_id, id)` (Q8).
     #[error("Collection '{0}' cannot be a reference target")]
     NotATarget(String),
@@ -59,6 +66,9 @@ fn map(error: DbError, op: &DdlOp) -> StorageError {
     match (sqlstate(&error).as_deref(), op) {
         (Some("54011"), _) => StorageError::TooManyColumns,
         (Some("23505"), DdlOp::CreateIndex { column, .. }) => StorageError::Duplicate { column: column.clone() },
+        (Some("23505"), DdlOp::CreateUniqueKey { columns, .. }) => StorageError::DuplicateKey {
+            columns: columns.clone(),
+        },
         (Some("42830"), DdlOp::AddReference { target, .. }) => StorageError::NotATarget(match target {
             ReferenceTarget::UserTable(t) | ReferenceTarget::PublicTable(t) => t.clone(),
         }),
@@ -93,17 +103,22 @@ pub async fn lock(tx: &mut TenantTx<'_>, lock_timeout: Duration) -> Result<(), S
     Ok(())
 }
 
-/// How many records of user table `table` the transaction's tenant has; with `column`, how many
-/// hold a value in it (C11, C12). Reads as the app role, under RLS.
-pub async fn count(tx: &mut TenantTx<'_>, table: &str, column: Option<&str>) -> Result<i64, DbError> {
+/// How many records of user table `table` the transaction's tenant has; with `columns`, how many
+/// hold a value in any of them (C11, C12; spec p2/05: a field and its companions). Reads as the
+/// app role, under RLS.
+pub async fn count(tx: &mut TenantTx<'_>, table: &str, columns: &[String]) -> Result<i64, DbError> {
     let table = tx.user_table(table)?;
     let mut qb = QueryBuilder::new(format!(
         "SELECT count(*) FROM {} AS t WHERE t.\"tenant_id\" = ",
         table.quoted()
     ));
     qb.push_bind(tx.tenant().as_uuid());
-    if let Some(column) = column {
-        qb.push(format!(" AND t.\"{}\" IS NOT NULL", column.replace('"', "\"\"")));
+    if !columns.is_empty() {
+        let any: Vec<String> = columns
+            .iter()
+            .map(|c| format!("t.\"{}\" IS NOT NULL", c.replace('"', "\"\"")))
+            .collect();
+        qb.push(format!(" AND ({})", any.join(" OR ")));
     }
     let n: i64 = qb.build_query_scalar().fetch_one(tx.conn()).await?;
     Ok(n)

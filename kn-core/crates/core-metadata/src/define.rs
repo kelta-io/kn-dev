@@ -6,7 +6,7 @@
 //! problem it finds at once, each on its pointer: [`check`] needs no database, and a second pass
 //! reads the tenant's collections for a taken name and each reference target. Then it writes the collection
 //! (its effect creates the table and the four audit fields), each field in order, and
-//! `displayFieldId`, through the write pipeline, so every row gets its version and its
+//! `displayFieldId` and `uniqueConstraints` (spec p2/05), through the write pipeline, so every row gets its version and its
 //! `ConfigChanged` and every §2/§3 rule applies with the same codes. A later failure answers on
 //! the pointer of the element that failed; the caller rolls back, so nothing is left behind.
 
@@ -29,7 +29,15 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 6] = ["name", "displayName", "description", "active", "displayField", "fields"];
+pub const COLLECTION_KEYS: [&str; 7] = [
+    "name",
+    "displayName",
+    "description",
+    "active",
+    "displayField",
+    "fields",
+    "uniqueConstraints",
+];
 
 /// The field keys a tenant may set.
 pub const FIELD_KEYS: [&str; 13] = [
@@ -426,14 +434,20 @@ pub async fn define(
         })
     });
     let mut record = created.record;
+    // `displayFieldId` and `uniqueConstraints` name fields: written once the fields are.
+    let mut change = Record::new();
     if let Some(display) = attributes.get("displayField").and_then(Value::as_str) {
         let field_id = stored_fields
             .iter()
             .find(|f| f.get("name").and_then(Value::as_str) == Some(display))
             .and_then(|f| f.get("id").cloned())
             .unwrap_or(Value::Null);
-        let mut change = Record::new();
         change.insert("displayFieldId".into(), field_id);
+    }
+    if let Some(keys) = attributes.get("uniqueConstraints").filter(|v| !v.is_null()) {
+        change.insert("uniqueConstraints".into(), keys.clone());
+    }
+    if !change.is_empty() {
         let updated = pipeline
             .update(tx, request, collections, id, change)
             .await

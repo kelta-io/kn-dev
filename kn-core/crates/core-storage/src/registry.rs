@@ -1,13 +1,15 @@
 //! The user-collection registry (Q17): every tenant's user collection definitions, the ones
 //! slice p1/08 serves records of. The startup load reads every tenant (one [`TenantTx`] each);
 //! afterwards only a config delivery changes it (rule 3): a `collections` event re-reads that
-//! collection, a `fields` event re-reads its parent collection, `reloaded` re-reads everything.
+//! collection, a `fields` event re-reads its parent collection, a `field-types` event re-reads
+//! the tenant (its collections resolve against its own field types, spec p2/05), `reloaded`
+//! re-reads everything.
 //! A tenant created later has none until its first event.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantId, TenantScope};
 use kn_nats::config::{ConfigChange, ConfigDelivery, ConfigRegistry};
@@ -168,6 +170,7 @@ impl UserCollections {
         let collection = match delivery.collection() {
             Some(COLLECTIONS) => Some(changed.record_id),
             Some(FIELDS) => changed.parents.get("collectionId").copied(),
+            Some(FIELD_TYPES) => None,
             _ => return Ok(()),
         };
         let deleted = delivery.collection() == Some(COLLECTIONS) && delivery.change() == ConfigChange::Deleted;

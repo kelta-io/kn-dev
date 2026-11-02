@@ -54,6 +54,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23b62fc65de8e4e7f52534fb52b0f3ed04746ae267519eef2a83941e8085068b"
 
 [[package]]
+name = "arrayvec"
+version = "0.7.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
+
+[[package]]
 name = "ascii-canvas"
 version = "4.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -280,8 +286,22 @@ version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "553c5d846a6ba5150c65e3b1b8ec073bcf1abc20f9b7220de384a4443ea4e20a"
 dependencies = [
+ "borsh-derive",
  "bytes",
  "cfg_aliases",
+]
+
+[[package]]
+name = "borsh-derive"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12cdfe656708a01f89b451a7d36466e6fe6c414de0aa18fc54f864f6f9ca9f56"
+dependencies = [
+ "once_cell",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -571,12 +591,15 @@ dependencies = [
 name = "core-catalogs"
 version = "0.19.4"
 dependencies = [
+ "fancy-regex",
  "insta",
  "jiff",
  "proptest",
+ "rust_decimal",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "url",
  "uuid",
 ]
 
@@ -722,6 +745,7 @@ name = "core-settings"
 version = "0.19.4"
 dependencies = [
  "axum",
+ "core-catalogs",
  "core-events",
  "core-metadata",
  "core-model",
@@ -2002,8 +2026,8 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -2055,8 +2079,8 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "futures",
  "kn-config",
@@ -2072,8 +2096,8 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2094,8 +2118,8 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "bytes",
  "futures",
@@ -2114,8 +2138,8 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -2125,8 +2149,8 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2149,8 +2173,8 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "futures",
  "kn-config",
@@ -2168,8 +2192,8 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.11.5"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.11.5#b5d4fb28d064d742d764355db542155d7fec85c5"
+version = "0.12.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.12.0#bf48f207173dc12a82b57205407b72071d3ffe14"
 dependencies = [
  "kn-config",
  "opentelemetry",
@@ -2739,7 +2763,7 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d22152487193190344590e4f30e219cf3fe140d9e7a3fdb683d82aa2c5f4156"
 dependencies = [
- "arrayvec",
+ "arrayvec 0.5.2",
  "typed-arena",
  "unicode-width 0.2.3",
 ]
@@ -2769,6 +2793,15 @@ dependencies = [
  "primefield",
  "serdect",
  "wnaf",
+]
+
+[[package]]
+name = "proc-macro-crate"
+version = "3.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
+dependencies = [
+ "toml_edit",
 ]
 
 [[package]]
@@ -3118,6 +3151,23 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rust_decimal"
+version = "1.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7653272e75dcac41dc199fbea6f5797633994fafd339943c06c9af16bf29cd3a"
+dependencies = [
+ "arrayvec 0.7.8",
+ "borsh",
+ "bytes",
+ "num-traits",
+ "rand 0.8.8",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -4131,6 +4181,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "toml_datetime"
+version = "1.1.2+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b86d767906c6c42421dcba507eb9d203e779497710a47782a224bb871653053"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.25.17+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3641d5bbb5349a79e1020a242d251efbc546ad8048d133958323ce9c40a9c9c"
+dependencies = [
+ "indexmap 2.14.2",
+ "toml_datetime",
+ "toml_parser",
+ "winnow",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.5+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+dependencies = [
+ "winnow",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4714,6 +4794,15 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+
+[[package]]
+name = "winnow"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "wit-bindgen"

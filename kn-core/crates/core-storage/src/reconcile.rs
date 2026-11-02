@@ -189,6 +189,9 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
             };
             format!("index {name}")
         }
+        DdlOp::CreateUniqueKey { table, columns } | DdlOp::DropUniqueKey { table, columns } => {
+            format!("index {}", names::unique_key(table, columns))
+        }
         DdlOp::EnableRls { table } => format!("rls {table}"),
         DdlOp::CreatePolicy { .. } => format!("policy {}", names::POLICY),
     }
@@ -355,7 +358,15 @@ pub fn diff(
                     ),
                     Some(_) => {}
                 }
-                let wanted: BTreeSet<&str> = collection.fields.iter().map(|f| f.column.as_str()).collect();
+                let catalog = collection.catalog(registry.catalog());
+                let wanted: BTreeSet<String> = collection
+                    .fields
+                    .iter()
+                    .flat_map(|f| match catalog.get(&f.type_key) {
+                        Some(entry) => plan::columns_of(entry, &f.column),
+                        None => vec![f.column.clone()],
+                    })
+                    .collect();
                 for column in &table.columns {
                     if SystemColumn::named(&column.name).is_none() && !wanted.contains(column.name.as_str()) {
                         b.other(Some(name), format!("column {}", column.name), Action::Orphaned, None);
@@ -363,17 +374,20 @@ pub fn diff(
                 }
             }
         }
+        let catalog = collection.catalog(registry.catalog());
         for field in &collection.fields {
-            let plan = match plan::column_plan(registry, field) {
-                Ok(Some(plan)) => plan,
-                Ok(None) => continue,
+            let plans = match plan::column_plans(registry, &catalog, field) {
+                Ok(plans) => plans,
                 Err(error) => {
                     b.failed(name, format!("column {}", field.column), error.to_string());
                     continue;
                 }
             };
-            field_diff(&mut b, schema, name, table, &plan);
+            for plan in &plans {
+                field_diff(&mut b, schema, name, table, plan);
+            }
         }
+        unique_keys_diff(&mut b, collection, table);
     }
     let desired_names: BTreeSet<&str> = desired.iter().map(|c| c.name.as_str()).collect();
     for table in actual.tables.keys() {
@@ -389,6 +403,50 @@ pub fn diff(
     fields.sort_by_key(|(_, op)| !matches!(op, DdlOp::AddColumn { .. }));
     ops.extend(fields);
     Diff { ops, others: b.others }
+}
+
+/// Spec p2/05 → Storage contract additions: one `uc_` index per `uniqueConstraints` item,
+/// created when missing; a `uc_` index of the table that no item names is reported, never dropped.
+fn unique_keys_diff(b: &mut Builder<'_>, collection: &UserCollection, table: Option<&CatalogTable>) {
+    let name = collection.name.as_str();
+    let mut wanted = BTreeSet::new();
+    for item in &collection.unique_constraints {
+        let columns: Option<Vec<String>> = item
+            .iter()
+            .map(|f| {
+                collection
+                    .fields
+                    .iter()
+                    .find(|u| u.name == *f)
+                    .map(|u| u.column.clone())
+            })
+            .collect();
+        let Some(columns) = columns else {
+            b.failed(
+                name,
+                format!("unique constraint ({})", item.join(", ")),
+                "names a field the collection does not have".into(),
+            );
+            continue;
+        };
+        let index = names::unique_key(name, &columns);
+        if table.and_then(|t| t.index(&index)).is_none() {
+            b.create(
+                3,
+                Some(name),
+                DdlOp::CreateUniqueKey {
+                    table: name.to_owned(),
+                    columns,
+                },
+            );
+        }
+        wanted.insert(index);
+    }
+    for index in table.map(|t| t.indexes.as_slice()).unwrap_or_default() {
+        if index.name.starts_with("uc_") && !wanted.contains(&index.name) {
+            b.other(Some(name), format!("index {}", index.name), Action::Orphaned, None);
+        }
+    }
 }
 
 fn field_diff(b: &mut Builder<'_>, schema: &SchemaName, name: &str, table: Option<&CatalogTable>, plan: &ColumnPlan) {

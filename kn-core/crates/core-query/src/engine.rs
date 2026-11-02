@@ -197,11 +197,10 @@ pub(crate) fn write_error(
         Kind::StaleDefinition if collection.origin == Origin::User => {
             EngineError::StaleDefinition(collection.name().to_owned())
         }
-        Kind::Unique(name) => match constraint::unique_field(collection, &name) {
-            Some(field) => EngineError::UniqueViolation {
+        Kind::Unique(name) => match constraint::unique_key(collection, &name) {
+            Some(fields) => EngineError::UniqueViolation {
                 collection: collection.name().to_owned(),
-                field: field.to_owned(),
-                value: text(body.get(field)),
+                key: fields.into_iter().map(|f| (f.to_owned(), text(body.get(f)))).collect(),
             },
             None => defect(collection, &format!("unmapped unique constraint {name}")),
         },
@@ -303,9 +302,8 @@ impl Engine {
         let Some(user) = user.filter(|c| c.active) else {
             return Err(EngineError::CollectionNotFound(name.to_owned()));
         };
-        let spec = user.spec().map_err(EngineError::internal)?;
-        let collection = registry
-            .resolve_user(&spec)
+        let collection = user
+            .resolve(registry)
             .map_err(|problems| EngineError::internal(problems.join("; ")))?;
         Ok(Resolved {
             collection,

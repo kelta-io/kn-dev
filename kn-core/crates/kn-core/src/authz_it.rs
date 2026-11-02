@@ -1239,7 +1239,7 @@ async fn define_answers_every_error_on_its_pointer(pool: PgPoolOptions, connect:
             {"name": "ref", "type": "LOOKUP", "reference": {"collection": "no_such_collection"}},
             {"name": "fooBar", "type": "STRING"},
             {"name": "foo_bar", "type": "STRING"},
-            {"name": "title", "type": "EMAIL"}
+            {"name": "title", "type": "VECTOR"}
         ]),
     );
     let (status, body) = h.call(Method::POST, &path, &h.b, Some(h.b.admin), Some(refused)).await;

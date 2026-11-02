@@ -59,13 +59,11 @@ async fn referrers(pipeline: &Pipeline, tx: &mut TenantTx<'_>) -> Result<Vec<Col
     let all = definition::load_all(tx).await.map_err(EngineError::internal)?;
     let mut collections = Vec::new();
     for user in all.into_iter().filter(|c| c.active) {
-        let spec = user.spec().map_err(EngineError::internal)?;
-        if spec.fields.iter().all(|f| f.reference.is_none()) {
+        if user.fields.iter().all(|f| f.reference_target.is_none()) {
             continue;
         }
-        let collection = pipeline
-            .registry()
-            .resolve_user(&spec)
+        let collection = user
+            .resolve(pipeline.registry())
             .map_err(|problems| EngineError::internal(problems.join("; ")))?;
         collections.push(collection);
     }

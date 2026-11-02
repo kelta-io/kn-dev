@@ -4,16 +4,16 @@
 //! | Change | DDL |
 //! |---|---|
 //! | collection created | schema if missing; the table with the system columns; RLS; policy |
-//! | field created | its column; for a reference, its foreign key and index; for `uniqueConstraint`, its unique index |
+//! | field created | its column and its companions' columns (spec p2/05); for a reference, its foreign key and index; for `uniqueConstraint` or an entry's `unique`, its unique index |
 //! | `uniqueConstraint` on / off | the unique index created / dropped |
-//! | field deleted | its column dropped (its key and indexes go with it) |
+//! | field deleted | its column and its companions' columns dropped (its key and indexes go with them) |
 //! | collection deleted | its table dropped |
 //!
 //! The column type comes from the field's storage type (storage contract, item 5), never its
 //! field-type key: `FieldTypeEntry::column_type` names it and `kn-db`'s closed [`ColumnType`]
-//! must know it, so a Phase 2 storage type has no column here.
+//! must know it (`vector` and `bytes` have no column here).
 
-use core_catalogs::{FieldTypeEntry, Relationship};
+use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship};
 use core_model::{Origin, SystemCollectionRegistry, Tenancy};
 use kn_db::{ColumnType, DdlOp, OnDelete, ReferenceTarget};
 
@@ -28,7 +28,7 @@ pub struct ColumnPlan {
     pub column_type: ColumnType,
     /// For a reference: the target table and the delete rule.
     pub reference: Option<(ReferenceTarget, OnDelete)>,
-    /// `uniqueConstraint`: a unique index.
+    /// `uniqueConstraint` or the entry's `unique`: a unique index.
     pub unique: bool,
 }
 
@@ -72,13 +72,18 @@ pub fn on_delete(relationship: Relationship) -> OnDelete {
     }
 }
 
-/// The column of `field`; `None` for an audit field (its column is a system column).
-pub fn column_plan(registry: &SystemCollectionRegistry, field: &UserField) -> Result<Option<ColumnPlan>, PlanError> {
+/// The columns of `field`, its own first, then one per companion of its entry (spec p2/05 →
+/// Companion contract); none for an audit field (its column is a system column). `catalog` is
+/// the registry's with the tenant's own field types ([`crate::UserCollection::catalog`]).
+pub fn column_plans(
+    registry: &SystemCollectionRegistry,
+    catalog: &FieldTypeCatalog,
+    field: &UserField,
+) -> Result<Vec<ColumnPlan>, PlanError> {
     if field.is_audit() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let entry = registry
-        .catalog()
+    let entry = catalog
         .get(&field.type_key)
         .ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
     let column_type = column_type(entry).ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
@@ -92,12 +97,35 @@ pub fn column_plan(registry: &SystemCollectionRegistry, field: &UserField) -> Re
             Some((reference_target(registry, target)?, on_delete(relationship)))
         }
     };
-    Ok(Some(ColumnPlan {
+    let mut plans = vec![ColumnPlan {
         column: field.column.clone(),
         column_type,
         reference,
-        unique: field.unique,
-    }))
+        unique: field.unique || entry.is_unique(),
+    }];
+    for companion in entry.companions() {
+        let column_type = ColumnType::from_catalog(&companion.storage_type.column_type(&companion.config()))
+            .ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
+        plans.push(ColumnPlan {
+            column: companion_column(&field.column, &companion.suffix),
+            column_type,
+            reference: None,
+            unique: false,
+        });
+    }
+    Ok(plans)
+}
+
+/// The column of a companion: `<column>_<suffix>` (spec p2/05 → Companion contract, item 1).
+pub fn companion_column(column: &str, suffix: &str) -> String {
+    format!("{column}_{suffix}")
+}
+
+/// The columns a field of `entry` stores in, its own first.
+pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
+    std::iter::once(column.to_owned())
+        .chain(entry.companions().iter().map(|c| companion_column(column, &c.suffix)))
+        .collect()
 }
 
 /// A new collection: the schema if missing, the table, RLS and the policy.
@@ -176,6 +204,14 @@ pub fn drop_field(table: &str, column: &str) -> DdlOp {
     DdlOp::DropColumn {
         table: table.to_owned(),
         column: column.to_owned(),
+    }
+}
+
+/// A deleted field of `entry`: its column and its companions' columns.
+pub fn drop_field_columns(table: &str, entry: Option<&FieldTypeEntry>, column: &str) -> Vec<DdlOp> {
+    match entry {
+        Some(entry) => columns_of(entry, column).iter().map(|c| drop_field(table, c)).collect(),
+        None => vec![drop_field(table, column)],
     }
 }
 

@@ -3,10 +3,13 @@
 //!
 //! - **normalize** (stage 6): the name rules (R1, R2, C8, R6) on create, before the generic
 //!   checks so their detail wins; the name is immutable (R5, C10); `path` and `currentVersion`
-//!   are platform-set (R3, C19).
-//! - **validator** (stage 8): `displayFieldId` names a field of this collection (C22).
+//!   are platform-set (R3, C19); `uniqueConstraints` `null` is `[]`, and a system collection takes
+//!   none (spec p2/05).
+//! - **validator** (stage 8): `displayFieldId` names a field of this collection (C22); the
+//!   `uniqueConstraints` items name usable fields (spec p2/05, [`unique_constraints`]).
 //! - **effect** (stage 10b): on create, the table, then the four audit field rows through the
-//!   pipeline (C16); on update, the definition version (C19).
+//!   pipeline (C16); on update, the definition version (C19); on both, the unique keys' indexes
+//!   (spec p2/05).
 //! - **delete guard**: a referenced collection is refused (C13); records need confirmation
 //!   (C12); then `prepare` deletes its field rows through the pipeline.
 //! - **delete effect**: the table is dropped (R20).
@@ -32,6 +35,7 @@ use crate::hooks::{DeleteEffect, DeleteGuard, EffectHook, HookContext, Normalize
 use crate::messages::render;
 use crate::pipeline::Request;
 use crate::store::{Record, Tx, on_conn};
+use crate::unique_constraints;
 
 /// The longest collection name: a Postgres identifier (C8).
 pub const MAX_NAME_BYTES: usize = 63;
@@ -124,6 +128,7 @@ impl NormalizeHook for CollectionRules {
     ) -> Result<(), WriteError> {
         let api = context.actor.is_api_caller();
         let mut errors = Vec::new();
+        unique_constraints::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
         match before {
             None => {
                 if !is_user_collection(body) {
@@ -181,12 +186,19 @@ impl ValidatorHook for CollectionRules {
             if !is_user_collection(before.unwrap_or(after)) {
                 return Ok(Vec::new());
             }
+            // Spec p2/05 → Unique constraints contract.
+            let mut errors = Vec::new();
+            if before.map(unique_constraints::items) != Some(unique_constraints::items(after)) {
+                let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+                let name = text(after, "name").unwrap_or_default().to_owned();
+                errors = unique_constraints::problems(tx, &catalog, uuid(after, "id"), &name, after).await?;
+            }
             // C22.
             let Some(display) = uuid(after, "displayFieldId") else {
-                return Ok(Vec::new());
+                return Ok(errors);
             };
             if before.and_then(|b| uuid(b, "displayFieldId")) == Some(display) {
-                return Ok(Vec::new());
+                return Ok(errors);
             }
             let wrong = || {
                 vec![invalid(
@@ -195,18 +207,18 @@ impl ValidatorHook for CollectionRules {
                 )]
             };
             let Some(id) = uuid(after, "id") else {
-                return Ok(wrong());
+                errors.extend(wrong());
+                return Ok(errors);
             };
             let fields = context
                 .registry
                 .get(FIELDS)
                 .ok_or_else(|| WriteError::Internal("no fields collection".into()))?;
             let field = crate::store::find(tx, fields, display, false).await?;
-            if field.as_ref().and_then(|f| uuid(f, "collectionId")) == Some(id) {
-                Ok(Vec::new())
-            } else {
-                Ok(wrong())
+            if field.as_ref().and_then(|f| uuid(f, "collectionId")) != Some(id) {
+                errors.extend(wrong());
             }
+            Ok(errors)
         }
         .boxed()
     }
@@ -273,9 +285,14 @@ impl EffectHook for CollectionRules {
                             .await?;
                         pending.extend(written.pending);
                     }
+                    let lock_timeout = self.config.lock_timeout.get();
+                    unique_constraints::apply(tx, context.registry, lock_timeout, id, &name, None, stored).await?;
                     Ok(pending)
                 }
                 Some(previous) => {
+                    let lock_timeout = self.config.lock_timeout.get();
+                    unique_constraints::apply(tx, context.registry, lock_timeout, id, &name, Some(previous), stored)
+                        .await?;
                     if !history::changed_fields(context.collection, previous, stored).is_empty() {
                         definition::bump_version(tenant_tx(tx)?, id).await?;
                     }
@@ -340,7 +357,7 @@ impl DeleteGuard for CollectionRules {
             }
             // C12.
             if !confirmed {
-                let records = engine::count(tenant_tx(tx)?, name, None).await?;
+                let records = engine::count(tenant_tx(tx)?, name, &[]).await?;
                 if records > 0 {
                     let mut meta = Map::new();
                     meta.insert("records".into(), json!(records));

@@ -121,6 +121,11 @@ mod tests {
         ("platform.ui-base-url", r#""""#, "P", "platform", false),
         // Spec p1/11 → Settings this slice reads or adds (X18).
         ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
+        // Spec p2/05 → Map settings: no provider until an operator picks one.
+        ("ui.map.image-url", r#"null"#, "P N", "client", false),
+        ("ui.map.style", r#"null"#, "P N", "client", false),
+        ("ui.map.access-token", r#"null"#, "P N", "client", false),
+        ("ui.map.zoom", r#"null"#, "P N", "client", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

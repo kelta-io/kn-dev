@@ -7,8 +7,8 @@
 //! transaction count as that one. `collection.definition_xact` holds the id of the last
 //! transaction that counted; it is no field of `collections`, so the API never shows it.
 
-use core_catalogs::ValidationRules;
-use core_model::{CollectionSpec, FieldSpec, Kind, ReferenceSpec, Tenancy};
+use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
+use core_model::{Collection, CollectionSpec, FieldSpec, Kind, ReferenceSpec, SystemCollectionRegistry, Tenancy};
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
 use sqlx::Row as _;
@@ -130,9 +130,40 @@ pub struct UserCollection {
     /// The name of the field `displayFieldId` names (spec p1/07 C22), when it is a field of
     /// this collection.
     pub display_field: Option<String>,
+    /// `uniqueConstraints`: each item's field names, in index column order (spec p2/05 →
+    /// Unique constraints contract).
+    pub unique_constraints: Vec<Vec<String>>,
+    /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
+    /// read with the definition.
+    pub field_types: Vec<FieldTypeEntry>,
 }
 
 impl UserCollection {
+    /// The catalog its fields resolve against: `base` with the tenant's own entries it uses.
+    pub fn catalog(&self, base: &FieldTypeCatalog) -> FieldTypeCatalog {
+        base.with_tenant_entries(self.field_types.iter().cloned())
+    }
+
+    /// The collection resolved against `registry` and its tenant's field types, with its unique
+    /// constraints (spec p1/08; spec p2/05).
+    pub fn resolve(&self, registry: &SystemCollectionRegistry) -> Result<Collection, Vec<String>> {
+        let spec = self.spec().map_err(|e| vec![e])?;
+        let mut collection = registry.resolve_user_in(&spec, &self.catalog(registry.catalog()))?;
+        collection.unique_keys = self
+            .unique_constraints
+            .iter()
+            .map(|names| {
+                names
+                    .iter()
+                    .map(|n| collection.own_field(n).map_or_else(|| n.clone(), |f| f.column.clone()))
+                    .collect()
+            })
+            .zip(self.unique_constraints.iter().cloned())
+            .map(|(columns, fields)| core_model::UniqueKey { fields, columns })
+            .collect();
+        Ok(collection)
+    }
+
     /// The field named `name`.
     pub fn field(&self, name: &str) -> Option<&UserField> {
         self.fields.iter().find(|f| f.name == name)
@@ -171,22 +202,22 @@ impl UserCollection {
     }
 }
 
-type CollectionRow = (Uuid, String, bool, i32, Option<String>, Option<Uuid>);
+type CollectionRow = (Uuid, String, bool, i32, Option<String>, Option<Uuid>, Option<String>);
 
-const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id \
-     FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
+const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
+     unique_constraints::text FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
 
-const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id \
-     FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
+     unique_constraints::text FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The definition version of user collection `$2` (spec p1/07 Storage contract, item 10).
 const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = $1 AND id = $2";
@@ -258,10 +289,34 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
     Ok((row.try_get(1)?, field))
 }
 
-fn collection(row: CollectionRow, fields: Vec<UserField>) -> UserCollection {
-    let (id, name, active, version, display_name, display_field_id) = row;
+/// `uniqueConstraints` as stored: `[{"fields": [...]}, …]`, `NULL` as none. Items the write
+/// checked; anything else reads as no item.
+fn unique_constraints(text: Option<String>) -> Result<Vec<Vec<String>>, DbError> {
+    #[derive(serde::Deserialize)]
+    struct Item {
+        fields: Vec<String>,
+    }
+    match json(text, "unique_constraints")? {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(value) => serde_json::from_value::<Vec<Item>>(value)
+            .map(|items| items.into_iter().map(|i| i.fields).collect())
+            .map_err(|e| {
+                DbError::Database(sqlx::Error::Decode(
+                    format!("collection.unique_constraints: {e}").into(),
+                ))
+            }),
+    }
+}
+
+fn collection(row: CollectionRow, fields: Vec<UserField>, types: &[FieldTypeEntry]) -> Result<UserCollection, DbError> {
+    let (id, name, active, version, display_name, display_field_id, constraints) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
-    UserCollection {
+    let field_types = types
+        .iter()
+        .filter(|t| fields.iter().any(|f| f.type_key == t.key))
+        .cloned()
+        .collect();
+    Ok(UserCollection {
         id,
         name,
         active,
@@ -269,7 +324,33 @@ fn collection(row: CollectionRow, fields: Vec<UserField>) -> UserCollection {
         fields,
         display_name,
         display_field,
-    }
+        unique_constraints: unique_constraints(constraints)?,
+        field_types,
+    })
+}
+
+/// The prefix of a tenant field type's key (spec p2/05 D7).
+pub const TENANT_TYPE_PREFIX: &str = "CUSTOM_";
+
+/// A `field_type` row as its entry JSON.
+const TENANT_TYPES: &str = "SELECT jsonb_strip_nulls(jsonb_build_object('key', key, 'displayName', display_name, \
+     'description', description, 'storageType', storage_type, 'storageConfig', storage_config, \
+     'validation', validation, 'companions', companions, 'unique', \"unique\", 'schema', schema, \
+     'renderer', renderer, 'formatter', formatter, 'search', search, 'active', active))::text \
+     FROM field_type WHERE tenant_id = $1 AND starts_with(key, 'CUSTOM_') ORDER BY key";
+
+/// The tenant's own field types (keys `CUSTOM_…`), as catalog entries.
+pub async fn tenant_field_types(tx: &mut TenantTx<'_>) -> Result<Vec<FieldTypeEntry>, DbError> {
+    let rows: Vec<String> = sqlx::query_scalar(TENANT_TYPES)
+        .bind(tx.tenant().as_uuid())
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            serde_json::from_str::<FieldTypeEntry>(row)
+                .map_err(|e| DbError::Database(sqlx::Error::Decode(format!("field_type: {e}").into())))
+        })
+        .collect()
 }
 
 /// Every user collection of the transaction's tenant, by name.
@@ -282,13 +363,13 @@ pub async fn load_all(tx: &mut TenantTx<'_>) -> Result<Vec<UserCollection>, DbEr
         let (collection_id, field) = field(row)?;
         by_collection.entry(collection_id).or_default().push(field);
     }
-    Ok(rows
-        .into_iter()
+    let types = tenant_field_types(tx).await?;
+    rows.into_iter()
         .map(|row| {
             let fields = by_collection.remove(&row.0).unwrap_or_default();
-            collection(row, fields)
+            collection(row, fields, &types)
         })
-        .collect())
+        .collect()
 }
 
 /// The user collection `id` of the transaction's tenant; `None` when there is none (or it is a
@@ -314,7 +395,12 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(|r| field(r).map(|f| f.1))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(collection(row, fields))
+    let types = if fields.iter().any(|f| f.type_key.starts_with(TENANT_TYPE_PREFIX)) {
+        tenant_field_types(tx).await?
+    } else {
+        Vec::new()
+    };
+    collection(row, fields, &types)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

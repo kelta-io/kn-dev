@@ -5,8 +5,11 @@
 
 use std::fmt;
 
+use std::str::FromStr as _;
+
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
+use rust_decimal::{Decimal, RoundingStrategy};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
@@ -89,11 +92,7 @@ impl StorageType {
             StorageType::Integer if config.bits() == 64 => "bigint".into(),
             StorageType::Integer => "integer".into(),
             StorageType::Float => "double precision".into(),
-            StorageType::Decimal => format!(
-                "numeric({},{})",
-                config.precision.unwrap_or(DEFAULT_PRECISION),
-                config.scale.unwrap_or(DEFAULT_SCALE)
-            ),
+            StorageType::Decimal => format!("numeric({},{})", config.precision(), config.scale()),
             StorageType::Boolean => "boolean".into(),
             StorageType::Date => "date".into(),
             StorageType::Datetime => "timestamp with time zone".into(),
@@ -118,7 +117,10 @@ impl StorageType {
                     Err(_) => integral(parse_double(s), config.bits()).map_or(value, Value::from),
                 }
             }
-            (StorageType::Float | StorageType::Decimal, Value::String(s)) => parse_double(s.trim())
+            (StorageType::Decimal, Value::String(_) | Value::Number(_)) => {
+                decimal_value(config, &value).map_or(value, |d| decimal_json(&d))
+            }
+            (StorageType::Float, Value::String(s)) => parse_double(s.trim())
                 .and_then(Number::from_f64)
                 .map_or(value, Value::Number),
             (StorageType::Boolean, Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
@@ -147,7 +149,8 @@ impl StorageType {
             StorageType::Integer => value
                 .as_number()
                 .is_some_and(|n| integral_number(n, config.bits()).is_some()),
-            StorageType::Float | StorageType::Decimal => value.is_number(),
+            StorageType::Float => value.is_number(),
+            StorageType::Decimal => value.is_number() && decimal_value(config, value).is_some(),
             StorageType::Boolean => value.is_boolean(),
             StorageType::Date => value.as_str().is_some_and(|s| parse_date(s).is_some()),
             StorageType::Datetime => value.as_str().is_some_and(|s| parse_instant(s).is_some()),
@@ -170,6 +173,9 @@ impl StorageType {
                 .as_f64()
                 .and_then(Number::from_f64)
                 .map_or_else(|| value.clone(), Value::Number),
+            (StorageType::Decimal, Value::Number(_)) => {
+                decimal_value(config, value).map_or_else(|| value.clone(), |d| decimal_json(&d))
+            }
             (StorageType::Date, Value::String(s)) => {
                 parse_date(s).map_or_else(|| value.clone(), |d| Value::String(d.to_string()))
             }
@@ -226,6 +232,45 @@ impl StorageConfig {
     pub fn bits(&self) -> u8 {
         if self.bits == Some(64) { 64 } else { 32 }
     }
+
+    /// `decimal` total digits (default 18).
+    pub fn precision(&self) -> u8 {
+        self.precision.unwrap_or(DEFAULT_PRECISION)
+    }
+
+    /// `decimal` digits after the point (default 2).
+    pub fn scale(&self) -> u8 {
+        self.scale.unwrap_or(DEFAULT_SCALE)
+    }
+}
+
+/// A `decimal` value as PostgreSQL's `numeric(precision, scale)` stores it (spec p2/05 D9): read
+/// from the number's decimal text or from a numeric string, rounded half away from zero to
+/// `scale`; `None` when it is not a number or has more than `precision − scale` integer digits.
+pub fn decimal_value(config: &StorageConfig, value: &Value) -> Option<Decimal> {
+    let text = match value {
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.trim().to_owned(),
+        _ => return None,
+    };
+    let parsed = Decimal::from_str(&text)
+        .or_else(|_| Decimal::from_scientific(&text))
+        .ok()?;
+    let rounded = parsed.round_dp_with_strategy(u32::from(config.scale()), RoundingStrategy::MidpointAwayFromZero);
+    let integer_digits = rounded.trunc().abs().to_string().trim_start_matches('0').len();
+    let allowed = usize::from(config.precision().saturating_sub(config.scale()));
+    (integer_digits <= allowed).then_some(rounded)
+}
+
+/// A decimal as a JSON number (integral values as integers, so `100.00` serves as `100`).
+fn decimal_json(d: &Decimal) -> Value {
+    let normal = d.normalize();
+    if normal.scale() == 0
+        && let Ok(i) = i64::try_from(normal.mantissa())
+    {
+        return Value::from(i);
+    }
+    serde_json::from_str::<Number>(&normal.to_string()).map_or(Value::Null, Value::Number)
 }
 
 fn in_range(i: i64, bits: u8) -> bool {
@@ -372,6 +417,62 @@ mod tests {
             let column = t.column_type(&StorageConfig::default());
             assert!(!column.starts_with("character"), "{t}: no varchar");
             assert_ne!(column, "timestamp without time zone", "{t}: timestamptz");
+        }
+    }
+
+    fn decimal(precision: u8, scale: u8) -> StorageConfig {
+        StorageConfig {
+            precision: Some(precision),
+            scale: Some(scale),
+            ..StorageConfig::default()
+        }
+    }
+
+    /// D9: decimals round half away from zero to their scale (PostgreSQL's `numeric` rule) and
+    /// refuse more integer digits than `precision − scale`.
+    #[test]
+    fn decimals_round_half_away_from_zero_and_refuse_overflow() {
+        let d = StorageType::Decimal;
+        let money = decimal(18, 2);
+        assert_eq!(d.coerce(&money, json!(1234.567)), json!(1234.57));
+        assert_eq!(d.coerce(&money, json!("99.999")), json!(100));
+        assert_eq!(d.coerce(&money, json!(-0.005)), json!(-0.01));
+        assert_eq!(d.coerce(&money, json!(0.125)), json!(0.13));
+        assert_eq!(d.coerce(&money, json!("-12.345")), json!(-12.35));
+        assert_eq!(d.coerce(&money, json!("abc")), json!("abc"));
+        assert!(
+            !d.accepts(&money, &json!(99_999_999_999_999_999_i64)),
+            "17 integer digits"
+        );
+        assert!(
+            d.accepts(&money, &json!(9_999_999_999_999_999_i64)),
+            "16 integer digits"
+        );
+        assert!(!d.accepts(&money, &json!("12")), "a string after coercion failed");
+        assert!(!d.accepts(&money, &json!(true)));
+        let percent = decimal(8, 4);
+        assert_eq!(d.coerce(&percent, json!(12.34567)), json!(12.3457));
+        assert!(d.accepts(&percent, &json!(9999.99994)));
+        assert!(!d.accepts(&percent, &json!(9999.99995)), "rounds to 5 integer digits");
+        assert!(!d.accepts(&percent, &json!(12345)));
+        assert_eq!(d.column_type(&percent), "numeric(8,4)");
+    }
+
+    proptest::proptest! {
+        /// D9: the stored value is the value rounded to the scale; coercing twice changes
+        /// nothing; within range every value is accepted.
+        #[test]
+        fn decimal_coercion_is_rounding(cents in -10_000_000_000_i64..10_000_000_000, extra in 0_i64..1000) {
+            let money = decimal(18, 2);
+            let text = format!("{}.{:02}{:03}", cents / 100, (cents % 100).abs(), extra);
+            let text = if cents < 0 && cents / 100 == 0 { format!("-{text}") } else { text };
+            let once = StorageType::Decimal.coerce(&money, json!(text));
+            proptest::prop_assert!(StorageType::Decimal.accepts(&money, &once), "{text} → {once}");
+            let twice = StorageType::Decimal.coerce(&money, once.clone());
+            proptest::prop_assert_eq!(&once, &twice);
+            let expected = Decimal::from_str(&text).unwrap().round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+            let got = Decimal::from_str(&once.to_string()).unwrap();
+            proptest::prop_assert_eq!(got, expected.normalize());
         }
     }
 

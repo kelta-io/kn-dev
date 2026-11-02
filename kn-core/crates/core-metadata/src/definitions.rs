@@ -114,7 +114,7 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     let first = Arc::new(DdlLockFirst { config: config.clone() });
     let collections = Arc::new(crate::collections::CollectionRules::new(config.clone()));
     let fields = Arc::new(crate::fields::FieldRules::new(config));
-    builder
+    crate::field_types::FieldTypeRules::bind(builder)
         .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
         .access(FIELDS, DDL_LOCK_FIRST, first)
         .normalize(COLLECTIONS, NAME, collections.clone())
@@ -201,6 +201,14 @@ pub(crate) fn storage_error(error: StorageError, collection: &str, field: Option
             format!(
                 "Field '{}' has duplicate values; remove them before making it unique",
                 field.unwrap_or_default()
+            ),
+        )),
+        StorageError::DuplicateKey { columns } => WriteError::field(FieldError::new(
+            "uniqueConstraints",
+            "unique",
+            format!(
+                "Columns {} have duplicate values; remove them before making them unique",
+                columns.join(", ")
             ),
         )),
         StorageError::NotATarget(target) => WriteError::field(invalid(

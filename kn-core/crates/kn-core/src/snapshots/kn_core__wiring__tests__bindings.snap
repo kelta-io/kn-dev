@@ -11,6 +11,8 @@ collections effect user-definitions
 collections delete-guard system-definition-guard
 collections delete-guard user-definitions
 collections delete-effect user-definitions
+field-types validator tenant-field-types
+field-types delete-guard tenant-field-types
 fields access ddl-lock-first
 fields normalize user-definitions
 fields defaults user-definitions

@@ -1,5 +1,5 @@
-//! The JSON Schema subset of setting definitions (spec p1/04 → Definition contract): checking a
-//! definition's schema, and validating a value against it with one violation per failing keyword
+//! The JSON Schema subset of setting definitions (spec p1/04 → Definition contract), also the
+//! `schema` type rule of a `field-types` entry (spec p2/05 D16): checking a schema, and validating a value against it with one violation per failing keyword
 //! (C3). Every keyword maps to the constraint `code` the error envelope carries.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -37,7 +37,7 @@ pub const FORMATS: [&str; 6] = ["uri", "email", "hostname", "ipv4", "ipv6", "cid
 
 const TYPES: [&str; 7] = ["null", "boolean", "object", "array", "number", "string", "integer"];
 
-/// The annotation that names a value check beyond JSON Schema ([`crate::value`]).
+/// The annotation that names a value check beyond JSON Schema (core-settings' `value` checks).
 pub const CHECK_ANNOTATION: &str = "x-kn-check";
 
 /// One failing keyword of a value.
@@ -54,7 +54,8 @@ pub struct Violation {
 }
 
 impl Violation {
-    pub(crate) fn new(path: &str, code: &'static str, message: impl Into<String>) -> Self {
+    /// A violation at `path`.
+    pub fn new(path: &str, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             path: path.to_owned(),
             code,

@@ -34,27 +34,195 @@ fn coerced(key: &str, value: Value) -> Value {
     entry.storage_type.coerce(&entry.config(), value)
 }
 
-/// Q5: the basic types, exactly.
+/// Q5 and spec p2/05 §1: the basic types and the plain Phase 2 entries, exactly (no
+/// `ENCRYPTED`, no `VECTOR`: Q1).
 #[test]
-fn phase_one_entries_are_the_basic_types() {
+fn phase_2_entries_build_a_catalog() {
     let catalog = catalog();
     let keys: Vec<&str> = catalog.entries().map(|e| e.key.as_str()).collect();
     assert_eq!(
         keys,
         [
+            "ARRAY",
             "BOOLEAN",
+            "CURRENCY",
             "DATE",
             "DATETIME",
             "DOUBLE",
+            "EMAIL",
+            "EXTERNAL_ID",
+            "GEOLOCATION",
             "INTEGER",
             "JSON",
             "LONG",
             "LOOKUP",
             "MASTER_DETAIL",
+            "PERCENT",
+            "PHONE",
+            "RICH_TEXT",
             "STRING",
-            "TEXT"
+            "TEXT",
+            "URL"
         ]
     );
+    let currency = catalog.get("CURRENCY").unwrap();
+    assert_eq!(currency.column_type(), "numeric(18,2)");
+    assert_eq!(currency.companions().len(), 1);
+    assert_eq!(currency.companions()[0].suffix, "currency_code");
+    assert_eq!(catalog.get("PERCENT").unwrap().column_type(), "numeric(8,4)");
+    assert!(catalog.get("EXTERNAL_ID").unwrap().is_unique());
+    assert!(
+        catalog
+            .entries()
+            .filter(|e| e.key != "EXTERNAL_ID")
+            .all(|e| !e.is_unique())
+    );
+    assert_eq!(
+        catalog.resolve("array").unwrap().key,
+        "JSON",
+        "lowercase array stays JSON (R9)"
+    );
+    for (alias, key) in [
+        ("currency", "CURRENCY"),
+        ("percent", "PERCENT"),
+        ("phone", "PHONE"),
+        ("email", "EMAIL"),
+        ("url", "URL"),
+        ("rich_text", "RICH_TEXT"),
+        ("external_id", "EXTERNAL_ID"),
+        ("geolocation", "GEOLOCATION"),
+    ] {
+        assert_eq!(catalog.resolve(alias).unwrap().key, key, "{alias}");
+    }
+}
+
+/// D13, C14: every entry says how search treats it.
+#[test]
+fn every_entry_has_search() {
+    use crate::SearchMode;
+    for entry in catalog().entries() {
+        let expected = match entry.key.as_str() {
+            "STRING" | "TEXT" | "RICH_TEXT" => SearchMode::Fulltext,
+            "PHONE" | "EMAIL" | "URL" | "EXTERNAL_ID" => SearchMode::Exact,
+            _ => SearchMode::None,
+        };
+        assert_eq!(entry.search, Some(expected), "{}", entry.key);
+    }
+}
+
+/// C1, D1: an entry's rules are its own, never merged under a field's; they hold as written.
+#[test]
+fn type_rules_are_not_overridden() {
+    let catalog = catalog();
+    let phone = catalog.get("PHONE").unwrap().type_rules();
+    assert_eq!(phone.max_length, Some(40));
+    let pattern = crate::field_types::compile_pattern(phone.pattern.as_deref().unwrap(), 1_000_000).unwrap();
+    for ok in ["", "+1 (555) 010-0000", "555.0100 ext 12"] {
+        assert!(pattern.is_match(ok).unwrap(), "{ok}");
+    }
+    for bad in ["call me", "555-0100!"] {
+        assert!(!pattern.is_match(bad).unwrap(), "{bad}");
+    }
+    let email = crate::field_types::compile_pattern(
+        catalog.get("EMAIL").unwrap().type_rules().pattern.as_deref().unwrap(),
+        1_000_000,
+    )
+    .unwrap();
+    assert!(email.is_match("a@b.co").unwrap());
+    assert!(email.is_match("").unwrap());
+    assert!(!email.is_match("not-an-email").unwrap());
+    let url = crate::field_types::compile_pattern(
+        catalog.get("URL").unwrap().type_rules().pattern.as_deref().unwrap(),
+        1_000_000,
+    )
+    .unwrap();
+    assert!(url.is_match("https://example.test/a").unwrap());
+    assert!(!url.is_match("mailto:x").unwrap());
+}
+
+/// D16: an entry's `schema` uses spec p1/04's subset and its validator.
+#[test]
+fn schema_rules_use_the_settings_subset() {
+    let catalog = catalog();
+    let geo = catalog.get("GEOLOCATION").unwrap().schema.clone().unwrap();
+    assert!(crate::json_schema::validate(&geo, &json!({"latitude": 52.1, "longitude": 4.3}), 1_000_000).is_empty());
+    for bad in [
+        json!({"latitude": 91, "longitude": 0}),
+        json!({"latitude": 0, "longitude": -180.5}),
+        json!({"lat": 1, "lng": 2}),
+        json!({"latitude": 1}),
+        json!({"latitude": 1, "longitude": 2, "altitude": 3}),
+        json!([1, 2]),
+    ] {
+        assert!(!crate::json_schema::validate(&geo, &bad, 1_000_000).is_empty(), "{bad}");
+    }
+    let array = catalog.get("ARRAY").unwrap().schema.clone().unwrap();
+    assert!(crate::json_schema::validate(&array, &json!([1, "a", {"b": null}]), 1_000_000).is_empty());
+    assert!(!crate::json_schema::validate(&array, &json!({"a": 1}), 1_000_000).is_empty());
+    // A keyword outside the subset, or a schema on a non-json entry, is a catalog problem.
+    let mut entry = catalog.get("ARRAY").unwrap().clone();
+    entry.schema = Some(json!({"type": "array", "contains": {"type": "string"}}));
+    assert!(!entry.problems().is_empty());
+    let mut entry = catalog.get("STRING").unwrap().clone();
+    entry.schema = Some(json!({"type": "string"}));
+    assert!(entry.problems().iter().any(|p| p.contains("only a json entry")));
+}
+
+/// Spec p2/05 → Catalog entry contract: storage parameters, rules and companions fit.
+#[test]
+fn entry_rules_fit_the_storage_type() {
+    let entry = |value: Value| serde_json::from_value::<FieldTypeEntry>(value).unwrap().problems();
+    assert!(
+        entry(json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "integer", "storageConfig": {"bits": 16}}))
+            .iter()
+            .any(|p| p.contains("bits"))
+    );
+    assert!(
+        entry(
+            json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "integer", "storageConfig": {"maxLength": 3}})
+        )
+        .iter()
+        .any(|p| p.contains("maxLength"))
+    );
+    assert!(entry(json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "decimal", "storageConfig": {"precision": 4, "scale": 5}})).iter().any(|p| p.contains("scale")));
+    assert!(
+        entry(
+            json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "decimal", "storageConfig": {"precision": 39}})
+        )
+        .iter()
+        .any(|p| p.contains("precision"))
+    );
+    assert!(
+        entry(json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "boolean", "validation": {"maxLength": 3}}))
+            .iter()
+            .any(|p| p.contains("validation"))
+    );
+    assert!(
+        entry(json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "string", "validation": {"pattern": "("}}))
+            .iter()
+            .any(|p| p.contains("compile"))
+    );
+    let five: Vec<Value> = (0..5)
+        .map(|i| json!({"suffix": format!("c{i}"), "displayName": "C", "storageType": "string"}))
+        .collect();
+    assert!(
+        entry(json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "string", "companions": five}))
+            .iter()
+            .any(|p| p.contains("at most 4"))
+    );
+    assert!(
+        entry(
+            json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "string", "companions": [
+                {"suffix": "Bad", "displayName": "C", "storageType": "string"},
+                {"suffix": "unit", "displayName": "C", "storageType": "json"},
+                {"suffix": "unit", "displayName": "C", "storageType": "string"}
+            ]})
+        )
+        .len()
+            >= 3
+    );
+    assert!(entry(json!({"key": "CUSTOM_A", "displayName": "A", "storageType": "decimal", "storageConfig": {"precision": 10, "scale": 3},
+        "companions": [{"suffix": "unit", "displayName": "Unit", "storageType": "string", "validation": {"maxLength": 10}}]})).is_empty());
 }
 
 /// R24: aliases resolve as today's field API does; no lowercase `integer`, `long` or `double`.
@@ -81,8 +249,18 @@ fn aliases_resolve_like_reference() {
     ] {
         assert_eq!(resolve(input), Some(key), "{input}");
     }
-    for input in ["integer", "long", "double", "REFERENCE", "picklist", "EMAIL", ""] {
-        assert_eq!(resolve(input), None, "{input} is not accepted in Phase 1");
+    for input in [
+        "integer",
+        "long",
+        "double",
+        "REFERENCE",
+        "picklist",
+        "ENCRYPTED",
+        "encrypted",
+        "VECTOR",
+        "",
+    ] {
+        assert_eq!(resolve(input), None, "{input} is not accepted");
     }
 }
 

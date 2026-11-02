@@ -1,8 +1,9 @@
 //! The generic validator (R8–R16): one implementation for every collection, driven by the
 //! resolved definition and the field's storage type. Nothing switches on a field-type key.
 //!
-//! Per field, in this order: required → type → rules (min/max value, min/max length, pattern)
-//! → enum → unique → reference. A null value stops after the required check; a type error
+//! Per field, in this order: required → type (the storage type's form, then the entry's type
+//! rules and `schema`, spec p2/05 C1) → the field's own rules (min/max value, min/max length,
+//! pattern) → enum → unique → reference. A null value stops after the required check; a type error
 //! stops the field. Every field's errors come back together, in field order. On update only the
 //! fields in the body are checked. Values are coerced before (stage 6, R13).
 
@@ -83,7 +84,7 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         }
         return false;
     }
-    if !field.storage().accepts(&field.config(), value) {
+    if !field.storage().accepts(&field.config(), value) || !meets_type_rules(field, value) {
         errors.push(FieldError::new(
             name,
             "type",
@@ -145,6 +146,30 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         }
     }
     true
+}
+
+/// Whether `value` meets the entry's type rules and `schema` (spec p2/05 C1, D16): every value of
+/// the type does, whatever the field's own rules say.
+fn meets_type_rules(field: &Field, value: &Value) -> bool {
+    let rules = &field.type_rules;
+    if let Some(n) = value.as_f64().filter(|_| value.is_number())
+        && (rules.min_value.is_some_and(|min| n < min) || rules.max_value.is_some_and(|max| n > max))
+    {
+        return false;
+    }
+    if let Value::String(s) = value {
+        let length = s.encode_utf16().count();
+        if rules.min_length.is_some_and(|min| length < min as usize)
+            || rules.max_length.is_some_and(|max| length > max as usize)
+            || field.type_pattern.as_ref().is_some_and(|p| !p.matches(s))
+        {
+            return false;
+        }
+    }
+    field
+        .type_schema
+        .as_ref()
+        .is_none_or(|schema| core_catalogs::json_schema::validate(schema, value, field.backtrack_limit()).is_empty())
 }
 
 async fn check_reference(

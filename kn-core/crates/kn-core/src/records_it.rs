@@ -1371,3 +1371,91 @@ async fn migrate_reports_a_colliding_collection(pool: PgPoolOptions, connect: Pg
     drop(admin);
     h.stop().await;
 }
+
+// --- Spec p2/05: unique keys on record writes ---
+
+/// `_define` of `name` with `fields` and `uniqueConstraints` `keys`, committed with the echo.
+async fn define_keyed(h: &Harness, name: &str, fields: Value, keys: Value) {
+    let actor = h.actor();
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
+        "name": name, "displayName": name, "fields": fields, "uniqueConstraints": keys
+    }}});
+    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut defined = define::define(&h.pipeline, &mut Tx::Tenant(&mut tx), &request, &body)
+        .await
+        .unwrap();
+    let pending = std::mem::take(&mut defined.pending);
+    h.commit(tx, pending, true).await;
+}
+
+/// Spec p2/05 C13, R6, R10, R11: a `uc_` index maps to its item, computed from the definition:
+/// one error per field in key order, with `meta.fields`; a one-field index (`EXTERNAL_ID`'s
+/// `uq_`) answers one error without it; a null never conflicts.
+#[sqlx::test(migrations = false)]
+async fn unique_key_violation_maps_to_its_item(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "qty", "type": "INTEGER"},
+        {"name": "region", "type": "STRING"},
+        {"name": "ext", "type": "EXTERNAL_ID"},
+    ]);
+    define_keyed(&h, "stock", fields, json!([{"fields": ["region", "qty"]}])).await;
+    h.create("stock", json!({"qty": 5, "region": "eu", "ext": "A"})).await;
+
+    let (status, body) = h
+        .call(Method::POST, "stock", Some(document(json!({"qty": 5, "region": "eu"}))))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let errors = body["errors"].as_array().unwrap();
+    let got: Vec<(&str, &str, &str)> = errors
+        .iter()
+        .map(|e| {
+            (
+                e["code"].as_str().unwrap(),
+                e["source"]["pointer"].as_str().unwrap(),
+                e["detail"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "UNIQUE_VIOLATION",
+                "/data/attributes/region",
+                "Unique constraint violation: field 'region' in collection 'stock' already has value 'eu' in \
+                 combination with 'qty'"
+            ),
+            (
+                "UNIQUE_VIOLATION",
+                "/data/attributes/qty",
+                "Unique constraint violation: field 'qty' in collection 'stock' already has value '5' in \
+                 combination with 'region'"
+            ),
+        ]
+    );
+    for error in errors {
+        assert_eq!(error["meta"]["fields"], json!(["region", "qty"]));
+    }
+
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "stock",
+            Some(document(json!({"qty": 6, "region": "eu", "ext": "A"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let errors = body["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{body}");
+    assert_eq!(errors[0]["source"]["pointer"], "/data/attributes/ext");
+    assert!(errors[0]["meta"].get("fields").is_none(), "{body}");
+
+    h.create("stock", json!({"qty": 5})).await;
+    h.create("stock", json!({"qty": 5})).await;
+    h.stop().await;
+}

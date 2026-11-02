@@ -3,7 +3,8 @@
 //! collection's list starts with its four audit fields (C16). Spec p1/11 adds what the shell's
 //! catalog blocks need in the same call (kn-protocol `collection-schema.v1`): the collection's
 //! `readOnly` and `displayField`, and per field its label, `unique`, `immutable` and the
-//! client-side checks of its `constraints`.
+//! client-side checks of its `constraints`. Spec p2/05: `unique` includes the field type's own
+//! `unique`; companions are columns, not fields, so the list leaves them out.
 
 use core_model::SystemCollectionRegistry;
 use core_model::kernel::{COLLECTIONS, FIELDS};
@@ -89,6 +90,12 @@ pub async fn schema(
                 .and_then(|c| c.field(field))
                 .is_some_and(|f| f.spec.server_only)
     };
+    // Spec p2/05: an entry's `unique` (an `EXTERNAL_ID` field) is a unique index too.
+    let tenant_catalog = match tx.tenant() {
+        Some(_) => Some(crate::fields::tenant_catalog(registry, tx).await?),
+        None => None,
+    };
+    let catalog = tenant_catalog.as_ref().unwrap_or_else(|| registry.catalog());
     let mut out = Vec::new();
     for row in &rows {
         let field_name = row.get("name").and_then(Value::as_str).unwrap_or_default();
@@ -105,7 +112,15 @@ pub async fn schema(
         );
         field.insert("type".into(), row.get("type").cloned().unwrap_or(Value::Null));
         field.insert("required".into(), flag("required"));
-        field.insert("unique".into(), flag("uniqueConstraint"));
+        let entry_unique = row
+            .get("type")
+            .and_then(Value::as_str)
+            .and_then(|key| catalog.get(key))
+            .is_some_and(|entry| entry.is_unique());
+        field.insert(
+            "unique".into(),
+            json!(entry_unique || row.get("uniqueConstraint").and_then(Value::as_bool).unwrap_or(false)),
+        );
         field.insert("immutable".into(), flag("immutable"));
         field.insert("isRelationship".into(), json!(relationship.is_some()));
         field.insert(

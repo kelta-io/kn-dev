@@ -1,5 +1,53 @@
 {
   "$defs": {
+    "Companion": {
+      "additionalProperties": false,
+      "description": "A value a field type stores in its own column beside the field's value (spec p2/05 → Companion\ncontract): column `<column>_<suffix>`, served as the attribute `<field>_<suffix>`.",
+      "properties": {
+        "displayName": {
+          "description": "Label.",
+          "maxLength": 100,
+          "type": "string"
+        },
+        "storageConfig": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StorageConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The storage parameters."
+        },
+        "storageType": {
+          "$ref": "#/$defs/StorageType",
+          "description": "The storage type of the companion column: not `json`, `vector`, `bytes` or `reference`."
+        },
+        "suffix": {
+          "description": "The column and attribute suffix, unique within the entry.",
+          "pattern": "^[a-z][a-z0-9_]{0,19}$",
+          "type": "string"
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The companion's type rules; a failure answers `400 type`, detail `Invalid type, expected\n<KEY>.<suffix>`."
+        }
+      },
+      "required": [
+        "suffix",
+        "displayName",
+        "storageType"
+      ],
+      "type": "object"
+    },
     "Relationship": {
       "description": "The relationship of a reference entry.",
       "oneOf": [
@@ -162,7 +210,7 @@
     },
     "ValidationRules": {
       "additionalProperties": false,
-      "description": "Validation rules: a field's own (`validation` in a package file, `constraints` on a field\nrow) or an entry's defaults.",
+      "description": "Validation rules: a field's own (`validation` in a package file, `constraints` on a field\nrow) or an entry's type rules (spec p2/05 C1).",
       "properties": {
         "maxLength": {
           "description": "Longest string.",
@@ -219,6 +267,7 @@
       "displayName": "String",
       "key": "STRING",
       "renderer": "text",
+      "search": "fulltext",
       "storageType": "string"
     },
     {
@@ -230,6 +279,7 @@
       "displayName": "Text",
       "key": "TEXT",
       "renderer": "textarea",
+      "search": "fulltext",
       "storageType": "text"
     },
     {
@@ -238,6 +288,7 @@
       "displayName": "Integer",
       "key": "INTEGER",
       "renderer": "integer",
+      "search": "none",
       "storageConfig": {
         "bits": 32
       },
@@ -249,6 +300,7 @@
       "displayName": "Long",
       "key": "LONG",
       "renderer": "integer",
+      "search": "none",
       "storageConfig": {
         "bits": 64
       },
@@ -263,6 +315,7 @@
       "displayName": "Number",
       "key": "DOUBLE",
       "renderer": "number",
+      "search": "none",
       "storageType": "float"
     },
     {
@@ -274,6 +327,7 @@
       "displayName": "Boolean",
       "key": "BOOLEAN",
       "renderer": "checkbox",
+      "search": "none",
       "storageType": "boolean"
     },
     {
@@ -285,6 +339,7 @@
       "displayName": "Date",
       "key": "DATE",
       "renderer": "date",
+      "search": "none",
       "storageType": "date"
     },
     {
@@ -296,6 +351,7 @@
       "displayName": "Date and Time",
       "key": "DATETIME",
       "renderer": "datetime",
+      "search": "none",
       "storageType": "datetime"
     },
     {
@@ -309,6 +365,7 @@
       "displayName": "JSON",
       "key": "JSON",
       "renderer": "json",
+      "search": "none",
       "storageType": "json"
     },
     {
@@ -321,6 +378,7 @@
       "key": "LOOKUP",
       "relationship": "LOOKUP",
       "renderer": "reference",
+      "search": "none",
       "storageType": "reference"
     },
     {
@@ -334,7 +392,170 @@
       "key": "MASTER_DETAIL",
       "relationship": "MASTER_DETAIL",
       "renderer": "reference",
+      "search": "none",
       "storageType": "reference"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "currency"
+      ],
+      "companions": [
+        {
+          "displayName": "Currency Code",
+          "storageType": "string",
+          "suffix": "currency_code",
+          "validation": {
+            "pattern": "^([A-Z]{3})?$"
+          }
+        }
+      ],
+      "description": "Money amount with 2 decimals, and its ISO 4217 currency code beside it.",
+      "displayName": "Currency",
+      "key": "CURRENCY",
+      "renderer": "currency",
+      "search": "none",
+      "storageConfig": {
+        "precision": 18,
+        "scale": 2
+      },
+      "storageType": "decimal"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "percent"
+      ],
+      "description": "Percentage with 4 decimals.",
+      "displayName": "Percent",
+      "key": "PERCENT",
+      "renderer": "percent",
+      "search": "none",
+      "storageConfig": {
+        "precision": 8,
+        "scale": 4
+      },
+      "storageType": "decimal"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "phone"
+      ],
+      "description": "Telephone number.",
+      "displayName": "Phone",
+      "key": "PHONE",
+      "renderer": "phone",
+      "search": "exact",
+      "storageType": "string",
+      "validation": {
+        "maxLength": 40,
+        "pattern": "^([+]?[0-9() \\-.ext]+)?$"
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "email"
+      ],
+      "description": "Email address.",
+      "displayName": "Email",
+      "key": "EMAIL",
+      "renderer": "email",
+      "search": "exact",
+      "storageType": "string",
+      "validation": {
+        "maxLength": 320,
+        "pattern": "^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$"
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "url"
+      ],
+      "description": "Web address (http, https or ftp).",
+      "displayName": "URL",
+      "key": "URL",
+      "renderer": "url",
+      "search": "exact",
+      "storageType": "string",
+      "validation": {
+        "maxLength": 2048,
+        "pattern": "^((https?|ftp)://.*)?$"
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rich_text"
+      ],
+      "description": "Formatted text, stored as HTML.",
+      "displayName": "Rich Text",
+      "key": "RICH_TEXT",
+      "renderer": "rich_text",
+      "search": "fulltext",
+      "storageType": "text"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "external_id"
+      ],
+      "description": "Identifier from another system, unique in the collection.",
+      "displayName": "External ID",
+      "key": "EXTERNAL_ID",
+      "renderer": "text",
+      "search": "exact",
+      "storageType": "string",
+      "unique": true,
+      "validation": {
+        "maxLength": 255
+      }
+    },
+    {
+      "active": true,
+      "description": "A JSON array; its items may be of any kind.",
+      "displayName": "Array",
+      "key": "ARRAY",
+      "renderer": "json",
+      "schema": {
+        "type": "array"
+      },
+      "search": "none",
+      "storageType": "json"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "geolocation"
+      ],
+      "description": "A point: latitude and longitude in degrees.",
+      "displayName": "Geolocation",
+      "key": "GEOLOCATION",
+      "renderer": "geolocation",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "type": "object"
+      },
+      "search": "none",
+      "storageType": "json"
     }
   ],
   "properties": {
@@ -350,6 +571,17 @@
       "items": {
         "type": "string"
       },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "companions": {
+      "description": "Extra columns a field of the type stores beside its value, each served as its own\nattribute (spec p2/05 → Companion contract).",
+      "items": {
+        "$ref": "#/$defs/Companion"
+      },
+      "maxItems": 4,
       "type": [
         "array",
         "null"
@@ -402,6 +634,9 @@
         "null"
       ]
     },
+    "schema": {
+      "description": "On a `json` entry: a JSON Schema of spec p1/04's subset every value must meet (a type\nrule, spec p2/05 D16)."
+    },
     "search": {
       "anyOf": [
         {
@@ -428,6 +663,13 @@
       "$ref": "#/$defs/StorageType",
       "description": "The storage type it is built on."
     },
+    "unique": {
+      "description": "Every field of the type gets a unique index, whatever its own `uniqueConstraint`.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "validation": {
       "anyOf": [
         {
@@ -437,7 +679,7 @@
           "type": "null"
         }
       ],
-      "description": "Default validation, under a field's own rules."
+      "description": "Type rules: checked on every value of every field of the type, before and independently\nof the field's own rules (spec p2/05 C1)."
     }
   },
   "required": [

@@ -143,7 +143,7 @@ fn split_list(value: &str) -> impl Iterator<Item = &str> {
 
 /// The sparse fieldset of a request on `collection` (R18, C16): `fields[<collection>]`, else
 /// plain `fields` (the last of each); a bracket naming another type is ignored in Phase 1. A
-/// name the collection does not serve is `400`.
+/// name the collection does not serve is `400`. A field keeps its companions (spec p2/05 C5).
 pub fn sparse_fields(
     params: &[(String, String)],
     collection: &Collection,
@@ -167,6 +167,8 @@ pub fn sparse_fields(
             .at(name));
         }
         names.insert(name.to_owned());
+        // Spec p2/05 C5: a field brings its companions; a companion named alone comes alone.
+        names.extend(collection.companions_of(name).map(|c| c.name().to_owned()));
     }
     Ok(Some(names))
 }

@@ -53,9 +53,25 @@ pub fn unique_field<'c>(collection: &'c Collection, constraint: &str) -> Option<
     collection
         .fields
         .iter()
-        .filter(|f| f.spec.unique)
+        .filter(|f| f.has_unique_index())
         .find(|f| unique_names(collection, &f.column).iter().any(|n| n == constraint))
         .map(|f| f.name())
+}
+
+/// The fields, in key order, of the unique key whose index is named `constraint` (spec p2/05 →
+/// Unique constraints contract): a field's own unique index, or a `uniqueConstraints` item.
+pub fn unique_key<'c>(collection: &'c Collection, constraint: &str) -> Option<Vec<&'c str>> {
+    if let Some(field) = unique_field(collection, constraint) {
+        return Some(vec![field]);
+    }
+    if collection.origin != Origin::User {
+        return None;
+    }
+    collection
+        .unique_keys
+        .iter()
+        .find(|k| names::unique_key(collection.table(), &k.columns) == constraint)
+        .map(|k| k.fields.iter().map(String::as_str).collect())
 }
 
 /// The reference field a foreign key named `constraint` is on.

@@ -10,6 +10,7 @@ pub mod collections;
 pub mod define;
 pub mod definitions;
 pub mod error;
+pub mod field_types;
 pub mod fields;
 pub mod guards;
 pub mod history;
@@ -21,6 +22,7 @@ pub mod pipeline;
 pub mod provenance;
 pub mod resource;
 pub mod store;
+pub mod unique_constraints;
 pub mod validate;
 
 #[cfg(test)]

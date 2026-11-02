@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+core-catalogs.workspace = true
 core-events.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true

@@ -619,8 +619,8 @@ async fn definition_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     // R9, R11.
     let error = f.field(id, "createdAt", "DATETIME").await.unwrap_err();
     assert_eq!(message(&error), "Field name 'createdAt' is reserved and cannot be used");
-    let error = f.field(id, "price", "CURRENCY").await.unwrap_err();
-    assert_eq!(message(&error), "Invalid field type: 'CURRENCY'");
+    let error = f.field(id, "price", "VECTOR").await.unwrap_err();
+    assert_eq!(message(&error), "Invalid field type: 'VECTOR'");
 
     // C9.
     let title = id_of(&f.field(id, "title", "STRING").await.unwrap());
@@ -1662,3 +1662,5 @@ async fn reconcile_step_runs_in_migrate(pool: PgPoolOptions, connect: PgConnectO
     let lines = lines.lock().unwrap().clone();
     assert!(lines.iter().any(|l| l.contains("\"column title\"")), "{lines:?}");
 }
+
+mod p2_05;

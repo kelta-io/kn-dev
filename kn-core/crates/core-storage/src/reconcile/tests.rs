@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use core_model::SystemCollectionRegistry;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
-use kn_db::ddl::{CatalogColumn, CatalogTable};
+use kn_db::ddl::{CatalogColumn, CatalogIndex, CatalogTable, names};
 use kn_db::{DataCatalog, DdlOp, SchemaName};
 use uuid::Uuid;
 
@@ -46,6 +46,8 @@ fn projects() -> UserCollection {
         ],
         display_name: None,
         display_field: None,
+        unique_constraints: Vec::new(),
+        field_types: Vec::new(),
     }
 }
 
@@ -134,6 +136,61 @@ fn mismatches_fail_and_orphans_are_reported() {
             "constraint tk_projects",
             "constraint fk_projects_tenant",
         ]
+    );
+}
+
+/// Spec p2/05: a missing `uc_` index is created; one no item names is reported and kept.
+#[test]
+fn unique_keys_are_created_and_orphans_reported() {
+    let mut keyed = projects();
+    keyed.unique_constraints = vec![vec!["title".into(), "createdAt".into()]];
+    let created = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[keyed.clone()],
+        &DataCatalog::default(),
+    );
+    let last = created.ops.last().unwrap();
+    assert_eq!(
+        last.0.object,
+        format!(
+            "index {}",
+            names::unique_key("projects", &["title".to_owned(), "created_at".to_owned()])
+        )
+    );
+    assert!(matches!(&last.1, DdlOp::CreateUniqueKey { columns, .. } if columns == &["title", "created_at"]));
+
+    let index = |name: String| CatalogIndex {
+        name,
+        unique: true,
+        columns: Vec::new(),
+        backs_constraint: false,
+    };
+    let kept = names::unique_key("projects", &["title".to_owned(), "created_at".to_owned()]);
+    let stale = names::unique_key("projects", &["title".to_owned()]);
+    let table = CatalogTable {
+        indexes: vec![index(kept), index(stale.clone())],
+        ..CatalogTable::default()
+    };
+    let mut tables = BTreeMap::new();
+    tables.insert("projects".to_owned(), table);
+    let actual = DataCatalog {
+        schema_exists: true,
+        tables,
+    };
+    let reconciled = diff(Uuid::nil(), &schema(), &registry(), &[keyed], &actual);
+    assert!(
+        !reconciled
+            .ops
+            .iter()
+            .any(|(_, op)| matches!(op, DdlOp::CreateUniqueKey { .. }))
+    );
+    assert!(
+        reconciled
+            .others
+            .iter()
+            .any(|i| i.object == format!("index {stale}") && i.action == Action::Orphaned)
     );
 }
 
