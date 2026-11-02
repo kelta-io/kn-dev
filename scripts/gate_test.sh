@@ -65,15 +65,25 @@ case "$1" in
 esac
 exit 0
 EOF
-# curl: the check runs of the pinned kn-acceptance commit, conclusion STUB_CONTRACT.
+# curl: GitHub's Actions API for the pinned kn-acceptance commit. Its contract.yml runs are 1 and 2
+# (none with STUB_NO_RUNS); run 1's contract job passed, run 2's (the newest) ended STUB_CONTRACT.
 cat >"$T/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 printf 'curl %s\n' "$*" >>"$STUB_LOG"
-out=/dev/null
-while (($#)); do case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac; done
+out=/dev/null url=""
+while (($#)); do case "$1" in -o) out="$2"; shift 2 ;; https://*) url="$1"; shift ;; *) shift ;; esac; done
 cat >/dev/null
-jq -n --arg c "$STUB_CONTRACT" '{check_runs: [{id: 1, name: "contract", status: "completed", conclusion: "success"},
-  {id: 2, name: "contract", status: "completed", conclusion: $c}, {id: 3, name: "other", status: "completed", conclusion: "failure"}]}' >"$out"
+case "$url" in
+  */actions/workflows/contract.yml/runs\?*)
+    if [[ -n "${STUB_NO_RUNS:-}" ]]; then echo '{"total_count": 0, "workflow_runs": []}' >"$out"
+    else echo '{"total_count": 2, "workflow_runs": [{"id": 2}, {"id": 1}]}' >"$out"; fi ;;
+  */actions/runs/1/jobs\?*)
+    echo '{"jobs": [{"id": 10, "name": "contract", "status": "completed", "conclusion": "success"}]}' >"$out" ;;
+  */actions/runs/2/jobs\?*)
+    jq -n --arg c "$STUB_CONTRACT" '{jobs: [{id: 20, name: "contract", status: "completed", conclusion: $c},
+      {id: 21, name: "other", status: "completed", conclusion: "failure"}]}' >"$out" ;;
+  *) echo '{"message": "Not Found"}' >"$out"; printf 404; exit 0 ;;
+esac
 printf 200
 EOF
 for tool in npm node; do
@@ -202,11 +212,37 @@ check "  and the file holding it is dropped before the copy" has "rm -f -- /out/
 gate preflight
 check "preflight passes on a green contract check" code_is 0
 check "  checks distribution.yaml" has "stub: distribution.py check"
+check "  reads the commit's contract.yml runs (Actions API, R9)" has "/repos/kelta-io/kn-acceptance/actions/workflows/contract.yml/runs?head_sha=$commit&per_page=100"
+check "  then the newest run's latest jobs" has "/repos/kelta-io/kn-acceptance/actions/runs/2/jobs?filter=latest"
+check "  never the Checks API" lacks "check-runs"
 check "  the token never reaches curl's command line" lacks "stub-token-value"
 
 STUB_CONTRACT=failure gate preflight
-check "preflight refuses a commit whose newest contract check failed (R9)" code_is 1
+check "preflight refuses a commit whose newest contract run failed (R9)" code_is 1
 check "  and says so" grep -q "the contract check is 'completed failure'" "$T/stderr"
+
+STUB_ENV="STUB_NO_RUNS=1" gate preflight
+check "preflight refuses a commit with no contract run (R9)" code_is 1
+check "  and says so" grep -q "the contract check is 'missing none'" "$T/stderr"
+
+# gate.yml (D7): a rerun's report job reads every attempt's runs. Without a token,
+# download-artifact lists only the current attempt's artifacts (actions/upload-artifact#526);
+# with the job token and the run id it lists the workflow run's, earlier attempts included.
+workflow_check() {
+  "$REAL_PY" - "$ROOT/.github/workflows/gate.yml" <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+upload = [s for s in jobs["topology"]["steps"] if "upload-artifact" in str(s.get("uses", ""))][0]["with"]
+assert upload["name"] == "p1-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}", upload
+report = jobs["report"]
+assert report.get("permissions", {}).get("actions") == "read", report.get("permissions")
+download = [s for s in report["steps"] if "download-artifact" in str(s.get("uses", ""))][0]["with"]
+assert download.get("run-id") == "${{ github.run_id }}", download
+assert download.get("github-token") == "${{ github.token }}", download
+assert download.get("pattern") == "p1-gate-${{ github.run_id }}-*", download
+PY
+}
+check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
 
 gate run hybrid 1
 check "an unknown topology is a usage error" code_is 2

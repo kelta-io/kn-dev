@@ -618,7 +618,7 @@ Against today's gate practice (kn-acceptance `contract.yml`, `make contract`):
 | R4 | `verdict.test.mjs › a resolved case missing from the results fails the run` | kn-acceptance unit test |
 | R6, R7 | `verdict.test.mjs › merge: one failed run fails the topology`, `› merge: different distribution hashes never pass`, `› merge: pairs from two attempts on one hash pass` | kn-acceptance unit test |
 | R8 | `gate.sh` refuses a set `KN_SLICES` (`scripts/gate_test.sh`) | kn-dev script test, in CI |
-| R9 | preflight refuses a kn-acceptance commit whose `contract` check is not green (`scripts/gate_test.sh` with a stubbed `gh`) | kn-dev script test |
+| R9 | preflight refuses a kn-acceptance commit whose `contract` check is not green (`scripts/gate_test.sh` with a stubbed `curl`: the newest `contract.yml` run's `contract` job, through the Actions API, §9 → step 7, difference 3) | kn-dev script test |
 | R10, R11, R13 | `kn/tests/compose.rs › gate_overrides_publish_no_port`, `› split_services_use_pinned_images_only`, `› split_has_no_build`, `› gate_all_in_one_runs_two_kn_replicas` | kn-dev `kn` tests (read the compose files, `kn.yml`) |
 | R12, R20 | the gate's "verify the running image digests" step; `verdict.test.mjs › gate.json carries the hashes and digests` | gate run; kn-acceptance unit test |
 | R14 | `kn/tests/compose.rs › split_origins_are_loopback_names`; in the gate, `kn/ui` `security.spec.ts › sign-in works with the issuer on its own origin` (split) | kn-dev `kn` tests; gate run |
@@ -1029,21 +1029,32 @@ Differences from the spec:
 2. **JSON and line reports, no HTML.** Playwright's HTML report and traces are compressed, so
    `scan-secrets.sh` cannot see a token in them (R24). Each step writes `results.json` (the
    verdict's input) and `run.log`.
-3. **R9 needs a token.** The job's `GITHUB_TOKEN` cannot read another repository's check runs.
-   The preflight reads kn-acceptance's `contract` check with the secret `KN_GATE_GH_TOKEN` (a
-   fine-grained token with Checks: read on kn-acceptance), handed to curl on stdin, never on the
-   command line. **Open for Craig: the secret does not exist yet; until it does, every gate
-   attempt stops at the preflight.**
+3. **R9 needs a token.** The job's `GITHUB_TOKEN` cannot read another repository's runs. The
+   preflight reads kn-acceptance's `contract` result with the secret `KN_GATE_GH_TOKEN`, handed to
+   curl on stdin, never on the command line. (2026-11-02) Fine-grained tokens have no Checks
+   permission, so the preflight reads the Actions API instead of the check runs: the pinned
+   commit's `contract.yml` runs (`GET /repos/kelta-io/kn-acceptance/actions/workflows/contract.yml/runs?head_sha=<commit>`),
+   the newest (highest id), and that run's latest jobs (`/actions/runs/<id>/jobs?filter=latest`);
+   its `contract` job must be `completed success` ("missing none" when there is no run or job).
+   The token needs only Actions: read on kn-acceptance (Craig set the secret on 2026-11-02).
 4. **Local runs.** `KN_GATE_LOCAL_IMAGES=1` keeps image variables already set (local tags) and
    pulls nothing; the digest check then compares image ids. A local run's id is `local-<time>`,
    which `merge` accepts.
-5. **Earlier attempts' artifacts** (D7): `download-artifact` with a `pattern` and no `run-id`
-   reads the current workflow run's artifacts. Whether a rerun lists the earlier attempts' is
-   not yet seen; if not, a rerun's report reads only the rerun's topology, and merge says the
-   other topology has no run.
+5. **Earlier attempts' artifacts** (D7). (2026-11-02) Without a token, `download-artifact` lists
+   artifacts through the runtime's internal API, scoped to the current attempt
+   (actions/upload-artifact#526: a rerun's merge saw only the rerun jobs' artifacts), so a rerun
+   of split alone would have reported "all-in-one: no run". With `github-token` (the job token,
+   `actions: read` on the report job) and `run-id: ${{ github.run_id }}`, the action lists through
+   `GET /repos/{repo}/actions/runs/{run_id}/artifacts`, which names every attempt's artifacts:
+   kelta-io/kelta's workflow run 41238490043 ("Re-run failed jobs", attempt 2) lists attempt 1's
+   artifacts of the jobs that did not rerun beside attempt 2's. The artifact names carry the
+   attempt, so the action's newest-per-name filter drops nothing, and `verdict.mjs merge` already
+   keys each job by topology, workflow run and attempt (its pairs may come from two attempts).
+   `gate_test.sh` checks the report job's `run-id`, token and `actions: read`; `distribution.yml`
+   now runs it on a `gate.yml` change too.
 6. **Stub tests instead of `--dry-run`.** `gate_test.sh` runs gate.sh against stubs and checks
    the commands it issues (timeouts, socket, hosts, order, digests, the verdict and scan exit
-   codes, the token never on argv).
+   codes, the token never on argv, the preflight's two Actions API calls).
 
 **First CI runs** (kn-dev#101 merged with its `distribution` check red; fixed by kn-dev#104):
 `gate_test.sh` hung on `kn-runner`, where `KN_GATE_TEST_PYTHON=python` named its own `python` stub

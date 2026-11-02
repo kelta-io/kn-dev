@@ -25,6 +25,7 @@ on:
       - scripts/gate.sh
       - scripts/gate_test.sh
       - .github/workflows/distribution.yml
+      - .github/workflows/gate.yml
   push:
     branches: [main]
     paths:
@@ -40,6 +41,7 @@ on:
       - scripts/gate.sh
       - scripts/gate_test.sh
       - .github/workflows/distribution.yml
+      - .github/workflows/gate.yml
 
 permissions:
   contents: read

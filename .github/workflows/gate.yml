@@ -8,15 +8,20 @@ name: gate
 #   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
 #            gate.json and uploads p1-gate-<run id>-<attempt> (90 days). It fails unless the gate
 #            passed: both topologies, two runs each, on one distribution.yaml and one
-#            kn-acceptance commit (R7).
+#            kn-acceptance commit (R7). A rerun of one topology ("Re-run failed jobs") keeps the
+#            other's runs from the earlier attempt: report lists the artifacts through the REST API
+#            (run-id and the job token, actions: read), which names every attempt's; without a
+#            token download-artifact lists only the current attempt's (actions/upload-artifact#526).
 #
 # Never on a pull request: an attempt takes hours (D10). Every job and step has a timeout (R21);
 # gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
 #
 # Secrets: KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS (read-only deploy keys: the private repos that
-# `distribution.py check` and the kn-acceptance checkout read), KN_GATE_GH_TOKEN (reads
-# kelta-io/kn-acceptance's check runs for the preflight's `contract` check, R9; the job's own token
-# cannot). The job's token pulls the GHCR images (packages: read).
+# `distribution.py check` and the kn-acceptance checkout read), KN_GATE_GH_TOKEN (a fine-grained
+# token with Actions: read on kelta-io/kn-acceptance: the preflight reads the pinned commit's
+# contract.yml runs and their `contract` job, R9; the job's own token cannot read another
+# repository). The job's token pulls the GHCR images (packages: read) and, in report, lists this
+# workflow run's artifacts (actions: read).
 
 on:
   workflow_dispatch:
@@ -134,6 +139,10 @@ jobs:
     if: always()
     runs-on: kn-runner
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # download-artifact lists this run's artifacts of every attempt through the REST API.
+      actions: read
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -176,6 +185,10 @@ jobs:
         with:
           pattern: p1-gate-${{ github.run_id }}-*
           path: runs/
+          # With a token, the REST listing of the run: every attempt's artifacts, so a rerun of one
+          # topology still sees the other's runs (D7). Without one, only this attempt's.
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
       - name: Merge the verdicts
         id: merge
         timeout-minutes: 15

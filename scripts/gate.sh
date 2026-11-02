@@ -34,8 +34,8 @@
 #   KN_GATE_OUT             output root (out/ in this checkout)
 #   KN_GATE_WORK            where the kn-acceptance checkout goes (out/.work)
 #   KN_GATE_ACCEPTANCE_DIR  an existing kn-acceptance checkout at the pinned commit instead
-#   KN_GATE_GH_TOKEN        a token that reads kelta-io/kn-acceptance's check runs (preflight);
-#                           off CI, `gh auth token`
+#   KN_GATE_GH_TOKEN        a token with Actions: read on kelta-io/kn-acceptance: the preflight
+#                           reads the commit's contract.yml runs (R9); off CI, `gh auth token`
 #   KN_GATE_DOCKER_SOCKET   the daemon's socket path as the daemon sees it (/var/run/docker.sock)
 #   KN_GATE_PROJECT_PREFIX  compose project prefix (kn-gate): projects kn-gate-<topology>
 #   KN_GATE_LOCAL_IMAGES=1  off CI only: keep the KN_*_IMAGE variables already set (images built
@@ -168,25 +168,45 @@ github_token() {
   fi
 }
 
-# The newest `contract` check run of the commit, as "<status> <conclusion>".
-contract_check() {
-  local commit="$1" token body code
-  token="$(github_token)"
-  [[ -n "$token" ]] || die "set KN_GATE_GH_TOKEN: a token that reads $ACCEPTANCE_REPO's check runs (the job's own token cannot)"
-  body="$(mktemp)"
-  # The token reaches curl on stdin, never on its command line.
-  code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
-    | timeout -k 30 "$(limit preflight)" curl -sS --max-time 60 -K - -o "$body" -w '%{http_code}' \
-      -H 'Accept: application/vnd.github+json' \
-      "https://api.github.com/repos/$ACCEPTANCE_REPO/commits/$commit/check-runs?check_name=contract&filter=all")" \
+# github_get <token> <path> <out>: GET https://api.github.com<path>, the body in <out>; prints the
+# HTTP status (000 when curl failed). The token reaches curl on stdin, never on its command line.
+github_get() {
+  local code
+  code="$(printf 'header = "Authorization: Bearer %s"\n' "$1" \
+    | timeout -k 30 "$(limit preflight)" curl -sS --max-time 60 -K - -o "$3" -w '%{http_code}' \
+      -H 'Accept: application/vnd.github+json' "https://api.github.com$2")" \
     || code=000
-  if [[ "$code" != 200 ]]; then
-    local message
-    message="$(jq -r '.message? // empty' "$body" 2>/dev/null | head -c 200)"
+  printf '%s' "$code"
+}
+
+# github_ok <status> <body> <what>: dies unless GitHub answered 200.
+github_ok() {
+  [[ "$1" == 200 ]] && return 0
+  local message
+  message="$(jq -r '.message? // empty' "$2" 2>/dev/null | head -c 200)"
+  rm -f "$2"
+  die "GitHub answered $1 for $ACCEPTANCE_REPO's $3${message:+: $message} (KN_GATE_GH_TOKEN needs Actions: read on kn-acceptance)"
+}
+
+# The `contract` job of the commit's newest contract.yml workflow run (its latest attempt), as
+# "<status> <conclusion>"; "missing none" when there is no such run or job. The Actions API, not the
+# Checks API: a fine-grained token has no Checks permission, and Actions: read is enough here.
+contract_check() {
+  local commit="$1" token body code run
+  token="$(github_token)"
+  [[ -n "$token" ]] || die "set KN_GATE_GH_TOKEN: a token with Actions: read on $ACCEPTANCE_REPO (the job's own token cannot read another repository)"
+  body="$(mktemp)"
+  code="$(github_get "$token" "/repos/$ACCEPTANCE_REPO/actions/workflows/contract.yml/runs?head_sha=$commit&per_page=100" "$body")"
+  github_ok "$code" "$body" "contract.yml workflow runs"
+  run="$(jq -r '[.workflow_runs[]?.id] | max // empty' "$body")"
+  if [[ -z "$run" ]]; then
     rm -f "$body"
-    die "GitHub answered $code for $ACCEPTANCE_REPO's check runs${message:+: $message} (KN_GATE_GH_TOKEN reads them)"
+    echo "missing none"
+    return 0
   fi
-  jq -r '[.check_runs[] | select(.name == "contract")] | max_by(.id) // {} | "\(.status // "missing") \(.conclusion // "none")"' "$body"
+  code="$(github_get "$token" "/repos/$ACCEPTANCE_REPO/actions/runs/$run/jobs?filter=latest&per_page=100" "$body")"
+  github_ok "$code" "$body" "jobs of workflow run $run"
+  jq -r '[.jobs[]? | select(.name == "contract")] | max_by(.id) // {} | "\(.status // "missing") \(.conclusion // "none")"' "$body"
   rm -f "$body"
 }
 
