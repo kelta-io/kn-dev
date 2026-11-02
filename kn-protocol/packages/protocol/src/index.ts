@@ -85,6 +85,53 @@ export type ShellConfig = {
 };
 
 /**
+ * UI manifest v1 (the ui-manifests singleton)
+ *
+ * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. Later slices add relationships (catalog, menus, theme, version); a client ignores members it does not know. `Cache-Control: no-store`.
+ *
+ * Source: `schemas/ui/ui-manifest.v1.schema.json`.
+ */
+export type UiManifest = {
+  jsonapi: {
+    version: "1.1";
+    [key: string]: unknown;
+  };
+  data: UiManifestManifest;
+  included: ((UiManifestRoute | UiManifestSetupCategory))[];
+  links?: UiManifestLinks;
+  meta?: Record<string, unknown>;
+};
+
+/**
+ * UI bundle manifest v1
+ *
+ * A UI bundle's `ui-manifest.json` (spec p2/09a → `@kn/mfe-vite` and the bundle manifest), written next to its `assets/` by `@kn/mfe-vite`. The shell's loader fetches it against the hash it pins, checks every `shared` entry against its own shared list, preloads an expose's `file` and `imports` with the SRI hashes of `files`, then imports `export`. First-party bundles (the `setup` bundle, Phase 2) and module bundles (Phase 4) share it. Paths are relative to the manifest. A range is `^x.y`, `^x.y.z` or an exact `x.y.z`, with semver caret rules (`^0.1` is `>=0.1.0 <0.2.0`).
+ *
+ * Source: `schemas/ui/ui-bundle-manifest.v1.schema.json`.
+ */
+export type UiBundleManifest = {
+  /** The bundle's name; its files are served under `/ui/<name>/`. */
+  name: string;
+  /** The bundle's version (a first-party bundle: kn-shell's). */
+  version: string;
+  /** Each external specifier the bundle imports, the version range it needs and every name it imports from it. */
+  shared: { [key: string]: {
+    range: string;
+    imports: string[];
+  } };
+  /** Each exposed key. Page and action keys are page-component keys (`core.…`); chrome keys are `ui-routes.chrome` values. */
+  exposes: { [key: string]: {
+    kind: "page" | "chrome" | "action";
+    file: UiBundleManifestPath;
+    export: string;
+    /** The static closure of chunks `file` loads. */
+    imports: UiBundleManifestPath[];
+  } };
+  /** Every file of the bundle and its SHA-256 in SRI form. */
+  files: { [key: string]: string };
+};
+
+/**
  * Collection schema v1 (GET /api/collections/{name}/schema)
  *
  * Today's plain-JSON shape (spec p1/07 → Schema endpoint contract, R23): the active fields in field order, server-only fields left out. A user collection's list starts with its four audit fields (C16). `default`, `enum` and `reference` are present only when the field has them. Spec p1/11 adds what the shell's catalog blocks need in the same call: the collection's `readOnly` and `displayField`, and per field its label (`displayName`), `immutable`, `unique` and the client-side checks of its `constraints` (`minLength`, `maxLength`, `pattern`, `minimum`, `maximum`), each present only when the field sets it.
@@ -441,6 +488,62 @@ export type UiRouteTargetBinding = {
  * Source: `schemas/ui/ui-route-target.v1.schema.json#/$defs/value`.
  */
 export type UiRouteTargetValue = (UiRouteTargetBinding | string | number | boolean | null | UiRouteTargetValue[] | { [key: string]: UiRouteTargetValue });
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/links`. */
+export type UiManifestLinks = {
+  self: string;
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/identifier`. */
+export type UiManifestIdentifier = {
+  type: "ui-routes" | "ui-setup-categories";
+  id: string;
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/manifest`. */
+export type UiManifestManifest = {
+  type: "ui-manifests";
+  /** The caller's user id. */
+  id: string;
+  relationships: {
+    routes: {
+      data: (UiManifestIdentifier & {
+        type?: "ui-routes";
+        [key: string]: unknown;
+      })[];
+      [key: string]: unknown;
+    };
+    setupCategories: {
+      data: (UiManifestIdentifier & {
+        type?: "ui-setup-categories";
+        [key: string]: unknown;
+      })[];
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  links: UiManifestLinks;
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/route`. */
+export type UiManifestRoute = {
+  type: "ui-routes";
+  id: string;
+  attributes: UiRoute & unknown;
+  links: UiManifestLinks;
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/setupCategory`. */
+export type UiManifestSetupCategory = {
+  type: "ui-setup-categories";
+  id: string;
+  attributes: UiSetupCategory;
+  links: UiManifestLinks;
+};
+
+/** Source: `schemas/ui/ui-bundle-manifest.v1.schema.json#/$defs/path`. */
+export type UiBundleManifestPath = string;
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/field`. */
 export type CollectionSchemaField = {

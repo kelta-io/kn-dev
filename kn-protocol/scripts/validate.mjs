@@ -12,7 +12,8 @@
 //      is version 3.1 and every local `#/…` $ref in it resolves;
 //   5. errors.yaml validates against schemas/errors/error-catalog.v1.schema.json and lists each
 //      code once, a `notServed` code never also in `codes`;
-//   6. the system-module packages (below);
+//   6. the system-module packages (below), and the seeded `edge.response-headers` values against
+//      their pattern, with the seeded `shell` CSP's `script-src 'self' {scriptHashes}` (spec p2/09a);
 //   7. public-api/api-prefixes.yaml validates against its schema, is sorted by segment, names each
 //      segment once, and holds no first segment of a kn-core static `/api/` route;
 //   8. schemas/config/canonical-vectors.json: each vector's `pretty` is its `compact` re-indented,
@@ -243,6 +244,20 @@ for (const file of walk(packagesDir, (p) => p.endsWith('/platform/setting-defini
     if (!check(record)) fail(`${rel(file)} records[${i}]`, formatErrors(check.errors))
     if (!checkSchema(record.schema)) fail(`${rel(file)} records[${i}].schema`, formatErrors(checkSchema.errors))
     if (!namespaces.has(String(record.key).split('.')[0])) fail(`${rel(file)} records[${i}]`, `${record.key} is outside the package's settingNamespaces`)
+  }
+}
+// The seeded `shell` profile allows the shell's inline import map by its hash, which the edge fills
+// into {scriptHashes} from the shell's Kn-Script-Hashes response header (spec p2/09a C4, D3).
+{
+  const file = join(packagesDir, 'kn-edge/platform/setting-definitions.json')
+  const record = (readData(file).records ?? []).find((r) => r.key === 'edge.response-headers')
+  const csp = record?.default?.shell?.['Content-Security-Policy'] ?? ''
+  if (!/(?:^|;\s*)script-src 'self' \{scriptHashes\};/.test(csp)) fail(rel(file), "the seeded shell CSP's script-src is not 'self' {scriptHashes}")
+  const pattern = new RegExp(record?.schema?.additionalProperties?.additionalProperties?.pattern ?? '^$')
+  for (const [profile, headers] of Object.entries(record?.default ?? {})) {
+    for (const [name, value] of Object.entries(headers)) {
+      if (!pattern.test(value)) fail(rel(file), `edge.response-headers default ${profile}.${name} breaks the value pattern`)
+    }
   }
 }
 

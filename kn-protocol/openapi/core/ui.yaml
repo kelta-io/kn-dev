@@ -1,0 +1,59 @@
+# The caller's UI manifest (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource
+# endpoints, S8). Not external contract (ROADMAP → Guiding rule 1): a shell route. Errors use the
+# JSON:API error envelope of slice p1/08 (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next UI manifest
+  version: 1.0.0
+  description: |
+    Served by kn-core under the edge's `/<slug>` prefix, read in one `TenantTx` and never paged.
+    The shell's boot step 6 reads it beside `/api/me`, `/api/me/permissions` and the `client`
+    settings, in place of the generic reads of `ui-routes` and `ui-setup-categories` (which
+    stay). A route row is in the answer when it is enabled and its `permissions` is empty or the
+    caller's effective system permissions grant at least one name of it (spec p1/06 R27); a
+    setup category only when a returned route names it. So a user who may open no setup route
+    gets no setup route, chrome or category, and the shell never loads the setup bundle for them.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+paths:
+  /api/ui/manifest:
+    get:
+      operationId: getUiManifest
+      summary: The routes the caller may open and the setup categories they name.
+      description: |
+        The `ui-manifests` singleton (`id` = the caller's user id) with `routes` and
+        `setupCategories` always included. Admits no query parameter: any one answers `400`.
+        `Cache-Control: no-store`. A missing or bad session is `401`; a caller without
+        `API_ACCESS` is `403` (as `/api/me/permissions`).
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: The manifest document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/ui/ui-manifest.v1.schema.json' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  responses:
+    Error:
+      description: The JSON:API error envelope (slice p1/08; codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+  schemas:
+    Errors: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
