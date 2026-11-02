@@ -7184,7 +7184,7 @@
   notes: |
     Target: `@kn/sdk` v1 (spec p2/10): typed JSON:API records over every collection, record types generated from the collection schemas (`kn-sdk-types`), the client in the browser and in Node with a PAT; config types replace the admin client. The client's rules are kn-sdk-web unit tests; the black-box half is the collection schema and the record API's agreement with it.
     planned: slice p2/10
-    Phase 2 delivery (2026-11-02): kn-sdk-web#15 (generator/core record types), #16 (typed query builder), #17 (document helpers), and #18 (HTTP/PAT contract), and #19 (schema sources/checked Node CLI), and #20 (typed record operations/paging) are merged after green CI. Typed React bindings/entry-point split, blocks/shell shared-facade migration, retirement of the old protocol record aliases and integrated Node/browser acceptance remain. Tags/releases are held until Phase 2 completion.
+    Phase 2 delivery (2026-11-02): kn-sdk-web#15 (generator/core record types), #16 (typed query builder), #17 (document helpers), and #18 (HTTP/PAT contract), and #19 (schema sources/checked Node CLI), and #20 (typed record operations/paging), and #21 (public workspace URL parsing) are merged after green CI. Typed React bindings/entry-point split, blocks/shell shared-facade migration, retirement of the old protocol record aliases and integrated Node/browser acceptance remain. Tags/releases are held until Phase 2 completion.
 
 
 - id: sdk.components
