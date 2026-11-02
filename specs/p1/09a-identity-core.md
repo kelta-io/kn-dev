@@ -1,6 +1,6 @@
 # P1.09a — Identity core: OIDC authorization code + PKCE, password sign-in, direct login, bootstrap admin
 
-> **Status:** 🟡 Build in PRs (2026-11-01). Both security PRs merged after Craig's review: kelta-io/kn-identity#1 (the service and `kn-identity-admin`, tagged `v0.1.0`) and kn-dev#54 (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). Only follow-ups remain (§9 → Follow-ups): kelta-io/kn-identity#11 (the preflights, the declared variables, the bucket sizes, the package copy and `/actuator/info`; waiting for Craig's review), then `kn`'s pin moves. Not ✅ Built until the identity suites and the OIDF job pass. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
+> **Status:** ✅ Built (2026-11-02). The Phase 1 gate passed (spec p1/12: `gate.yml` workflow run 41391314036, both topologies twice in a row; report `reports/p1-parity.md`, tag `phase-1`) on kn-identity `v0.4.3`: the `kn/identity` suite, the identity `@contract` cases and the identity probes passed, and the four slice-09a rows are green on both topologies. The OIDF job passed on kn-identity `main` at `v0.4.3` (`conformance.yml` workflow run 41395358288, 2026-11-02: basic plan 25 PASSED, 4 REVIEW, 4 SKIPPED, 2 accepted WARNING; logout plan 3 PASSED, 8 REVIEW; config plan PASSED). Both security PRs merged after Craig's review: kelta-io/kn-identity#1 (the service and `kn-identity-admin`, tagged `v0.1.0`) and kn-dev#54 (the `kn` wiring, `kn/src/identity_commands.rs`). Merged: kelta-io/kn-protocol#10 (the contracts), kn-dev#50 (the CI template's `nats` input, X14). The follow-ups merged too (§9 → Follow-ups): kelta-io/kn-identity#11 (the preflights, the declared variables, the bucket sizes, the package copy and `/actuator/info`; tagged `v0.4.0` with #13), and `kn` pins kn-identity `v0.4.3`. §9 "As built" lists what differs from the text, marked "(build 2026-11-01)". Spec reviewed 2026-11-01 by the reviewer bot (kn-dev#38 comment 6556135808) and the main Claude session under Craig's delegation: P1–P3, Q1–Q17 and all 25 findings accepted as amended. Security slice: Craig reviews this spec and every kn-identity code PR; none auto-merges.
 > Security slice: the implementation PRs get CODEOWNERS review and are never auto-merged; this
 > spec gets the reviewer bot. It carries the spec 06 review decisions that bind 09a (kn-dev#33,
 > comment 6555568220, accepted 2026-11-01): claim-link rules, grant-holder protection, no user
@@ -2000,8 +2000,9 @@ passed; `kn/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 passed, 
   wiring, 2026-11-01): the test edge is retired, and the test stack runs the real edge in
   `kn serve`. (The issuer base's segment is reserved by core itself since kn-core `v0.18.0`,
   kelta-io/kn-core#27.)
-- The OIDF job has not run since the claim decision merged (last run before kelta-io/kn-identity#8);
-  the refresh-token test plan runs after 09b. `seed-clients` gives way to core's settings API
+- ~~The OIDF job has not run since the claim decision merged (last run before kelta-io/kn-identity#8);
+  the refresh-token test plan runs after 09b.~~ Passed on kn-identity `v0.4.3` (workflow run
+  41395358288, 2026-11-02), `oidcc-refresh-token` included. `seed-clients` gives way to core's settings API
   once `kn-identity-conformance` uses it.
 
 **Fixes after the slice 10 run (2026-11-01).**
