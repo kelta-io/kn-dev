@@ -1,6 +1,6 @@
 /**
  * P2.04 — system grants, `profile-system-permissions` (spec: kn-dev/specs/p2/04-profiles-permissions.md
- * → Grants; R3, R13, C2, C5, C8, C14). Status: written with the spec; not yet run. Every case
+ * → Grants; R3, R13, C2, C5, C8, C14). Status: run on a local stack, all passed (spec §9). Every case
  * skips until slice p2/04 is built. Environment: see ../support/authz.ts.
  */
 import { expect, test } from '@playwright/test';

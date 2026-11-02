@@ -4,7 +4,7 @@
  * of kn-acceptance `ui/tests/admin/security/profiles.spec.ts`, `profile-detail.spec.ts` and the
  * wizard's step, by role and accessible name (the editor's markup is Kelta Next's own).
  *
- * Kelta Next only. Status (2026-11-02): written with the spec; not yet run. Every case is tagged
+ * Kelta Next only. Status (2026-11-02): run on a local stack, all passed (spec §9). Every case is tagged
  * `@p2-04` and skips until slice p2/04 is built (`forSlice('p2/04')`, ../../support/slices.ts).
  * Environment: see ../../support/ui.ts.
  */
@@ -30,9 +30,18 @@ async function profileIdOf(request: APIRequestContext, name: string): Promise<st
 async function grantsOf(request: APIRequestContext, collection: string, profile: string): Promise<Record<string, unknown>[]> {
   const reply = await api(request, 'GET', `/api/${collection}?filter[profileId][eq]=${profile}&page[size]=200`);
   expect(reply.status, reply.text).toBe(200);
-  return (Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : []).map((row) =>
-    isRecord(row.attributes) ? row.attributes : {},
-  );
+  // spec p2/40: a reference is a relationship, so its id is merged in under the field's name
+  return (Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : []).map((row) => {
+    const refs: Record<string, unknown> = {};
+    if (isRecord(row.relationships)) {
+      for (const [field, rel] of Object.entries(row.relationships)) {
+        if (isRecord(rel) && isRecord(rel.data)) {
+          refs[field] = rel.data.id;
+        }
+      }
+    }
+    return { ...refs, ...(isRecord(row.attributes) ? row.attributes : {}) };
+  });
 }
 
 async function createProfileThroughApi(request: APIRequestContext, name: string): Promise<string> {
@@ -71,7 +80,8 @@ test.describe('Profiles', forSlice('p2/04'), () => {
     const name = randomName('Acc profile');
     await page.goto(tenantPath('/profiles'));
     await page.getByRole('link', { name: /new/i }).or(page.getByRole('button', { name: /new/i })).first().click();
-    await page.getByLabel('Name', { exact: true }).fill(name);
+    // the generic record form (kn.record-form) labels a field by its name
+    await page.getByRole('textbox', { name: /^name\b/i }).fill(name);
     await page.getByRole('button', { name: /save|create/i }).click();
     const id = await profileIdOf(request, name);
 

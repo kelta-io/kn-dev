@@ -12,7 +12,7 @@ case of it (`api/tests/endpoints/apps-me.spec.ts › /api/me grants`) and its re
 `authz/` (today's Kelta's decisions under real generated policies) were retired with Java
 compatibility.
 
-**Status (2026-11-02):** written with the spec; not yet run. Every case is tagged `@p2-04` and
+**Status (2026-11-02):** run on a local stack, all passed (spec §9). Every case is tagged `@p2-04` and
 skips until slice p2/04 is built (`forSlice('p2/04')`, `support/slices.ts`, every suite's one
 file; `../gate/README.md` → Later-phase cases): `KN_PHASE` 3 or later, or `KN_PHASE` 2 with
 `KN_SLICES` unset (the Phase 2 gate run) or naming `p2/04`. The suite is not in the Phase 1 gate
