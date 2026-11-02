@@ -28,11 +28,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 - An **extractor** agent reads the inventory rows, the reference code, its docs and existing
   specs, and writes the slice spec from [`specs/_template.md`](specs/_template.md) plus the new
   acceptance tests.
-- Kelta Next differs from today's Kelta on purpose (ROADMAP → Guiding rule 1). Only a test of
-  the external contract is tagged `@contract`, and it must **pass on today's Kelta first**.
-  Every other slice test runs only on Kelta Next. The extractor reads `kn-acceptance`'s
-  reference suites to see how today's Kelta behaves, then records each kept or changed behavior
-  in the spec.
+- Kelta Next is not compatible with today's Kelta (ROADMAP → Guiding rule 1). Every slice test
+  runs on Kelta Next only. The extractor still reads today's Kelta (its code, its docs, and
+  kn-acceptance's reference suites in that repo's history) to learn what users need done, then
+  records in the spec how Kelta Next does each job.
 - **Same jobs, best design** (ROADMAP → Guiding rules). A spec keeps every job today's Kelta
   does for its users and recommends the simplest sound design for each. The reference shows
   what users need done, not how to build it: never keep a reference shape only because it
@@ -55,12 +54,12 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 1. **Nothing hardcoded: code is mechanism, everything else is data.** Litmus test for every PR:
    *could two tenants want this different, or an operator want it changed without a deploy?*
    If yes, it is metadata, a catalog entry or a setting with a seeded default.
-2. **Compatible at the external contract only** (ROADMAP → Guiding rule 1): JSON:API record
-   CRUD and its query grammar with the error envelope on those paths, OIDC, PAT auth, tenant
-   resolution by slug, `/api/me`, realtime record-change events, module routes, the inbound
-   webhook URLs, and the NATS subject external pollers publish to. Everything else (admin and
-   metadata APIs, UI routes, MCP tool names, internals) may change; only Craig adds to the
-   contract.
+2. **No compatibility with today's Kelta** (ROADMAP → Guiding rule 1; Craig, 2026-11-02).
+   Kelta Next's external contract is its own: the OpenAPI, AsyncAPI and JSON Schema in
+   `kn-protocol` (rule 9). Each tenant's client apps, pollers and webhook senders are ported
+   during that tenant's Phase 7 move. Data migration stays (`kn-migrate-from-kelta`: metadata,
+   records, users, password hashes, PATs): it imports data; it is not API compatibility. OIDC
+   is kept as a standard, not for compatibility. Only Craig changes this policy.
 3. **Config changes broadcast.** A registry or cache of configuration mutates **only** inside a
    `ConfigChanged` handler fed by NATS, so a one-pod refresh cannot compile. Same-pod
    read-after-write is allowed only in addition to the broadcast.

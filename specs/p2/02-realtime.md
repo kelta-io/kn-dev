@@ -33,7 +33,7 @@ Today a browser keeps one WebSocket to the gateway, `wss://<api>/ws/realtime?tok
 subscribes to collections; every record write in the tenant reaches each subscriber as a
 `record.changed` event, and the UI refetches what it shows (`DOC`; `GWS/RealtimeWebSocketHandler.java`;
 `GL/RealtimeBridge.java`). External clients use the same socket; the events are external
-contract (agent guide rule 2). This slice delivers that job on Kelta Next:
+contract (agent guide rule 2; **compat dropped (Craig 2026-11-02): revisit before build**). This slice delivers that job on Kelta Next:
 
 - **The edge's part (kn-edge)**: the first `ws` route, `realtime.socket` at `/ws/realtime`; the
   WebSocket handshake checked like any request (credential, tenant, route permission) and
@@ -41,7 +41,7 @@ contract (agent guide rule 2). This slice delivers that job on Kelta Next:
   set headers on a WebSocket) or `Authorization`; the tenant from the verified token; the
   tunnel to kn-core; the Pingora upgrade fix (spec p1/10 M2).
 - **Core's part (kn-core)**: the socket itself, behind the edge. The message protocol (today's
-  messages kept); a subscribe answered exactly as a list read of the collection is; every event
+  messages kept; **compat dropped (Craig 2026-11-02): revisit before build**); a subscribe answered exactly as a list read of the collection is; every event
   checked against the subscriber's read access to that record when it is delivered; events
   without record data; fan-out from JetStream on every core replica; limits as settings; the
   socket closed when its credential expires or is revoked, or the user or tenant loses access.
@@ -174,7 +174,7 @@ Server → client: `subscribed`, `unsubscribed`, `error`, `record.changed`, `res
 ```
 
 Errors keep today's `message` texts (`GWS/RealtimeWebSocketHandler.java:144-196`) and add a
-`code`:
+`code` (**compat dropped (Craig 2026-11-02): revisit before build**):
 
 | Case | `code` | `message` |
 |---|---|---|
@@ -394,6 +394,9 @@ PR): with V6's token, open the socket through the ingress, subscribe, create a r
 
 ## 2. Behavior to keep
 
+**compat dropped (Craig 2026-11-02): revisit before build**: R1 (the root path and `?token=`), R2–R4 (the message shapes) and R7–R8 (the
+error texts) are today's shapes, kept as external contract.
+
 | # | Rule | Reference |
 |---|---|---|
 | R1 | The socket is `wss://<api origin>/ws/realtime?token=<access token>`, on the API origin's root (no slug); messages are JSON objects in text frames. | `kelta-gateway/src/main/java/io/kelta/gateway/config/WebSocketConfig.java:22`; `GWS/RealtimeWebSocketHandler.java:56-59`; `DOC` |
@@ -471,10 +474,10 @@ PR): with V6's token, open the socket through the ingress, subscribe, create a r
   socket and asking core per event.
 - **D2. The root path only, with the tenant from the token** (E6, C19). Rejected: a
   `/{slug}/ws/realtime` route (the URL as the tenant's source) beside the root one: two routes
-  for one socket, and the root one is the contract anyway.
+  for one socket, and the root one is the contract anyway (**compat dropped (Craig 2026-11-02): revisit before build**).
 - **D3. The token in the query is accepted, stripped and redacted** (E2, E10). Rejected: a
   one-time ticket (`POST` for a ticket, then `?ticket=`): one more endpoint and store for the
-  same exposure window, and today's clients send `?token=`. Rejected: the token in
+  same exposure window, and today's clients send `?token=` (**compat dropped (Craig 2026-11-02): revisit before build**). Rejected: the token in
   `Sec-WebSocket-Protocol`: a header proxies log and a misuse of the field.
 - **D4. Core learns expiry and revocation from two assertion claims** (`cexp`, `cjti`) instead
   of re-verifying the token: core never sees a credential (spec p1/06 caller identity).
@@ -512,7 +515,7 @@ PR): with V6's token, open the socket through the ingress, subscribe, create a r
 ## 6. Test map
 
 Black-box tests are in kn-acceptance (kelta-io/kn-acceptance#43). `@contract` cases run on
-today's Kelta and Kelta Next; the `kn/` cases on Kelta Next only, and skip until this slice is
+today's Kelta and Kelta Next (**compat dropped (Craig 2026-11-02): revisit before build**); the `kn/` cases on Kelta Next only, and skip until this slice is
 built (`KN_PHASE=2` with `KN_SLICES` unset or naming `p2/02`, or `KN_PHASE>=3`). Internal tests
 are named as the implementer should write them (`<crate>::<module>::<test>`).
 
@@ -585,7 +588,7 @@ kelta-io/kn-acceptance#43); `p2.yaml` lists them.
 ## 7. Contracts touched
 
 - **kn-protocol** (kelta-io/kn-protocol#21, merged): `asyncapi/realtime.v1.yaml` (new; external
-  contract for today's parts), `schemas/realtime/realtime-client-message.v1.schema.json` and
+  contract for today's parts; **compat dropped (Craig 2026-11-02): revisit before build**), `schemas/realtime/realtime-client-message.v1.schema.json` and
   `realtime-server-message.v1.schema.json` (new), `schemas/internal/edge-route.v1.schema.json`
   (`tenantFrom`, `kind` `ws` described), `schemas/internal/kn-assertion.v1.schema.json` (`cexp`,
   `cjti`), `packages/protocol/src/index.ts` (`RealtimeClientMessage`, `RealtimeServerMessage`),

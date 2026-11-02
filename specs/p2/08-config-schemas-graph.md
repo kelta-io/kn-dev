@@ -174,7 +174,7 @@ attributes the schema knows, every schema violation at a property (type, length,
 `/data/attributes/<property>`; a `readOnly` property is refused (p1/03 R6) and an
 `x-kn-derived` one unless it equals the computed value (p1/07 C17). Cross-item rules
 (references G1, uniqueness, hooks) refuse more than a schema can. One deliberate gap: an
-attribute the type does not have is ignored by the API (p1/03 R17, kept for clients) while the
+attribute the type does not have is ignored by the API (p1/03 R17, kept for clients; **compat dropped (Craig 2026-11-02): revisit before build**) while the
 schema refuses it; slice 31 validates tree files against the schemas before applying, so no file
 property is ever dropped silently.
 
@@ -619,7 +619,7 @@ the item form.
 | Definition of done | `config-types.spec.ts › every writable config type has a builder` | `metadata-contract/` |
 
 No `@contract` test: no external-contract path changes (the record CRUD paths keep their
-envelope; the new routes and codes are admin and Kelta Next only).
+envelope; the new routes and codes are admin and Kelta Next only; **compat dropped (Craig 2026-11-02): revisit before build**).
 
 ## 7. Contracts touched
 
