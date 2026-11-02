@@ -55,6 +55,7 @@ failures are stack findings:
 | `tests/jsonapi-conformance.spec.ts`, `support/jsonapi.ts`, `conformance/operations.json` | Playwright `request` spec over every OpenAPI operation, its checker and the vendored operations list (kn-dev spec p2/40; see JSON:API conformance below) | p2/40 R1–R15, C2–C4, C7, C8 |
 | `tests/components.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/09: the `components` catalog, read-only; every case `forSlice('p2/09')`; "the setup bundle exposes only catalogued keys" also needs p2/09a). No inventory row: slice p2/09 has none | p2/09 R1–R5, C1–C5 |
 | `tests/quota-enforcement.spec.ts` | Playwright `request` spec, slice p2/06 (`@p2-06`); every case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (the platform admin sets tenant A's limit to its usage, then puts it back) | p2/06 R6–R8, R15, C2–C4, C6, C10 |
+| `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, Q4 |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
 slice 03's suite lands here.
@@ -93,6 +94,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/pats.spec.ts` | `core.identity-data.pats` |
 | `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
 | `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
+| `tests/audit-events.spec.ts` | `core.audit.security-audit-log`, `core.audit.login-history` |
 
 ## Cases
 
@@ -518,6 +520,21 @@ export API_BASE_URL=http://<kn edge>/<tenant A slug> API_TOKEN=<tenant A admin t
 export KN_SLICES=p2-05          # on a stack with the slice; unset at the Phase 2 gate (KN_PHASE=2)
 npx playwright test tests/field-types.spec.ts tests/unique-constraints.spec.ts
 ```
+
+## Security audit log (slice p2/11)
+
+`tests/audit-events.spec.ts` (kn-dev spec p2/11: the `event-types` catalog, the audit events of
+kn-identity, kn-core and kn-edge, the `audit-events` log and the platform log) needs
+`TENANCY_SLICES` and slice p2/11 (`forSlice('p2/11')`, tag `@p2-11`). Not run yet (2026-11-02);
+expected to fail until the slice is built.
+
+- The writer stores events asynchronously, so each read polls for up to `AUDIT_WAIT_MS` (default
+  15000, or `SETTLE_MS` when larger).
+- Each case makes its own tenant A users (claim link, then direct login: `OIDC_ISSUER_BASE` and a
+  stack with direct login on) and deactivates them at the end. The lockout case locks its own
+  fresh user; the coalescing cases use a fresh login or a fresh user, so their window is new.
+- `MEMBER_TOKEN` (the read gate), `TENANT_B_*` (isolation) and `PLATFORM_TOKEN` (the platform log;
+  it grants and revokes the platform-admin grant of a fresh user) skip their case when unset.
 
 ## Personal access tokens (slice p2/01)
 
