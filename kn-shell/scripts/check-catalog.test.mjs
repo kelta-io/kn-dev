@@ -1,0 +1,139 @@
+// `catalog.mjs`'s checks (kn-dev spec p2/09 S1, S2, S4): this checkout passes, and each change
+// below fails its check. `pnpm run test` runs it with `node --test`.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  canonicalPretty,
+  checkCatalog,
+  entryProblems,
+  merge,
+  placementProblems,
+  registryKeys,
+  routeProblems,
+  sources,
+} from './catalog.mjs';
+
+/** A minimal valid descriptor. */
+function descriptor(key, placements = [], codeExport = null) {
+  return {
+    key,
+    displayName: key,
+    category: 'pages',
+    version: '1.0.0',
+    placements,
+    codeExport,
+    propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+    events: [],
+    slots: [],
+    testIds: { root: null, parts: [] },
+    a11y: { pattern: 'none', keyboard: [] },
+  };
+}
+
+const catalogOf = (...entries) => merge([{ name: 'test', descriptors: entries }]);
+
+describe('catalog', () => {
+  it('this checkout passes every check', () => {
+    assert.deepEqual(checkCatalog(), []);
+  });
+
+  it('S1: every registry and exposed key has a descriptor', () => {
+    const catalog = catalogOf(descriptor('shell.home', ['route']), descriptor('core.act', ['route']));
+    assert.deepEqual(
+      placementProblems(catalog, ['shell.home', 'shell.missing'], {
+        'core.act': { kind: 'action' },
+        setup: { kind: 'chrome' },
+      }),
+      ['S1: shell.missing has no descriptor', "S1: core.act's descriptor lacks the placement record-action"],
+    );
+    assert.deepEqual(registryKeys("export const PAGE_REGISTRY = {\n  'kn.record-list': page(),\n  'shell.a': x,\n};"), [
+      'kn.record-list',
+      'shell.a',
+    ]);
+  });
+
+  it('S1: no orphan page or action descriptor', () => {
+    const catalog = catalogOf(
+      descriptor('core.gone', ['route']),
+      descriptor('kn.list', ['route'], { module: '@kn/blocks', name: 'List' }),
+    );
+    assert.deepEqual(placementProblems(catalog, [], {}), [
+      'S1: core.gone is placed and loaded by key, but neither the registry nor a bundle has it',
+    ]);
+  });
+
+  it('S1: a key in two sources fails', () => {
+    const problems = [];
+    merge(
+      [
+        { name: 'a', descriptors: [descriptor('core.x')] },
+        { name: 'b', descriptors: [descriptor('core.x')] },
+      ],
+      problems,
+    );
+    assert.deepEqual(problems, ['S1: core.x is described in a and in b']);
+  });
+
+  it('S2: catalog/components.json is fresh and valid', () => {
+    const fresh = canonicalPretty(merge(sources()));
+    assert.deepEqual(checkCatalog({ written: fresh }), []);
+    assert.deepEqual(checkCatalog({ written: `${fresh} ` }), [
+      'S2: catalog/components.json is stale: run pnpm run catalog',
+    ]);
+    const bad = {
+      ...descriptor('Bad.Key'),
+      version: '1.0',
+      placements: ['view', 'view'],
+      extra: true,
+      propsSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { links: { type: 'string' }, ok: { type: 'object', properties: { Bad: {} } } },
+      },
+      events: [
+        { name: 'b', description: 'b', payloadSchema: null },
+        { name: 'a', description: 'a', payloadSchema: null },
+      ],
+    };
+    assert.deepEqual(entryProblems(bad), [
+      'S2: Bad.Key: extra is not a component.v1 attribute',
+      'S2: Bad.Key: the key breaks the key grammar',
+      'S2: Bad.Key: version 1.0 is not MAJOR.MINOR.PATCH',
+      'S2: Bad.Key: placements are not a list of distinct values',
+      'S2: Bad.Key: placement view is not route or record-action',
+      'S2: Bad.Key: placement view is not route or record-action',
+      'S2: Bad.Key: prop links is not a camelCase name outside links and relationships',
+      'S2: Bad.Key: prop ok.Bad is not a camelCase name outside links and relationships',
+      'S2: Bad.Key: events are not ordered by name',
+    ]);
+  });
+
+  it('S2: the file is the components record file in canonical form', () => {
+    const catalog = catalogOf(descriptor('core.b'), descriptor('core.a'));
+    assert.equal(catalog.collection, 'components');
+    assert.deepEqual(
+      catalog.records.map((entry) => entry.key),
+      ['core.a', 'core.b'],
+    );
+    assert.equal(
+      canonicalPretty({ b: [1, { d: null, c: {} }], a: [] }),
+      '{\n  "a": [],\n  "b": [\n    1,\n    {\n      "c": {},\n      "d": null\n    }\n  ]\n}\n',
+    );
+  });
+
+  it('S4: every seeded component route names a route entry', () => {
+    const catalog = catalogOf(descriptor('kn.list', ['route']), descriptor('kn.button'));
+    assert.deepEqual(
+      routeProblems(catalog, [
+        { name: 'a', target: { kind: 'component', ref: 'kn.list' } },
+        { name: 'b', target: { kind: 'component', ref: 'kn.button' } },
+        { name: 'c', target: { kind: 'component', ref: 'kn.unknown' } },
+        { name: 'd', target: { kind: 'redirect', ref: 'a' } },
+      ]),
+      [
+        'S4: route b targets kn.button, which is no route component',
+        'S4: route c targets kn.unknown, which is no route component',
+      ],
+    );
+  });
+});

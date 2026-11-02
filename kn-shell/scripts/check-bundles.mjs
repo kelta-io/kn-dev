@@ -1,8 +1,8 @@
 // The build checks of the shell and its bundles (spec p2/09a → Build, CI and release; B1–B8, B7 is
-// Biome's). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
+// Biome's; B9 is kn-dev spec p2/09's S3). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
 // to `.kn-build/`; `scripts/check-bundles.test.mjs` gives each check a failing fixture.
 //
-//   node scripts/check-bundles.mjs [dist] [.kn-build]
+//   node scripts/check-bundles.mjs [dist] [.kn-build] [catalog/components.json]
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -21,6 +21,21 @@ export const END_USER_JS_BUDGET = 750_000;
 
 /** The lazy pages of the end-user walk: `shell.app-home` and the `kn.record-*` blocks. */
 export const END_USER_PAGES = ['src/pages/AppHome.tsx', 'src/pages/blocks.tsx'];
+
+/**
+ * A descriptor in a chunk: `propsSchema` as an object key, quoted or not (S3). Reading the
+ * attribute (`a.propsSchema`, even before a ternary's `:`) is not one.
+ */
+const DESCRIPTOR_KEY = /[{,]\s*["']?propsSchema["']?\s*:/;
+/** Descriptions shorter than this may be ordinary UI text; longer ones belong to a descriptor. */
+const DESCRIPTION_SENTINEL_LENGTH = 40;
+
+/** The descriptions of `catalog` (a `components` record file) that only a descriptor holds. */
+export function descriptorSentinels(catalog) {
+  return (catalog?.records ?? [])
+    .map((entry) => entry.description)
+    .filter((text) => typeof text === 'string' && text.length >= DESCRIPTION_SENTINEL_LENGTH);
+}
 
 const sri = (bytes) => `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -65,7 +80,7 @@ export function scripts(html) {
  *   `nginx/kn-script-hashes.conf`;
  * - `info`: `shell.json` (`knShellHost`) and `<bundle>.json` (`knMfe`).
  */
-export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET }) {
+export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinels = [] }) {
   const failures = [];
   const fail = (check, message) => failures.push(`${check}: ${message}`);
   const shell = readJson(join(info, 'shell.json'));
@@ -217,6 +232,28 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET }) {
     }
   }
 
+  // B9 (spec p2/09 S3, C7): no chunk of the shell or of a bundle holds a descriptor: neither
+  // `propsSchema` as an object key nor a catalog entry's description. The catalog page reads them
+  // from GET /api/components.
+  const scriptFiles = [
+    ...files(join(shellDir, 'assets')).map((file) => join(shellDir, 'assets', file)),
+    ...shell.bundleMap.bundles.flatMap((bundle) =>
+      files(join(dist, 'ui', bundle.name, 'assets')).map((file) => join(dist, 'ui', bundle.name, 'assets', file)),
+    ),
+  ].filter((file) => file.endsWith('.js'));
+  for (const file of scriptFiles) {
+    const text = readFileSync(file, 'utf8');
+    const where = posix(relative(dist, file));
+    if (DESCRIPTOR_KEY.test(text)) {
+      fail('B9', `${where} holds a descriptor (a propsSchema key)`);
+    }
+    for (const sentinel of sentinels) {
+      if (text.includes(sentinel)) {
+        fail('B9', `${where} holds a descriptor's description: ${sentinel.slice(0, 40)}…`);
+      }
+    }
+  }
+
   // B5: the end-user graph: the entry's static closure, the end-user pages' lazy chunks and their
   // closures, and the facades.
   const walk = (file, seen) => {
@@ -250,12 +287,16 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET }) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dist = process.argv[2] ?? 'dist';
   const info = process.argv[3] ?? '.kn-build';
-  const { failures, endUserBytes } = checkBundles({ dist, info });
+  const catalogFile = process.argv[4] ?? 'catalog/components.json';
+  const sentinels = existsSync(catalogFile) ? descriptorSentinels(readJson(catalogFile)) : [];
+  const { failures, endUserBytes } = checkBundles({ dist, info, sentinels });
   for (const failure of failures) {
     console.error(`check-bundles: ${failure}`);
   }
   if (failures.length > 0) {
     process.exit(1);
   }
-  console.log(`check-bundles: B1–B6, B8 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`);
+  console.log(
+    `check-bundles: B1–B6, B8, B9 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`,
+  );
 }

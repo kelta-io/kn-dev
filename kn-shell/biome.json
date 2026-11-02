@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!**/coverage", "!**/pnpm-lock.yaml", "!**/*.md"]
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/coverage",
+      "!**/pnpm-lock.yaml",
+      "!**/*.md",
+      "!catalog/components.json"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -87,6 +95,15 @@
                   {
                     "group": ["**/mfe/**", "@kn/mfe-*"],
                     "message": "spec p2/09a B7: the shell never imports a bundle's code; it loads a bundle through src/boot/bundles.ts."
+                  },
+                  {
+                    "group": [
+                      "**/descriptors/**",
+                      "@kn/ui/descriptors",
+                      "@kn/blocks/descriptors",
+                      "@kn/*/catalog.json"
+                    ],
+                    "message": "spec p2/09 S3: descriptors are admin data the catalog page reads from GET /api/components; runtime code never imports them."
                   }
                 ]
               }
@@ -127,6 +144,10 @@
                   {
                     "group": ["**/src/**"],
                     "message": "spec p2/09a B7: a bundle never imports the shell's src/; it reaches the shell through @kn/shell-api."
+                  },
+                  {
+                    "group": ["**/descriptors/**"],
+                    "message": "spec p2/09 S3: descriptors are admin data the catalog page reads from GET /api/components; runtime code never imports them."
                   }
                 ]
               }

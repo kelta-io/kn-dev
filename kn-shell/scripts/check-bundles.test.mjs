@@ -1,12 +1,12 @@
 // `check-bundles.mjs` against a synthetic build: the clean one passes, and each change below fails
-// exactly its check (spec p2/09a B1–B6, B8). `pnpm run test` runs it with `node --test`.
+// exactly its check (spec p2/09a B1–B6, B8; spec p2/09's B9). `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkBundles, packageOfModule, scripts } from './check-bundles.mjs';
+import { checkBundles, descriptorSentinels, packageOfModule, scripts } from './check-bundles.mjs';
 
 const sri = (text) => `sha256-${createHash('sha256').update(text).digest('base64')}`;
 const temp = mkdtempSync(join(tmpdir(), 'kn-check-bundles-'));
@@ -117,6 +117,9 @@ const changed = (edit) => {
   return m;
 };
 
+/** Every failure of the build of `edit`, with the descriptor sentinels `sentinels` (B9). */
+const fails = (edit, sentinels = []) => checkBundles({ ...build(changed(edit)), sentinels }).failures;
+
 describe('check-bundles', () => {
   it('passes a clean build', () => {
     assert.deepEqual(failing(model()), []);
@@ -169,6 +172,46 @@ describe('check-bundles', () => {
     assert.deepEqual(failing(changed((m) => (m.pageCode = 'export const Page = () => import("./other.js");\n'))), [
       'B8',
     ]);
+  });
+
+  it('B9: no chunk holds a descriptor', () => {
+    const sentinel = 'A sentinel description only a descriptor of the catalog holds.';
+    const key = fails((m) => {
+      m.pageCode += 'export const d = {key:"kn.x",propsSchema:{type:"object"}};\n';
+    });
+    assert.ok(
+      key.some((f) => f.startsWith('B9:') && f.includes('propsSchema')),
+      key.join('\n'),
+    );
+    const quoted = fails((m) => {
+      m.pageCode += 'export const d = JSON.parse(\'{"propsSchema": {}}\');\n';
+    });
+    assert.ok(
+      quoted.some((f) => f.startsWith('B9:')),
+      quoted.join('\n'),
+    );
+    const described = fails(
+      (m) => {
+        m.pageCode += `export const d = ${JSON.stringify(sentinel)};\n`;
+      },
+      [sentinel],
+    );
+    assert.ok(
+      described.some((f) => f.startsWith('B9:') && f.includes('description')),
+      described.join('\n'),
+    );
+    // Reading the attribute is not holding one.
+    const read = fails((m) => {
+      m.pageCode += 'export const p = (a) => (a.propsSchema ? a.propsSchema : {});\n';
+    });
+    assert.deepEqual(
+      read.filter((f) => f.startsWith('B9:')),
+      [],
+    );
+    assert.deepEqual(
+      descriptorSentinels({ records: [{ description: sentinel }, { description: 'Short.' }, { description: null }] }),
+      [sentinel],
+    );
   });
 
   it('reads packages and scripts', () => {

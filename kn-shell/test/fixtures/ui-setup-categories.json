@@ -16,6 +16,14 @@
       "icon": "shield",
       "group": "core",
       "sortOrder": 20
+    },
+    {
+      "name": "userInterface",
+      "displayName": "User interface",
+      "description": "Routes, menus, themes and components",
+      "icon": "layout-template",
+      "group": "core",
+      "sortOrder": 30
     }
   ]
 }

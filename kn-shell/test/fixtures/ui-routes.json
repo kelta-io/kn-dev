@@ -479,6 +479,40 @@
       "permissions": ["MANAGE_USERS", "VIEW_ALL_DATA", "MODIFY_ALL_DATA"],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.components",
+      "path": "/components",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-list",
+        "params": {
+          "collection": "components",
+          "routes": { "list": "core.components", "detail": "core.components.detail" },
+          "columns": ["displayName", "key", "category", "version"],
+          "filters": [{ "field": "category", "control": "text", "op": "eq", "label": "Category" }]
+        }
+      },
+      "title": "Components",
+      "description": "Every component a page or record action can use, with its props, events and test ids",
+      "icon": "blocks",
+      "permissions": ["VIEW_SETUP"],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 40
+    },
+    {
+      "name": "core.components.detail",
+      "path": "/components/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": { "kind": "component", "ref": "core.component-detail", "params": { "id": { "$route": "id" } } },
+      "title": "Component",
+      "permissions": ["VIEW_SETUP"],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

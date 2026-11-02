@@ -1,6 +1,6 @@
 {
   "name": "kn-shell",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Kelta Next shell: the single-page app, its setup bundle and its static image (spec p1/11, p2/09a).",
@@ -11,8 +11,9 @@
   "scripts": {
     "dev": "vite build -c mfe/setup/vite.config.ts && vite",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --coverage && node --test scripts/check-bundles.test.mjs && sh docker/entrypoint.test.sh",
-    "build": "node scripts/clean.mjs && vite build -c mfe/setup/vite.config.ts && vite build && node scripts/check-bundles.mjs && node scripts/compress.mjs dist",
+    "test": "vitest run --coverage && node --test scripts/check-bundles.test.mjs scripts/check-catalog.test.mjs && sh docker/entrypoint.test.sh",
+    "build": "node scripts/clean.mjs && node scripts/catalog.mjs --check && vite build -c mfe/setup/vite.config.ts && vite build && node scripts/check-bundles.mjs && node scripts/compress.mjs dist",
+    "catalog": "node scripts/catalog.mjs",
     "preview": "vite preview",
     "lint": "biome ci ."
   },

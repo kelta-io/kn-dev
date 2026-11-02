@@ -1,0 +1,217 @@
+// The component catalog of one shell build (kn-dev spec p2/09 → kn-shell: the catalog of one
+// build). It merges `@kn/ui`'s and `@kn/blocks`' generated catalogs with the shell's own
+// descriptors (`src/descriptors/`) and the setup bundle's (`mfe/setup/src/descriptors/`) into
+// `catalog/components.json`: core's `components` record file, every entry sorted by `key`, in
+// canonical pretty form (spec p2/08). kn-protocol copies the file and kn-core installs it.
+//
+//   node scripts/catalog.mjs           writes catalog/components.json
+//   node scripts/catalog.mjs --check   S1, S2 and S4; fails when the file is stale
+//
+// `scripts/check-catalog.test.mjs` gives each check a failing fixture.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DESCRIPTORS as SETUP_DESCRIPTORS } from '../mfe/setup/src/descriptors/index.ts';
+import { DESCRIPTORS as SHELL_DESCRIPTORS } from '../src/descriptors/index.ts';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(join(root, 'package.json'));
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+export const CATALOG_FILE = join(root, 'catalog', 'components.json');
+/** The placement a bundle's expose kind needs (S1). */
+export const PLACEMENT_OF_KIND = { page: 'route', action: 'record-action' };
+
+const KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const PROP_NAME = /^[a-z][a-zA-Z0-9]*$/;
+const RESERVED = new Set(['links', 'relationships']);
+const PLACEMENTS = new Set(['route', 'record-action']);
+const DESCRIPTOR_KEYS = new Set([
+  'a11y',
+  'category',
+  'codeExport',
+  'description',
+  'displayName',
+  'events',
+  'icon',
+  'key',
+  'placements',
+  'propsSchema',
+  'slots',
+  'testIds',
+  'version',
+]);
+
+/** Every value with object keys sorted by code point, at every level. */
+export function sorted(value) {
+  if (Array.isArray(value)) {
+    return value.map(sorted);
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        .map((key) => [key, sorted(value[key])]),
+    );
+  }
+  return value;
+}
+
+/** Spec p2/08's canonical pretty form: sorted keys, two-space indent, LF, one final newline. */
+export function canonicalPretty(value) {
+  return `${JSON.stringify(sorted(value), null, 2)}\n`;
+}
+
+/** The sources of one build: each a name and its descriptors. */
+export function sources() {
+  return [
+    { name: '@kn/ui', descriptors: readJson(require.resolve('@kn/ui/catalog.json')) },
+    { name: '@kn/blocks', descriptors: readJson(require.resolve('@kn/blocks/catalog.json')) },
+    { name: 'src/descriptors', descriptors: SHELL_DESCRIPTORS },
+    { name: 'mfe/setup/src/descriptors', descriptors: SETUP_DESCRIPTORS },
+  ];
+}
+
+/** Merges `sources` into the record file; `problems` gets a key in two sources. */
+export function merge(list, problems = []) {
+  const seen = new Map();
+  for (const source of list) {
+    for (const descriptor of source.descriptors) {
+      const other = seen.get(descriptor.key);
+      if (other !== undefined) {
+        problems.push(`S1: ${descriptor.key} is described in ${other} and in ${source.name}`);
+      } else {
+        seen.set(descriptor.key, source.name);
+      }
+    }
+  }
+  const records = list
+    .flatMap((source) => source.descriptors)
+    .map((descriptor) => ({ codeExport: null, description: null, icon: null, ...descriptor }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return { collection: 'components', records };
+}
+
+function propProblems(key, schema, path, problems) {
+  if (schema === null || typeof schema !== 'object') {
+    return;
+  }
+  for (const [name, prop] of Object.entries(schema.properties ?? {})) {
+    const at = path === '' ? name : `${path}.${name}`;
+    if (!PROP_NAME.test(name) || RESERVED.has(name)) {
+      problems.push(`S2: ${key}: prop ${at} is not a camelCase name outside links and relationships`);
+    }
+    propProblems(key, prop, at, problems);
+  }
+  for (const nested of [schema.items, schema.additionalProperties, ...(schema.anyOf ?? [])]) {
+    propProblems(key, nested, `${path}[]`, problems);
+  }
+}
+
+/**
+ * The rules of component.v1 a merged catalog must keep (S2). The whole schema validates the
+ * same file in kn-protocol's `npm run check` and in kn-core's package check P1.
+ */
+export function entryProblems(entry) {
+  const problems = [];
+  const key = String(entry.key);
+  const fail = (message) => problems.push(`S2: ${key}: ${message}`);
+  for (const name of Object.keys(entry)) {
+    if (!DESCRIPTOR_KEYS.has(name)) fail(`${name} is not a component.v1 attribute`);
+  }
+  if (!KEY.test(key) || key.length > 100) fail('the key breaks the key grammar');
+  if (!SEMVER.test(String(entry.version))) fail(`version ${String(entry.version)} is not MAJOR.MINOR.PATCH`);
+  const placements = Array.isArray(entry.placements) ? entry.placements : [];
+  if (!Array.isArray(entry.placements) || new Set(placements).size !== placements.length) {
+    fail('placements are not a list of distinct values');
+  }
+  for (const placement of placements) {
+    if (!PLACEMENTS.has(placement)) fail(`placement ${placement} is not route or record-action`);
+  }
+  const schema = entry.propsSchema;
+  if (schema?.type !== 'object' || schema.additionalProperties !== false || typeof schema.properties !== 'object') {
+    fail('propsSchema is not a closed object schema');
+  } else {
+    propProblems(key, schema, '', problems);
+  }
+  for (const list of ['events', 'slots']) {
+    const names = (Array.isArray(entry[list]) ? entry[list] : []).map((item) => item.name);
+    if (JSON.stringify(names) !== JSON.stringify([...names].sort())) fail(`${list} are not ordered by name`);
+  }
+  if (typeof entry.testIds !== 'object' || !Array.isArray(entry.testIds?.parts)) fail('testIds has no parts');
+  if (typeof entry.a11y?.pattern !== 'string' || !Array.isArray(entry.a11y?.keyboard)) fail('a11y is incomplete');
+  return problems;
+}
+
+/** The page keys of the shell's component registry (`src/router/registry.ts`). */
+export function registryKeys(source = readFileSync(join(root, 'src/router/registry.ts'), 'utf8')) {
+  const table = source.slice(source.indexOf('PAGE_REGISTRY'));
+  return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
+}
+
+/**
+ * S1: every registry key is a `route` entry; every exposed page or action is a `route` or
+ * `record-action` entry; every placed entry without a code export is one of those keys.
+ */
+export function placementProblems(catalog, registry, exposes) {
+  const problems = [];
+  const byKey = new Map(catalog.records.map((entry) => [entry.key, entry]));
+  const needs = new Map(registry.map((key) => [key, 'route']));
+  for (const [key, expose] of Object.entries(exposes)) {
+    const placement = PLACEMENT_OF_KIND[expose.kind];
+    if (placement !== undefined) needs.set(key, placement);
+  }
+  for (const [key, placement] of needs) {
+    const entry = byKey.get(key);
+    if (entry === undefined) {
+      problems.push(`S1: ${key} has no descriptor`);
+    } else if (!entry.placements.includes(placement)) {
+      problems.push(`S1: ${key}'s descriptor lacks the placement ${placement}`);
+    }
+  }
+  for (const entry of catalog.records) {
+    if (entry.placements.length > 0 && entry.codeExport === null && !needs.has(entry.key)) {
+      problems.push(`S1: ${entry.key} is placed and loaded by key, but neither the registry nor a bundle has it`);
+    }
+  }
+  return problems;
+}
+
+/** S4: every seeded component route names a catalog entry with the placement `route`. */
+export function routeProblems(catalog, routes) {
+  const byKey = new Map(catalog.records.map((entry) => [entry.key, entry]));
+  return routes
+    .filter((route) => route.target?.kind === 'component')
+    .filter((route) => !(byKey.get(route.target.ref)?.placements ?? []).includes('route'))
+    .map((route) => `S4: route ${route.name} targets ${route.target.ref}, which is no route component`);
+}
+
+/** Every catalog check over this checkout; `written` is the committed file's text. */
+export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_FILE, 'utf8') } = {}) {
+  const problems = [];
+  const catalog = merge(list, problems);
+  for (const entry of catalog.records) problems.push(...entryProblems(entry));
+  problems.push(
+    ...placementProblems(catalog, registryKeys(), readJson(join(root, 'mfe/setup/exposes.json'))),
+    ...routeProblems(catalog, readJson(join(root, 'test/fixtures/ui-routes.json')).records),
+  );
+  if (written !== canonicalPretty(catalog)) {
+    problems.push('S2: catalog/components.json is stale: run pnpm run catalog');
+  }
+  return problems;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--check')) {
+    const problems = checkCatalog();
+    for (const problem of problems) console.error(`catalog: ${problem}`);
+    if (problems.length > 0) process.exit(1);
+    console.log('catalog: S1, S2 and S4 pass');
+  } else {
+    const catalog = merge(sources());
+    writeFileSync(CATALOG_FILE, canonicalPretty(catalog));
+    console.log(`catalog: wrote ${catalog.records.length} entries to catalog/components.json`);
+  }
+}

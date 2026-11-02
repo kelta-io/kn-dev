@@ -1,0 +1,24 @@
+/**
+ * The descriptors of the setup bundle's pages and record actions (spec p2/09 → kn-shell). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
+ * catalogs into catalog/components.json; runtime code never imports this directory (S3).
+ */
+import type { ComponentDescriptor } from '@kn/sdk';
+import { collectionDetailDescriptor } from './collection-detail.ts';
+import { collectionWizardDescriptor } from './collection-wizard.ts';
+import { componentDetailDescriptor } from './component-detail.ts';
+import { profileEditorDescriptor } from './profile-editor.ts';
+import { resourceBrowserDescriptor } from './resource-browser.ts';
+import { setupHubDescriptor } from './setup-hub.ts';
+import { usersApiTokensDescriptor } from './users-api-tokens.ts';
+import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
+
+export const DESCRIPTORS: readonly ComponentDescriptor[] = [
+  collectionDetailDescriptor,
+  collectionWizardDescriptor,
+  componentDetailDescriptor,
+  profileEditorDescriptor,
+  resourceBrowserDescriptor,
+  setupHubDescriptor,
+  usersApiTokensDescriptor,
+  usersSignInLinkDescriptor,
+];

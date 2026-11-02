@@ -19,11 +19,15 @@ describe('setup hub', () => {
     renderShell('/setup', { api: STATS });
     expect(await screen.findByTestId('setup-home-page')).toBeVisible();
     const categories = screen.getAllByTestId(/^setup-category-/).map((c) => c.getAttribute('data-testid'));
-    expect(categories).toEqual(['setup-category-dataModel', 'setup-category-administration']);
+    expect(categories).toEqual([
+      'setup-category-dataModel',
+      'setup-category-administration',
+      'setup-category-userInterface',
+    ]);
     expect(within(screen.getByTestId('setup-category-dataModel')).getByRole('heading', { level: 2 })).toHaveTextContent(
       'Data model',
     );
-    expect(entries()).toEqual(['core.collections', 'core.resources', 'core.users', 'core.profiles']);
+    expect(entries()).toEqual(['core.collections', 'core.resources', 'core.users', 'core.profiles', 'core.components']);
   });
 
   it('every entry is a route row with a category that the user may open', async () => {
@@ -66,7 +70,7 @@ describe('setup hub', () => {
     expect(entries()).toEqual(['core.users']);
     await user.click(screen.getByTestId('setup-search-clear'));
     expect(screen.getByTestId('setup-search-input')).toHaveValue('');
-    expect(entries()).toHaveLength(4);
+    expect(entries()).toHaveLength(5);
   });
 
   it('pins and recent visits are kept in the browser by route name', async () => {

@@ -32,7 +32,8 @@ shows not-found for a row the caller may not open (C3).
 
 ## Build
 
-`pnpm run build`: `vite build -c mfe/setup/vite.config.ts` (`knMfe` → `dist/ui/setup/`), then the
+`pnpm run build`: `scripts/catalog.mjs --check` (the component catalog's S1, S2, S4: kn-dev spec
+p2/09), `vite build -c mfe/setup/vite.config.ts` (`knMfe` → `dist/ui/setup/`), then the
 shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`), then
 `scripts/check-bundles.mjs`, then compression. Under Vitest the bundle map comes from
 `mfe/*/exposes.json` and the router loads the bundle's source modules (`mfe/setup/src/testing.tsx`).
@@ -40,7 +41,9 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
 ## Adding to a bundle
 
 - A new page, chrome or record action: add it to `mfe/setup/exposes.json`; the key is the route
-  target's component ref (`core.*`) or the chrome name.
+  target's component ref (`core.*`) or the chrome name. A page or action also gets a descriptor
+  in `mfe/setup/src/descriptors/` (placement `route` or `record-action`, kn-dev spec p2/09) and
+  joins that directory's `index.ts`; then `pnpm run catalog` regenerates `catalog/components.json`.
 - Its messages go in `mfe/setup/src/messages.ts`; a page calls `useMessages(SETUP_MESSAGES)`, an
   action carries `messages`.
 - A new shared import: if the specifier is on the shared list, the facade grows by itself. A new
