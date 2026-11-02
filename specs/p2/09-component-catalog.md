@@ -1,6 +1,8 @@
 # P2.09 — Component catalog v1: descriptors, the `components` catalog, the catalog page
 
-> **Status:** ⚪ Draft
+> **Delivery update (2026-11-02):** Partially implemented. kn-sdk-web#12, kn-shell#20/#21 and kn-dev#174 are merged. Core catalog metadata/validation, release integration and full acceptance remain.
+>
+> **Status:** Partially implemented; SDK/shell merged, core integration remains.
 > **Repos:** kn-sdk-web (descriptors for `@kn/ui` and `@kn/blocks`, their generated catalog files,
 > the checks, the Ladle reference); kn-shell (descriptors for its own pages and the `setup`
 > bundle's, the merged `catalog/components.json`, the catalog page); kn-protocol (`component.v1`,

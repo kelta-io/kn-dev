@@ -1,6 +1,8 @@
 # P2.10 — `@kn/sdk`
 
-> **Status:** ⚪ Draft (security: kn-sdk-web `packages/sdk/src/http/**`; the generator writes
+> **Delivery update (2026-11-02):** Partially implemented. kn-protocol#43 and kn-core#58 supply contracts and collection schemas/definitions. The TypeScript generator and full client/tooling, integration and acceptance remain.
+>
+> **Status:** Partially implemented (security: kn-sdk-web `packages/sdk/src/http/**`; the generator writes
 > code into a developer's build, → G9)
 > **Repos:** kn-sdk-web (`@kn/sdk`); kn-core (the collection schema on `collection-definitions`,
 > the definitions list); kn-protocol (contracts, kelta-io/kn-protocol#29); kn-shell (the import

@@ -883,6 +883,9 @@ history, config health, the migration planner, IP allowlist, presence, custom do
 atomic ops, `/api/docs`, in-app notifications, packages and tenant templates as features of their
 own: the slice plan maps each one to its `later` row or to the general mechanism that does its
 job.
+- **Status: in progress (2026-11-02).** Merged code is ahead of the pinned distribution;
+  the Phase 2 gate has not run. See the [delivery status](specs/p2/README.md#delivery-status-2026-11-02)
+  for merged implementation, remaining work and rollout order.
 - Slices: [`specs/p2/README.md`](specs/p2/README.md): slices 01–39 in five waves (slice 38, the
   permission simulator, moved to Phase 8: Q5), with its "Cut or merged" and "Not in Phase 2"
   tables and Craig's decisions (2026-11-02).
