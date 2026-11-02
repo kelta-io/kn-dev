@@ -150,7 +150,12 @@ impl StorageType {
                 .as_number()
                 .is_some_and(|n| integral_number(n, config.bits()).is_some()),
             StorageType::Float => value.is_number(),
-            StorageType::Decimal => value.is_number() && decimal_value(config, value).is_some(),
+            // A number, or the exact text of a value a double cannot hold (`decimal_json`'s form).
+            StorageType::Decimal => match value {
+                Value::Number(_) => decimal_value(config, value).is_some(),
+                Value::String(_) => decimal_value(config, value).is_some_and(|d| decimal_json(&d) == *value),
+                _ => false,
+            },
             StorageType::Boolean => value.is_boolean(),
             StorageType::Date => value.as_str().is_some_and(|s| parse_date(s).is_some()),
             StorageType::Datetime => value.as_str().is_some_and(|s| parse_instant(s).is_some()),
@@ -173,7 +178,7 @@ impl StorageType {
                 .as_f64()
                 .and_then(Number::from_f64)
                 .map_or_else(|| value.clone(), Value::Number),
-            (StorageType::Decimal, Value::Number(_)) => {
+            (StorageType::Decimal, Value::Number(_) | Value::String(_)) => {
                 decimal_value(config, value).map_or_else(|| value.clone(), |d| decimal_json(&d))
             }
             (StorageType::Date, Value::String(s)) => {
@@ -262,7 +267,9 @@ pub fn decimal_value(config: &StorageConfig, value: &Value) -> Option<Decimal> {
     (integer_digits <= allowed).then_some(rounded)
 }
 
-/// A decimal as a JSON number (integral values as integers, so `100.00` serves as `100`).
+/// A decimal as a JSON number (integral values as integers, so `100.00` serves as `100`). A value
+/// a double cannot hold exactly (more than 15 significant digits) stays its exact decimal text,
+/// so the column gets what was sent (spec p2/05 D9).
 fn decimal_json(d: &Decimal) -> Value {
     let normal = d.normalize();
     if normal.scale() == 0
@@ -270,7 +277,11 @@ fn decimal_json(d: &Decimal) -> Value {
     {
         return Value::from(i);
     }
-    serde_json::from_str::<Number>(&normal.to_string()).map_or(Value::Null, Value::Number)
+    let text = normal.to_string();
+    match serde_json::from_str::<Number>(&text) {
+        Ok(n) if n.as_f64().and_then(|f| Decimal::from_str(&f.to_string()).ok()) == Some(normal) => Value::Number(n),
+        _ => Value::String(text),
+    }
 }
 
 fn in_range(i: i64, bits: u8) -> bool {
@@ -458,6 +469,22 @@ mod tests {
         assert_eq!(d.column_type(&percent), "numeric(8,4)");
     }
 
+    /// D9: a value a double cannot hold keeps its exact decimal text, is accepted and normalizes
+    /// to itself; one a double holds stays a number.
+    #[test]
+    fn decimals_beyond_a_double_stay_exact() {
+        let d = StorageType::Decimal;
+        let money = decimal(18, 2);
+        let max = d.coerce(&money, json!("9999999999999999.99"));
+        assert_eq!(max, json!("9999999999999999.99"));
+        assert!(d.accepts(&money, &max));
+        assert_eq!(d.normalize(&money, &max), max);
+        assert_eq!(d.normalize(&money, &json!("1234.50")), json!(1234.5));
+        assert_eq!(d.coerce(&money, json!("-0.10")), json!(-0.1));
+        assert!(!d.accepts(&money, &json!("10000000000000000.00")), "17 integer digits");
+        assert!(!d.accepts(&money, &json!("abc")));
+    }
+
     proptest::proptest! {
         /// D9: the stored value is the value rounded to the scale; coercing twice changes
         /// nothing; within range every value is accepted.
@@ -471,7 +498,7 @@ mod tests {
             let twice = StorageType::Decimal.coerce(&money, once.clone());
             proptest::prop_assert_eq!(&once, &twice);
             let expected = Decimal::from_str(&text).unwrap().round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-            let got = Decimal::from_str(&once.to_string()).unwrap();
+            let got = Decimal::from_str(&once.as_str().map_or_else(|| once.to_string(), str::to_owned)).unwrap();
             proptest::prop_assert_eq!(got, expected.normalize());
         }
     }

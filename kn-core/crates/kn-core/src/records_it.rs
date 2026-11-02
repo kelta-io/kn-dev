@@ -1562,3 +1562,34 @@ async fn unique_key_violation_maps_to_its_item(pool: PgPoolOptions, connect: PgC
     h.create("stock", json!({"qty": 5})).await;
     h.stop().await;
 }
+
+/// Spec p2/05 D9: a `CURRENCY` value of 18 digits, more than a double holds, is stored and read
+/// back exact (as its decimal text); one a double holds is a JSON number.
+#[sqlx::test(migrations = false)]
+async fn decimals_beyond_a_double_round_trip_exact(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    define_keyed(
+        &h,
+        "ledgers",
+        json!([{"name": "amount", "type": "CURRENCY"}]),
+        json!([]),
+    )
+    .await;
+    let big = h.create("ledgers", json!({"amount": "9999999999999999.99"})).await;
+    assert_eq!(big["attributes"]["amount"], json!("9999999999999999.99"));
+    let id = big["id"].as_str().unwrap();
+    let (status, body) = h.call(Method::GET, &format!("ledgers/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["amount"], json!("9999999999999999.99"));
+    let small = h.create("ledgers", json!({"amount": "12.50"})).await;
+    assert_eq!(small["attributes"]["amount"], json!(12.5));
+    let (status, body) = h.call(Method::GET, "ledgers?sort=-amount", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let amounts: Vec<&Value> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["attributes"]["amount"])
+        .collect();
+    assert_eq!(amounts, [&json!("9999999999999999.99"), &json!(12.5)]);
+}

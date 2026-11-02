@@ -7,6 +7,7 @@
 //! stops the field. Every field's errors come back together, in field order. On update only the
 //! fields in the body are checked. Values are coerced before (stage 6, R13).
 
+use core_catalogs::StorageType;
 use core_catalogs::storage::is_canonical_uuid;
 use core_model::canonical::java_double;
 use core_model::{Collection, Field};
@@ -93,7 +94,7 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         return false;
     }
     let rules = &field.rules;
-    if let Some(n) = value.as_f64().filter(|_| value.is_number()) {
+    if let Some(n) = number_of(field, value) {
         if let Some(min) = rules.min_value.filter(|min| n < *min) {
             errors.push(FieldError::new(
                 name,
@@ -109,7 +110,9 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
             ));
         }
     }
-    if let Value::String(s) = value {
+    if let Value::String(s) = value
+        && field.storage() != StorageType::Decimal
+    {
         // Java's String.length(): UTF-16 code units.
         let length = s.encode_utf16().count();
         if let Some(min) = rules.min_length.filter(|min| length < *min as usize) {
@@ -148,16 +151,28 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
     true
 }
 
+/// A value as a number for the min and max rules: a JSON number, or a `decimal` kept as its exact
+/// text because a double cannot hold it (spec p2/05 D9).
+fn number_of(field: &Field, value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) if field.storage() == StorageType::Decimal => s.parse().ok(),
+        _ => None,
+    }
+}
+
 /// Whether `value` meets the entry's type rules and `schema` (spec p2/05 C1, D16): every value of
 /// the type does, whatever the field's own rules say.
 fn meets_type_rules(field: &Field, value: &Value) -> bool {
     let rules = &field.type_rules;
-    if let Some(n) = value.as_f64().filter(|_| value.is_number())
+    if let Some(n) = number_of(field, value)
         && (rules.min_value.is_some_and(|min| n < min) || rules.max_value.is_some_and(|max| n > max))
     {
         return false;
     }
-    if let Value::String(s) = value {
+    if let Value::String(s) = value
+        && field.storage() != StorageType::Decimal
+    {
         let length = s.encode_utf16().count();
         if rules.min_length.is_some_and(|min| length < min as usize)
             || rules.max_length.is_some_and(|max| length > max as usize)

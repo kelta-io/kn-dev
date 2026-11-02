@@ -89,12 +89,19 @@ pub fn served_columns(collection: &Collection) -> Vec<&str> {
 }
 
 /// The row as JSON text keyed by column: `CAST(jsonb_build_object('id', "t"."id", …) || … AS text)`,
-/// with the keys bound.
+/// with the keys bound. A `decimal` column goes in as its text (spec p2/05 D9).
 fn row_json(collection: &Collection) -> Expr {
     let calls: Vec<Expr> = served_columns(collection)
         .chunks(PAIRS_PER_CALL)
         .map(|chunk| {
-            let args = chunk.iter().flat_map(|c| [Expr::val(*c), column_of(c)]);
+            let args = chunk.iter().flat_map(|c| {
+                let column = if core_metadata::store::decimal_column(collection, c) {
+                    Func::cast_as(column_of(c), Alias::new("text")).into()
+                } else {
+                    column_of(c)
+                };
+                [Expr::val(*c), column]
+            });
             Func::cust(Alias::new("jsonb_build_object")).args(args).into()
         })
         .collect();

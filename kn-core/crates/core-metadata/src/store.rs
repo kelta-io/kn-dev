@@ -99,7 +99,8 @@ pub(crate) fn table_of(tx: &Tx<'_, '_>, collection: &Collection) -> Result<Strin
 
 /// The JSON text of a row of `collection` with `id` and every field's column, built from the
 /// definition: `(jsonb_build_object('id', t."id", 'name', t."name", …) || …)::text`. A call takes
-/// at most 100 arguments, so the pairs go in groups of 50.
+/// at most 100 arguments, so the pairs go in groups of 50. A `decimal` column goes in as its text,
+/// so a value a double cannot hold reads back exact (spec p2/05 D9).
 fn row_json(collection: &Collection) -> String {
     let mut columns = vec!["id".to_owned()];
     columns.extend(collection.fields.iter().map(|f| f.column.clone()));
@@ -109,12 +110,23 @@ fn row_json(collection: &Collection) -> String {
         .map(|chunk| {
             let pairs: Vec<String> = chunk
                 .iter()
-                .map(|c| format!("{}, t.{}", literal(c), quote(c)))
+                .map(|c| {
+                    let cast = if decimal_column(collection, c) { "::text" } else { "" };
+                    format!("{}, t.{}{cast}", literal(c), quote(c))
+                })
                 .collect();
             format!("jsonb_build_object({})", pairs.join(", "))
         })
         .collect();
     format!("({})::text", groups.join(" || "))
+}
+
+/// Whether `column` of `collection` holds a `decimal` field.
+pub fn decimal_column(collection: &Collection, column: &str) -> bool {
+    collection
+        .fields
+        .iter()
+        .any(|f| f.column == column && f.storage() == StorageType::Decimal)
 }
 
 /// The tenant column of `collection`'s table, if it has one.
