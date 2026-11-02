@@ -271,7 +271,7 @@ spec p1/10) runs the edge in front of core and identity:
 - `kn::read_config()` reads three configs from the same variables into one `kn::ServeConfig`:
   kn-edge's `EdgeConfig` (all-in-one: no upstream addresses), `kn_config::Bootstrap` with the
   declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: kn-identity's
-  `kn_identity::config::VARS` and `kn::EDGE_VARS`, kn-edge's names, which kn-edge v0.1.3 does not
+  `kn_identity::config::VARS` and `kn::EDGE_VARS`, kn-edge's names, which kn-edge v0.1.5 does not
   declare itself; any other unknown `KN_*` name is still refused), and kn-identity's
   `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); any problem
   exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
@@ -327,7 +327,7 @@ admin the platform-admin role when no one holds an effective grant, and gives th
 credential: `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (stored with `force_change`) or a claim link written
 only to the new `0600` file `--claim-link-out`. Neither command prints a password, a link or a
 secret. A split install runs `kn bootstrap` from the `kn` image as a Job. Both read the
-environment with kn-identity's declared names only (kn-identity v0.4.0), so they refuse the
+environment with kn-identity's declared names only (kn-identity v0.4.2), so they refuse the
 edge's `KN_EDGE_*` and `KN_SHELL_URL` (`78`): run them without the edge's values (the dev stack's
 `kn-bootstrap` service), not in `kn serve`'s container.
 
