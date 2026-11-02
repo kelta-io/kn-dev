@@ -1,0 +1,96 @@
+# ops — Homelab staging: the Phase 1 platform, split topology, in Kubernetes
+
+> **Status:** 🔵 Building (deployed before review, at Craig's request, 2026-11-02). Craig reviews
+> this spec after the fact; every design call is listed in §5.
+> **Repos:** kn-dev (this spec, `.github/workflows/staging-mirror.yml`); homelab-argo (the
+> `kelta-next-staging/` app: manifests, sealed secrets, hostnames, the pin script).
+> **Reference:** no behavior is ported. The shape is the split stack's (`compose.split.yaml`,
+> spec p1/12 → The split topology).
+
+## 1. Scope
+
+Run `distribution.yaml`'s platform as a **staging** environment on the homelab cluster, in the
+split topology: one Deployment per binary, the migrate steps and `kn bootstrap` as Jobs, behind
+the cluster's ingress with TLS. Staging only: no real tenant and no real data; production keeps
+running today's Kelta. It is where the Phase 7 "staging hostname" e2e runs will point later
+(ROADMAP → Phase 7), and it closes the deploy half of ROADMAP Phase 0 item 2 (registry project
+and pull robot, CNPG database, DNS-01 certificates, sealed secrets).
+
+No inventory row changes: staging adds no behavior. Concrete host names, addresses and emails
+live only in homelab-argo (rule 0).
+
+## 2. What staging runs
+
+| # | Piece | Shape |
+|---|---|---|
+| S1 | Argo CD app | A new app, separate from the Phase 0 `kelta-next` app (the `prod-clone` cluster), in its own namespace. |
+| S2 | Database | A new CNPG cluster in that namespace, PostgreSQL 15 (`distribution.yaml`'s infrastructure major), one instance. Spec p1/02's role contract as kn-core `docs/schema.md` → CNPG gives it: managed roles `kn_platform` (NOLOGIN, BYPASSRLS) and `kn_app` (LOGIN, NOINHERIT, member of `kn_platform`, password from a sealed basic-auth secret), and a `Database` resource `kelta_next` owned by `kn_platform` with collation and ctype `C` from `template0`. No migration creates a role. |
+| S3 | NATS | A StatefulSet of `distribution.yaml`'s NATS 2.11 image with JetStream on a PVC, reachable only from the namespace. |
+| S4 | Schema and first tenant | Argo `Sync` hook Jobs in order: kn-core `migrate` (wave 1), kn-identity `migrate` (wave 2), `kn bootstrap` from the all-in-one image (wave 3). Each reruns on every sync; each is idempotent. The serving Deployments come after them (waves 4–6), so an upgrade migrates before it rolls. |
+| S5 | Services | kn-core ×2, kn-identity (internal listener 8081 for the edge's JWKS), kn-edge (the only pod the ingress reaches), kn-shell. Readiness `GET /actuator/health/readiness`, liveness `GET /actuator/health/liveness` on 8080; the shell's on `GET /ui/shell/config.json`. Every pod has `enableServiceLinks: false`: Kubernetes would otherwise inject `KN_CORE_PORT`, `KN_EDGE_SERVICE_HOST`, … and the services refuse unknown `KN_*` names (rule 6). |
+| S6 | Origins | Two origins of one site, as split D2: the app origin and the issuer base on its own subdomain with an empty path (`KELTA_AUTH_ISSUER_URI`). One certificate covers both, from the cluster's DNS-01 issuer. |
+| S7 | Exposure | LAN only: the ingress route carries an IP allow-list middleware (the LAN and the pod network). The ingress sees real client addresses (its Service keeps the client address), so an outside client gets `403` from the ingress and never reaches the edge. The edge runs with `KN_EDGE_PUBLIC_SCHEME=https` and PROXY `off`. |
+| S8 | Secrets | Generated fresh for staging, never the dev values; sealed with kubeseal, namespace-scoped; never printed: the `kn_app` password, `KELTA_ENCRYPTION_KEY`, `KN_INTERNAL_TOKEN`, identity's `JWK_SET` (RSA 3072, `kid` named for staging) and `KN_IDENTITY_HASH_KEY`, the edge's P-256 signing key (a mounted file, `KN_EDGE_ASSERTION_SIGNING_KEY_FILE`), the bootstrap admin's email and password. The edge key's public half is `KN_ASSERTION_PUBLIC_KEYS` for core and identity, in a ConfigMap: it is not a secret. |
+| S9 | First admin | `kn bootstrap` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` and `KN_BOOTSTRAP_ADMIN_EMAIL` from the sealed secret: stored with `force_change`, so the admin changes it at the first sign-in. The first sign-in is the admin's own: `scripts/stack-origin.sh` run by the admin against the staging origins (`STACK_ORIGIN`, `ISSUER`, `NEW_PASSWORD`) adds the app origin to the SPA client and to `identity.cors.allowed-origins` in the same step. Nothing automated signs the admin in. |
+| S10 | Images | The GHCR packages are private and the cluster has no GHCR credential. `staging-mirror.yml` (kn-dev) copies every service image `distribution.yaml` pins into the homelab registry's private `kn` project with `crane copy`, which keeps the digest; it runs on each push to `main` that changes `distribution.yaml`, and on demand. Its job token reads GHCR (`packages: read`); a push robot writes. The cluster pulls with a separate pull robot. The manifests pin the same digests as `distribution.yaml`. |
+| S11 | Upgrades | A new pin reaches staging in three steps: the kn-dev pin PR merges, `staging-mirror` copies the images, then homelab-argo's pin script writes the digests from that `distribution.yaml` into the app's kustomization (`images:`), in a homelab-argo PR. Argo's sync then runs S4's Jobs and rolls the Deployments. |
+| S12 | Observability | Every service exports traces and metrics over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT`, kn-telemetry) to the cluster's collector, with `OTEL_SERVICE_NAME` set per service; logs go to stdout, which the node agents already ship. |
+| S13 | Network policy | Ingress to every pod only from the namespace; the edge also from the ingress controller's namespace; the database also from the CNPG operator. Egress stays open (DNS, the API server, the registry, the collector). |
+
+## 3. Deliberate choices
+
+| # | Choice | Why |
+|---|---|---|
+| C1 | Its own namespace and Argo app, not the `kelta-next` namespace | The Phase 0 `prod-clone` cluster holds a full copy of production, and its NetworkPolicy admits every pod of its namespace. Staging pods there could open a connection to it. A separate namespace keeps them out without touching `prod-clone`, and a separate app means a staging sync can never prune or disturb it. |
+| C2 | One database instance, no backups | Staging holds no real data; a rebuild is `kn migrate` + `kn bootstrap`. The homelab's backups need a new object-store bucket and key per cluster, which is not cheap here. Add both before staging holds anything worth keeping. |
+| C3 | No PgBouncer | The split stack has none; kn-db works direct and through transaction-mode PgBouncer alike. Add it when connection counts call for it. |
+| C4 | HTTP ingress, PROXY off | `KN_EDGE_PROXY_PROTOCOL=required` refuses every connection until the runtime setting `edge.proxy-protocol.trusted-senders` lists the ingress, and only a platform admin can set it: a chicken-and-egg on a fresh install. The ingress terminates TLS and forwards HTTP; the edge sees the ingress pod as the client until `edge.trusted-proxies` lists the pod network (§5 Q4). |
+| C5 | LAN-only by an allow-list, not by DNS | The homelab's wildcard DNS sends every name to the public address, and the ingress already sees real client addresses. An allow-list on the route is one resource and fails closed. |
+| C6 | Sync hooks, not PreSync | A PreSync hook runs before the database and NATS exist on the first sync. Sync-phase hooks in waves after them run in order on every sync. The migrate Jobs retry (`backoffLimit`) instead of waiting for the database: Argo does not assess a CNPG cluster's health, so wave order alone does not wait for it. |
+| C7 | Images mirrored, not pulled from GHCR | A GHCR pull credential needs a personal token with `read:packages`; the mirror needs none, and the homelab registry keeps working if GHCR is unreachable. |
+
+## 4. Not done
+
+| What | Why |
+|---|---|
+| Backups of the staging database | C2 |
+| Public exposure | staging is LAN-only until Craig decides otherwise |
+| Full upgrade automation (a bot PR on every pin) | the pin script is enough at one pin a week; automate when it is not |
+| `KN_EDGE_PROXY_PROTOCOL=required` behind a TCP route | C4; the edge's PROXY handling is covered by kn-edge's tests |
+
+## 5. Open questions
+
+Recommendations, decided as recommended so the deploy could go ahead; Craig may overturn any.
+
+1. **Hostnames.** Recommend an app origin and its `auth.` subdomain under the homelab domain, not
+   under the product domain: staging must never look like production to a tenant.
+2. **Exposure.** Recommend LAN-only until a tenant's e2e has to reach staging from outside
+   (Phase 7). Then: drop the allow-list and put the route behind the edge's own rate limits.
+3. **First admin.** Recommend the admin signs in first themselves, through `stack-origin.sh`,
+   so no automation ever holds the admin's working password.
+4. **Client addresses.** Recommend the admin sets `edge.trusted-proxies` to the pod network after
+   the first sign-in, so audit and rate limits see the real client.
+
+## 6. Test map
+
+Staging is checked by hand after each deploy (homelab-argo `kelta-next-staging/README.md` →
+Verify):
+
+| Check | How |
+|---|---|
+| V1 every pod Ready, no pod of an old ReplicaSet | `kubectl get pods`, `kubectl rollout status` |
+| V2 the edge answers through the ingress with a valid certificate | `curl` the app origin |
+| V3 readiness `200` | `GET /actuator/health/readiness` on the app origin |
+| V4 OIDC discovery on the issuer origin | `GET <issuer>/<slug>/.well-known/openid-configuration`, `issuer` equals the request's base |
+| V5 the shell loads | `GET /<slug>/` answers the shell's HTML |
+| V6 a JSON:API list with a token | a second tenant, bootstrapped for the check (its admin is not the platform admin): code flow with the CLI client, the forced password change, then a list call |
+| V7 not reachable from outside the LAN | a request from a non-LAN address gets `403` from the ingress |
+
+## 7. Contracts touched
+
+None.
+
+## 8. Docs to update
+
+`CLAUDE.md` → Split stack (what the homelab app is); `compose.split.yaml`'s header; this status
+line; homelab-argo `kelta-next-staging/README.md`.

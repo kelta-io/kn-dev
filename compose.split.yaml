@@ -1,5 +1,6 @@
 # Kelta Next split stack: one service per binary, as a split install runs them (spec p1/12 → The
-# split topology; the homelab `kelta-next/` app mirrors this shape in Kubernetes).
+# split topology; the homelab staging app, spec ops/homelab-staging, runs this shape in
+# Kubernetes).
 #
 #   eval "$(python3 scripts/distribution.py env)"
 #   docker compose -f compose.split.yaml up --wait
@@ -163,7 +164,8 @@ services:
       KN_IDENTITY_URL: http://kn-identity:8080
       KN_IDENTITY_INTERNAL_URL: http://kn-identity:8081
       KN_SHELL_URL: http://kn-shell:8080
-      # No TLS and no PROXY header in front of the edge here; the homelab front adds both.
+      # No TLS and no PROXY header in front of the edge here; the homelab front adds TLS (spec
+      # ops/homelab-staging C4).
       KN_EDGE_PUBLIC_SCHEME: http
       KN_EDGE_PROXY_PROTOCOL: "off"
       # The edge's Kn-Assertion signing key, as a file. TEST ONLY: compose.yaml's dev key; core

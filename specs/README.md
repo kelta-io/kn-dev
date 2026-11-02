@@ -1,6 +1,7 @@
 # Slice specs
 
-One spec per slice, at `specs/<phase>/<n>-<slug>.md` (e.g. `specs/p1/03-collections-crud.md`),
+One spec per slice, at `specs/<phase>/<n>-<slug>.md` (e.g. `specs/p1/03-collections-crud.md`; environments and
+other operations work at `specs/ops/<slug>.md`),
 written from [`_template.md`](_template.md) just before the slice is built. Why just in time,
 and not one spec of everything up front: `ROADMAP.md` → Specification approach.
 
@@ -22,3 +23,4 @@ is changed in the spec with a note, in the same PR.
 |---|---|---|
 | [p0](p0/README.md) | Phase 0 spikes a–l | in progress |
 | [p1](p1/README.md) | 01–12 walking skeleton | slice list drafted; no spec written yet |
+| ops | [homelab staging](ops/homelab-staging.md): the Phase 1 platform, split topology, on the homelab cluster | 🔵 Building |

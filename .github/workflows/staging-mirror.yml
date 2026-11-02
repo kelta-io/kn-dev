@@ -1,0 +1,107 @@
+name: staging-mirror
+
+# Copies every service image that distribution.yaml pins into the staging registry, by digest
+# (spec ops/homelab-staging → Images). The GHCR packages are private and the staging cluster has
+# no GHCR credential; this job's own token reads them (packages: read), and a push-only robot
+# writes them to the staging registry. `crane copy` keeps each manifest byte for byte, so the
+# digest in the staging registry is distribution.yaml's digest, and the staging manifests pin the
+# same digests.
+#
+# Runs on a push to main that changes distribution.yaml, and on demand.
+#
+# Secrets (no host name lives in this repo, rule 0):
+#   KN_STAGING_REGISTRY           the registry host
+#   KN_STAGING_REGISTRY_USERNAME  a robot that may push to its `kn` project
+#   KN_STAGING_REGISTRY_PASSWORD  that robot's secret
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - distribution.yaml
+      - .github/workflows/staging-mirror.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-mirror
+  cancel-in-progress: false
+
+env:
+  # crane 0.20.6 (google/go-containerregistry release asset), by checksum.
+  CRANE_VERSION: v0.20.6
+  CRANE_SHA256: c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127
+
+jobs:
+  mirror:
+    name: mirror
+    runs-on: kn-runner
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - name: crane
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/crane.tar.gz" \
+            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $dir/crane.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$dir/crane.tar.gz" -C "$RUNNER_TEMP/bin" crane
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Sign in to both registries
+        timeout-minutes: 2
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
+          REGISTRY_USERNAME: ${{ secrets.KN_STAGING_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.KN_STAGING_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$REGISTRY" ] && [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ] \
+            || { echo "::error::KN_STAGING_REGISTRY, _USERNAME and _PASSWORD must be set"; exit 1; }
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$REGISTRY_PASSWORD" | crane auth login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+      - name: Copy the pinned images
+        timeout-minutes: 20
+        env:
+          REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
+        run: |
+          set -euo pipefail
+          # One line per service of distribution.yaml: "<name> <tag or commit> <image@digest>".
+          awk '
+            /^services:/ { in_services = 1; next }
+            /^[a-z]/     { in_services = 0 }
+            in_services && match($0, /image: ghcr\.io\/kelta-io\/[a-z0-9-]+@sha256:[0-9a-f]+/) {
+              image = substr($0, RSTART + 7, RLENGTH - 7)
+              name = image; sub(/^ghcr\.io\/kelta-io\//, "", name); sub(/@.*/, "", name)
+              ref = ""
+              if (match($0, /tag: [^ ,}]+/)) ref = substr($0, RSTART + 5, RLENGTH - 5)
+              else if (match($0, /commit: [0-9a-f]+/)) ref = substr($0, RSTART + 8, RLENGTH - 8)
+              print name, ref, image
+            }' distribution.yaml > "$RUNNER_TEMP/images"
+          count=$(wc -l < "$RUNNER_TEMP/images")
+          [ "$count" -ge 1 ] || { echo "::error::no service image found in distribution.yaml"; exit 1; }
+          {
+            echo "### Images copied to the staging registry"
+            echo
+            echo "| Service | Ref | Digest |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while read -r name ref image; do
+            digest=${image#*@}
+            target="$REGISTRY/kn/$name"
+            crane copy "$image" "$target:$ref"
+            # The copy must keep the digest that distribution.yaml pins.
+            [ "$(crane digest "$target:$ref")" = "$digest" ] \
+              || { echo "::error::$name: the copy's digest differs from $digest"; exit 1; }
+            echo "$name $ref $digest"
+            echo "| $name | \`$ref\` | \`$digest\` |" >> "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/images"
