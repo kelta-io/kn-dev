@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-identity"
@@ -22,7 +22,7 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-# kn-sdk-rust v0.14.0 (ws routes and cexp/cjti, spec p2/02): the release kn-core v0.23.0 builds on, so kn-core
+# kn-sdk-rust v0.14.0 (ws routes and cexp/cjti, spec p2/02): the release kn-core v0.24.0 builds on, so kn-core
 # and kn-identity link one kn_service and one kn_db.
 kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0" }
@@ -38,13 +38,13 @@ kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.14.0
 # serves). kn-identity-admin links it, and kn-identity's tests (core's schema); kn-identity itself
 # links only core-settings, whose job reader gives `provision-identity-buckets` the platform
 # values (spec p1/09a §9 item 2).
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.23.0" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.24.0" }
 
 kn-identity = { path = "crates/kn-identity" }
 
