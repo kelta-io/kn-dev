@@ -57,7 +57,9 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     let port = free_port();
     let mut serve = Serve::start(&url, &nats, port, "warn");
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010)";
+    // Core's check names every core migration from 0001 (more with each kn-core release);
+    // identity's has only two, so `0003` picks core's line.
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003,";
     serve.wait_for_log("a schema check failure", Duration::from_secs(10), |lines| {
         lines.iter().any(|line| line.contains(behind))
     });
