@@ -13,5 +13,6 @@
     "export": "ProfileEditor"
   },
   "core.resource-browser": { "kind": "page", "entry": "src/core/ResourceBrowser.tsx", "export": "ResourceBrowser" },
-  "core.users.sign-in-link": { "kind": "action", "entry": "src/core/actions.ts", "export": "signInLinkAction" }
+  "core.users.sign-in-link": { "kind": "action", "entry": "src/core/actions.ts", "export": "signInLinkAction" },
+  "core.users.api-tokens": { "kind": "action", "entry": "src/core/actions.ts", "export": "userApiTokensAction" }
 }

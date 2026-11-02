@@ -39,6 +39,7 @@ export const shellMessages = {
 
   'shell.menu.switchWorkspace': 'Switch workspace',
   'shell.menu.changePassword': 'Change password',
+  'shell.menu.apiTokens': 'API tokens',
   'shell.menu.setup': 'Setup',
   'shell.menu.backToApp': 'Back to app',
   'shell.menu.theme': 'Theme',

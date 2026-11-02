@@ -13,9 +13,11 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 /**
  * The end-user walk's JavaScript budget, uncompressed bytes (D9): v0.1.3's 692,189 plus 4%. A
  * slice that adds end-user code may raise it in the same PR to its measured figure plus 4%, and
- * says why; kn-dev `acceptance/ui/support/setup-mfe.ts` holds the same number.
+ * says why; kn-dev `acceptance/ui/support/setup-mfe.ts` holds the same number. Spec p2/01 raised
+ * it to 721,065 plus 4%: the user menu's API tokens entry (its query when self-service is off) and
+ * the `core.api-tokens` route; the page and its messages are a lazy chunk outside the walk.
  */
-export const END_USER_JS_BUDGET = 720_000;
+export const END_USER_JS_BUDGET = 750_000;
 
 /** The lazy pages of the end-user walk: `shell.app-home` and the `kn.record-*` blocks. */
 export const END_USER_PAGES = ['src/pages/AppHome.tsx', 'src/pages/blocks.tsx'];

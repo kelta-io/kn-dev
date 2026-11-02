@@ -1,5 +1,8 @@
 // The user menu (spec p1/11 → Workspaces; R14, R15, R31): switch workspace, change password
-// (when its route exists), Setup (when the caller's table has `core.setup`) or Back to app, Sign out, and the theme.
+// (when its route exists), API tokens (kn-dev spec p2/01: when its route exists and
+// `pat.self-service-enabled` is on, or the caller holds a token), Setup (when the caller's table has `core.setup`) or Back to app, Sign out, and the theme.
+
+import { useApi } from '@kn/sdk';
 import {
   Avatar,
   Button,
@@ -11,11 +14,34 @@ import {
   THEME_MODES,
   useT,
 } from '@kn/ui';
+import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { useThemeMode } from '../theme/mode.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
+
+const API_TOKENS_ROUTE = 'core.account.tokens';
+
+/**
+ * Whether the menu shows API tokens: the route exists and self-service is on; with it off, only
+ * when the caller holds a token (one list call, made only then), so they can still revoke it.
+ */
+function useApiTokensEntry(): boolean {
+  const shell = useShell();
+  const api = useApi();
+  const routed = useShellNavigation().has(API_TOKENS_ROUTE);
+  const selfService = shell.settings['pat.self-service-enabled'] !== false;
+  const held = useQuery({
+    queryKey: ['personal-access-tokens', 'me', 'held'],
+    queryFn: async () => {
+      const answer = await api.get<{ data?: unknown[] }>('/api/me/tokens');
+      return (answer.data.data ?? []).length > 0;
+    },
+    enabled: routed && !selfService,
+  });
+  return routed && (selfService || held.data === true);
+}
 
 export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNode {
   const t = useT();
@@ -24,6 +50,7 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
   const [mode, setMode] = useThemeMode();
   const [switching, setSwitching] = useState(false);
   const who = shell.email ?? shell.workspace.name;
+  const apiTokens = useApiTokensEntry();
 
   const items: MenuItem[] = [
     {
@@ -45,6 +72,15 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
     });
   }
   // The server sends `core.setup` only to a caller who may open it (spec p2/09a R4).
+  if (apiTokens) {
+    items.push({
+      key: 'api-tokens',
+      label: t('shell.menu.apiTokens'),
+      icon: 'key',
+      testId: 'api-tokens-menu-item',
+      onSelect: () => navigation.navigate(API_TOKENS_ROUTE),
+    });
+  }
   if (area === 'app' && navigation.has('core.setup')) {
     items.push({
       key: 'setup',

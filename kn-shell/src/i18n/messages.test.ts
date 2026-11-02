@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTranslate, type PluralMessage, THEME_MODES } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
+import { API_TOKEN_MESSAGES } from '../account/ApiTokens.tsx';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
 import { createMessageCatalog, MESSAGES, shellMessages } from './messages.ts';
@@ -71,7 +72,9 @@ describe('i18n/messages', () => {
     for (const code of LOGIN_ERROR_CODES) {
       used.add(loginErrorMessageKey(code));
     }
-    const missing = [...used].filter((key) => !Object.hasOwn(MESSAGES, key)).sort();
+    // The lazy pages' own catalogs join the app's when the page renders.
+    const known = { ...MESSAGES, ...API_TOKEN_MESSAGES };
+    const missing = [...used].filter((key) => !Object.hasOwn(known, key)).sort();
     expect(missing).toEqual([]);
   });
 
@@ -94,7 +97,7 @@ describe('i18n/messages', () => {
     expect(t('test.count', { count: 1200 })).toBe('1,200 things');
     // Every plural message names only categories the locale's rules produce, and has `other`.
     const categories = new Intl.PluralRules('en').resolvedOptions().pluralCategories;
-    for (const message of Object.values(shellMessages)) {
+    for (const message of [...Object.values(shellMessages), ...Object.values(API_TOKEN_MESSAGES)]) {
       if (typeof message !== 'string') {
         const plural: PluralMessage = message;
         expect(plural.other).toBeTypeOf('string');

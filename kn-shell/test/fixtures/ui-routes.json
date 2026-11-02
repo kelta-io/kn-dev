@@ -145,6 +145,17 @@
       "sortOrder": 0
     },
     {
+      "name": "core.account.tokens",
+      "path": "/account/tokens",
+      "area": "app",
+      "chrome": "app",
+      "target": { "kind": "component", "ref": "core.api-tokens" },
+      "title": "API tokens",
+      "icon": "key",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.setup",
       "path": "/setup",
       "area": "setup",
@@ -413,7 +424,7 @@
           "collection": "users",
           "id": { "$route": "id" },
           "routes": { "list": "core.users", "detail": "core.users.detail" },
-          "actions": ["core.users.sign-in-link"]
+          "actions": ["core.users.sign-in-link", "core.users.api-tokens"]
         }
       },
       "title": "User",
