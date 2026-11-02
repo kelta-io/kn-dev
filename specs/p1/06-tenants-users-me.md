@@ -1105,3 +1105,15 @@ Where the build differs from the text above:
     - `atomic_operations_check_the_permission` waits for atomic operations
       (`core.query.atomic-operations`, a later row); `every_write_path_checks_the_permission`
       proves the stage runs in the pipeline itself, so every write path inherits it.
+19. (fix 2026-11-01) **Writes to `/api/tenants` answer `403`** (C2, X5). Only `GET` routes
+    existed, so a write answered `405 METHOD_NOT_ALLOWED`. kelta-io/kn-core#33 (security path
+    `core-authz`): `POST /api/tenants` and `PUT`, `PATCH` and `DELETE /api/tenants/{id}` answer
+    `403 READ_ONLY_COLLECTION` `Collection 'tenants' is read-only` to every signed-in caller,
+    platform admins included, before the body is read; without `sub` they answer `401`
+    (`authz_it::tenants_writes_are_read_only`).
+20. (decision 2026-11-01) **`platform` is not a reserved slug** (C6; spec 10 Q7). The reserved
+    top-level words are the edge's segments from the registry (`actuator`, `api`, `internal`,
+    `robots.txt`, `ui`) and the issuer base's first segment (`auth` on the stacks).
+    `tenancy.reserved-slugs`, seeded `[]`, adds an operator's own words without a deploy. The
+    kn/api tenants case checks those words and a word added through the setting, not a fixed
+    `platform` (kelta-io/kn-acceptance#32).

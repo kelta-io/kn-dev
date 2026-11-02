@@ -1331,6 +1331,12 @@ to both). Where the build differs from the text above:
     `/api/<collection>` path are slice 08's (their OpenAPI too). `config-broadcast.sh` waits for
     slices 07 and 08 and two replicas. kn-acceptance's P1.02 probes other than `lib.sh` are still
     drafts in kn-dev.
+14. (fix 2026-11-01) **One report, one summary per reporting step** (Report format; spec 07
+    Q9). `kn migrate` prints one report: every line names its `step`, and each reporting step
+    ends with its own summary (five in the all-in-one binary). kn-acceptance
+    `kn/platform/package-rows.sh` expected one summary in all; it now reads the lines of
+    `load-core-metadata-package` and still refuses any stdout line that is not an item or a
+    summary with a `step` (kelta-io/kn-acceptance#33).
 
 ## Appendix A — the 95 system collections and their targets
 

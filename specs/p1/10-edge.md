@@ -1912,6 +1912,13 @@ Design calls where the spec is silent (recorded; none changes a job):
    - kn-identity and kn-edge get the 10 MiB default and a bare `413` when they move to
      kn-sdk-rust `v0.11.5`, with no code change; kn-identity's own envelope is Follow-ups 15.
 
+2. **C18's black-box case.** `kn/edge/tests/jwt.spec.ts › a revoked access token is refused`
+   was a placeholder until 09b named its revocation API. It revokes `REVOCABLE_TOKEN` (an access
+   token from its own sign-in with a public client) at the issuer's `revocation_endpoint` and
+   expects the edge's `401` within `REVOCATION_BOUND_MS` (default 1500: 09b's 1 s plus a margin)
+   (kelta-io/kn-acceptance#34). Its CORS cases need the platform value of
+   `edge.cors.allowed-origin-patterns` to allow `CORS_ORIGIN` (the seeded value is `[]`).
+
 ### Follow-ups (build 2026-11-01)
 
 1. **`kn` wiring** (kelta-io/kn-dev#81; as built above): kn-edge `v0.1.3` (fork tag `0.9.0-kn.3`:
