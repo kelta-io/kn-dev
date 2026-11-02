@@ -389,6 +389,7 @@
   notes: |
     planned: slice p2/08
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slices p2/08 and p2/31: the graph API lists dependants and refuses a delete in use; the plan is the deployment plan.
+    Spec p2/08 (specs/p2/08-config-schemas-graph.md): a JSON Schema per config type with the `x-kn-` vocabulary (kn-protocol `schemas/config/`), items by natural key, the graph and impact API under `/api/admin/config/`, and the generic guards (`409 IN_USE` with `meta.dependants`); the deployment plan is slice p2/31's. Acceptance: kn-acceptance `metadata-contract/`.
     finding: no e2e or harness test covers `/api/metadata/{graph,impact,deployment-plan}`.
     planned: api/ — dependency graph, impact analysis and deployment plan status and shape
 
