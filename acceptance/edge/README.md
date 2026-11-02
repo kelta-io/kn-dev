@@ -160,7 +160,10 @@ it `@p2-02` (out of the Phase 1 gate by rule, `../gate/README.md` → Later-phas
 "runs when p2/02 lands". The expired-token case waits for
 `EXPIRED_TOKEN`, the API_ACCESS case for `NO_API_ACCESS_TOKEN`, the tenant B case for
 `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`, and the PAT case for `PAT_TOKEN` (a personal access
-token of a tenant A user, slice p2/01). Not run yet (2026-11-02).
+token of a tenant A user, slice p2/01). **Run (2026-11-02):** `KN_PHASE=2 KN_SLICES=p2/02` on a
+local test stack (
+kn-core `v0.23.0`, kn-edge `v0.2.0`, kn-identity `v0.5.1`, kn-sdk-rust `v0.14.0`, kn-shell `v0.2.0` (kelta-io/kn-dev#155's `kn`)): 17 passed, 3 skipped (`EXPIRED_TOKEN`, `NO_API_ACCESS_TOKEN` and `PAT_TOKEN`
+not set).
 
 ### JSON:API refusals (slice p2/40)
 

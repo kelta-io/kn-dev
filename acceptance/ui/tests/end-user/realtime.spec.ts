@@ -115,8 +115,9 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
     const firstSubscribed = waitForSubscribed(page, first.name);
     await RecordListPage.app(page, first.name).goto();
     await firstSubscribed;
+    // In-app navigation (a full page load would start a new tab session and a new socket)
     const secondSubscribed = waitForSubscribed(page, second.name);
-    await RecordListPage.app(page, second.name).goto();
+    await page.locator('#main-navigation').getByRole('link', { name: second.displayName }).click();
     await secondSubscribed;
 
     expect(tap.urls).toHaveLength(1);

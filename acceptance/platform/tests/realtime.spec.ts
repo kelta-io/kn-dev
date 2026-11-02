@@ -114,6 +114,7 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
 
   test('a subscribe is answered as a list read of the collection is', async ({ request }) => {
     // spec C5, R2: the subscribe decision is the list path's read decision, with its codes
+    test.skip(!member.token, 'needs MEMBER_TOKEN (a Standard User of tenant A)');
     const memberClient: Client = member;
     const users = await call(request, memberClient, 'GET', '/api/users?page[size]=1');
     expect(users.status, `precondition: the member cannot list users: ${JSON.stringify(users.body)}`).toBe(403);

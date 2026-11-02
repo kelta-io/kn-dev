@@ -151,6 +151,10 @@ the same password as `UI_PASSWORD`; its `OIDC_ISSUER`'s last segment is `UI_TENA
   test: it is tagged `@p2-02`, skips with "runs when p2/02 lands" until the stack has the slice,
   and is out of the Phase 1 gate by rule ([`../gate/README.md`](../gate/README.md) → Later-phase
   cases). `end-user/realtime.spec.ts` takes `p2/02`, `shell/setup-mfe.spec.ts` `p2/09a`.
+- `end-user/realtime.spec.ts` was not run on 2026-11-02: kn-core `v0.23.0` drops
+  `/api/me/identity` (spec p2/40 C12), and kn-shell `v0.2.0`'s boot still reads it, so the shell
+  does not start on that core until kn-shell moves to `/api/me`. The second collection is opened
+  from `#main-navigation`, as a user does, not by URL.
 - (review 2026-11-01, finding 14) `refresh.spec.ts` runs on any stack: it moves its own
   session's `expiresAt` close instead of needing short-lived access tokens.
 - `unauthorized.spec.ts › a page the user may not open shows access denied in place` needs the
