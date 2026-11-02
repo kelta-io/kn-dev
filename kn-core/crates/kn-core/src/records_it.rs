@@ -1509,6 +1509,22 @@ async fn relationship_errors_point_at_the_relationship(pool: PgPoolOptions, conn
         body["errors"][0]["source"]["pointer"],
         "/data/attributes/displayFieldId"
     );
+
+    // Spec p2/40 D6: a required relationship the body leaves out points at the relationship too.
+    let missing = json!({"data": {"type": "fields", "attributes": {"name": "extra", "fieldType": "STRING"}}});
+    let (status, body) = h.call(Method::POST, "fields", Some(missing)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let pointers: Vec<&str> = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["source"]["pointer"].as_str())
+        .collect();
+    assert!(pointers.contains(&"/data/relationships/collectionId"), "{body}");
+    assert!(
+        !pointers.iter().any(|p| p.starts_with("/data/attributes/collectionId")),
+        "{body}"
+    );
     h.stop().await;
 }
 

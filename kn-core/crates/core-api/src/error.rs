@@ -177,8 +177,8 @@ impl ApiError {
     }
 
     /// The same errors with `source.pointer` `/data/relationships/<f>` in place of
-    /// `/data/attributes/<f>` for each `f` the body sent as a relationship (spec p1/07 C22: the
-    /// pointer names the member the client wrote).
+    /// `/data/attributes/<f>` for each reference field `f` (spec p1/07 C22, p2/40 D6: a reference
+    /// is only ever a relationship, so its error names that member, sent or missing).
     #[must_use]
     pub fn at_relationships(mut self, relationships: &BTreeSet<String>) -> Self {
         if relationships.is_empty() {

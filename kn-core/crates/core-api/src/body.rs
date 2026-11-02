@@ -96,8 +96,19 @@ pub fn resource_object(bytes: &[u8], target: Target<'_>) -> Result<Map<String, V
 pub struct Sent {
     /// The fields to write (a reference's id under its field name).
     pub attributes: Record,
-    /// The fields the body sent as relationships, which errors point at (spec p1/07 C22).
+    /// The fields the body sent as relationships.
     pub relationships: BTreeSet<String>,
+}
+
+/// The reference fields of `collection`: relationships only (spec p2/40 D6), so their errors
+/// point at `/data/relationships/<f>`, sent or missing.
+pub fn reference_fields(collection: &Collection) -> BTreeSet<String> {
+    collection
+        .fields
+        .iter()
+        .filter(|f| f.target().is_some())
+        .map(|f| f.name().to_owned())
+        .collect()
 }
 
 /// What a record write's body writes to `collection`: `data.attributes` (no reference field
@@ -261,6 +272,8 @@ mod tests {
         .unwrap();
         assert_eq!(Value::Object(ok.attributes), json!({"name": "a", "owner": "u1"}));
         assert_eq!(ok.relationships, ["owner".to_owned()].into());
+        assert!(reference_fields(&gadgets()).contains("owner"));
+        assert!(!reference_fields(&gadgets()).contains("name"));
         let unknown = create(&json!({"data": {"type": "gadgets", "relationships": {
             "nope": {"data": {"type": "users", "id": "u1"}}, "name": {"meta": {}},
         }}}))

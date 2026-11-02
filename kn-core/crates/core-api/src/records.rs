@@ -694,7 +694,7 @@ async fn perform<G: Gate>(
         Op::Create(bytes) => {
             // 8.
             let sent = body::sent(bytes, Target::Create(collection.name()), collection)?;
-            let relationships = sent.relationships;
+            let relationships = body::reference_fields(collection);
             state
                 .engine
                 .create(tx, &request()?, collection, sent.attributes)
@@ -703,7 +703,7 @@ async fn perform<G: Gate>(
         }
         Op::Update(id, bytes) => {
             let sent = body::sent(bytes, Target::Update(collection.name(), id), collection)?;
-            let relationships = sent.relationships;
+            let relationships = body::reference_fields(collection);
             let if_match = etag::if_match(&head.headers);
             state
                 .engine
