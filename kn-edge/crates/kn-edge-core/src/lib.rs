@@ -70,6 +70,7 @@ pub mod strip;
 pub mod tenant;
 pub mod trace;
 pub mod upgrade;
+pub mod usage;
 
 /// Test fixtures for this crate and the adapter's integration tests (feature `testing`): fakes of
 /// core, kn-identity's keys and the settings layers, an access-token issuer, the edge builder and

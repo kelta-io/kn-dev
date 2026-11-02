@@ -188,6 +188,22 @@
       "exposure": "platform"
     },
     {
+      "key": "edge.quota.usage-window-seconds",
+      "label": "Quota usage window",
+      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 → Usage). A changed value applies at once.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "edge.jwt.clock-skew-seconds",
       "label": "Access-token clock skew",
       "description": "Skew allowed on exp, nbf and iat. At most 60, inside the revocation markers' 120 s margin.",

@@ -197,6 +197,20 @@ Metrics:
 - `kn_edge_pat_lookups_total{result=hit|miss|not_found|error}`
 - `kn_edge_pat_refused_total{reason=shape|revoked|unknown|expired}`
 
+## Quota usage
+
+The edge counts the API calls of each tenant (kn-dev spec p2/06 → Usage): every request it
+forwards on an API path (`/{slug}/api/**`) with a resolved tenant adds one to that tenant's
+count for the current UTC day. A refused request does not count.
+
+- The background task `quota usage` sends the counts to `POST /internal/quota-usage` as entries
+  of the `period` quota `quota.api-calls-per-day`, every `edge.quota.usage-window-seconds` and
+  once more at shutdown.
+- Each call holds at most 1000 entries (the contract's limit).
+- A report is a delta, so a batch is sent once. A failed batch logs a `warn`, is dropped, and
+  counts its calls in `kn_edge_quota_usage_dropped_total`. The number is advisory: it feeds the
+  usage the settings API shows.
+
 ## Logs and metrics
 
 - Never a token, an assertion, a key, a header value or a query string. Pingora's own error

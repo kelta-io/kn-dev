@@ -113,6 +113,8 @@ pub const PAT_MAX: &str = "edge.pat.cache-max-entries";
 pub const PAT_LAST_USED_WINDOW: &str = "edge.pat.last-used-window-seconds";
 /// `edge.pat.last-used-max-tokens`.
 pub const PAT_LAST_USED_MAX: &str = "edge.pat.last-used-max-tokens";
+/// `edge.quota.usage-window-seconds` (kn-dev spec p2/06).
+pub const QUOTA_USAGE_WINDOW: &str = "edge.quota.usage-window-seconds";
 
 #[derive(Deserialize)]
 struct DefinitionFile {

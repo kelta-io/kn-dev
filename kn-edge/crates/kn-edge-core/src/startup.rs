@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::bootstrap::ProxyProtocol;
 use crate::pipeline::Edge;
-use crate::settings::{JWKS_REFRESH, PAT_LAST_USED_MAX, PAT_LAST_USED_WINDOW};
+use crate::settings::{JWKS_REFRESH, PAT_LAST_USED_MAX, PAT_LAST_USED_WINDOW, QUOTA_USAGE_WINDOW};
 use crate::{principal, revocation};
 
 /// Startup task 1.
@@ -71,13 +71,16 @@ pub const JWKS_REFRESH_TASK: &str = "jwks refresh";
 pub const REVOCATION_FOLLOWER: &str = "revocation follower";
 /// The background task that reports the PATs the edge admitted (kn-dev spec p2/01).
 pub const PAT_LAST_USED: &str = "pat last-used";
+/// The background task that reports the API calls the edge forwarded (kn-dev spec p2/06).
+pub const QUOTA_USAGE: &str = "quota usage";
 /// Every background task.
-pub const BACKGROUND_TASKS: [&str; 5] = [
+pub const BACKGROUND_TASKS: [&str; 6] = [
     CONFIG_EVENTS,
     PRINCIPAL_INVALIDATIONS,
     JWKS_REFRESH_TASK,
     REVOCATION_FOLLOWER,
     PAT_LAST_USED,
+    QUOTA_USAGE,
 ];
 
 /// How often the last-used task re-reads its window, so a changed window applies at once.
@@ -87,9 +90,24 @@ const PAT_WINDOW_POLL: Duration = Duration::from_secs(1);
 /// again every second (a changed window ends the running one by now plus the new value), or
 /// until `cancel`. Then reports the window with its end as `at`.
 async fn pat_window(edge: &Edge, cancel: &CancellationToken) {
+    wait_window(edge, cancel, PAT_LAST_USED_WINDOW).await;
+    let max = usize::try_from(edge.settings().platform().u64(PAT_LAST_USED_MAX)).unwrap_or(usize::MAX);
+    edge.pats().report(jiff::Timestamp::now(), max).await;
+}
+
+/// One usage window: waits for `edge.quota.usage-window-seconds` as [`pat_window`] does, then
+/// reports the API calls forwarded in it.
+async fn usage_window(edge: &Edge, cancel: &CancellationToken) {
+    wait_window(edge, cancel, QUOTA_USAGE_WINDOW).await;
+    edge.api_calls().report().await;
+}
+
+/// Waits until the window `key` (seconds) after the call, read again every second, or until
+/// `cancel`.
+async fn wait_window(edge: &Edge, cancel: &CancellationToken, key: &str) {
     let started = tokio::time::Instant::now();
     loop {
-        let window = edge.settings().platform().seconds(PAT_LAST_USED_WINDOW);
+        let window = edge.settings().platform().seconds(key);
         let end = started + window;
         let now = tokio::time::Instant::now();
         if now >= end {
@@ -100,8 +118,6 @@ async fn pat_window(edge: &Edge, cancel: &CancellationToken) {
             () = tokio::time::sleep_until(end.min(now + PAT_WINDOW_POLL)) => {}
         }
     }
-    let max = usize::try_from(edge.settings().platform().u64(PAT_LAST_USED_MAX)).unwrap_or(usize::MAX);
-    edge.pats().report(jiff::Timestamp::now(), max).await;
 }
 
 /// The config broadcast consumer's name.
@@ -371,6 +387,19 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
             }
         })
     };
+    let quota_usage = {
+        let edge = edge.clone();
+        BackgroundTask::restartable(QUOTA_USAGE, move |cancel| {
+            let edge = edge.clone();
+            async move {
+                while !cancel.is_cancelled() {
+                    // The last window is reported at shutdown too.
+                    usage_window(&edge, &cancel).await;
+                }
+                Ok(())
+            }
+        })
+    };
     let health = {
         let nats = nats.clone();
         HealthCheck::new("nats", move || {
@@ -411,6 +440,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         .background_task(jwks_refresh)
         .background_task(follower)
         .background_task(pat_last_used)
+        .background_task(quota_usage)
         .health_check(health)
         .shutdown_step(drain)
 }

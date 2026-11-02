@@ -1,5 +1,6 @@
 //! The edge's internal calls (spec p1/10 → Internal calls): core's tenants, route table, route
-//! policies, principals and personal access tokens (kn-dev spec p2/01), and kn-identity's JWKS. Every call sends `KN_INTERNAL_TOKEN` and is
+//! policies, principals, personal access tokens (kn-dev spec p2/01) and quota usage (spec p2/06),
+//! and kn-identity's JWKS. Every call sends `KN_INTERNAL_TOKEN` and is
 //! bounded by `edge.internal-call.timeout-ms`, read for each call (rule 8).
 
 use std::time::Duration;
@@ -16,6 +17,7 @@ use crate::bootstrap::UpstreamUrl;
 use crate::pat::{LastUsed, PatDoc};
 use crate::principal::Principal;
 use crate::tenant::{TenantDoc, TenantList};
+use crate::usage::UsageReport;
 
 /// Core's internal API as the edge uses it. [`CoreClient`] is the real one; tests use fakes.
 pub trait CoreApi: Send + Sync {
@@ -34,6 +36,8 @@ pub trait CoreApi: Send + Sync {
     fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>>;
     /// `POST /internal/pats/last-used`: one batch of admitted tokens.
     fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>>;
+    /// `POST /internal/quota-usage`: one batch of API-call usage (kn-dev spec p2/06).
+    fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>>;
 }
 
 /// kn-identity's key set as the edge uses it. [`IdentityClient`] is the real one.
@@ -205,6 +209,10 @@ impl CoreApi for CoreClient {
 
     fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>> {
         Box::pin(async move { self.0.post_json("/internal/pats/last-used", report).await })
+    }
+
+    fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>> {
+        Box::pin(async move { self.0.post_json("/internal/quota-usage", report).await })
     }
 }
 

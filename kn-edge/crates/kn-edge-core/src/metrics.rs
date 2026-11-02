@@ -35,6 +35,8 @@ pub const PAT_LOOKUPS: &str = "kn_edge_pat_lookups_total";
 pub const PAT_REFUSED: &str = "kn_edge_pat_refused_total";
 /// `kn_edge_pat_last_used_dropped_total`: last-used items of a failed batch.
 pub const PAT_LAST_USED_DROPPED: &str = "kn_edge_pat_last_used_dropped_total";
+/// `kn_edge_quota_usage_dropped_total`: API calls of a failed usage batch (kn-dev spec p2/06).
+pub const QUOTA_USAGE_DROPPED: &str = "kn_edge_quota_usage_dropped_total";
 
 /// The edge's counters.
 #[derive(Debug)]
@@ -50,6 +52,7 @@ pub struct Metrics {
     pat_lookups: Counter<u64>,
     pat_refused: Counter<u64>,
     pat_last_used_dropped: Counter<u64>,
+    quota_usage_dropped: Counter<u64>,
 }
 
 /// The process's counters on the global meter.
@@ -69,6 +72,7 @@ pub fn metrics() -> &'static Metrics {
             pat_lookups: meter.u64_counter(PAT_LOOKUPS).build(),
             pat_refused: meter.u64_counter(PAT_REFUSED).build(),
             pat_last_used_dropped: meter.u64_counter(PAT_LAST_USED_DROPPED).build(),
+            quota_usage_dropped: meter.u64_counter(QUOTA_USAGE_DROPPED).build(),
         }
     })
 }
@@ -135,6 +139,11 @@ impl Metrics {
     pub fn pat_last_used_dropped(&self, items: u64) {
         self.pat_last_used_dropped.add(items, &[]);
     }
+
+    /// API calls dropped with a failed usage batch.
+    pub fn quota_usage_dropped(&self, calls: u64) {
+        self.quota_usage_dropped.add(calls, &[]);
+    }
 }
 
 #[cfg(test)]
@@ -157,6 +166,7 @@ mod tests {
             PAT_LOOKUPS,
             PAT_REFUSED,
             PAT_LAST_USED_DROPPED,
+            QUOTA_USAGE_DROPPED,
         ] {
             assert!(name.starts_with("kn_edge_"), "{name}");
         }

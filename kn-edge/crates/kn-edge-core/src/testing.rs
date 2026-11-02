@@ -44,6 +44,7 @@ use crate::pipeline::{Edge, EdgeOptions, RequestHead};
 use crate::principal::Principal;
 use crate::settings::{self, Values};
 use crate::tenant::TenantDoc;
+use crate::usage::UsageReport;
 
 /// A fake `KN_INTERNAL_TOKEN`.
 pub const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
@@ -383,6 +384,8 @@ struct CoreState {
     pats: HashMap<(Uuid, String), PatDoc>,
     /// Every last-used batch core accepted.
     last_used: Vec<LastUsed>,
+    /// Every usage batch core accepted.
+    quota_usage: Vec<UsageReport>,
 }
 
 /// A fake of core's internal API.
@@ -410,6 +413,7 @@ impl Default for FakeCore {
                 principals: HashMap::new(),
                 pats: HashMap::new(),
                 last_used: Vec::new(),
+                quota_usage: Vec::new(),
             }),
             fail: AtomicBool::new(false),
             failing: Mutex::new(HashSet::new()),
@@ -445,7 +449,7 @@ impl FakeCore {
     }
 
     /// Calls to `endpoint` (`tenants`, `routes`, `policies`, `principals`, `pats`,
-    /// `pats-last-used`) fail while `fail` is set.
+    /// `pats-last-used`, `quota-usage`) fail while `fail` is set.
     pub fn fail_endpoint(&self, endpoint: &'static str, fail: bool) {
         let mut failing = self.failing.lock().unwrap();
         if fail {
@@ -578,6 +582,11 @@ impl FakeCore {
     pub fn last_used_reports(&self) -> Vec<LastUsed> {
         self.state().last_used.clone()
     }
+
+    /// The usage batches core accepted.
+    pub fn quota_usage_reports(&self) -> Vec<UsageReport> {
+        self.state().quota_usage.clone()
+    }
 }
 
 impl CoreApi for FakeCore {
@@ -636,6 +645,13 @@ impl CoreApi for FakeCore {
         let answer = self
             .down("pats-last-used")
             .map(|()| self.state().last_used.push(report.clone()));
+        async move { answer }.boxed()
+    }
+
+    fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>> {
+        let answer = self
+            .down("quota-usage")
+            .map(|()| self.state().quota_usage.push(report.clone()));
         async move { answer }.boxed()
     }
 }
@@ -1065,6 +1081,17 @@ impl EdgeBuilder {
                     |State(stub): State<Stub>, axum::Json(report): axum::Json<LastUsed>| async move {
                         match stub.core.pats_last_used(&report).await {
                             Ok(()) => http::StatusCode::NO_CONTENT,
+                            Err(_) => http::StatusCode::SERVICE_UNAVAILABLE,
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/internal/quota-usage",
+                axum::routing::post(
+                    |State(stub): State<Stub>, axum::Json(report): axum::Json<UsageReport>| async move {
+                        match stub.core.quota_usage(&report).await {
+                            Ok(()) => http::StatusCode::OK,
                             Err(_) => http::StatusCode::SERVICE_UNAVAILABLE,
                         }
                     },

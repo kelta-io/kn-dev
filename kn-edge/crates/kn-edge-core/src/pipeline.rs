@@ -36,7 +36,7 @@ use crate::client_ip::{self, Cidr};
 use crate::clients::{CallError, CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
 use crate::credential::Offered;
-use crate::errors::{EdgeError, answers_json_api, render};
+use crate::errors::{EdgeError, answers_json_api, is_api_target, render};
 use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, Expected, Refusal};
@@ -55,6 +55,7 @@ use crate::settings::{
 use crate::tenant::{TENANTS, TenantDoc, Tenants};
 use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
+use crate::usage::ApiCalls;
 use crate::{audit, forward, framing, health, limits, strip, trace};
 
 /// The body of `/robots.txt` (`G/config/RootEndpointsFilter.java:34-66`).
@@ -417,6 +418,7 @@ struct Inner {
     jwks: Jwks,
     principals: Principals,
     pats: Pats,
+    api_calls: ApiCalls,
     revocations: Revocations,
 }
 
@@ -485,6 +487,7 @@ impl Edge {
                 routes: RouteRegistry::new(options.core.clone(), options.upstreams.clone()),
                 policies: Policies::new(options.core.clone()),
                 pats: Pats::new(options.core.clone()),
+                api_calls: ApiCalls::new(options.core.clone()),
                 principals: Principals::new(options.core),
                 jwks: Jwks::new(options.keys),
                 revocations: Revocations::new(),
@@ -594,6 +597,11 @@ impl Edge {
     /// The PAT cache and the last-used window (kn-dev spec p2/01).
     pub fn pats(&self) -> &Pats {
         &self.inner.pats
+    }
+
+    /// The API calls forwarded since the last usage report (kn-dev spec p2/06).
+    pub fn api_calls(&self) -> &ApiCalls {
+        &self.inner.api_calls
     }
 
     /// The revocation view.
@@ -1023,6 +1031,11 @@ impl Edge {
         response.set.insert(REQUEST_ID_HEADER, header(&answer.request_id));
         if answer.draining {
             response.set.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
+        if let Some((_, doc)) = &tenant
+            && is_api_target(&head.target)
+        {
+            self.inner.api_calls.record(doc.id, Timestamp::now());
         }
         Decision::Forward(Box::new(ForwardPlan {
             route_id: route.id.clone(),
@@ -2134,5 +2147,31 @@ mod tests {
         assert_eq!(listener.max_connections, 10_000);
         assert_eq!(listener.header_read, Duration::from_millis(10_000));
         assert_eq!(listener.max_header_bytes, 16_384);
+    }
+
+    /// Spec p2/06 → Usage: each forwarded API call counts once for the URL's tenant and UTC day;
+    /// a refused request and a page request do not.
+    #[tokio::test]
+    async fn forwarded_api_calls_are_counted() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        let bearer = format!("Bearer {token}");
+        let api = testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]);
+        assert!(matches!(edge.decide(&api, Phase::Ready).await, Decision::Forward(_)));
+        assert!(matches!(edge.decide(&api, Phase::Ready).await, Decision::Forward(_)));
+        let refused = testing::head("GET", "/acme/api/users", &[]);
+        assert_eq!(reply(edge.decide(&refused, Phase::Ready).await).status, 401);
+        let page = testing::head("GET", "/acme/home", &[("authorization", &bearer)]);
+        let _ = edge.decide(&page, Phase::Ready).await;
+        assert_eq!(edge.api_calls().pending(), 2);
+        assert_eq!(edge.api_calls().report().await, 0);
+        let reports = builder.core.quota_usage_reports();
+        assert_eq!(reports.len(), 1);
+        let entry = &reports[0].entries[0];
+        assert_eq!(reports[0].entries.len(), 1);
+        assert_eq!(entry.amount, 2);
+        assert_eq!(entry.key, crate::usage::API_CALLS_QUOTA);
+        assert_eq!(entry.period_start, crate::usage::day_of(Timestamp::now()));
     }
 }
