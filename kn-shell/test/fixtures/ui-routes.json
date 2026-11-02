@@ -420,6 +420,54 @@
       "permissions": ["MANAGE_USERS", "VIEW_ALL_DATA", "MODIFY_ALL_DATA"],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.profiles",
+      "path": "/profiles",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-list",
+        "params": {
+          "collection": "profiles",
+          "routes": { "list": "core.profiles", "detail": "core.profiles.detail", "new": "core.profiles.new" },
+          "columns": ["name", "description", "isSystem"]
+        }
+      },
+      "title": "Profiles",
+      "description": "Decide what each profile may see and do",
+      "icon": "shield",
+      "permissions": ["MANAGE_USERS", "VIEW_ALL_DATA", "MODIFY_ALL_DATA"],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 20
+    },
+    {
+      "name": "core.profiles.new",
+      "path": "/profiles/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-form",
+        "params": { "collection": "profiles", "routes": { "list": "core.profiles", "detail": "core.profiles.detail" } }
+      },
+      "title": "New profile",
+      "permissions": ["MANAGE_USERS", "MODIFY_ALL_DATA"],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.profiles.detail",
+      "path": "/profiles/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": { "kind": "component", "ref": "core.profile-editor", "params": { "id": { "$route": "id" } } },
+      "title": "Profile",
+      "permissions": ["MANAGE_USERS", "VIEW_ALL_DATA", "MODIFY_ALL_DATA"],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

@@ -10,6 +10,7 @@ const MODULES: Readonly<Record<string, () => Promise<Readonly<Record<string, unk
   'src/core/wizard/CollectionWizard.tsx': () => import('./core/wizard/CollectionWizard.tsx'),
   'src/core/CollectionDetail.tsx': () => import('./core/CollectionDetail.tsx'),
   'src/core/ResourceBrowser.tsx': () => import('./core/ResourceBrowser.tsx'),
+  'src/core/profiles/ProfileEditor.tsx': () => import('./core/profiles/ProfileEditor.tsx'),
   'src/core/actions.ts': () => import('./core/actions.ts'),
 };
 

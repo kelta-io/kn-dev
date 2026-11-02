@@ -124,12 +124,18 @@ async function addField(user: UserEvent, name: string, displayName: string, type
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 }
 
+/** A caller who cannot create object grants: no Authorization step (kn-dev spec p2/04 R15). */
+const NO_GRANTS = {
+  'profile-object-permissions': { canCreate: false, canRead: true, canEdit: false, canDelete: false },
+};
+
 const currentStep = (): string | null | undefined =>
   document.querySelector('[data-testid^="wizard-step-circle-"][aria-current="step"]')?.getAttribute('data-testid');
 
 describe('collection wizard', () => {
   it('a server error never disables Next', async () => {
     const { user } = renderShell('/collections/new', {
+      objectPermissions: NO_GRANTS,
       api: {
         'GET /api/field-types': FIELD_TYPES,
         'GET /api/collections': () => list([]),
@@ -178,6 +184,7 @@ describe('collection wizard', () => {
   it('offers the text fields as display field and sends the choice in _define, then opens the detail', async () => {
     const id = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
     const { user, router, requests } = renderShell('/collections/new', {
+      objectPermissions: NO_GRANTS,
       api: {
         'GET /api/field-types': FIELD_TYPES,
         'GET /api/collections': () => list([]),
@@ -210,6 +217,7 @@ describe('collection wizard', () => {
 
   it('without a text field the display field is None', async () => {
     const { user } = renderShell('/collections/new', {
+      objectPermissions: NO_GRANTS,
       api: { 'GET /api/field-types': FIELD_TYPES, 'GET /api/collections': () => list([]) },
     });
     await user.type(await screen.findByTestId('wizard-display-name-input'), 'Numbers');
@@ -236,5 +244,60 @@ describe('collection wizard', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
     expect(within(dialog).getByText('Another field already has this name.')).toBeVisible();
     expect(screen.getAllByTestId(/^wizard-field-row-/)).toHaveLength(1);
+  });
+
+  it('the Authorization step grants the chosen profiles access, and lists a failed grant', async () => {
+    // kn-dev spec p2/04 R15: Basics, Fields, Authorization, Review; one grant per profile with a flag
+    const id = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1b';
+    const profile = (pid: string, name: string) => ({ type: 'profiles', id: pid, attributes: { name } });
+    const { user, requests } = renderShell('/collections/new', {
+      api: {
+        'GET /api/field-types': FIELD_TYPES,
+        'GET /api/collections': () => list([]),
+        'GET /api/profiles': () => list([profile('p-std', 'Standard User'), profile('p-ro', 'Read Only')]),
+        'POST /api/collections/_define': () =>
+          jsonApi(201, {
+            data: {
+              type: 'collection-definitions',
+              id: 'granted',
+              attributes: { name: 'granted' },
+              relationships: { collection: { data: { type: 'collections', id } } },
+            },
+          }),
+        'POST /api/profile-object-permissions': (request) =>
+          JSON.stringify(request.body).includes('p-ro')
+            ? apiError(403, 'FORBIDDEN')
+            : jsonApi(201, { data: { type: 'profile-object-permissions', id: 'g', attributes: {} } }),
+      },
+    });
+    await user.type(await screen.findByTestId('wizard-display-name-input'), 'Granted');
+    await user.click(screen.getByTestId('wizard-next-button'));
+    await user.click(screen.getByTestId('wizard-next-button'));
+    expect(currentStep()).toBe('wizard-step-circle-3');
+    expect(await screen.findByTestId('wizard-authorization-step')).toBeVisible();
+    await user.click(await screen.findByRole('checkbox', { name: 'Standard User: Read' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Standard User: Create' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Read Only: Read' }));
+    await user.click(screen.getByTestId('wizard-next-button'));
+    expect(currentStep()).toBe('wizard-step-circle-4');
+    expect(screen.getByTestId('wizard-review-grants')).toHaveTextContent('Standard User: Read, Create');
+    await user.click(screen.getByTestId('wizard-create-button'));
+
+    const failures = await screen.findByTestId('wizard-grant-failures');
+    expect(within(failures).getByRole('link', { name: 'Read Only' })).toBeVisible();
+    const grants = requests.filter((r) => r.method === 'POST' && r.path === '/api/profile-object-permissions');
+    expect(grants.map((r) => r.body)).toEqual([
+      {
+        data: {
+          type: 'profile-object-permissions',
+          attributes: { canRead: true, canCreate: true, canEdit: false, canDelete: false },
+          relationships: {
+            profileId: { data: { type: 'profiles', id: 'p-std' } },
+            collectionId: { data: { type: 'collections', id } },
+          },
+        },
+      },
+      expect.objectContaining({}),
+    ]);
   });
 });

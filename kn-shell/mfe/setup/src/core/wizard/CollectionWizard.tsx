@@ -1,11 +1,24 @@
 // The collection wizard (`core.collection-wizard`; spec p1/11 → Collection wizard, R18, C9):
-// Basics → Fields → Review, then one `POST /api/collections/_define`. Next is disabled only by the
+// Basics → Fields → Authorization → Review, then one `POST /api/collections/_define` and one
+// object grant per profile given access (kn-dev spec p2/04 R15). The Authorization step is shown
+// only to a caller who can create `profile-object-permissions`. Next is disabled only by the
 // step's client checks; a server error sends the user back to Basics with each message at its
 // input or field row, and never disables Next (finding 16).
-import { isApiError, type JsonApiResource, recordKeys, useApi, useFieldTypes } from '@kn/sdk';
-import { useMessages, useNavigation } from '@kn/shell-api';
+import { RouteLink } from '@kn/blocks';
+import {
+  fetchAllPages,
+  isApiError,
+  type JsonApiResource,
+  recordKeys,
+  recordPath,
+  sortParam,
+  useApi,
+  useFieldTypes,
+} from '@kn/sdk';
+import { useMessages, useNavigation, usePermissions } from '@kn/shell-api';
 import {
   Button,
+  buttonVariants,
   Checkbox,
   ErrorMessage,
   Field,
@@ -15,15 +28,27 @@ import {
   Page,
   PageHeader,
   Section,
+  Skeleton,
   Stepper,
   Textarea,
   useT,
 } from '@kn/ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { SETUP_MESSAGES } from '../../messages.ts';
 import { FieldDialog } from '../FieldDialog.tsx';
 import { EMPTY_FIELD, type FieldDraft, type FieldDraftErrors, typeLabel } from '../fields.ts';
+import {
+  ACTIONS,
+  type Action,
+  anyFlag,
+  type Flags,
+  NO_FLAGS,
+  OBJECT_GRANTS,
+  PROFILES,
+  refOf,
+  wizardGrantWrites,
+} from '../profiles/grants.ts';
 import {
   type Basics,
   checkBasics,
@@ -40,8 +65,25 @@ import {
 const LIST_ROUTE = 'core.collections';
 const DETAIL_ROUTE = 'core.collections.detail';
 const TEMPLATES = ['custom'] as const;
+const PROFILE_ROUTE = 'core.profiles.detail';
 
-type Step = 1 | 2 | 3;
+const ACTION_LABEL: Readonly<Record<Action, string>> = {
+  canRead: 'core.profiles.read',
+  canCreate: 'core.profiles.create',
+  canEdit: 'core.profiles.edit',
+  canDelete: 'core.profiles.delete',
+};
+
+type Step = 1 | 2 | 3 | 4;
+
+/** A created collection whose grants did not all succeed: the profiles that failed. */
+interface Created {
+  readonly collection: string;
+  readonly failed: readonly { readonly id: string; readonly name: string }[];
+}
+
+const profileName = (profile: JsonApiResource): string =>
+  typeof profile.attributes.name === 'string' ? profile.attributes.name : profile.id;
 
 interface DialogState {
   readonly key: number;
@@ -66,6 +108,25 @@ export function CollectionWizard(): ReactNode {
   const [dialog, setDialog] = useState<DialogState>({ key: 0, open: false, index: null });
   const [errors, setErrors] = useState<DefineErrors>(NO_DEFINE_ERRORS);
   const [busy, setBusy] = useState(false);
+  const permissions = usePermissions();
+  const authorize = permissions.objectPermissions[OBJECT_GRANTS]?.canCreate !== false;
+  const profiles = useQuery({
+    queryKey: [...recordKeys.collection(client.slug, PROFILES), 'list', 'all-pages', 'by-name'],
+    enabled: authorize,
+    queryFn: ({ signal }) =>
+      fetchAllPages<JsonApiResource>(client, recordPath(PROFILES), [sortParam('name')], { signal }),
+  });
+  const [grants, setGrants] = useState<ReadonlyMap<string, Flags>>(new Map());
+  const [created, setCreated] = useState<Created | null>(null);
+  const review: Step = authorize ? 4 : 3;
+  const chosen = (profiles.data ?? []).filter((profile) => anyFlag(grants.get(profile.id) ?? NO_FLAGS));
+  const setGrant = (profile: string, action: Action, on: boolean): void => {
+    setGrants((current) => {
+      const next = new Map(current);
+      next.set(profile, { ...(current.get(profile) ?? NO_FLAGS), [action]: on });
+      return next;
+    });
+  };
 
   const basicsProblems = checkBasics(basics);
   const basicsValid = Object.keys(basicsProblems).length === 0;
@@ -116,7 +177,7 @@ export function CollectionWizard(): ReactNode {
     if (step === 1 && !basicsValid) {
       return;
     }
-    setStep((current) => (current === 3 ? 3 : ((current + 1) as Step)));
+    setStep((current) => (current >= review ? review : ((current + 1) as Step)));
   };
 
   const create = async (): Promise<void> => {
@@ -127,7 +188,23 @@ export function CollectionWizard(): ReactNode {
         defineBody(basics, fields, displayField, types.data),
       );
       await queries.invalidateQueries({ queryKey: recordKeys.collection(client.slug, 'collections') });
-      navigation.navigate(DETAIL_ROUTE, { id: response.data.data.id });
+      // Spec p2/40: the definition resource links its `collections` record.
+      const collection = refOf(response.data.data, 'collection') || response.data.data.id;
+      // R15: one grant per profile with a flag; a failed grant does not undo the collection.
+      const failed: { id: string; name: string }[] = [];
+      for (const { profile, body } of authorize ? wizardGrantWrites(collection, grants) : []) {
+        try {
+          await client.post(recordPath(OBJECT_GRANTS), body);
+        } catch {
+          const row = profiles.data?.find((p) => p.id === profile);
+          failed.push({ id: profile, name: row === undefined ? profile : profileName(row) });
+        }
+      }
+      if (failed.length === 0) {
+        navigation.navigate(DETAIL_ROUTE, { id: collection });
+      } else {
+        setCreated({ collection, failed });
+      }
     } catch (error) {
       setErrors(
         isApiError(error)
@@ -152,9 +229,36 @@ export function CollectionWizard(): ReactNode {
         steps={[
           { label: t('core.wizard.basics') },
           { label: t('core.wizard.fields') },
+          ...(authorize ? [{ label: t('core.wizard.authorization') }] : []),
           { label: t('core.wizard.review') },
         ]}
       />
+
+      {created === null ? null : (
+        <Section title={t('core.wizard.authorization')}>
+          <div role="alert" data-testid="wizard-grant-failures" className="flex flex-col gap-2 text-sm">
+            <p>{t('core.wizard.authorization.failed')}</p>
+            <ul className="list-disc pl-5">
+              {created.failed.map((profile) => (
+                <li key={profile.id}>
+                  <RouteLink route={PROFILE_ROUTE} params={{ id: profile.id }}>
+                    {profile.name}
+                  </RouteLink>
+                </li>
+              ))}
+            </ul>
+            <div>
+              <RouteLink
+                route={DETAIL_ROUTE}
+                params={{ id: created.collection }}
+                className={buttonVariants({ variant: 'secondary' })}
+              >
+                {t('core.wizard.authorization.open')}
+              </RouteLink>
+            </div>
+          </div>
+        </Section>
+      )}
 
       {step === 1 ? (
         <Section title={t('core.wizard.basics')}>
@@ -303,7 +407,59 @@ export function CollectionWizard(): ReactNode {
         </Section>
       ) : null}
 
-      {step === 3 ? (
+      {authorize && step === 3 ? (
+        <Section title={t('core.wizard.authorization')}>
+          <div data-testid="wizard-authorization-step" className="flex flex-col gap-4">
+            <p className="text-muted-fg text-sm">{t('core.wizard.authorization.description')}</p>
+            {profiles.isPending ? (
+              <div aria-busy="true">
+                <Skeleton className="h-32 w-full" />
+              </div>
+            ) : profiles.isError ? (
+              <ErrorMessage
+                detail={t('core.profiles.loadFailed')}
+                onRetry={() => void profiles.refetch()}
+                retryLabel={t('ui.error.retry')}
+              />
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead className="text-muted-fg">
+                  <tr>
+                    <th className="py-2 pr-4 font-medium">{t('core.wizard.authorization.profile')}</th>
+                    {ACTIONS.map((action) => (
+                      <th key={action} className="py-2 pr-4 font-medium">
+                        {t(ACTION_LABEL[action])}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {profiles.data.map((profile) => {
+                    const flags = grants.get(profile.id) ?? NO_FLAGS;
+                    const name = profileName(profile);
+                    return (
+                      <tr key={profile.id} className="border-border border-t">
+                        <td className="py-2 pr-4">{name}</td>
+                        {ACTIONS.map((action) => (
+                          <td key={action} className="py-2 pr-4">
+                            <Checkbox
+                              aria-label={`${name}: ${t(ACTION_LABEL[action])}`}
+                              checked={flags[action]}
+                              onCheckedChange={(on) => setGrant(profile.id, action, on === true)}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </Section>
+      ) : null}
+
+      {step === review ? (
         <Section title={t('core.wizard.review')}>
           <dl className="grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <dt className="text-muted-fg">{t('core.wizard.displayName')}</dt>
@@ -318,6 +474,32 @@ export function CollectionWizard(): ReactNode {
             <dd data-testid="wizard-review-status">
               {t(basics.active ? 'core.wizard.activeYes' : 'core.wizard.activeNo')}
             </dd>
+            {authorize ? (
+              <>
+                <dt className="text-muted-fg">{t('core.wizard.authorization.review')}</dt>
+                <dd>
+                  {chosen.length === 0 ? (
+                    t('core.wizard.authorization.none')
+                  ) : (
+                    <ul data-testid="wizard-review-grants">
+                      {chosen.map((profile) => {
+                        const flags = grants.get(profile.id) ?? NO_FLAGS;
+                        return (
+                          <li key={profile.id}>
+                            {t('core.wizard.authorization.reviewRow', {
+                              profile: profileName(profile),
+                              actions: ACTIONS.filter((action) => flags[action])
+                                .map((action) => t(ACTION_LABEL[action]))
+                                .join(', '),
+                            })}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </dd>
+              </>
+            ) : null}
             <dt className="text-muted-fg">{t('core.wizard.fields')}</dt>
             <dd>
               {fields.length === 0 ? (
@@ -376,10 +558,10 @@ export function CollectionWizard(): ReactNode {
               {t('core.wizard.back')}
             </Button>
           )}
-          {step === 3 ? (
+          {step === review ? (
             <Button
               testId="wizard-create-button"
-              disabled={busy}
+              disabled={busy || created !== null}
               aria-busy={busy || undefined}
               onClick={() => void create()}
             >

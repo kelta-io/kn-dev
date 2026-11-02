@@ -7,6 +7,11 @@
     "export": "CollectionWizard"
   },
   "core.collection-detail": { "kind": "page", "entry": "src/core/CollectionDetail.tsx", "export": "CollectionDetail" },
+  "core.profile-editor": {
+    "kind": "page",
+    "entry": "src/core/profiles/ProfileEditor.tsx",
+    "export": "ProfileEditor"
+  },
   "core.resource-browser": { "kind": "page", "entry": "src/core/ResourceBrowser.tsx", "export": "ResourceBrowser" },
   "core.users.sign-in-link": { "kind": "action", "entry": "src/core/actions.ts", "export": "signInLinkAction" }
 }

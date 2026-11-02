@@ -23,7 +23,7 @@ describe('setup hub', () => {
     expect(within(screen.getByTestId('setup-category-dataModel')).getByRole('heading', { level: 2 })).toHaveTextContent(
       'Data model',
     );
-    expect(entries()).toEqual(['core.collections', 'core.resources', 'core.users']);
+    expect(entries()).toEqual(['core.collections', 'core.resources', 'core.users', 'core.profiles']);
   });
 
   it('every entry is a route row with a category that the user may open', async () => {
@@ -66,7 +66,7 @@ describe('setup hub', () => {
     expect(entries()).toEqual(['core.users']);
     await user.click(screen.getByTestId('setup-search-clear'));
     expect(screen.getByTestId('setup-search-input')).toHaveValue('');
-    expect(entries()).toHaveLength(3);
+    expect(entries()).toHaveLength(4);
   });
 
   it('pins and recent visits are kept in the browser by route name', async () => {
