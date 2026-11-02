@@ -274,6 +274,11 @@ spec p1/10) runs the edge in front of core and identity:
   address (unless `KN_CORE_URL` is set). `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are
   refused (`78`): they would be ignored. Identity runs in `Topology::AllInOne`, so its
   `GET /internal/jwks` joins core's `/internal/**` there.
+- The realtime socket (spec p2/02): the edge upgrades `/{slug}/ws/realtime` (route
+  `realtime.socket`, kind `ws`) after the bearer check and tunnels it to core on the loopback
+  listener, which selects `kn.realtime.v1`. Core's `realtime revocation view` reads
+  `KN_REVOCATIONS` like the edge's, so readiness waits for the bucket there too
+  (`kn/tests/edge.rs › a_socket_through_the_edge_reaches_core_as_the_user`).
 - Trust: the edge's signing key (`KN_EDGE_ASSERTION_SIGNING_KEY_FILE` or
   `KN_EDGE_ASSERTION_SIGNING_KEY`) is the key core's and identity's `Kn-Assertion` verifiers
   trust. Unset, `KN_ASSERTION_PUBLIC_KEYS` becomes its public half; set, it must list it (`78`).

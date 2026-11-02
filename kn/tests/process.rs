@@ -57,7 +57,7 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     let port = free_port();
     let mut serve = Serve::start(&url, &nats, port, "warn");
 
-    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008)";
+    let behind = "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010)";
     serve.wait_for_log("a schema check failure", Duration::from_secs(10), |lines| {
         lines.iter().any(|line| line.contains(behind))
     });
@@ -217,7 +217,8 @@ async fn bootstrap_provisions_once_and_prints_no_password(pool: PgPoolOptions, c
 /// at head and every other stream and bucket present: every other startup task finishes, the
 /// revocations check keeps failing and names `kn migrate`, and readiness answers `503`. Once
 /// `kn migrate` provisions the bucket again, serve is ready without a restart. The edge's
-/// revocation view needs the bucket too (spec p1/10 → Startup, task 6), so it waits with it.
+/// revocation view needs the bucket too (spec p1/10 → Startup, task 6), and so does core's
+/// realtime revocation view (spec p2/02 C20), so both wait with it.
 #[sqlx::test(migrations = false)]
 async fn missing_revocations_bucket_is_not_ready(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
@@ -230,7 +231,7 @@ async fn missing_revocations_bucket_is_not_ready(pool: PgPoolOptions, connect: P
     client.jetstream().delete_key_value(KN_REVOCATIONS.name).await.unwrap();
 
     let port = free_port();
-    // Every startup task of the process but the two that need the bucket.
+    // Every startup task of the process but the three that need the bucket.
     let others = {
         let config = kn::config_from(common::serve_vars(&url, &nats, port)).unwrap();
         let listeners = kn::Listeners {
@@ -246,10 +247,12 @@ async fn missing_revocations_bucket_is_not_ready(pool: PgPoolOptions, connect: P
         for check in [
             kn_identity::wiring::REVOCATIONS_CHECK,
             kn_edge_core::startup::REVOCATION_VIEW,
+            // kn-core's socket hub (core-realtime) names its task without a public constant.
+            "realtime revocation view",
         ] {
             assert_eq!(tasks.iter().filter(|t| **t == check).count(), 1, "{tasks:?}");
         }
-        tasks.len() - 2
+        tasks.len() - 3
     };
     let mut serve = Serve::start(&url, &nats, port, "info");
     let field = |line: &str, name: &str| -> Option<String> {
@@ -310,7 +313,7 @@ async fn identity_markers_are_relayed(pool: PgPoolOptions, connect: PgConnectOpt
     client.claim(&token).await;
     let (access, claims) = client.sign_in().await;
     let jti = claims["jti"].as_str().unwrap().to_owned();
-    let me = format!("/{}/api/me/identity", common::SLUG);
+    let me = format!("/{}/api/me", common::SLUG);
     let answer = client.get_as(&access, &me).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
 
