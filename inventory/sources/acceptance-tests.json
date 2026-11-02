@@ -486,9 +486,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/metadata-contract/tests/collection-schemas.spec.ts",
+    "file": "acceptance/metadata-contract/README.md",
+    "line": 68,
+    "suite": "acceptance/metadata-contract",
+    "rows": [
+      "sdk.client"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/metadata-contract/tests/config-types.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 60,
+    "line": 62,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -498,7 +508,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/graph.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 64,
+    "line": 66,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -508,7 +518,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/guards.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 65,
+    "line": 67,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.collections",
@@ -519,7 +529,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/items.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 62,
+    "line": 64,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -529,7 +539,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/schemas.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 61,
+    "line": 63,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -539,7 +549,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/validator.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 63,
+    "line": 65,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"

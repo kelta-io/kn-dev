@@ -27,11 +27,13 @@ listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
 | `tests/validator.spec.ts` | for each writable type and each constraint of each plain property (type, `minLength`, `maxLength`, `pattern`, `enum`, `minimum`, `maximum`, required), a body breaking only that constraint is refused `400` at `/data/attributes/<property>`; the builder's body is accepted and becomes one more `tenant` item; a `readOnly` property is refused `systemMaintained`; an unknown attribute is ignored (p1/03 R17) | Validator agreement |
 | `tests/graph.spec.ts` | nodes are every item, sorted, with the items' tree attributes; every reference the test finds by walking each item with its schema is an edge and every edge is one (with `onDelete`, `scope`, `missing`); `order` is the smallest topological order, recomputed; a collection's own display field is a `deferred` edge; `filter[type]`; impact in both directions, `depth`, `found: false`, `404`, `400 INVALID_QUERY` | The walker, API, Graph shapes |
 | `tests/guards.spec.ts` | G2: a looked-up collection and a display field are `409 IN_USE` with `meta.dependants` and `meta.dependantCount`, `?force=true` included, nothing deleted; G3: a delete cascades to the collection's fields and frees what it referenced; G1 keeps the codes other validators report first (`enum` on an undefined setting key, `VALIDATION_FAILED` on an unknown field type) | G1, G2, G3, C5 |
+| `tests/collection-schemas.spec.ts` | (spec p2/10, `forSlice('p2/10')`) every collection's JSON Schema on its `collection-definitions` resource: the definitions list (sorted, `filter[name]`, paging), a config type's equals its config type schema, each is a `collection-type-schema.v1` and compiles alone, a tenant's own collection has no `$id`, package or natural key, `schemaHash` (canonical SHA-256, changes with a field); the record API agrees with the schema (attributes, references as relationships, nullability, values) for the suite's collections and for every collection's first page; a create built from the schema alone succeeds | p2/10 R19–R24 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
 | `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: acceptance/api's file, unchanged | — |
 | `support/config.ts` | the read API, the vendored schemas compiled with ajv 2020 and the `x-kn-` vocabulary, the canonical layout check, R30, the walker | — |
+| `support/collection-schemas.ts` | (spec p2/10) the definitions read, canonical compact and `schemaHash`, the record form a schema implies and its comparison with a served record, a schema-only sample value, the suite's two `acc_p210_…` collections (references written as relationships, spec p2/40) | — |
 | `support/builders.ts` | one builder per writable config type, and the two-collection fixture of the graph and guard cases | — |
-| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and `config-graph.v1.schema.json`, vendored at kn-protocol `69c0a35` | — |
+| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` (at `2b78014`: `typeName` admits `_`), `config-graph.v1.schema.json` (at `69c0a35`) and `schemas/metadata/collection-type-schema.v1.schema.json` (at `2b78014`) | — |
 
 The suite checks the canonical layout and key order of each schema, not its number formatting:
 kn-core's unit test reproduces the exact bytes (kn-protocol `schemas/config/canonical-vectors.json`).
@@ -63,6 +65,7 @@ this table as `kn-acc:metadata-contract/<test>`.
 | `tests/validator.spec.ts` | `core.metadata.dependency-graph` |
 | `tests/graph.spec.ts` | `core.metadata.dependency-graph` |
 | `tests/guards.spec.ts` | `core.metadata.dependency-graph`, `core.metadata.collections` |
+| `tests/collection-schemas.spec.ts` | `sdk.client` |
 
 ## Environment
 
@@ -73,7 +76,7 @@ this table as `kn-acc:metadata-contract/<test>`.
 | `MEMBER_TOKEN` | a user of that tenant on the Standard User profile (no `VIEW_SETUP`) | `config-types.spec.ts › the config read API needs VIEW_SETUP` (skips without it) |
 | `KN_PHASE`, `KN_SLICES` | what the stack has built (above) | gating |
 
-Every collection a case makes is a new `acc_p208_…` user collection, deleted after its case. The
+Every collection a case makes is a new `acc_p208_…` (p2/08) or `acc_p210_…` (p2/10) user collection, deleted after its case or describe. The
 `setting-values` builder takes a tenant-scope setting the tenant has no value for and deletes the
 value it wrote; when every candidate has a value, the validator cases skip that type. One worker:
 the graph cases compare whole-tenant answers, so run the suite alone against its tenant.

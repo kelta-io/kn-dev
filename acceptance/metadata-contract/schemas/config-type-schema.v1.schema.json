@@ -68,7 +68,12 @@
     }
   },
   "$defs": {
-    "typeName": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 100 },
+    "typeName": {
+      "description": "A collection name (spec p1/07 R2): system collections use hyphens, a tenant's own collections may use underscores. Shared with collection-type-schema.v1 (spec p2/10).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 100
+    },
     "propertyName": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$", "maxLength": 100 },
     "packageKey": { "type": "string", "pattern": "^(core|module:[a-z][a-z0-9-]*)$" },
     "jsonPointer": { "type": "string", "pattern": "^(/([^~/]|~[01])*)*$" },
