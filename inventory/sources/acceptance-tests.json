@@ -5461,7 +5461,7 @@
   {
     "id": "kn-acc:identity/tests/connected-apps.spec.ts › Authorization code for a connected app › *",
     "file": "identity/README.md",
-    "line": 111,
+    "line": 136,
     "suite": "identity",
     "rows": [
       "identity.connected-app-oauth",
@@ -5472,7 +5472,7 @@
   {
     "id": "kn-acc:identity/tests/connected-apps.spec.ts › Connected apps › *",
     "file": "identity/README.md",
-    "line": 110,
+    "line": 135,
     "suite": "identity",
     "rows": [
       "core.identity-data.connected-apps",
@@ -5483,7 +5483,7 @@
   {
     "id": "kn-acc:identity/tests/connected-apps.spec.ts › Connected apps › the worker's token-mint endpoint answers 410 and points at the token endpoint",
     "file": "identity/README.md",
-    "line": 109,
+    "line": 134,
     "suite": "identity",
     "rows": [
       "core.identity-data.connected-app-token-mint"
@@ -5493,7 +5493,7 @@
   {
     "id": "kn-acc:identity/tests/connected-apps.spec.ts › Token endpoint › *",
     "file": "identity/README.md",
-    "line": 108,
+    "line": 133,
     "suite": "identity",
     "rows": [
       "identity.connected-app-oauth",
@@ -5504,7 +5504,7 @@
   {
     "id": "kn-acc:identity/tests/email-verification.spec.ts › Email verification › *",
     "file": "identity/README.md",
-    "line": 116,
+    "line": 141,
     "suite": "identity",
     "rows": [
       "identity.email-verification"
@@ -5514,7 +5514,7 @@
   {
     "id": "kn-acc:identity/tests/mfa.spec.ts › Enrolled user › *",
     "file": "identity/README.md",
-    "line": 100,
+    "line": 125,
     "suite": "identity",
     "rows": [
       "identity.mfa",
@@ -5525,7 +5525,7 @@
   {
     "id": "kn-acc:identity/tests/mfa.spec.ts › MFA admin › *",
     "file": "identity/README.md",
-    "line": 101,
+    "line": 126,
     "suite": "identity",
     "rows": [
       "identity.mfa-admin"
@@ -5535,7 +5535,7 @@
   {
     "id": "kn-acc:identity/tests/mfa.spec.ts › MFA policy › *",
     "file": "identity/README.md",
-    "line": 98,
+    "line": 123,
     "suite": "identity",
     "rows": [
       "identity.mfa-admin"
@@ -5545,7 +5545,7 @@
   {
     "id": "kn-acc:identity/tests/mfa.spec.ts › MFA required, not enrolled › *",
     "file": "identity/README.md",
-    "line": 99,
+    "line": 124,
     "suite": "identity",
     "rows": [
       "identity.direct-login",
@@ -5556,7 +5556,7 @@
   {
     "id": "kn-acc:identity/tests/oidc-federation.spec.ts › JIT provisioning › *",
     "file": "identity/README.md",
-    "line": 104,
+    "line": 129,
     "suite": "identity",
     "rows": [
       "identity.jit-provisioning",
@@ -5567,7 +5567,7 @@
   {
     "id": "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC provider › *",
     "file": "identity/README.md",
-    "line": 102,
+    "line": 127,
     "suite": "identity",
     "rows": [
       "identity.oidc-federation"
@@ -5577,7 +5577,7 @@
   {
     "id": "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC sign-in › *",
     "file": "identity/README.md",
-    "line": 103,
+    "line": 128,
     "suite": "identity",
     "rows": [
       "identity.oidc-federation",
@@ -5588,7 +5588,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Lockout › *",
     "file": "identity/README.md",
-    "line": 91,
+    "line": 116,
     "suite": "identity",
     "rows": [
       "core.identity-data.password-policy",
@@ -5600,7 +5600,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Password policy › *",
     "file": "identity/README.md",
-    "line": 90,
+    "line": 115,
     "suite": "identity",
     "rows": [
       "core.identity-data.password-policy"
@@ -5610,7 +5610,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Password strength › a password change below the policy is refused and a compliant one accepted",
     "file": "identity/README.md",
-    "line": 92,
+    "line": 117,
     "suite": "identity",
     "rows": [
       "core.identity-data.password-policy",
@@ -5621,7 +5621,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Password strength › a reset through the emailed link below the policy is refused",
     "file": "identity/README.md",
-    "line": 93,
+    "line": 118,
     "suite": "identity",
     "rows": [
       "core.identity-data.password-policy",
@@ -5632,7 +5632,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Password strength › the change forced by an admin reset refuses a password below the policy",
     "file": "identity/README.md",
-    "line": 94,
+    "line": 119,
     "suite": "identity",
     "rows": [
       "core.identity-data.invites-resets",
@@ -5644,7 +5644,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › a password change revokes the user's refresh tokens on every device",
     "file": "identity/README.md",
-    "line": 95,
+    "line": 120,
     "suite": "identity",
     "rows": [
       "identity.password-change",
@@ -5655,7 +5655,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › a reset through the emailed link revokes the user's refresh tokens",
     "file": "identity/README.md",
-    "line": 96,
+    "line": 121,
     "suite": "identity",
     "rows": [
       "identity.forgot-password",
@@ -5666,7 +5666,7 @@
   {
     "id": "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › an admin reset revokes the user's refresh tokens and forces a change at the next sign-in",
     "file": "identity/README.md",
-    "line": 97,
+    "line": 122,
     "suite": "identity",
     "rows": [
       "core.identity-data.invites-resets",
@@ -5678,7 +5678,7 @@
   {
     "id": "kn-acc:identity/tests/portal.spec.ts › Bot challenge › *",
     "file": "identity/README.md",
-    "line": 115,
+    "line": 140,
     "suite": "identity",
     "rows": [
       "identity.bot-challenge",
@@ -5689,7 +5689,7 @@
   {
     "id": "kn-acc:identity/tests/portal.spec.ts › Headless portal login › *",
     "file": "identity/README.md",
-    "line": 114,
+    "line": 139,
     "suite": "identity",
     "rows": [
       "identity.headless-portal-auth"
@@ -5699,7 +5699,7 @@
   {
     "id": "kn-acc:identity/tests/portal.spec.ts › Portal auth settings › *",
     "file": "identity/README.md",
-    "line": 112,
+    "line": 137,
     "suite": "identity",
     "rows": [
       "identity.headless-portal-auth"
@@ -5709,7 +5709,7 @@
   {
     "id": "kn-acc:identity/tests/portal.spec.ts › Self-signup › *",
     "file": "identity/README.md",
-    "line": 113,
+    "line": 138,
     "suite": "identity",
     "rows": [
       "identity.portal-signup"
@@ -5719,7 +5719,7 @@
   {
     "id": "kn-acc:identity/tests/saml.spec.ts › SAML service provider › *",
     "file": "identity/README.md",
-    "line": 105,
+    "line": 130,
     "suite": "identity",
     "rows": [
       "identity.saml-sso"
@@ -5729,7 +5729,7 @@
   {
     "id": "kn-acc:identity/tests/saml.spec.ts › SAML single logout › *",
     "file": "identity/README.md",
-    "line": 107,
+    "line": 132,
     "suite": "identity",
     "rows": [
       "identity.saml-slo"
@@ -5739,7 +5739,7 @@
   {
     "id": "kn-acc:identity/tests/saml.spec.ts › SAML single sign-on › *",
     "file": "identity/README.md",
-    "line": 106,
+    "line": 131,
     "suite": "identity",
     "rows": [
       "identity.jit-provisioning",
@@ -5750,7 +5750,7 @@
   {
     "id": "kn-acc:identity/tests/sign-in.spec.ts › Authorization code with PKCE › *",
     "file": "identity/README.md",
-    "line": 86,
+    "line": 111,
     "suite": "identity",
     "rows": [
       "identity.oidc-provider",
@@ -5761,7 +5761,7 @@
   {
     "id": "kn-acc:identity/tests/sign-in.spec.ts › Direct login › *",
     "file": "identity/README.md",
-    "line": 87,
+    "line": 112,
     "suite": "identity",
     "rows": [
       "identity.direct-login"
@@ -5771,7 +5771,7 @@
   {
     "id": "kn-acc:identity/tests/sign-in.spec.ts › Refresh-token rotation › *",
     "file": "identity/README.md",
-    "line": 88,
+    "line": 113,
     "suite": "identity",
     "rows": [
       "identity.oidc-provider",
@@ -5782,7 +5782,7 @@
   {
     "id": "kn-acc:identity/tests/sign-in.spec.ts › Sign-out › *",
     "file": "identity/README.md",
-    "line": 89,
+    "line": 114,
     "suite": "identity",
     "rows": [
       "identity.sessions-signout"
@@ -5790,9 +5790,433 @@
     "tags": []
   },
   {
+    "id": "kn-acc:kn/api/tests/caller-identity.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 64,
+    "suite": "kn/api",
+    "rows": [
+      "edge.jwt-auth",
+      "edge.routing"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/collection-schema.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 68,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.collections"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/collection-wizard.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 67,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.collection-wizard"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/collections.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 65,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.collections",
+      "core.storage.physical-ddl"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/fields.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 66,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.field-types",
+      "core.metadata.fields",
+      "core.metadata.relationships",
+      "core.storage.physical-ddl"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/list-query.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 71,
+    "suite": "kn/api",
+    "rows": [
+      "core.query.error-envelope",
+      "core.query.list-query"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/me.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 62,
+    "suite": "kn/api",
+    "rows": [
+      "core.identity-data.me"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/records.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 69,
+    "suite": "kn/api",
+    "rows": [
+      "core.query.error-envelope",
+      "core.query.optimistic-locking",
+      "core.query.record-crud",
+      "core.storage.rls"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/records.spec.ts › P1.08 record routes (Kelta Next) › _revert answers the new ETag",
+    "file": "kn/api/README.md",
+    "line": 70,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.history"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/router-golden.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 72,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.relationships",
+      "core.metadata.system-collections-package",
+      "core.query.list-query",
+      "core.query.optimistic-locking",
+      "core.query.record-crud"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/system-collections.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 63,
+    "suite": "kn/api",
+    "rows": [
+      "core.metadata.system-collections-package"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/tenants.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 60,
+    "suite": "kn/api",
+    "rows": [
+      "core.tenancy.tenants"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/api/tests/users.spec.ts",
+    "file": "kn/api/README.md",
+    "line": 61,
+    "suite": "kn/api",
+    "rows": [
+      "core.identity-data.users"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/caller-identity.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 78,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.jwt-auth"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/cors.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 76,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.security-headers"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/errors.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 74,
+    "suite": "kn/edge",
+    "rows": [
+      "core.query.error-envelope",
+      "edge.routing"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/headers.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 75,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.security-headers"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/jwt.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 70,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.jwt-auth"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/limits.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 77,
+    "suite": "kn/edge",
+    "rows": [
+      "core.query.error-envelope",
+      "edge.routing"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/route-check.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 71,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.route-authz"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/routing.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 72,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.routing"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/routing.spec.ts › routing › only health and info are public under /actuator",
+    "file": "kn/edge/README.md",
+    "line": 73,
+    "suite": "kn/edge",
+    "rows": [
+      "platform-ops.health-shutdown"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/edge/tests/tenant-resolution.spec.ts",
+    "file": "kn/edge/README.md",
+    "line": 69,
+    "suite": "kn/edge",
+    "rows": [
+      "edge.tenant-resolution"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/claim-links.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 64,
+    "suite": "kn/identity",
+    "rows": [
+      "core.identity-data.invites-resets"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/direct-login.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 63,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.direct-login"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/oidc.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 61,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.oidc-provider"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/password-change.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 68,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.password-change"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/refresh-cookie.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 69,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.refresh-rotation"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/refresh.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 65,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.refresh-rotation"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/revocation.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 67,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.refresh-rotation",
+      "identity.sessions-signout"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/sign-in.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 62,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.oidc-provider",
+      "identity.password-login"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/identity/tests/sign-out.spec.ts",
+    "file": "kn/identity/README.md",
+    "line": 66,
+    "suite": "kn/identity",
+    "rows": [
+      "identity.sessions-signout"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/edge-lifecycle.sh",
+    "file": "kn/platform/README.md",
+    "line": 101,
+    "suite": "kn/platform",
+    "rows": [
+      "edge.routing",
+      "platform-ops.health-shutdown"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/identity-bootstrap.sh",
+    "file": "kn/platform/README.md",
+    "line": 98,
+    "suite": "kn/platform",
+    "rows": [
+      "identity.bootstrap-admin",
+      "identity.password-login"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/identity-sessions.sh",
+    "file": "kn/platform/README.md",
+    "line": 100,
+    "suite": "kn/platform",
+    "rows": [
+      "identity.password-change"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/identity-startup.sh",
+    "file": "kn/platform/README.md",
+    "line": 99,
+    "suite": "kn/platform",
+    "rows": [
+      "identity.direct-login",
+      "identity.oidc-provider"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/package-rows.sh",
+    "file": "kn/platform/README.md",
+    "line": 94,
+    "suite": "kn/platform",
+    "rows": [
+      "core.metadata.field-types",
+      "core.metadata.system-collections-package",
+      "core.storage.migrate-job"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/provisioning.sh",
+    "file": "kn/platform/README.md",
+    "line": 95,
+    "suite": "kn/platform",
+    "rows": [
+      "core.tenancy.tenants"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/reconcile.sh",
+    "file": "kn/platform/README.md",
+    "line": 97,
+    "suite": "kn/platform",
+    "rows": [
+      "core.storage.migrate-job",
+      "core.storage.physical-ddl"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/settings-propagation.sh",
+    "file": "kn/platform/README.md",
+    "line": 93,
+    "suite": "kn/platform",
+    "rows": [
+      "core.events.config-broadcast",
+      "core.settings.tenant-settings"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-acc:kn/platform/tests/cascade-events.spec.ts",
     "file": "kn/platform/README.md",
-    "line": 82,
+    "line": 89,
     "suite": "kn/platform",
     "rows": [
       "core.query.record-crud"
@@ -5802,7 +6226,7 @@
   {
     "id": "kn-acc:kn/platform/tests/config-events.spec.ts",
     "file": "kn/platform/README.md",
-    "line": 81,
+    "line": 88,
     "suite": "kn/platform",
     "rows": [
       "core.events.config-broadcast"
@@ -5812,7 +6236,7 @@
   {
     "id": "kn-acc:kn/platform/tests/lost-event.spec.ts",
     "file": "kn/platform/README.md",
-    "line": 79,
+    "line": 86,
     "suite": "kn/platform",
     "rows": [
       "core.events.record-change-events"
@@ -5822,7 +6246,7 @@
   {
     "id": "kn-acc:kn/platform/tests/record-events.spec.ts",
     "file": "kn/platform/README.md",
-    "line": 78,
+    "line": 85,
     "suite": "kn/platform",
     "rows": [
       "core.events.record-change-events"
@@ -5830,9 +6254,20 @@
     "tags": []
   },
   {
+    "id": "kn-acc:kn/platform/tests/settings-api.spec.ts",
+    "file": "kn/platform/README.md",
+    "line": 90,
+    "suite": "kn/platform",
+    "rows": [
+      "core.settings.platform-properties",
+      "core.settings.tenant-settings"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-acc:kn/platform/tests/streams.spec.ts",
     "file": "kn/platform/README.md",
-    "line": 80,
+    "line": 87,
     "suite": "kn/platform",
     "rows": [
       "core.events.config-broadcast",
@@ -5842,11 +6277,46 @@
     "tags": []
   },
   {
+    "id": "kn-acc:kn/platform/tests/tenant-settings.spec.ts",
+    "file": "kn/platform/README.md",
+    "line": 91,
+    "suite": "kn/platform",
+    "rows": [
+      "core.settings.tenant-settings",
+      "core.tenancy.tenants"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/tests/tier-precedence.spec.ts",
+    "file": "kn/platform/README.md",
+    "line": 92,
+    "suite": "kn/platform",
+    "rows": [
+      "core.settings.platform-properties"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-acc:kn/platform/user-tables.sh",
+    "file": "kn/platform/README.md",
+    "line": 96,
+    "suite": "kn/platform",
+    "rows": [
+      "core.metadata.field-types",
+      "core.metadata.relationships",
+      "core.storage.physical-ddl",
+      "core.storage.rls"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-acc:kn/ui/tests/admin/collection-fields.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 77,
+    "line": 80,
     "suite": "kn/ui",
     "rows": [
+      "core.metadata.field-types",
       "core.metadata.fields"
     ],
     "tags": []
@@ -5854,7 +6324,7 @@
   {
     "id": "kn-acc:kn/ui/tests/admin/collection-wizard.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 76,
+    "line": 79,
     "suite": "kn/ui",
     "rows": [
       "core.metadata.collection-wizard"
@@ -5864,7 +6334,7 @@
   {
     "id": "kn-acc:kn/ui/tests/admin/collections-crud.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 75,
+    "line": 78,
     "suite": "kn/ui",
     "rows": [
       "core.metadata.collections",
@@ -5873,9 +6343,20 @@
     "tags": []
   },
   {
+    "id": "kn-acc:kn/ui/tests/auth.setup.ts",
+    "file": "kn/ui/README.md",
+    "line": 70,
+    "suite": "kn/ui",
+    "rows": [
+      "identity.password-login",
+      "shell.login-pages"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-acc:kn/ui/tests/auth/bootstrap.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 73,
+    "line": 76,
     "suite": "kn/ui",
     "rows": [
       "shell.login-pages",
@@ -5886,7 +6367,7 @@
   {
     "id": "kn-acc:kn/ui/tests/auth/login.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 68,
+    "line": 71,
     "suite": "kn/ui",
     "rows": [
       "shell.login-pages"
@@ -5896,7 +6377,7 @@
   {
     "id": "kn-acc:kn/ui/tests/auth/logout.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 69,
+    "line": 72,
     "suite": "kn/ui",
     "rows": [
       "identity.sessions-signout",
@@ -5907,7 +6388,7 @@
   {
     "id": "kn-acc:kn/ui/tests/auth/real-sign-in.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 71,
+    "line": 74,
     "suite": "kn/ui",
     "rows": [
       "identity.password-login",
@@ -5918,7 +6399,7 @@
   {
     "id": "kn-acc:kn/ui/tests/auth/refresh.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 74,
+    "line": 77,
     "suite": "kn/ui",
     "rows": [
       "identity.refresh-rotation",
@@ -5929,7 +6410,7 @@
   {
     "id": "kn-acc:kn/ui/tests/auth/unauthorized.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 70,
+    "line": 73,
     "suite": "kn/ui",
     "rows": [
       "shell.login-pages",
@@ -5940,7 +6421,7 @@
   {
     "id": "kn-acc:kn/ui/tests/auth/workspaces.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 72,
+    "line": 75,
     "suite": "kn/ui",
     "rows": [
       "shell.login-pages"
@@ -5950,7 +6431,7 @@
   {
     "id": "kn-acc:kn/ui/tests/end-user/home-nav.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 80,
+    "line": 83,
     "suite": "kn/ui",
     "rows": [
       "shell.end-user-shell"
@@ -5960,9 +6441,10 @@
   {
     "id": "kn-acc:kn/ui/tests/end-user/record-crud.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 78,
+    "line": 81,
     "suite": "kn/ui",
     "rows": [
+      "core.query.record-crud",
       "shell.record-pages"
     ],
     "tags": []
@@ -5970,9 +6452,10 @@
   {
     "id": "kn-acc:kn/ui/tests/end-user/record-list.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 79,
+    "line": 82,
     "suite": "kn/ui",
     "rows": [
+      "core.query.list-query",
       "shell.record-pages"
     ],
     "tags": []
@@ -5980,7 +6463,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/a11y.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 87,
+    "line": 90,
     "suite": "kn/ui",
     "rows": [
       "sdk.components",
@@ -5991,7 +6474,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/errors.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 86,
+    "line": 89,
     "suite": "kn/ui",
     "rows": [
       "shell.record-pages"
@@ -6001,7 +6484,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/resource-browser.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 84,
+    "line": 87,
     "suite": "kn/ui",
     "rows": [
       "shell.resource-browser"
@@ -6011,7 +6494,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/routes.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 81,
+    "line": 84,
     "suite": "kn/ui",
     "rows": [
       "shell.routing"
@@ -6021,7 +6504,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/security.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 85,
+    "line": 88,
     "suite": "kn/ui",
     "rows": [
       "shell.routing"
@@ -6031,7 +6514,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/setup-hub.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 83,
+    "line": 86,
     "suite": "kn/ui",
     "rows": [
       "shell.setup-hub"
@@ -6041,7 +6524,7 @@
   {
     "id": "kn-acc:kn/ui/tests/shell/users.spec.ts",
     "file": "kn/ui/README.md",
-    "line": 82,
+    "line": 85,
     "suite": "kn/ui",
     "rows": [
       "core.identity-data.users"
@@ -6051,7 +6534,7 @@
   {
     "id": "kn-acc:platform/tests/data-export.spec.ts",
     "file": "platform/README.md",
-    "line": 118,
+    "line": 131,
     "suite": "platform",
     "rows": [
       "dataops.data-export"
@@ -6061,7 +6544,7 @@
   {
     "id": "kn-acc:platform/tests/email.spec.ts › Email › a flow's email step sends the mail and logs it as a workflow mail",
     "file": "platform/README.md",
-    "line": 105,
+    "line": 118,
     "suite": "platform",
     "rows": [
       "notify.email-alert-action"
@@ -6071,7 +6554,7 @@
   {
     "id": "kn-acc:platform/tests/email.spec.ts › Email › never sends to a reserved .invalid address and logs it FAILED",
     "file": "platform/README.md",
-    "line": 107,
+    "line": 120,
     "suite": "platform",
     "rows": [
       "notify.email-send"
@@ -6081,7 +6564,7 @@
   {
     "id": "kn-acc:platform/tests/email.spec.ts › Email › refuses a send for a template that does not exist",
     "file": "platform/README.md",
-    "line": 104,
+    "line": 117,
     "suite": "platform",
     "rows": [
       "notify.email-send"
@@ -6091,7 +6574,7 @@
   {
     "id": "kn-acc:platform/tests/email.spec.ts › Email › sends a template with its merge fields to the recipient",
     "file": "platform/README.md",
-    "line": 103,
+    "line": 116,
     "suite": "platform",
     "rows": [
       "notify.email-send",
@@ -6102,7 +6585,7 @@
   {
     "id": "kn-acc:platform/tests/email.spec.ts › Email › the tenant's test mail reaches the address given",
     "file": "platform/README.md",
-    "line": 106,
+    "line": 119,
     "suite": "platform",
     "rows": [
       "notify.email-send"
@@ -6112,7 +6595,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › another tenant cannot read the file",
     "file": "platform/README.md",
-    "line": 114,
+    "line": 127,
     "suite": "platform",
     "rows": [
       "core.storage.rls",
@@ -6123,7 +6606,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › delete removes the attachment and its file",
     "file": "platform/README.md",
-    "line": 115,
+    "line": 128,
     "suite": "platform",
     "rows": [
       "files.attachments"
@@ -6133,7 +6616,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › names the served range and the total size in Content-Range",
     "file": "platform/README.md",
-    "line": 110,
+    "line": 123,
     "suite": "platform",
     "rows": [
       "files.file-serving"
@@ -6143,7 +6626,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › refuses a blocked content type",
     "file": "platform/README.md",
-    "line": 112,
+    "line": 125,
     "suite": "platform",
     "rows": [
       "files.attachments"
@@ -6153,7 +6636,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › refuses to finalize an upload whose bytes never arrived",
     "file": "platform/README.md",
-    "line": 111,
+    "line": 124,
     "suite": "platform",
     "rows": [
       "files.attachments"
@@ -6163,7 +6646,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › serves a byte range with 206",
     "file": "platform/README.md",
-    "line": 109,
+    "line": 122,
     "suite": "platform",
     "rows": [
       "files.file-serving"
@@ -6173,7 +6656,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › transforms an image on the way out",
     "file": "platform/README.md",
-    "line": 113,
+    "line": 126,
     "suite": "platform",
     "rows": [
       "files.image-transforms"
@@ -6183,7 +6666,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Attachments › upload, finalize, list and download the bytes back",
     "file": "platform/README.md",
-    "line": 108,
+    "line": 121,
     "suite": "platform",
     "rows": [
       "files.attachments",
@@ -6194,7 +6677,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Media fields › *",
     "file": "platform/README.md",
-    "line": 116,
+    "line": 129,
     "suite": "platform",
     "rows": [
       "files.media-fields"
@@ -6204,7 +6687,7 @@
   {
     "id": "kn-acc:platform/tests/files.spec.ts › Record notes › *",
     "file": "platform/README.md",
-    "line": 117,
+    "line": 130,
     "suite": "platform",
     "rows": [
       "files.notes"
@@ -6214,7 +6697,7 @@
   {
     "id": "kn-acc:platform/tests/flows.spec.ts › Flow runs › a failing step fails the run and records the error",
     "file": "platform/README.md",
-    "line": 101,
+    "line": 114,
     "suite": "platform",
     "rows": [
       "core.flows.executions"
@@ -6224,7 +6707,7 @@
   {
     "id": "kn-acc:platform/tests/flows.spec.ts › Flow runs › a launched flow branches on its input and logs each step",
     "file": "platform/README.md",
-    "line": 98,
+    "line": 111,
     "suite": "platform",
     "rows": [
       "core.flows.engine",
@@ -6236,7 +6719,7 @@
   {
     "id": "kn-acc:platform/tests/flows.spec.ts › Flow runs › a launched flow creates a record from its input",
     "file": "platform/README.md",
-    "line": 99,
+    "line": 112,
     "suite": "platform",
     "rows": [
       "core.flows.record-actions"
@@ -6246,7 +6729,7 @@
   {
     "id": "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on",
     "file": "platform/README.md",
-    "line": 97,
+    "line": 110,
     "suite": "platform",
     "rows": [
       "core.flows.engine",
@@ -6259,7 +6742,7 @@
   {
     "id": "kn-acc:platform/tests/flows.spec.ts › Flow runs › an inactive flow is refused with FLOW_INACTIVE",
     "file": "platform/README.md",
-    "line": 100,
+    "line": 113,
     "suite": "platform",
     "rows": [
       "core.flows.engine"
@@ -6269,7 +6752,7 @@
   {
     "id": "kn-acc:platform/tests/formulas.spec.ts › Auto-number fields › *",
     "file": "platform/README.md",
-    "line": 96,
+    "line": 109,
     "suite": "platform",
     "rows": [
       "core.formula.auto-number"
@@ -6279,7 +6762,7 @@
   {
     "id": "kn-acc:platform/tests/formulas.spec.ts › Formula fields › *",
     "file": "platform/README.md",
-    "line": 95,
+    "line": 108,
     "suite": "platform",
     "rows": [
       "core.formula.formula-fields"
@@ -6289,7 +6772,7 @@
   {
     "id": "kn-acc:platform/tests/http-callout.spec.ts",
     "file": "platform/README.md",
-    "line": 102,
+    "line": 115,
     "suite": "platform",
     "rows": [
       "core.flows.http-callout"
@@ -6299,7 +6782,7 @@
   {
     "id": "kn-acc:platform/tests/i18n.spec.ts › Internationalisation › a right-to-left locale turns the page's direction",
     "file": "platform/README.md",
-    "line": 147,
+    "line": 160,
     "suite": "platform",
     "rows": [
       "shell.i18n-bundles"
@@ -6309,7 +6792,7 @@
   {
     "id": "kn-acc:platform/tests/i18n.spec.ts › Internationalisation › a tenant translation overrides the bundle for its locale only",
     "file": "platform/README.md",
-    "line": 149,
+    "line": 162,
     "suite": "platform",
     "rows": [
       "core.ui-meta.translations"
@@ -6319,7 +6802,7 @@
   {
     "id": "kn-acc:platform/tests/i18n.spec.ts › Internationalisation › refuses a second translation for the same locale and key",
     "file": "platform/README.md",
-    "line": 150,
+    "line": 163,
     "suite": "platform",
     "rows": [
       "core.ui-meta.translations"
@@ -6329,7 +6812,7 @@
   {
     "id": "kn-acc:platform/tests/i18n.spec.ts › Internationalisation › renders the setup home in the stored locale: *",
     "file": "platform/README.md",
-    "line": 146,
+    "line": 159,
     "suite": "platform",
     "rows": [
       "shell.i18n-bundles"
@@ -6339,7 +6822,7 @@
   {
     "id": "kn-acc:platform/tests/i18n.spec.ts › Internationalisation › the user menu switches the language in place and keeps it",
     "file": "platform/README.md",
-    "line": 148,
+    "line": 161,
     "suite": "platform",
     "rows": [
       "shell.i18n-bundles"
@@ -6349,7 +6832,7 @@
   {
     "id": "kn-acc:platform/tests/ip-allowlist.spec.ts",
     "file": "platform/README.md",
-    "line": 131,
+    "line": 144,
     "suite": "platform",
     "rows": [
       "edge.ip-allowlist"
@@ -6359,7 +6842,7 @@
   {
     "id": "kn-acc:platform/tests/lost-events.spec.ts › Lost events › search finds every record written around the crash",
     "file": "platform/README.md",
-    "line": 140,
+    "line": 153,
     "suite": "platform",
     "rows": [
       "core.events.record-change-events",
@@ -6370,7 +6853,7 @@
   {
     "id": "kn-acc:platform/tests/lost-events.spec.ts › Lost events › the record-triggered flow runs on every record written around the crash",
     "file": "platform/README.md",
-    "line": 139,
+    "line": 152,
     "suite": "platform",
     "rows": [
       "core.events.record-change-events",
@@ -6381,7 +6864,7 @@
   {
     "id": "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a closed socket leaves the record's presence",
     "file": "platform/README.md",
-    "line": 142,
+    "line": 155,
     "suite": "platform",
     "rows": [
       "edge.presence"
@@ -6391,7 +6874,7 @@
   {
     "id": "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a collection subscriber receives a record's change",
     "file": "platform/README.md",
-    "line": 143,
+    "line": 156,
     "suite": "platform",
     "rows": [
       "core.events.record-change-events",
@@ -6402,7 +6885,7 @@
   {
     "id": "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a socket without a valid token is closed with 1008",
     "file": "platform/README.md",
-    "line": 144,
+    "line": 157,
     "suite": "platform",
     "rows": [
       "edge.jwt-auth",
@@ -6413,7 +6896,7 @@
   {
     "id": "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › an unknown action is answered with an error",
     "file": "platform/README.md",
-    "line": 145,
+    "line": 158,
     "suite": "platform",
     "rows": [
       "edge.realtime"
@@ -6423,7 +6906,7 @@
   {
     "id": "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › users on the same record see each other join and leave",
     "file": "platform/README.md",
-    "line": 141,
+    "line": 154,
     "suite": "platform",
     "rows": [
       "edge.presence"
@@ -6433,7 +6916,7 @@
   {
     "id": "kn-acc:platform/tests/rate-limits.spec.ts › Per-client limits on public paths › *",
     "file": "platform/README.md",
-    "line": 130,
+    "line": 143,
     "suite": "platform",
     "rows": [
       "edge.rate-limiting"
@@ -6443,7 +6926,7 @@
   {
     "id": "kn-acc:platform/tests/rate-limits.spec.ts › Tenant API budget › *",
     "file": "platform/README.md",
-    "line": 129,
+    "line": 142,
     "suite": "platform",
     "rows": [
       "core.tenancy.governor-limits",
@@ -6454,7 +6937,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › a group needs a displayName",
     "file": "platform/README.md",
-    "line": 128,
+    "line": 141,
     "suite": "platform",
     "rows": [
       "scim.groups"
@@ -6464,7 +6947,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › creates a user that the platform then lists",
     "file": "platform/README.md",
-    "line": 122,
+    "line": 135,
     "suite": "platform",
     "rows": [
       "scim.users"
@@ -6474,7 +6957,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › delete deactivates the user",
     "file": "platform/README.md",
-    "line": 126,
+    "line": 139,
     "suite": "platform",
     "rows": [
       "scim.users"
@@ -6484,7 +6967,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › discovery: ServiceProviderConfig, ResourceTypes and Schemas",
     "file": "platform/README.md",
-    "line": 121,
+    "line": 134,
     "suite": "platform",
     "rows": [
       "scim.discovery"
@@ -6494,7 +6977,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › filters users by userName",
     "file": "platform/README.md",
-    "line": 124,
+    "line": 137,
     "suite": "platform",
     "rows": [
       "scim.users"
@@ -6504,7 +6987,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › groups: create with a member, add a member, delete",
     "file": "platform/README.md",
-    "line": 127,
+    "line": 140,
     "suite": "platform",
     "rows": [
       "scim.groups"
@@ -6514,7 +6997,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › patches, replaces and deactivates a user",
     "file": "platform/README.md",
-    "line": 125,
+    "line": 138,
     "suite": "platform",
     "rows": [
       "scim.users"
@@ -6524,7 +7007,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › refuses a duplicate userName with 409",
     "file": "platform/README.md",
-    "line": 123,
+    "line": 136,
     "suite": "platform",
     "rows": [
       "scim.users"
@@ -6534,7 +7017,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › refuses a request with an unknown token",
     "file": "platform/README.md",
-    "line": 120,
+    "line": 133,
     "suite": "platform",
     "rows": [
       "scim.discovery"
@@ -6544,7 +7027,7 @@
   {
     "id": "kn-acc:platform/tests/scim.spec.ts › SCIM 2.0 › refuses a request without a token with a SCIM error",
     "file": "platform/README.md",
-    "line": 119,
+    "line": 132,
     "suite": "platform",
     "rows": [
       "scim.discovery"
@@ -6554,7 +7037,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › a list holds only the tenant's own records",
     "file": "platform/README.md",
-    "line": 135,
+    "line": 148,
     "suite": "platform",
     "rows": [
       "core.storage.rls"
@@ -6564,7 +7047,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › a record created with another tenant's id lands in the caller's tenant",
     "file": "platform/README.md",
-    "line": 138,
+    "line": 151,
     "suite": "platform",
     "rows": [
       "core.storage.rls"
@@ -6574,7 +7057,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › a token is refused on another tenant's slug",
     "file": "platform/README.md",
-    "line": 132,
+    "line": 145,
     "suite": "platform",
     "rows": [
       "edge.jwt-auth",
@@ -6585,7 +7068,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › another tenant cannot update or delete the record",
     "file": "platform/README.md",
-    "line": 134,
+    "line": 147,
     "suite": "platform",
     "rows": [
       "core.storage.rls"
@@ -6595,7 +7078,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › another tenant's record id reads as not found",
     "file": "platform/README.md",
-    "line": 133,
+    "line": 146,
     "suite": "platform",
     "rows": [
       "core.storage.rls"
@@ -6605,7 +7088,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › another tenant's tenants record reads as not found",
     "file": "platform/README.md",
-    "line": 137,
+    "line": 150,
     "suite": "platform",
     "rows": [
       "core.storage.rls"
@@ -6615,7 +7098,7 @@
   {
     "id": "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › search finds only the tenant's own records",
     "file": "platform/README.md",
-    "line": 136,
+    "line": 149,
     "suite": "platform",
     "rows": [
       "core.search.full-text",
