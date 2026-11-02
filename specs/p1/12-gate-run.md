@@ -1261,3 +1261,30 @@ version file. With the old COPY on v0.21.0 that step fails ("uid 101 cannot read
 `ghcr.io/kelta-io/kn-shell:0.1.2` is `sha256:1e9f738a…`. This PR moves the dev stack's
 `KN_DEV_SHELL_REF` default to `v0.1.2` and re-pins `distribution.yaml` with only kn-shell changed
 (`pin --set kn=7ed8eb7… --set kn-acceptance=80171bb…`); its merge starts CI attempt 4.
+
+**kn-shell 0.1.3** (the cause of CI attempt 4's one failure): attempt 4 (workflow run
+41386560636) passed all-in-one twice (655/655 each); split run 1 got 655/656. kn-acceptance
+`kn/ui/tests/shell/resource-browser.spec.ts › Resource Browser › can search for collections`
+defines one collection (`acc_p111_c_<8 hex>`), fills the search with its name and found two
+cards for the whole 15 s. Not a second matching collection (the name is unique and only its own
+display name `Acc <name>` contains it) and not a leftover; the same collection twice. The shell's
+`useCollections` read every collection with `fetchAllPages`: `sort=name`, then the
+`page[number]` links, 20 rows a page. Offset paging is no snapshot: the gate's 24 workers define
+and delete collections all the time (core's logs show a `_define` or a delete every ~50 ms around
+the case), and a collection defined before the page boundary between two page reads shifts the
+offsets, so the last row of page N comes back as the first row of page N+1 (a delete skips a row
+instead). `ResourceBrowser` renders both copies. The split topology's extra hop (edge to its own
+core containers) only widens the window; the local runs and the all-in-one runs never hit it.
+kelta-io/kn-sdk-web#5 (v0.1.1) adds `fetchAllByKey`: keyset paging on a unique key (`sort=<key>`,
+each next page `filter[<key>][gt]=<last key>`; `links.next` only says more rows follow), so each
+row is read at most once and every row that exists for the whole read is read; `useFieldTypes`
+uses it. kelta-io/kn-shell#8 bumps `@kn/*` to it; kelta-io/kn-shell#9 (v0.1.3) reads both
+collection lists by `name` (the app scope sorts by display name in the client) and adds
+`ResourceBrowser.test.tsx`, whose list gains a row before the boundary and loses one between
+pages (a duplicate and a skipped row on 0.1.2). The test is right and unchanged: the page must
+show exactly the matching collections, each once. Still on `page[number]` paging, with no
+concurrent writer in practice: CollectionDetail's fields of one collection and boot's
+`ui-routes` load. `ghcr.io/kelta-io/kn-shell:0.1.3` is `sha256:45fdb8c6…`. This PR moves
+`KN_DEV_SHELL_REF` to `v0.1.3` and re-pins `distribution.yaml` with only kn-shell and its library
+kn-sdk-web changed (`pin --set kn=7ed8eb7… --set kn-acceptance=80171bb…`); its merge starts CI
+attempt 5.
