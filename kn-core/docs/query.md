@@ -40,7 +40,11 @@ admins included, before the body is read. Tenants change through `/{slug}/api/ad
 ## Who may call
 
 `serve` mounts the routes with `core_authz::RecordGate`. A caller without `sub` is `401` on
-every record collection. A signed-in caller whose user is missing or not `ACTIVE` is `401`. A
+every record collection. A signed-in caller whose user is missing or not `ACTIVE` is `401`. The
+gate reads the caller's platform-admin grant in its own `PlatformTx` before the request's
+transaction opens, so a record request holds one pooled connection at a time: with the grant
+read inside it, as many concurrent requests as the pool has connections each waited for a
+second one until the acquire timeout (`503 DATABASE_BUSY`). A
 collection's `readPermission` (list, get) or `writePermission` (create, update, delete), when
 set, needs one of the listed system permissions of the caller's profile, else `403 FORBIDDEN`.
 Every write path checks `writePermission` again in the pipeline (the stage 1a hook

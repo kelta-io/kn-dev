@@ -1,7 +1,9 @@
 //! Who may use the record routes (spec p1/08 → Request contract steps 2, 4 and 7; C34, Q9).
 //!
 //! - [`RecordGate`] is core's [`core_api::Gate`]: the assertion and the URL's tenant (step 2,
-//!   [`Authenticator::tenant`]), the caller read in the request's transaction (step 4: a `sub`
+//!   [`Authenticator::tenant`]) with the user's platform-admin grant, read in its own
+//!   `PlatformTx` before the request's transaction opens, so a request holds one pooled
+//!   connection at a time; the caller read in the request's transaction (step 4: a `sub`
 //!   whose user is missing or not `ACTIVE` is `401`; no `sub` is anonymous), and the access stage
 //!   (step 7): an anonymous caller is `401` (no record collection admits one in Phase 1), then
 //!   the permission rule.
@@ -61,11 +63,19 @@ pub fn admits(needed: Option<&[String]>, has: impl Fn(&str) -> bool) -> bool {
     needed.is_none_or(|names| names.iter().any(|name| has(name)))
 }
 
-/// The step 2 result: the URL's routable tenant and the assertion's user, if any.
+/// The step 2 result: the URL's routable tenant and the assertion's user, if any, with whether
+/// that user holds the platform-admin grant.
 #[derive(Clone, Debug)]
 pub struct Identity {
     tenant: Arc<Tenant>,
-    user: Option<Uuid>,
+    user: Option<User>,
+}
+
+/// The assertion's user and the grant read for it in step 2.
+#[derive(Clone, Copy, Debug)]
+struct User {
+    id: Uuid,
+    platform_admin: bool,
 }
 
 /// The step 4 result.
@@ -112,10 +122,20 @@ impl Gate for RecordGate {
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Identity, ApiError>> {
         Box::pin(async move {
             let (tenant, assertion) = self.auth.tenant(head).map_err(refusal)?;
-            Ok(Identity {
-                tenant,
-                user: assertion.subject,
-            })
+            // The grant is read here, before step 4 opens the request's transaction: reading it
+            // while that transaction holds a pooled connection would take a second one, and
+            // as many concurrent requests as the pool has connections would each wait for a
+            // second until the acquire timeout.
+            let user = match assertion.subject {
+                Some(id) => Some(User {
+                    id,
+                    platform_admin: principal::grant_held(&self.db, tenant.id, id)
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?,
+                }),
+                None => None,
+            };
+            Ok(Identity { tenant, user })
         })
     }
 
@@ -132,10 +152,7 @@ impl Gate for RecordGate {
             let Some(user) = identity.user else {
                 return Ok(RecordCaller::Anonymous);
             };
-            let platform_admin = principal::grant_held(&self.db, identity.tenant.id, user)
-                .await
-                .map_err(|e| ApiError::busy(&e.to_string()))?;
-            let read = principal::read(tx, user, platform_admin)
+            let read = principal::read(tx, user.id, user.platform_admin)
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
             match read {

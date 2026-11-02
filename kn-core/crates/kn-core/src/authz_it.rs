@@ -23,7 +23,7 @@ use core_settings::TenantScopes;
 use core_tenancy::provision::PROVISION_TX;
 use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
 use kn_db::testing::TestDatabase;
-use kn_db::{Db, TenantId, TenantScope};
+use kn_db::{Db, DbOptions, TenantId, TenantScope};
 use kn_nats::testing::NatsServer;
 use kn_outbox::Outbox;
 use reqwest::{Method, StatusCode};
@@ -1524,6 +1524,47 @@ async fn tenants_writes_are_read_only(pool: PgPoolOptions, connect: PgConnectOpt
         (StatusCode::OK, Some("Tenant tenant-b")),
         "nothing changed"
     );
+}
+
+/// The record gate holds one pooled connection at a time (spec p1/08 step 4, §9): it reads the
+/// caller's grant before the request's transaction opens, so a pool of one connection serves a
+/// signed-in record request, for a grant holder and for a tenant admin, and concurrent requests
+/// do not each wait for a second connection until the acquire timeout (`503 DATABASE_BUSY`).
+#[sqlx::test(migrations = false)]
+async fn a_record_request_holds_one_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut database = h.tdb.database();
+    database.pool_max = 1;
+    let options = DbOptions {
+        min_idle: 0,
+        acquire_timeout: Duration::from_secs(5),
+        ..DbOptions::default()
+    };
+    let (_server, nats) = nats().await;
+    let running = Running::start(Db::connect(&database, options).unwrap(), nats).await;
+    running.wait_ready().await;
+    let mut requests = tokio::task::JoinSet::new();
+    for (tenant, user) in [
+        (&h.a, h.a.admin),
+        (&h.b, h.b.admin),
+        (&h.a, h.a.admin),
+        (&h.b, h.b.admin),
+    ] {
+        let path = api_path(tenant, "users");
+        let request = h
+            .http
+            .get(running.url(&path))
+            .header(
+                kn_service::assertion::HEADER,
+                running.assertion(tenant.uuid(), Some(user), "GET", &path),
+            )
+            .timeout(Duration::from_secs(30));
+        requests.spawn(async move { read(request.send().await.unwrap()).await });
+    }
+    while let Some(done) = requests.join_next().await {
+        let (status, body) = done.unwrap();
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
 }
 
 /// C34 (spec p1/06's `atomic_operations_check_the_permission`; atomic operations are a later
