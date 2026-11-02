@@ -357,8 +357,10 @@ export type EffectiveSettingList = {
  * `LONG`, `DOUBLE` a number; `BOOLEAN` a boolean; `DATE` `YYYY-MM-DD`; `DATETIME` and the
  * audit times RFC 3339 in UTC with `Z` (the number of fraction digits is not part of the
  * contract); `JSON` the stored JSON; a reference or audit user field the id string. A
- * reference field appears twice: its id in `attributes`, and `relationships.<field>`.
- * `relationships` is left out when the collection has no reference field.
+ * reference field appears twice: its id in `attributes`, and `relationships.<field>`
+ * (spec p2/40 D6 makes it a relationship only). From spec p2/03, `relationships` also holds
+ * each to-many relationship of the collection, named by the `inverseName` of a child's
+ * reference field. `relationships` is left out when the collection has no relationship.
  *
  *
  * Source: `openapi/core/records.yaml#/components/schemas/resource`.
@@ -381,10 +383,16 @@ export type RecordResource = {
 };
 
 /** Source: `openapi/core/records.yaml#/components/schemas/relationship`. */
-export type RecordRelationship = {
-  /** The target, or `null` when the reference is unset. */
+export type RecordRelationship = ({
+  /** The target, or `null` when the reference is unset. The field's own value, whether or not the target is included. */
   data: (RecordIdentifier | null);
-};
+} | {
+  links: {
+    /** `/{slug}/api/<child>?filter[<child field>][eq]=<record id>`, path-absolute, brackets percent-encoded (spec p2/40 D8). */
+    related: string;
+  };
+  data?: RecordIdentifier[];
+});
 
 /** Source: `openapi/core/records.yaml#/components/schemas/resource-identifier`. */
 export type RecordIdentifier = {
@@ -396,12 +404,14 @@ export type RecordIdentifier = {
 /** Source: `openapi/core/records.yaml#/components/schemas/single-document`. */
 export type RecordDocument = {
   data: RecordResource;
+  included?: RecordResource[];
   [key: string]: unknown;
 };
 
 /** Source: `openapi/core/records.yaml#/components/schemas/list-document`. */
 export type RecordListDocument = {
   data: RecordResource[];
+  included?: RecordResource[];
   meta: RecordListMeta;
   /** The same object as `meta`, kept for clients that read it (Q3). */
   metadata: RecordListMeta;

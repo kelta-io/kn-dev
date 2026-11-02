@@ -25,8 +25,10 @@ info:
        tenant, answers `401` `UNAUTHORIZED`; an unknown or not routable slug `404`
        `TENANT_NOT_FOUND`;
     3. route: an unserved path answers `404` `NOT_FOUND` `No handler for <METHOD> <path>` (a path
-       of three or more segments under `/api/` other than the history routes included, until
-       Phase 2's sub-resources); a served path with another method `405` `METHOD_NOT_ALLOWED`;
+       of three or more segments under `/api/` other than the history routes and `_aggregate`
+       included: there are no sub-resource routes, spec p2/03 C13; a parent's children are the
+       list `GET /api/<child>?filter[<field>][eq]=<parent id>` its to-many relationship links); a
+       served path with another method `405` `METHOD_NOT_ALLOWED`;
     4. transaction and caller: a principal missing or not `ACTIVE` answers `401`; the whole
        request runs under the setting `api.request-timeout-seconds`, past which it rolls back and
        answers `503` `QUERY_TIMEOUT`;
@@ -39,7 +41,8 @@ info:
     8. content type: a `POST`, `PUT` or `PATCH` body must be `application/json` or any
        `application/*+json` (parameters ignored), else `415` `UNSUPPORTED_MEDIA_TYPE`;
     9. parse: a body that is not a JSON object answers `400` `INVALID_PAYLOAD`; a query outside
-       the grammar `400` `INVALID_QUERY`;
+       the grammar `400` `INVALID_QUERY` (`include` paths included: spec p2/03 → Include
+       contract);
     10. engine: an update or delete locks the row (`404` when missing), then checks `If-Match`
         (`409` `STALE_WRITE`), then validates (`400`, one error per problem) and writes.
 
@@ -184,6 +187,73 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/{collection}/_aggregate:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: aggregateRecords
+      summary: Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).
+      description: |
+        Runs the list's steps 1–7 (the read scope of the collection: a caller who may not list it
+        gets the list's `401`/`403`), then one `SELECT … GROUP BY` over every matching row in one
+        read snapshot, with the filters and the read scope's row predicate. Groups are ordered by
+        `count` descending, then the key values ascending (collation `C`, nulls last). Without
+        `groupBy` there is exactly one group, with key `{}`. More than the setting
+        `query.aggregate.max-groups` groups answers `400` `AGGREGATE_TOO_LARGE`,
+        `source.parameter` `groupBy`. A named field that is not served or not in the read scope
+        answers `400` `INVALID_QUERY` `Field '<f>' does not exist in collection '<c>'`; a field of
+        another type `<parameter> does not apply to field '<f>' of type <T>`; an empty value
+        `<parameter> needs at least one field name`; each with `source.parameter` as sent.
+        `include`, `sort`, `page[…]`, `fields` and `fields[…]` are not admitted (`400`).
+        No `ETag`. Not external contract (only Craig adds to it).
+      parameters:
+        - $ref: '#/components/parameters/filterOperator'
+        - $ref: '#/components/parameters/filterEquals'
+        - name: groupBy
+          in: query
+          required: false
+          description: |
+            Comma-separated field names, distinct, at most the setting
+            `query.aggregate.max-group-by` (3); each a field whose storage type admits `eq` (every
+            type but a formula field, p2 README design call 4). A reference key is the id string;
+            `null` is a group of its own.
+          schema: { type: string }
+        - name: sumOf
+          in: query
+          required: false
+          description: Comma-separated numeric fields (`integer`, `float`, `decimal` storage). Nulls are ignored; all null is `null`.
+          schema: { type: string }
+        - name: avgOf
+          in: query
+          required: false
+          description: |
+            Comma-separated numeric fields. The exact average, a JSON number rounded half-even to
+            the setting `query.aggregate.avg-scale` (6) fractional digits. Nulls are ignored.
+          schema: { type: string }
+        - name: minOf
+          in: query
+          required: false
+          description: Comma-separated fields whose storage type admits `gt` (numbers, dates, date-times, text). Rendered as the field's values are.
+          schema: { type: string }
+        - name: maxOf
+          in: query
+          required: false
+          description: As `minOf`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: One `record-aggregates` resource.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/record-aggregate.v1.schema.json#/$defs/document' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /api/{collection}/{id}/_history:
@@ -434,16 +504,38 @@ components:
       required: false
       x-kn-name-pattern: '^fields\[([^\]]+)\]$'
       description: |
-        The same as `fields` when `{type}` is the collection's name. A bracket for another type is
-        ignored in Phase 1 (it will apply to included resources).
+        The same as `fields` when `{type}` is the collection's name; for the type of an include
+        path, the fieldset of every resource of that type in `included` (spec p2/03 C11). A type
+        that is neither answers `400` `INVALID_QUERY` `fields[<type>] names a type that is not in
+        the document`. (Phase 1: a bracket for another type is ignored.)
       schema: { type: string }
     include:
       name: include
       in: query
       required: false
       description: |
-        Phase 2 (`core.query.includes`). In Phase 1 any `include` answers `400` `INVALID_QUERY`
-        `include is not supported yet`, `source.parameter` `include`.
+        Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of
+        Related Resources). A path is a dot-separated list of relationship names: a reference
+        field, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field
+        declares (to-many). A collection name is not a relationship name. Each path adds its
+        prefixes (`contacts.notes` includes the contacts). The answer is a compound document:
+        `included` is present (`[]` when nothing is related), every included resource is linked
+        from `data` or another included resource, each `(type, id)` appears once across both, and
+        a to-many relationship reached by a path gets `data`. An included resource is served only
+        when the caller's read scope of its collection admits it: a collection the caller may not
+        read is left out with every path under it (no `403`), and its to-many relationship then
+        has `links` and no `data`.
+
+        Errors, each `400` with `source.parameter` `include`, found before any query: an empty
+        path or segment (`INVALID_QUERY` `Empty relationship name in include path '<path>'`);
+        more distinct paths, prefixes included, than the setting `query.include.max-paths` (10)
+        (`include names more than <n> paths`); a path longer than `query.include.max-depth` (3)
+        (`Include path '<path>' is deeper than <n>`); a name that is not a relationship of the
+        collection reached, or is outside the caller's read scope (`Unknown relationship
+        '<name>' on '<type>' in include path '<path>'`); and, after the queries, more included
+        resources than `query.include.max-resources` (5000) (`INCLUDE_TOO_LARGE`): the answer is
+        never truncated. An empty value names no path. Admitted on the list and the get only.
+        (Phase 1: any `include` answers `400` `INVALID_QUERY` `include is not supported yet`.)
       schema: { type: string }
     ifMatch:
       name: If-Match
@@ -558,8 +650,10 @@ components:
         `LONG`, `DOUBLE` a number; `BOOLEAN` a boolean; `DATE` `YYYY-MM-DD`; `DATETIME` and the
         audit times RFC 3339 in UTC with `Z` (the number of fraction digits is not part of the
         contract); `JSON` the stored JSON; a reference or audit user field the id string. A
-        reference field appears twice: its id in `attributes`, and `relationships.<field>`.
-        `relationships` is left out when the collection has no reference field.
+        reference field appears twice: its id in `attributes`, and `relationships.<field>`
+        (spec p2/40 D6 makes it a relationship only). From spec p2/03, `relationships` also holds
+        each to-many relationship of the collection, named by the `inverseName` of a child's
+        reference field. `relationships` is left out when the collection has no relationship.
       type: object
       required: [type, id, attributes]
       additionalProperties: false
@@ -580,15 +674,40 @@ components:
           type: object
           additionalProperties: { $ref: '#/components/schemas/relationship' }
     relationship:
+      oneOf:
+        - { $ref: '#/components/schemas/to-one-relationship' }
+        - { $ref: '#/components/schemas/to-many-relationship' }
+    to-one-relationship:
       type: object
       required: [data]
       additionalProperties: false
       properties:
         data:
-          description: The target, or `null` when the reference is unset.
+          description: The target, or `null` when the reference is unset. The field's own value, whether or not the target is included.
           oneOf:
             - { $ref: '#/components/schemas/resource-identifier' }
             - { type: 'null' }
+    to-many-relationship:
+      description: |
+        A child collection's records whose reference field holds this record's id (spec p2/03 →
+        Resource contract). `data` only when an include path reaches the relationship and the
+        caller may read the child collection: the children it may read, in the child list's
+        default order (`createdAt`, then `id`).
+      type: object
+      required: [links]
+      additionalProperties: false
+      properties:
+        links:
+          type: object
+          required: [related]
+          additionalProperties: false
+          properties:
+            related:
+              type: string
+              description: '`/{slug}/api/<child>?filter[<child field>][eq]=<record id>`, path-absolute, brackets percent-encoded (spec p2/40 D8).'
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/resource-identifier' }
     resource-identifier:
       type: object
       required: [type, id]
@@ -601,6 +720,11 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/resource' }
+        included: { $ref: '#/components/schemas/included' }
+    included:
+      description: Present exactly when the request sent `include` (spec p2/03). Records of any collection, each `(type, id)` once across `data` and `included`; the order is not contract.
+      type: array
+      items: { $ref: '#/components/schemas/resource' }
     list-document:
       type: object
       required: [data, meta, metadata, links]
@@ -608,6 +732,7 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/resource' }
+        included: { $ref: '#/components/schemas/included' }
         meta: { $ref: '#/components/schemas/list-meta' }
         metadata:
           description: The same object as `meta`, kept for clients that read it (Q3).

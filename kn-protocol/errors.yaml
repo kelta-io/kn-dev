@@ -201,7 +201,7 @@ codes:
     detail: "Filter field does not exist in collection '<collection>'"
     source: parameter
     since: p1/08
-    description: "A list or get query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`), and `source.pointer` is `/data/attributes/<field>` when the error names a field. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1)."
+    description: "A list or get query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`), and `source.pointer` is `/data/attributes/<field>` when the error names a field. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1). From spec p2/03, `include` (`source.parameter` `include`): `Empty relationship name in include path '<path>'`; `include names more than <n> paths`; `Include path '<path>' is deeper than <n>`; `Unknown relationship '<name>' on '<type>' in include path '<path>'`; and `fields[<type>] names a type that is not in the document`; the aggregate's parameters (`groupBy`, `sumOf`, `avgOf`, `minOf`, `maxOf`): `Field '<f>' does not exist in collection '<c>'`; `<parameter> does not apply to field '<f>' of type <T>`; `<parameter> needs at least one field name`; `groupBy names more than <n> fields`."
   - code: STALE_WRITE
     status: 409
     title: Conflict
@@ -227,6 +227,20 @@ codes:
     detail: "Deleting record '<id>' would delete more than <n> records"
     since: p1/08
     description: "A delete whose `MASTER_DETAIL` cascade collects more records than the setting `query.cascade.max-records` (`<n>`). Nothing is deleted. `meta.counts` maps each collection name to the records collected from it (spec p1/08 C22, Q12)."
+  - code: INCLUDE_TOO_LARGE
+    status: 400
+    title: Bad Request
+    detail: "include would return more than <n> resources; request fewer records or follow the relationship's related link"
+    source: parameter
+    since: p2/03
+    description: "A list or get whose include paths reach more distinct resources the caller may read than the setting `query.include.max-resources` (`<n>`). `source.parameter` is `include`. The answer is never a truncated `included` (spec p2/03 → Include contract, C7)."
+  - code: AGGREGATE_TOO_LARGE
+    status: 400
+    title: Bad Request
+    detail: "groupBy would return more than <n> groups; narrow the filter"
+    source: parameter
+    since: p2/03
+    description: "`GET /api/{collection}/_aggregate` whose `groupBy` yields more groups than the setting `query.aggregate.max-groups` (`<n>`). `source.parameter` is `groupBy` (spec p2/03 → Aggregate contract, C15)."
   - code: UNSUPPORTED_MEDIA_TYPE
     status: 415
     title: Unsupported Media Type

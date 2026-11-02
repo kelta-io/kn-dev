@@ -80,7 +80,8 @@
           "description": "Required on a `LOOKUP` or `MASTER_DETAIL` field, refused on any other.",
           "properties": {
             "collection": { "type": "string", "description": "The target collection's name: an active user collection, or a system collection a tenant may reference." },
-            "relationshipName": { "type": ["string", "null"] }
+            "relationshipName": { "type": ["string", "null"], "description": "The display label of the relationship." },
+            "inverseName": { "type": ["string", "null"], "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$", "description": "The name of the to-many relationship this field gives its target collection (kn-dev spec p2/03 → Inverse name contract): a relationship name, unique among the target's field names and inverse names, not a reserved field name or `links`. Refused on a reference to a system collection." }
           }
         },
         "immutable": { "type": "boolean" },
@@ -103,7 +104,7 @@
             { "name": "title", "type": "STRING", "required": true, "validation": { "maxLength": 200 } },
             { "name": "budget", "type": "number" },
             { "name": "owner", "type": "LOOKUP", "reference": { "collection": "users", "relationshipName": "Owner" } },
-            { "name": "account", "type": "MASTER_DETAIL", "reference": { "collection": "accounts" } },
+            { "name": "account", "type": "MASTER_DETAIL", "reference": { "collection": "accounts", "inverseName": "lines" } },
             { "name": "code", "type": "STRING" }
           ],
           "uniqueConstraints": [{ "fields": ["account", "code"] }]
