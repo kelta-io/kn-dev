@@ -18,6 +18,7 @@ const SIGNING_KEY_FILE: &str = "KN_EDGE_ASSERTION_SIGNING_KEY_FILE";
 const SIGNING_KEY: &str = "KN_EDGE_ASSERTION_SIGNING_KEY";
 const PUBLIC_KEYS: &str = "KN_ASSERTION_PUBLIC_KEYS";
 const ISSUER: &str = "KELTA_AUTH_ISSUER_URI";
+const HASH_KEY: &str = "KN_IDENTITY_HASH_KEY";
 
 /// The repo root, where the compose files are.
 fn root() -> PathBuf {
@@ -158,6 +159,18 @@ fn the_issuer_base_is_under_a_path_on_the_one_published_port() {
     let mut services: Vec<&String> = test["services"].as_object().unwrap().keys().collect();
     services.sort();
     assert_eq!(services, ["kn", "kn-bootstrap"], "the test override adds a service");
+}
+
+/// `kn identity-client-secret` runs in a one-off container of `kn-bootstrap` (CLAUDE.md → Dev
+/// stack): it stores the secret's hash with identity's hash key, so `kn-bootstrap` has the key
+/// `kn` checks secrets with, and the test override changes neither.
+#[test]
+fn kn_bootstrap_hashes_with_the_key_kn_checks() {
+    let dev = load("compose.yaml");
+    let key = env(&dev, "kn", HASH_KEY);
+    assert!(!key.is_empty());
+    assert_eq!(env(&dev, "kn-bootstrap", HASH_KEY), key);
+    assert!(settings_of(&load("compose.test.yaml"), HASH_KEY).is_empty());
 }
 
 /// The `command` of a service, as strings (empty when the file does not set one).
