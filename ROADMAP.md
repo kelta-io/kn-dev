@@ -820,6 +820,9 @@ core screens for setup hub, collections and records.
 - Gate: the `@contract` rows for record CRUD, tenant resolution, `/me` and OIDC + PKCE +
   refresh; the Phase 1 slice tests (sign-in, collections, fields, records, RLS, outbox). PAT
   auth and its `@contract` rows moved to Phase 2 (spec p1/10 Q1, decided 2026-11-01).
+- **Status: passed 2026-11-02.** Both topologies green twice in a row (all-in-one 655 of 655,
+  split 656 of 656 gate cases per run; `gate.yml` run 41391314036); all 42 Phase 1 rows green.
+  Report: [`reports/p1-parity.md`](reports/p1-parity.md); tag `phase-1`.
 
 **Phase 2 — Core breadth**: all field types, formula/rollup/auto-number, picklists, record types,
 validation rules, unique constraints, includes, layouts + tree, list views + saved views,
