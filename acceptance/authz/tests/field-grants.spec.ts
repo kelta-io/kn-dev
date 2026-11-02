@@ -1,7 +1,7 @@
 /**
  * P2.04 — field grants, `profile-field-permissions` (spec: kn-dev/specs/p2/04-profiles-permissions.md
  * → Grants; R5, C9, C10, C11). What they decide on the request path is slice p2/24's. Status:
- * written with the spec; not yet run. Every case skips until slice p2/04 is built. Environment:
+ * run on a local stack, all passed (spec §9). Every case skips until slice p2/04 is built. Environment:
  * see ../support/authz.ts.
  */
 import { expect, test } from '@playwright/test';

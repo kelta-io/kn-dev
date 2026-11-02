@@ -1,6 +1,6 @@
 /**
  * P2.04 — the `permissions` catalog (spec: kn-dev/specs/p2/04-profiles-permissions.md → The
- * `permissions` catalog; R17, C1). Status: written with the spec; not yet run. Every case skips
+ * `permissions` catalog; R17, C1). Status: run on a local stack, all passed (spec §9). Every case skips
  * until slice p2/04 is built. Environment: see ../support/authz.ts.
  */
 import { expect, test } from '@playwright/test';

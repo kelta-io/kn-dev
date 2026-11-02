@@ -1,6 +1,6 @@
 /**
  * P2.04 — profiles (spec: kn-dev/specs/p2/04-profiles-permissions.md → Profiles; R1, R2, R6, R7,
- * R8, R13, R18, C5, C15). Status: written with the spec; not yet run. Every case is tagged
+ * R8, R13, R18, C5, C15). Status: run on a local stack, all passed (spec §9). Every case is tagged
  * `@p2-04` and skips until slice p2/04 is built (`forSlice`). Environment: see ../support/authz.ts.
  */
 import { expect, test } from '@playwright/test';

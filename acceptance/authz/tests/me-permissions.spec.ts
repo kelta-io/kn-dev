@@ -2,7 +2,7 @@
  * P2.04 — what /api/me/permissions reports from Phase 2 (spec:
  * kn-dev/specs/p2/04-profiles-permissions.md → Access model, `/api/me/permissions`; R8–R12, C3,
  * C4, C7, C12). The request path enforcing the same decisions is slices p2/14 and p2/24. Status:
- * written with the spec; not yet run. Every case skips until slice p2/04 is built. Environment:
+ * run on a local stack, all passed (spec §9). Every case skips until slice p2/04 is built. Environment:
  * see ../support/authz.ts.
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';

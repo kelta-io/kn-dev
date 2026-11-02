@@ -1,6 +1,10 @@
 # P2.04 — Profiles and the permissions catalog
 
-> **Status:** 🔨 Building
+> **Status:** ✅ Built 2026-11-02 (kelta-io/kn-core#44 `v0.22.0` and #51 `v0.25.2`,
+> kelta-io/kn-protocol#39 and #44, kelta-io/kn-shell#16 (in `v0.3.0`), kelta-io/kn-identity#27
+> `v0.5.5`, kelta-io/kn-dev#154 and #170). Every `acceptance/authz/` case and the p2/04 UI cases
+> passed on a local stack (§9 → Acceptance run). Object grants are enforced from slice p2/14,
+> field grants from p2/24.
 > Security slice (agent guide rule 10; spec p2 → Security slices). Its kn-core PR touches the
 > security path `crates/core-authz/`; nothing it changes in kn-shell is one. During Phase 2 its
 > PRs merge with squash auto-merge once every required check is green; each PR body names the
@@ -428,6 +432,14 @@ Design calls the implementer made where this spec left a choice open:
 - **A failed wizard grant** keeps the wizard on screen with the list of profiles whose grant
   failed (each a link to its editor) and a link to the new collection, instead of opening the
   collection: the failures stay visible until the user leaves.
+- **`permissionName` is a reference by key to `permissions`** (found in slice p2/08's build). The
+  field carries `reference: {collection: permissions}`, so its config type schema has `x-kn-ref
+  {by: key, scope: tenant, onDelete: restrict}` and spec p2/08's dependency graph refuses deleting
+  a catalog entry a grant names (kelta-io/kn-core#51, kelta-io/kn-protocol#44). The grant
+  validator's own catalog check stays: it gives the two messages above.
+- **The setup pages are `core.profiles`, `core.profiles.new` and `core.profiles.detail`** (the
+  setup bundle's `core.profile-editor`, spec p2/09a), in core's `ui-routes` seed with the
+  `administration` category; the hub lists `core.profiles` only.
 
 ### Security paths
 
@@ -595,3 +607,50 @@ code.
 - kn-dev: `acceptance/authz/README.md` (new), `README.md` (the suite), `acceptance/api/README.md` (the
   Phase 1 case now Phase 1 only), `acceptance/ui/README.md`
   (the new file). Done with the tests.
+
+## 9. As built
+
+### Where it lives
+
+- kn-core: the catalog and grant collections in `metadata/system/collections/`, the records in
+  `metadata/system/records/` (16 `permissions` entries, the built-in profiles and their system
+  grants), migration `0010_profiles_permissions.sql`, the access model in
+  `crates/core-authz/src/access.rs` and `profiles.rs` (the built-in guard, the grant validator, the
+  delete steps), `/api/me/permissions` as spec p2/40's `principal-permissions` resource, and the
+  setup routes `core.profiles`, `core.profiles.new`, `core.profiles.detail` in the `ui-routes` seed.
+- kn-shell: the setup bundle's `core.profile-editor` (`mfe/setup/src/core/profiles/`) and the
+  collection wizard's Authorization step.
+- kn-protocol: `schemas/authz/*`, the `principal-permissions` resource, and `permissionName`'s
+  `x-kn-ref` in the package and config type schemas.
+
+The design calls are in §1 → Implementation notes.
+
+### Acceptance run (2026-11-02)
+
+A local test stack (`compose.yaml` + `compose.test.yaml`) under its own project name and ports,
+with `kn` built from kn-dev #170 (kn-core `v0.25.2`, kn-identity `v0.5.5`) and the shell at
+`v0.4.0`. Tenant A's admin was a tenant admin only (`identity-first-access.sh` with
+`TENANT_SLUG`); `identity.direct-login.enabled` was on and the stack origin added
+(`scripts/stack-origin.sh`). `KN_PHASE=2`, `KN_SLICES` naming p2/04.
+
+| Suite | Result |
+|---|---|
+| `acceptance/authz/` | 37 passed |
+| `acceptance/ui/tests/admin/profiles.spec.ts` | 7 passed |
+| `acceptance/ui/tests/admin/collection-wizard.spec.ts` | 7 passed (through the Authorization step) |
+| `acceptance/metadata-contract/` (with p2/08) | 36 passed, 11 skipped (no member token) |
+| `acceptance/api/tests/me.spec.ts`, `system-collections.spec.ts` | 7 passed, 7 skipped (Phase 1 only) |
+| `acceptance/platform/provisioning.sh` | 6 passed, 1 skipped (`ALLOW_MUTATION` unset) |
+
+Two test fixes from the run: `profiles.spec.ts`'s `grantsOf` reads a grant's `profileId`,
+`collectionId` and `fieldId` from its relationships (spec p2/40), and the New profile form is
+found by the generic record form's field label.
+
+### What is left
+
+- The grants are not enforced yet: slice p2/14 (object), p2/24 (field). The inventory rows turn
+  green with them.
+- The New profile page is the generic `kn.record-form`, which today shows the audit fields
+  (`createdAt`, `createdBy`, …) as inputs: a kn-shell form issue for every `kn.record-form` page,
+  not this slice's.
+

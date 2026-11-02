@@ -566,7 +566,7 @@ amended text.
     may carry `readPermission` and `writePermission`: each a list of system-permission names,
     of which the caller needs one. Absent means no permission beyond the edge's `API_ACCESS`. A
     package check refuses a name that is not a known system permission (spec 06 X1's list, or
-    one the package declares). The package schema gains both (kn-protocol, §7).
+    one the package declares). The package schema gains both (kn-protocol, §7). From Phase 2 the known names are the `permissions` catalog's entries (spec p2/04, built 2026-11-02).
   - **One generic hook.** The permission hook is bound to every collection. It reads the two
     lists from the definition, checks the principal's system permissions, and answers
     `403 FORBIDDEN` `Insufficient permissions for <action> on <collection>`, today's gateway
