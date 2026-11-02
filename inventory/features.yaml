@@ -7146,10 +7146,11 @@
   docs:
     - "docs/authoring/api-sdk.md"
     - "docs/authoring/api-access.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/metadata-contract/tests/collection-schemas.spec.ts"
   notes: |
-    Ported as `@kn/sdk`, generated from kn-protocol. finding: no test of the published SDK surface outside unit tests.
-    untestable: library surface; covered by kn-sdk-web's own tests, and the api/ suite drives the API without it
+    Ported as `@kn/sdk` v1 (spec p2/10): typed JSON:API records over every collection, record types generated from the collection schemas (`kn-sdk-types`), the client in the browser and in Node with a PAT; config types replace the admin client. The client's rules are kn-sdk-web unit tests; the black-box half is the collection schema and the record API's agreement with it.
+    planned: slice p2/10
 
 - id: sdk.components
   name: "UI component library (`@kelta/components`)"
