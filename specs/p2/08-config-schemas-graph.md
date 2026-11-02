@@ -576,6 +576,9 @@ tree are one format with one loader? *Recommendation:* yes. One format means one
 validator (the schemas), one diff and one plan engine for every source of config; the nested
 document stays only as the `_define` request body (p1/07), which is an API convenience, not a
 file format. Until 20 lands nothing changes: the loader keeps reading Phase 1's format.
+**Decided: yes** (Craig's direction of 2026-11-02, ROADMAP Guiding rule 10: "package samples in
+the same file format as a compressed bundle"). Slice 20 moves core's and modules' packages to
+the item form.
 
 ## 6. Test map
 
