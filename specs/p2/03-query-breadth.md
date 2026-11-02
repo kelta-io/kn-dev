@@ -1,13 +1,13 @@
 # P2.03 — Query breadth: `include`, child records, aggregates
 
-> **Status:** Spec ✍️ — ready to build. Extracted 2026-11-02; not reviewed yet. Security slice:
-> the access stage for included resources and aggregates (kn-core authz path, agent guide rule
-> 10); the reviewer bot reviews this spec. §5's product question Q1 is open, with a
-> recommendation the slice is built with.
+> **Status:** 🟡 Built (releases cut), not yet pinned in `distribution.yaml` (2026-11-02; → §9
+> As built). Security slice: the access stage for included resources and aggregates (kn-core
+> authz path, agent guide rule 10). §5's product question Q1 is decided (Craig, 2026-11-02):
+> no, aggregates use the list's read scope.
 > **Repos:** kn-core (core-query, core-api, core-metadata, the access stage: a security path);
 > kn-protocol (record API, aggregate resource, field attribute, error codes); kn-dev
 > (`acceptance/api/`) · **Extractor session:** subagent of the kn-dev orchestrator session,
-> 2026-11-02 · **Implementer session:** —
+> 2026-11-02 · **Implementer session:** subagent of the kn-dev orchestrator session, 2026-11-02
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. It shows the jobs,
 > not the shapes: Java compatibility is dropped, and JSON:API 1.1 is the rule
 > ([spec p2/40](40-jsonapi-conformance.md)).
@@ -309,7 +309,7 @@ Phase 1 left the reference's `include` and `child_*` router goldens to this slic
 Q16, X1). Java compatibility is dropped, and their bodies are the reference's shapes (includes by
 collection name, unknown paths skipped, sub-resource routes), so they are **not replayed**
 black-box (D10). Each golden's scenario is a Kelta Next case, and kn-core's own router goldens
-(`tests/router_golden.rs`, `insta`) gain the include and aggregate requests below.
+(`records_it::golden`, `insta`) gain the include and aggregate requests below.
 
 | Reference golden (`GT/`) | Kelta Next |
 |---|---|
@@ -326,7 +326,7 @@ black-box (D10). Each golden's scenario is a Kelta Next case, and kn-core's own 
 | `child_list_include_ignored`, `child_*_no_relationship`, `child_*_unknown_*`, `child_*_wrong_parent_not_found` | `records.spec.ts › a sub-resource path is 404` (C13) |
 | `child_*_read_only`, `child_*_validation_error`, `child_*_other_tenant_not_found`, `child_get_shared_system_field`, `child_get_platform_non_system_field_not_found` | the same rules on the record routes: spec p1/08's and spec p1/03's cases |
 
-kn-core `tests/router_golden.rs` adds, on its seeded tenant: `list_include_field_name`,
+kn-core `records_it::golden::include_golden` adds, on its seeded tenant (`list_include_unknown` stays in `router_golden`): `list_include_field_name`,
 `list_include_has_many`, `list_include_two_levels`, `list_include_has_many_then_to_one`,
 `list_include_audit_user`, `list_include_back_to_primary`, `list_include_unknown`,
 `list_include_empty`, `get_include_field_name`, `get_include_has_many`,
@@ -406,7 +406,8 @@ The jobs, not the shapes. Where the shape changes, §3 says how.
   real: a group of one is that row's value, and `minOf`/`maxOf` return values. If a tenant needs
   population-wide figures for row-limited callers, a later slice adds an object-grant action
   (`aggregate`, beside `read`) that a profile holds explicitly; nothing in this slice blocks it.
-  Until slices 14 and 25 add row rules, the two answers are the same.
+  Until slices 14 and 25 add row rules, the two answers are the same. **Decided (Craig,
+  2026-11-02): no**, as recommended.
 
 ### Design calls (recommended; the slice is built with them)
 
@@ -476,15 +477,15 @@ The jobs, not the shapes. Where the shape changes, §3 says how.
 | Access 1–2, D5 | `core_authz::read_scope::tests::only_the_access_stage_builds_a_scope` (a `compile_fail` doc test), `::denied_maps_to_401_or_403` | kn-core unit |
 | Access 3, R6 | `core_query::include::tests::denied_segment_runs_no_query`, `::predicate_is_in_every_level` | kn-core unit |
 | Access 4 | `core_query::include::tests::relationship_outside_field_set_is_unknown` | kn-core unit |
-| Access 5, R7 | `records_it::include_never_crosses_tenants` | kn-core integration |
-| Include 5, C8 | `core_query::include::tests::one_query_per_level_with_bound_ids`, `records_it::include_reads_one_snapshot` | kn-core |
+| Access 5, R7 | `records_it::include::include_never_crosses_tenants` | kn-core integration |
+| Include 5, C8 | `core_query::include::tests::one_query_per_level_with_bound_ids`, `records_it::include::include_reads_one_snapshot` | kn-core |
 | Include 7, C6 | `core_query::include::tests::each_resource_once` | kn-core unit |
 | Include 8, C7 | `core_query::include::tests::limit_counts_readable_rows` | kn-core unit |
-| C23 | `records_it::failed_include_fails_the_request` | kn-core integration |
-| Inverse 7 | `core_metadata::registry::tests::to_many_rebuilt_on_config_changed` | kn-core unit |
+| C23 | `records_it::include::failed_include_fails_the_request` | kn-core integration |
+| Inverse 7 | `records_it::include::to_many_rebuilt_on_config_changed` | kn-core integration |
 | Inverse 5 (packages) | `core_model::package::tests::inverse_names_unique_per_target` | kn-core unit |
-| Aggregate engine, C15, C18 | `core_query::aggregate::tests::group_by_sql_is_bound`, `::avg_is_exact_and_rounded`, `records_it::aggregate_counts_every_row` | kn-core |
-| Router goldens | `tests/router_golden.rs` (the 18 requests above) | kn-core |
+| Aggregate engine, C15, C18 | `core_query::aggregate::tests::group_by_sql_is_bound`, `::avg_is_exact_and_rounded`, `records_it::include::aggregate_counts_every_row` | kn-core |
+| Router goldens | `records_it::golden::include_golden` (the 17 new requests above) and `router_golden` (`list_include_unknown`) | kn-core |
 | Routes | the route-table snapshot (`_aggregate` added) | kn-core |
 
 ## 7. Contracts touched
@@ -514,3 +515,54 @@ rewrites `records.yaml` for its own faults; whichever lands second merges the ot
   spec, their tests; the `include` deferred lines of `core.query.record-crud` and
   `core.query.list-query` when built.
 - This status line; the p2 README slice row.
+
+## 9. As built
+
+Built 2026-11-02 by the implementer session (not the extractor). Releases:
+
+- kn-core 0.26.0 (kelta-io/kn-core#59): `core_query::include`, `core_query::aggregate`,
+  `core_authz::read_scope`, migration `0013_field_inverse_name.sql`, the six `query.*` settings,
+  core's seeded inverse names, the router goldens (`records_it::golden::include_golden`).
+- kn-protocol#45: the generated `package.v1` and `fields` config type schemas with
+  `reference.inverseName`.
+- The kn-dev `kn/Cargo.toml` pin waits for kn-identity and kn-edge to move to kn-sdk-rust v0.15.0
+  (the p2/40 chain); kn-core v0.26.0 is ready to pin.
+
+Design calls made while building (the spec left them open):
+
+- **D5's "private constructor" across crates.** Rust has no friend crates, so `ReadScope` has
+  private fields and one `#[doc(hidden)]` constructor, `ReadScope::from_access_stage`, which only
+  `core_authz::read_scope` calls. `read_scope::tests::only_the_access_stage_builds_a_scope` reads
+  every crate's sources and fails on another caller; a `compile_fail` doc test shows a struct
+  literal does not compile. Test gates use constructors behind core-query's `testing` feature
+  (dev-dependencies only).
+- **Test map locations.** kn-core's goldens are `records_it::golden` (not `tests/router_golden.rs`);
+  the include and aggregate requests are a second test, `include_golden`, on the same seed plus
+  `contacts` and `notes`, with `query.include.max-resources` 6 and `query.aggregate.max-groups` 3.
+  `list_include_unknown` stays in `router_golden` (it now answers C3's detail). Inverse 7's test
+  is `records_it::include::to_many_rebuilt_on_config_changed` (user collections derive their
+  to-many list from `UserCollections`, which only the `ConfigChanged` handler replaces; there is
+  no `core_metadata::registry`). The other integration rules are `records_it::include::*`.
+- **What is not a relationship.** A by-key `STRING` reference (to a platform resource or a
+  catalog) is not includable: `include` names it as unknown (`400`). Only by-id references and
+  inverse names are relationships.
+- **Field set.** An included resource is limited to its level's read-scope field set at render
+  time, then to `fields[<type>]`. Until slice 24 the field set is every served field, so a to-many
+  relationship whose child field is hidden cannot occur yet; the rule (Access contract, item 4)
+  is in `include::relation` and unit-tested.
+- **D11 only with `include`.** Without `include`, `fields[<type>]` for another type keeps spec
+  p1/08's rule (ignored), as `list-query.spec.ts › a bracket for another type is ignored` expects;
+  with `include`, a type not in the document is `400`.
+- **Included user collections resolve from the registry** (`Fresh::Registry`); C21's definition
+  check covers the primary collection. A level whose table no longer matches its definition fails
+  the request (C23) instead of being retried.
+- **Repeated names count once.** `groupBy=a,a` and `sumOf=a,a` are deduplicated silently, in
+  request order.
+- **No formula check.** Spec 03 refuses aggregates over formula fields; no `FORMULA` type exists
+  yet (slice 15), so slice 15 adds the check.
+- **`minOf`/`maxOf` on text** use the database collation (`C` in every deployment: byte order).
+- **Aggregate SQL.** Each group is one `jsonb_build_object` (`count`, `k<i>`, `sum<j>` …), so one
+  bound statement answers every measure; keys sort by `convert_to(<col>, 'UTF8')` for byte order
+  whatever the collation; averages are `CAST(avg(CAST(c AS numeric)) AS text)` rounded with
+  `rust_decimal` half-even and served as JSON numbers.
+

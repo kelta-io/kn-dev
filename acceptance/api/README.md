@@ -588,13 +588,23 @@ admin: 17 passed. The `pat.*` setting cases need kelta-io/kn-core#48 (`filter[ke
 ## Query breadth (slice p2/03)
 
 Spec: [`kn-dev/specs/p2/03-query-breadth.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/03-query-breadth.md)
-(ready to build, 2026-11-02). `include` with relationship paths and inverse (to-many)
+(built 2026-11-02, kn-core `v0.26.0`). `include` with relationship paths and inverse (to-many)
 relationships, child records through the related link (no sub-resource routes), the access stage
 for included resources, and `GET /api/{collection}/_aggregate`. Kelta Next only.
 
-**Status (2026-11-02): none of these has run.** Every describe takes `forSlice('p2/03')` (tag
-`@p2-03`): below `KN_PHASE=2`, or at `KN_PHASE=2` with a `KN_SLICES` that does not name `p2/03`,
-every case skips with "runs when p2/03 lands".
+**Run (2026-11-02, slice p2/03 built):** `KN_PHASE=2 KN_SLICES=p2-03 ALLOW_MUTATION=1` on a local
+test stack (`compose.yaml` + `compose.test.yaml`) whose `kn` was built from kn-dev `main` with
+kn-core's crates patched to kelta-io/kn-core#59 (kn-identity `v0.5.4`, kn-edge `v0.3.1`, kn-sdk-rust
+`v0.15.0`), `API_TOKEN` the stack admin and no member user: `include.spec.ts` and
+`aggregate.spec.ts` 34 passed, 2 skipped (`› an include the caller may not read is left out` and
+`› a member reads as on the list`, which need `MEMBER_TOKEN`). The whole `acceptance/api` suite with
+`KN_SLICES` naming every built Phase 2 slice: 267 passed, 16 failed, 118 skipped; no failure
+touches `include`, `_aggregate` or `inverseName` (the tenant-admin cases need an admin who is not
+the platform admin; a collection named `links` is still accepted, spec p2/40 C17, which then
+breaks `/api/me/permissions`; and p1-era cases that p2/40 changed).
+
+Every describe takes `forSlice('p2/03')` (tag `@p2-03`): below `KN_PHASE=2`, or at `KN_PHASE=2`
+with a `KN_SLICES` that does not name `p2/03`, every case skips with "runs when p2/03 lands".
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|
