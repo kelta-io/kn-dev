@@ -463,6 +463,7 @@ PR): with V6's token, open the socket through the ingress, subscribe, create a r
   *Recommendation:* no, not in Phase 2. A PAT is long-lived and would sit in a URL for browser
   clients; server-side integrations get changes through outbound webhooks and flows (Phase 3).
   If wanted later, it is one line in E3 plus `Authorization`-only PATs (never the query).
+  **Decided (Craig, 2026-11-02): JWT only.** The socket refuses PATs in Phase 2 (E3).
 
 ### Design calls (recommended; the reviewer may overturn)
 
