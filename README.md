@@ -25,13 +25,14 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`compose.gate.yaml`](compose.gate.yaml), [`compose.split.gate.yaml`](compose.split.gate.yaml) | The gate overrides of both topologies: pinned images only, no published port (spec p1/12) |
 | [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
 | [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: kn-acceptance's gate list against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kn-runner`) (spec p1/12) |
+| [`reports/`](reports/) | Phase gate results: `p1-gate.json` (the merged gate result) and the generated [`p1-parity.md`](reports/p1-parity.md). Phase 1 gate passed 2026-11-02 (spec p1/12) |
 
 ## Status
 
-**Phase 0 — preparation.** Phase 0 proper starts once today's Kelta finishes its external
-modules work (slice 9 up to 9g: the production tenant runs the external Rust billing module and
-the in-process JAR module path is gone). Until then only preparation lands here: the roadmap,
-agent guide, spec template and the inventory generator.
+**Phase 1 — walking skeleton: gate passed 2026-11-02.** `@contract` and every Phase 1 Kelta
+Next suite green twice in a row on both topologies (all-in-one and split), on `distribution.yaml`
+`phase-1`; tag `phase-1`. Report: [`reports/p1-parity.md`](reports/p1-parity.md). Next: Phase 2
+(`ROADMAP.md` → Phases).
 
 ## Repos (planned, all private under `kelta-io`)
 

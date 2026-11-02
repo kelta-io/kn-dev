@@ -1,6 +1,6 @@
 # P1.12 — Gate run: the Phase 1 suites on both topologies, twice; parity report v1
 
-> **Status:** 🔵 Building (2026-11-01; §9). Spec reviewed 2026-11-01. Q1–Q4 decided as recommended (§5) under Craig's
+> **Status:** ✅ Built (2026-11-02). The gate passed: `gate.yml` workflow run 41391314036, both topologies twice on `distribution.yaml` sha256 `967ba029…` (§9 → The gate passed); report `reports/p1-parity.md`. Spec reviewed 2026-11-01. Q1–Q4 decided as recommended (§5) under Craig's
 > standing direction to make product calls and keep going; Craig may overturn any of them.
 > **Repos:** kn-dev (`distribution.yaml`, the split stack, the gate workflow, the parity report);
 > kn-acceptance (the gate list, the gate runner image, the fixtures, the verdict tool; Kelta Next
@@ -1288,3 +1288,32 @@ concurrent writer in practice: CollectionDetail's fields of one collection and b
 `KN_DEV_SHELL_REF` to `v0.1.3` and re-pins `distribution.yaml` with only kn-shell and its library
 kn-sdk-web changed (`pin --set kn=7ed8eb7… --set kn-acceptance=80171bb…`); its merge starts CI
 attempt 5.
+
+**CI attempt 5: the gate passed** (2026-11-02). `gate.yml` workflow run
+[41391314036](https://github.com/kelta-io/kn-dev/actions/runs/41391314036) (attempt 1), started by
+kn-dev#110's merge, concluded `success`: each topology passed two runs in a row in one job (R6),
+and `report` merged the four verdicts into `p1-gate-41391314036-1` (R7).
+
+- Distribution `phase-1`, `distribution.yaml` sha256
+  `967ba02991e2aaf64474eb89eb043c03fbd916afb2ec62dc9af29bdd5143a28a` (kn-dev `659d8eb`).
+- kn-acceptance `80171bb69861b099dc72500233a577bc961c3d82`; gate list `kn/gate/p1.yaml` sha256
+  `0a990fe2…`.
+- Pins: `kn` kn-dev `7ed8eb7b` (`ghcr.io/kelta-io/kn@sha256:7230b0e1…`, also `kn-migrate` and
+  `kn-bootstrap`); kn-core `v0.19.4` (`sha256:2b5772a3…`); kn-identity `v0.4.3`
+  (`sha256:2b2770e5…`); kn-edge `v0.1.5` (`sha256:afbcab87…`); kn-shell `v0.1.3`
+  (`sha256:45fdb8c6…`); libraries kn-sdk-rust `v0.11.5`, kn-sdk-web `v0.1.1`, pingora
+  `0.9.0-kn.3`; Postgres 15 and NATS 2.11.9 by digest; Playwright `v1.64.1-noble` by digest.
+- Every running container's digest matched its pin in each run (`images.json`), and every run's
+  secret scan was clean.
+
+| Topology | Run 1 | Run 2 | Excluded (recorded, not counted) |
+|---|---:|---:|---:|
+| all-in-one | 655 of 655 | 655 of 655 | 31 |
+| split | 656 of 656 | 656 of 656 | 32 |
+
+**Exit.** kn-dev's report PR commits the merged result as `reports/p1-gate.json` and the generated
+`reports/p1-parity.md` (`extract_acceptance.py` rerun at kn-acceptance `80171bb`, so the row
+mapping is the gate's): all 42 Phase 1 rows green on both topologies, none red, untested or
+untestable; `parity.py --check --exit` passes. Its merge commit is tagged `phase-1`, the name
+`distribution.yaml` carries. Rule 10's Phase 1 exception lapses in a separate kn-dev docs PR
+(Exit 4), so this report's merge is the last auto-merge the exception covers.
