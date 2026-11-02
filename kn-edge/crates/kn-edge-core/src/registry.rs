@@ -652,6 +652,7 @@ mod tests {
         let expected = [
             "core.api Root tenant=true /api/** * -> kn-core Required api",
             "core.api.admin Root tenant=true /api/admin/** * -> kn-core Required api",
+            "core.api.me.tokens.mint Root tenant=true /api/me/tokens POST -> kn-core Required api",
             "core.api.tenants Root tenant=true /api/tenants GET,HEAD -> kn-core Optional api",
             "core.api.tenants.one Root tenant=true /api/tenants/* GET,HEAD -> kn-core Optional api",
             "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api",

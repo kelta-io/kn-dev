@@ -103,6 +103,16 @@ pub const RESPONSE_HEADERS: &str = "edge.response-headers";
 pub const IMAGE_ORIGINS: &str = "edge.image-origins";
 /// `edge.revocation.max-stale-seconds`.
 pub const REVOCATION_MAX_STALE: &str = "edge.revocation.max-stale-seconds";
+/// `edge.pat.cache-ttl-seconds`.
+pub const PAT_TTL: &str = "edge.pat.cache-ttl-seconds";
+/// `edge.pat.negative-ttl-seconds`.
+pub const PAT_NEGATIVE_TTL: &str = "edge.pat.negative-ttl-seconds";
+/// `edge.pat.cache-max-entries`.
+pub const PAT_MAX: &str = "edge.pat.cache-max-entries";
+/// `edge.pat.last-used-window-seconds`.
+pub const PAT_LAST_USED_WINDOW: &str = "edge.pat.last-used-window-seconds";
+/// `edge.pat.last-used-max-tokens`.
+pub const PAT_LAST_USED_MAX: &str = "edge.pat.last-used-max-tokens";
 
 #[derive(Deserialize)]
 struct DefinitionFile {

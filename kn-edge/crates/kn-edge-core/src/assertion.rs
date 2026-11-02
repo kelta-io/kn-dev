@@ -27,6 +27,9 @@ pub const LIFETIME_SECS: i64 = 30;
 /// The `amr` of a kn-identity sign-in.
 pub const AMR_OIDC: &str = "oidc";
 
+/// The `amr` of a personal access token (kn-dev spec p2/01 → Edge, step 6).
+pub const AMR_PAT: &str = "pat";
+
 /// The DER prefix of a P-256 SubjectPublicKeyInfo, before the 65-byte uncompressed point.
 const SPKI_P256_PREFIX: [u8; 26] = [
     0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
@@ -40,8 +43,10 @@ pub struct Claims<'a> {
     pub audience: &'a str,
     /// `tid`: the resolved tenant.
     pub tenant: Uuid,
-    /// `sub`, with `amr` `oidc`: the verified user, `None` for an anonymous request.
+    /// `sub`, with `amr`: the verified user, `None` for an anonymous request.
     pub subject: Option<Uuid>,
+    /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`] or [`AMR_PAT`].
+    pub amr: &'a str,
     /// `htm`: the request method.
     pub method: &'a str,
     /// `htu`: the path and query exactly as forwarded.
@@ -133,7 +138,7 @@ impl Signer {
         });
         if let Some(subject) = claims.subject {
             body["sub"] = json!(subject.to_string());
-            body["amr"] = json!(AMR_OIDC);
+            body["amr"] = json!(claims.amr);
             if let Some((expires_at, jti)) = claims.credential {
                 body["cexp"] = json!(expires_at);
                 body["cjti"] = json!(jti);
@@ -200,6 +205,7 @@ mod tests {
             target: "/acme/api/users?sort=-id",
             now: NOW,
             credential: None,
+            amr: AMR_OIDC,
         }
     }
 
@@ -331,6 +337,7 @@ mod tests {
             target: &target,
             now: NOW,
             credential: None,
+            amr: AMR_OIDC,
         };
         let token = signer.sign(&claims).unwrap();
         assert!(token.len() < CAP, "{} bytes", token.len());

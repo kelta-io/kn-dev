@@ -40,8 +40,13 @@ pub enum EdgeError {
     BadAuthorizationScheme,
     /// `401`: any access-token check.
     InvalidJwt,
-    /// `401`: a PAT (Phase 1 refuses every `klt_` token).
+    /// `401`: a PAT of another shape, unknown in the URL's tenant, or revoked in core (kn-dev
+    /// spec p2/01 → Edge).
     InvalidToken,
+    /// `401`: a PAT with a revocation marker.
+    TokenRevoked,
+    /// `401`: a PAT past its `expiresAt`.
+    TokenExpired,
     /// `401`: the principal is missing or not `ACTIVE`.
     UserNotActive,
     /// `403`: the route check denied by default; the route names this permission.
@@ -100,6 +105,8 @@ impl EdgeError {
             | EdgeError::BadAuthorizationScheme
             | EdgeError::InvalidJwt
             | EdgeError::InvalidToken
+            | EdgeError::TokenRevoked
+            | EdgeError::TokenExpired
             | EdgeError::UserNotActive => StatusCode::UNAUTHORIZED,
             EdgeError::InsufficientPermissions(_) | EdgeError::AccessDenied | EdgeError::InvalidCors => {
                 StatusCode::FORBIDDEN
@@ -124,6 +131,8 @@ impl EdgeError {
             | EdgeError::BadAuthorizationScheme
             | EdgeError::InvalidJwt
             | EdgeError::InvalidToken
+            | EdgeError::TokenRevoked
+            | EdgeError::TokenExpired
             | EdgeError::UserNotActive => "UNAUTHORIZED",
             EdgeError::InsufficientPermissions(_) | EdgeError::AccessDenied | EdgeError::InvalidCors => "FORBIDDEN",
             EdgeError::TenantNotFound(_) => "TENANT_NOT_FOUND",
@@ -150,6 +159,8 @@ impl EdgeError {
             }
             EdgeError::InvalidJwt => INVALID_JWT.into(),
             EdgeError::InvalidToken => "Invalid or expired token".into(),
+            EdgeError::TokenRevoked => "Token has been revoked".into(),
+            EdgeError::TokenExpired => "Token has expired".into(),
             EdgeError::UserNotActive => "User is not active".into(),
             EdgeError::InsufficientPermissions(permission) => {
                 format!("Insufficient permissions: {permission} required")
@@ -173,7 +184,11 @@ impl EdgeError {
     fn token_was_sent(&self) -> bool {
         matches!(
             self,
-            EdgeError::InvalidJwt | EdgeError::InvalidToken | EdgeError::UserNotActive
+            EdgeError::InvalidJwt
+                | EdgeError::InvalidToken
+                | EdgeError::TokenRevoked
+                | EdgeError::TokenExpired
+                | EdgeError::UserNotActive
         )
     }
 
@@ -372,6 +387,8 @@ mod tests {
             EdgeError::BadAuthorizationScheme,
             EdgeError::InvalidJwt,
             EdgeError::InvalidToken,
+            EdgeError::TokenRevoked,
+            EdgeError::TokenExpired,
             EdgeError::UserNotActive,
             EdgeError::InsufficientPermissions("users:read".into()),
             EdgeError::AccessDenied,

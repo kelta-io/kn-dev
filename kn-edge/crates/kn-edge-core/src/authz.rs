@@ -259,8 +259,14 @@ impl Policies {
         Ok(())
     }
 
-    /// The route check of `principal` on `route` (step 12).
+    /// The route check of `principal` on `route` (step 12) for an access token (`amr` `oidc`).
     pub fn check(&self, route: &Route, principal: &Principal) -> Result<(), EdgeError> {
+        self.check_as(route, principal, crate::assertion::AMR_OIDC)
+    }
+
+    /// The route check of `principal` on `route` (step 12), in the context `{amr}`: `oidc` for an
+    /// access token, `pat` for a personal access token (kn-dev spec p2/01 → Route policy).
+    pub fn check_as(&self, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
         let Some(policies) = self.current.load_full() else {
             // Not reachable after readiness; deny.
             audit::authz_error(&route.id, "no route policies loaded");
@@ -271,8 +277,7 @@ impl Policies {
             &policies.set,
             ("User", &user_id, user_attributes(principal)),
             ("Route", &route.id, route_attributes(route)),
-            // The edge verifies access tokens only until PATs reach it (spec p2/01).
-            "oidc",
+            amr,
         );
         match verdict {
             Verdict::Allow => Ok(()),

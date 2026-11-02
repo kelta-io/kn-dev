@@ -28,6 +28,14 @@ pub const REVOCATION_STALENESS: &str = "kn_edge_revocation_view_staleness_second
 /// `kn_edge_principal_cache_total{outcome}`: `hit` or `miss`.
 pub const PRINCIPAL_CACHE: &str = "kn_edge_principal_cache_total";
 
+/// `kn_edge_pat_lookups_total{result}`: `hit`, `miss`, `not_found` or `error` (kn-dev spec
+/// p2/01 → Edge).
+pub const PAT_LOOKUPS: &str = "kn_edge_pat_lookups_total";
+/// `kn_edge_pat_refused_total{reason}`: `shape`, `revoked`, `unknown` or `expired`.
+pub const PAT_REFUSED: &str = "kn_edge_pat_refused_total";
+/// `kn_edge_pat_last_used_dropped_total`: last-used items of a failed batch.
+pub const PAT_LAST_USED_DROPPED: &str = "kn_edge_pat_last_used_dropped_total";
+
 /// The edge's counters.
 #[derive(Debug)]
 pub struct Metrics {
@@ -39,6 +47,9 @@ pub struct Metrics {
     downstream_closed: Counter<u64>,
     downstream_timeout: Counter<u64>,
     principal_cache: Counter<u64>,
+    pat_lookups: Counter<u64>,
+    pat_refused: Counter<u64>,
+    pat_last_used_dropped: Counter<u64>,
 }
 
 /// The process's counters on the global meter.
@@ -55,6 +66,9 @@ pub fn metrics() -> &'static Metrics {
             downstream_closed: meter.u64_counter(DOWNSTREAM_CLOSED).build(),
             downstream_timeout: meter.u64_counter(DOWNSTREAM_TIMEOUT).build(),
             principal_cache: meter.u64_counter(PRINCIPAL_CACHE).build(),
+            pat_lookups: meter.u64_counter(PAT_LOOKUPS).build(),
+            pat_refused: meter.u64_counter(PAT_REFUSED).build(),
+            pat_last_used_dropped: meter.u64_counter(PAT_LAST_USED_DROPPED).build(),
         }
     })
 }
@@ -106,6 +120,21 @@ impl Metrics {
         self.principal_cache
             .add(1, &[KeyValue::new("outcome", if hit { "hit" } else { "miss" })]);
     }
+
+    /// One PAT lookup (`hit`, `miss`, `not_found`, `error`).
+    pub fn pat_lookup(&self, result: &'static str) {
+        self.pat_lookups.add(1, &[KeyValue::new("result", result)]);
+    }
+
+    /// One refused PAT (`shape`, `revoked`, `unknown`, `expired`).
+    pub fn pat_refused(&self, reason: &'static str) {
+        self.pat_refused.add(1, &[KeyValue::new("reason", reason)]);
+    }
+
+    /// Last-used items dropped with a failed batch.
+    pub fn pat_last_used_dropped(&self, items: u64) {
+        self.pat_last_used_dropped.add(items, &[]);
+    }
 }
 
 #[cfg(test)]
@@ -125,6 +154,9 @@ mod tests {
             REVOCATION_MARKERS,
             REVOCATION_STALENESS,
             PRINCIPAL_CACHE,
+            PAT_LOOKUPS,
+            PAT_REFUSED,
+            PAT_LAST_USED_DROPPED,
         ] {
             assert!(name.starts_with("kn_edge_"), "{name}");
         }

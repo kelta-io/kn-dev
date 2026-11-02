@@ -8,7 +8,8 @@
 //!   PROXY is `required`, a non-empty sender list (8). The loads of 1, 3, 4 and 7 wait until
 //!   task 2 subscribed, so a change that lands during a load is delivered after it (rule 3);
 //! - the background tasks: the config subscription and the principal invalidations (critical),
-//!   the periodic JWKS refresh (restartable) and the revocation follower (critical);
+//!   the periodic JWKS refresh (restartable), the revocation follower (critical) and the PAT
+//!   last-used reports (restartable; kn-dev spec p2/01 → Edge, step 8);
 //! - the `nats` health check and the NATS drain at shutdown.
 //!
 //! After ready, a failed reload keeps the current state; readiness stays `UP` through a NATS or
@@ -29,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::bootstrap::ProxyProtocol;
 use crate::pipeline::Edge;
-use crate::settings::JWKS_REFRESH;
+use crate::settings::{JWKS_REFRESH, PAT_LAST_USED_MAX, PAT_LAST_USED_WINDOW};
 use crate::{principal, revocation};
 
 /// Startup task 1.
@@ -68,13 +69,40 @@ pub const PRINCIPAL_INVALIDATIONS: &str = "principal invalidations";
 pub const JWKS_REFRESH_TASK: &str = "jwks refresh";
 /// The background task that keeps the revocation view current.
 pub const REVOCATION_FOLLOWER: &str = "revocation follower";
+/// The background task that reports the PATs the edge admitted (kn-dev spec p2/01).
+pub const PAT_LAST_USED: &str = "pat last-used";
 /// Every background task.
-pub const BACKGROUND_TASKS: [&str; 4] = [
+pub const BACKGROUND_TASKS: [&str; 5] = [
     CONFIG_EVENTS,
     PRINCIPAL_INVALIDATIONS,
     JWKS_REFRESH_TASK,
     REVOCATION_FOLLOWER,
+    PAT_LAST_USED,
 ];
+
+/// How often the last-used task re-reads its window, so a changed window applies at once.
+const PAT_WINDOW_POLL: Duration = Duration::from_secs(1);
+
+/// One last-used window: waits until `edge.pat.last-used-window-seconds` after it started, read
+/// again every second (a changed window ends the running one by now plus the new value), or
+/// until `cancel`. Then reports the window with its end as `at`.
+async fn pat_window(edge: &Edge, cancel: &CancellationToken) {
+    let started = tokio::time::Instant::now();
+    loop {
+        let window = edge.settings().platform().seconds(PAT_LAST_USED_WINDOW);
+        let end = started + window;
+        let now = tokio::time::Instant::now();
+        if now >= end {
+            break;
+        }
+        tokio::select! {
+            () = cancel.cancelled() => break,
+            () = tokio::time::sleep_until(end.min(now + PAT_WINDOW_POLL)) => {}
+        }
+    }
+    let max = usize::try_from(edge.settings().platform().u64(PAT_LAST_USED_MAX)).unwrap_or(usize::MAX);
+    edge.pats().report(jiff::Timestamp::now(), max).await;
+}
 
 /// The config broadcast consumer's name.
 pub const CONFIG_CONSUMER: &str = "kn-edge-config";
@@ -330,6 +358,19 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
             async move { edge.revocations().follow(nats, cancel).await.map_err(BoxError::from) }
         })
     };
+    let pat_last_used = {
+        let edge = edge.clone();
+        BackgroundTask::restartable(PAT_LAST_USED, move |cancel| {
+            let edge = edge.clone();
+            async move {
+                while !cancel.is_cancelled() {
+                    // The last window is reported at shutdown too.
+                    pat_window(&edge, &cancel).await;
+                }
+                Ok(())
+            }
+        })
+    };
     let health = {
         let nats = nats.clone();
         HealthCheck::new("nats", move || {
@@ -369,6 +410,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         .background_task(invalidations)
         .background_task(jwks_refresh)
         .background_task(follower)
+        .background_task(pat_last_used)
         .health_check(health)
         .shutdown_step(drain)
 }

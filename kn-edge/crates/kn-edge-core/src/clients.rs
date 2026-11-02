@@ -1,17 +1,19 @@
 //! The edge's internal calls (spec p1/10 → Internal calls): core's tenants, route table, route
-//! policies and principals, and kn-identity's JWKS. Every call sends `KN_INTERNAL_TOKEN` and is
+//! policies, principals and personal access tokens (kn-dev spec p2/01), and kn-identity's JWKS. Every call sends `KN_INTERNAL_TOKEN` and is
 //! bounded by `edge.internal-call.timeout-ms`, read for each call (rule 8).
 
 use std::time::Duration;
 
 use futures::future::BoxFuture;
 use kn_config::{Live, Secret};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
 use uuid::Uuid;
 
 use crate::authz::PolicyDoc;
 use crate::bootstrap::UpstreamUrl;
+use crate::pat::{LastUsed, PatDoc};
 use crate::principal::Principal;
 use crate::tenant::{TenantDoc, TenantList};
 
@@ -28,6 +30,10 @@ pub trait CoreApi: Send + Sync {
     fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>>;
     /// `GET /internal/principals/{tenantId}/{userId}`.
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>>;
+    /// `GET /internal/pats/{tenantId}/{sha256}`: the live token of that hash in that tenant.
+    fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>>;
+    /// `POST /internal/pats/last-used`: one batch of admitted tokens.
+    fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>>;
 }
 
 /// kn-identity's key set as the edge uses it. [`IdentityClient`] is the real one.
@@ -113,6 +119,43 @@ impl InternalClient {
     }
 }
 
+impl InternalClient {
+    /// `POST path` with a JSON body; any `2xx` is success.
+    pub async fn post_json<B: Serialize + Sync>(&self, path: &str, body: &B) -> Result<(), CallError> {
+        let url = self
+            .base
+            .join(path)
+            .map_err(|_| CallError::Unavailable(format!("{path}: not a valid path")))?;
+        let body = serde_json::to_vec(body).map_err(|e| CallError::Unavailable(format!("{path}: {e}")))?;
+        let call = async {
+            let response = self
+                .http
+                .post(url)
+                .header("authorization", format!("Bearer {}", self.token.expose()))
+                .header("content-type", "application/json")
+                .body(body)
+                .send()
+                .await
+                .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
+            let status = response.status();
+            if status == reqwest::StatusCode::NOT_FOUND {
+                return Err(CallError::NotFound);
+            }
+            if !status.is_success() {
+                return Err(CallError::Unavailable(format!("{path} answered {status}")));
+            }
+            Ok(())
+        };
+        let timeout = self.timeout.get();
+        tokio::time::timeout(timeout, call).await.unwrap_or_else(|_| {
+            Err(CallError::Unavailable(format!(
+                "{path}: no answer within {} ms",
+                timeout.as_millis()
+            )))
+        })
+    }
+}
+
 fn without_url(error: &reqwest::Error) -> String {
     let mut text = error.to_string();
     if let Some(url) = error.url() {
@@ -154,6 +197,14 @@ impl CoreApi for CoreClient {
 
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
         Box::pin(async move { self.0.get_json(&format!("/internal/principals/{tenant}/{user}")).await })
+    }
+
+    fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>> {
+        Box::pin(async move { self.0.get_json(&format!("/internal/pats/{tenant}/{sha256}")).await })
+    }
+
+    fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>> {
+        Box::pin(async move { self.0.post_json("/internal/pats/last-used", report).await })
     }
 }
 

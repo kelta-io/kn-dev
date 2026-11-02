@@ -158,6 +158,45 @@ successful refresh: at most the refresh interval while fetches succeed, and inde
 they fail. **Emergency step:** restart the edge pods; their first JWKS load is a startup task
 and must succeed before they are ready.
 
+## Personal access tokens
+
+kn-dev spec p2/01 → Edge; code in `kn-edge-core` `pat`. A `klt_` bearer token on a tenant route
+is checked in this order:
+
+1. Shape (`klt_` and 40 letters or digits), else `401 Invalid or expired token`.
+2. The `pat.<sha256>` marker in `KN_REVOCATIONS`: `401 Token has been revoked`.
+3. The cache: the key is `(tenantId, sha256)`, it holds `edge.pat.cache-max-entries` entries,
+   and entries live `edge.pat.cache-ttl-seconds`. A miss calls core's
+   `GET /internal/pats/{tenantId}/{sha256}`.
+   - A `404` is cached for `edge.pat.negative-ttl-seconds`.
+   - A failed call is `503` and is not cached.
+4. The cached `expiresAt`: `401 Token has expired`.
+5. The owner's principal and the route check, with the Cedar context `amr` = `pat`. The
+   platform policy `pat-no-credential-issuance` refuses every route tagged
+   `credential-issuance`.
+
+A token of another tenant is not found in the URL's tenant. A `ws` route refuses every PAT.
+
+Revocation:
+
+- A revoke reaches every edge through its marker. The marker check runs before the cache and
+  evicts each tenant's entry of that hash.
+- A `reloaded` config delivery (so every NATS reconnect) drops the whole cache.
+- The cache's longest lifetime plus the longest internal call stays below the bucket's
+  `max_age` (`pat::tests::cache_ttl_bound_is_below_the_bucket_age`).
+
+Last use: the background task `pat last-used` sends the window's admitted `(tenantId, sha256)`
+pairs to `POST /internal/pats/last-used`.
+
+- It sends every `edge.pat.last-used-window-seconds`, and once more at shutdown.
+- Each batch holds at most `edge.pat.last-used-max-tokens` pairs.
+- A failed batch logs a `warn`, is dropped, and counts in `kn_edge_pat_last_used_dropped_total`.
+
+Metrics:
+
+- `kn_edge_pat_lookups_total{result=hit|miss|not_found|error}`
+- `kn_edge_pat_refused_total{reason=shape|revoked|unknown|expired}`
+
 ## Logs and metrics
 
 - Never a token, an assertion, a key, a header value or a query string. Pingora's own error

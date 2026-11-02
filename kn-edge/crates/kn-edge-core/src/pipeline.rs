@@ -29,11 +29,11 @@ use kn_service::{REQUEST_ID_HEADER, RequestId};
 use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use uuid::Uuid;
 
-use crate::assertion::{Claims, Signer};
+use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Signer};
 use crate::authz::{EDGE_ROUTE_POLICIES, Policies};
 use crate::bootstrap::{EdgeConfig, IssuerBase, ProxyProtocol, PublicScheme, Upstreams};
 use crate::client_ip::{self, Cidr};
-use crate::clients::{CoreApi, CoreClient, IdentityClient, KeySource};
+use crate::clients::{CallError, CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
 use crate::credential::Offered;
 use crate::errors::{EdgeError, answers_json_api, render};
@@ -42,6 +42,7 @@ use crate::jwks::Jwks;
 use crate::jwt::{self, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
 use crate::metrics::metrics;
+use crate::pat::{self, Pats};
 use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
 use crate::registry::{self, EDGE_ROUTES, Found, RouteRegistry};
 use crate::revocation::Revocations;
@@ -415,6 +416,7 @@ struct Inner {
     policies: Policies,
     jwks: Jwks,
     principals: Principals,
+    pats: Pats,
     revocations: Revocations,
 }
 
@@ -455,6 +457,8 @@ struct Verified {
     user: Uuid,
     expires_at: i64,
     jti: String,
+    /// `oidc` (an access token) or `pat`.
+    amr: &'static str,
 }
 
 fn bearer(value: &HeaderValue) -> Option<&str> {
@@ -480,6 +484,7 @@ impl Edge {
                 tenants: Tenants::new(options.core.clone()),
                 routes: RouteRegistry::new(options.core.clone(), options.upstreams.clone()),
                 policies: Policies::new(options.core.clone()),
+                pats: Pats::new(options.core.clone()),
                 principals: Principals::new(options.core),
                 jwks: Jwks::new(options.keys),
                 revocations: Revocations::new(),
@@ -586,6 +591,11 @@ impl Edge {
         &self.inner.principals
     }
 
+    /// The PAT cache and the last-used window (kn-dev spec p2/01).
+    pub fn pats(&self) -> &Pats {
+        &self.inner.pats
+    }
+
     /// The revocation view.
     pub fn revocations(&self) -> &Revocations {
         &self.inner.revocations
@@ -621,6 +631,8 @@ impl Edge {
             let edge = edge.clone();
             dispatcher = dispatcher.on(name, move |delivery| {
                 edge.inner.principals.on_config(&delivery);
+                // `reloaded` (every NATS reconnect) drops the PAT cache too (kn-dev spec p2/01).
+                edge.inner.pats.on_config(&delivery);
                 async { Ok(()) }
             });
         }
@@ -967,6 +979,7 @@ impl Edge {
                 audience: service.as_str(),
                 tenant: doc.id,
                 subject: verified.as_ref().map(|v| v.user),
+                amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
                 method: &head.method,
                 target: &htu,
                 now: Timestamp::now().as_second(),
@@ -1089,23 +1102,26 @@ impl Edge {
                 bearer(value).ok_or_else(|| refused("format", EdgeError::BadAuthorizationScheme))?
             }
         };
-        if token.starts_with("klt_") {
-            // A `ws` route takes access tokens only (kn-dev spec p2/02 E3). Elsewhere PATs come
-            // with the PAT slice (Phase 2).
-            let error = if ws {
-                EdgeError::InvalidJwt
-            } else {
-                EdgeError::InvalidToken
-            };
-            return Err(refused("pat", error));
+        let pat = token.starts_with(pat::TOKEN_PREFIX);
+        if pat && ws {
+            // A `ws` route takes access tokens only (kn-dev spec p2/02 E3).
+            return Err(refused("pat", EdgeError::InvalidJwt));
         }
         let Some((slug, doc)) = tenant else {
-            return Err(refused("tenantless", EdgeError::InvalidJwt));
+            let error = if pat {
+                EdgeError::InvalidToken
+            } else {
+                EdgeError::InvalidJwt
+            };
+            return Err(refused("tenantless", error));
         };
         let max_stale = platform.u64(REVOCATION_MAX_STALE);
         if max_stale > 0 && self.inner.revocations.staleness() > Duration::from_secs(max_stale) {
             tracing::warn!(route = %route.id, "the revocation view is stale; refusing authenticated requests");
             return Err(EdgeError::ServiceUnavailable { retry_after: Some(1) });
+        }
+        if pat {
+            return self.authenticate_pat(route, doc, token, platform).await.map(Some);
         }
         let issuer = self.inner.issuer.tenant_issuer(slug);
         let audience = format!("{issuer}/api");
@@ -1145,7 +1161,67 @@ impl Edge {
             user: token.user,
             expires_at: token.expires_at,
             jti: token.jti,
+            amr: AMR_OIDC,
         }))
+    }
+
+    /// Step 10 for a personal access token (kn-dev spec p2/01 → Edge), then the principal and
+    /// the route check with `amr` `pat`. The token is never logged; the audit names the reason.
+    async fn authenticate_pat(
+        &self,
+        route: &Route,
+        tenant: &TenantDoc,
+        token: &str,
+        platform: &Values,
+    ) -> Result<Verified, EdgeError> {
+        let refused = |refusal: pat::Refusal, error: EdgeError| {
+            metrics().pat_refused(refusal.reason());
+            metrics().auth_refused(refusal.audit_reason());
+            audit::auth_refused(refusal.audit_reason(), &route.id, Some(tenant.id));
+            error
+        };
+        if !pat::is_shape(token) {
+            return Err(refused(pat::Refusal::Shape, EdgeError::InvalidToken));
+        }
+        let sha256 = pat::sha256_hex(token);
+        if self
+            .inner
+            .revocations
+            .view()
+            .is_revoked(&kn_revocation::pat_key(&sha256), kn_revocation::now_ms())
+        {
+            self.inner.pats.evict_hash(&sha256);
+            return Err(refused(pat::Refusal::Revoked, EdgeError::TokenRevoked));
+        }
+        let doc = match self.inner.pats.lookup(tenant.id, &sha256, platform).await {
+            Ok(doc) => doc,
+            Err(CallError::NotFound) => return Err(refused(pat::Refusal::Unknown, EdgeError::InvalidToken)),
+            Err(CallError::Unavailable(_)) => return Err(EdgeError::UNAVAILABLE),
+        };
+        if doc.expires_at <= Timestamp::now() {
+            return Err(refused(pat::Refusal::Expired, EdgeError::TokenExpired));
+        }
+        let principal = self
+            .inner
+            .principals
+            .get(tenant.id, doc.user_id, platform)
+            .await
+            .map_err(|error| match error {
+                EdgeError::UserNotActive => {
+                    metrics().auth_refused("user-not-active");
+                    audit::auth_refused("user-not-active", &route.id, Some(tenant.id));
+                    error
+                }
+                other => other,
+            })?;
+        self.inner.policies.check_as(route, &principal, AMR_PAT)?;
+        self.inner.pats.record_use(tenant.id, &sha256);
+        Ok(Verified {
+            user: doc.user_id,
+            expires_at: doc.expires_at.as_second(),
+            jti: doc.id.to_string(),
+            amr: AMR_PAT,
+        })
     }
 
     /// An edge error on a forwarded request, with the plan's response edits.

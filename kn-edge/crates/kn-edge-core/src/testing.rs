@@ -39,6 +39,7 @@ use uuid::Uuid;
 use crate::authz::PolicyDoc;
 use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
 use crate::clients::{CallError, CoreApi, KeySource};
+use crate::pat::{LastUsed, PatDoc};
 use crate::pipeline::{Edge, EdgeOptions, RequestHead};
 use crate::principal::Principal;
 use crate::settings::{self, Values};
@@ -259,9 +260,13 @@ pub fn route_feed(version: i64) -> Value {
         json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
             "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
             "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
+        json!({"id": "core.api.me.tokens.mint", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/me/tokens", "methods": ["POST"], "target": {"service": "kn-core"},
+            "auth": "required", "permission": "API_ACCESS", "tags": ["credential-issuance"]}),
         json!({"id": "identity.claim-links", "owner": "kn-identity", "base": "issuer", "tenant": true,
             "path": "/claim-links", "methods": ["POST", "OPTIONS"], "target": {"service": "kn-identity"},
-            "auth": "required", "cors": "upstream", "responseHeaders": "identity"}),
+            "auth": "required", "cors": "upstream", "responseHeaders": "identity",
+            "tags": ["credential-issuance"]}),
         json!({"id": "shell.root", "owner": "kn-shell", "base": "root", "tenant": false, "path": "/",
             "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
             "responseHeaders": "shell"}),
@@ -374,6 +379,10 @@ struct CoreState {
     policies: PolicyDoc,
     /// User → (the tenant core serves it under, the principal).
     principals: HashMap<Uuid, (Uuid, Principal)>,
+    /// (tenant, sha256) → the token.
+    pats: HashMap<(Uuid, String), PatDoc>,
+    /// Every last-used batch core accepted.
+    last_used: Vec<LastUsed>,
 }
 
 /// A fake of core's internal API.
@@ -385,6 +394,7 @@ pub struct FakeCore {
     policy_calls: AtomicUsize,
     principal_calls: AtomicUsize,
     tenant_calls: AtomicUsize,
+    pat_calls: AtomicUsize,
 }
 
 impl Default for FakeCore {
@@ -398,6 +408,8 @@ impl Default for FakeCore {
                     policies: SEEDED_POLICIES.to_owned(),
                 },
                 principals: HashMap::new(),
+                pats: HashMap::new(),
+                last_used: Vec::new(),
             }),
             fail: AtomicBool::new(false),
             failing: Mutex::new(HashSet::new()),
@@ -405,6 +417,7 @@ impl Default for FakeCore {
             policy_calls: AtomicUsize::new(0),
             principal_calls: AtomicUsize::new(0),
             tenant_calls: AtomicUsize::new(0),
+            pat_calls: AtomicUsize::new(0),
         }
     }
 }
@@ -431,7 +444,8 @@ impl FakeCore {
         self.fail.store(fail, Ordering::SeqCst);
     }
 
-    /// Calls to `endpoint` (`tenants`, `routes`, `policies`, `principals`) fail while `fail` is set.
+    /// Calls to `endpoint` (`tenants`, `routes`, `policies`, `principals`, `pats`,
+    /// `pats-last-used`) fail while `fail` is set.
     pub fn fail_endpoint(&self, endpoint: &'static str, fail: bool) {
         let mut failing = self.failing.lock().unwrap();
         if fail {
@@ -540,6 +554,32 @@ impl FakeCore {
     }
 }
 
+impl FakeCore {
+    /// A live token of `user` in `tenant`: the token, its hash and core's answer.
+    pub fn add_pat(&self, tenant: Uuid, user: Uuid, expires_at: Timestamp) -> (String, String, PatDoc) {
+        let random: String = Uuid::now_v7().simple().to_string() + &Uuid::new_v4().simple().to_string();
+        let token = format!("klt_{}", &random[random.len() - 40..]);
+        let hash = crate::pat::sha256_hex(&token);
+        let doc = PatDoc {
+            id: Uuid::now_v7(),
+            user_id: user,
+            expires_at,
+        };
+        self.state().pats.insert((tenant, hash.clone()), doc.clone());
+        (token, hash, doc)
+    }
+
+    /// Calls to `GET /internal/pats/…`.
+    pub fn pat_calls(&self) -> usize {
+        self.pat_calls.load(Ordering::SeqCst)
+    }
+
+    /// The last-used batches core accepted.
+    pub fn last_used_reports(&self) -> Vec<LastUsed> {
+        self.state().last_used.clone()
+    }
+}
+
 impl CoreApi for FakeCore {
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CallError>> {
         self.tenant_calls.fetch_add(1, Ordering::SeqCst);
@@ -577,6 +617,25 @@ impl CoreApi for FakeCore {
                 Some((served, principal)) if *served == tenant => Ok(principal.clone()),
                 _ => Err(CallError::NotFound),
             });
+        async move { answer }.boxed()
+    }
+
+    fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>> {
+        self.pat_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("pats").and_then(|()| {
+            self.state()
+                .pats
+                .get(&(tenant, sha256.to_owned()))
+                .cloned()
+                .ok_or(CallError::NotFound)
+        });
+        async move { answer }.boxed()
+    }
+
+    fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>> {
+        let answer = self
+            .down("pats-last-used")
+            .map(|()| self.state().last_used.push(report.clone()));
         async move { answer }.boxed()
     }
 }
@@ -984,6 +1043,30 @@ impl EdgeBuilder {
                 get(
                     |State(stub): State<Stub>, Path((tenant, user)): Path<(Uuid, Uuid)>| async move {
                         stub_answer(stub.core.principal(tenant, user).await.map(|p| principal_json(&p)))
+                    },
+                ),
+            )
+            .route(
+                "/internal/pats/{tenant}/{sha256}",
+                get(
+                    |State(stub): State<Stub>, Path((tenant, sha256)): Path<(Uuid, String)>| async move {
+                        stub_answer(
+                            stub.core
+                                .pat(tenant, &sha256)
+                                .await
+                                .map(|doc| serde_json::to_value(doc).unwrap()),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/internal/pats/last-used",
+                axum::routing::post(
+                    |State(stub): State<Stub>, axum::Json(report): axum::Json<LastUsed>| async move {
+                        match stub.core.pats_last_used(&report).await {
+                            Ok(()) => http::StatusCode::NO_CONTENT,
+                            Err(_) => http::StatusCode::SERVICE_UNAVAILABLE,
+                        }
                     },
                 ),
             )

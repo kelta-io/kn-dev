@@ -58,6 +58,7 @@ pub mod jwks;
 pub mod jwt;
 pub mod limits;
 pub mod metrics;
+pub mod pat;
 pub mod pipeline;
 pub mod principal;
 pub mod registry;
