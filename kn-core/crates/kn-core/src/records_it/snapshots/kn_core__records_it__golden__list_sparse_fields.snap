@@ -87,7 +87,7 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
     "links": {
       "next": null,
       "prev": null,
-      "self": "/tenant-a/api/accounts?fields%5Baccounts%5D=name%2Cslug&page%5Bnumber%5D=1&page%5Bsize%5D=20"
+      "self": "/api/accounts?fields%5Baccounts%5D=name%2Cslug&page%5Bnumber%5D=1&page%5Bsize%5D=20"
     },
     "meta": {
       "currentPage": 1,

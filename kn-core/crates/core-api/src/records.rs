@@ -447,7 +447,8 @@ async fn perform<G: Gate>(
                 listed.total,
                 &page,
                 query.fields.as_ref(),
-                head.uri.path(),
+                // R8: links are relative to the tenant's API base, like `meta.path`.
+                &ctx.path,
                 &params,
             );
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));

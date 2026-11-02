@@ -138,7 +138,8 @@ A record is a JSON:API resource (`core_metadata::resource`): every served field 
 a reference is also a relationship (`{"data": {"type", "id"}}` or `null`), and `createdBy` /
 `updatedBy` are relationships to `users`. Times are RFC 3339 UTC with microseconds (C32). A
 list adds `meta` (and today's `metadata` copy) with `totalCount`, `currentPage`, `pageSize`,
-`totalPages`, and `links` (`self`, `prev`, `next`) that keep the request's parameters (C17). The
+`totalPages`, and `links` (`self`, `prev`, `next`) that keep the request's parameters (C17). Links
+are relative to the tenant's API base (`/api/…`, without the slug), like `meta.path`. The
 media type follows `Accept`: `application/vnd.api+json` when asked for, else
 `application/json` (R35, C31).
 

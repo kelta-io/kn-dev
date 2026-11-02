@@ -98,6 +98,8 @@ fn link(path: &str, params: &[(String, String)], number: u64, size: u64) -> Stri
 }
 
 /// The list document (R8, R10): `data`, `meta`, `metadata` (the same object) and `links`.
+/// `path` is the request path without the tenant prefix (`/api/…`): links are relative to the
+/// tenant's API base, as `meta.path` is (spec p1/08 → Slice 11).
 pub fn list(
     collection: &Collection,
     records: &[Record],
@@ -213,19 +215,19 @@ mod tests {
             ("page[size]".to_owned(), "1".to_owned()),
         ];
         let page = Page::parse(Some("2"), Some("1"), &limits);
-        let doc = list(&gadgets(), &[], 3, &page, None, "/acme/api/gadgets", &params);
+        let doc = list(&gadgets(), &[], 3, &page, None, "/api/gadgets", &params);
         assert_eq!(
             doc["links"]["next"],
-            "/acme/api/gadgets?filter%5Bname%5D%5Bin%5D=a&filter%5Bname%5D%5Bin%5D=b+c&page%5Bnumber%5D=3&page%5Bsize%5D=1"
+            "/api/gadgets?filter%5Bname%5D%5Bin%5D=a&filter%5Bname%5D%5Bin%5D=b+c&page%5Bnumber%5D=3&page%5Bsize%5D=1"
         );
         assert!(doc["links"]["prev"].as_str().unwrap().contains("page%5Bnumber%5D=1&"));
         assert_eq!(doc["meta"], doc["metadata"]);
         assert_eq!(doc["meta"]["totalPages"], 3);
         let last = Page::parse(Some("3"), Some("1"), &limits);
-        let doc = list(&gadgets(), &[], 3, &last, None, "/acme/api/gadgets", &params);
+        let doc = list(&gadgets(), &[], 3, &last, None, "/api/gadgets", &params);
         assert_eq!(doc["links"]["next"], Value::Null);
         let first = Page::parse(None, Some("500"), &limits);
-        let doc = list(&gadgets(), &[], 0, &first, None, "/acme/api/gadgets", &[]);
+        let doc = list(&gadgets(), &[], 0, &first, None, "/api/gadgets", &[]);
         assert_eq!(doc["links"]["prev"], Value::Null);
         assert_eq!(doc["meta"]["pageSizeClamped"], true);
         assert_eq!(doc["meta"]["requestedPageSize"], 500);

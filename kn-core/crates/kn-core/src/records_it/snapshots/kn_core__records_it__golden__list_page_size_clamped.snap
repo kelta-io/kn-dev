@@ -120,7 +120,7 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
     "links": {
       "next": null,
       "prev": null,
-      "self": "/tenant-a/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=200"
+      "self": "/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=200"
     },
     "meta": {
       "currentPage": 1,

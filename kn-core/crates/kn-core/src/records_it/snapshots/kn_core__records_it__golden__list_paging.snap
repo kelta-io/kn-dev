@@ -46,8 +46,8 @@ expression: "serde_json::to_string_pretty(&recorded).unwrap()"
     ],
     "links": {
       "next": null,
-      "prev": "/tenant-a/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=2",
-      "self": "/tenant-a/api/accounts?page%5Bnumber%5D=2&page%5Bsize%5D=2"
+      "prev": "/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=2",
+      "self": "/api/accounts?page%5Bnumber%5D=2&page%5Bsize%5D=2"
     },
     "meta": {
       "currentPage": 2,
