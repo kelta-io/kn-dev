@@ -11,6 +11,7 @@ const USER: JsonApiResource = {
   type: 'users',
   id: '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a',
   attributes: { email: 'new.person@example.com' },
+  links: { self: '/acme-co/api/users/0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a' },
 };
 const LINK = `${ISSUER}/claim#token=k3y-0nce`;
 

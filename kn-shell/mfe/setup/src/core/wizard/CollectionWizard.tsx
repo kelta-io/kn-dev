@@ -1,5 +1,5 @@
 // The collection wizard (`core.collection-wizard`; spec p1/11 → Collection wizard, R18, C9):
-// Basics → Fields → Authorization → Review, then one `POST /api/collections/_define` and one
+// Basics → Fields → Authorization → Review, then one `POST /api/collection-definitions` and one
 // object grant per profile given access (kn-dev spec p2/04 R15). The Authorization step is shown
 // only to a caller who can create `profile-object-permissions`. Next is disabled only by the
 // step's client checks; a server error sends the user back to Basics with each message at its
@@ -184,7 +184,7 @@ export function CollectionWizard(): ReactNode {
     setBusy(true);
     try {
       const response = await client.post<{ data: JsonApiResource }>(
-        '/api/collections/_define',
+        '/api/collection-definitions',
         defineBody(basics, fields, displayField, types.data),
       );
       await queries.invalidateQueries({ queryKey: recordKeys.collection(client.slug, 'collections') });

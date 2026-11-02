@@ -5,7 +5,7 @@
 //
 // No token, refresh or session object is reachable from here: a bundle calls the API through
 // `@kn/sdk`'s `useApi()` and the issuer only through `useIssuer().mintClaimLink`.
-import type { MePermissions } from '@kn/sdk';
+import type { PrincipalPermissions } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
@@ -106,7 +106,7 @@ export interface ChromeParts {
 /** The value the shell provides. Hook members are called as hooks (the same order every render). */
 export interface ShellApi {
   readonly workspace: Workspace;
-  readonly permissions: MePermissions;
+  readonly permissions: PrincipalPermissions;
   readonly routes: Omit<RouteTable, 'current'>;
   readonly useCurrentRoute: () => RouteRow | undefined;
   readonly useNavigation: () => Navigation;
@@ -144,7 +144,7 @@ export function useWorkspace(): Workspace {
 }
 
 /** The caller's permissions, as boot loaded them. */
-export function usePermissions(): MePermissions {
+export function usePermissions(): PrincipalPermissions {
   return useShellApi('usePermissions').permissions;
 }
 

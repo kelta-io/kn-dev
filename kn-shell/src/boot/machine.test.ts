@@ -31,12 +31,49 @@ const fail = (status: number | null, code: string | null = null, kind: ApiErrorL
   error: { kind, status, code, requestId: 'req-1' },
 });
 
+/** The fake's key for `GET /api/me?include=permissions`. */
+const ME = '/api/me?include=permissions';
+
+function meDocument(): Record<string, unknown> {
+  return {
+    jsonapi: { version: '1.1' },
+    data: {
+      type: 'principals',
+      id: 'u1',
+      attributes: {
+        email: 'admin@example.com',
+        displayName: 'Ada Admin',
+        userType: 'STANDARD',
+        status: 'ACTIVE',
+        platformAdmin: false,
+      },
+      relationships: {
+        user: { data: { type: 'users', id: 'u1' } },
+        profile: { data: { type: 'profiles', id: 'p1' } },
+        tenant: { data: { type: 'tenants', id: 't1' } },
+        permissions: {
+          data: { type: 'principal-permissions', id: 'u1' },
+          links: { related: `/${SLUG}/api/me/permissions` },
+        },
+      },
+      links: { self: `/${SLUG}/api/me` },
+    },
+    included: [
+      {
+        type: 'principal-permissions',
+        id: 'u1',
+        attributes: { systemPermissions: { VIEW_SETUP: true }, objectPermissions: {}, fieldPermissions: {} },
+        links: { self: `/${SLUG}/api/me/permissions` },
+      },
+    ],
+  };
+}
+
 const tenantsOk = () => ok({ data: [{ type: 'tenants', id: 't1', attributes: { name: 'Acme', slug: SLUG } }] });
 const signedInRoutes = (): Record<string, Route> => ({
   '/api/tenants': tenantsOk,
-  '/api/me/identity': () => ok({ userId: 'u1', email: 'admin@example.com', profileId: 'p1' }),
-  '/api/me/permissions': () =>
-    ok({ systemPermissions: { VIEW_SETUP: true }, objectPermissions: {}, fieldPermissions: {} }),
+  // The caller and its permissions in one call (spec p2/40 → Non-resource endpoints).
+  [ME]: () => ok(meDocument()),
   '/api/me/settings': () =>
     ok({
       data: [
@@ -99,7 +136,8 @@ const signedInRoutes = (): Record<string, Route> => ({
 function fakeApiFactory(routes: Record<string, Route>) {
   const calls: Array<{ path: string; authorized: boolean; withSession: boolean }> = [];
   const apiFor = (_slug: string, session?: ApiSession): BootApi => {
-    const send = async <T>(path: string): Promise<BootApiResponse<T>> => {
+    const send = async <T>(target: string, query?: Readonly<Record<string, string>>): Promise<BootApiResponse<T>> => {
+      const path = query === undefined ? target : `${target}?${new URLSearchParams(query).toString()}`;
       for (let attempt = 0; ; attempt += 1) {
         const authorized = session?.accessToken() !== undefined;
         calls.push({ path, authorized, withSession: session !== undefined });
@@ -117,7 +155,7 @@ function fakeApiFactory(routes: Record<string, Route>) {
         return { status: answer.status, data: answer.body as T, etag: null, requestId: null };
       }
     };
-    return { get: (path) => send(path), getLink: (link) => send(link) };
+    return { get: (path, options) => send(path, options?.query), getLink: (link) => send(link) };
   };
   return { apiFor, calls };
 }
@@ -193,7 +231,12 @@ describe('boot', () => {
     expect(state.loads.routes[1]?.permissions).toEqual(['VIEW_SETUP']);
     expect(state.loads.setupCategories.map((c) => c.name)).toEqual(['dataModel']);
     expect(state.loads.permissions.systemPermissions).toEqual({ VIEW_SETUP: true });
-    expect(state.loads.identity.email).toBe('admin@example.com');
+    expect(state.loads.principal).toEqual({
+      userId: 'u1',
+      email: 'admin@example.com',
+      displayName: 'Ada Admin',
+      profileId: 'p1',
+    });
     expect(t.setTimeoutMs).toHaveBeenCalledWith(45_000);
     // Only the signed-in loads carry the token.
     expect(
@@ -201,15 +244,15 @@ describe('boot', () => {
         .filter((c) => c.authorized)
         .map((c) => c.path)
         .sort(),
-    ).toEqual(['/api/me/identity', '/api/me/permissions', '/api/me/settings', '/api/ui/manifest'].sort());
+    ).toEqual([ME, '/api/me/settings', '/api/ui/manifest'].sort());
     expect(t.calls.find((c) => c.path === '/api/tenants')?.authorized).toBe(false);
     expect(listWorkspaces(t.localStorage)).toEqual([
       { slug: SLUG, name: 'Acme', users: [{ email: 'admin@example.com', name: 'Ada Admin' }], lastUsedAt: NOW },
     ]);
   });
 
-  it('a failed permissions load stops boot', async () => {
-    const routes = { ...signedInRoutes(), '/api/me/permissions': () => fail(500, 'INTERNAL') };
+  it('a failed /api/me load stops boot', async () => {
+    const routes = { ...signedInRoutes(), [ME]: () => fail(500, 'INTERNAL') };
     const t = make({ routes });
     signIn(t.localStorage);
     await expect(runBoot(t.deps)).resolves.toEqual({ kind: 'bootstrap-error', reason: 'busy', requestId: 'req-1' });
@@ -226,13 +269,29 @@ describe('boot', () => {
     expect(t.navigation.moves).toEqual([]);
   });
 
+  it('a 403 on /api/me (no API_ACCESS) shows access denied, never sign-in', async () => {
+    const t = make({ routes: { ...signedInRoutes(), [ME]: () => fail(403, 'FORBIDDEN') } });
+    signIn(t.localStorage);
+    await expect(runBoot(t.deps)).resolves.toMatchObject({ kind: 'access-denied', email: 'admin@example.com' });
+    expect(t.navigation.moves).toEqual([]);
+    expect(readSession(t.localStorage, SLUG, ISSUER)).not.toBeNull();
+  });
+
+  it('an /api/me answer without its permissions stops boot rather than guess', async () => {
+    const { included: _included, ...withoutPermissions } = meDocument();
+    const t = make({ routes: { ...signedInRoutes(), [ME]: () => ok(withoutPermissions) } });
+    signIn(t.localStorage);
+    await expect(runBoot(t.deps)).resolves.toMatchObject({ kind: 'bootstrap-error', reason: 'unexpected' });
+    expect(t.navigation.moves).toEqual([]);
+  });
+
   it('TENANT_NOT_FOUND shows workspace not available, with no trip', async () => {
     const t = make({ routes: { '/api/tenants': () => fail(404, 'TENANT_NOT_FOUND') } });
     signIn(t.localStorage);
     await expect(runBoot(t.deps)).resolves.toEqual({ kind: 'workspace-unavailable', slug: SLUG });
     expect(t.navigation.moves).toEqual([]);
     expect(readSession(t.localStorage, SLUG, ISSUER)).not.toBeNull();
-    const later = make({ routes: { ...signedInRoutes(), '/api/me/identity': () => fail(404, 'TENANT_NOT_FOUND') } });
+    const later = make({ routes: { ...signedInRoutes(), [ME]: () => fail(404, 'TENANT_NOT_FOUND') } });
     signIn(later.localStorage);
     await expect(runBoot(later.deps)).resolves.toEqual({ kind: 'workspace-unavailable', slug: SLUG });
   });
@@ -309,7 +368,7 @@ describe('boot', () => {
 
   it('a 401 on every signed-in call stops after one trip to the login page', async () => {
     const routes: Record<string, Route> = { '/api/tenants': tenantsOk };
-    for (const path of ['/api/me/identity', '/api/me/permissions', '/api/me/settings', '/api/ui/manifest']) {
+    for (const path of [ME, '/api/me/settings', '/api/ui/manifest']) {
       routes[path] = () => fail(401, 'UNAUTHORIZED');
     }
     const t = make({

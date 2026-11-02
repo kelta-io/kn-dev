@@ -31,7 +31,14 @@ import { EMPTY_FIELD, type FieldDraft, type FieldDraftKey, toDraft, typeLabel } 
 
 const LIST_ROUTE = 'core.collections';
 const EDIT_ROUTE = 'core.collections.edit';
-const DRAFT_KEYS: readonly FieldDraftKey[] = ['name', 'displayName', 'type', 'required', 'referenceTarget'];
+/** A `fields` attribute by the dialog input it belongs to (`fieldType` is the draft's `type`, spec p2/40). */
+const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
+  name: 'name',
+  displayName: 'displayName',
+  fieldType: 'type',
+  required: 'required',
+  referenceTarget: 'referenceTarget',
+};
 
 interface FieldEditor {
   readonly key: number;
@@ -50,7 +57,7 @@ export function fieldWriteErrors(error: ApiError, fallback: string): Pick<FieldE
   const errors: Partial<Record<FieldDraftKey, string>> = {};
   const rest = [...summary];
   for (const [key, messages] of Object.entries(fields)) {
-    const draftKey = DRAFT_KEYS.find((candidate) => candidate === key);
+    const draftKey = Object.hasOwn(DRAFT_KEYS, key) ? DRAFT_KEYS[key] : undefined;
     if (draftKey === undefined) {
       rest.push(...messages);
     } else {
@@ -106,18 +113,25 @@ function Fields({
         await client.post(
           '/api/fields',
           resourceBody('fields', {
-            collectionId,
-            name: draft.name,
-            displayName: draft.displayName.trim(),
-            type: draft.type,
-            required: draft.required,
-            ...(draft.referenceTarget === '' ? {} : { referenceTarget: draft.referenceTarget }),
+            attributes: {
+              name: draft.name,
+              displayName: draft.displayName.trim(),
+              fieldType: draft.type,
+              required: draft.required,
+              ...(draft.referenceTarget === '' ? {} : { referenceTarget: draft.referenceTarget }),
+            },
+            // The field's collection is a reference: a relationship (spec p2/40 D6).
+            relationships: { collectionId: { type: 'collections', id: collectionId } },
           }),
         );
       } else {
         await client.patch(
           recordPath('fields', editor.field.id),
-          resourceBody('fields', { displayName: draft.displayName.trim(), required: draft.required }, editor.field.id),
+          resourceBody(
+            'fields',
+            { attributes: { displayName: draft.displayName.trim(), required: draft.required } },
+            editor.field.id,
+          ),
         );
       }
       await refresh();
@@ -243,7 +257,7 @@ function Fields({
         })}
         onConfirm={async (force) => {
           if (deleting !== null) {
-            await deleteField.mutateAsync({ id: deleting.id, force });
+            await deleteField.mutateAsync({ id: deleting.id, confirmDestructive: force });
           }
         }}
         onDone={() => void refresh()}
@@ -350,7 +364,7 @@ export function CollectionDetail(props: PageProps): ReactNode {
         title={t('core.collection.deleteTitle')}
         description={t('core.collection.deleteDescription', { name: displayName })}
         onConfirm={async (force) => {
-          await deleteCollection.mutateAsync({ id, force });
+          await deleteCollection.mutateAsync({ id, confirmDestructive: force });
         }}
         onDone={() => navigation.navigate(LIST_ROUTE)}
       />

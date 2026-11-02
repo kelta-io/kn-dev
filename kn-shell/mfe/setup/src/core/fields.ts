@@ -54,13 +54,13 @@ export function checkDraft(draft: FieldDraft, types: FieldTypes | undefined): Fi
   return errors;
 }
 
-/** A `fields` record as a draft (the collection detail's edit). */
+/** A `fields` record as a draft (the collection detail's edit). The type is `fieldType` (spec p2/40). */
 export function toDraft(resource: JsonApiResource): FieldDraft {
   const a = resource.attributes;
   return {
     name: typeof a.name === 'string' ? a.name : '',
     displayName: typeof a.displayName === 'string' ? a.displayName : '',
-    type: typeof a.type === 'string' ? a.type : '',
+    type: typeof a.fieldType === 'string' ? a.fieldType : '',
     required: a.required === true,
     referenceTarget: typeof a.referenceTarget === 'string' ? a.referenceTarget : '',
   };

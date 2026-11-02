@@ -1,5 +1,5 @@
 // The collection wizard's rules (spec p1/11 → Collection wizard, R18, C9): the name derived from
-// the display name, each step's client checks, the display-field choice, the one `_define` body
+// the display name, each step's client checks, the display-field choice, the one `collection-definitions` body
 // (spec 07 C20) and where a refused definition's errors go.
 import type { ApiError } from '@kn/sdk';
 import { type FieldDraft, type FieldTypes, isReferenceType, isTextType } from '../fields.ts';
@@ -65,7 +65,7 @@ export function displayFieldOf(
   return (options.find((field) => field.required) ?? options[0])?.name ?? '';
 }
 
-/** `POST /api/collections/_define` (spec 07 C20). */
+/** `POST /api/collection-definitions` (spec 07 C20, p2/40). */
 export function defineBody(
   basics: Basics,
   fields: readonly FieldDraft[],

@@ -16,7 +16,9 @@ const FIELD_TYPES = () =>
 const fieldRow = (id: string, name: string, type: string, extra: Record<string, unknown> = {}) => ({
   type: 'fields',
   id,
-  attributes: { collectionId: ID, name, displayName: name, type, required: false, ...extra },
+  attributes: { name, displayName: name, fieldType: type, required: false, ...extra },
+  relationships: { collectionId: { data: { type: 'collections', id: ID } } },
+  links: { self: `/acme-co/api/fields/${id}` },
 });
 
 function api(overrides: Record<string, ApiHandler> = {}): Record<string, ApiHandler> {
@@ -60,7 +62,7 @@ describe('collection detail', () => {
     expect(fields?.query.get('sort')).toBe('fieldOrder');
   });
 
-  it('adds a field with POST /api/fields and its collectionId', async () => {
+  it('adds a field with POST /api/fields, its type as fieldType and its collection as a relationship', async () => {
     let created: unknown;
     const { user } = renderShell(`/collections/${ID}`, {
       api: api({
@@ -81,7 +83,8 @@ describe('collection detail', () => {
     expect(created).toEqual({
       data: {
         type: 'fields',
-        attributes: { collectionId: ID, name: 'amount', displayName: 'Amount', type: 'STRING', required: false },
+        attributes: { name: 'amount', displayName: 'Amount', fieldType: 'STRING', required: false },
+        relationships: { collectionId: { data: { type: 'collections', id: ID } } },
       },
     });
   });
@@ -102,6 +105,43 @@ describe('collection detail', () => {
     await waitFor(() =>
       expect(within(dialog).getByLabelText('Name', { exact: true })).toHaveAccessibleDescription('Name is reserved'),
     );
+  });
+
+  it('a refused fieldType shows its error at the Type input', async () => {
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'POST /api/fields': () => apiError(400, 'VALIDATION_FAILED', 'Unknown type', '/data/attributes/fieldType'),
+      }),
+    });
+    await user.click(await screen.findByTestId('add-field-button'));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'amount');
+    await user.type(within(dialog).getByLabelText('Display name'), 'Amount');
+    await within(dialog).findByRole('option', { name: 'String' });
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Type')).toHaveAccessibleDescription(/Unknown type/));
+  });
+
+  it('a delete the server wants confirmed is sent again with confirmDestructive=true', async () => {
+    const deletes: string[] = [];
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        [`DELETE /api/collections/${ID}`]: (request) => {
+          deletes.push(request.query.toString());
+          return request.query.get('confirmDestructive') === 'true'
+            ? jsonApi(204)
+            : jsonApi(409, {
+                errors: [{ status: '409', code: 'CONFIRMATION_REQUIRED', detail: 'Records go', meta: { records: 3 } }],
+              });
+        },
+      }),
+    });
+    await user.click(await screen.findByTestId('delete-button'));
+    await user.click(await screen.findByTestId('confirm-dialog-confirm'));
+    await screen.findByText('Delete the related records too?');
+    await user.click(screen.getByTestId('confirm-dialog-confirm'));
+    await waitFor(() => expect(deletes).toEqual(['', 'confirmDestructive=true']));
   });
 
   it('edits a field with PATCH: display name and required only', async () => {

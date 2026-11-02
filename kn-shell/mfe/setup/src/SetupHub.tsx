@@ -75,7 +75,7 @@ function Stats({ stats }: { readonly stats: readonly StatSpec[] }): ReactNode {
                 </span>
               ) : (
                 <span className="font-semibold text-2xl">
-                  {t('shell.setup.count', { count: data.meta.totalCount })}
+                  {t('shell.setup.count', { count: data.meta.page.total })}
                 </span>
               )}
             </Card>

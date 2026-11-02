@@ -3,7 +3,7 @@
 // `ShellValue` whose moves are recorded. Never imported by app code. A bundle's tests render its
 // pages through it, with `bundles` loading the bundle's source (spec p2/09a).
 import { BlocksProvider, type RecordAction } from '@kn/blocks';
-import { ApiProvider, createApiClient, type MePermissions } from '@kn/sdk';
+import { ApiProvider, createApiClient, type PrincipalPermissions } from '@kn/sdk';
 import { I18nProvider, Toaster } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
@@ -60,14 +60,34 @@ export interface ApiRequest {
 
 export type ApiHandler = (request: ApiRequest) => Response | Promise<Response>;
 
+/**
+ * A JSON:API answer as kn-core sends it (spec p2/40): `application/vnd.api+json` (`@kn/sdk`
+ * refuses a success in another type), and `jsonapi.version` on every document.
+ */
 export const jsonApi = (status: number, body?: unknown, headers: Record<string, string> = {}): Response =>
-  new Response(body === undefined ? null : JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/vnd.api+json', ...headers },
-  });
+  new Response(
+    body === undefined
+      ? null
+      : JSON.stringify(
+          typeof body === 'object' && body !== null && !Array.isArray(body)
+            ? { jsonapi: { version: '1.1' }, ...body }
+            : body,
+        ),
+    { status, headers: { 'Content-Type': 'application/vnd.api+json', ...headers } },
+  );
 
-export const list = (data: readonly unknown[]): Response =>
-  jsonApi(200, { data, meta: { totalCount: data.length }, links: {} });
+/**
+ * One page holding every row: `meta.page` (D5) and pagination links path-absolute under the
+ * workspace (D8: a link without the slug is refused). `total` defaults to the rows given.
+ */
+export const list = (data: readonly unknown[], path = '/api/records', total = data.length): Response => {
+  const self = `/${SLUG}${path}?page[number]=1&page[size]=50`;
+  return jsonApi(200, {
+    data,
+    meta: { page: { number: 1, size: 50, total, totalPages: Math.max(1, Math.ceil(total / 50)) } },
+    links: { self, first: self, last: self, prev: null, next: null },
+  });
+};
 
 export const apiError = (status: number, code: string, detail = code, pointer?: string): Response =>
   jsonApi(status, {
@@ -116,7 +136,7 @@ export interface ShellOptions {
   readonly rows?: readonly UiRouteRow[];
   readonly categories?: readonly UiSetupCategoryRow[];
   readonly system?: Readonly<Record<string, boolean>>;
-  readonly objectPermissions?: MePermissions['objectPermissions'];
+  readonly objectPermissions?: PrincipalPermissions['objectPermissions'];
   readonly settings?: Readonly<Record<string, unknown>>;
   readonly issuer?: Partial<IssuerClient>;
   readonly localStorage?: MemoryStorage;
@@ -138,7 +158,12 @@ export function testShell(options: ShellOptions = {}) {
   const shell: ShellValue = {
     config: CONFIG,
     workspace: WORKSPACE,
-    identity: { userId: '00000000-0000-7000-8000-000000000001', email: 'admin@example.com', profileId: null },
+    principal: {
+      userId: '00000000-0000-7000-8000-000000000001',
+      email: 'admin@example.com',
+      displayName: 'Ada Admin',
+      profileId: null,
+    },
     email: options.email === undefined ? 'admin@example.com' : options.email,
     permissions: {
       systemPermissions: { ...(options.system ?? ALL_SEED_PERMISSIONS) },

@@ -76,8 +76,8 @@ export function Workspace({
     () => ({
       config,
       workspace,
-      identity: loads.identity,
-      email: loads.identity.email ?? sessionEmail(peekSession(deps.localStorage, slug)),
+      principal: loads.principal,
+      email: loads.principal.email ?? sessionEmail(peekSession(deps.localStorage, slug)),
       permissions: toSdkPermissions(loads.permissions),
       settings: loads.settings,
       routes: createRouteTable(loads.routes),

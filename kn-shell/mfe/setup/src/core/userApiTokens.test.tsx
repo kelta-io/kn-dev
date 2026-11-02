@@ -9,6 +9,7 @@ const USER: JsonApiResource = {
   type: 'users',
   id: '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a',
   attributes: { email: 'person@example.com' },
+  links: { self: '/acme-co/api/users/0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a' },
 };
 const BASE = `/api/admin/users/${USER.id}/tokens`;
 const TOKEN = 'klt_Zz9yXx8wWv7uUt6sSr5qQp4oOn3mMl2kKj1iIh0g';

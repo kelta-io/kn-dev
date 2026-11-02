@@ -1,16 +1,20 @@
-// Boot step 6 (spec p1/11; spec p2/09a C2): the signed-in loads, in parallel, each with the
-// request timeout. The caller's routes and setup categories come from `GET /api/ui/manifest`,
-// which holds only the routes the caller may open; the settings list follows `links.next` under
-// the client's link rule.
+// Boot step 6 (spec p1/11; spec p2/09a C2; spec p2/40): the signed-in loads, in parallel, each
+// with the request timeout. The caller and its permissions come from one
+// `GET /api/me?include=permissions`; the caller's routes and setup categories from
+// `GET /api/ui/manifest`, which holds only the routes the caller may open; the settings list
+// follows `links.next` under the client's link rule.
 import type { BootApi, ResourcePage } from './ports.ts';
 
-export interface MeIdentity {
+/** The caller: the `principals` resource of `GET /api/me` (spec p2/40 → Non-resource endpoints). */
+export interface Principal {
   readonly userId: string | null;
   readonly email: string | null;
+  readonly displayName: string | null;
   readonly profileId: string | null;
 }
 
-export interface MePermissions {
+/** The `principal-permissions` attributes, as loaded: the object and field maps are checked later. */
+export interface PrincipalPermissions {
   readonly systemPermissions: Readonly<Record<string, boolean>>;
   readonly objectPermissions: Readonly<Record<string, unknown>>;
   readonly fieldPermissions: Readonly<Record<string, unknown>>;
@@ -44,8 +48,8 @@ export interface UiSetupCategoryRow {
 }
 
 export interface SignedInLoads {
-  readonly identity: MeIdentity;
-  readonly permissions: MePermissions;
+  readonly principal: Principal;
+  readonly permissions: PrincipalPermissions;
   /** Effective `client` settings, by key. */
   readonly settings: Readonly<Record<string, unknown>>;
   readonly routes: readonly UiRouteRow[];
@@ -123,12 +127,7 @@ export function toCategoryRow(resource: Resource): UiSetupCategoryRow | null {
   };
 }
 
-function toIdentity(value: unknown): MeIdentity {
-  const a = record(value);
-  return { userId: str(a.userId), email: str(a.email), profileId: str(a.profileId) };
-}
-
-function toPermissions(value: unknown): MePermissions {
+function toPermissions(value: unknown): PrincipalPermissions {
   const a = record(value);
   const system: Record<string, boolean> = {};
   for (const [name, granted] of Object.entries(record(a.systemPermissions))) {
@@ -187,18 +186,49 @@ export function readUiManifest(document: unknown): {
   };
 }
 
+/**
+ * `GET /api/me?include=permissions` (spec p2/40): `data` is the caller's `principals` resource,
+ * its `permissions` relationship names the `principal-permissions` resource in `included`. An
+ * answer without it breaks the contract: boot stops rather than guess what the caller holds.
+ */
+export function readMe(document: unknown): {
+  readonly principal: Principal;
+  readonly permissions: PrincipalPermissions;
+} {
+  const doc = record(document);
+  const data = record(doc.data);
+  const a = record(data.attributes);
+  const relationships = record(data.relationships);
+  const profile = record(record(relationships.profile).data);
+  const link = record(record(relationships.permissions).data);
+  const type = str(link.type);
+  const id = str(link.id);
+  const included = (Array.isArray(doc.included) ? doc.included : []).map(record);
+  const permissions = included.find((resource) => type !== null && resource.type === type && resource.id === id);
+  if (str(data.type) !== 'principals' || permissions === undefined) {
+    throw new Error('/api/me did not answer the principal with its permissions');
+  }
+  return {
+    principal: {
+      userId: str(data.id),
+      email: str(a.email),
+      displayName: str(a.displayName),
+      profileId: str(profile.id),
+    },
+    permissions: toPermissions(permissions.attributes),
+  };
+}
+
 /** Every load of step 6; rejects with the first failure (the client's `ApiError`). */
 export async function loadSignedIn(api: BootApi, signal?: AbortSignal): Promise<SignedInLoads> {
   const options = signal === undefined ? {} : { signal };
-  const [identity, permissions, settings, manifest] = await Promise.all([
-    api.get<unknown>('/api/me/identity', options),
-    api.get<unknown>('/api/me/permissions', options),
+  const [me, settings, manifest] = await Promise.all([
+    api.get<unknown>('/api/me', { ...options, query: { include: 'permissions' } }),
     allResources(api, '/api/me/settings', signal),
     api.get<unknown>('/api/ui/manifest', options),
   ]);
   return {
-    identity: toIdentity(identity.data),
-    permissions: toPermissions(permissions.data),
+    ...readMe(me.data),
     settings: toSettings(settings),
     ...readUiManifest(manifest.data),
   };

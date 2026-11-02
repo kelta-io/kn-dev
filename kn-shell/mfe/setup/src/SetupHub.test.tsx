@@ -2,11 +2,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { UiSetupCategoryRow } from '../../../src/boot/loads.ts';
 import { MemoryStorage } from '../../../src/testing/fakes.ts';
-import { ALL_SEED_PERMISSIONS, apiError, jsonApi, SEED_CATEGORIES, SEED_ROUTES } from '../../../src/testing/shell.tsx';
+import { ALL_SEED_PERMISSIONS, apiError, list, SEED_CATEGORIES, SEED_ROUTES } from '../../../src/testing/shell.tsx';
 import { SETUP_PINNED_KEY, SETUP_RECENT_KEY } from './shortcuts.ts';
 import { renderSetup as renderShell } from './testing.tsx';
 
-const count = (n: number) => () => jsonApi(200, { data: [], meta: { totalCount: n }, links: {} });
+const count = (n: number) => () => list([], '/api/records', n);
 const STATS = { 'GET /api/collections': count(12), 'GET /api/users': count(3) };
 
 const entries = (): string[] =>

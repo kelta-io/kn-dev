@@ -67,7 +67,7 @@ describe('wizard/steps', () => {
     expect(displayFieldOf(null, [field('amount', 'DOUBLE')], TYPE_MAP)).toBe('');
   });
 
-  it('builds one _define body with the display field and reference targets', () => {
+  it('builds one collection-definitions body with the display field and reference targets', () => {
     const basics = { ...EMPTY_BASICS, displayName: ' Orders ', name: 'orders', description: '' };
     const owner = { ...field('owner', 'LOOKUP'), referenceTarget: 'users' };
     expect(defineBody(basics, [field('title', 'STRING', true), owner], 'title', TYPE_MAP)).toEqual({
@@ -139,7 +139,7 @@ describe('collection wizard', () => {
       api: {
         'GET /api/field-types': FIELD_TYPES,
         'GET /api/collections': () => list([]),
-        'POST /api/collections/_define': () =>
+        'POST /api/collection-definitions': () =>
           jsonApi(400, {
             errors: [
               {
@@ -181,15 +181,23 @@ describe('collection wizard', () => {
     expect(screen.getByTestId('wizard-field-row-0')).toHaveTextContent('Field name is reserved');
   });
 
-  it('offers the text fields as display field and sends the choice in _define, then opens the detail', async () => {
+  it('offers the text fields as display field and sends the choice in the definition, then opens the detail', async () => {
     const id = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
     const { user, router, requests } = renderShell('/collections/new', {
       objectPermissions: NO_GRANTS,
       api: {
         'GET /api/field-types': FIELD_TYPES,
         'GET /api/collections': () => list([]),
-        'POST /api/collections/_define': () =>
-          jsonApi(201, { data: { type: 'collections', id, attributes: { name: 'display_test' } } }),
+        'POST /api/collection-definitions': () =>
+          jsonApi(201, {
+            data: {
+              type: 'collection-definitions',
+              id: 'display_test',
+              attributes: { name: 'display_test' },
+              relationships: { collection: { data: { type: 'collections', id } } },
+              links: { self: '/acme-co/api/collection-definitions/display_test' },
+            },
+          }),
         [`GET /api/collections/${id}`]: () => apiError(503, 'BUSY'),
       },
     });
@@ -209,7 +217,7 @@ describe('collection wizard', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/acme-co/collections/${id}`));
     const define = requests.find((r) => r.method === 'POST');
-    expect(define?.path).toBe('/api/collections/_define');
+    expect(define?.path).toBe('/api/collection-definitions');
     expect(
       (define?.body as { data: { attributes: { displayField?: string } } } | undefined)?.data.attributes.displayField,
     ).toBe('title');
@@ -255,7 +263,7 @@ describe('collection wizard', () => {
         'GET /api/field-types': FIELD_TYPES,
         'GET /api/collections': () => list([]),
         'GET /api/profiles': () => list([profile('p-std', 'Standard User'), profile('p-ro', 'Read Only')]),
-        'POST /api/collections/_define': () =>
+        'POST /api/collection-definitions': () =>
           jsonApi(201, {
             data: {
               type: 'collection-definitions',

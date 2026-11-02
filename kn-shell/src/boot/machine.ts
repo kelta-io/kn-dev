@@ -221,7 +221,7 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
     deps.setTimeoutMs(timeout);
   }
   const current = readSession(deps.localStorage, slug, issuer) ?? session;
-  const email = loads.identity.email ?? sessionEmail(current);
+  const email = loads.principal.email ?? sessionEmail(current);
   rememberWorkspace(deps.localStorage, {
     slug,
     name: workspace.name,

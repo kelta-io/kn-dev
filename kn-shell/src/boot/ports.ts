@@ -12,7 +12,10 @@ export interface BootApiResponse<T> {
 }
 
 export interface BootApi {
-  get<T>(path: `/api/${string}`, options?: { signal?: AbortSignal }): Promise<BootApiResponse<T>>;
+  get<T>(
+    path: `/api/${string}`,
+    options?: { signal?: AbortSignal; query?: Readonly<Record<string, string>> },
+  ): Promise<BootApiResponse<T>>;
   getLink<T>(link: string, options?: { signal?: AbortSignal }): Promise<BootApiResponse<T>>;
 }
 

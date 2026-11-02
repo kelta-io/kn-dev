@@ -1,12 +1,12 @@
 // What every signed-in page reads from the shell (spec p1/11 → Boot step 7, Ready): the
 // workspace, the caller, the route table, the issuer client and the page-level moves.
-import type { MePermissions } from '@kn/sdk';
+import type { PrincipalPermissions } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
 import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import type { ShellConfig } from '../boot/config.ts';
-import type { MeIdentity, UiSetupCategoryRow } from '../boot/loads.ts';
+import type { Principal, UiSetupCategoryRow } from '../boot/loads.ts';
 import type { Workspace } from '../boot/machine.ts';
 import type { ApiFactory } from '../boot/ports.ts';
 import type { RouteTable } from '../router/table.ts';
@@ -14,10 +14,11 @@ import type { RouteTable } from '../router/table.ts';
 export interface ShellValue {
   readonly config: ShellConfig;
   readonly workspace: Workspace;
-  readonly identity: MeIdentity;
-  /** The caller's email for display: `/api/me/identity`, else the ID token's claim. */
+  /** The caller (`GET /api/me`, spec p2/40). */
+  readonly principal: Principal;
+  /** The caller's email for display: `/api/me`'s, else the ID token's claim. */
   readonly email: string | null;
-  readonly permissions: MePermissions;
+  readonly permissions: PrincipalPermissions;
   /** Effective `client` settings by key (`GET /api/me/settings`); the blocks read `ui.map.*` (spec p2/05). */
   readonly settings: Readonly<Record<string, unknown>>;
   readonly routes: RouteTable;
@@ -55,6 +56,6 @@ export function useShell(): ShellValue {
 }
 
 /** A system permission is held only when its value is `true` (spec p1/06 R27). */
-export function holds(permissions: MePermissions, name: string): boolean {
+export function holds(permissions: PrincipalPermissions, name: string): boolean {
   return permissions.systemPermissions[name] === true;
 }

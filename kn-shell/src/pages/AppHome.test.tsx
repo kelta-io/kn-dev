@@ -33,9 +33,24 @@ describe('app home', () => {
       localStorage: storage,
       api: {
         'GET /api/collections': COLLECTIONS,
-        'GET /api/collections/orders/schema': () => jsonApi(200, SCHEMA),
+        'GET /api/collection-definitions/orders': () =>
+          jsonApi(200, {
+            data: {
+              type: 'collection-definitions',
+              id: 'orders',
+              attributes: SCHEMA,
+              links: { self: `/${SLUG}/api/collection-definitions/orders` },
+            },
+          }),
         'GET /api/orders/kept': () =>
-          jsonApi(200, { data: { type: 'orders', id: 'kept', attributes: { title: 'Recently Opened' } } }),
+          jsonApi(200, {
+            data: {
+              type: 'orders',
+              id: 'kept',
+              attributes: { title: 'Recently Opened' },
+              links: { self: `/${SLUG}/api/orders/kept` },
+            },
+          }),
         'GET /api/orders/gone': () => apiError(404, 'NOT_FOUND'),
         'GET /api/orders/forbidden': () => apiError(403, 'FORBIDDEN'),
         'GET /api/orders/busy': () => apiError(500, 'INTERNAL'),
