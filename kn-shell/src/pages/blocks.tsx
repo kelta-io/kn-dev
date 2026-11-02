@@ -4,6 +4,7 @@
 import { RecordDetail, RecordForm, RecordList } from '@kn/blocks';
 import { type ReactNode, useEffect } from 'react';
 import { recordVisit } from '../home/recent.ts';
+import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
 import {
   fieldControls,
@@ -25,6 +26,7 @@ export function RecordListPage(props: PageProps): ReactNode {
   const route = useRouteName();
   const collection = text(props.collection);
   const routes = routeNames(props.routes);
+  useRealtimeCollection(collection);
   if (collection === null || routes === null) {
     return <Misconfigured route={route} />;
   }
@@ -45,6 +47,7 @@ export function RecordDetailPage(props: PageProps): ReactNode {
   const collection = text(props.collection);
   const id = text(props.id);
   const routes = routeNames(props.routes);
+  useRealtimeCollection(collection);
   useEffect(() => {
     if (collection !== null && id !== null) {
       recordVisit(localStorage, workspace.slug, { collection, id });

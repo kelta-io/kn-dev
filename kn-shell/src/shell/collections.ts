@@ -6,6 +6,7 @@
 // under the `collections` list keys, so a block that writes a collection refreshes them.
 import { fetchAllByKey, filterParam, type JsonApiResource, type QueryPair, recordKeys, useApi } from '@kn/sdk';
 import { type UseQueryResult, useQuery } from '@tanstack/react-query';
+import { useRealtimeCollection } from '../realtime/provider.tsx';
 
 export interface CollectionSummary {
   readonly id: string;
@@ -52,6 +53,8 @@ export function toCollectionSummary(resource: JsonApiResource): CollectionSummar
 
 export function useCollections(scope: CollectionScope): UseQueryResult<CollectionSummary[]> {
   const client = useApi();
+  // A collection defined or deleted elsewhere refreshes the lists (spec p2/02 S2).
+  useRealtimeCollection('collections');
   return useQuery({
     queryKey: [...recordKeys.collection(client.slug, 'collections'), 'list', 'all-pages', scope],
     queryFn: async ({ signal }) =>

@@ -117,6 +117,8 @@ export interface RefreshTimerDeps extends RefreshDeps {
   readonly clearTimeout: (handle: unknown) => void;
   /** 401 or `invalid_grant`: the shell ends the session (a loop-guarded trip). */
   readonly onEnded: () => void;
+  /** A new access token is stored (the realtime socket's make-before-break, spec p2/02 S4). */
+  readonly onRefreshed?: () => void;
 }
 
 const MAX_TIMER_BACKOFF_MS = 60_000;
@@ -165,6 +167,9 @@ export function startRefreshTimer(config: ShellConfig, slug: string, deps: Refre
       return;
     }
     failures = outcome.kind === 'failed' ? failures + 1 : 0;
+    if (outcome.kind === 'refreshed') {
+      deps.onRefreshed?.();
+    }
     schedule();
   };
 

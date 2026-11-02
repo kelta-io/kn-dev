@@ -60,11 +60,13 @@ describe('refresh', () => {
     expect(refreshDelay(NOW + 10_000, NOW)).toBe(0);
     const { deps, locked } = make(() => refreshed());
     const timers: Array<{ ms: number; run: () => void }> = [];
+    const onRefreshed = vi.fn();
     const stop = startRefreshTimer(CONFIG, SLUG, {
       ...deps,
       setTimeout: (run, ms) => timers.push({ ms, run }),
       clearTimeout: () => undefined,
       onEnded: () => undefined,
+      onRefreshed,
     });
     // expiresAt is 10 s away: due now (30 s leeway).
     expect(timers[0]?.ms).toBe(0);
@@ -74,6 +76,8 @@ describe('refresh', () => {
     expect(refreshLockName(SLUG)).toBe('kelta-auth-token-refresh:acme-co');
     // The next refresh is scheduled 30 s before the new expiry.
     await vi.waitFor(() => expect(timers[1]?.ms).toBe(3_600_000 - 30_000));
+    // The realtime socket learns of the new token (spec p2/02 S4).
+    expect(onRefreshed).toHaveBeenCalledTimes(1);
     stop();
   });
 

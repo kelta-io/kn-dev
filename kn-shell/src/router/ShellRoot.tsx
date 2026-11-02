@@ -8,6 +8,7 @@ import { Outlet, useRouteError } from 'react-router';
 import { NewVersionError, reloadForNewVersion } from '../boot/chunk.ts';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
+import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
 import { useRouteEffects } from './effects.ts';
 import { useShellNavigation } from './navigation.ts';
@@ -25,6 +26,9 @@ export function ShellRoot({
   const { permissions } = useShell();
   const navigation = useShellNavigation();
   const announcement = useRouteEffects();
+  // The chrome's own data (spec p2/02 S1, C17): slice 33 rebuilds the router on their events.
+  useRealtimeCollection('ui-routes');
+  useRealtimeCollection('ui-setup-categories');
   return (
     <BlocksProvider
       navigation={navigation}

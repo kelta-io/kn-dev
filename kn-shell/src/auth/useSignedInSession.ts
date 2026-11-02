@@ -9,6 +9,8 @@ import { watchSessionRemoval } from './watch.ts';
 
 export interface SignedInSessionDeps extends SessionDeps {
   readonly window: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setTimeout' | 'clearTimeout'>;
+  /** After the refresh timer stored a new access token (spec p2/02 S4). */
+  readonly onRefreshed?: () => void;
 }
 
 /**
