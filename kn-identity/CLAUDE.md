@@ -172,3 +172,27 @@ They move together: the kn-core tag must build on the same kn-sdk-rust tag, so t
 `kn_service`, `kn_db` and `kn_config`. CI reads them
 with the deploy keys in the `KN_DEPLOY_KEYS` secret (read-only keys titled `kn-identity-ci` on
 each). kn-dev's `kn` pins this repo by tag and reads it with its own deploy key.
+
+## Image and releases
+
+`Dockerfile` builds the `kn-identity` image (kn-dev spec p1/12, D4): the split binary `kn-identity`
+(`serve` by default; `migrate`) as a static musl binary on distroless, plus busybox's `wget` for a
+compose healthcheck; it exposes 8080 and the internal 8081. A split install and kn-dev's split and
+gate stacks run it; `distribution.yaml` pins it by digest.
+
+- **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
+  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-identity:<version>` and
+  `:<commit sha>`; the job summary prints the digest.
+- **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
+  merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
+  reuse a tag (`git ls-remote --tags origin` first).
+- **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
+  that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`, `kn-core`); CI
+  forwards each deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git dependency
+  adds its mount line in the same PR as its deploy key.
+- **Locally**, with your own GitHub key in the agent or a token:
+
+```bash
+docker build --ssh default -t kn-identity .
+GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-identity .
+```

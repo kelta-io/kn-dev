@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -11,9 +12,15 @@ permissions:
 jobs:
   ci:
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    # Image builds ./Dockerfile on every run and pushes ghcr.io/kelta-io/kn-identity:<version> and
+    # :<commit> on a v* tag (kn-dev spec p1/12, D4).
+    permissions:
+      contents: read
+      packages: write
     with:
       # The integration tests run on sqlx::test databases with core's and kn-identity's schemas
       # (spec p1/02 §6), and on NATS 2.11 with JetStream for the KV buckets (spec p1/09a X14).
       postgres: true
       nats: true
+      image: true
     secrets: inherit
