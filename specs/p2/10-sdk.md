@@ -1,6 +1,6 @@
 # P2.10 — `@kn/sdk`
 
-> **Delivery update (2026-11-02):** Partially implemented. kn-protocol#43 and kn-core#58 supply contracts and collection schemas/definitions. The TypeScript generator and full client/tooling, integration and acceptance remain.
+> **Delivery update (2026-11-02):** Partially implemented. kn-protocol#43 and kn-core#58 supply contracts and collection schemas/definitions. The generator/core record foundation (kn-sdk-web#15) and typed query builder (#16) are merged after green CI. Document helpers (#17) are merged. HTTP refinements (#18) are under CI. Typed record helpers, schema sources/CLI, React entry-point split, consumer integration and acceptance remain. No new tags/releases until Phase 2 completion.
 >
 > **Status:** Partially implemented (security: kn-sdk-web `packages/sdk/src/http/**`; the generator writes
 > code into a developer's build, → G9)

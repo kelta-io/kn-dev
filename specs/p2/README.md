@@ -32,11 +32,11 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 | 01 PATs, 02 realtime, 05 field types, 08 config schemas | Implementations merged; see each spec for releases and local acceptance results. | Complete missing-token/admin cases and validate the final pinned distribution on both topologies. Realtime reliability follow-up [kn-core #60](https://github.com/kelta-io/kn-core/pull/60) merged after green CI. |
 | 03 query breadth | [kn-core #59](https://github.com/kelta-io/kn-core/pull/59) merged. | Release integration, distribution pin and acceptance on that pin. |
 | 04 profiles and permissions | Profile/catalog APIs and editor merged, including [kn-core #51](https://github.com/kelta-io/kn-core/pull/51). | Slice 14 enforces object grants; slice 24 enforces field grants. Ship 04 and 14 in the same distribution update. |
-| 06 quotas and tiers | [kn-core #61](https://github.com/kelta-io/kn-core/pull/61) merged: quota settings/counters, seats, tier administration, cross-tenant settings and seeded-value provenance. Request concurrency and its R12/C12 router tests merged in [kn-core #62](https://github.com/kelta-io/kn-core/pull/62), using Rust SDK `v0.15.2`. | Release core, integrate compatible service/kn pins, update the distribution and run complete slice acceptance on both topologies. The Phase 2 gate remains open. |
+| 06 quotas and tiers | [kn-core #61](https://github.com/kelta-io/kn-core/pull/61) merged: quota settings/counters, seats, tier administration, cross-tenant settings and seeded-value provenance. Request concurrency and its R12/C12 router tests merged in [kn-core #62](https://github.com/kelta-io/kn-core/pull/62), using Rust SDK `v0.15.2`. | Integrate compatible source-commit service/kn pins, update the candidate distribution and run complete slice acceptance on both topologies. The Phase 2 gate remains open. |
 | 07 notify | Contracts merged in [kn-protocol #32](https://github.com/kelta-io/kn-protocol/pull/32). | Resolve the spec's product questions; build the notify service, SMTP/template/log paths and stack integration. |
-| 09 component catalog | SDK descriptors [#12](https://github.com/kelta-io/kn-sdk-web/pull/12), shell catalog/detail [#20](https://github.com/kelta-io/kn-shell/pull/20)/[#21](https://github.com/kelta-io/kn-shell/pull/21), contracts and [kn-dev #174](https://github.com/kelta-io/kn-dev/pull/174) skew check merged. | Core's components metadata/catalog and route validation; release integration and end-to-end acceptance. This slice is partially implemented. |
+| 09 component catalog | SDK descriptors [#12](https://github.com/kelta-io/kn-sdk-web/pull/12), shell catalog/detail [#20](https://github.com/kelta-io/kn-shell/pull/20)/[#21](https://github.com/kelta-io/kn-shell/pull/21), contracts and [kn-dev #174](https://github.com/kelta-io/kn-dev/pull/174) skew check merged. Protocol catalog snapshot and generated component config schemas merged in [kn-protocol #49](https://github.com/kelta-io/kn-protocol/pull/49)/[#50](https://github.com/kelta-io/kn-protocol/pull/50). | Backend catalog and route validation are under CI in [kn-core #63](https://github.com/kelta-io/kn-core/pull/63); candidate integration and end-to-end acceptance remain. |
 | 09a setup MFE | Shell/edge loading and [kn-core #49](https://github.com/kelta-io/kn-core/pull/49) manifest route merged; the distribution includes the setup MFE stack. | Full Phase 2 gate; the old manifest-route blocker is resolved. |
-| 10 typed SDK | Contracts [kn-protocol #43](https://github.com/kelta-io/kn-protocol/pull/43) and collection schema/definitions API [kn-core #58](https://github.com/kelta-io/kn-core/pull/58) merged. | TypeScript generator and full typed client/tooling, consumer integration and acceptance. |
+| 10 typed SDK | Contracts [kn-protocol #43](https://github.com/kelta-io/kn-protocol/pull/43) and collection schema/definitions API [kn-core #58](https://github.com/kelta-io/kn-core/pull/58) merged. Generator/core record foundation [kn-sdk-web #15](https://github.com/kelta-io/kn-sdk-web/pull/15) and typed query builder [#16](https://github.com/kelta-io/kn-sdk-web/pull/16) merged after green CI. | Document helpers merged in [kn-sdk-web #17](https://github.com/kelta-io/kn-sdk-web/pull/17). HTTP refinements are under CI in [#18](https://github.com/kelta-io/kn-sdk-web/pull/18). Typed record helpers, schema sources/CLI, React entry-point split, consumer integration and acceptance remain. |
 | 11 security audit log | Contracts [kn-protocol #35](https://github.com/kelta-io/kn-protocol/pull/35) merged. | Audit producers, writer, storage/read APIs and acceptance. |
 | 12 user-table tenant key | [kn-sdk-rust #24](https://github.com/kelta-io/kn-sdk-rust/pull/24)/[#26](https://github.com/kelta-io/kn-sdk-rust/pull/26), [kn-core #47](https://github.com/kelta-io/kn-core/pull/47) merged; later kn source pins include them. | Distribution still pins older core; run the p2/12 acceptance case on the integrated stack. |
 | 13 edge/identity knobs | Spec ready for implementation. | Implementation, releases and acceptance. |
@@ -66,7 +66,7 @@ lost wakeup and releases [`v0.15.2`](https://github.com/kelta-io/kn-sdk-rust/tre
 checks are merged in [kn-core #62](https://github.com/kelta-io/kn-core/pull/62), after all five
 [CI checks](https://github.com/kelta-io/kn-core/actions/runs/41525075182) passed (613 tests passed,
 one existing skip; doc tests, clippy, dependency checks, wiring and image build passed). Next delivery work
-is core release and compatible service/kn pins, followed by distribution and acceptance.
+is compatible source-commit service/kn integration, followed by candidate distribution and acceptance. Tags/releases remain on hold.
 Do not update the distribution with profiles slice 04 without enforcement slice 14.
 
 ### Release and validation order
@@ -76,14 +76,15 @@ Do not create further tags or releases until Phase 2 is complete. Integrate unre
 by exact source commits/candidate builds; the order below is the final coordinated rollout.
 
 
-1. Finish missing implementation and publish changed contracts in kn-protocol first.
-2. Release shared Rust/web SDKs, then consuming core/identity/edge/shell services on compatible
-   dependency pins. For the UI refresh, release kn-sdk-web before kn-shell.
-3. Update kn's dependencies and embedded shell assets, then publish the all-in-one and split
-   images. Pin matching tags, commits and image digests in `distribution.yaml`; do not use an
-   old pin-only PR as a substitute for reconciling the current releases.
-4. Run slice acceptance and then slice 39's full gate on the same distribution and kn-dev
-   commit. Only passing gate evidence closes Phase 2; restore the security merge rules then.
+1. Finish missing implementation, merging changed contracts in kn-protocol before their consumers.
+2. Build candidate SDKs/services from exact source commits. Integrate kn and embedded shell
+   assets, then validate matching candidate images/distribution pins on both topologies.
+   Preserve the shared SDK before consumer dependency order; ship slices 04 and 14 together.
+3. Run slice acceptance and slice 39's full gate against the same candidate distribution and
+   kn-dev commit. Commit gate/parity reports; only passing evidence closes Phase 2.
+4. After Phase 2 completion, coordinate contract/SDK tags first, then consuming services and
+   shell, then all-in-one and split images and distribution tags/digests. Revalidate the final
+   release pins, tag `phase-2` and restore the security merge rules.
 
 At this audit, `distribution.yaml` is still named `phase-1`, with core `v0.24.0`, identity
 `v0.5.2`, edge `v0.2.0`, shell `v0.4.0` and web SDK `v0.3.0`. Newer merged source and releases
