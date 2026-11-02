@@ -569,11 +569,12 @@ mod tests {
         }
         let owners: BTreeSet<&str> = routes.iter().map(|r| r.owner.as_str()).collect();
         assert_eq!(owners, BTreeSet::from(["core", "kn-edge", "kn-identity", "kn-shell"]));
-        // Spec p1/11 → Serving: the shell's three routes, public, with the `shell` headers; its
-        // tenant catch-all `/{slug}/**` sits next to core's `/{slug}/api/**`.
+        // Spec p1/11 → Serving: the shell's routes, public, with the `shell` headers (spec p2/09a
+        // adds `shell.setup`, the setup bundle); its tenant catch-all `/{slug}/**` sits next to
+        // core's `/{slug}/api/**`.
         let shell: Vec<&Route> = routes.iter().filter(|r| r.owner == "kn-shell").collect();
         let ids: Vec<&str> = shell.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["shell.root", "shell.assets", "shell.pages"]);
+        assert_eq!(ids, ["shell.root", "shell.assets", "shell.setup", "shell.pages"]);
         for route in shell {
             assert_eq!(route.target, Target::Service(Service::Shell));
             assert_eq!(route.auth, Auth::Public);

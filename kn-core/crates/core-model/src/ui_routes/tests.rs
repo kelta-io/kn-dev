@@ -301,3 +301,39 @@ fn registry_build_runs_the_checks() {
         "{problems:?}"
     );
 }
+
+/// The keys kn-shell's setup bundle exposes (a copy of its `exposes.json`'s keys).
+fn setup_bundle_keys() -> BTreeSet<String> {
+    let fixture: Value = serde_json::from_str(include_str!("setup-bundle-keys.json")).unwrap();
+    fixture["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| key.as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Spec p2/09a C6: every component a seeded row names, as its target or as a record action in its
+/// params, is a key the shell knows: `kn.*` (blocks), `shell.*` (the shell's own pages) or a key
+/// the setup bundle exposes. `core.setup` opens the bundle's hub.
+#[test]
+fn component_refs_are_known_keys() {
+    let bundle = setup_bundle_keys();
+    let known = |key: &str| key.starts_with("kn.") || key.starts_with("shell.") || bundle.contains(key);
+    let mut unknown = Vec::new();
+    for row in core_routes() {
+        if row.target.kind == TargetKind::Component && !known(&row.target.reference) {
+            unknown.push(format!("{}: {}", row.name, row.target.reference));
+        }
+        let actions = row.target.params.as_ref().and_then(|params| params.get("actions"));
+        for action in actions.and_then(Value::as_array).into_iter().flatten() {
+            let key = action.as_str().unwrap_or_default();
+            if !known(key) {
+                unknown.push(format!("{}: action {key}", row.name));
+            }
+        }
+    }
+    assert_eq!(unknown, Vec::<String>::new());
+    let setup = core_routes().into_iter().find(|row| row.name == "core.setup").unwrap();
+    assert_eq!(setup.target.reference, "core.setup-hub");
+}

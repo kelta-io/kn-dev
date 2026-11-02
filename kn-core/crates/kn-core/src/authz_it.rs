@@ -479,6 +479,82 @@ async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
     );
 }
 
+/// Spec p2/09a C2: the manifest lists only the routes the caller may open, and only the setup
+/// categories they name; `no-store`; `401` without a user, `403` without `API_ACCESS`, `400`
+/// for a query parameter.
+#[sqlx::test(migrations = false)]
+async fn the_ui_manifest_lists_what_the_caller_may_open(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = format!("/{}/api/ui/manifest", h.b.slug);
+    let names = |body: &Value, kind: &str| -> Vec<String> {
+        body["included"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|resource| resource["type"] == kind)
+            .map(|resource| resource["attributes"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let response = h.send(Method::GET, &path, &h.b, Some(h.b.admin), None).await;
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["content-type"], "application/vnd.api+json");
+    let (status, admin) = read(response).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(admin["data"]["type"], json!("ui-manifests"));
+    assert_eq!(admin["data"]["id"], json!(h.b.admin));
+    let routes = names(&admin, "ui-routes");
+    assert!(routes.contains(&"core.setup".to_owned()), "{routes:?}");
+    let setup = admin["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resource| resource["attributes"]["name"] == "core.setup")
+        .unwrap();
+    assert_eq!(setup["attributes"]["target"]["ref"], json!("core.setup-hub"));
+    assert!(setup["attributes"].get("enabled").is_none());
+    assert_eq!(
+        setup["links"]["self"],
+        json!(format!("/{}/api/ui-routes/{}", h.b.slug, setup["id"].as_str().unwrap()))
+    );
+    assert!(!names(&admin, "ui-setup-categories").is_empty());
+
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let (status, body) = h.get(&path, &h.b, member).await;
+    assert_eq!(status, StatusCode::OK);
+    let routes = names(&body, "ui-routes");
+    assert!(routes.contains(&"core.app.home".to_owned()), "{routes:?}");
+    assert!(
+        body["included"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|resource| resource["attributes"]["area"] != "setup"),
+        "a member gets no setup route: {routes:?}"
+    );
+    assert_eq!(names(&body, "ui-setup-categories"), Vec::<String>::new());
+
+    let (status, body) = h.call(Method::GET, &path, &h.b, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(code(&body), "UNAUTHORIZED");
+
+    let (status, body) = h.get(&format!("{path}?include=routes"), &h.b, member).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(&body), "INVALID_QUERY");
+    assert_eq!(body["errors"][0]["source"]["parameter"], json!("include"));
+
+    let profile = h.profile(&h.b, "Standard User").await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("DELETE FROM profile_system_permission WHERE profile_id = $1 AND permission_name = 'API_ACCESS'")
+        .bind(profile)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = h.get(&path, &h.b, member).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(&body), "FORBIDDEN");
+}
+
 /// C10 (finding 15): a profile row naming `MANAGE_TENANTS` never confers the grant.
 #[sqlx::test(migrations = false)]
 async fn profile_rows_never_confer_the_grant(pool: PgPoolOptions, connect: PgConnectOptions) {

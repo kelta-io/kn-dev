@@ -1,0 +1,196 @@
+//! Spec p2/09a C2: what the manifest holds for a caller, in what order, and its JSON:API shape.
+
+#![allow(clippy::unwrap_used)]
+
+use serde_json::{Value, json};
+
+use super::*;
+
+/// A row as the store reads it.
+type Row = Map<String, Value>;
+
+const USER: &str = "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001";
+
+fn row(value: Value) -> Row {
+    value.as_object().unwrap().clone()
+}
+
+fn route(id: u8, name: &str, permissions: &[&str], extra: Value) -> Row {
+    let mut route = row(json!({
+        "id": format!("019a3d6e-0000-7000-8000-0000000000{id:02}"),
+        "name": name,
+        "path": format!("/{}", name.replace('.', "-")),
+        "area": "app",
+        "chrome": "app",
+        "target": {"kind": "component", "ref": "shell.app-home"},
+        "title": null,
+        "description": null,
+        "icon": null,
+        "permissions": permissions,
+        "setupCategory": null,
+        "enabled": true,
+        "sortOrder": 0,
+        "createdAt": "2026-11-02T00:00:00Z",
+    }));
+    route.extend(row(extra));
+    route
+}
+
+fn category(id: u8, name: &str, order: i64) -> Row {
+    row(json!({
+        "id": format!("019a3d6e-0000-7000-9000-0000000000{id:02}"),
+        "name": name,
+        "displayName": name,
+        "description": null,
+        "icon": null,
+        "group": "core",
+        "sortOrder": order,
+        "createdAt": "2026-11-02T00:00:00Z",
+    }))
+}
+
+fn rows() -> (Vec<Row>, Vec<Row>) {
+    let routes = vec![
+        route(1, "core.app.home", &[], json!({"sortOrder": 5})),
+        route(2, "core.setup", &["VIEW_SETUP"], json!({"area": "setup"})),
+        route(
+            3,
+            "core.users",
+            &["MANAGE_USERS", "VIEW_ALL_DATA"],
+            json!({"setupCategory": "administration"}),
+        ),
+        route(
+            4,
+            "core.collections",
+            &["CUSTOMIZE_APPLICATION"],
+            json!({"setupCategory": "dataModel"}),
+        ),
+        route(5, "core.app.off", &[], json!({"enabled": false})),
+        route(6, "core.app.b", &[], json!({})),
+        route(7, "core.app.a", &[], json!({})),
+    ];
+    let categories = vec![
+        category(1, "dataModel", 0),
+        category(2, "administration", 1),
+        category(3, "unused", 2),
+    ];
+    (routes, categories)
+}
+
+fn manifest(held: &[&str]) -> Value {
+    let (routes, categories) = rows();
+    document("acme", Uuid::parse_str(USER).unwrap(), &routes, &categories, |name| {
+        held.contains(&name)
+    })
+    .unwrap()
+}
+
+fn included_names(document: &Value, kind: &str) -> Vec<String> {
+    document["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|resource| resource["type"] == kind)
+        .map(|resource| resource["attributes"]["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_member_gets_open_rows_only_and_no_setup_category() {
+    let document = manifest(&["API_ACCESS"]);
+    // Empty permissions are open; disabled and unsatisfied rows are absent.
+    assert_eq!(
+        included_names(&document, UI_ROUTES),
+        ["core.app.a", "core.app.b", "core.app.home"]
+    );
+    assert_eq!(included_names(&document, UI_SETUP_CATEGORIES), Vec::<String>::new());
+    assert_eq!(
+        document["data"]["relationships"]["setupCategories"],
+        json!({"data": []})
+    );
+}
+
+#[test]
+fn any_of_satisfied_opens_a_row_and_its_category() {
+    let document = manifest(&["VIEW_ALL_DATA"]);
+    assert_eq!(
+        included_names(&document, UI_ROUTES),
+        ["core.app.a", "core.app.b", "core.users", "core.app.home"]
+    );
+    assert_eq!(included_names(&document, UI_SETUP_CATEGORIES), ["administration"]);
+}
+
+#[test]
+fn categories_follow_their_order_and_only_referenced_ones_appear() {
+    let document = manifest(&["VIEW_SETUP", "MANAGE_USERS", "CUSTOMIZE_APPLICATION"]);
+    assert_eq!(
+        included_names(&document, UI_SETUP_CATEGORIES),
+        ["dataModel", "administration"]
+    );
+    let order: Vec<&str> = document["data"]["relationships"]["routes"]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|identifier| identifier["id"].as_str().unwrap())
+        .collect();
+    let included: Vec<&str> = document["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|resource| resource["type"] == UI_ROUTES)
+        .map(|resource| resource["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, included, "included follows the relationship's order");
+}
+
+#[test]
+fn the_document_is_json_api_with_the_schema_attributes_only() {
+    let document = manifest(&["MANAGE_USERS"]);
+    assert_eq!(kn_jsonapi::check::document(&document), Vec::new());
+    assert_eq!(document["jsonapi"], json!({"version": "1.1"}));
+    assert_eq!(document["data"]["type"], UI_MANIFESTS);
+    assert_eq!(document["data"]["id"], USER);
+    assert_eq!(document["data"]["links"]["self"], "/acme/api/ui/manifest");
+    let users = document["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resource| resource["attributes"]["name"] == "core.users")
+        .unwrap();
+    let keys: Vec<&str> = users["attributes"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut expected = ROUTE_ATTRIBUTES.to_vec();
+    expected.sort_unstable();
+    let mut keys = keys;
+    keys.sort_unstable();
+    assert_eq!(keys, expected, "no id, enabled or audit field");
+    assert_eq!(
+        users["links"]["self"],
+        "/acme/api/ui-routes/019a3d6e-0000-7000-8000-000000000003"
+    );
+    let category = document["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resource| resource["type"] == UI_SETUP_CATEGORIES)
+        .unwrap();
+    assert_eq!(
+        category["attributes"].as_object().unwrap().len(),
+        CATEGORY_ATTRIBUTES.len()
+    );
+}
+
+#[test]
+fn may_open_is_any_of() {
+    let open = row(json!({"permissions": []}));
+    let missing = row(json!({}));
+    let two = row(json!({"permissions": ["A", "B"]}));
+    assert!(may_open(&open, |_| false));
+    assert!(may_open(&missing, |_| false));
+    assert!(may_open(&two, |name| name == "B"));
+    assert!(!may_open(&two, |name| name == "C"));
+}

@@ -9,6 +9,9 @@
 //!   body is read, from the grant row re-read for this request);
 //! - spec p1/07's collection definitions ([`crate::collections`]; `openapi/core/collections.yaml`):
 //!   `POST /api/collection-definitions` and `GET /api/collection-definitions/{name}` (spec p2/40);
+//! - the shell's manifest (spec p2/09a): `GET /api/ui/manifest`, the route rows and setup
+//!   categories the caller may open (core-api's [`core_api::ui_manifest`]), `Cache-Control:
+//!   no-store`;
 //! - the tenant view (spec p1/06 R8, spec p1/08 Q9): `GET /api/tenants` and
 //!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only; a write to either
 //!   path is `403 READ_ONLY_COLLECTION` for every signed-in caller (spec p1/06 C2, X5).
@@ -21,12 +24,14 @@
 
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use core_api::body::{Target, resource_object};
+use core_api::ui_manifest;
 use core_events::ConfigDispatcher;
-use core_metadata::store::{Record, Tx};
+use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, Pipeline, Request};
+use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES};
 use core_settings::TenantScopes;
 use core_settings::api::RequestHead;
 use core_tenancy::lifecycle::INVALID_STATUS_TRANSITION;
@@ -47,6 +52,10 @@ use crate::grant::{self, Grants};
 
 /// The detail of the platform tenant API's `403`.
 pub const PLATFORM_ADMIN_REQUIRED: &str = "Platform admin required";
+
+/// The system permission every `/api` caller holds; the edge checks it first (core's
+/// `core.api` route), and the manifest checks it again.
+pub const API_ACCESS: &str = "API_ACCESS";
 
 /// The label of `GET /api/admin/tenants`'s platform transaction.
 pub const TENANTS_LIST_TX: &str = "tenants-list";
@@ -181,6 +190,7 @@ where
     routes
         .get_api("/{slug}/api/me", &ME, enveloped(me))
         .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
+        .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
         .get_api("/{slug}/api/admin/tenants", &TENANT_LIST, enveloped(list_tenants))
         .post_api("/{slug}/api/admin/tenants", &NONE, enveloped(create_tenant))
         .get_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(get_tenant))
@@ -364,6 +374,50 @@ async fn me_permissions(
     let caller = state.auth.signed_in(&head).await?;
     let data = permissions_resource(&state, &caller, &LinkBuilder::new(&slug)).await?;
     Ok(document(StatusCode::OK, json!({ "data": data })))
+}
+
+/// `GET /{slug}/api/ui/manifest` (spec p2/09a): the caller's route table, read in one
+/// `TenantTx`. `401` without a session, `403` without `API_ACCESS`; its policy is `NONE`, so any
+/// query parameter is `400` before authentication (both relationships are always included).
+async fn manifest(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    if !caller.principal.has(API_ACCESS) {
+        return Err(ApiError::forbidden("API access required"));
+    }
+    let registry = state.pipeline.registry();
+    let (Some(routes), Some(categories)) = (registry.get(UI_ROUTES), registry.get(UI_SETUP_CATEGORIES)) else {
+        return Err(ApiError::internal(
+            &"the ui-routes or ui-setup-categories collection is missing",
+        ));
+    };
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let read = async {
+        let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
+        let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
+        Ok::<_, core_metadata::WriteError>((route_rows, category_rows))
+    }
+    .await;
+    let (route_rows, category_rows) = match read {
+        Ok(rows) => rows,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
+    tx.commit().await?;
+    let body = ui_manifest::document(&slug, caller.principal.user_id, &route_rows, &category_rows, |name| {
+        caller.principal.has(name)
+    })
+    .map_err(|e| ApiError::internal(&e))?;
+    let mut response = document(StatusCode::OK, body);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
 }
 
 fn ts(micros: i64) -> String {

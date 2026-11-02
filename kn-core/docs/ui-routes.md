@@ -3,8 +3,9 @@
 The shell's pages are data (spec p1/11 → ui-routes): every page a tenant's shell can open is a
 row of `ui-routes`, and every group on the setup hub is a row of `ui-setup-categories`. Both are
 core-package collections (kind `config`, tenancy `tenant`, read-only in Phase 1; natural key
-`name`), seeded into every tenant by the package loader and read by the shell through the
-generic record API (`GET /{slug}/api/ui-routes`, `GET /{slug}/api/ui-setup-categories`). Their
+`name`), seeded into every tenant by the package loader. The shell reads them through the
+manifest (below); the generic record API (`GET /{slug}/api/ui-routes`,
+`GET /{slug}/api/ui-setup-categories`) still serves them unchanged. Their
 fields are in [`system-collections.md`](system-collections.md) (generated); their tables in
 [`schema.md`](schema.md) → Tables (`0008`).
 
@@ -45,10 +46,30 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
 | `core.unauthorized` | `/unauthorized` | `shell.access-denied` |
 | `core.account.password` | `/account/password` | `shell.change-password` |
-| `core.setup` | `/setup` | `shell.setup-hub` (`VIEW_SETUP`) |
+| `core.setup` | `/setup` | `core.setup-hub` (`VIEW_SETUP`; the setup bundle's hub, spec p2/09a) |
 | `core.collections` (hub: `dataModel`), `.new`, `.detail`, `.edit` | `/collections[/new \| /:id[/edit]]` | `kn.record-list`, `core.collection-wizard`, `core.collection-detail`, `kn.record-form` (`CUSTOMIZE_APPLICATION`) |
 | `core.resources` (hub: `dataModel`), `.records`, `.record-new`, `.record`, `.record-edit` | `/resources[/:collection[/new \| /:id[/edit]]]` | `core.resource-browser`, then the record pages (`VIEW_SETUP`) |
 | `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
+
+## The manifest (`GET /{slug}/api/ui/manifest`)
+
+Spec p2/09a: the shell's boot reads its route table here, and a member's table holds no setup
+route, so the shell never loads the setup bundle for them. A JSON:API document (kn-protocol
+`ui-manifest.v1`, spec p2/40), `Cache-Control: no-store`:
+
+- `data`: the `ui-manifests` singleton, `id` the caller's user id, `links.self` the manifest.
+  Its to-many relationships `routes` and `setupCategories` are always included; the route takes
+  no query parameter (`400 INVALID_QUERY` with `source.parameter`).
+- `routes`: the tenant's enabled rows the caller may open (an empty `permissions`, or any one of
+  them held among the caller's effective system permissions), by `sortOrder`, then `name`.
+- `setupCategories`: only the categories a returned route names, in the same order.
+- Each included resource has its schema's fields only (no `id`, `enabled` or audit field in
+  `attributes`) and `links.self` its record URL. `included` follows each relationship's order.
+- `401` without a session; `403` without `API_ACCESS` (the edge's `core.api` route checks it
+  first). Read in one `TenantTx`; no paging (route rows are config).
+
+`core_api::ui_manifest` builds the document (unit tests: the filter, the order, the categories,
+the JSON:API shape); `core_authz::api` serves it (`authz_it::the_ui_manifest_lists_what_the_caller_may_open`).
 
 ## Package checks
 
@@ -69,6 +90,12 @@ named unit test in `crates/core-model/src/ui_routes/tests.rs`:
 | `setup_routes_carry_a_permission` | Every `area: setup` row has a non-empty `permissions`. |
 | `setup_routes_are_hub_entries_or_listed` | Every enabled `setup` route without a path parameter has a `setupCategory`, except `NOT_HUB_ENTRIES`: `core.setup` (the hub), `core.collections.new` and `core.users.new` (opened from their lists). |
 
+A component's key is checked against the shell too (spec p2/09a C6):
+`ui_routes::tests::component_refs_are_known_keys` requires every seeded `component` target, and
+every record action in a row's `params.actions`, to be a `kn.*` block, a `shell.*` page or a key
+of the setup bundle (`crates/core-model/src/ui_routes/setup-bundle-keys.json`, a copy of kn-shell
+`mfe/setup/exposes.json`'s keys), and `core.setup`'s target to be `core.setup-hub`.
+
 ## Field renderers
 
 The shell picks each field's control and display by the field type's `renderer` key
@@ -83,4 +110,5 @@ Append a row to `metadata/system/records/ui-routes.json` (a module: to its packa
 `records/ui-routes.json`), run `cargo test -p core-model ui_routes`, then
 `KN_UPDATE_DOCS=1 cargo test -p core-model` and copy `schemas/metadata/` to kn-protocol (its
 package schema's examples carry the core files). A new page component key needs the shell's
-registry entry too (kn-shell).
+registry entry too (kn-shell), or, for a setup page, an entry in kn-shell's
+`mfe/setup/exposes.json` and in `setup-bundle-keys.json` here.

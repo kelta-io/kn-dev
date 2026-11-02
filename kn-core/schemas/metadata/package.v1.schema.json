@@ -1819,7 +1819,7 @@
                 }
               ]
             },
-            "ref": "shell.setup-hub"
+            "ref": "core.setup-hub"
           },
           "title": "Setup"
         },

@@ -16,6 +16,7 @@ GET /internal/edge-routes
 GET /internal/edge-route-policies
 GET /{slug}/api/me
 GET /{slug}/api/me/permissions
+GET /{slug}/api/ui/manifest
 GET /{slug}/api/admin/tenants
 POST /{slug}/api/admin/tenants
 GET /{slug}/api/admin/tenants/{id}

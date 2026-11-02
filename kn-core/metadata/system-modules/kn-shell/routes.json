@@ -33,6 +33,21 @@
       "responseHeaders": "shell"
     },
     {
+      "id": "shell.setup",
+      "base": "root",
+      "tenant": false,
+      "path": "/ui/setup/**",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-shell"
+      },
+      "auth": "public",
+      "responseHeaders": "shell"
+    },
+    {
       "id": "shell.pages",
       "base": "root",
       "tenant": true,
