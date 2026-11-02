@@ -1045,6 +1045,14 @@ Differences from the spec:
    the commands it issues (timeouts, socket, hosts, order, digests, the verdict and scan exit
    codes, the token never on argv).
 
+**First CI runs** (kn-dev#101 merged with its `distribution` check red; fixed by kn-dev#104):
+`gate_test.sh` hung on `kn-runner`, where `KN_GATE_TEST_PYTHON=python` named its own `python` stub
+(first on `PATH`), which exec'd itself; it now resolves the interpreter to an absolute path
+first. The first `gate.yml` attempt (workflow run 41379299004, on kn-dev#102's re-pin) stopped in
+the preflight: `distribution.py check` fetches kn's commit from the checkout, and the job's
+checkout was shallow (no deploy key reads kn-dev itself); the topology job now checks out with
+`fetch-depth: 0`, as `distribution.yml` does.
+
 **Local attempt** (2026-11-02, all-in-one, `gate.sh pair all-in-one` with
 `KN_GATE_LOCAL_IMAGES=1`; images built locally from the pins of the time: `kn` at `bf9af96`
 (kn-core v0.19.3, kn-identity v0.4.2), kn-edge v0.1.5, kn-shell v0.1.0; kn-acceptance `540a273`).
