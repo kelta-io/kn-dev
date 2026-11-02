@@ -51,6 +51,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
+        with:
+          # `distribution.py check` reads kn's commit and origin/main's history from this checkout
+          # (no deploy key reads kn-dev itself), as in distribution.yml.
+          fetch-depth: 0
       - name: Private repo access
         timeout-minutes: 2
         env:

@@ -10,7 +10,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GATE="$ROOT/scripts/gate.sh"
-REAL_PY="${KN_GATE_TEST_PYTHON:-python3}"
+# An absolute path: the stub `python` below goes first on PATH, and a bare `python` would be it.
+REAL_PY="$(command -v "${KN_GATE_TEST_PYTHON:-python3}")" || { echo "no ${KN_GATE_TEST_PYTHON:-python3} on PATH" >&2; exit 2; }
 T="$(mktemp -d)"
 trap '[[ -n "${KEEP:-}" ]] || rm -rf "$T"' EXIT
 [[ -z "${KEEP:-}" ]] || echo "T=$T"
