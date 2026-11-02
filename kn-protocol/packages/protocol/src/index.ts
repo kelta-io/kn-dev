@@ -130,22 +130,109 @@ export type MeIdentity = {
 /**
  * Me permissions v1 (GET /api/me/permissions)
  *
- * The caller's permissions (spec p1/06 R23–R25, R28, C10, C17). External contract (ROADMAP → Guiding rule 1): a change needs Craig. Exactly these three maps. `systemPermissions` has one entry per `profile_system_permission` row of the caller's profile, `true` or `false` (R25), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile row (C10, R28). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). In Phase 1 `objectPermissions` and `fieldPermissions` are `{}` (C17); clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Matches kn-acceptance's shape golden `api/tests/__shapes__/endpoints/apps-me.spec.ts/me-permissions.json`.
+ * The caller's permissions (spec p1/06 R23–R25, R28, C10; spec p2/04 C3, C4). External contract (ROADMAP → Guiding rule 1): a change needs Craig. Exactly these three maps. `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when the caller's profile holds it and `false` otherwise (spec p2/04 C4; in Phase 1, one per `profile_system_permission` row, R25), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile (C10, R28). `objectPermissions` has one entry per served collection with the caller's effective record actions (spec p2/04 → Access model); `fieldPermissions` has, for each collection the caller can read, the fields whose visibility is not `VISIBLE` (spec p2/04 C3). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). In Phase 1 `objectPermissions` and `fieldPermissions` are `{}` (C17). Clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Matches kn-acceptance's shape golden `api/tests/__shapes__/endpoints/apps-me.spec.ts/me-permissions.json`.
  *
  * Source: `schemas/core/me-permissions.v1.schema.json`.
  */
 export type MePermissions = {
-  /** Permission name → granted. */
+  /** Permission name → held. */
   systemPermissions: { [key: string]: boolean };
-  /** Collection name → its object permissions. Empty in Phase 1. */
+  /** Collection name → the caller's effective record actions on it: every served collection from Phase 2 (spec p2/04 C3). Empty in Phase 1. */
   objectPermissions: { [key: string]: {
     canCreate: boolean;
     canRead: boolean;
     canEdit: boolean;
     canDelete: boolean;
   } };
-  /** Collection name → field name → visibility. Empty in Phase 1. */
+  /** Collection name → field name → visibility: the fields of readable collections whose visibility is not `VISIBLE`, from Phase 2 (spec p2/04 C3). Empty in Phase 1. */
   fieldPermissions: { [key: string]: { [key: string]: "VISIBLE" | "READ_ONLY" | "HIDDEN" } };
+};
+
+/**
+ * Permission v1
+ *
+ * The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 16 entries in `examples`; a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.
+ *
+ * Source: `schemas/authz/permission.v1.schema.json`.
+ */
+export type Permission = {
+  /** The natural key, as `/api/me/permissions`' `systemPermissions`, a route's `permissions` and a collection's `readPermission` / `writePermission` name it. Immutable. */
+  name: string;
+  /** The editor's label. */
+  displayName: string;
+  /** The editor's help text. */
+  description?: string | null;
+  /** The editor groups permissions under one heading per category. */
+  category: string;
+  /** Order inside the category; null sorts last, then by `name`. */
+  sortOrder?: number | null;
+  /** True: no profile may hold it; only the platform-admin grant carries it (`MANAGE_TENANTS`). */
+  platformOnly?: boolean;
+  /** The record actions holding the permission grants on every data (non-system) collection of the tenant (spec p2/04 → Access model, step 4). */
+  dataActions?: ("read" | "create" | "edit" | "delete")[];
+};
+
+/**
+ * Profile v1
+ *
+ * The attributes of a `profiles` record (spec p2/04 → Profiles): what a user holds, and so what the user may do. Tenant config, natural key `name` (unique in the tenant). A built-in profile (`isSystem`) is core's package's: its name, description and system permissions are fixed, and it is never in a tenant's config tree; a tenant copies one to vary it. Its object and field grants are tenant rows. `examples` are core's seven built-in profiles. The record API serves an unset optional field as `null` and adds the four audit attributes.
+ *
+ * Source: `schemas/authz/profile.v1.schema.json`.
+ */
+export type Profile = {
+  /** The natural key: unique in the tenant. */
+  name: string;
+  description?: string | null;
+  /** A built-in profile. System-maintained: only a package sets it. */
+  isSystem?: boolean;
+};
+
+/**
+ * Profile system permission v1
+ *
+ * The attributes of a `profile-system-permissions` record (spec p2/04 → Grants): the profile holds the permission. The row is the grant: revoking deletes it. Natural key (`profileId`, `permissionName`), rendered `<profile>:<permission>` (`Standard User:API_ACCESS`); both are immutable. The permission is a `permissions` entry that is not `platformOnly`. A built-in profile's system grants are core's package's and cannot be written through the API. The record API adds the four audit attributes.
+ *
+ * Source: `schemas/authz/profile-system-permission.v1.schema.json`.
+ */
+export type ProfileSystemPermission = {
+  /** The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id. */
+  profileId: string;
+  /** The `permissions` entry's `name`. */
+  permissionName: string;
+};
+
+/**
+ * Profile object permission v1
+ *
+ * The attributes of a `profile-object-permissions` record (spec p2/04 → Grants): the record actions one profile may take on one collection, system collections included. The four flags are independent; an unset flag is false. Natural key (`profileId`, `collectionId`), rendered `<profile>:<collection>` (`Standard User:accounts`); both are immutable. Deleting the profile or the collection deletes the grant. Built-in profiles take object grants like custom ones. The record API adds the four audit attributes.
+ *
+ * Source: `schemas/authz/profile-object-permission.v1.schema.json`.
+ */
+export type ProfileObjectPermission = {
+  /** The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id. */
+  profileId: string;
+  /** The collection (`collections`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id. */
+  collectionId: string;
+  canCreate?: boolean;
+  canRead?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+};
+
+/**
+ * Profile field permission v1
+ *
+ * The attributes of a `profile-field-permissions` record (spec p2/04 → Grants): one field's visibility for one profile. `VISIBLE` (no row means the same) reads and writes, `READ_ONLY` reads only, `HIDDEN` neither; no system permission overrides it (slice 24 enforces it). Natural key (`profileId`, `fieldId`), rendered `<profile>:<collection>.<field>` (`Standard User:accounts.industry`); both are immutable. The field determines its collection. Deleting the profile, the field or its collection deletes the grant. The record API adds the four audit attributes.
+ *
+ * Source: `schemas/authz/profile-field-permission.v1.schema.json`.
+ */
+export type ProfileFieldPermission = {
+  /** The profile (`profiles`, `MASTER_DETAIL`). A package record and a config tree name it by its natural key; the record API serves the record's id. */
+  profileId: string;
+  /** The field (`fields`, `MASTER_DETAIL`); its natural key is `<collection>.<name>`. A package record and a config tree name it by its natural key; the record API serves the record's id. */
+  fieldId: string;
+  /** `MASKED` is refused until data masking (`later`). */
+  visibility: "VISIBLE" | "READ_ONLY" | "HIDDEN";
 };
 
 /**

@@ -39,9 +39,13 @@ paths:
       operationId: getMyPermissions
       summary: The caller's system, object and field permissions (R23–R25, R28).
       description: |
-        `systemPermissions` has one entry per permission row of the caller's profile, granted or
-        not, plus `MANAGE_TENANTS`, `true` exactly when the caller holds an effective platform-admin
-        grant (C10). Phase 1 answers `{}` for `objectPermissions` and `fieldPermissions` (C17).
+        `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when
+        the caller's profile holds it (spec p2/04 C4; in Phase 1, one per permission row of the
+        profile, R25), plus `MANAGE_TENANTS`, `true` exactly when the caller holds an effective
+        platform-admin grant (C10). `objectPermissions` has every served collection with the
+        caller's effective record actions, and `fieldPermissions` the fields of readable
+        collections whose visibility is not `VISIBLE` (spec p2/04 C3, → Access model). Phase 1
+        answers `{}` for both (C17).
       security:
         - bearer: []
       responses:
