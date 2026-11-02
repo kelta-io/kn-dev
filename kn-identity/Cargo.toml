@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.5.4"
+version = "0.5.5"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-identity"
@@ -38,13 +38,13 @@ kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.15.0
 # serves). kn-identity-admin links it, and kn-identity's tests (core's schema); kn-identity itself
 # links only core-settings, whose job reader gives `provision-identity-buckets` the platform
 # values (spec p1/09a §9 item 2).
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.0" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.25.2" }
 
 kn-identity = { path = "crates/kn-identity" }
 
