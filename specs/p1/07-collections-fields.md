@@ -106,7 +106,7 @@ And in kn-sdk-rust `kn-db`: the DDL session (Q4).
      updated_by uuid,
      CONSTRAINT <pk> PRIMARY KEY (id),
      CONSTRAINT <tenant key> UNIQUE (tenant_id, id),
-     CONSTRAINT <tenant fk> FOREIGN KEY (tenant_id) REFERENCES public.tenant (id) ON DELETE RESTRICT
+     CONSTRAINT <tenant check> CHECK (tenant_id = '<tenant id>'::uuid)  -- spec p2/12
    );
    ALTER TABLE "<schema>"."<collection name>" ENABLE ROW LEVEL SECURITY;
    ALTER TABLE ONLY "<schema>"."<collection name>" FORCE ROW LEVEL SECURITY;
@@ -117,6 +117,9 @@ And in kn-sdk-rust `kn-db`: the DDL session (Q4).
    deleted flag. `id` is a UUIDv7 set by the application. `created_by` and `updated_by` have no
    foreign key (spec 03, Field-type catalog contract). The owner is `kn_platform`; the app role
    has `SELECT, INSERT, UPDATE, DELETE` through spec 02's default privileges, and nothing more.
+   Since spec p2/12 a user table has no foreign key to `public.tenant` (it made every `DROP
+   TABLE` wait for every tenant's writes): `<tenant check>` pins `tenant_id` to the data
+   schema's own tenant.
 4. **Field columns.** Each field of the collection, except the four audit fields (they are the
    system columns), has one column named by `field.column_name`. The hook sets it once, on
    create, to the snake_case of the field name with today's algorithm
@@ -155,7 +158,8 @@ And in kn-sdk-rust `kn-db`: the DDL session (Q4).
    a `_define` document). No other index. The field's `indexed` attribute is derived:
    `uniqueConstraint` or reference (spec 03 R21).
 9. **Object names** are deterministic, so reconcile finds them by name. With `<t>` the table
-   name and `<c>` the column: `pk_<t>`, `tk_<t>` (the `(tenant_id, id)` key), `fk_<t>_tenant`,
+   name and `<c>` the column: `pk_<t>`, `tk_<t>` (the `(tenant_id, id)` key), `ck_<t>_tenant`
+   (spec p2/12; `fk_<t>_tenant` before it),
    `fk_<t>_<c>`, `ix_<t>_<c>`, `uq_<t>_<c>`; the policy is `tenant_isolation`. A name longer
    than 63 bytes becomes its first bytes plus `_` plus the first 8 hex digits of the SHA-256 of
    the full name, 63 bytes in all (the job of `ST/SqlIdentifiers.java:175-189`, with a hash that
@@ -600,7 +604,7 @@ What was built:
 Where the build differs from the text above:
 
 1. **`DdlOp` has two more operations**, `AddSystemColumn` and `AddKey`: reconcile recreates a
-   missing system column or key (`pk_`, `tk_`, `fk_<t>_tenant`) one at a time instead of
+   missing system column or key (`pk_`, `tk_`, `ck_<t>_tenant` since spec p2/12) one at a time instead of
    recreating the table.
 2. **Hook API (spec 03's write pipeline).** `HookContext` gains `pipeline` (the nested writes of
    the audit fields and of a deleted collection's fields) and `correlation_id`.
@@ -698,5 +702,6 @@ Where the build differs from the text above:
     `a_field_add_never_deadlocks_with_its_collection_delete`. kn/ui in parallel: 108/0/2.
     Not changed: a user table's `DROP TABLE` still waits for every open write in any tenant
     that holds `public.tenant`, and it stalls new writes while it waits. Removing the tenant key
-    from user tables (Storage contract) would end that wait. It is not a gate failure, so it is
-    left open.
+    from user tables (Storage contract) would end that wait. It is not a gate failure, so it was
+    left open; spec p2/12 removed the key (`ck_<t>_tenant` replaces it), so a drop now waits
+    only for writers of a system table its reference points at.
