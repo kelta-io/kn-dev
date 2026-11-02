@@ -1132,3 +1132,44 @@ Differences from the spec:
    to a gate case.
 7. **Q2's moved cases are not a section.** No `@contract` case lost its tag (P4), and no input
    records a move; if one moves, the report needs that input.
+
+### Gate attempts (2026-11-02)
+
+**CI.** `gate.yml` ran twice on `main`: on kn-dev#102's re-pin (workflow run 41379299004; the
+preflight's `distribution.py check` failed on a shallow checkout, fixed by kn-dev#104) and by
+dispatch after #104 (run 41380422609): `check` passed on ghcr.io with the job token, and the
+preflight stopped at R9, since `KN_GATE_GH_TOKEN` does not exist. No CI run has reached a suite.
+
+**Local attempt 2** on the re-pinned `distribution.yaml` (sha256 `eac1aeae…`: `kn` `7ed8eb7`,
+kn-core v0.19.4, kn-identity v0.4.3, kn-edge v0.1.5, kn-shell v0.1.1; kn-acceptance `89bfaa1`),
+images built locally from those tags (`KN_GATE_LOCAL_IMAGES=1`), `gate.sh pair` on both
+topologies at once on the loaded dev machine. Both runs 1 **failed**, so neither pair reached
+run 2 (R6). Each run took 12 to 14 min. Triage's fixes hold: every kn/api, kn/platform and kn/ui
+failure of attempt 1 passed, and the secret scan was clean.
+
+| Suite | all-in-one run 1 | split run 1 |
+|---|---:|---:|
+| kn-api | 158 of 158 | 157 of 158 |
+| kn-edge | 53 of 53 | 53 of 53 |
+| kn-identity | 111 of 111 | 111 of 111 |
+| kn-identity-direct-login-off | 1 of 1 | 1 of 1 |
+| contract-api | 92 of 99 | 92 of 99 |
+| contract-identity | 8 of 8 | 8 of 8 |
+| contract-platform | 4 of 4 | 4 of 4 |
+| kn-platform | 51 of 51 | 51 of 51 |
+| kn-ui | 108 of 108 | 109 of 109 |
+| kn-probes | 59 of 59 | 59 of 59 |
+| settings-propagation (all-in-one) / edge-lifecycle (split) | 3 of 3 | 3 of 3 |
+| **Total** | **648 of 655** | **648 of 656** |
+
+Open findings, both for kn-acceptance:
+
+- **`api/tests/endpoints/apps-me.spec.ts` (`@contract`)**, both topologies: as in attempt 1, its
+  member is invited with `POST /api/admin/users/{id}/invite`, which Kelta Next does not have; 1
+  failed, 6 skipped.
+- **`kn/api/tests/tenants.spec.ts › the platform tenant API › create refuses a reserved slug`**,
+  split only: the case expects `auth` refused on every kn-dev stack, as "the issuer base's first
+  path segment". The split issuer is the host `auth.app.localhost` with no path, so kn-core
+  reserves no `auth` there and creates the tenant (`201`). kn-core follows spec p1/10's mechanism;
+  the case should take the reserved segment from the stack's issuer base, and check `auth` only
+  where the issuer has that path.
