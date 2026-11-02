@@ -9,6 +9,7 @@ No network: the repos, the tags and the registry are a fake (FakeSources).
 from __future__ import annotations
 
 import copy
+import json
 import sys
 import tempfile
 import textwrap
@@ -38,6 +39,13 @@ def lock(*sources: tuple[str, str, str]) -> str:
     for i, (repo, tag, commit) in enumerate(sources):
         out += ["[[package]]", f'name = "p{i}"', 'version = "0.1.0"', f'source = "git+https://github.com/kelta-io/{repo}?tag={tag}#{commit}"', ""]
     return "\n".join(out)
+
+
+CATALOG = json.dumps(
+    {"collection": "components", "records": [{"key": "kn.button", "version": "1.0.0"}, {"key": "kn.card", "version": "1.0.0"}]},
+    indent=2,
+    sort_keys=True,
+) + "\n"
 
 
 class FakeSources:
@@ -253,6 +261,31 @@ class CheckTest(unittest.TestCase):
         self.data["libraries"]["kn-protocol"] = {"repo": "kelta-io/kn-protocol", "tag": "v1", "commit": C["j"]}
         self.sources.tags[("kelta-io/kn-protocol", "v1")] = C["j"]
         self.assertProblem("run pin")
+
+    def catalogs(self, shell: str | None, core: str | None) -> None:
+        for (repo, commit), text in ((("kelta-io/kn-shell", C["d"]), shell), (("kelta-io/kn-core", C["a"]), core)):
+            tree = self.sources.trees[(repo, commit)]
+            path = "catalog/components.json" if repo.endswith("kn-shell") else "metadata/system/records/components.json"
+            if text is None:
+                tree.pop(path, None)
+            else:
+                tree[path] = text
+
+    def test_one_catalog_in_shell_and_core_passes(self) -> None:
+        self.catalogs(CATALOG, CATALOG)
+        self.assertEqual(self.problems(), [])
+
+    def test_catalog_skew_fails_naming_the_keys(self) -> None:
+        self.catalogs(CATALOG, CATALOG.replace('"version": "1.0.0"', '"version": "1.1.0"', 1))
+        self.assertProblem("kn-shell v4.0.0 catalog/components.json differs from kn-core v1.0.0 metadata/system/records/components.json: kn.button;")
+
+    def test_catalog_byte_skew_fails(self) -> None:
+        self.catalogs(CATALOG, CATALOG.rstrip("\n"))
+        self.assertProblem("no key (the bytes differ)")
+
+    def test_a_catalog_on_one_side_only_fails(self) -> None:
+        self.catalogs(CATALOG, None)
+        self.assertProblem("kn-core v1.0.0 metadata/system/records/components.json does not")
 
     def test_infrastructure_drift_fails(self) -> None:
         self.data["infrastructure"]["postgres"] = "postgres:16@sha256:" + "3" * 64

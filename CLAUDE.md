@@ -596,7 +596,9 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
 - `python3 scripts/distribution.py check` fails on any drift: schema, a tag's commit, an image's
   digest, `kn/Cargo.toml` or `kn/Cargo.lock` at the `kn` commit, library tags, the compose files'
   infrastructure images or image variables, a `@playwright/test` in `acceptance/*/` other than
-  `gate.playwright`'s version. The `distribution` workflow runs the tool's tests and `check` on
+  `gate.playwright`'s version, a component catalog skew (the pinned kn-shell's
+  `catalog/components.json` must equal, byte for byte, the pinned kn-core's
+  `metadata/system/records/components.json`; spec p2/09). The `distribution` workflow runs the tool's tests and `check` on
   every PR that touches the file, `kn/Cargo.*`, a compose file, an `acceptance/*/` manifest or
   the tool.
 - `eval "$(python3 scripts/distribution.py env)"` exports `KN_IMAGE`, `KN_CORE_IMAGE`,

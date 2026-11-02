@@ -28,7 +28,9 @@ Every command takes `--file` (default: distribution.yaml at the repo root).
   service (kn-identity links kn-core); the discovered libraries are not the file's; a compose
   file's literal image differs from `infrastructure`, or names an image variable `env` does not
   export; the Playwright image's version differs from `@playwright/test` in a suite of this
-  checkout's `acceptance/`.
+  checkout's `acceptance/`; the component catalog the pinned kn-shell generates
+  (`catalog/components.json`) differs from the copy the pinned kn-core installs
+  (`metadata/system/records/components.json`, spec p2/09 → Releases and skew).
 - **env** prints `export <NAME>_IMAGE=<image@digest>` for every service (the name upper-cased,
   `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, … The stacks read platform images only from these.
 - **get** prints one value by its dotted key.
@@ -669,6 +671,7 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
             problems.append(f"libraries: the services build with {want or 'none'}, the file lists {have or 'none'}: run pin")
 
     problems += build_pin_problems(data, sources)
+    problems += catalog_problems(data, sources)
     problems += compose_problems(data, root)
 
     want_version = playwright_image_version(data["gate"]["playwright"])
@@ -700,6 +703,43 @@ def build_pin_problems(data: dict[str, Any], sources: Sources) -> list[str]:
                     f"services.{name}: {prefix}/Cargo.lock locks {repo} {kind} {ref} at {locked}, the file has {tag or 'nothing'} at {want or 'nothing'}"
                 )
     return problems
+
+
+# The component catalog (spec p2/09 → Releases and skew): kn-shell generates it, kn-core installs
+# a byte-equal copy as its `components` records.
+SHELL_CATALOG = ("kn-shell", "catalog/components.json")
+CORE_CATALOG = ("kn-core", "metadata/system/records/components.json")
+
+
+def _catalog_entries(text: str) -> dict[str, Any]:
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
+        return {}
+    records = doc.get("records") if isinstance(doc, dict) else None
+    return {r["key"]: r for r in records or [] if isinstance(r, dict) and isinstance(r.get("key"), str)}
+
+
+def catalog_problems(data: dict[str, Any], sources: Sources) -> list[str]:
+    """The pinned kn-shell's catalog equals, byte for byte, the one the pinned kn-core installs.
+    Neither having one (before spec p2/09) passes; one without the other fails."""
+    services = data["services"]
+    found = {}
+    for name, path in (SHELL_CATALOG, CORE_CATALOG):
+        if name not in services:
+            return []
+        service = services[name]
+        found[name] = (f"{name} {service.get('tag') or service['commit'][:12]} {path}", sources.read(service["repo"], service["commit"], path))
+    (shell_where, shell), (core_where, core) = found[SHELL_CATALOG[0]], found[CORE_CATALOG[0]]
+    if shell == core:
+        return []
+    if shell is None or core is None:
+        missing, present = (shell_where, core_where) if shell is None else (core_where, shell_where)
+        return [f"catalog: {present} exists, {missing} does not: pin a kn-shell and a kn-core of one catalog"]
+    a, b = _catalog_entries(shell), _catalog_entries(core)
+    keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+    named = ", ".join(keys) if keys else "no key (the bytes differ)"
+    return [f"catalog: {shell_where} differs from {core_where}: {named}; copy the shell's catalog to kn-protocol and kn-core"]
 
 
 def compose_problems(data: dict[str, Any], root: Path) -> list[str]:

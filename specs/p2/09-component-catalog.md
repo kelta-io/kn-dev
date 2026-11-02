@@ -272,8 +272,9 @@ One catalog file travels kn-sdk-web → kn-shell → kn-protocol → kn-core. A 
 `distribution.yaml` pins kn-shell and kn-core separately, so they could disagree. **`python3
 scripts/distribution.py check` fails unless `catalog/components.json` at the pinned kn-shell
 commit equals, byte for byte, the copy kn-core's pinned tag vendors**
-(`metadata/system/records/components.json`), read through `gh api` contents like the tool's other
-reads. A mismatch names the keys that differ. The black-box guard is §6's
+(`metadata/system/records/components.json`), read through git at the pinned commits like the
+tool's other reads. A mismatch names the keys that differ; a catalog on one side only fails, and
+neither side having one (pins from before this slice) passes. The black-box guard is §6's
 "the setup bundle exposes only catalogued keys".
 
 ### The catalog page
