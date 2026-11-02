@@ -31,7 +31,7 @@ function storedEverywhere(storage: Storage): string {
   return values.join('\n');
 }
 
-describe('core.api-tokens', () => {
+describe('shell.api-tokens', () => {
   it('lists the tokens with Never, Expired and the prefix, never a token', async () => {
     const rows = [
       resource('t1', { name: 'nightly' }),

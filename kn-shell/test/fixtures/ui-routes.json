@@ -149,7 +149,7 @@
       "path": "/account/tokens",
       "area": "app",
       "chrome": "app",
-      "target": { "kind": "component", "ref": "core.api-tokens" },
+      "target": { "kind": "component", "ref": "shell.api-tokens" },
       "title": "API tokens",
       "icon": "key",
       "enabled": true,

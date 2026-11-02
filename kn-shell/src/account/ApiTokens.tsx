@@ -1,4 +1,4 @@
-// The caller's personal access tokens (`core.api-tokens`, route `core.account.tokens`; kn-dev spec
+// The caller's personal access tokens (`shell.api-tokens`, route `core.account.tokens`; kn-dev spec
 // p2/01 → Shell): the list, Create (when `pat.self-service-enabled`) and Revoke, through
 // `/api/me/tokens`. A minted token is shown once in `api-token-created-dialog`: it lives only in
 // this component's state (no web storage, no query or mutation cache entry, no log), and closing

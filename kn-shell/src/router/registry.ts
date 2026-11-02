@@ -16,5 +16,5 @@ export const PAGE_REGISTRY: PageRegistry = {
   // Already in the main chunk: the `/unauthorized` route and the blocks' Forbidden fallback.
   'shell.access-denied': () => Promise.resolve(AccessDeniedRoute),
   'shell.change-password': page(async () => (await import('../account/ChangePassword.tsx')).ChangePassword),
-  'core.api-tokens': page(async () => (await import('../account/ApiTokens.tsx')).ApiTokens),
+  'shell.api-tokens': page(async () => (await import('../account/ApiTokens.tsx')).ApiTokens),
 };
