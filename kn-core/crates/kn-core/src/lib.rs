@@ -11,6 +11,7 @@
 
 pub mod cli;
 pub mod collections;
+mod concurrency;
 pub mod config;
 pub mod edge;
 mod lifecycle;
@@ -225,7 +226,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         InternalState::new(db.clone(), internal_token.clone()),
         edge::internal::EdgeState::new(db.clone(), internal_token),
         RecordsState::new(
-            RecordGate::new(auth, db.clone()),
+            RecordGate::new(auth.clone(), db.clone()),
             engine,
             db.clone(),
             settings.clone(),
@@ -240,7 +241,11 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();
-    let mut service = Service::new(SERVICE_NAME, routes::routes(state, settings.clone()))
+    let routes = routes::routes(state, settings.clone()).route_layer(axum::middleware::from_fn_with_state(
+        concurrency::Concurrency::new(auth, settings.clone()),
+        concurrency::limit,
+    ));
+    let mut service = Service::new(SERVICE_NAME, routes)
         .fallback(
             move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
                 core_api::routes::not_found(fallback_settings.clone(), id, head)

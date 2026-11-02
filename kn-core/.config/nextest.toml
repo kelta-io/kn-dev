@@ -1,3 +1,9 @@
+# Bound Docker-backed core fixtures independently of CPU-only tests. Each fixture provisions
+# a database and starts a private NATS container/network; unrestricted parallel startup can
+# leave a container without a running server during the 30 s readiness budget.
+[test-groups]
+docker-fixtures = { max-threads = 4 }
+
 # Timing tests measure the code, not the runner: each runs with no other test beside it.
 [[profile.default.overrides]]
 filter = 'package(core-events) & test(=config_propagation_p99_under_one_second)'
@@ -6,3 +12,7 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=settings::it::two_instances_see_write_within_budget))'
 threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(kn-core) & not test(concurrency::it::)'
+test-group = 'docker-fixtures'

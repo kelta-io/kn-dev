@@ -83,6 +83,10 @@ pub const WORDING: &[(&str, &str)] = &[
     ("INTERNAL_ERROR", "An unexpected error occurred"),
     ("QUERY_TIMEOUT", "The request took longer than the allowed time"),
     ("DATABASE_BUSY", "The database is busy; retry shortly"),
+    (
+        "TENANT_CONCURRENCY_LIMIT",
+        "This tenant has too many requests in progress; retry shortly",
+    ),
 ];
 
 /// The codes kn-jsonapi's negotiation words itself (`406`, `415`, a refused parameter).
@@ -90,6 +94,7 @@ pub const NEGOTIATION_CODES: &[&str] = &["INVALID_QUERY", "UNSUPPORTED_MEDIA_TYP
 
 /// The codes of [`WORDING`]'s keys.
 pub const CODES: &[&str] = &[
+    "TENANT_CONCURRENCY_LIMIT",
     "INVALID_PAYLOAD",
     "INVALID_QUERY",
     "UNAUTHORIZED",
@@ -277,6 +282,18 @@ impl ApiError {
             retry_after: true,
             ..Self::worded(StatusCode::SERVICE_UNAVAILABLE, "DATABASE_BUSY", &[])
         }
+    }
+
+    /// `503 TENANT_CONCURRENCY_LIMIT` (spec p2/06 R12); its caller sets `Retry-After: 1`.
+    pub fn tenant_concurrency() -> Self {
+        Self::of(
+            ErrorObject::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "TENANT_CONCURRENCY_LIMIT",
+                wording("TENANT_CONCURRENCY_LIMIT", &[]),
+            )
+            .with_title("Too many concurrent requests"),
+        )
     }
 
     /// The status.

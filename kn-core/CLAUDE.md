@@ -460,10 +460,24 @@ run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 
 
 NATS tests start `nats-server -js` in Docker with `kn_nats::testing::NatsServer` (the node's
 Docker in CI): `testing::nats()` gives a server with the core streams, `bare_nats()` one without.
+Nextest bounds the Docker-backed `kn-core` fixtures to four simultaneous tests; the pure
+concurrency router tests keep normal scheduling. This bounds fixture startup pressure, without
+changing assertions, readiness deadlines or concurrency exercised inside a test.
 `core-events`' `config_propagation_p99_under_one_second` writes 1000 config changes per second for
 60 s and asserts commit-to-handler p99 under 1 s on a second connection (spec p1/05 Q26).
 It runs alone: `.config/nextest.toml` gives it every test thread; a new timing test joins that
 filter.
+
+## Tenant request concurrency (p2/06)
+
+`kn-core::concurrency` wraps the registered core routes through `Routes::route_layer`.
+Only tenant API paths with an assertion verified by `Authenticator::tenant` are counted;
+internal/health paths and realtime sockets are exempt. Each request reads the effective
+`tenancy.request-concurrency` setting. A mutex-protected per-tenant count admits immediately
+or returns the contracted JSON:API `503 TENANT_CONCURRENCY_LIMIT`, `Retry-After: 1`, with a
+counter metric without tenant labels. A permit lives through response-body completion/error
+or cancellation; its drop removes an idle tenant entry. Router tests cover live changes,
+tenant isolation, racing admissions and all release paths without timing sleeps.
 
 ## Dependencies
 
