@@ -14,6 +14,33 @@ const root = dirname(fileURLToPath(import.meta.url));
 const edge = process.env.KN_SHELL_DEV_EDGE ?? 'http://localhost:8080';
 const issuerBase = process.env.KN_SHELL_DEV_ISSUER ?? `${edge}/auth`;
 
+// Opt-in sibling SDK preview. Release builds keep the manifest's pinned dependencies.
+const localSdk = process.env.KN_SHELL_LOCAL_SDK;
+const localAliases = localSdk
+  ? [
+      { find: /^@kn\/ui$/, replacement: join(localSdk, 'packages/ui/src/index.ts') },
+      { find: '@kn/ui/theme.css', replacement: join(localSdk, 'packages/ui/src/styles/theme.css') },
+      { find: /^@kn\/blocks$/, replacement: join(localSdk, 'packages/blocks/src/index.ts') },
+      { find: '@kn/blocks/sources.css', replacement: join(localSdk, 'packages/blocks/src/sources.css') },
+      { find: /^@kn\/sdk$/, replacement: join(localSdk, 'packages/sdk/src/index.ts') },
+    ]
+  : [];
+
+/** Tailwind also needs the sibling's sources when Vite aliases its runtime modules. */
+function localSdkSources(): Plugin {
+  return {
+    name: 'kn-shell-local-sdk-sources',
+    enforce: 'pre',
+    transform(code, id) {
+      if (localSdk === undefined || id !== join(root, 'src/styles.css')) {
+        return;
+      }
+      const sources = join(localSdk, 'packages').replaceAll('\\', '/');
+      return `${code}\n@source ${JSON.stringify(sources)};\n`;
+    },
+  };
+}
+
 /**
  * The first-party bundles (spec p2/09a): each built into `dist/ui/<name>/` before the shell, which
  * pins its manifest and gives it the shared modules. `pnpm dev` serves the built files.
@@ -63,8 +90,13 @@ export default defineConfig(({ command }) => ({
   // Production: every file under /ui/shell/ (spec p1/11 → Serving). Dev: the root, so every
   // `/{slug}/…` page reaches the app.
   base: command === 'build' ? '/ui/shell/' : '/',
+  resolve: {
+    alias: localAliases,
+    dedupe: ['react', 'react-dom', '@tanstack/react-query'],
+  },
   plugins: [
     react(),
+    localSdkSources(),
     tailwindcss(),
     devConfig(),
     devBundles(),

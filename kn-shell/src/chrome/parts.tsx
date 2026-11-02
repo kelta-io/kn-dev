@@ -39,8 +39,8 @@ export function Brand(): ReactNode {
   const navigation = useShellNavigation();
   const content = (
     <>
-      <img src={markUrl} alt={t('app.name')} className="size-6" />
-      <span className="font-semibold text-fg">{workspace.name}</span>
+      <img src={markUrl} alt={t('app.name')} className="size-6 rounded-sm" />
+      <span className="max-w-40 truncate font-semibold text-fg text-sm tracking-tight">{workspace.name}</span>
     </>
   );
   return navigation.has('core.app.home') ? (
@@ -55,7 +55,7 @@ export function Brand(): ReactNode {
 /** The page's `main` landmark (`id="main"`), the target of "Skip to content". */
 export function Main(): ReactNode {
   return (
-    <main id="main" tabIndex={-1} className="flex-1 outline-none">
+    <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
       <Outlet />
     </main>
   );

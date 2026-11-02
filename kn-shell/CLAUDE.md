@@ -55,6 +55,8 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 
 ## Idioms
 
+- Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): setup's desktop sidebar reads the same permitted route/category metadata as the hub. Shared tokens and primitives own colors, controls and tables. To preview sibling SDK edits before release, build with `KN_SHELL_LOCAL_SDK=/absolute/path/to/kn-sdk-web pnpm run build`; the default still uses pinned dependencies.
+
 - Nothing hardcoded (rule 1): pages, menus and setup items come from `/api/ui-routes`; pages
   link by route name, never by path (`route-literal-dirs` in CI refuses a `/…` literal passed to
   `navigate()`, `to=` or `href=` in page code).
@@ -89,3 +91,7 @@ pnpm dev                 # builds the setup bundle once, then Vite on :5173; API
 pnpm run build           # dist/ui/{shell,setup}/ and dist/nginx/, the checks, .gz files
 GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-shell .
 ```
+
+## Enterprise density
+
+The shared UI defaults to a compact enterprise workbench: 13px working text, 32px controls/data rows, 28px secondary actions, full-width work areas and restrained corners. CSS dimension tokens in @kn/ui own density; coarse-pointer devices receive larger controls. Preserve labels, visible focus, keyboard access and metadata-driven navigation. See kn-dev/specs/ops/ui-refresh.md.

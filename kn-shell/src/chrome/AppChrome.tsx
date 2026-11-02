@@ -37,7 +37,7 @@ function ObjectNavigation(): ReactNode {
                 {...(active ? { 'aria-current': 'page' as const } : {})}
                 className={cn(
                   'block whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-accent',
-                  active ? 'bg-accent font-medium text-fg' : 'text-muted-fg',
+                  active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-fg',
                 )}
               >
                 {collection.displayName}
@@ -54,7 +54,7 @@ export function AppChrome(): ReactNode {
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation />
-      <header className="flex items-center gap-4 border-border border-b bg-surface px-4 py-2">
+      <header className="sticky top-0 z-20 flex min-h-12 items-center gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
         <Brand />
         <ObjectNavigation />
         <UserMenu area="app" />

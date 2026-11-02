@@ -2,14 +2,14 @@
    (spec p1/11, Serving → Start-up notice; Theming → Mode). No Tailwind, no tokens: plain CSS. */
 body {
   margin: 0;
-  background: #ffffff;
-  color: #0f172a;
+  background: #f7f8fc;
+  color: #1c2130;
 }
 
 @media (prefers-color-scheme: dark) {
   body {
-    background: #0f172a;
-    color: #f1f5f9;
+    background: #111318;
+    color: #eef0f7;
   }
 }
 

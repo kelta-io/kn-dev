@@ -58,7 +58,7 @@ function Stats({ stats }: { readonly stats: readonly StatSpec[] }): ReactNode {
   }
   return (
     <Section title={t('shell.setup.stats')}>
-      <div data-testid="setup-stats" className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div data-testid="setup-stats" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
         {readable.map((stat, index) => {
           const result = results[index];
           // A stat the caller may not read is left out (spec Setup hub).
@@ -67,14 +67,14 @@ function Stats({ stats }: { readonly stats: readonly StatSpec[] }): ReactNode {
           }
           const data = result?.data as JsonApiListDocument | undefined;
           return (
-            <Card key={`${stat.collection}:${stat.label}`} className="flex flex-col gap-1">
-              <span className="text-muted-fg text-xs uppercase tracking-wide">{stat.label}</span>
+            <Card key={`${stat.collection}:${stat.label}`} className="flex flex-row items-center justify-between gap-3">
+              <span className="font-medium text-muted-fg text-xs tracking-wide">{stat.label}</span>
               {data === undefined ? (
                 <span aria-busy="true">
                   <Skeleton className="h-7 w-12" />
                 </span>
               ) : (
-                <span className="font-semibold text-2xl">
+                <span className="font-semibold text-xl tracking-tight tabular-nums">
                   {t('shell.setup.count', { count: data.meta.page.total })}
                 </span>
               )}
@@ -88,12 +88,21 @@ function Stats({ stats }: { readonly stats: readonly StatSpec[] }): ReactNode {
 
 function EntryLink({ row, testId }: { readonly row: UiRouteRow; readonly testId: string }): ReactNode {
   return (
-    <RouteLink route={row.name} testId={testId} className="flex items-start gap-3 rounded-md p-2 hover:bg-accent">
-      <Icon name={row.icon} className="mt-0.5 text-primary" />
-      <span className="flex flex-col">
-        <span className="font-medium text-fg">{titleOf(row)}</span>
-        {row.description === null ? null : <span className="text-muted-fg text-sm">{row.description}</span>}
+    <RouteLink
+      route={row.name}
+      testId={testId}
+      className="group flex h-full items-start gap-2 rounded-sm px-2 py-1.5 transition-colors hover:bg-muted"
+    >
+      <span className="inline-flex size-6 shrink-0 items-center justify-center text-primary">
+        <Icon name={row.icon} />
       </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium text-fg text-sm group-hover:text-primary">{titleOf(row)}</span>
+        {row.description === null ? null : (
+          <span className="text-muted-fg text-xs leading-relaxed">{row.description}</span>
+        )}
+      </span>
+      <Icon name="chevron-right" className="mt-1 shrink-0 text-muted-fg group-hover:text-primary" />
     </RouteLink>
   );
 }
@@ -118,9 +127,9 @@ function Shortcuts({
   }
   return (
     <Section title={title}>
-      <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {shown.map((row) => (
-          <li key={row.name}>
+          <li key={row.name} className="rounded-md border border-border bg-surface">
             <EntryLink row={row} testId={`${prefix}${row.name}`} />
           </li>
         ))}
@@ -162,29 +171,29 @@ export function SetupHub(props: PageProps): ReactNode {
     .filter((category) => category.entries.length > 0);
 
   const body = (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       {groups.map((name) => {
         const inGroup = visible.filter((category) => category.row.group === name);
         return inGroup.length === 0 ? null : (
-          <div key={name} data-testid={`setup-group-${name}`} className="grid gap-4 md:grid-cols-2">
+          <div key={name} data-testid={`setup-group-${name}`} className="grid gap-3 md:grid-cols-2">
             {inGroup.map((category) => (
               <Card
                 key={category.row.name}
                 testId={`setup-category-${category.row.name}`}
                 className="flex flex-col gap-2"
               >
-                <h2 className="flex items-center gap-2 font-semibold text-fg">
-                  <Icon name={category.row.icon} className="text-muted-fg" />
+                <h2 className="flex items-center gap-2 font-semibold text-fg text-sm">
+                  <Icon name={category.row.icon} className="text-primary" />
                   {category.row.displayName}
                 </h2>
                 {category.row.description === null ? null : (
                   <p className="text-muted-fg text-sm">{category.row.description}</p>
                 )}
-                <ul className="flex flex-col gap-1">
+                <ul className="-mx-1 flex flex-col gap-0.5 border-border/70 border-t pt-2">
                   {category.entries.map((row) => {
                     const isPinned = pinned.includes(row.name);
                     return (
-                      <li key={row.name} className="flex items-start gap-1">
+                      <li key={row.name} className="flex items-center gap-1">
                         <div className="min-w-0 flex-1">
                           <EntryLink row={row} testId={`setup-item-${row.name}`} />
                         </div>
@@ -215,7 +224,8 @@ export function SetupHub(props: PageProps): ReactNode {
     <Page testId="setup-home-page">
       <PageHeader title={t('shell.setup.title')} description={t('shell.setup.description')} />
       <Stats stats={stats} />
-      <div className="flex max-w-md items-center gap-2">
+      <div className="flex w-full max-w-xl items-center gap-2">
+        <Icon name="search" className="shrink-0 text-muted-fg" />
         <Input
           type="search"
           testId="setup-search-input"
