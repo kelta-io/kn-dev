@@ -3,10 +3,9 @@
 # A decision is a draft (decisionSource: draft) until Craig reviews it (reviewed). Usage holds
 # prod aggregates only, never identifiers: gen/usage.py (requests30d), gen/rowcounts.py
 # (rowCount, tenantsUsing).
-# Notes: lines starting `finding:` feed REPORT.md → Findings; `untestable:` satisfies rule 3;
-# `planned: <suite>/ @contract — …` satisfies it for a `contract: true` row until the Phase 0 gate
-# (check.py --strict); `planned: slice <phase>[/<n>]` satisfies it for any other row;
-# `planned: <suite>/ — …` plans a reference test of today's Kelta (no rule).
+# Notes: lines starting `finding:` feed REPORT.md → Findings; `untestable:` satisfies rule 3, and
+# so does `planned: slice <phase>[/<n>]`; `planned: <suite>/ — …` names a reference suite of
+# today's Kelta (no rule). There are no contract rows (spec ops/acceptance-in-kn-dev).
 
 - id: core.metadata.collections
   name: "Collections: define, edit, delete"
@@ -615,7 +614,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
-  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /api/{collectionName}"
@@ -705,7 +703,6 @@
   notes: |
     Records resolve by id or display field (golden get_by_display_field). Never map `/**` under `/api`: the 4-segment catch-all shadows it (concerns.md).
     finding: status.md documents atomic ops as `POST /{tenant}/_operations`; the mapping is `POST /api/operations`.
-    planned: api/ @contract — create, read, update and delete a tenant-collection record over JSON:API
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0, #19; the gate in #21, merged after Craig's review, v0.14.1): one route shape `/{slug}/api/{collection}[/{id}]` for every system and user collection (no per-collection route, no catch-all), resolved per request; reads are sea-query `SELECT`s of the served columns in a `REPEATABLE READ READ ONLY` `TenantTx`, writes go through spec 03's pipeline; the delete cascade (`MASTER_DETAIL` children, `LOOKUP` clears, `query.cascade.max-records`, `409 CASCADE_TOO_LARGE`); spec 03's `_history`, `_diff` and `_revert` mount on the same routes; who may call is each collection's `readPermission` / `writePermission` (data). kn-core `records_it` and its 40 router goldens cover spec p1/08 §6's internal rules; the `@contract` cases passed on today's Kelta (kn-acceptance #15); the Kelta Next suites run when slices 09a and 10 land, so the row stays open until they pass.
     deferred: `include` on a get by id (answers `400` `INVALID_QUERY` until then) — Phase 2 (spec p1/08 C33)
 
@@ -716,7 +713,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
-  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -753,7 +749,6 @@
     - "kn-acc:kn/ui/tests/end-user/record-list.spec.ts"
   notes: |
     HTTP page size clamps at 200 (MAX_HTTP_PAGE_SIZE), internal at 1000.
-    planned: api/ @contract — filter operators, sort, page clamps and sparse fieldsets on a tenant collection
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0): `core_query::grammar` (filters with today's operators and aliases, the operator and storage-type matrix, sort with `id` last, sparse fieldsets, `include` refused with `400` in Phase 1), every value a bound parameter (sea-query; `Expr::cust*` disallowed), page clamps from `query.page-size.*` and `query.filter.in-max-values`, count and page in one snapshot, collation `C` (kn-sdk-rust v0.10.0 refuses another). kn-core `docs/query.md`. Open until the Kelta Next suites pass (slices 09a, 10).
     deferred: `include` on a list (answers `400` `INVALID_QUERY` until then) — Phase 2 (spec p1/08 C33)
 
@@ -764,7 +759,6 @@
   decisionSource: reviewed
   why: "include results are Redis-cached today; Redis is dropped (ROADMAP Infrastructure), so includes are recomputed or cached in-process with ConfigChanged invalidation"
   target: { repo: kn-core, phase: 2 }
-  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -787,7 +781,6 @@
     - "kn-acc:api/tests/router-golden/list.spec.ts › router goldens: GET /api/{collection} › list_shared_system_rows_include_fields"
   notes: |
     planned: slice p2/03
-    planned: api/ @contract — `include=` returns related records in `included`, multi-level
     Spec p1/08 Q1 (review 2026-11-01, finding 3) drafts `api/tests/records/include.spec.ts` (`@contract`: by field name and has-many, on list and get; `type`/`id` linkage only). Kelta Next runs it from Phase 2; in Phase 1 it answers `include` with `400 INVALID_QUERY` (spec p1/08 C33).
 
 - id: core.query.sub-resources
@@ -924,7 +917,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
-  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -954,7 +946,6 @@
     - "kn-acc:kn/api/tests/records.spec.ts"
     - "kn-acc:kn/api/tests/router-golden.spec.ts"
   notes: |
-    planned: api/ @contract — `If-Match` with a stale version answers 409
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0): the `ETag` is base64url of the served `updatedAt`, on every single-record answer (writes and `_revert` included); `If-Match` is compared after the row lock (`update_if`, `delete_if`), so a missing record is `404` first, then `409 STALE_WRITE`, then validation; `updatedAt` strictly increases. Open until the Kelta Next suites pass (slices 09a, 10).
 
 - id: core.query.openapi
@@ -986,7 +977,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
-  contract: true
   status: complete
   owns:
     - "error-code:*"
@@ -1027,7 +1017,6 @@
   notes: |
     Codes are a black-box contract; wording moves to the `error-messages` catalog.
     finding: the error catalogue lives in kelta-marketing (`src/content/docs/api/errors.md`, 54 rows / 93 codes), not docs/authoring; 2 codes are deliberately undocumented (`MISSING_TENANT`, `invalid_input`).
-    planned: api/ @contract — JSON:API error envelope and stable error codes on a validation failure and a 404
     Slice p1/08 built 2026-11-01 (kn-core v0.13.0; core-authz's routes in #21): the envelope with `meta.requestId` (the `X-Request-Id` of the request) and `meta.path`, `source.parameter` beside `source.pointer`, `/data/relationships/<f>` when the body sent a relationship, the new codes `QUERY_TIMEOUT`, `DATABASE_BUSY` (with `Retry-After`) and `CASCADE_TOO_LARGE`, one `WORDING` table (`core_api::error`), kn-core `docs/errors.md`. Open until the Kelta Next suites pass (slices 09a, 10).
 
 - id: core.query.system-collection-cache
@@ -1602,7 +1591,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 1 }
-  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /api/me/identity"
@@ -1621,7 +1609,6 @@
   notes: |
     `/api/whoami` is not routed through the gateway (internal). The SPA must never call an authenticated API during bootstrap (401 loops login).
     planned: authz/ — `/api/me` effective permissions match what the request path enforces
-    planned: api/ @contract — `/api/me` returns the caller and its effective permissions
     Slice p1/06 built 2026-11-01 (kn-core#9, merged after Craig's review, v0.10.0): `/{slug}/api/me/identity` and `/{slug}/api/me/permissions` read the principal per request from the verified `Kn-Assertion` (`kn_service::assertion`, kn-sdk-rust#8); `MANAGE_TENANTS` only from the platform-admin grant. kn-core `authz_it` covers the internal rules; the `@contract` cases (kn-acceptance `api/tests/endpoints/apps-me.spec.ts`) pass on today's Kelta and run on Kelta Next when slices 09a and 10 land, so the row stays open until they pass there.
 
 - id: core.identity-data.self-profile
@@ -3269,7 +3256,6 @@
   decisionSource: reviewed
   why: "protocol v1 → v2: module triggers, service ports brokered by core, streaming routes through edge, wasm runtime mode for sync hooks (async actions with task tokens and declared-credential reads already exist today: kelta#2119, kelta#2103)"
   target: { repo: kn-core, phase: 4 }
-  contract: true
   status: partial
   owns:
     - "flow-handler:RemoteActionHandler"
@@ -3301,8 +3287,8 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/x/**"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › PUT /api/modules/{moduleId}/x/**"
   notes: |
+    planned: slice p4
     finding: module routes declare no permission; the circuit breaker is per pod.
-    planned: modules/ @contract — a request to `/api/modules/{id}/...` reaches the module's route with method, headers and body intact
 
 - id: core.modules.event-delivery
   name: "Module event delivery and dead letter"
@@ -3416,7 +3402,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-edge, phase: 1 }
-  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /internal/tenants/slug-map"
@@ -3432,7 +3417,6 @@
     - "kn-acc:kn/edge/tests/tenant-resolution.spec.ts"
   notes: |
     Slug map refresh poll → NATS-fed registry in kn-edge.
-    planned: api/ @contract — a request under `/<slug>/` resolves its tenant; an unknown slug answers 404
     Slice p1/10 built 2026-11-01, in PRs (kelta-io/kn-edge#1 and #2 merged after Craig's review, tagged `v0.1.0`; kn-sdk-rust#12, kn-protocol#9/#11/#17, kn-core#15/#27, kn-acceptance#17 merged; the `kn` wiring open): the tenant registry fed by core's tenant feed and `ConfigChanged` (no poll), the slug as the first path segment on base `root` or `issuer`, `404` `TENANT_NOT_FOUND`, `Host` normalization, reserved top-level segments (kn-routes `top_level_segments`; kn-core refuses them as slugs, the issuer base's segment included). Black-box: kn-acceptance `api/tests/edge/tenant-resolution.spec.ts` (@contract) and `kn/edge/tests/tenant-resolution.spec.ts`.
 
 - id: edge.custom-domain-routing
@@ -3488,7 +3472,6 @@
   decisionSource: reviewed
   why: "Redis PAT revocation → NATS KV watch; `lastUsedAt` stamping stays once per window"
   target: { repo: kn-edge, phase: 2 }
-  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /api/me/tokens/validate/{tokenHash}"
@@ -3501,7 +3484,6 @@
   notes: |
     planned: slice p2/01
     The gateway calls `GET /api/me/tokens/validate/{hash}` on the worker today.
-    planned: api/ @contract — a PAT authenticates as its owner; unknown, revoked, other-tenant and deactivated users' PATs answer 401 (kn-acceptance#45, green on today's Kelta)
     Spec p1/10 specifies the PAT path; spec p2/01 amends it: the edge looks a token up in the URL's tenant (`GET /internal/pats/{tenantId}/{sha256}`, so another tenant's token is "Invalid or expired token"), revocation markers come through core's outbox, last-used stamps are batched, and the public validate route is gone (internal only). kn-acceptance `api/tests/edge/pat.spec.ts` (@contract) skips on Kelta Next until p2/01 is built (`KN_SLICES`); Kelta Next cases in kn/edge pat.spec.ts.
 
 - id: edge.routing
@@ -3644,7 +3626,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 2 }
-  contract: true
   status: complete
   owns:
     - "endpoint:gateway:GET /ws/realtime"
@@ -3662,7 +3643,6 @@
     planned: slice p2/02
     Invalidation-only: pushed data is never cached by the client. No per-subscriber FLS server-side.
     Spec p2/02: kn-core serves the socket behind kn-edge (the first `ws` route, tenant from the verified token); events carry no data and are checked per subscriber against its read access to the record; limits are `realtime.*` settings; no replay, the client resyncs after a gap.
-    planned: platform/ @contract — subscribe, update and delete, only subscribed collections, unsubscribe, tenant isolation (kn-acceptance#43, green on today's Kelta); Kelta Next cases in kn/edge, kn/platform and kn/ui realtime.spec.ts.
     cut: the config channel for slice 33 — `ui-routes` record events carry route changes. Not ported: presence (edge.presence, later), chat (telehealth module), `data` in events, PATs on the socket.
 
 - id: edge.presence
@@ -3694,7 +3674,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
-  contract: true
   status: complete
   owns:
     - "endpoint:auth:GET /.well-known/oauth-authorization-server"
@@ -3722,7 +3701,6 @@
   notes: |
     Paths read from code (spec p1/09a R1); OIDF conformance (spike e) is the real oracle. `/oauth2/revoke` moved to `identity.sessions-signout` (slice p1/09b); `/oauth2/introspect` to `identity.connected-app-oauth` (no caller, spec p1/09a "Not ported").
     Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): crate `kn-identity`: the per-tenant issuer `{KELTA_AUTH_ISSUER_URI}/{slug}`, discovery (and the RFC 8414 path), JWKS, authorize (PKCE S256), token (`none`, `client_secret_basic`, `client_secret_post`), userinfo, schema `identity` and the KV buckets `KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`; `kn` runs it all-in-one. Contract: kn-protocol `openapi/identity/oidc.yaml` (#10). The row stays open until the identity/ @contract suite and the OIDF job pass (follow-ups).
-    planned: identity/ @contract — OIDC discovery, auth code + PKCE token exchange, JWKS and userinfo
 
 - id: identity.consent
   name: "OAuth consent screen"
@@ -3752,7 +3730,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 1 }
-  contract: true
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -3770,7 +3747,6 @@
     Public SPA client gets rotating refresh tokens (30-day idle). finding: zero black-box test of refresh rotation; idle logout was a real prod bug (2026-10).
     Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): the refresh grant with rotation under the user lock, reuse revoking the family, 30-day idle and 90-day absolute limits (tenants may only shorten), the refresh cookie `__Secure-kn_rt` for `refreshTokenCookie` clients, and `POST /oauth2/revoke` (RFC 7009, owned by `identity.sessions-signout` here). Contract: kn-protocol `openapi/identity/oidc.yaml`. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/refresh.spec.ts`, `refresh-cookie.spec.ts`, `revocation.spec.ts` (`KN_SLICES` 09b).
     planned: identity/ — refresh-token rotation; reuse of a rotated token is refused
-    planned: identity/ @contract — refresh grant rotates the token; a rotated token's reuse is refused
 
 - id: identity.authorization-retention
   name: "Expired authorization sweep"
@@ -4076,7 +4052,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  contract: true
   status: complete
   owns:
     - "endpoint:auth:GET /oauth2/authorization/{registrationId}"
@@ -4097,8 +4072,8 @@
     - "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC sign-in › *"
     - "kn-acc:ui/tests/admin/customization/oidc-providers.spec.ts"
   notes: |
+    planned: slice p5
     Client secret encrypted on save, discovery on save; needs KELTA_ENCRYPTION_KEY.
-    planned: identity/ @contract — sign-in through a tenant's external OIDC IdP
 
 - id: identity.saml-sso
   name: "SAML 2.0 SSO"
@@ -4154,7 +4129,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  contract: true
   status: complete
   owns:
     - "endpoint:worker:GET /internal/user-identity"
@@ -4166,9 +4140,9 @@
     - "kn-acc:identity/tests/oidc-federation.spec.ts › JIT provisioning › *"
     - "kn-acc:identity/tests/saml.spec.ts › SAML single sign-on › *"
   notes: |
+    planned: slice p5
     Internal contract between identity and core (kn-protocol/internal/).
     planned: identity/ — OIDC brokering against Keycloak provisions the user on first sign-in
-    planned: identity/ @contract — a first federated sign-in provisions the user
 
 - id: identity.magic-link-login
   name: "Magic-link portal login"
@@ -4177,7 +4151,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  contract: true
   status: partial
   owns:
     - "endpoint:auth:GET /portal/login"
@@ -4195,7 +4168,7 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › POST /portal/login/request"
     - "kn-acc:ui/tests/auth/portal-login.spec.ts"
   notes: |
-    planned: identity/ @contract — a portal magic link signs a member in
+    planned: slice p5
 
 - id: identity.headless-portal-auth
   name: "Headless portal auth API for external frontends"
@@ -4204,7 +4177,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  contract: true
   status: partial
   owns:
     - "endpoint:auth:POST /portal/api/login/request"
@@ -4222,9 +4194,9 @@
     - "kn-acc:identity/tests/portal.spec.ts › Headless portal login › *"
     - "kn-acc:identity/tests/portal.spec.ts › Portal auth settings › *"
   notes: |
+    planned: slice p5
     Missing: portal refresh tokens, revocation of issued portal JWTs, allowlist authoring UI. Security — not auto-merged.
     planned: identity/ — headless portal magic-link login for an external frontend
-    planned: identity/ @contract — the headless portal sign-in API returns a session to an external frontend
 
 - id: identity.portal-signup
   name: "Portal self-signup"
@@ -4423,7 +4395,6 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-notify, phase: 5 }
-  contract: true
   status: complete
   owns:
     - "endpoint:worker:POST /api/webhooks/ses"
@@ -4432,7 +4403,7 @@
   tests:
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › POST /api/webhooks/ses"
   notes: |
-    planned: platform/ @contract — a signed SES bounce posted to the webhook URL suppresses the address
+    planned: slice p5
 
 - id: notify.email-alert-action
   name: "Email-alert flow action"
@@ -5297,7 +5268,6 @@
   decisionSource: reviewed
   why: "today's Rust external module (protocol v1, kelta#2104) → `kn-billing` on protocol v2 (Phase 4, Gate 0 module)"
   target: { repo: kn-billing, phase: 4 }
-  contract: true
   status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -5305,8 +5275,8 @@
   tests:
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
+    planned: slice p4
     Stripe-signed webhooks reach the module through the platform proxy (`POST /api/modules/webhooks/{tenantId}/{moduleId}`, owned by `core.modules.invocation`); unsigned ones are refused.
-    planned: modules/ @contract — a signed Stripe event posted to the webhook URL is accepted; a bad signature is refused
 
 - id: billing.legacy-tables
   name: "Compiled-in billing tables"
@@ -5605,7 +5575,6 @@
   decisionSource: reviewed
   why: "queue-group consumer in the worker → module `ingest[]` subject (protocol v2); the legacy `kelta.availability.event.*` subject stays mapped for external pollers; dispatch goes through `notify.send`"
   target: { repo: kn-alerting, phase: 6 }
-  contract: true
   status: partial
   owns:
     - "nats-subject:kelta.availability.event"
@@ -5618,8 +5587,8 @@
     - ".claude/docs/specs/_archive/consumer-alerting/10-sms-channel.md"
   tests: []
   notes: |
+    planned: slice p6
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
-    planned: modules/ @contract — a poller-shaped JSON body published on `kelta.availability.event.<tenant>.<source>` is accepted and fans out to matching watches
 
 - id: alerting.alert-latency
   name: "Alert latency metric"

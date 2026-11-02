@@ -30,7 +30,6 @@ parity report counts green inventory rows, not only passing tests. Background:
   decisionSource: reviewed          # draft (machine-proposed) | reviewed (Craig decided)
   why: ""                           # required for drop / later / change
   target: { repo: kn-core, phase: 2 }   # phase may be null on a later row (built when a tenant needs it)
-  contract: true                    # optional: outside code depends on it; only @contract tests gate it
   status: complete                  # from the reference status.md: complete | partial | stub | planned
   owns:                             # source item ids or glob patterns this feature owns; `!pattern` excludes
     - "endpoint:worker:* /api/list-views*"
@@ -43,8 +42,7 @@ parity report counts green inventory rows, not only passing tests. Background:
     - "kn-acc:api/tests/endpoints/list-views.spec.ts"
     - "kn-acc:kn/api/tests/list-views.spec.ts"   # a Kelta Next suite's test
   notes: |
-    planned: api/ @contract — what the contract test will check (contract rows, until the Phase 0 gate)
-    planned: slice p2/04 — the slice whose spec brings this row's tests (other rows)
+    planned: slice p2/04 — the slice whose spec brings this row's tests
     planned: ui/ — a reference test of today's Kelta (informational)
     deferred: `include` on a list — Phase 2 (spec p1/08 C33)
 ```
@@ -54,18 +52,12 @@ parity report counts green inventory rows, not only passing tests. Background:
 later phase or slice builds, from the spec that defers it. `deferred:` lines are report-only: the
 parity report lists them under their row, and `check.py` warns on another form.
 
-**Contract rows.** A row is `contract: true` when code outside Kelta depends on it and Kelta Next
-keeps it unchanged (decided 2026-10-31): JSON:API record CRUD and its query grammar on tenant
-collections; OIDC discovery, auth code + PKCE and refresh; PAT auth; magic-link and portal sign-in;
-OIDC federation with JIT provisioning; tenant resolution by slug; `/api/me`; realtime
-record-change events; pass-through of module routes at `/api/modules/{id}/...`; the inbound
-Stripe and SES webhook URLs; and the NATS subject external availability pollers publish to
-(`kelta.availability.event.*` and its JSON body). Telehealth and LiveKit are not in the core or the
-contract (2026-10-31): every telehealth row targets `kn-telehealth` and owns its own quotas,
-properties, audit events, NATS subjects and UI registry entries. Only kn-acceptance tests tagged `@contract` gate both
-stacks. Every other test in a top-level kn-acceptance suite describes today's Kelta; Kelta
-Next's tests for every other row come with the slice spec that builds it, in a Kelta Next suite
-under kn-acceptance `kn/` (see Acceptance suites). Cutover is a
+**No contract rows.** Until 2026-11-02 a row could be `contract: true` (outside code depended on
+it, and `@contract` tests ran it on both stacks). Kelta Next keeps no compatibility with today's
+Kelta (CLAUDE.md rule 2, spec ops/acceptance-in-kn-dev), so the field and its tests are gone: every
+`port`/`change` row gets its Kelta Next tests from the slice spec that builds it. Telehealth and
+LiveKit are not in the core (2026-10-31): every telehealth row targets `kn-telehealth` and owns its
+own quotas, properties, audit events, NATS subjects and UI registry entries. Cutover is a
 per-tenant migration gate, so a `later` row a tenant uses holds back only that tenant.
 
 ## Check rules
@@ -75,20 +67,17 @@ per-tenant migration gate, so a `later` row a tenant uses holds back only that t
 2. Every row has a `decision`; `drop`, `later` and `change` rows have a `why`.
 3. Every `port` / `change` row has a plan for its Kelta Next tests, or a `notes` line
    `untestable: <why>` saying why it cannot be tested black-box:
-   - a `contract: true` row needs a kn-acceptance test tagged `@contract` in its `tests`. Until
-     the Phase 0 gate, a `notes` line `planned: <suite>/ @contract — <what>` also counts.
-   - any other row needs a slice: a phase README's slice table (`specs/<phase>/README.md`, the
-     "Inventory rows" column) or a slice spec's `Inventory rows:` line names it, or a `notes`
-     line `planned: slice <phase>/<n>` does. A phase whose README lists no slices yet takes
-     `planned: slice <phase>`.
+   a slice: a phase README's slice table (`specs/<phase>/README.md`, the "Inventory rows"
+   column) or a slice spec's `Inventory rows:` line names it, or a `notes` line
+   `planned: slice <phase>/<n>` does. A phase whose README lists no slices yet takes
+   `planned: slice <phase>`.
 4. `usage` holds aggregate counts only. Never a tenant id, slug, hostname or email.
 5. Every row carries Craig's decision: `decisionSource: reviewed`.
 
 | Mode | Rule 3 gap | Rule 5 gap | Use |
 |---|---|---|---|
 | `check.py` | warning | — | drafting |
-| `check.py --reviewed` | error (a planned contract test counts) | error | inventory decided |
-| `check.py --strict` | error (a planned contract test does not count) | error | Phase 0 gate |
+| `check.py --reviewed` | error | error | inventory decided |
 
 A kn-acceptance table that names an unknown row is an error. A row the table names that does not
 list the test under `tests` is a warning; `extract_acceptance.py --sync-features` fixes it. A
@@ -102,13 +91,13 @@ README (ROADMAP → Acceptance):
 
 | README | Suite | Test id | What it tests |
 |---|---|---|---|
-| `<suite>/README.md` | `api`, `platform`, … | `kn-acc:<suite>/<test>` | today's Kelta (reference suites), plus the `@contract` tests that gate both stacks |
+| `<suite>/README.md` | `api`, `platform`, … | `kn-acc:<suite>/<test>` | today's Kelta (reference suites; their former `@contract` tests included) |
 | `kn/<suite>/README.md` | `kn/api`, `kn/platform`, … | `kn-acc:kn/<suite>/<test>` | Kelta Next only: a slice's black-box tests, written from its spec |
 
 `<test>` is the table's test cell: a spec path relative to the suite folder, optionally followed
-by ` › <describe> › <title>`. A Kelta Next suite's test is never `@contract` and never counts as
+by ` › <describe> › <title>`. A Kelta Next suite's test never counts as
 reference coverage of today's Kelta; the report counts the rows that list one on their own line.
-Rule 3 for those rows is met by the slice that names them, as for any other non-contract row.
+Rule 3 for those rows is met by the slice that names them, as for any other row.
 Only `kn/` is read one level deeper; a README anywhere else below a suite folder is not read.
 
 ## Regenerate
