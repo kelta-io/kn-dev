@@ -2,7 +2,7 @@
   "$defs": {
     "Companion": {
       "additionalProperties": false,
-      "description": "A value a field type stores in its own column beside the field's value (spec p2/05 → Companion contract): column `<column>_<suffix>`, served as the attribute `<field>_<suffix>`.",
+      "description": "A value a field type stores in its own column beside the field's value (spec p2/05 → Companion\ncontract): column `<column>_<suffix>`, served as the attribute `<field>_<suffix>`.",
       "properties": {
         "displayName": {
           "description": "Label.",
@@ -38,7 +38,7 @@
               "type": "null"
             }
           ],
-          "description": "The companion's type rules; a failure answers `400 type`, detail `Invalid type, expected <KEY>.<suffix>`."
+          "description": "The companion's type rules; a failure answers `400 type`, detail `Invalid type, expected\n<KEY>.<suffix>`."
         }
       },
       "required": [
@@ -267,6 +267,7 @@
       "displayName": "String",
       "key": "STRING",
       "renderer": "text",
+      "search": "fulltext",
       "storageType": "string"
     },
     {
@@ -278,6 +279,7 @@
       "displayName": "Text",
       "key": "TEXT",
       "renderer": "textarea",
+      "search": "fulltext",
       "storageType": "text"
     },
     {
@@ -286,6 +288,7 @@
       "displayName": "Integer",
       "key": "INTEGER",
       "renderer": "integer",
+      "search": "none",
       "storageConfig": {
         "bits": 32
       },
@@ -297,6 +300,7 @@
       "displayName": "Long",
       "key": "LONG",
       "renderer": "integer",
+      "search": "none",
       "storageConfig": {
         "bits": 64
       },
@@ -311,6 +315,7 @@
       "displayName": "Number",
       "key": "DOUBLE",
       "renderer": "number",
+      "search": "none",
       "storageType": "float"
     },
     {
@@ -322,6 +327,7 @@
       "displayName": "Boolean",
       "key": "BOOLEAN",
       "renderer": "checkbox",
+      "search": "none",
       "storageType": "boolean"
     },
     {
@@ -333,6 +339,7 @@
       "displayName": "Date",
       "key": "DATE",
       "renderer": "date",
+      "search": "none",
       "storageType": "date"
     },
     {
@@ -344,6 +351,7 @@
       "displayName": "Date and Time",
       "key": "DATETIME",
       "renderer": "datetime",
+      "search": "none",
       "storageType": "datetime"
     },
     {
@@ -357,6 +365,7 @@
       "displayName": "JSON",
       "key": "JSON",
       "renderer": "json",
+      "search": "none",
       "storageType": "json"
     },
     {
@@ -369,6 +378,7 @@
       "key": "LOOKUP",
       "relationship": "LOOKUP",
       "renderer": "reference",
+      "search": "none",
       "storageType": "reference"
     },
     {
@@ -382,6 +392,7 @@
       "key": "MASTER_DETAIL",
       "relationship": "MASTER_DETAIL",
       "renderer": "reference",
+      "search": "none",
       "storageType": "reference"
     },
     {
@@ -399,7 +410,7 @@
           }
         }
       ],
-      "description": "A money amount with 2 decimals and an optional ISO 4217 currency code.",
+      "description": "Money amount with 2 decimals, and its ISO 4217 currency code beside it.",
       "displayName": "Currency",
       "key": "CURRENCY",
       "renderer": "currency",
@@ -415,7 +426,7 @@
       "aliases": [
         "percent"
       ],
-      "description": "A percentage with 4 decimals.",
+      "description": "Percentage with 4 decimals.",
       "displayName": "Percent",
       "key": "PERCENT",
       "renderer": "percent",
@@ -431,7 +442,7 @@
       "aliases": [
         "phone"
       ],
-      "description": "A phone number: digits, spaces, parentheses, dots, dashes, a leading + and ext; or empty.",
+      "description": "Telephone number.",
       "displayName": "Phone",
       "key": "PHONE",
       "renderer": "phone",
@@ -447,7 +458,7 @@
       "aliases": [
         "email"
       ],
-      "description": "An email address, or empty.",
+      "description": "Email address.",
       "displayName": "Email",
       "key": "EMAIL",
       "renderer": "email",
@@ -463,7 +474,7 @@
       "aliases": [
         "url"
       ],
-      "description": "An http, https or ftp URL, or empty.",
+      "description": "Web address (http, https or ftp).",
       "displayName": "URL",
       "key": "URL",
       "renderer": "url",
@@ -491,7 +502,7 @@
       "aliases": [
         "external_id"
       ],
-      "description": "An identifier from another system, unique in the collection.",
+      "description": "Identifier from another system, unique in the collection.",
       "displayName": "External ID",
       "key": "EXTERNAL_ID",
       "renderer": "text",
@@ -504,7 +515,7 @@
     },
     {
       "active": true,
-      "description": "A JSON array; items of any kind.",
+      "description": "A JSON array; its items may be of any kind.",
       "displayName": "Array",
       "key": "ARRAY",
       "renderer": "json",
@@ -566,7 +577,7 @@
       ]
     },
     "companions": {
-      "description": "Columns the type stores beside the field's value, each served as its own attribute (spec p2/05 → Companion contract). At most 4.",
+      "description": "Extra columns a field of the type stores beside its value, each served as its own\nattribute (spec p2/05 → Companion contract).",
       "items": {
         "$ref": "#/$defs/Companion"
       },
@@ -597,7 +608,7 @@
       ]
     },
     "key": {
-      "description": "The catalog key, today's `FieldType` name; the natural key. A tenant entry's key starts with `CUSTOM_` (spec p2/05 → Tenant field types contract).",
+      "description": "The catalog key, today's `FieldType` name; the natural key.",
       "maxLength": 50,
       "pattern": "^[A-Z][A-Z0-9_]*$",
       "type": "string"
@@ -624,12 +635,7 @@
       ]
     },
     "schema": {
-      "additionalProperties": true,
-      "description": "On a `json` entry only: a JSON Schema of the settings subset (spec p1/04) every value must meet; a failure answers `400 type` (spec p2/05 D16).",
-      "type": [
-        "object",
-        "null"
-      ]
+      "description": "On a `json` entry: a JSON Schema of spec p1/04's subset every value must meet (a type\nrule, spec p2/05 D16)."
     },
     "search": {
       "anyOf": [
@@ -658,7 +664,7 @@
       "description": "The storage type it is built on."
     },
     "unique": {
-      "description": "Every field of the type gets a unique index; a duplicate answers `409 UNIQUE_VIOLATION` (spec p2/05 D4). Immutable on a tenant entry.",
+      "description": "Every field of the type gets a unique index, whatever its own `uniqueConstraint`.",
       "type": [
         "boolean",
         "null"
@@ -673,7 +679,7 @@
           "type": "null"
         }
       ],
-      "description": "Type rules: every value of every field of the type meets them, whatever the field's own rules; a failure answers `400 type`, detail `Invalid type, expected <KEY>` (spec p2/05 C1)."
+      "description": "Type rules: checked on every value of every field of the type, before and independently\nof the field's own rules (spec p2/05 C1)."
     }
   },
   "required": [
@@ -681,6 +687,6 @@
     "displayName",
     "storageType"
   ],
-  "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract; spec p2/05)",
+  "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)",
   "type": "object"
 }
